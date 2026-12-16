@@ -1,0 +1,98 @@
+use std.meta.{Facts, inline, Inspectable}
+use std.cli.{Args, args}
+
+struct Missing:
+    key: usize
+struct T0: pass
+struct T1: pass
+struct T2: pass
+struct T3: pass
+struct T4: pass
+struct T5: pass
+struct T6: pass
+struct T7: pass
+struct T8: pass
+struct T9: pass
+struct T10: pass
+struct T11: pass
+struct T12: pass
+struct T13: pass
+struct T14: pass
+struct T15: pass
+struct T16: pass
+struct T17: pass
+struct T18: pass
+struct T19: pass
+struct T20: pass
+struct T21: pass
+struct T22: pass
+struct T23: pass
+struct T24: pass
+struct T25: pass
+struct T26: pass
+struct T27: pass
+struct T28: pass
+struct T29: pass
+struct T30: pass
+struct T31: pass
+struct T32: pass
+struct T33: pass
+struct T34: pass
+struct T35: pass
+struct T36: pass
+struct T37: pass
+struct T38: pass
+struct T39: pass
+
+@inline(.Never)
+fn step(x: usize) -> usize:
+    x + 1
+
+@inline(.Never)
+fn waste(f: Facts, x: usize) -> usize:
+    if f.find::[Missing]().is_some(): x + 1 else: x
+
+pub fn main() -> void $ Console + Args:
+    x := args().len()
+    let total: usize = 0
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T0 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T1 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T2 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T3 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T4 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T5 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T6 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T7 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T8 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T9 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T10 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T11 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T12 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T13 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T14 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T15 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T16 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T17 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T18 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T19 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T20 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T21 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T22 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T23 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T24 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T25 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T26 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T27 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T28 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T29 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T30 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T31 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T32 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T33 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T34 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T35 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T36 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T37 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T38 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(Missing { key: 1 }), box(T39 {})]) }, x)
+    println(total)

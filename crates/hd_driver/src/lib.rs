@@ -15915,7 +15915,7 @@ impl ProgramEnv for Env<'_> {
         args: TyList,
         slot: Option<usize>,
         promoted: u64,
-    ) -> StageResult<Option<Arc<Body>>> {
+    ) -> StageResult<Option<hd_mono::facts::Folded>> {
         self.folded_fact_find(def, args, slot, promoted & 1 != 0)
     }
     fn fact_context_body(
@@ -15924,7 +15924,7 @@ impl ProgramEnv for Env<'_> {
         args: TyList,
         selected: &Body,
         context: &mut hd_mono::facts::Context<'_>,
-    ) -> StageResult<Option<Arc<Body>>> {
+    ) -> StageResult<Option<hd_mono::facts::Folded>> {
         if !(0..selected.len()).any(|i| matches!(hd_tir::inline::plain_call(selected, i), Some(hd_tir::ir::Callee::Item { def, .. }) if self.run.known.is_fact_lookup(def))) { return Ok(None); }
         self.folded_fact_context(def, args, context)
     }

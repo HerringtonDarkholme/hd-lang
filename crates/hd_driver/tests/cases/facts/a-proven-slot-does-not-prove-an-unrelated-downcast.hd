@@ -1,0 +1,18 @@
+# @dump: stdout wat
+# @build: v8 release | v8 release checked
+# Only the synthesized lookup has a proven payload. The other downcast
+# in the same specialized caller must distinguish both dynamic types.
+use std.meta.{Facts, Inspectable, inline}
+
+@inline(.Never)
+fn read(facts: Facts, other: *dyn Inspectable) -> i64:
+    # subject
+    value := facts.find::[i64]().unwrap()
+    match other.downcast_ref::[i64]():
+        .Some(extra) => value + *extra
+        .None => value
+
+pub fn main() -> void $ Console:
+    facts := Facts { items: box::[List[*dyn Inspectable]]([box(i64(7))]) }
+    println(read(facts, box(i64(3))))
+    println(read(facts, box("different")))
