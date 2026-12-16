@@ -23,6 +23,16 @@
 //! captured writes: such writers, opaque calls and possible finalizers
 //! invalidate the read. This is LLVM `ScopedNoAliasAA`'s scoped model,
 //! rather than a whole-call no-write promise for every shared reference.
+//!
+//! A loop whose only writers write the room of one header object `*$p`
+//! (a `Store` through `ptr_mut`, or a `ptr_write`, of a pointer offset
+//! from a room pointer read out of `*$p`) keeps the loads of `*$p`
+//! itself, `&mut` included: std offsets a room pointer only within its
+//! allocation (`module.rt.ptr.offset.in-room`), and a room never holds the
+//! header that owns it (`module.rt.buffer.not-copyable`). These are
+//! distinct identified objects, as in LLVM `BasicAA`. A pointer offset from
+//! any other room, such as a row's room inside `*$p`'s room, may write
+//! another header and keeps every load.
 //! Bounds loaded before the loop also require no intervening unknown
 //! writer. An induction must still be unreachable by a reference.
 //!
@@ -214,6 +224,9 @@ struct LoopFacts<'a, 'b> {
     /// All writers preserve direct reads through a fixed shared formal.
     /// Unscoped raw writes still invalidate intervening guard proofs.
     parameter_stable: bool,
+    /// The parameter `p` whose header's room the loop's every writer
+    /// writes, if one is ([`room_object`]).
+    room_writes: Option<u32>,
     /// A call can require the backend to preserve loop-live registers.
     crosses_call: bool,
     conditional: &'a [bool],
@@ -246,6 +259,50 @@ fn pointer_access(lists: &Lists<'_>, facts: &super::BodyFacts, i: usize) -> bool
                 && lists.intrinsic(address).as_deref() == Some("ptr_mut")
         }
         _ => false,
+    }
+}
+
+/// The parameter whose header's room pointer writer `i` writes through:
+/// the pointer is offset (`ptr_offset`) from a room pointer read out of
+/// `*$p` (`Cx::room_pointer`), through copies and aliases. Each step goes
+/// to an earlier instruction, so the walk ends within the body.
+fn room_object(
+    lists: &Lists<'_>,
+    defs: &Defs<'_>,
+    facts: &super::BodyFacts,
+    i: usize,
+) -> Option<u32> {
+    let b = lists.b;
+    let mut v = match b.tags[i] {
+        Tag::Store => {
+            let hd_tir::ir::Root::Value(value) = b.view(b.data[i][0]).root else {
+                return None;
+            };
+            let address = facts.counters(b).source(value);
+            *b.call_args(Ref(address).as_inst()?.0 as usize).first()?
+        }
+        Tag::Call => *b.call_args(i).first()?,
+        _ => return None,
+    };
+    let mut before = i;
+    loop {
+        v = lists.source(v);
+        let j = Ref(v).as_inst()?.0 as usize;
+        if j >= before {
+            return None;
+        }
+        before = j;
+        match b.tags[j] {
+            Tag::Call if lists.intrinsic(u32_of(j)).as_deref() == Some("ptr_offset") => {
+                v = *b.call_args(j).first()?;
+            }
+            Tag::Read if lists.cx.room_pointer(b, b.data[j][0]) => {
+                let key = defs.place(&b.decode_place(b.data[j][0])?, u32_of(j))?.key;
+                return (defs.derefs(key) == 1 && defs.proj(key).first() == Some(&Proj::Deref))
+                    .then(|| defs.local(key));
+            }
+            _ => return None,
+        }
     }
 }
 
@@ -319,6 +376,8 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             };
         }
         let mut pointer_places = HashMap::default();
+        // Each pointer writer's room header ([`room_object`]).
+        let mut rooms: HashMap<u32, u32> = HashMap::default();
         for i in 0..b.len() {
             let kill = !plain(i);
             kills[i + 1] = kills[i] + u32::from(kill);
@@ -364,6 +423,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 if !scoped && !pointer {
                     unscoped.push((e, x));
                 }
+                if pointer && let Some(p) = room_object(&lists, &defs, &f, i) {
+                    rooms.insert(x, p);
+                }
             } else if in_loop && load_through_ref(&lists, &defs, x) {
                 loads.push((e, x));
             } else if in_loop && guard_shape(&lists, x).is_some() {
@@ -390,6 +452,13 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             };
             let read_only = !f.nest.loop_holds(u32_of(l), &writers);
             let parameter_stable = !f.nest.loop_holds(u32_of(l), &unscoped);
+            let room_writes = if read_only {
+                None
+            } else {
+                let members = lists.loop_members(u32_of(l), &writers);
+                let first = members.first().and_then(|x| rooms.get(x)).copied();
+                first.filter(|p| members.iter().all(|x| rooms.get(x) == Some(p)))
+            };
             let body = lists.loop_members(u32_of(l), &loads);
             let facts = LoopFacts {
                 lists: &lists,
@@ -401,6 +470,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 first,
                 read_only,
                 parameter_stable,
+                room_writes,
                 crosses_call: f.nest.loop_holds(u32_of(l), &calls),
                 conditional: &conditional,
                 cell: &cell,
@@ -685,7 +755,9 @@ impl LoopFacts<'_, '_> {
             let Some(key) = self.load_key(x, self.first.saturating_sub(1)) else {
                 continue;
             };
-            if !self.ready(self.defs.local(key)) || !self.read_only && !self.frozen(key) {
+            if !self.ready(self.defs.local(key))
+                || !self.read_only && !self.frozen(key) && !self.room_frozen(key)
+            {
                 continue;
             }
             let ty = b.ty[x as usize];
@@ -723,6 +795,16 @@ impl LoopFacts<'_, '_> {
             && self.defs.proj(key).first() == Some(&Proj::Deref)
             && self.lists.cx.shared_ref(b.local_ty[k])
             && super::load_reuse::fixed(b, self.lists.sets, self.cell, k)
+    }
+
+    /// A header parameter's place whose room is all this loop writes. Its
+    /// own fields stay as they are: the room never holds them.
+    fn room_frozen(&self, key: Key) -> bool {
+        let k = self.defs.local(key);
+        self.room_writes == Some(k)
+            && self.defs.derefs(key) == 1
+            && self.defs.proj(key).first() == Some(&Proj::Deref)
+            && super::load_reuse::fixed(self.lists.b, self.lists.sets, self.cell, k as usize)
     }
 
     /// Whether local `k` holds a value where the loop starts: a parameter,

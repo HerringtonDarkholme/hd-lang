@@ -541,6 +541,9 @@ impl hd_opt::prove::Cx for Env<'_> {
     fn call_writes(&self, callee: &Callee) -> bool {
         OwnCx::call_writes(self, callee).any()
     }
+    fn room_pointer(&self, b: &Body, word: u32) -> bool {
+        OwnCx::room_pointer(self, b, word)
+    }
     fn vector_lanes(&self, t: Ty) -> Option<u32> {
         Some(
             hd_layout::vector_shape(&self.run.pool, self, t)?

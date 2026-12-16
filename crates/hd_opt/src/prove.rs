@@ -77,6 +77,11 @@ pub trait Cx {
     fn vector_lanes(&self, _t: Ty) -> Option<u32> {
         None
     }
+    /// Whether the place `word` of `b` names a `Buffer`'s room pointer, its
+    /// `ptr` or that pointer's `address` (`hd_tir::own::OwnCx::room_pointer`).
+    fn room_pointer(&self, _b: &Body, _word: u32) -> bool {
+        false
+    }
 }
 
 /// Clears the bounds check of each access `b` proves in range.
