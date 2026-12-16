@@ -1,5 +1,1776 @@
 # Changelog
 
+## v0.0.12 — 2026-12-16
+
+Changes since v0.0.11.
+
+### Breaking
+
+- Retired `grammar.generic.bound.relaxed` (lang/02-grammar.md).
+- Retired `types.value.copy` (lang/04-type-system.md).
+- Retired `types.value.stored` (lang/04-type-system.md).
+- Retired `types.coll.value` (lang/04-type-system.md).
+- Retired `types.coll.copy-on-write` (lang/04-type-system.md).
+- Retired `expr.index.map.get` (lang/05-expressions.md).
+- Retired `flow.for.iterable.cursor` (lang/06-control-flow.md).
+- Retired `flow.for.map.borrowed-entries` (lang/06-control-flow.md).
+- Retired `flow.for.map.borrowed-value` (lang/06-control-flow.md).
+- Retired `flow.for.snapshot` (lang/06-control-flow.md).
+- Retired `flow.for.snapshot.change` (lang/06-control-flow.md).
+- Retired `flow.for.snapshot.cost` (lang/06-control-flow.md).
+- Retired `flow.for.ref.map.shared` (lang/06-control-flow.md).
+- Retired `flow.for.cursor.snapshot` (lang/06-control-flow.md).
+- Retired `flow.for.user-defined` (lang/06-control-flow.md).
+- Retired `flow.for.collection-cursor.copy` (lang/06-control-flow.md).
+- Retired `fn.param.value-copy` (lang/07-functions.md).
+- Retired `fn.param.no-transfer` (lang/07-functions.md).
+- Retired `fn.param.mut.copy` (lang/07-functions.md).
+- Retired `fn.method.mut-self-struct` (lang/07-functions.md).
+- Retired `fn.method.receiver.self` (lang/07-functions.md).
+- Retired `fn.method.receiver.mut-self` (lang/07-functions.md).
+- Retired `trait.dyn.ref.mut-self-copy` (lang/09-traits.md).
+- Retired `trait.num.members.std` (lang/09-traits.md).
+- Retired `trait.unsupported.features` (lang/09-traits.md).
+- Retired `module.testing.reg.calls-ref` (lang/10-modules.md).
+- Retired `req.ref.share.mut-self-copy` (lang/11-requirements-and-suspension.md).
+- Retired `ref.box.copy` (lang/13-values-and-references.md).
+- Retired `ref.elem.access.live-length` (lang/13-values-and-references.md).
+- Retired `ref.elem.access.mut` (lang/13-values-and-references.md).
+- Retired `ref.elem.conflict` (lang/13-values-and-references.md).
+- Retired `ref.elem.conflict.reference` (lang/13-values-and-references.md).
+- Retired `ref.elem.conflict.method` (lang/13-values-and-references.md).
+- Retired `ref.copy.opt-out.invalid` (lang/13-values-and-references.md).
+- Retired `ref.copy.generic.default` (lang/13-values-and-references.md).
+- Retired `ref.copy.generic.relaxed` (lang/13-values-and-references.md).
+- Retired `ref.copy.generic.relaxed.only` (lang/13-values-and-references.md).
+- Retired `ref.copy.generic.fn` (lang/13-values-and-references.md).
+- Retired `ref.copy.trait.default` (lang/13-values-and-references.md).
+- Retired `ref.copy.trait.relaxed` (lang/13-values-and-references.md).
+- Retired `ref.copy.collections` (lang/13-values-and-references.md).
+- Retired `annot.decorator.attach` (lang/14-annotations.md).
+- Retired `std-cli.parsed.flag-presence` (std/cli.md).
+- Retired `std-cli.parsed.named-value` (std/cli.md).
+- Retired `std-cli.parsed.positional-copy` (std/cli.md).
+- Retired `std-cli.parsed.all-values` (std/cli.md).
+- Retired `std-cli.parsed.command` (std/cli.md).
+- Retired `std-cli.parsed.value-as` (std/cli.md).
+- Retired `std-collections.uniq-list.type` (std/collections.md).
+- Retired `std-collections.uniq-list.new` (std/collections.md).
+- Retired `std-collections.uniq-list.len` (std/collections.md).
+- Retired `std-collections.uniq-list.push` (std/collections.md).
+- Retired `std-collections.uniq-list.insert` (std/collections.md).
+- Retired `std-collections.uniq-list.remove-indexed` (std/collections.md).
+- Retired `std-collections.uniq-list.swap` (std/collections.md).
+- Retired `std-collections.uniq-list.truncate` (std/collections.md).
+- Retired `std-collections.uniq-list.get` (std/collections.md).
+- Retired `std-collections.uniq-list.first-last` (std/collections.md).
+- Retired `std-collections.uniq-list.bulk-moves` (std/collections.md).
+- Retired `std-collections.uniq-list.get-ref` (std/collections.md).
+- Retired `std-collections.uniq-list.get-mut` (std/collections.md).
+- Retired `std-collections.uniq-list.index-places` (std/collections.md).
+- Retired `std-collections.uniq-list.iter` (std/collections.md).
+- Retired `std-collections.uniq-list.find-ref` (std/collections.md).
+- Retired `std-collections.uniq-list.any-all.fn-mut` (std/collections.md).
+- Retired `std-collections.uniq-list.retain` (std/collections.md).
+- Retired `std-collections.uniq-list.sort` (std/collections.md).
+- Retired `std-collections.uniq-list.sort-complexity` (std/collections.md).
+- Retired `std-collections.uniq-list.into-iter` (std/collections.md).
+- Retired `std-collections.uniq-list.collect` (std/collections.md).
+- Retired `std-collections.uniq-list.conversion` (std/collections.md).
+- Retired `std-collections.uniq-list.eq` (std/collections.md).
+- Retired `std-collections.uniq-list.debug` (std/collections.md).
+- Retired `std-collections.uniq-list.hash` (std/collections.md).
+- Retired `std-collections.uniq-list.drop` (std/collections.md).
+- Retired `std-collections.uniq-list.capacity` (std/collections.md).
+- Retired `std-collections.uniq-list.reserve` (std/collections.md).
+- Retired `std-collections.uniq-list.extend` (std/collections.md).
+- Retired `std-collections.uniq-list.contains` (std/collections.md).
+- Retired `std-collections.uniq-list.index-of` (std/collections.md).
+- Retired `std-collections.uniq-list.reverse` (std/collections.md).
+- Retired `std-collections.uniq-list.dedup` (std/collections.md).
+- Retired `std-collections.uniq-list.split-off` (std/collections.md).
+- Retired `std-collections.uniq-list.append` (std/collections.md).
+- Retired `std-collections.uniq-list.drain` (std/collections.md).
+- Retired `std-collections.uniq-list.drain-bounds` (std/collections.md).
+- Retired `std-collections.uniq-list.drain-drop` (std/collections.md).
+- Retired `std-collections.uniq-list.binary-search` (std/collections.md).
+- Retired `std-collections.uniq-list.reserve-overflow` (std/collections.md).
+- Retired `std-collections.uniq-list.into-iter.release-rest` (std/collections.md).
+- Retired `std-collections.uniq-list.into-iter.linear` (std/collections.md).
+- Retired `std-collections.uniq-list.pinned-moves` (std/collections.md).
+- Retired `std-collections.uniq-list.filled` (std/collections.md).
+- Retired `std-collections.uniq-list.into-list` (std/collections.md).
+- Retired `std-collections.uniq-map.type` (std/collections.md).
+- Retired `std-collections.uniq-map.new` (std/collections.md).
+- Retired `std-collections.uniq-map.len` (std/collections.md).
+- Retired `std-collections.uniq-map.contains-key` (std/collections.md).
+- Retired `std-collections.uniq-map.insert` (std/collections.md).
+- Retired `std-collections.uniq-map.remove` (std/collections.md).
+- Retired `std-collections.uniq-map.clear` (std/collections.md).
+- Retired `std-collections.uniq-map.get` (std/collections.md).
+- Retired `std-collections.uniq-map.storage-seeded-bulk` (std/collections.md).
+- Retired `std-collections.uniq-map.get-ref` (std/collections.md).
+- Retired `std-collections.uniq-map.get-mut` (std/collections.md).
+- Retired `std-collections.uniq-map.get-or-insert` (std/collections.md).
+- Retired `std-collections.uniq-map.iter` (std/collections.md).
+- Retired `std-collections.uniq-map.keys` (std/collections.md).
+- Retired `std-collections.uniq-map.into-iter` (std/collections.md).
+- Retired `std-collections.uniq-map.collect` (std/collections.md).
+- Retired `std-collections.uniq-map.with-capacity` (std/collections.md).
+- Retired `std-collections.uniq-map.reserve` (std/collections.md).
+- Retired `std-collections.uniq-map.retain.fn-mut` (std/collections.md).
+- Retired `std-collections.uniq-map.values` (std/collections.md).
+- Retired `std-collections.uniq-map.extend` (std/collections.md).
+- Retired `std-collections.uniq-map.drain` (std/collections.md).
+- Retired `std-collections.uniq-map.drain-drop` (std/collections.md).
+- Retired `std-collections.uniq-map.reserve-overflow` (std/collections.md).
+- Retired `std-collections.uniq-map.into-iter.release-rest` (std/collections.md).
+- Retired `std-collections.uniq-map.index-places` (std/collections.md).
+- Retired `std-collections.uniq-map.index-set` (std/collections.md).
+- Retired `std-collections.uniq-map.pinned-bulk` (std/collections.md).
+- Retired `std-collections.uniq-map.pinned-insert` (std/collections.md).
+- Retired `std-collections.list.window-snapshot` (std/collections.md).
+- Retired `std-collections.list.resize` (std/collections.md).
+- Retired `std-collections.list.fill` (std/collections.md).
+- Retired `std-collections.list.bulk-copy` (std/collections.md).
+- Retired `std-collections.list.shrink-copy` (std/collections.md).
+- Retired `std-collections.list.min-by` (std/collections.md).
+- Retired `std-collections.list.max-by` (std/collections.md).
+- Retired `std-collections.list.slice` (std/collections.md).
+- Retired `std-collections.list.slice.hd` (std/collections.md).
+- Retired `std-collections.view` (std/collections.md).
+- Retired `std-collections.view.type` (std/collections.md).
+- Retired `std-collections.view.snapshot` (std/collections.md).
+- Retired `std-collections.view.value-copy` (std/collections.md).
+- Retired `std-collections.view.import` (std/collections.md).
+- Retired `std-collections.view.no-copy` (std/collections.md).
+- Retired `std-collections.view.range` (std/collections.md).
+- Retired `std-collections.view.reversed` (std/collections.md).
+- Retired `std-collections.view.len` (std/collections.md).
+- Retired `std-collections.view.index` (std/collections.md).
+- Retired `std-collections.view.index.range` (std/collections.md).
+- Retired `std-collections.view.iter` (std/collections.md).
+- Retired `std-collections.view.cursor` (std/collections.md).
+- Retired `std-collections.view.to-list-value` (std/collections.md).
+- Retired `std-collections.view.read-only` (std/collections.md).
+- Retired `std-collections.view.snapshot-writes` (std/collections.md).
+- Retired `std-collections.span-mut.fill` (std/collections.md).
+- Retired `std-collections.map.get` (std/collections.md).
+- Retired `std-collections.map.keys.cursor` (std/collections.md).
+- Retired `std-collections.map.cursor.snapshot` (std/collections.md).
+- Retired `std-collections.map.entries` (std/collections.md).
+- Retired `std-collections.map.keys.cursor-type` (std/collections.md).
+- Retired `std-collections.map.reserve-copy` (std/collections.md).
+- Retired `std-collections.map.get-mut.copy` (std/collections.md).
+- Retired `std-collections.map.bulk-copy` (std/collections.md).
+- Retired `std-collections.set.cursor` (std/collections.md).
+- Retired `std-collections.set.snapshot` (std/collections.md).
+- Retired `std-collections.set.difference.type` (std/collections.md).
+- Retired `std-collections.set.difference.snapshots` (std/collections.md).
+- Retired `std-collections.set.symmetric-difference.type` (std/collections.md).
+- Retired `std-collections.set.symmetric-difference.snapshots` (std/collections.md).
+- Retired `std-collections.deque.ends-copy` (std/collections.md).
+- Retired `std-collections.deque.get-copy` (std/collections.md).
+- Retired `std-collections.deque.snapshot` (std/collections.md).
+- Retired `std-collections.deque.resize` (std/collections.md).
+- Retired `std-collections.deque.copy-on-write` (std/collections.md).
+- Retired `std-collections.heap.collect-surface` (std/collections.md).
+- Retired `std-collections.heap.peek-copy` (std/collections.md).
+- Retired `std-collections.heap.sorted` (std/collections.md).
+- Retired `std-collections.heap.copy-on-write` (std/collections.md).
+- Retired `std-collections.access.get-copy` (std/collections.md).
+- Retired `std-collections.access.first-last-copy` (std/collections.md).
+- Retired `std-collections.access.take` (std/collections.md).
+- Retired `std-collections.access.filter` (std/collections.md).
+- Retired `std-collections.access.reversed` (std/collections.md).
+- Retired `std-collections.access.sorted-by` (std/collections.md).
+- Retired `std-collections.access.extend.self` (std/collections.md).
+- Retired `std-collections.map.insert-clear.copy` (std/collections.md).
+- Retired `std-collections.map.insert-clear.cost` (std/collections.md).
+- Retired `std-collections.set.union.type` (std/collections.md).
+- Retired `std-collections.set.intersection.type` (std/collections.md).
+- Retired `std-collections.set.operations.snapshot` (std/collections.md).
+- Retired `std-iter.list.enumerate.borrow` (std/iter.md).
+- Retired `std-iter.list.enumerate.snapshot` (std/iter.md).
+- Retired `std-json.value.pretty` (std/json.md).
+- Retired `std-json.pretty.layout` (std/json.md).
+- Retired `std-json.encode-pretty.fallible` (std/json.md).
+- Retired `std-net.handles.decl-ref` (std/net.md).
+- Retired `std-result.iter` (std/result.md).
+- Retired `std-result.iter.by-value` (std/result.md).
+- Retired `std-serde.read.data-record` (std/serde.md).
+- Retired `std-serde.read.choice-metadata` (std/serde.md).
+- Retired `std-task.policy.selective-retry.decl.fn-mut` (std/task.md).
+- Retired `std-task.policy.retry.when.fn-mut` (std/task.md).
+- Retired `std-task.policy.selective-retry.layer.fn-mut` (std/task.md).
+- Retired `std-task.policy.retry.when-plain` (std/task.md).
+- Retired `cli.test.doc.location` (cli/command-line.md).
+- Retired `cli.test.report.pass` (cli/command-line.md).
+- Retired `cli.json.test.result.fields` (cli/command-line.md).
+
+### [#2861](https://github.com/HerringtonDarkholme/hd-lang/issues/2861) Owned verifier rejects elaborated bodies it accepts before elaboration
+
+- Run the owned verifier on elaborated bodies (`7ee726dcf`).
+- Follow a value's drop flag and its elaborated cancel drops (`6550f882e`).
+
+### [#2846](https://github.com/HerringtonDarkholme/hd-lang/issues/2846) Trait solver: placeholder numbers saturate at 255 and overlap monomorphization markers from 240
+
+- Give each solver variable its own placeholder number (`9fddad9a1`).
+
+### [#2868](https://github.com/HerringtonDarkholme/hd-lang/issues/2868) Heap lacks clear, extend, drain, retain, append, iter and into_list
+
+- Add deterministic borrowed Heap iteration (`17c60e1b3`).
+
+### [#2891](https://github.com/HerringtonDarkholme/hd-lang/issues/2891) Windows: a missing program's NotFound sometimes waits out the 5 s deadline
+
+- Isolate the missing-program test from runner search paths (`cea20fa78`).
+
+### [#2895](https://github.com/HerringtonDarkholme/hd-lang/issues/2895) Wasm emitter panics on a loop whose `&&` condition reads a list the body writes
+
+- Define a hoisted check's result before its loop's guard (`021b1c01e`).
+
+### [#2898](https://github.com/HerringtonDarkholme/hd-lang/issues/2898) Clean up examples/ and merge the playground examples into it
+
+- Unify public examples and preserve regression fixtures (`2ed03cfa5`).
+- Use builder demangler selection in the web fixture (`f62b6a19f`).
+- Select the LLVM demangler before dependent CI checks (`e683f21e0`).
+- Replace toy examples with nine useful task showcases (`9d29538f4`).
+
+### [#2903](https://github.com/HerringtonDarkholme/hd-lang/issues/2903) A TCP accept after an expired wait fails on macOS CI
+
+- Pass net test timeouts as a Duration, not raw nanoseconds (`4a77ceeff`).
+
+### [#2905](https://github.com/HerringtonDarkholme/hd-lang/issues/2905) Mutation of a field behind a returned pointer is discarded
+
+- Address a method receiver reached through a returned reference (`3767879bf`).
+- Address a method receiver reached through a returned reference (`c7e0f4e63`).
+
+### [#2904](https://github.com/HerringtonDarkholme/hd-lang/issues/2904) Release rejects an own receiver read through nested lists
+
+- Key an inlined receiver's accesses by its lent element's pointer (`fe8637e68`).
+
+### [#2900](https://github.com/HerringtonDarkholme/hd-lang/issues/2900) Restructure bench/: one folder per program, one harness
+
+- Unify benchmark programs and native comparison harness (`e97e9ea25`).
+- Fix relocated inputs in the parallel-emission test (`de25af707`).
+
+### [#2897](https://github.com/HerringtonDarkholme/hd-lang/issues/2897) Find cross-language benchmark suites to port into bench/study
+
+- Add AWFY Havlak loop recognition and native reference ports (`8b0798d06`).
+- Add the AWFY collision-detection benchmark and native references (`9a80047a9`).
+
+### [#2906](https://github.com/HerringtonDarkholme/hd-lang/issues/2906) Release: an inlined receiver on a nested list element loads the element twice
+
+- Load a lent element's pointer once for its loan and its read (`fa3756337`).
+
+### [#2842](https://github.com/HerringtonDarkholme/hd-lang/issues/2842) Compilation cache: 8 concurrent checks write 241 files, and 100 edits grow it to 13.7 MB
+
+- Publish a crowded run's entries into one pack and hold the cap in the command (`f9f9676f4`).
+
+### [#2907](https://github.com/HerringtonDarkholme/hd-lang/issues/2907) lost-write: warn on a write to a copied pattern binding below a reference
+
+- Warn when a write to a copied pattern binding below a reference is lost (`0fc944082`).
+
+### [#2911](https://github.com/HerringtonDarkholme/hd-lang/issues/2911) Text a pure expression formats is built as a string before a builder appends it
+
+- Write a pushed literal's measured pieces into one room of the builder (`55a257f7c`).
+- Write a pushed literal's measured pieces into one room of the builder (`e6244d9da`).
+
+### [#2935](https://github.com/HerringtonDarkholme/hd-lang/issues/2935) A loop reloads and rechecks an element its list and index never change
+
+- Read a loop-invariant matrix row once before its read-only loop (`8a230b139`).
+
+### [#2936](https://github.com/HerringtonDarkholme/hd-lang/issues/2936) A conditional increment branches instead of adding the bool
+
+- Add a conditional update's operand as a select, with no branch (`4113a2868`).
+
+### [#2931](https://github.com/HerringtonDarkholme/hd-lang/issues/2931) Dropping a list of leaf objects releases each through the general path
+
+- Free a list's leaf elements at their last count, with no drain (`559d70bf0`).
+- Free a list's leaf elements at their last count, with no drain (`506666b1f`).
+
+### [#2914](https://github.com/HerringtonDarkholme/hd-lang/issues/2914) List.sort copies every element into a UniqList and back
+
+- Sort Lists directly in their element storage (`b945f15d0`).
+
+### [#2937](https://github.com/HerringtonDarkholme/hd-lang/issues/2937) Port every default bench workload to Rust and Go
+
+- Port the remaining default workloads to Rust and Go (`0c129a778`).
+
+### [#2938](https://github.com/HerringtonDarkholme/hd-lang/issues/2938) Remove Python from the benchmark suite
+
+- Remove Python from the benchmark suite (`0b8b3f521`).
+
+### [#2927](https://github.com/HerringtonDarkholme/hd-lang/issues/2927) A second read of the same map key hashes and probes again
+
+- Reuse saved map probes for repeated builtin-key reads (`f2f63c675`).
+
+### [#2929](https://github.com/HerringtonDarkholme/hd-lang/issues/2929) Explicit and idiomatic rotates are emitted as shifts and masks
+
+- Lower integer rotations to native Wasm operations (`b428031de`).
+
+### [#2923](https://github.com/HerringtonDarkholme/hd-lang/issues/2923) A local constant list is built with one store per element
+
+- Initialize local scalar lists from templates above 2 KiB (`3e9a9a59e`).
+
+### [#2930](https://github.com/HerringtonDarkholme/hd-lang/issues/2930) Truncating a shared list copies the elements it then discards
+
+- Copy only the kept prefix when truncating a shared list (`7f1fa10e1`).
+
+### [#2922](https://github.com/HerringtonDarkholme/hd-lang/issues/2922) Signed division by a constant runs the widened checked path
+
+- Divide nonnegative signed operands unsigned, by multiply where Wasmtime (`9a2d34ec1`).
+
+### [#2920](https://github.com/HerringtonDarkholme/hd-lang/issues/2920) A wide result returned from a branch is copied instead of built in place
+
+- Write a wide result in place through if, match and return (`1fe4962af`).
+
+### [#2940](https://github.com/HerringtonDarkholme/hd-lang/issues/2940) hd bench ports compile in the input that the Rust and Go ports read at run time
+
+- Read benchmark inputs at run time across execution paths (`73a0b70f9`).
+
+### [#2910](https://github.com/HerringtonDarkholme/hd-lang/issues/2910) A callback that becomes known after inlining stays a call with its arguments stored
+
+- Copy a known closure's code into the callee that calls it (`95d69dd0e`).
+
+### [#2925](https://github.com/HerringtonDarkholme/hd-lang/issues/2925) TextBuffer growth copies unused capacity
+
+- Copy only initialized bytes when growing TextBuffer (`c17b21b36`).
+
+### [#2939](https://github.com/HerringtonDarkholme/hd-lang/issues/2939) hd fmt takes only one FILE and skips workspace members
+
+- Format multiple files and selected workspace members (`4cb147562`).
+- Register multi-file fmt fixtures in help and parser checks (`fe5ef355f`).
+
+### [#2946](https://github.com/HerringtonDarkholme/hd-lang/issues/2946) Division test generator underflows at the largest divisor
+
+- Keep the division test's dividends within range at the largest divisor (`d34ccdf13`).
+- Register the division regression in the normal unit target (`df253b4aa`).
+
+### [#2947](https://github.com/HerringtonDarkholme/hd-lang/issues/2947) Formatter adds invalid commas after loop and provider suites
+
+- Format loops and provider bodies as suites inside call arguments (`b3f8548b5`).
+
+### [#2945](https://github.com/HerringtonDarkholme/hd-lang/issues/2945) A newtype base constructor does not unwrap its outer newtype
+
+- Resolve newtype constructors after checking the argument once (`aa1429348`).
+
+### [#2942](https://github.com/HerringtonDarkholme/hd-lang/issues/2942) awfy-json spends 37% in string equality and slicing
+
+- Inline bounded literal string equality (`1dffa2a21`).
+
+### [#2952](https://github.com/HerringtonDarkholme/hd-lang/issues/2952) Profile .cwasm runs with function names in a native profiler
+
+- Name opt-in native Wasmtime profiles (`a62e7c352`).
+
+### [#2949](https://github.com/HerringtonDarkholme/hd-lang/issues/2949) Option.is_none on a field of a &mut parameter stays a call in release
+
+- Inline readers that take a shared reference lent to their call alone (`19f6437e0`).
+
+### [#2948](https://github.com/HerringtonDarkholme/hd-lang/issues/2948) A method call through a *mut dyn field of &mut self retains, loans twice and releases the field
+
+- Borrow reads behind a `&T` parameter across calls and pointer writes (`786806276`).
+
+### [#2956](https://github.com/HerringtonDarkholme/hd-lang/issues/2956) Iterator adapters' next stays a call per element inside fold
+
+- Mark std's iterator adapters' `next` `@inline` (`89236ff2a`).
+
+### [#2954](https://github.com/HerringtonDarkholme/hd-lang/issues/2954) A read through a *mut element computes its address twice, for the borrow check and the read
+
+- Walk a checked pointer's place once for its check and its access (`b61adb9bb`).
+
+### [#2959](https://github.com/HerringtonDarkholme/hd-lang/issues/2959) Forward a dying owned enum payload without a retain/drop pair
+
+- Forward a dying owned enum's payload through its match binding (`6b2b7c1e9`).
+
+### [#2950](https://github.com/HerringtonDarkholme/hd-lang/issues/2950) Attribute awfy-cd's 3.2x gap to Rust on .cwasm
+
+- Inline shared releases of already buffered objects (`5a6bf84c6`).
+
+### [#2958](https://github.com/HerringtonDarkholme/hd-lang/issues/2958) Attribute json's 2.9x gap to Rust on .cwasm
+
+- Keep AOT buffer uniqueness checks in the caller (`1c3112ea9`).
+
+### [#2972](https://github.com/HerringtonDarkholme/hd-lang/issues/2972) Unused-handle cleanup rewalks coercion chains quadratically
+
+- Cache dead-handle coercion origins once (`c41af93ec`).
+
+### [#2941](https://github.com/HerringtonDarkholme/hd-lang/issues/2941) structure-walk looks up each field's compile-time facts at run time
+
+- Fold known fact lookups across useful helper arguments (`92785bacf`).
+
+### [#2960](https://github.com/HerringtonDarkholme/hd-lang/issues/2960) A scalar list element is reloaded immediately after its store
+
+- Forward scalar list reads from their dominating stores (`41a6034f7`).
+
+### [#2962](https://github.com/HerringtonDarkholme/hd-lang/issues/2962) Record full durable intents and results with a strict journal reader
+
+- Add the durable journal: synced rows and a strict reader (`d98f0fdba`).
+
+### [#2963](https://github.com/HerringtonDarkholme/hd-lang/issues/2963) Publish pinned durable runs and append journals to disk safely
+
+- Publish durable runs to .hd/runs and reopen them under one lock (`e9d423389`).
+
+### [#2976](https://github.com/HerringtonDarkholme/hd-lang/issues/2976) Suspending writes through two mutable arguments corrupt list fields
+
+- Keep the locals a suspension's call lends alive until it is driven (`08cecd070`).
+
+### [#2964](https://github.com/HerringtonDarkholme/hd-lang/issues/2964) Resume durable operations through replay and boundary repair
+
+- Journal an embedder's cancel, and replay it into the same cleanup (`1987405e2`).
+
+### [#2981](https://github.com/HerringtonDarkholme/hd-lang/issues/2981) Checked builds leak the bridged Http provider at exit
+
+- Release a root's bridged host providers once its call returns (`ee254fe46`).
+
+### [#2965](https://github.com/HerringtonDarkholme/hd-lang/issues/2965) Keep durable timer deadlines and monotonic time across restarts
+
+- Keep a durable run's monotonic time and its timers across restarts (`5eaa743c1`).
+
+### [#2982](https://github.com/HerringtonDarkholme/hd-lang/issues/2982) Expose empty-Facts defaults before cold metadata queries
+
+- Expose empty serde fact defaults before dynamic lookups (`6ec2b96b4`).
+- Track the outlined serde helper in the purity regression (`4e3a81a19`).
+
+### [#2984](https://github.com/HerringtonDarkholme/hd-lang/issues/2984) An overlapping shared and mutable call argument is accepted
+
+- Enforce disjoint shared and mutable call parameters (`5bf7b7d5c`).
+
+### [#2967](https://github.com/HerringtonDarkholme/hd-lang/issues/2967) Run a durable step in an isolated suspending instance
+
+- Run each step of a test case in a step instance under hd test --durable (`aa00c017a`).
+
+### [#2968](https://github.com/HerringtonDarkholme/hd-lang/issues/2968) Record durable steps and rewrite step declarations at their definition
+
+- Lint a step called by name inside a step (`029a0a6e4`).
+
+### [#2969](https://github.com/HerringtonDarkholme/hd-lang/issues/2969) Add durable run and resume commands with pinned execution state
+
+- Refuse a diverged resume as one diagnostic, and test runs under storage faults (`a274148fb`).
+
+### [#2970](https://github.com/HerringtonDarkholme/hd-lang/issues/2970) Document durable execution guarantees and recovery limits
+
+- Document durable runs as built, and retire the durable design doc (`3b33ca9af`).
+- Document durable runs as built, and retire the durable design doc (`a61156cfa`).
+
+### [#2990](https://github.com/HerringtonDarkholme/hd-lang/issues/2990) Borrowing the unit literal emits poison without a diagnostic
+
+- Borrow the unit literal as a new void object (`48f39e3f3`).
+
+### [#2992](https://github.com/HerringtonDarkholme/hd-lang/issues/2992) Nested inlined mutable receivers falsely panic borrow-conflict
+
+- Preserve borrowed receiver identity through inlining (`0fecb9e66`).
+
+### [#2989](https://github.com/HerringtonDarkholme/hd-lang/issues/2989) Measure a unit-valued map backing for Set
+
+- Use unit-valued map entries for Set (`5869928fc`).
+
+### [#2993](https://github.com/HerringtonDarkholme/hd-lang/issues/2993) Derived Eq on structs and enums walks Structure handles at run time
+
+- Copy an enum field handle's getter in place of its get call (`3699d7353`).
+
+### [#2980](https://github.com/HerringtonDarkholme/hd-lang/issues/2980) route-search runs 1.74x Rust on .cwasm; attribute what is left
+
+- Reuse eager element bounds across references and aggregate copies (`7937e5a0b`).
+
+### [#3011](https://github.com/HerringtonDarkholme/hd-lang/issues/3011) A ## doc comment on a private top-level let is doc-comment-without-target
+
+- Attach a doc comment to a private module binding (`894b888bc`).
+
+### [#2995](https://github.com/HerringtonDarkholme/hd-lang/issues/2995) Remove the compared string.slice special lowering
+
+- Remove named string slice comparison lowering (`bf165dccd`).
+
+### [#3017](https://github.com/HerringtonDarkholme/hd-lang/issues/3017) False borrow-conflict: a &mut list read in require, then written by a callee (boxed or captured caller; release via *dyn)
+
+- Take no loan on a whole read of a captured local reference (`0a1b79362`).
+
+### [#3001](https://github.com/HerringtonDarkholme/hd-lang/issues/3001) Fold null releases in every eligible initializer
+
+- Fold null releases without a std namespace gate (`8006a27a6`).
+
+### [#3021](https://github.com/HerringtonDarkholme/hd-lang/issues/3021) hd doc: the generated HTML has no layout, navigation or highlighting
+
+- Give hd doc pages the website's layout, an outline and highlighted hd (`650966ae0`).
+
+### [#3027](https://github.com/HerringtonDarkholme/hd-lang/issues/3027) Property shrinking conflates callers of outlined std assertions
+
+- Classify property frames by stable item paths (`62caf10c2`).
+
+### [#3000](https://github.com/HerringtonDarkholme/hd-lang/issues/3000) Use the same inlining eligibility for std and user code
+
+- Use namespace-independent inlining eligibility (`0862df000`).
+- Keep float parse input alive without inlining (`0be43e78b`).
+
+### [#3007](https://github.com/HerringtonDarkholme/hd-lang/issues/3007) Devirtualize calls through function pointers in constant records, then delete the std.meta folds
+
+- Fold calls through := bindings; price derived copies per site (`9a8c5c746`).
+
+### [#3002](https://github.com/HerringtonDarkholme/hd-lang/issues/3002) Infer allocator effects instead of trusting four std function IDs
+
+- Infer ordinary allocator writes from their bodies (`6cbb483be`).
+
+### [#3029](https://github.com/HerringtonDarkholme/hd-lang/issues/3029) Importing the same name from two packages reports unknown-name, not a conflict
+
+- Report a use that repeats a module name instead of hiding the name (`b81d9804b`).
+
+### [#3031](https://github.com/HerringtonDarkholme/hd-lang/issues/3031) An unimported capability in an effect row is reported as missing from the row
+
+- Report an unknown row key alone, without missing-requirement after it (`a3580b39f`).
+
+### [#3033](https://github.com/HerringtonDarkholme/hd-lang/issues/3033) Release build panics in own/insert.rs: index 4294967295 out of bounds (closures in two match arms of a generic method)
+
+- Give a deleted closure's sub-body an empty root (`c61cecc00`).
+
+### [#3032](https://github.com/HerringtonDarkholme/hd-lang/issues/3032) hd fmt breaks a keyword-argument closure whose header wraps: the output no longer parses
+
+- Preserve inline closures before a following argument (`de1abee23`).
+
+### [#3028](https://github.com/HerringtonDarkholme/hd-lang/issues/3028) hd doc: include a Markdown file in a doc comment with ## @include("PATH")
+
+- Include package Markdown in documentation comments (`68118d9c7`).
+- Normalize included Markdown diagnostic paths (`1cef6b7cf`).
+
+### [#2912](https://github.com/HerringtonDarkholme/hd-lang/issues/2912) An integer equality chain compiles to a chain of compares, not a jump table
+
+- Branch once on a long dense equality chain of one integer (`c44f599c6`).
+- Branch once on a long dense equality chain of one integer (`71414fa9c`).
+
+### [#3016](https://github.com/HerringtonDarkholme/hd-lang/issues/3016) std.testing: a property passes while every case past the draw limit is silently dropped
+
+- Report property draw overruns and bound recursive generation (`ae5a746d2`).
+- Regenerate testing API references after property reporting changes (`4dc8f6b63`).
+- Update property CLI expectations for draw-limit health failures (`ab0e0a696`).
+
+### [#3004](https://github.com/HerringtonDarkholme/hd-lang/issues/3004) Replace method-name purity shortcuts with resolved effects
+
+- Resolve builtin operations before ownership and Wasm lowering (`02bc71ef3`).
+- Preserve callee body dependencies after intrinsic metadata lookup (`f7e1de22b`).
+
+### [#2999](https://github.com/HerringtonDarkholme/hd-lang/issues/2999) Remove the Display.to_string formatting bypass
+
+- Remove the named Display.to_string formatting bypass (`f53d9b445`).
+
+### [#2996](https://github.com/HerringtonDarkholme/hd-lang/issues/2996) Infer a method keeps a list's length instead of trusting six List methods by name
+
+- Infer list extent preservation from ordinary call effects (`e1a5be347`).
+
+### [#3041](https://github.com/HerringtonDarkholme/hd-lang/issues/3041) for calls an inherent next instead of the Iterator implementation
+
+- Call the Iterator protocol directly when lowering for loops (`e8ab3b445`).
+
+### [#3037](https://github.com/HerringtonDarkholme/hd-lang/issues/3037) The inliner can't use a callee's resolved effects without losing borrowed parameters
+
+- Let the inliner read resolved effects without losing element proofs (`21ff51aad`).
+
+### [#3046](https://github.com/HerringtonDarkholme/hd-lang/issues/3046) An imported type named like a prelude trait (Index) resolves to the trait without an error
+
+- Say how to write a variant when `::` names one (`a2cb743fb`).
+
+### [#2979](https://github.com/HerringtonDarkholme/hd-lang/issues/2979) brainfuck runs 1.96x Rust on .cwasm; attribute what is left
+
+- Keep cold loop preheaders under their existing entry guard (`f41e65173`).
+
+### [#3042](https://github.com/HerringtonDarkholme/hd-lang/issues/3042) string-chars runs 1.4% more instructions on .cwasm: the byte-search skip tests its limit twice (#2921)
+
+- Keep a length's fact across a loop that stores only its index (`c750a6052`).
+
+### [#3015](https://github.com/HerringtonDarkholme/hd-lang/issues/3015) Fold a comparison that a dominating comparison of the same operands decides
+
+- Rest a comparison fact on each operand's own read, per generation (`6c3aec194`).
+
+### [#3050](https://github.com/HerringtonDarkholme/hd-lang/issues/3050) Doc example: a use statement spanning several lines fails to compile
+
+- Keep a multi-line grouped use above a doc test's body (`c91508f02`).
+
+### [#3051](https://github.com/HerringtonDarkholme/hd-lang/issues/3051) hd check panics in dep_results.rs when a type name is passed as a FnMut argument to another package's generic method
+
+- Skip a rejected argument when lining up a callback's results (`681280aa7`).
+
+### [#3049](https://github.com/HerringtonDarkholme/hd-lang/issues/3049) Index with a list-literal key leaves Out unresolved when the type has a second Index impl
+
+- Choose an index or operator instantiation by any key holding open literals (#3049) (`c173c1b67`).
+
+### [#3052](https://github.com/HerringtonDarkholme/hd-lang/issues/3052) Integer literals default to usize before a generic parameter's trait bound can fix their type
+
+- Let a bound that one implementation alone satisfies decide its open literals (#3052) (`a4e01f94e`).
+- Let a generic parameter's call bound that one implementation satisfies decide its open literals (#3052) (`a1cd8fbdf`).
+
+### [#3056](https://github.com/HerringtonDarkholme/hd-lang/issues/3056) A string slice used while its base stays live still counts the base's block
+
+- Lend a shared call result while its source local stays held (#3056) (`ff5df0d79`).
+- Lend a shared call result while its source local stays held (#3056) (`ec90bf4b9`).
+
+### [#2983](https://github.com/HerringtonDarkholme/hd-lang/issues/2983) Skip generic release dispatch for addresses with no owner
+
+- perf(wasm): reuse one owner lookup for generic release (`b49009356`).
+
+### [#3054](https://github.com/HerringtonDarkholme/hd-lang/issues/3054) A continuation line starting with + becomes a silent no-op statement: a polynomial drops its constant term
+
+- Warn on discarded effect-free expression statements (`52bb7455f`).
+
+### [#3055](https://github.com/HerringtonDarkholme/hd-lang/issues/3055) A Float-bounded parameter can't take a scalar-left operator with another right type (T + Complex[T])
+
+- Let a number-bounded left operand take its bound's operator with another right type (#3055) (`1456ce32d`).
+
+### [#3090](https://github.com/HerringtonDarkholme/hd-lang/issues/3090) A closure made inside a crossing closure reads a shared capture as a cell address
+
+- KNOWN_FAILURES: drop crossing-send-captures-cross-unique; #3090's fix covers it (`83da865ca`).
+
+### [#3072](https://github.com/HerringtonDarkholme/hd-lang/issues/3072) A resumed run's time limit can fire during its replay (Windows race)
+
+- fix(runtime): keep resumed deadlines unarmed through instantiation (#3072) (`d70801f61`).
+
+### [#3092](https://github.com/HerringtonDarkholme/hd-lang/issues/3092) Invalid map keys report unsatisfied-trait-bound instead of their map-key diagnostic
+
+- Keep unique impl equations when a bound waits or fails (#3092) (`311502f5f`).
+
+### [#3115](https://github.com/HerringtonDarkholme/hd-lang/issues/3115) A map literal passed to a generic Map parameter cannot infer its types
+
+- Keep unique impl equations when a bound waits or fails (#3092) (`311502f5f`).
+
+### [#3121](https://github.com/HerringtonDarkholme/hd-lang/issues/3121) Borrowed numeric Map index literal is accepted for a string key
+
+- Keep unique impl equations when a bound waits or fails (#3092) (`311502f5f`).
+
+### [#3122](https://github.com/HerringtonDarkholme/hd-lang/issues/3122) A Map literal value defaults before the known component of a generic parameter constrains it
+
+- Keep unique impl equations when a bound waits or fails (#3092) (`311502f5f`).
+
+### [#3133](https://github.com/HerringtonDarkholme/hd-lang/issues/3133) std_rt test files predate the List/Map switch; the std runtime-module test stays ignored
+
+- Migrate the std runtime modules with unique lists and maps (#3133) (`4adec7813`).
+
+### [#3113](https://github.com/HerringtonDarkholme/hd-lang/issues/3113) List.validated() returns Ok in dev, Err in optimized
+
+- fix(std): keep zero-byte rooms non-null and aligned (#3113) (`d536f80b4`).
+
+### [#3084](https://github.com/HerringtonDarkholme/hd-lang/issues/3084) A map literal in an impl-trait return lifts into the hidden Option instead of failing type-mismatch
+
+- Preserve opaque literal-builder arguments (#3084) (`1c2ebaf28`).
+
+### [#3070](https://github.com/HerringtonDarkholme/hd-lang/issues/3070) A literal whose target type fails its bound reports the failure twice
+
+- Attribute literal-bound errors to their construction (#3070) (`9dc03138f`).
+
+### [#3087](https://github.com/HerringtonDarkholme/hd-lang/issues/3087) Clone is automatic: a type is Clone when its members are, as Copy is
+
+- Make Clone automatic for eligible nominal types (#3087) (`df548d81b`).
+
+### [#3030](https://github.com/HerringtonDarkholme/hd-lang/issues/3030) List.sort is 2× NumPy's stable sort; sort_by's closure adds 45%
+
+- Expose primitive comparisons to reference-reader promotion (#3030) (`21e034a19`).
+
+### [#3166](https://github.com/HerringtonDarkholme/hd-lang/issues/3166) Site e2e: five steps fail on main, and no CI job runs website/e2e.ts
+
+- Ship the property engine and gate Pages on browser tests (`62843b349`).
+
+### [#3039](https://github.com/HerringtonDarkholme/hd-lang/issues/3039) Perf: an inlined derived cmp keeps two frame slots and a block nest
+
+- Drop unused block labels after control simplification (#3039) (`f752245bc`).
+- Index block labels once per inliner price walk (#3039) (`5768184d2`).
+
+### [#3159](https://github.com/HerringtonDarkholme/hd-lang/issues/3159) sieve runs 1.75x its pre-migration time on .cwasm
+
+- Omit drop flags for roots with no cleanup reader (`9cf031a38`).
+- Spill isolated aggregates on cold paths for Wasmtime (`b3ecc1562`).
+
+### [#3161](https://github.com/HerringtonDarkholme/hd-lang/issues/3161) nbody runs 1.17x its pre-migration time on .cwasm
+
+- Move invariant range panics behind a loop's zero-trip exit (`618290e03`).
+
+### [#3171](https://github.com/HerringtonDarkholme/hd-lang/issues/3171) Ownership: a store to a disjoint field keeps a counted read's retain/release pair
+
+- Price exclusive copies that save counts only on early exits (`9f25500d3`).
+
+### [#3169](https://github.com/HerringtonDarkholme/hd-lang/issues/3169) A write through a pointer read from a list element conflicts with the list's own owner
+
+- End an element's loan once a write reads its pointer (#3169) (`f7c6cf9d1`).
+
+### Other changes
+
+- Count a borrowed result's guarded exit drop as lent (`0fa6c82a8`).
+- Merge commit '17c60e1b3c436825943a7657d1c815d1632b4210' (`4799943bf`).
+- Merge commit 'cea20fa7898f7f73907432f7a00f81ed5166747b' (`1c557d488`).
+- Merge commit '9fddad9a1fe971df204b08de82f78ee5da5e73c8' (`ebbdaaccb`).
+- Merge commit '6550f882e77c6a478b6bc76dd3f8211bb2e687b4' (`58a1e451f`).
+- Skill: teach suffix literals, and the minutes unit (`5d6686bae`).
+- Merge pull request #2896 from HerringtonDarkholme/skill-suffix-literals (`f9b084410`).
+- Drop the Intel macOS release target (`ef00ff4bf`).
+- Suggest `pass` for an empty `{}` whose value is dropped (`3a1833b05`).
+- Count four release assets in the transfer test (`864e7de04`).
+- Keep a payload member's marker on its member's line in hd fmt (`3596c077b`).
+- Revert "Keep a payload member's marker on its member's line in hd fmt" (`426525bb9`).
+- Keep a payload member's marker on its member's line in hd fmt (`0ecbebf57`).
+- Merge commit 'e683f21e08316eb2025a3c5120007abbb60d549f' (`ae22a1dbc`).
+- Let compute-once cache tests accept a logged stall's bounded duplicate (`e309890d2`).
+- Revert "Address a method receiver reached through a returned reference" (`82d5a298c`).
+- Add PLB2 Sudoku as a licensed constraint-solving benchmark (`b33862dd3`).
+- Merge commit 'b33862dd3b4be715d71a882a2d7d6e5a61d1546a' (`5a18340cb`).
+- Forget a replaced view's segments in a store kept across commands (`2300d3367`).
+- Build a REPL input alone, reading earlier inputs from the session (`f12cd362f`).
+- Lay out only the data a REPL extension reaches, and keep its hash (`c1a24c9e5`).
+- Build a REPL input over the earlier inputs it names (`e94adc387`).
+- Fill a list of plain values with doubling bulk copies (`d427ae35f`).
+- Revert "Build a REPL input over the earlier inputs it names" (`a2e5b5aa4`).
+- Build a REPL input over the earlier inputs it names (`d83f8c47e`).
+- Name the token kinds a REPL input's identifier scan reads (`085100956`).
+- Cleanup: drop the disproved Cranelift claim, fix the bench README link (`d5987dcbe`).
+- Add the pinned LangArena Life benchmark and native references (`e2078b954`).
+- Keep a frame-slot list's buffer and length in locals across its loop (`f0b9b31d3`).
+- Merge commit 'e2078b954ffed99fa8e0a2f1738db5826bd3e431' (`2d52bd291`).
+- Add four published benchmark workloads (`1477fbc64`).
+- Merge commit '9d29538f4ae12456decedea93752d80a25190911' (`5e170132b`).
+- Drop an object whose release glue a mask describes with no glue call (`a832b5bf6`).
+- Call std's retain directly where a retain helper only forwards to it (`3399721ea`).
+- Revert "Call std's retain directly where a retain helper only forwards to it" (`6215c33ec`).
+- Lower test-only primitive Ordering values through joins (`a89393c02`).
+- Call std's retain directly where a retain helper only forwards to it (`81064a140`).
+- Merge commit 'a89393c02c876d0824d7771a76815dae7a3674f5' (`36a3c4c4b`).
+- Leave a shard's folded index out of the concurrent-check cache test (`a31ca5037`).
+- Push computed interpolation values and primitive to_string straight into a builder (`97a044f0d`).
+- Revert "Write a pushed literal's measured pieces into one room of the builder" (`1441eaf77`).
+- Rotate with no branch, and inline the string hash's rotate (`033d32716`).
+- Revert "Rotate with no branch, and inline the string hash's rotate" (`6e11e411d`).
+- Revert "Free a list's leaf elements at their last count, with no drain" (`c8cb65aef`).
+- Rotate with no branch, and inline the string hash's rotate (`0e2e22908`).
+- Port the Benchmarks Game workloads to Rust (`c930c35b5`).
+- Run the mandelbrot Rust port one point at a time (`3b0884898`).
+- Use each language's ecosystem in the Rust and Go bench ports (`709bea197`).
+- Build the binary-trees Rust port from Rc<RefCell> nodes (`dbd7832b2`).
+- Address a frame slot as an offset off the frame base (`db3dadc13`).
+- Drop dominated bounds checks through pure calls and kept lists (`512ccc022`).
+- Drop a mask that only a narrow store reads (`f41c90be0`).
+- Re-bless the sort-storage baseline for frame-slot offsets (`33f76ea0f`).
+- Cleanup: set the runtime goal to 1.5x of native on .cwasm (`0462851d2`).
+- Bound a clamped block end below a list that only fill lent (`d6ff37bd4`).
+- Run a short-circuit's safe right side eagerly when its value is stored (`61badb391`).
+- Add the list header to an innermost loop's element base once (`0a6bc3b62`).
+- Say what rule 22 saves in Cranelift's AArch64 code (`ebc016acd`).
+- Reclaim completed REPL execution epochs from the Wasmtime Store (`8afb86f5a`).
+- Keep rule 13's loop one shape in release and dev (`123d5ccf6`).
+- Borrow through a reference parameter across a write through another (`b4a8c28ce`).
+- Hoist loads through a `&T` parameter out of loops that write (`61fca44fc`).
+- Cleanup: drop resolved hd fmt rows, add input parity to the runtime goal (`c572346ef`).
+- Drop the newtype fixture's format exemption now that loops format as suites (`a2b8ade64`).
+- Durable execution: resume a run after a crash (design) (`33a48f98b`).
+- Mark the durable execution design accepted in the future-work index (`b900824a8`).
+- Name the durable design's host files by their full paths (`ccebe65b4`).
+- Inline readers through elements and keep their caller's parameter exclusive (`36b40e53e`).
+- Inline scalar writers that store through an element (`fa64ea3b6`).
+- Root an inlined writer's places at its caller's unchanged parameter (`8f7d154e9`).
+- Merge current main to include the existing durable-path correction (`9b2c41a3a`).
+- Cleanup: drop the durable design's status and decision dates (`78874ad37`).
+- Run a `&mut self` trait slot's exclusive copy when every call loans it (`31ed46731`).
+- Let the verifier follow a hoisted row's local to its frozen referent (`8cf1a1910`).
+- Close a pointer loan on every exit a known constructor jumps past (`aec384e65`).
+- Bound a cancelled watch's notifies by the time its waiter takes to wake (`2b100d97f`).
+- Pass exclusivity on through a field of a reference parameter (`6e7f6a02f`).
+- Test a derived walk's variant by its tag and drop its unread handles (`1f8eda0d0`).
+- Merge commit '1c3112ea906297c88a530ad3ad7bf39751611eeb' (`97bc859d0`).
+- Merge commit '9b2c41a3aca32451ae520d915b4810328665c4fb' (`60e1a7ac4`).
+- Merge commit '92785bacfb632a41c925caf111e98a0e807ad311' (`b24a9e5a5`).
+- Let a counted element reader inline on wasmtime where its receiver lends a local place (`88ea978f6`).
+- Cleanup: cut closed-issue citations and point the durable doc at its build (`f238d9c20`).
+- Copy derived methods under their own budget on wasmtime (`ed344f35d`).
+- Durable design: replay engines decide recovery per call (`5ea42c2aa`).
+- Durable design: the engine sits on the import boundary, orthogonal to hosts (`f7e08191b`).
+- Fold a variant handle's index and share one derived budget per body (`b833e4448`).
+- Merge commit '41a6034f7250a5b34b1583b44c4e66ef4d6fba96' (`e17c01159`).
+- Keep a held run's pid readable on Windows: lock one byte past it (`2a4e639c3`).
+- Put the durable engine on the import boundary and record tier 1's calls (`7cec7f840`).
+- Give tier 1 its probes and per-call decide, over the hosts' own codec (`03934a18d`).
+- Docs: name the import boundary's interception point and drop a stale claim (`0ed9ff5f2`).
+- Journal a pending start's handle before the guest holds it (`a7338a6d3`).
+- Resume a durable run: replay its journal, repair calls in flight, go on live (`1096d84bb`).
+- Close a durable resume's lost handles: their next use is the domain's closed error (`af6f43a61`).
+- Cut the overlapping-calls crash matrix from its own journal's rows (`f4bf04aaf`).
+- Let the run store cancel a run, list the runs, and find the latest stopped one (`0fd616435`).
+- Start durable runs from the command line and continue them with hd resume (`a7ca06ded`).
+- Pin a durable run's entry and select its providers for that entry on resume (`20f9be5c9`).
+- Specify durable runs on the command line, with their help and conformance (`1cc00877e`).
+- Sync a durable run's file writes before recording them, and record temp names (`ac250c886`).
+- Name the Windows limit of durable directory syncs beside decision 5 (`c8032d1fb`).
+- Meet CI's lints in the durable file syncs and their tests (`30d4cdb7d`).
+- Record no directory sync on Windows, where none is made (`885510807`).
+- Run a step in a step instance: the compiler, std and the hd.step root (`2fa278014`).
+- Run a durable run's step in a step instance on a thread of its own (`055277e7f`).
+- Merge commit '4e3a81a1931252bd6be290ead36901509f70b254' (`bf0406c43`).
+- Refuse a step that cannot cross, and close what a step returns (`b5418e5ee`).
+- Give a step instance the supertrait keys of its entry point's row (`227713e8f`).
+- Cleanup: durable runs are no longer planned in the README and guide (`8474ff3a6`).
+- Panic on a step that starts inside a step instance (`2caa23106`).
+- Size dev-speed's workload so optimized work clears the noise floor (`617644597`).
+- Fetch a missing dependency version once when commands miss it together (`137478f8c`).
+- Record a step as StepBegin and StepEnd, with its instance's calls and its key (`a5292984c`).
+- Test two steps under join! resumed from each stop point (`c3b4af9bc`).
+- Shorten the optional-interpolation fix-its, the metrics' largest diagnostic (`718c4e3f1`).
+- Lift a trailing block written for a crossing parameter (`ff73c523c`).
+- Check an @step function's body as one step of its own (`e1d87acd0`).
+- Show what a step function and a crossing trailing block emit (`053b030c2`).
+- Test that a step's stack or heap exhaustion ends its attempt and its run (`649d1d2e2`).
+- Filter borrow uses before materializing projection paths (`846d6df37`).
+- Merge commit '846d6df37c316d387e4bb709e7a237228071fe27' (`7076c0477`).
+- Revert "Document durable runs as built, and retire the durable design doc" (`d924baecf`).
+- Check a compound element store's uniqueness before its read (`f022169eb`).
+- Prove a list field's dominated bounds check through a reference (`029a4b9d7`).
+- Collect a list's field path without an unreachable arm (`c3834c270`).
+- Count a compared string slice through the page table (`1d027e373`).
+- Lower every string.slice call in place on wasmtime (`9221f5d9b`).
+- Keep borrowed parameters' uniqueness checks and rows out of each other's loops (`a037fc531`).
+- Verify disjoint parameters' borrows and keep a deferring inner loop's check outside (`26bc981c7`).
+- Format the disjoint-parameters conformance case (`d0fa50057`).
+- Revert the in-place lowering of string.slice (`5613753bf`).
+- Make check-change review every new known std item (`431c292c4`).
+- Merge commit '5869928fcb3d7d9f03fe0af8e3cf6d3be6bd9b15' (`dfe98071e`).
+- Fold a tag test a dominating test on the same place decides (`052882e92`).
+- Devirtualize calls through built-once records; drop the std.meta get and holds folds (`988ac29af`).
+- Inline string.slice in std and keep its refusals cold (`f77bc4095`).
+- Merge commit '8006a27a6a7c4838d8caff62e3f90c080758c881' (`c4c7659e2`).
+- Merge commit '62caf10c20989c312041b6ab771b714337d736b1' (`d8a77d93c`).
+- Merge commit '6cbb483be483eee4d48f082b92efb5c193817ee0' (`0f7660172`).
+- Recompute capture facts from the closures and loans inlining leaves (`148bf6ee2`).
+- Merge commit '0be43e78b722be16679163b768bc9739ae08d99b' (`7c5eead77`).
+- Test the live callback environment, not a dead shared row (`49c3680d0`).
+- Merge commit 'de1abee23c343fe578ab57dbe6abb860780d46dc' (`39a958aca`).
+- Merge remote-tracking branch 'origin/lane/3018-capture-facts-2' (`063073d1d`).
+- Cut off rechecks at an unchanged interface (#2986) (`cc80c38b0`).
+- Cleanup: dev inlining and capture-flag docs after #3000 and #3018 (`f71c41cba`).
+- Name a reference parameter's place in its inlined copy (`ab434ffdd`).
+- Delete an allocation nothing reads, closures included (#3022) (`5c7a3859c`).
+- Lower source calls of the std count primitives through their shims (#2985) (`ca331c8e9`).
+- Fold comparisons and bounds checks a dominating comparison decides (`321f532a3`).
+- Rebless the reworded inlined `&self` receiver case (`5829e2093`).
+- Know a package host's Result by its declaration, not its path text (`46cf6e415`).
+- Revert "Delete an allocation nothing reads, closures included (#3022)" (`f7afaf1ce`).
+- Revert "Branch once on a long dense equality chain of one integer" (`adcb5329c`).
+- Merge remote-tracking branch 'origin/lane/3018-ref-param-2' (`bde9df528`).
+- Merge commit '1cef6b7cf230f3b9b8e1a4dfe6acaf8feb65b7c1' (`2a1f42586`).
+- Delete an allocation nothing reads, closures included (#3022) (`a3302294b`).
+- Merge remote-tracking branch 'origin/lane/2912-switch-tables' (`565682a94`).
+- Sort without a branch per comparison (#3030) (`950d6fdee`).
+- Loop a call of a function itself that only wrapping adds take (#2915) (`38595ce61`).
+- Fold a top-level let that nothing reassigns as a constant (#3026) (`837b35cd4`).
+- Merge commit 'ab0e0a6960' (`7d4440bee`).
+- Merge remote-tracking branch 'origin/lane/2915-accumulator-recursion' (`cdc7c074c`).
+- Merge remote-tracking branch 'origin/lane/3026-let-constants' (`4012646a6`).
+- Merge commit 'f7e1de22bdbb532b18298e387d3cc517af9232e2' (`063cfbf9c`).
+- Compute a match that only picks a constant from the tag (#3024) (`38e8e56e4`).
+- Skip byte-search loops ahead 16 bytes at a time in SIMD128 (#2921) (`876aa4ff6`).
+- Carry a loop's uniqueness check to the next update loop (#2919) (`f85fd069e`).
+- Keep a closure's environment in the frame when its value stays there (#2918) (`e2d661fc4`).
+- Merge remote-tracking branch 'origin/lane/2919-carried-uniqueness' (`9fefce554`).
+- Merge remote-tracking branch 'origin/lane/2918-stack-closure-env' (`9dee557bb`).
+- Drop the closure-env benchmark #2918 added (`2d4c3e5ea`).
+- Window every enum-tag br_table at V8's 65,520 entries (#3036) (`e540e3fa9`).
+- Thread an optional's tag test onto the condition that set it (#2926) (`bd6a74044`).
+- Wasm: version loop checks on affine indices of the header's counter (#2917) (`b2f801504`).
+- Merge remote-tracking branch 'origin/lane/2917-bounds-versioning' (`b26bfc9dc`).
+- Merge commit 'f53d9b44527ec5aed1a77fb2e0185636bd14f96c' (`5c94cbb4c`).
+- Write a float times 2.0 as an add for wasmtime (#2934) (`af153061c`).
+- Delete a dropped load buried under a struct read's other leaves (#2928) (`fd1823a21`).
+- Cancel a retain and a release of one value in one block (#2932) (`895c29803`).
+- Merge remote-tracking branch 'origin/lane/2928-dead-field-loads' (`bf05dbabd`).
+- Merge remote-tracking branch 'origin/lane/2932-adjacent-count-pair' (`1234e6ff0`).
+- Take no loan for a field through a reference parameter (`7a53ae552`).
+- Merge remote-tracking branch 'origin/lane/3018-field-loan' (`5fa3038c9`).
+- Rebless the captured-struct reference case after #2918 (`c1521b245`).
+- Merge commit 'e1a5be347b062843ca4b87195bba0a4a2f55ddb3' (`b2429ee5b`).
+- Merge remote-tracking branch 'origin/main' into lane/3037-resolved-effects (`b49e25452`).
+- Pin the element binding proof's neighbours after merging main (`263f6c48c`).
+- Keep an in-loop if whose else branch rejoins it (`5e102530e`).
+- Merge remote-tracking branch 'origin/lane/3040-keep-loop-if' (`569aabbf9`).
+- Give the inliner resolved effects that no walk's timing changes (`185c1ade4`).
+- Keep a dominated bounds fact across a store to a local (`5a038c6f3`).
+- Read the effect cycle's program from .hd files (`0e248b681`).
+- Merge origin/main into lane/3037-deterministic-effects (`595a98bf0`).
+- Cleanup: retire HEGEL_PORT.md after #3016 (`19b08b83d`).
+- Reserve a frame only in the region that uses it (rule 26) (`40ce2a1ef`).
+- Merge commit 'f41e6517388c581ec3d08f75fa1d002286640d3f' (`f2b0040fe`).
+- Lend a payload reference through a read-only parameter (SROAArgValues) (`ab48b81d5`).
+- Keep the warm-decode test's inlined body unchanged across its edit (`804d4e0e7`).
+- Merge remote-tracking branch 'origin/lane/3037-deterministic-effects' (`8f1216d4d`).
+- Merge remote-tracking branch 'origin/lane/3015-split-since' (`bb64c75ac`).
+- Price a callee after its own simplification (#3034) (`ed1800b4c`).
+- Share the dead sub-body parameter clearing as Body::clear_sub_params (`c39581033`).
+- Leave dominated tests to the site, and follow a bound address through its walker (#3034) (`681f97519`).
+- Merge remote-tracking branch 'origin/lane/3034-site-passes' (`438950471`).
+- Revert "Let a bound that one implementation alone satisfies decide its open literals (#3052)" (`dbc206afa`).
+- Declare a view result in the intrinsic table, not by name (#3056) (`fcb6f6cfa`).
+- Revert #3056: the borrowed-view rule leaks blocks in checked builds (`dbf6bc0be`).
+- Record the count increase from reverting #3056 (`0ddd31226`).
+- Merge remote-tracking branch 'origin/lane/3056-borrowed-views-2' (`95ad97822`).
+- Merge commit 'b490093565da3146d595c3d612a6b552a4e7be72' (`6eb3860cb`).
+- Merge commit '52bb7455f602484c34fff2c7edee468a90c0eaf2' (`9ce0c0674`).
+- Merge remote-tracking branch 'origin/lane/3055-scalar-left-operator-2' (`d9dbada40`).
+- Mark two bench traits as not requiring Copy (#3059) (`d98ef4a95`).
+- Migrate lang/traits conformance cases off implicit List Copy (#3059) (`39e73cdba`).
+- Pass readonly-comparison's lists by shared reference (#3059) (`1e89dc330`).
+- Merge remote-tracking branch 'origin/lane/3059-mig-bench-1' (`b96cfb1aa`).
+- Add the Clone trait, with a Copy fallback and @derive(Clone) (#3059) (`0b3aee3c5`).
+- Offer .clone() at the move for a use of a moved Clone binding (#3059) (`c0e3e1450`).
+- Merge remote-tracking branch 'origin/lane/3059-mig-bench-2' (`f56e309c2`).
+- Borrow retained collections in hd-lang skill examples (`b0a1acbd2`).
+- Merge remote-tracking branch 'origin/lane/3059-c2a-clone-fix-2' (`e315e4156`).
+- Merge commit 'b0a1acbd2c5d8bdfbdd465d5657e813bab753fc2' (`4aada0056`).
+- test: borrow retained collections in std cmp fixtures (`c370bc954`).
+- Merge commit '39e73cdbae' (`90f6a8b3e`).
+- Borrow retained collections in website HD examples (`2331fe73a`).
+- Loop over &C and &mut C through Iterable impls of the reference (#3059) (`71b305d75`).
+- Merge commit '2331fe73a24f495be9ac5dd1cb002a41761e244c' (`0eaa5566f`).
+- Optional injection moves its operand into the optional (#3059) (`db400905a`).
+- Merge commit 'c370bc954846c43a51543b9cf56346be6a1deb49' (`114d30bc7`).
+- Build list and map literals through literal traits, with @literal_default (#3059) (`519785cb7`).
+- Migrate lang/types conformance cases off implicit List Copy (#3059) (`13c099ee6`).
+- Leave impl-trait-value-copy for the copy-rule rewrite (#3059) (`3844ebfec`).
+- Index a trait-indexed place again in place (#3059) (`4c3ead2ca`).
+- Clone a collection whose element type a literal has yet to settle (#3059) (`ebb6bb79f`).
+- Merge remote-tracking branch 'origin/lane/3059-mig-types-2' (`93cf0bb70`).
+- Merge remote-tracking branch 'origin/lane/3059-c2b-literals' (`f57745f54`).
+- Migrate lang conformance cases to forms valid under unique lists (#3059) (`99b5884d2`).
+- Fold no read of a local a call may have captured the address of (`05477b4c4`).
+- Add std.mem: replace, swap and take (#3059) (`67eefe683`).
+- Copy std.mem's replace, swap and take into their callers (#3059) (`4e437f234`).
+- Move havlak's old buckets out with std.mem.replace (#3059) (`6fa0456a2`).
+- Inventory std.mem's spec example (#3059) (`4c3f04686`).
+- test: migrate diagnosed std fixture ownership (`d49ed96ce`).
+- Revert skill borrows without a reported diagnostic (`25f699f89`).
+- Restore the undiagnosed website map example (`32927a3ee`).
+- Format the literal-collection clone case (#3059) (`bdc0b2caa`).
+- WIP: relax std Copy bounds for #3059 migration (partial, hand-off to chat) (`e424321e0`).
+- Migrate conformance cases off implicit List and Map Copy (#3059) (`96764519a`).
+- Restore a generated pointer-loan case and format a migrated one (#3059) (`dea48ae97`).
+- Merge remote-tracking branch 'origin/lane/3059-std-mem-3' (`48b611659`).
+- Merge remote-tracking branch 'origin/lane/3059-mig-lang-1' (`7c23c14c7`).
+- Merge remote-tracking branch 'origin/lane/3059-c2d-index-places' (`5b8953cea`).
+- Read a Copy type's builtin clone as the copy it is (#3059) (`187ba2e9d`).
+- Merge remote-tracking branch 'origin/lane/3059-clone-copy' (`38707aed8`).
+- Cross collections at the host boundary through traits (#3059 C2e) (`d0f190d16`).
+- Pin nested-index receivers in every expression context (#3059 C2f) (`5006fb20f`).
+- Merge remote-tracking branch 'origin/codex/3059-ready-std-batch-20261211' (`28dc68e8f`).
+- Render the std.mem spec page on the site (`8575162ea`).
+- Name the C2e host providers' callback parameters (`2e315c989`).
+- Merge branch 'c2e-land' (`4e9063df5`).
+- Merge remote-tracking branch 'origin/lane/3059-c2f-index-contexts' (`5d5fc12fa`).
+- Rename Iterable's consuming method to into_iter (#3059) (`72eda291d`).
+- Copy bench templates with .clone() (#3059) (`509a8b144`).
+- End a scoped closure's shared capture at its last use (#3059 C3) (`2fc285659`).
+- Cleanup: 17.9 GiB of build output, 2 worktrees, ~60 local and 6 remote branches; #3058 closed; 16 issues linked as blocked by #3059 (`36d3fd550`).
+- Merge remote-tracking branch 'origin/lane/3059-bench-clone' (`2a4307937`).
+- Prepare std and its callers for unique lists and maps (#3059) (`047f210ee`).
+- Keep tool test providers on the stage0 FsRead ABI (#3059) (`ffef2969c`).
+- Borrow sensor readings across iterator rounds (#3059) (`91582ffc4`).
+- Exercise mutable Command terminals and independent clones (#3059) (`9985ef351`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-captures' (`02f907447`).
+- Share the scripted environment with the host example (#3059) (`c6834c9ea`).
+- Allow mutable Command.run in the metrics timeout callback (#3059) (`fc52eb0fa`).
+- Merge remote-tracking branch 'origin/codex/3059-pkg-a-6' into lane/3059-pkg-a-int (`e09b1ddca`).
+- Integrate package A: fold Facts.find through &self; adapt tests (#3059) (`5ac53e70a`).
+- Migrate HTTP, remote, URL, filesystem and validation callers (#3059) (`9f829c54b`).
+- Pass the built Command as *mut to the wasmtime show! probe (#3059) (`2c3912cd5`).
+- Migrate generic, reference and pattern fixtures (#3059) (`9fb86029d`).
+- Fix into_iter rename fallout: metrics template and std formatting (#3059) (`5f1e004e9`).
+- Migrate CLI fixtures and three benchmark callers (#3059) (`c74fee784`).
+- Verify a lent parameter's writes as the lending decision counts them (#3059) (`8d2198000`).
+- Migrate std callers and preserve independent buffers (#3059) (`deaebfc30`).
+- Borrow generic inputs and preserve language case diagnostics (#3059) (`03893f23b`).
+- Migrate query parameters and filesystem fixtures (#3059) (`04db05272`).
+- Construct owned commands in CLI fixtures (#3059) (`fea90dc13`).
+- Merge package A with Iterable.into_iter (#3062, #3059) (`c3d92b463`).
+- Merge remote-tracking branch 'origin/codex/3059-pkg-c-1' (`594a67e6e`).
+- Use the consuming iterator method directly in stage cases (#3062) (`acb6eb8b2`).
+- Merge remote-tracking branch 'origin/codex/3059-pkg-b-2' into lane/3059-pkgs-batch (`4b3cd7503`).
+- Merge remote-tracking branch 'origin/codex/3059-pkg-c-2' into lane/3059-pkgs-batch (`3ca6e093c`).
+- Merge remote-tracking branch 'origin/codex/3059-pkg-d-1' into lane/3059-pkgs-batch (`e5889e6fb`).
+- Merge remote-tracking branch 'origin/codex/3059-pkg-e-1' into lane/3059-pkgs-batch (`c98de7e95`).
+- Merge remote-tracking branch 'origin/codex/3059-pkg-e-2' into lane/3059-pkgs-batch (`7dbf63b41`).
+- Merge inline-borrow and resolve Iterable.into_iter for boundary crossings (#3062) (`c0e5d2b07`).
+- Refresh borrowed iteration and cursor_then_push stage outputs (#3062) (`44fe77657`).
+- Derive Clone for eight std snapshot types (#3063) (`b08c045c0`).
+- WIP C3 switch: List and Map become the std structs (std side) (`37ebea768`).
+- Delete the builtin List and Map from the compiler (#3059 C3) (`359067071`).
+- Move std's own callers onto the List and Map structs (#3059 C3) (`13a0539c1`).
+- Fold Facts.find over the list literal protocol (#3059 C3) (`0f4bd434b`).
+- Give string bytes and task frames std shapes (#3059 C3) (`307adf610`).
+- Expect an IndexSet place's value type in an indexed store (#3059 C3) (`ca4c1e007`).
+- Nest newtype conversion depth tests through Option and Result (#3059 C3) (`622e96cc6`).
+- Restore list spread conversion and literal item joins (#3059 C3) (`8dd6ad832`).
+- Borrow member facts in structure-walk instead of cloning them (#3059) (`8b9d72b4e`).
+- Finish the into_iter rename in the moved std collections (#3059 C3) (`ac6774b91`).
+- Make List[Self] a newtype derive position finding (#3059 C3) (`6c7711f15`).
+- Specify borrowed and consuming collection operations and refresh the switch API (#3067) (`9a72ddd3e`).
+- Lend a list frame its tasks instead of boxing them (#3059 C3) (`dac404014`).
+- Drop the list helpers from the cold-path call test (#3059 C3) (`b48bee88b`).
+- Back out the borrowed Facts.find fold; it proved the wrong slot (#3059) (`692ab6a8a`).
+- WIP C3 switch: List and Map become the std structs (std side) (`27cc51857`).
+- Delete the builtin List and Map from the compiler (#3059 C3) (`7a4081481`).
+- Move std's own callers onto the List and Map structs (#3059 C3) (`18876f453`).
+- Fold Facts.find over the list literal protocol (#3059 C3) (`8a42a0de0`).
+- Give string bytes and task frames std shapes (#3059 C3) (`f4d33f588`).
+- Expect an IndexSet place's value type in an indexed store (#3059 C3) (`371c87eb3`).
+- Nest newtype conversion depth tests through Option and Result (#3059 C3) (`ce141e288`).
+- Restore list spread conversion and literal item joins (#3059 C3) (`8c8120470`).
+- Finish the into_iter rename in the moved std collections (#3059 C3) (`86185095e`).
+- Make List[Self] a newtype derive position finding (#3059 C3) (`d95c53878`).
+- Lend a list frame its tasks instead of boxing them (#3059 C3) (`ca3d0370b`).
+- Drop the list helpers from the cold-path call test (#3059 C3) (`615e9744d`).
+- Answer a task frame's pointer type as a stage bug, not unreachable (#3059 C3) (`de4612b9f`).
+- Describe List and Map as std structs in the compiler docs (#3059 C3) (`2c5b6c7ac`).
+- Accept the migration batch's count cost (#3059) (`0c3932a36`).
+- Borrow byte buffers and move pending file and stream data (#3066) (`8ade92faa`).
+- Move deque slots and borrow shared traversal inputs (#3066) (`2616723b7`).
+- Borrow JSON and reflection data and permit unique serde elements (#3066) (`d19360613`).
+- Preserve HTTP request history and independent response replays (#3066) (`36e742af2`).
+- Share immutable property run records and move shrink candidates (#3066) (`7b29ecdcd`).
+- Merge codex/3059-c3-std: std bodies and the property engine (#3066) (`dd1a714c2`).
+- Merge codex/3059-c3-spec-std: std spec and API pages for the switch (#3067) (`d0ae3c1c2`).
+- Borrow byte inputs for encoders, checksums and digests (#3064) (`e79523154`).
+- Borrow query records, validation lists and buffered writes in std fixtures (#3064) (`7c1870e27`).
+- Report a payload moved out of a field behind a reference (#3059 C3, #3066) (`00bc9597c`).
+- Re-bless the proven-fact-lookups baseline without the borrowed find fold (#3059) (`0b992dc0a`).
+- Count the tags left after NewList and NewMap (#3059 C3) (`12e14ac2f`).
+- Lend a match scrutinee or spread that is not copied (#3059 C3, #3066) (`e086dae69`).
+- Merge lane/3059-a-into-4: the proven-fact-lookups baseline without the fold (#3059) (`044d2d6d3`).
+- Merge codex/3059-byte-borrows: std byte inputs borrow (#3064) (`8b05e34b2`).
+- Leave the byte-borrow BREAKING entry to lane B's C3 entry (#3059) (`999191ab7`).
+- Preserve inference and borrow search inputs in six B/D fixtures (#3064) (`3d39164a7`).
+- Borrow three std payloads matched through a reference (#3059 C3) (`01b7ba8f3`).
+- Merge codex/3059-pkg-c-3: std fixture callers borrow (#3064) (`f953feeec`).
+- Borrow reference models and retain iterator test lifetimes (#3064) (`ac7387f0b`).
+- Merge codex/3059-pkg-d-5: language, text and Set fixtures (#3064) (`32e04f319`).
+- Std states the Copy bounds it used to get by default (#3059) (`8ca7607dc`).
+- Type parameters and trait Self are not Copy by default (#3059) (`dc37087bb`).
+- Merge remote-tracking branch 'origin/codex/3059-pkg-d-4' (`578ebcf37`).
+- Merge remote-tracking branch 'origin/main' into lane/3059-flip (`d550dc606`).
+- Let a Map key and a Set element be any hashable type (#3059 C3) (`3503c9466`).
+- Merge origin/main (package A) into the flip (#3059) (`f7204eddb`).
+- Move and borrow std bodies under unique collections (#3066) (`58ca4bc95`).
+- Remove redundant clones from benchmarks and fixtures (#3065) (`0899017b2`).
+- Remove redundant clones from language fixtures (#3065) (`7c8ddf083`).
+- Remove redundant clones from std conformance fixtures (#3065) (`14a4a19b3`).
+- Remove redundant clones from HTTP, iteration and remote fixtures (#3065) (`97894af71`).
+- Remove redundant clones from remote, validation and task fixtures (#3065) (`dea525bb8`).
+- Let a Map key and a Set element be any hashable type (#3059 C3) (`09a1db3ca`).
+- Write the migrated fixtures with List and Map (#3059 C3) (`d56ac623b`).
+- Tests and benches state the Copy bounds they used to get by default (#3059) (`38eb46c67`).
+- Choose a generated body's bound calls at its concrete type (#3059 C3) (`d4da2ef65`).
+- Order a module cycle through another module's impl methods (#3059 C3) (`93bea9fcb`).
+- Merge remote-tracking branch 'origin/main' into lane/3059-flip (`f654e6df8`).
+- Let a temporary hold its site loan; delete the element loan paths (#3059 C3) (`6beb0f9eb`).
+- Match an @helper path whatever its parameters' bounds (#3059 C3) (`8f8bac524`).
+- Initialize a constant top-level binding before any statement (#3059 C3) (`a41e426cf`).
+- Name the std List and Map functions in the hd_wasm helper selections (#3059 C3) (`381caaa6a`).
+- Merge main (the generic Copy flip) into the switch (#3059 C3) (`591859be6`).
+- Delete every ?Copy, which no longer relaxes anything (#3059 C3) (`d27edcfe5`).
+- Spec List and Map as moved values with Index/IndexMut element access (#3059) (`8f20b2020`).
+- Pin the TIR wire bytes with a constant-initialized binding (#3059 C3) (`477f5af22`).
+- A default borrows the earlier arguments (#3059 C3) (`3ce17b4cf`).
+- Merge the C3 spec (lane B) into the switch (#3059 C3) (`a9f19f17a`).
+- Clear the switch-8 known failures and cite the default borrow rule (#3059 C3) (`29f6dd732`).
+- Merge chat's std-2 into the switch (#3066) (`9489b287c`).
+- Build each Member of a members directory, rather than copy one (#3059 C3) (`14831c70a`).
+- Spec List, Map, Set and Deque as unique values in the std tier (#3059 C3) (`fc4bdf905`).
+- Lend the variant directory to Source.variant (#3059 C3) (`0a35d6b2f`).
+- Merge lane B's std-tier C3 spec into the switch (#3059 C3) (`b8f0603e5`).
+- State the C3 ownership design in the compiler docs (#3059 C3) (`267caddf3`).
+- Pin the lent variant directory and unit, tuple and deque clones (#3059 C3) (`8cec8adf9`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-docs' into lane/3059-c3-switch-6 (`53ef9d272`).
+- Rename the UniqList and UniqMap stage cases to List and Map (#3059 C3) (`f59a8a3a4`).
+- Keep a lent &self parameter's local kind wherever a value holds it (`9a41c7e58`).
+- Share one fact list through every copy of Facts (#3059 C3) (`091e87904`).
+- Report a retained copy of a non-copyable value as an internal error (#3059 C3) (`c9227fe8e`).
+- Format the conformance fixtures the last changes left unformatted (`53d020258`).
+- Reject a move out of a top-level binding, with a clone fix-it (#3059 C3) (`4f559a48b`).
+- Clone a reference to a trait value by its own Clone, not its table (#3059 C3) (`82230080a`).
+- Migrate std's test blocks to unique lists (#3059 C3, #3073) (`0eaad61b0`).
+- Report a payload a match moves out of a list element (#3059 C3) (`e5ebe9ed7`).
+- Name the owning list iterator in two impl-ownership fixtures (#3073) (`5e981fd1e`).
+- Lend elements and non-copied error members instead of copying them (#3059 C3) (`010fc48ec`).
+- Move a spread's kept unique fields out of its source (#3059 C3) (`d884b0d9f`).
+- Drop the closes of a loan whose arm a decided switch drops (#3059 C3) (`0e6a0349e`).
+- Make a shared enum field a read-only place (#3059 C3) (`04de22beb`).
+- Index a list by any unsigned width through a sealed Unsigned trait (#3059 C3) (`92c14b839`).
+- Reject a literal key the chosen impl's head makes a non-number (#3059 C3) (`c8fc665d4`).
+- Pin the Unsigned list index with a std/num fixture (#3059 C3) (`16d690776`).
+- Lend Error.source from &self, with Walker[S, 's] lending at the value's lifetime (#3059 C3) (`b6b74c8e5`).
+- Give borrowed list chunks a fresh spec rule ID (#3067) (`c7dc580cb`).
+- Loops keep list literals open, stores reach returned places, element copies outlive a list move (#3059 C3) (`3cbfa21f8`).
+- Migrate the hd_driver stage fixtures to unique List and Map (#3073) (`042549889`).
+- Drop the prove tests of the builtin-list proofs the switch removed (#3059 C3) (`372e7df60`).
+- A store through a list's slot pointer reaches the list's own local (#3059 C3) (`c473816ea`).
+- Merge branch 'codex/3059-sw-spec-std-2' of github.com:HerringtonDarkholme/hd-lang into lane/3059-c3-switch-6 (`03707aa89`).
+- fix(std): validate Set and Deque elements (#3075) (`9dba63c05`).
+- A lent pointer's loan is an access even after its call inlines away (#3059) (`d2d2151b1`).
+- Bless the hd_check stage baselines for unique List and Map (#3059 C3) (`5d6a6f035`).
+- Merge branch 'lane/3059-splice' of github.com:HerringtonDarkholme/hd-lang into lane/3059-c3-switch-6 (`41d4d29b6`).
+- Merge branch 'codex/3059-sw-validate' of github.com:HerringtonDarkholme/hd-lang into lane/3059-c3-switch-6 (`8751f9755`).
+- The remote dispatcher lends its frame head to serve_args (#3059 C3) (`f18f81e63`).
+- Frame copies and parameter referents pass the ownership verifiers (#3059 C3) (`2678f0f11`).
+- A pointer's owner is a must fact: only a drop-owning local's field is one (#3059 C3) (`4629c8b1e`).
+- test(collections): migrate List method fixtures to moves (#3076) (`715d9ab2e`).
+- Migrate passing driver workloads to unique collections (#3078) (`23ccd56e5`).
+- A closure that is not Copy moves into its function value (#3059 C3) (`17b876475`).
+- Merge branch 'codex/3059-sw-moves-1' of github.com:HerringtonDarkholme/hd-lang into lane/3059-c3-switch-6 (`a2ad7aee5`).
+- Merge branch 'codex/3059-sw-workload-1' of github.com:HerringtonDarkholme/hd-lang into lane/3059-c3-switch-6 (`0e446e9e9`).
+- Point stale rule citations at the current rules (#3059 C3) (`fd6a49682`).
+- fix(std): migrate CLI and property inputs to unique Lists (#3080) (`40f6972e0`).
+- Host-operation intrinsics and the worker and step roots record their codecs (#3059) (`55922ae26`).
+- Merge commit '0e446e9e9c' into lane/3059-f (`d2d571149`).
+- test(collections): migrate borrowed traversal and snapshots (#3076) (`f74d650b3`).
+- A conformance build that hits an internal error fails (`30284e82c`).
+- A constant in a static slot has its value before its cycle's first statement (`c609d1d53`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-cli-1' into lane/3059-c3-switch-6 (`4d8623058`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-moves-2' into lane/3059-c3-switch-6 (`e11e8b688`).
+- Merge remote-tracking branch 'origin/lane/3059-f-1' into lane/3059-c3-switch-6 (`714a801f6`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-moves-2' into lane/3059-integrate (`3804aa75f`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-cli-1' into lane/3059-integrate (`3f8789975`).
+- Merge remote-tracking branch 'origin/lane/3059-f-1' into lane/3059-integrate (`f26585d4d`).
+- Migrate spec examples to owned and borrowed collections (#3078) (`a22a69b55`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-workload-2' into lane/3059-integrate (`1c66af3ba`).
+- fix(cli): finish unique collection fixture migration (#3080) (`fec1a3a4a`).
+- The release-edit tests lend a string, which List no longer is (`f6b169140`).
+- Delete the Drop snapshot boundary test, whose snapshot C3 removed (`177bb6715`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-switch-25' into lane/3059-c3-switch-6 (`e1ae4eb4f`).
+- The map seed test reads the inline Map layout and clones its copy (`3f52ab93c`).
+- test(std): recover CLI, remote and validation migrations (#3076) (`09f4fdce2`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-moves-3' into lane/3059-integrate (`08427d69c`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-cli-2' into lane/3059-integrate (`e285daf50`).
+- A supplied-body intrinsic takes its arguments by its declared parameters (#3059) (`32861b1bd`).
+- Merge branch 'lane/3059-c3-switch-27' of github.com:HerringtonDarkholme/hd-lang into lane/3059-f (`bdd6905b1`).
+- Migrate function fixtures to unique List and Map values (#3076) (`f40503dec`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-lang-1' into lane/3059-integrate (`31cfd331c`).
+- Refuse a retain of a unique value at compile time (`75aadf17a`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-switch-29' into lane/3059-f (`9f72ae94f`).
+- fix(bench): migrate native gate workloads to unique collections (#3077) (`40ed928a9`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-native-1' into lane/3059-integrate (`99d6f6edb`).
+- Merge switch-28 for the language fixture migration (#3076) (`155df5bc6`).
+- fix(bench): preserve generated scale list inputs (#3077) (`2e4004cb0`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-native-2' into lane/3059-integrate (`6b3832768`).
+- fix(std): complete explicit collection Clone support (#3076) (`0bbec6cad`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-moves-4' into lane/3059-integrate (`301bfbb83`).
+- A function value a generic call returns passes at its argument's written lifetimes (`d27c3234c`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-switch-33' into HEAD (`f06c3b89e`).
+- A call borrows a function value that is not Copy from its place (#3059 C3) (`3647bba85`).
+- Migrate expression fixtures to unique collection values (#3076) (`cd181cee7`).
+- Migrate reference fixtures to explicit collection ownership (#3076) (`fddb0214f`).
+- Count a List level as one level of the program's type (`9a6b3e440`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-switch-34' into lane/3059-f (`a0dc743ee`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-lang-3' into lane/3059-integrate (`04f9ab380`).
+- #3076 Migrate 26 language fixtures to explicit borrowing and snapshots (`2961c9972`).
+- An opaque result is Copy only when its trait implies Copy (#3059 C3) (`85a009303`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-switch-36' into HEAD (`80b5e6576`).
+- #3076 Migrate final module and generic fixtures to unique collections (`89d604627`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-lang-5' into lane/3059-integrate (`2fa4863cd`).
+- #3076 Migrate 16 std archive, crypto and observing fixtures (`b356d5f3e`).
+- Merge remote-tracking branch 'origin/lane/3059-f-4' into lane/3059-integrate (`df46321c8`).
+- Frame origins: a copied reference borrows its referent, a call result reaches what its arguments hold (#3059 C3) (`9679fdc4d`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-switch-39' into lane/3059-c3-switch-6 (`0f5f3d95d`).
+- fix(std): move non-Copy Heap elements through hole sifts (#3071) (`68fbb83d2`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-heap-1' into lane/3059-integrate (`941ca9c0a`).
+- Format E3's two lifetime-store cases (#3059) (`0be5b2861`).
+- fix(std): move non-Copy Heap elements through hole sifts (#3071) (`dc7af391f`).
+- Drop the unused List.is_empty known item and pin map literal joins (`6e2fd319a`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-switch-40' into lane/3059-f (`a1bfe8f65`).
+- State why the pointer-loan instruction id fits in u32 (#3059) (`99de3545e`).
+- #3076 Migrate 18 std path, regex, task and formatting fixtures (`ac0566435`).
+- Format lane F's optional-join map case (#3059) (`06afc4798`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-std-extra-2' into lane/3059-integrate (`a632d19e5`).
+- An awaited call lends its arguments for the use counts of a field; a partly moved cell keeps its box (#3059 C3) (`d40345db9`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-switch-41' into lane/3059-c3-switch-6 (`d4a31a1d1`).
+- Merge remote-tracking branch 'origin/lane/3059-e3-7' into lane/3059-integrate (`4bd25d6fc`).
+- A cancel block's suspension point releases nothing the block released before it (#3059 C3) (`ec2a60b54`).
+- std: support non-Copy Map keys and Set elements (#3071) (`00191c4b1`).
+- test: migrate CLI console process and task ownership (#3076) (`a68902d6a`).
+- Merge remote-tracking branch 'origin/lane/3059-c3-switch-42' into codex/3059-sw-map-keys-2 (`2795b9c40`).
+- Merge remote-tracking branch 'origin/lane/3059-e3-8' into lane/3059-integrate (`4faa4a778`).
+- test: migrate CLI console process and task ownership (#3076) (`93920b6d7`).
+- Read a generic item's closed types from its checked body (`03410c5a9`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-moves-6' into lane/3059-integrate (`d17b459c0`).
+- #3076 Clone metadata snapshots and preserve independent collection values (`5ba7ecf8d`).
+- Merge remote-tracking branch 'origin/codex/3059-sw-clone-fixtures-1' into lane/3059-integrate (`e31ae87eb`).
+- Box a crossing's own capture when a closure inside it shares it (`b1be43c7b`).
+- KNOWN_FAILURES: list the #3059 cases still being migrated (`0b34da1d6`).
+- Merge remote-tracking branch 'origin/wip/3059-f-closed-depth' into lane/3059-integrate (`2aa0b3294`).
+- test: migrate Map query and index callers across std and workloads (#3071) (`181c6c484`).
+- KNOWN_FAILURES: drop #3091's rows; the closed-depth fix is in (`afbf3f1a7`).
+- #3071 #3076 Migrate 21 more language Map callers to borrowed keys (`2be8ab503`).
+- fix(conformance): migrate filesystem HTTP and remote owned values (#3076) (`8cb040068`).
+- #3076 Migrate 21 I/O and iterator fixtures to unique Lists (`ce1e4a431`).
+- Bless the stage baselines after the List and Map switch (#3059) (`e9955a327`).
+- fix(conformance): finish remaining HTTP filesystem and remote List moves (#3076) (`c04fc2c2e`).
+- Delete three stage cases of the shared copy-on-write List (#3059) (`284a6cabc`).
+- #3076 Migrate nine JSON fixtures and clear passing known failures (`d4d3c6c1d`).
+- Merge remote-tracking branch 'origin/codex/3059-main-http-3' into HEAD (`bcb2edc4a`).
+- Merge remote-tracking branch 'origin/codex/3059-list-iter-json-io-2' into HEAD (`81768d162`).
+- fix(conformance): migrate twenty language cases to explicit List ownership (#3076) (`482c9540b`).
+- Merge remote-tracking branch 'origin/codex/3059-main-lang-1' into HEAD (`5d04fc8b4`).
+- #3076 Migrate 22 remaining std List callers and clear passing failures (`b50ecc22e`).
+- KNOWN_FAILURES and ignores from main's first post-#3059 CI run (`95bed2ab6`).
+- Merge remote-tracking branch 'origin/codex/3059-list-std-rest-1' into HEAD (`cd2a32eaa`).
+- fix(conformance): migrate fourteen more language ownership fixtures (#3076) (`c548aed4e`).
+- Merge remote-tracking branch 'origin/codex/3059-main-lang-2' into HEAD (`01ec0df1c`).
+- #3076 Migrate six collection fixtures and clear passing failures (`615dd0457`).
+- Merge remote-tracking branch 'origin/codex/3059-main-collections-chat-1' into HEAD (`473b66d3d`).
+- test: land independent collection and network ownership migrations (#3076) (`1069e6725`).
+- Merge remote-tracking branch 'origin/codex/3059-main-collections-flat-1' into HEAD (`4739a57a0`).
+- test: land nine collection ownership fixtures without std ancestors (#3076) (`b2ed68224`).
+- test: record observed Node element-loan diagnostic failure (#3081) (`5f9ce69b6`).
+- #3078 Preserve transferred host argument snapshots explicitly (`f463f38bd`).
+- std: consolidate plain-record Clone support and price its codegen (#3076, #3081) (`64fabbbb4`).
+- Merge remote-tracking branch 'origin/codex/3059-main-workload-1' into HEAD (`c8590dc27`).
+- Merge remote-tracking branch 'origin/codex/3059-main-std-clone-1' into HEAD (`e076b9431`).
+- #3078 Migrate remaining workload snapshots and observing assertions (`53e7bf2fa`).
+- test: record newtype Map key Node diagnostic failure (#3081) (`842f2ec27`).
+- Delete the copy-on-write List and Map code nothing reaches (#3059 C4) (`743beb822`).
+- Merge remote-tracking branch 'origin/codex/3059-main-workload-2' into HEAD (`a6b187b9b`).
+- Merge remote-tracking branch 'origin/codex/3059-main-known-newtype-1' into HEAD (`0a2e2bd51`).
+- #3078 Update homogeneous frame fixture to the current intrinsic ABI (`a5127eac2`).
+- test: make count-audit List snapshot explicit (#3079) (`b6123ca4a`).
+- Merge remote-tracking branch 'origin/codex/3059-main-workload-3' into HEAD (`420480dc2`).
+- Merge remote-tracking branch 'origin/codex/3059-main-remainder-1' into HEAD (`ad926490a`).
+- Merge remote-tracking branch 'origin/lane/3059-c4-1' into HEAD (`fa050b52b`).
+- fix: borrow package invoice lines during observation (#3079) (`cb5a05bc5`).
+- #3082 Keep callback alias writes without a live List borrow (`b1eccdbc0`).
+- Merge remote-tracking branch 'origin/codex/3059-main-remainder-2' into HEAD (`1d4275d4a`).
+- test: migrate the final 21 list ownership fixtures (#3076) (`2d5ad88b3`).
+- Merge remote-tracking branch 'origin/codex/3059-main-wasm-stage-chat-1' into HEAD (`839ddbb91`).
+- Merge remote-tracking branch 'origin/codex/3059-main-final21-1' into HEAD (`4dba50d77`).
+- WIP #3059 C4-2: drop write shapes, shared-loan writes and raw view offsets (`a5987a91e`).
+- Merge remote-tracking branch 'origin/main' into lane/sound-1 (`80be65618`).
+- KNOWN_FAILURES: refresh from main's CI run 49026058349 (`c55844603`).
+- bench: migrate nine workloads to unique List and Map (#3104) (`80bda37cc`).
+- Merge remote-tracking branch 'origin/codex/3059-main-bench-3104-1' into HEAD (`7e3d84478`).
+- Stage case: a crossing boxes its own capture on entry (`b935799e0`).
+- Merge remote-tracking branch 'origin/lane/sound-1b' into HEAD (`9f9df85db`).
+- #3076 Borrow socket handles when observing local addresses (`a407fea23`).
+- #3105 Borrow shared tool readers and migrate check-change snapshots (`7d54afa0a`).
+- std: support Clone elements across collection helpers (#3083) (`32635aaaf`).
+- Merge main into borrowed Map and Set migration (#3071) (`38812446a`).
+- KNOWN_FAILURES: refresh from main's CI run 49032708426 (`5d1f96856`).
+- #3105 Borrow spec checker inventories and retain immutable caches (`e0b082448`).
+- #3102 A REPL build stores the runtime's constants before any init allocates (`57f7fa309`).
+- Merge main into borrowed Map and Set migration (#3071) (`681976c7a`).
+- Merge origin/main into lane/3102 (`6367ee170`).
+- Merge origin/main into lane/3059-c4-2 (`04bd540a7`).
+- #3105 Migrate spec counts, coverage and rewrite readers (`3715cdaca`).
+- tools: migrate bench and metric readers to unique values (#3105) (`45cd8ea85`).
+- tools: migrate release, REPL and gate readers to unique collections (#3105) (`1889f8424`).
+- style(tools): format migrated process helper assertions (#3105) (`9f60c727d`).
+- ci: run repository tools with the commit compiler (#3105) (`14269fa5c`).
+- #3059 C4-2: rewrite the kept cases' headers and show the dropped shared-Ref write (`2ef77c9f1`).
+- tools: borrow Map keys and share immutable mistake outcomes (#3105) (`02d5c12e8`).
+- Merge commit '02d5c12e86' into codex/3105-tools-main-1 (`df627c1ba`).
+- tools: finish unique-value metrics migration (#3105) (`722457db4`).
+- tools: lend prepared program commands in measurement loops (#3105) (`ad90fef6f`).
+- std: checkpoint borrowed Map keys and Parsed observers (#3071, #3076) (`bf1529f7e`).
+- Merge main ownership fixes into borrowed Map migration (#3071) (`2652c15f4`).
+- Merge current Map and ownership prerequisites into tools migration (#3105) (`54823a9e1`).
+- test: review borrowed Map caller prices on current main (#3071) (`b939d626a`).
+- std: clone unique results while borrowing membership keys (#3083) (`c95de1715`).
+- Remove obsolete relaxed Copy bounds (#3086) (`df0138f38`).
+- spec: distinguish consuming and borrowing Map loops (#3085) (`18e6bb4ff`).
+- test: expose and review Map insertion helper bodies (#3071) (`1e75d670a`).
+- Merge verified Map loop migration (#3085) (`0e502f0b7`).
+- Isolate missing Hash in the newtype map-key fixture (#3081) (`6a53d6fd5`).
+- tests: check child-only doc names with a current std symbol (#3079) (`898c50753`).
+- test: remove verified stale CLI migration failures (#3071, #3080) (`3b61008eb`).
+- Move the complete panic-frame report into its CLI case (#3080) (`8edba1db2`).
+- tests: compare canonical prelude exports without a synthetic app (#3078) (`c39a11242`).
+- Move ExitCode engine parity into a real CLI case (#3080) (`e6e8b90ec`).
+- Merge remote-tracking branch 'origin/codex/3081-newtype-hash-only-1' into HEAD (`e0f74e5fb`).
+- Merge remote-tracking branch 'origin/codex/3079-doc-api-1' into HEAD (`be9836394`).
+- Merge remote-tracking branch 'origin/codex/3080-cli-stage-1' into HEAD (`42df2ce3e`).
+- Merge remote-tracking branch 'origin/codex/3078-prelude-api-1' into HEAD (`eb053a42e`).
+- Merge remote-tracking branch 'origin/codex/3080-cli-exit-code-1' into HEAD (`2e0cc8736`).
+- KNOWN_FAILURES: sort the #3076-#3083 rows into migration and compiler bugs (`538b17052`).
+- Merge origin/main into lane/3059-kf-sort (`ee1bf2cad`).
+- KNOWN_FAILURES: reconcile the sorted rows with the Map migration on main (`783cac4dd`).
+- Merge current main for tools and commit-built CI (#3105) (`926ce6afe`).
+- #3107 Map host codecs walk the borrowed-key Iterable (`6a027807d`).
+- Merge origin/main into lane/3107 (`29a72c051`).
+- Merge remote-tracking branch 'origin/codex/3105-tools-main-2' into HEAD (`975ae0112`).
+- pages: build hd before the playground's compiler (`07f596579`).
+- Cleanup: drop the stage0 pin from RELEASING, IsUnique from the test skill (`af2a49927`).
+- Merge main into List.unique Clone coverage (#3083) (`eee3942db`).
+- #3117 Track a moved part of a reachable local through its uses (`1901d9c34`).
+- test: deduplicate legacy unique collection coverage (#3081) (`2e3c4469c`).
+- Merge remote-tracking branch 'origin/codex/3059-main-list-unique-2' into HEAD (`13c2e5d8f`).
+- test: isolate non-Sync Arc payload rejections (#3081) (`1c2389113`).
+- Merge remote-tracking branch 'origin/codex/3059-uniq-case-dedupe-1' into HEAD (`aa6dc8002`).
+- Merge remote-tracking branch 'origin/codex/3081-arc-sync-1' into HEAD (`dd8473819`).
+- Parse quoted CLI fixture arguments and migrate assertion reports (#3080) (`55a53f2b5`).
+- Compare benchmark roots with the canonical audit set (#3078) (`2e59c8968`).
+- Merge remote-tracking branch 'origin/codex/3078-benchmark-loader-oracle-1' into HEAD (`472ed6603`).
+- test: finish unique-list case deduplication (#3081) (`226763bb4`).
+- Merge remote-tracking branch 'origin/codex/3059-uniq-case-dedupe-2' into HEAD (`bf0c09e34`).
+- Merge current main and retain both breaking entries (#3080) (`b84ebc60a`).
+- test: borrow map keys in requirement row fixtures (#3081) (`fc18cb44c`).
+- Merge remote-tracking branch 'origin/codex/3081-map-requirements-1' into HEAD (`afd445ad4`).
+- Borrow Map keys in HTTP identity fixtures (#3081) (`012179f4a`).
+- Merge remote-tracking branch 'origin/codex/3081-http-map-1' into HEAD (`690215cdf`).
+- Regenerate pointer-loan cases for borrowed Map keys (#3081) (`dff1110f0`).
+- Migrate nineteen std Map API fixtures (#3081) (`b0563cf23`).
+- Merge remote-tracking branch 'origin/codex/3081-std-map-1' into HEAD (`9c3271077`).
+- Merge remote-tracking branch 'origin/codex/3081-pointer-loans-1' into HEAD (`9ad3c2f47`).
+- Format chat's migrated conformance cases (#3076) (`b22f58f25`).
+- docs: teach owned List and Map moves in checked skill examples (#3120) (`05f89e19f`).
+- Merge remote-tracking branch 'origin/codex/3120-copy-skill-1' into HEAD (`81c89a0b1`).
+- Merge main into relaxed Copy removal (#3086) (`138f8e9e3`).
+- Merge current main skill guidance into relaxed Copy removal (#3086) (`fe18b2e59`).
+- #3099 Stop copying non-copyable values: owned memory, temporaries, closure args, REPL (`f22f0f6ed`).
+- Merge remote-tracking branch 'origin/main' into lane/3099 (`f40728e44`).
+- Merge remote-tracking branch 'origin/lane/3099' into HEAD (`e42e23fbf`).
+- cases.tsv: list the map_join! non-copyable item case (`225a6e457`).
+- hd_run_wasmtime: drop the unused NS_PER_MS (`9673cf54e`).
+- Preserve std diagnostic assertions after collection moves (#3081) (`b8792d1bf`).
+- #3118 Key owned instances on std's declarations in a std-root build (`35096a36d`).
+- Merge remote-tracking branch 'origin/main' into lane/3118 (`4960b4941`).
+- Migrate language Map fixtures and explicit snapshots (#3081) (`c5f7c664c`).
+- Merge remote-tracking branch 'origin/codex/3081-std-diagnostics-1' into HEAD (`1d3e3f785`).
+- Track confirmed core diagnostic failures without changing expectations (#3081) (`eb8d2b01a`).
+- Merge remote-tracking branch 'origin/codex/3081-lang-map-1' into HEAD (`faf5672c3`).
+- Merge remote-tracking branch 'origin/codex/3081-core-known-1' into HEAD (`53db8da4b`).
+- KNOWN_FAILURES: the two join! rows are migrations, not owner questions (`34438a8ff`).
+- test: finish remaining list collection API migrations (#3081) (`c2195244a`).
+- Merge remote-tracking branch 'origin/lane/3118' into HEAD (`ae1c44526`).
+- Migrate collection-value fixtures to borrowed Map access (#3081) (`575e4babc`).
+- Merge remote-tracking branch 'origin/codex/3081-original-collections-1' into HEAD (`6bfec43c3`).
+- Clarify that a map loop can return a caller-borrowed key (#3081) (`deafea1d9`).
+- Merge remote-tracking branch 'origin/codex/3081-collection-values-1' into HEAD (`13df90469`).
+- Merge remote-tracking branch 'origin/codex/3081-map-return-1' into HEAD (`a1269fba3`).
+- Borrow Retry errors and retain mutable predicates (#3081) (`c10350971`).
+- #3119 Declare the allocator entries; judge handle factories by summaries (`6cc81f8d4`).
+- Merge remote-tracking branch 'origin/main' into lane/3119 (`2ef2b773f`).
+- #3094 Map a bound callee's result as its Fn bound's function type (`d49634793`).
+- #3093 A loop over a list reference binds element references, as Rust's (`f2974fef4`).
+- test: migrate original std collection callers and error helpers (#3081) (`0f093c000`).
+- test: retire unpromised clone capacity assumptions (#3081) (`beea7756a`).
+- Merge remote-tracking branch 'origin/codex/3081-original-std-1' into HEAD (`397a25185`).
+- Merge remote-tracking branch 'origin/codex/3081-original-collections-2' into HEAD (`24b828dfe`).
+- Migrate thirteen original C3 language fixtures (#3081) (`674e03ef4`).
+- Merge remote-tracking branch 'origin/codex/3081-original-lang-1' into HEAD (`ffbb946da`).
+- test: finish remaining archive iterator and JSON model migrations (#3081) (`7586b02d5`).
+- Merge remote-tracking branch 'origin/codex/3081-original-std-2' into HEAD (`61b160796`).
+- Merge current main and finish borrowed Retry spec identities (#3081) (`22caa36f2`).
+- #3095 phase 1: the checker marks each read copy, move or borrow (`61dc5a9ab`).
+- Merge remote-tracking branch 'origin/main' into lane/3095-p1 (`695db8737`).
+- Merge remote-tracking branch 'origin/codex/3081-retry-borrowed-2' into HEAD (`a776e71d0`).
+- Merge remote-tracking branch 'origin/lane/3095-p1' into HEAD (`dfd61697c`).
+- test: migrate final expression and nested-list cases (#3081) (`7e85c0442`).
+- test: replace retired collection-copy premises (#3081) (`17f48285a`).
+- Merge remote-tracking branch 'origin/codex/3081-retired-premises-1' into HEAD (`7b82e56c6`).
+- Merge remote-tracking branch 'origin/codex/3081-original-lang-2' into HEAD (`f626d6e6a`).
+- test: move tuple workload programs out of Rust syntax builders (#3078) (`bdf6af71c`).
+- Merge remote-tracking branch 'origin/codex/3078-driver-fixtures-1' into HEAD (`68ae6c17c`).
+- test: finish the last eighteen Map reference migrations (#3081) (`43bbbd6f3`).
+- test: await cancellation before borrowing the shared log (#3081) (`51e0584a9`).
+- Migrate CLI and host fixtures to explicit collection ownership (#3078, #3080) (`59172a2a2`).
+- Merge remote-tracking branch 'origin/codex/3081-cancellation-1' into HEAD (`9c5d1af6b`).
+- Merge remote-tracking branch 'origin/codex/3080-cli-host-green-1' into HEAD (`0b2e53e4b`).
+- test: repair codec controls and externalize web examples (#3079) (`9c22805e8`).
+- Merge remote-tracking branch 'origin/codex/3079-workspace-fixtures-1' into HEAD (`d792cc138`).
+- test: migrate Map workload fixtures to borrowed keys (#3078) (`43767f381`).
+- Merge remote-tracking branch 'origin/codex/3078-driver-fixtures-2' into HEAD (`ad0ba6eb2`).
+- #3095 phase 2 part A: own/ keeps the checker's move marks (`3516b61b0`).
+- Merge remote-tracking branch 'origin/lane/3095-p2a' into HEAD (`6dc1e72cb`).
+- Merge remote-tracking branch 'origin/main' into lane/3095-p2b (`8db68fd89`).
+- test: model the consumed JSON variant cursor (#3081) (`6d50f5b2f`).
+- Preserve CLI and stored-cache panic assertions with std List frames (#3078, #3080) (`04d8c3633`).
+- Merge remote-tracking branch 'origin/codex/3081-json-cursor-protocol-1' into HEAD (`f671e047e`).
+- Merge remote-tracking branch 'origin/codex/3080-cli-host-frames-1' into HEAD (`46d4b17a5`).
+- test: preserve driver regressions behind explicit issue ignores (#3078, #3125) (`3a7335350`).
+- test: externalize the remaining driver cost regression programs (#3078, #3125) (`bf46ee14b`).
+- Merge remote-tracking branch 'origin/codex/3078-driver-regressions-1' into HEAD (`7a27b2b4e`).
+- test: retain collection workload coverage on current representations (#3078) (`b3d941f80`).
+- Merge remote-tracking branch 'origin/codex/3078-driver-regressions-2' into HEAD (`4865023af`).
+- Merge remote-tracking branch 'origin/codex/3078-driver-current-oracles-1' into HEAD (`4c487fae0`).
+- bench: migrate the remaining Map lookup workloads (#3081) (`57cb133be`).
+- Merge remote-tracking branch 'origin/codex/3081-bench-map-1' into HEAD (`e3cf8f20f`).
+- test: finish workspace fixtures and track core regressions (#3079) (`2b9a88b21`).
+- Merge remote-tracking branch 'origin/codex/3079-workspace-fixtures-2' into HEAD (`ee299112c`).
+- #3095 phase 2: a call result points into an argument only where the checker links them (`4c15429a2`).
+- Finish CLI/host fixture migration and track four approved core failures (#3078, #3080) (`03e09f04b`).
+- #3126 A step's host leaf takes its frame bytes (`1193c5fd4`).
+- The move rules check a lifted crossing literal's captures (`0d3d03d1e`).
+- Invariant 26: a copy update's base lends only the fields it keeps (`f97871483`).
+- Merge remote-tracking branch 'origin/lane/3059-3126' into HEAD (`63f287628`).
+- Migrate the remaining CLI cases and clear six Known failures (#3080) (`b53e91205`).
+- Merge remote-tracking branch 'origin/codex/3080-cli-known-1' into HEAD (`6d323c8f6`).
+- std: copy and clone borrowed iterator items (#3081) (`3e937f79f`).
+- Merge remote-tracking branch 'origin/codex/3081-iter-ref-adapters-2' into HEAD (`b286e2a6a`).
+- Finish the count-report and playground audit gaps; restore step coverage (#3079, #3126) (`565ea7f5e`).
+- test: cover both checked provider failures (#3081) (`dbafc2898`).
+- List every case in the allocator kind and the comparison census (`8157ec20e`).
+- #3127 A by-value self call through a trait value is an error (`349d91fba`).
+- #3127 Language fixtures declare provider methods `&self` (`7dfb53e41`).
+- #3127 Std fixtures follow the &self host traits (`814098c7f`).
+- #3127 Docs teach &self provider methods (`14b7e3beb`).
+- Merge origin/main into lane/3059-3127 (`685ebf441`).
+- std: reverse borrowed-item adapters without an import (#3081) (`ecc73d74c`).
+- Merge remote-tracking branch 'origin/codex/3081-iter-rev-2' into HEAD (`0231879ae`).
+- test(driver): stream profile runtime payload over stdin (#3078) (`603e3622e`).
+- Merge remote-tracking branch 'origin/codex/3078-profile-stdin-1' into HEAD (`8d746efc7`).
+- test: exercise short-root lookup through std HD ptr_ref (#3078) (`14525005e`).
+- #3108 A copied counted pointer is its own root; a value-rooted lend keys its inlined parameter (`cb48782b6`).
+- test(cli): borrow the dyn fixer receiver (#3127) (`39588ed6a`).
+- #3108 A pointer passed to a type parameter with no method is no access (`da6a9ed4e`).
+- #3127 Rust-test fixtures call trait methods through a trait value by `&self` (`d72e44796`).
+- docs: inventory copied and cloned iterator API fences (#3081) (`6c1fea3d2`).
+- Merge remote-tracking branch 'origin/main' into lane/3108 (`1f5d0b891`).
+- Merge remote-tracking branch 'origin/lane/3059-3127-fixtures' into HEAD (`103f5997d`).
+- Merge lane/3059-3127-fixtures into lane/3108 (`956e403d9`).
+- tools: record the metrics run time at millisecond precision (`e9f1f5374`).
+- website: the modules tour lends the cart to total (`49afe73b1`).
+- #3108 Price the value-rooted lend key with a release .wat baseline (`6356a6d58`).
+- #3108 Opaque pointer argument fixtures live beside the generated pointer-loan matrix (`1d7a03389`).
+- Merge remote-tracking branch 'origin/lane/3059-3108' into HEAD (`02f1a7d5e`).
+- examples: loop over borrowed lists in the playground examples (`6b4c2de26`).
+- Merge remote-tracking branch 'origin/codex/3072-replay-time-limit-2' into HEAD (`6a3208210`).
+- fix(check): propagate malformed expression types (#3101) (`13f35473c`).
+- Merge remote-tracking branch 'origin/codex/3101-malformed-type-recovery-1' into HEAD (`4c2c00540`).
+- test: report slowest conformance cases per phase (#3130) (`03aa3f1d6`).
+- Merge remote-tracking branch 'origin/codex/3130-conformance-timings-1' into HEAD (`d8e919bd0`).
+- #3128 Run a by-value default at a trait value reference, never the table slot (`f17802962`).
+- test(playground): track the blocked List display regression (#3098) (`f04558b5e`).
+- Merge remote-tracking branch 'origin/main' into lane/3059-3128 (`b50a7396f`).
+- Merge remote-tracking branch 'origin/codex/3098-playground-list-known-1' into HEAD (`c82758c4d`).
+- #3128 Price the default's direct call at a trait value reference in a release .wat case (`a48035adb`).
+- examples: compare borrowed lists in effects-in-signature's test (`15bc26f60`).
+- examples: the package test borrows its customer from the list (`94086dfe2`).
+- Merge remote-tracking branch 'origin/lane/3059-3128' into HEAD (`57c2d727c`).
+- cases.tsv: keep the #3128 rows before the generated pointer-loan rows (`c88ffedbe`).
+- ci: stream conformance case timings before shard timeouts (#3130) (`599b382dc`).
+- Merge remote-tracking branch 'origin/main' into lane/3095-p2c (`f028a06a6`).
+- Merge remote-tracking branch 'origin/codex/3130-ci-timing-detail-1' into HEAD (`b26dff923`).
+- Fix borrowed debug printers for non-Copy values (#3098) (`4b3d3dafd`).
+- Fix index recovery after a poisoned type head (#3101) (`31565afe9`).
+- #3095 phase 2: call-loan rows name their argument by position (`5f26ad1c7`).
+- Merge remote-tracking branch 'origin/main' into lane/3095-p2c (`559da26d7`).
+- Recover repeated closed-predicate diagnostics without poisoning types (#3092, #3101) (`c19a19446`).
+- Merge remote-tracking branch 'origin/codex/3092-predicate-recovery-1' into HEAD (`b70c3892b`).
+- #3095 2d: own/ keeps the checker's borrows (`0522fe6cc`).
+- Merge remote-tracking branch 'origin/main' into lane/3095-p2d (`224262c58`).
+- fix(check): retain failed inherent method results (#3092) (`c11d39ae6`).
+- Trim redundant pointer-loan forwarding interactions (#3130) (`a05707b88`).
+- Merge remote-tracking branch 'origin/codex/3092-inherent-result-1' into HEAD (`fb8e169a1`).
+- #3095 2d: index each place once in own entry's passes (`7eb59834d`).
+- Cleanup: BREAKING drops the removed ?Copy form; KNOWN note (`2d6dfa498`).
+- Merge lane/3095-p2d: own/ keeps the checker's borrow marks (#3095 phase 2d) (`a8a834a27`).
+- perf(types): apply canonical values with one cycle check (#3092) (`dfd586bc8`).
+- Merge remote-tracking branch 'origin/codex/3092-unify-batch-1' into HEAD (`2571d1211`).
+- perf(driver): audit validated cache hits in conformance quarters (#3130) (`8654ebe64`).
+- Fix #3111: name prelude types by resolved export identity (`c46d19e30`).
+- Revert #3111's prelude type names: main is red (`818d40806`).
+- Fix #3129: compare whole-pointee pointer argument loans (`9287a47ed`).
+- #3095 2e: every read reaches own/ marked; `use` is gone (`ae8d6ddbf`).
+- Merge remote-tracking branch 'origin/main' into lane/3095-p2e (`b882a4629`).
+- Merge lane/3095-p2e: every read reaches own/ marked (#3095 phase 2e) (`c1d0430a5`).
+- Revert #3129: 977 conformance cases report conflicting-access (`ebb58c308`).
+- hd_opt select tests read their scalar locals as copies (`427f66fef`).
+- Fix activated receiver pointer alias checks (#3129) (`691f7b77a`).
+- #3095 3a: every builder read names its mark (`49a3bdff6`).
+- #3095 3b: delete derive::borrow_called_values (`2d8e990a2`).
+- Merge lane/3095-p3b: builder reads name their mark; delete borrow_called_values (#3095 phase 3) (`a8cb6a584`).
+- conformance: a derived Cli record's parse_args reads a boxed provider (#3124) (`7ccd2d9f5`).
+- Cache resolved prelude type names once per program (#3111) (`cae45f279`).
+- Merge remote-tracking branch 'origin/codex/3111-typeid-names-3' into HEAD (`f2e58d4e7`).
+- docs: the checker marks every read; own/ keeps one exception (#3095) (`f442bf699`).
+- Merge docs/3095-ownership: the checker marks every read (#3095) (`2b765956a`).
+- Stage case: a closure field of an unbounded generic is called by borrow (#3068) (`5329a1c6c`).
+- std runtime-module tests: inline_keys, ptr and thread tests type-check after the List switch (`3404428c5`).
+- Merge lane/3059-rt-3068: #3068 stage case; std_rt test-only fixes (#3133) (`9109046b6`).
+- Fix layout diagnostic instantiation origins (#3101) (`be711b9be`).
+- hd_wasm stages: re-bless for #3111's short prelude names (`e5a66ae76`).
+- Merge codex/3101-layout-origin-2: layout errors point at the user's instruction (#3101) (`6bd7cd295`).
+- Fix #3096: a value's drop waits for references made through its lent uses (`9ee779505`).
+- KNOWN_FAILURES: serve-streams and the require-mut-parameter case pass in checked builds (#3116) (`89140f48b`).
+- KNOWN_FAILURES: drop the 18 builtin-home rows that pass since #3111 (`55763fcac`).
+- Merge lane/3059-3096: a drop waits for references made through its lent uses (#3096) (`ac31fa328`).
+- Balance CI conformance shards by measured case time (#3130) (`a06ebff1b`).
+- Merge remote-tracking branch 'origin/codex/3130-balanced-shards-1' into HEAD (`661f83d75`).
+- Fix #3097: a bound loaded before an enclosing loop is unchanged only if that loop writes nothing (`420e5e3db`).
+- Merge lane/3059-3097: a loop's bounds check counts writers to the end of its outer loop (#3097) (`affa313df`).
+- test: pin a container's cycle bit to its items; place-move case reads live 0 (#3134) (`e6af05de9`).
+- Merge lane/3059-3134-tests: containers are cycle-capable only when their items are; place-move reads live 0 (#3134) (`8e689e571`).
+- fix(own): a guard view in a suspending root lives in a frame slot (#3114) (`a2487b797`).
+- Merge lane/3059-3114: a guard view in a suspending function lives in a frame slot (#3114) (`38acf190d`).
+- Merge remote-tracking branch 'origin/codex/3092-stalled-values-2' into HEAD (`50b615ea5`).
+- fix(own): a guard view takes a slot in its own sub-body's frame (#3136) (`c255d20ba`).
+- Merge lane/3059-3136: a view local to one sub-body lives in that sub-body's frame (#3136) (`03963ab3f`).
+- fix(std): keep zero-byte rooms non-null and aligned (#3113) (`0303fafde`).
+- hd_check: a pending-goal cost probe settles each goal without unwrap (`e6b795e1b`).
+- Merge remote-tracking branch 'origin/codex/3113-zero-sized-rooms-1' into HEAD (`41063ac21`).
+- Revert #3113 zero-sized rooms (41063ac216): main red (`83bc093ff`).
+- fix: a local function's default borrows its earlier arguments (#3074) (`0b2c37c08`).
+- Limit functions to 32 value parameters (fn.limit.parameters, #3074) (`5a5b6aa4f`).
+- Merge lane/3059-3074b: a local default lends earlier arguments; at most 32 parameters (#3074) (`43ce808eb`).
+- Format the fn.limit.parameters conformance cases (`97fd24423`).
+- fix(own): a guard's view of an owned scrutinee crosses an await (#3137) (`ab94b0642`).
+- Merge lane/3059-3137b: a borrow of an owned frame value may cross an await (#3137) (`0f6b2182d`).
+- Revert #3074 and fn.limit.parameters (43ce808eb4): main red (`e27d37afe`).
+- fix: a local function's default borrows its earlier arguments (#3074) (`6e6d55475`).
+- Limit functions to 32 value parameters (fn.limit.parameters, #3074) (`620c53383`).
+- fix(check): a field write through a *mut element indexes for reading (#3110) (`633f3f6a2`).
+- Merge remote-tracking branch 'origin/codex/3113-zero-sized-rooms-2' into HEAD (`0e02af5c5`).
+- fix(check): a compound element store calls index_mut after its right side (#3109) (`6c10037b0`).
+- Merge lane/3059-3074c: a local default lends earlier arguments; at most 32 parameters (#3074) (`4ebeee0d8`).
+- Merge lane/3059-3110c: a field write through a *mut list element (#3110) (`a71a5f966`).
+- Merge lane/3059-3109: a nested compound element store calls index_mut after its right side (#3109) (`451bc4418`).
+- Merge codex/3084-literal-context-1: an impl-trait return's literal checks against its proof (#3084) (`da45d1363`).
+- test(conformance): print a runtime case's exit message (#3116) (`2300dd191`).
+- fix(opt): a spread call of a known function value stays a value call (#3116) (`da326053b`).
+- fix(own): a function value input's thin portion is frozen with its mode (#3116) (`7667f6211`).
+- Merge lane/3059-3116b: spread calls through known items, frozen thin inputs, runtime exit messages (#3116) (`df12023ba`).
+- fix(layout): a *dyn read as &dyn lends as a thin reference does (#3116) (`e95678d0e`).
+- Merge lane/3059-3116c: a fat *dyn read as &dyn is a lend (#3116) (`41fe52958`).
+- Check provenance test results explicitly (#3070) (`911005cca`).
+- fix(verify): a borrow through an owned value's pointer ends at an await (#3137) (`aa64a8952`).
+- fix(own): a same-value coercion lends the read under it (#3116) (`993aee2bd`).
+- Merge codex/3070-literal-provenance-2: attribute literal-bound errors to their construction (#3070) (`42566a9a2`).
+- fix(opt): a spread call is known by its argument's type, not its arity (#3116) (`ff2f761cb`).
+- Merge lane/3059-3137c: a value-rooted borrow through a Deref ends at an await (#3137) (`ffe473fc6`).
+- Merge lane/3059-3116f: lent values follow same-value coercions on every branch (#3116) (`62da76842`).
+- Merge lane/3059-3116-spread2: a spread call is recognized by its argument's type, not by arity (#3116) (`a7430668f`).
+- Fix #3113: leave zero-byte room sentinels alone in free_room (`7fd9e0dba`).
+- Normalize nested literal builder contexts (#3084) (`090902b18`).
+- fix(check): a written element picks Index or IndexMut from its Out (#3110) (`035525a7e`).
+- fix(check): an element store checks its value before index_mut (#3109) (`61f6f7a74`).
+- Merge remote-tracking branch 'origin/codex/3113-free-zero-room-2' into HEAD (`98bfa37f5`).
+- Merge remote-tracking branch 'origin/codex/3084-nested-literal-context-2' into HEAD (`0bdc584f0`).
+- fix(own): a suspending value call keeps the drop of its lent thin counts (#3116) (`172c0ec33`).
+- Merge lane/3059-3110f: an element write picks Index or IndexMut from the element type in one pass (#3110) (`1aeb62ba5`).
+- Merge remote-tracking branch 'origin/codex/3087-auto-clone-2' into HEAD (`e10276d37`).
+- refactor(own): name the move and count questions apart (#3116) (`1f1e7ef3d`).
+- Merge lane/3059-3109c: every indexed store checks operands, then the value, then its projections (#3109) (`ec4427376`).
+- Merge lane/3059-3116h: drop flags ask takes_counts; moves_value and takes_counts replace the aliased consumes (#3116) (`221b82adf`).
+- Cleanup: the hd-lang skill states automatic Clone and the parameter limit (`500943cef`).
+- Merge remote-tracking branch 'origin/codex/3030-read-through-3' into HEAD (`56f4c7650`).
+- Add a JSON pretty-print indent width (#3012) (`3c62d49fe`).
+- Merge remote-tracking branch 'origin/codex/3012-json-indent-7' into HEAD (`87ce0f5d5`).
+- Refresh merged sort source spans (#3030) (`bcfdf42fe`).
+- Add Float math and Complex numbers to std (#3013) (`2694357ad`).
+- Re-bless std-generic-container-loops.wat after #3030 merge skew (`dc09a87fa`).
+- Inventory Float and Complex generated signatures (#3013) (`f80478fa5`).
+- fix(host): a wasm32 address past 2 GiB crosses unsigned (#3116) (`e7ace5a66`).
+- fix(host): every i32 host argument reads unsigned through one reader (#3116) (`47da230fd`).
+- fix(spec): the draw-buffer case's index row sits before the generated block (#3116) (`35476583e`).
+- fix(wasm): a cancelled point ends its loans before it frees what it holds (#3138) (`44f46db3e`).
+- feat(rt): the checked allocator keeps freed blocks in a bounded FIFO quarantine (#3138) (`593d588ca`).
+- fix(rt): the checked live-byte count is one exact program-wide count (#3138) (`c2eea6647`).
+- fix(own): a value a call views as an address lives until the last write through it (#3138) (`8f8209aa3`).
+- test: re-bless three checked baselines after the rebase onto dc09a87fa0 (#3138) (`853a363a8`).
+- Merge remote-tracking branch 'origin/codex/3013-float-complex-3' into HEAD (`d2f94b653`).
+- Promote shared input reads without rewriting builtin calls (#3030) (`dbf8450a8`).
+- Merge lane/3059-3138b: checked quarantine, exact live bytes, address views keep their owner, unsigned host addresses (#3138, #3116) (`ca198f069`).
+- Check operand types before shared argument promotion (#3030) (`cd4c62e37`).
+- Merge codex/3030-intrinsic-reads-1: builtin calls stay calls; read facts from the declaration promote shared inputs (#3030) (`dd589e866`).
+- perf(std): fill a Copy element in bulk under is_copy[T] (#3069) (`d8c3217aa`).
+- Return the full unsigned product on native and portable engines (#3023) (`cee530959`).
+- Compare concurrent cache contents using the store's shard paths (#3139) (`9d1479354`).
+- fix(own): an intrinsic's collection-written body takes no owned key (#3069) (`99fa7a082`).
+- Merge lane/3059-3069a2: is_copy and bulk List fill for Copy types (#3069) (`80446dffd`).
+- Share reaching field stores across mono and variant folding (#3103) (`b70409b3e`).
+- Merge remote-tracking branch 'origin/codex/3139-shard-paths-1' into HEAD (`1f7b36f66`).
+- Merge remote-tracking branch 'origin/codex/3103-field-values-2' into HEAD (`3c09e4fbc`).
+- perf(opt): copy a forwarder in release, replacing one call with another (#3069) (`5fb2b308d`).
+- Merge remote-tracking branch 'origin/main' into lane-3069a (`5e732a129`).
+- fix(opt): a forwarder passing a counted pointer on whole stays a call (#3069) (`d90cfc728`).
+- fix(opt): a forwarder moves an owned counted pointer on, as its call did (#3069) (`8409260e6`).
+- Merge lane/3059-3069c1c: copy one-call forwarders in release, binding each parameter as its call did (#3069) (`31b789de0`).
+- Preserve constructor constants across disjoint field updates (#3003) (`d7e95f8d8`).
+- Share constructor field definitions through FieldStores (#3003) (`124888fbc`).
+- Inspect only reference-producing rows in the capture census (#3003) (`25f653c8d`).
+- Cleanup: the shared TIR store queries are named once for every pass (`477f2e05b`).
+- Track field definitions per local across closure bodies (#3003) (`2089abdbf`).
+- Recognize guarded unit inductions through one storage query (#3003) (`aed6a1569`).
+- Merge remote-tracking branch 'origin/codex/3003-field-sub-bodies-3' into HEAD (`6fc43c11f`).
+- Merge remote-tracking branch 'origin/codex/3003-induction-5' into HEAD (`9669ea0c1`).
+- Thread removable branch tails without reordering joins (#3003) (`de03b3884`).
+- Record branch forwarding in driver Wasm views (#3003) (`636340e64`).
+- Keep jumps that start a basic block at control joins (#3003) (`dbe037603`).
+- Carry strict bounds to the failing edge's scope exit (#3003) (`af367c835`).
+- Merge remote-tracking branch 'origin/codex/3003-scope-proof' into HEAD (`43c53e003`).
+- Derive a counted loop's guarded region from the failing edge (#3003) (`b56a41e8d`).
+- Trace whole byte transfers through inlined value wrappers (#2998) (`e09ac42ba`).
+- UNMEASURED Forward closed byte producers into a full copy (#2998) (`0071029f7`).
+- UNMEASURED Route ranges through the ordinary iterator protocol (#3003) (`24ca133b4`).
+- UNMEASURED Remove impossible fallthrough after branch folding (#3003) (`763c9b5f2`).
+- UNMEASURED Promote the range cursor regression to loop coverage (#3003) (`284b3e94d`).
+- Refresh iterator lowering and folded control-flow views (#3003) (`42dbdd9dc`).
+- UNMEASURED Forward copies from immutable alternatives (#2998) (`5d85b28f8`).
+- UNMEASURED Forward live string snapshots into owned storage (#2998) (`f76134f46`).
+- UNMEASURED Refresh the inlined append stage views (#2998) (`2f2779535`).
+- UNMEASURED Move closed scalar alternatives with byte stores (#2998) (`1fd950cf0`).
+- UNMEASURED Integrate the ordinary iterator protocol into copy motion (#2998) (`5e2f11234`).
+- Price inlining by lowered size with LLVM's thresholds (#3069, #3141) (`6789f7665`).
+- UNMEASURED Hoist reads through stable private record fields (#2909) (`9d40b717c`).
+- UNMEASURED Reuse invariant loads after the first loop trip (#2909) (`aaf8b79e0`).
+- UNMEASURED Preserve shared parameter reads across typed pointer writes (#2909) (`9e9e9f350`).
+- Merge origin/main (#3003) into the inliner branch (#3069) (`8ab5393fd`).
+- Refresh loop load and first-trip stage views (#2909) (`65705da81`).
+- UNMEASURED Discard unread structure handles with empty metadata (#3039) (`ca07aa6bd`).
+- Make the loop barrier decision explicit and sync two shared views (#2909) (`43dd38a2d`).
+- Fix the merged inliner branch's three CI failures (#3069) (`8310b7b95`).
+- Refresh views after eliminating unused metadata factories (#3039) (`158165a9e`).
+- Price inlining over the run's layouts, never a link's (#3069) (`c697c39eb`).
+- Read a scope's loan through the value it yields, never its block word (#3069) (`823edb55c`).
+- Merge lane/3069-inliner: price inlining by lowered size with LLVM's thresholds (#3069, #3141) (`95a2bd8d3`).
+- Test that pricing leaves a link's layout cache alone; correct a stale note (#3069) (`877513a9f`).
+- Keep speculative loads near their uses across loop calls (#2909) (`3e49c65f3`).
+- Re-bless the counted-element reader's lines after its shorter note (#3069) (`7fc3255c5`).
+- Check that passes after ownership only remove counts (#3148) (`f42b16d43`).
+- Merge lane/3069-inliner: layout-cache property test and the arg-promotion note (#3069) (`4e81aef57`).
+- Merge lane/3148: check that passes after ownership only remove counts (#3148) (`146d27f07`).
+- Refresh guarded first-trip and shared-load views (#2909) (`7ad8cd743`).
+- Copy an owned body with its boundary stated where the copy stands (#3148) (`ae2930ba9`).
+- Merge lane/3148: copy an owned body into its call (#3148) (`b9c7e0423`).
+- UNMEASURED Prove when unread constructor calls can be removed (#3039) (`e4f7d37b8`).
+- Make constructor result propagation explicit (#3039) (`7d8af363b`).
+- Cleanup: tir-v2 states the inliner's thresholds, not the old budget of 16 (`736a5dc48`).
+- Merge the lowered-size inliner and refresh constructor views (#3039) (`d33da7a4d`).
+- Merge the lowered-size inliner and forward closed output producers (#2998) (`b55b940f6`).
+- Merge d33da7a4dc into #2998 and share the effect summary with #3039 (`57f69e515`).
+- Refresh caller-owned string and checked-runtime views (#2998) (`e22dd5b1e`).
+- Merge main through 146d27f07c into the guarded load branch (#2909) (`1b2081919`).
+- Merge main and refresh four loop-load stage views (#2909) (`23d648179`).
+- A call through a `&mut` a local holds keeps what it stores alive (#3148) (`e2dd0017f`).
+- CI: a Cost-OK excuses only its own change's costs (`a78f9f1e8`).
+- Pin a reference stored through a held `&mut` in conformance (#3148) (`592886975`).
+- Move constant tag switches before inline pricing (#3039) (`ff4a8c5de`).
+- CI: find main's count measurement by tree (`8ac184529`).
+- Record the fixed-array signature package diagnostics (#3057) (`a32ac7188`).
+- Keep `total`'s users alive while its lists hold them (#3148) (`7e8855608`).
+- Pin high-tag catch-all matches in conformance (#3039) (`7aff2de99`).
+- Merge commit '8ac1845290866414ca80c5963e91b444a0991572' (`b4e3d827d`).
+- A `&mut` a local holds keeps only the references stored through it (#3148) (`eefc99634`).
+- Name the case that pins the `&mut` store narrowing (#3148) (`6b571423a`).
+- Say why `race!`'s frames keep no local alive (#3148) (`f089f3f7f`).
+- Merge commit 'f089f3f7fce42bb0a32534cfeea78ccbc68743c0' (`ff62857db`).
+- A `&mut` lend in a loop sees what its callee wrote last time (#3152) (`b19306bf9`).
+- Preserve loans when folding constant enum matches (#3039) (`93ad1a4cd`).
+- Align the deferred scalar switch source location (#3039) (`095bd440f`).
+- Merge remote-tracking branch 'origin/codex/3039-derive-index' into HEAD (`65f4deed7`).
+- Three Wasm views had folded a loop-written field to its literal (#3152) (`79574227c`).
+- Merge commit '79574227caf21e38b261660f3fe01693b7b71619' (`611ba9778`).
+- Merge main into #2909 for landing (`b5f6cec5c`).
+- Move the structured dataflow engine from own to ir (`c0f826b84`).
+- Pin a list element of local references reached through a `&mut` (#3147) (`b6f2a0e9d`).
+- Merge commit 'b6f2a0e9d516a69d3a00333b78b11c2a4117c572' (`0f89f3945`).
+- Report rejected std sources before using partial metadata (#3153) (`ce30f35bd`).
+- Cleanup: name ir::flow as the one dataflow engine; drop merged branches (`1c7135cde`).
+- A copied body's scalar result no longer pins its frame local's owner (#3143) (`351db0464`).
+- Merge remote-tracking branch 'origin/codex/3153-structure-record' into HEAD (`4f56cb715`).
+- Reprice borrowed aggregates when their initializers inline (#3150) (`10ecda62f`).
+- Show the emitted loop of a copied frame-slot borrow (#3143) (`2e3342b7e`).
+- Record eliminated borrowed hash wrappers in release link lists (#3150) (`5b42f875a`).
+- A copied consumer keeps its closure cell in the frame (#3142) (`469bdd51f`).
+- Merge remote-tracking branch 'origin/codex/3150-lent-aggregates' into HEAD (`9efd78d2e`).
+- Merge commit '2e3342b7e5c0589de800f39ffb765efd54d6f2bc' (`e824da1e9`).
+- A `&mut` writer that returns a plain value inlines (#3140) (`d87c589d1`).
+- Re-bless hd_wasm stages for inlined plain-result writers (#3140) (`1ecf41931`).
+- Keep the captured list's cell in the frame with its loan check (#3142) (`d9819a5cf`).
+- Merge commit 'd9819a5cf91045564d05a3278690bd8698000b2d' (`ef31f5468`).
+- Merge commit '1ecf41931d8cbb051803814c19dffd07ed21720b' (`2bca47af6`).
+- Find a tail call's pass-through runs in one linear pass (#3155) (`ac3288d83`).
+- An allocator entry's copy keeps its result fresh (#3145) (`462f74b88`).
+- Bless stage views for copied allocator entries (#3145) (`8afff44a8`).
+- Stream short string hash writes without snapshots (#3140) (`e2714de79`).
+- Merge commit '8afff44a8267e46f06dc5617de67d7c7f063b096' (`eaa8eefd8`).
+- Make a top-level list, box or struct of constants static data (#3125) (`8d8e24cb6`).
+- Refresh short string hash stage views (#3158) (`07325f80a`).
+- Fold closed structure walks through immutable data (#3103) (`a4f6b547d`).
+- Merge commit '07325f80adad7cabe2e9cbb8bd8af43c0a3a90d8' (`159ce2a10`).
+- Integrate #3158 before refreshing #3103 stage views (`0cb02b496`).
+- A spill skips the coercion that makes a binding, as it skips the Ref (#3159) (`d90cdef13`).
+- Preserve borrowed arguments and control flow during specialization (#3103) (`c0ef858b0`).
+- Drop a constant's dead data; a REPL input stores no earlier input's values (#3125) (`1a94f3080`).
+- Bless stage views for std's constant tables (#3125) (`440c78eaa`).
+- Merge commit 'c0ef858b08d44ad1f123408a383bdec09134a178' (`75a242de2`).
+- Skip interior count calls below the initial heap floor (#2988) (`bc0d99554`).
+- A shared borrow between an operand's read and its call lets the read move late (`3560c14e6`).
+- Borrow one data variant during deserialization (#3163) (`8f5165e3e`).
+- Refresh borrowed data metadata reachability views (#3163) (`dc6dc60f5`).
+- A REPL input sets up a constant value where it first holds it (#3125) (`c0ebb65de`).
+- Explain map-count's skipped release after the key moves (`a34a67ec9`).
+- Simplify forwarding joins before inlining (#3039) (`a8baa6545`).
+- Keep element loans tied to their references unless the owner is frozen (#3160) (`467b3b581`).
+- Propagate proven payload types through specialized lookups (#3162) (`002cb1f7a`).
+- Read the REPL constant-table test's inputs from .hd files (#3125) (`24e630439`).
+- Ask a global's mutability only where a shared reference needs it (#3125) (`09956eeff`).
+- Merge commit 'dc6dc60f5167a178d54f77d6c67498700b5d5a23' (`d49c2be74`).
+- Refresh the shared element loan stage after the heap floor change (#3160) (`d2d3714f5`).
+- Integrate the updated shared element fixture into the lookup branch (#3162) (`d722b26f2`).
+- Merge main into claude/late-shared-refs, re-blessing the map view #2988 also changed (`b2b756e6d`).
+- Merge main into #3125 and re-bless the generated views (`f195f5860`).
+- Round the interior count guard down to a 4 KiB boundary (#2988) (`6500905bd`).
+- Merge commit 'd2d3714f55e93d3942ec4d93194c9aec46f4153e' (`b6e36b430`).
+- Preserve checked accesses and counted joins during DCE (#3039) (`81e5b8252`).
+- Merge commit 'd722b26f202932fc573a9ff3a99e30465674f9d8' (`254622405`).
+- Refresh counted cleanup join control (#3039) (`58220c347`).
+- Merge commit '6500905bd4e2b33f7e6cf7c4cf6cff5f3128a22e' (`c3faf651c`).
+- Merge commit 'b2b756e6d7b4b12dd84fa82fa5ad8ff6c3e7098f' (`7456e66d7`).
+- Merge main into #3125 again and re-bless the generated views (`e8d5a0f20`).
+- Merge main and preserve direct fallthrough exits (#3039) (`29b156a3d`).
+- Cleanup: document the 4 KiB count-guard floor; drop finished checkouts and merged branches (`71a400e78`).
+- Keep single exits out of return merging (#3039) (`7f3df9457`).
+- Merge commit '7f3df945763fa9f647a501b8c841e1345da8570d' (`a8dfb517e`).
+- Merge main into #3125 after #3039 and re-bless the generated views (`77d8a0354`).
+- Use direct branches for small Wasm switches (#3158) (`a4f22b096`).
+- Plan frame slots for every candidate, not the first 64 (#3125) (`87c5955c9`).
+- Fill only the locals whose type can hold the stored value (#3125) (`248778040`).
+- Reuse a dropped capture set's slot buffer (#3125) (`156e1d5a2`).
+- Keep a JSON object's index in its entries (#3125) (`51aa5fca1`).
+- Scope conformance test registration to the primary module (#2991) (`f42b58419`).
+- Store an unedited playground example by id, so a visit opens today's version (`792eda0f9`).
+- Merge commit 'f42b58419926496f01eab83653f50bd14a91e8a6' (`0fcb94cb4`).
+- Merge commit '77d8a035452188b242269df3f620c7b149970f60' (`6c96f36d4`).
+- Name the compared projects and move the storage e2e step into a helper (`dc3b02ef2`).
+- An exit releases a local whose store is emitted after it (`a631f1e6a`).
+- Merge commit 'dc3b02ef2df8749c2aaca5c75940248d11a4ee54' (`cddeea3a4`).
+- Make an exit's locals only for a local some Store writes (`5268077fe`).
+- Merge commit '62843b349ae52c1a800a4108fbc0713c30275a94' (`7c81f8e59`).
+- Merge commit 'f752245bc8d76eba02c72afbdd7aa187e16c3b78' (`76f26d4c8`).
+- Date a local from its own sub-body's store, not a closure's (#3125) (`882b23bb0`).
+- Borrow capture names from their box; review the slot hook (#3125) (`694c4cab0`).
+- Bless the stage baselines this branch moves (#3125) (`4dbac23e0`).
+- Collect the stored locals once per body (`e16853cd7`).
+- Merge commit '5768184d29238185ac0f47de73221d9e590fe32e' (`1b610b5c9`).
+- A loop writing only its list's room keeps the list's header loads (#3161) (`5bc9789bc`).
+- Merge commit 'e16853cd74185f22635442771ca640530f054a24' (`cf4cb1ed7`).
+- Merge remote-tracking branch 'origin/main' into lane/3125-frame-origins (`98e23abda`).
+- Spec the room rule the loop-load proof uses (#3161) (`682463a1c`).
+- Re-bless the stage baselines after merging main (#3125) (`d535b0b4e`).
+- Merge commit '682463a1c5e8745a68a872ec1a60b9b138043c7e' (`0aae9abd3`).
+- Merge commit 'd535b0b4e3fecf4ecfdc41734890537c70d3c1a7' (`08a346c7b`).
+- Merge main and regenerate the three conflicting stage views (`5755c7c1a`).
+- Fold counted splat stores behind a capacity and memory guard (`5c5c48da3`).
+- Keep a local a narrow call borrows in the frame object (#3144) (`2084717c0`).
+- Merge remote-tracking branch 'origin/main' into lane/3144-suspending-copy-cells (`d3320617a`).
+- Record the inline annotation diagnostics from the map-count study (`4a29e1b60`).
+- Re-bless the stage baselines after merging main (#3144) (`88acbe362`).
+- Bless the checker stage view this branch moves (#3144) (`88d22219b`).
+- Read expected JSON field names before tokenizing them (`75f76c696`).
+- Drop the glossary generator's fixed time limits (`f2dc0cef7`).
+- Merge commit '88d22219b92902971e5ec2f84f29b70f25ba6a32' (`691e64ef8`).
+- Merge commit '75f76c696b7c0c5a3195db2cd91762e08e50a5da' (`2c6d799ea`).
+- Dispatch keyed members directly in the derived reader (`4cf4062c1`).
+- Merge commit 'f2dc0cef7522d1a3fcd747165cf8784b449a1300' (`165dd2bd0`).
+- Run the three tests ignored under #3125 with their bounds (`b8e0a29bb`).
+- Merge commit '4cf4062c1dc60ac9d9a638054703ce8a7240f544' (`6e7573f1c`).
+- Merge commit 'b8e0a29bbe45bde27bf3f3cee947863d855c9692' (`d1563fffa`).
+- Reserve plain JSON strings and delimiters in one pass (`77e0fa82c`).
+- Refresh two Wasm address baselines for the JSON writer (`ec7025d58`).
+- Merge commit 'ec7025d58a126a4e0ddefbb0ddef66ea6ee622e0' (`5efcbd770`).
+- Keep a counted read borrowed across a sibling field store (`62f3408fb`).
+- Merge commit '9f25500d30f053c3ea57c2ae4d8398ad1baa5b9f' (`84388f367`).
+- Forward integer stores to later loads of the same buffer element (`f66ef4327`).
+- Merge commit 'f7c6cf9d1daad5a3790b42c7f05f4ea70d719203' (`0ec0bb002`).
+- Merge commit 'f66ef4327d75a5d8ab89a914dbc6114be92cb00b' (`d712ef489`).
+- Cleanup: drop two issue citations from the Wasm design (`f48bc1bcc`).
+- Select integer minima and maxima with their winning index in loops (`823aa2ecd`).
+- Merge commit '823aa2ecd3a8e2b5eaa9eff3ffae55f0580523f3' (`c91d62cc5`).
+- Date the v0.0.12 breaking changes (`2c04a2492`).
+
 ## v0.0.11 — 2026-12-07
 
 Changes since v0.0.10.
