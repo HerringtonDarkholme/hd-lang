@@ -2201,7 +2201,10 @@ references, and open values.
   pipeline). A retain or release in a compiled body first tests what its
   call would answer: a known payload start, null and the header's count, and
   on a release `Tracing` too, since a gray object's count can reach 0 in a
-  mark; any other address, null. The runtime's own helpers keep plain calls:
+  mark. An interior address must be at least the immutable initial heap
+  base. Null, static data and stack slots lie below it and have no count.
+  An extension imports that floor or, when absent, skips only null.
+  The runtime's own helpers keep plain calls:
   their fields mostly hold real counts, and the test there made binary_trees
   10% slower. It runs after `static_counts` and
   `quiet_functions`, which see the plain calls, and before `coalesce`. A

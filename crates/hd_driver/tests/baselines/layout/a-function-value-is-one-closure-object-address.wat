@@ -6,6 +6,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $double (param $x i32) (result i32)
@@ -316,6 +317,8 @@
     call $"println[string]"
     ;; 35 |     h := named()
     local.get $t4
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t4
       call $rt:release_ref'2

@@ -7,6 +7,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, i32]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $"hash_key[&string]" (param $t2 i32) (param $t1 i64) (result i32) (local $t0 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i64)
     ;; (no span)
@@ -437,6 +438,8 @@
       end
     else
       local.get $t4
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t4
         call $retain
@@ -448,6 +451,8 @@
       local.get $t2
       call $"impl FoldHasher.write_long_str"
       local.get $t4
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t4
         call $rt:release_ref

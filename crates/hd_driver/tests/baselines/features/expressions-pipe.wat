@@ -4,6 +4,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $literal_slot (param $raw.0 i32) (param $raw.1 i32) (result i32 i32 i32)
     ;; 30 |     raw |> Point { name: _, x: 0 }
@@ -153,6 +154,8 @@
     i64.const 2
     call $tag
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref
@@ -197,6 +200,8 @@
     i64.const 2
     call $tag
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref

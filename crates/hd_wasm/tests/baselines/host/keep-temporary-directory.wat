@@ -2,6 +2,7 @@
 == @build: v8 release
 (module
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $persist (param $dir.path.0 i32) (param $dir.path.1 i32) (param $dir.state i32) (result i32 i32)
     ;; 8 |     dir.keep()
@@ -14,6 +15,8 @@
     i32.load $heap offset=4
     local.set $dir.path.0
     local.tee $dir.path.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $dir.path.1
       call $retain
@@ -25,6 +28,7 @@
 == @build: wasmtime release
 (module
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $persist (param $dir.path.0 i32) (param $dir.path.1 i32) (param $dir.state i32) (result i32 i32)
     ;; 8 |     dir.keep()
@@ -37,6 +41,8 @@
     i32.load $heap offset=4
     local.set $dir.path.0
     local.tee $dir.path.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $dir.path.1
       call $retain

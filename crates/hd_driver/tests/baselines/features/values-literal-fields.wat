@@ -12,6 +12,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $histogram (result i32 i32 i32) (local $block i32) (local $t0 i32)
@@ -515,6 +516,8 @@
     call $"println[string]"
     ;; 31 |     let mut h = histogram()
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref

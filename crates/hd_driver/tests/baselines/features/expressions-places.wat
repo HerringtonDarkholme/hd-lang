@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $call_receiver (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32) (local $t1 i32)
@@ -43,6 +44,8 @@
     local.get $s.1
     i32.store $heap offset=4
     local.tee $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $rt:release_ref'1
@@ -111,6 +114,8 @@
     local.get $s.1
     i32.store $heap offset=4
     local.tee $r
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $r
       call $rt:release_ref'1
@@ -120,6 +125,8 @@
     ;; 11 |     let mut p = (a, b)
     local.get $a.0
     ;; 12 |     p._0 = s
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $rt:release_ref'1

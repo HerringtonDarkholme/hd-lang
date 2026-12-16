@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `Deserializer.begin_data` now takes one borrowed `&VariantInfo`, not a
+  `List[VariantInfo]` (#3163); a format that keeps metadata clones it itself.
+  Change implementations to `begin_data(&mut self, facts: Facts, v: &VariantInfo)`
+  and pass `&choice.info` at calls. `begin_variant` still takes many choices.
+
 - A single unfiltered list comprehension now calls `Iterator.size_hint`
   before creating its builder (#3003). A custom `FromListLiteral`
   builder can receive a nonzero initial capacity where it previously

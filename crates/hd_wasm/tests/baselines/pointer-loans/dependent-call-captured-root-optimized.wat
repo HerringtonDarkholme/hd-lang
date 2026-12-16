@@ -13,6 +13,7 @@
   (import "fixture" "release_value[List[*mut P]]" (func $"release_value[List[*mut P]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $name_of (param $p i32) (result i32)
@@ -234,6 +235,8 @@
     i32.load $heap offset=4
     local.set $block
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain

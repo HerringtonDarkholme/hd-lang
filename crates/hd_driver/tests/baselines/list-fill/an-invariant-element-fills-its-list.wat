@@ -21,6 +21,7 @@
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $zeros (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
@@ -742,6 +743,8 @@
     i32.const 0
     i32.store $heap offset=136
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain
@@ -760,6 +763,8 @@
     i32.const 3
     call $shades
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $rt:release_ref
@@ -883,6 +888,8 @@
         i32.add
         local.set $t1
         local.get $s.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $s.0
           call $retain
@@ -1332,6 +1339,8 @@
         i32.add
         local.set $capacity'2
         local.get $s.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $s.0
           call $retain
@@ -2011,6 +2020,8 @@
         i32.add
         local.set $xs.buffer.ptr
         local.get $s.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $s.0
           call $retain
@@ -2114,6 +2125,8 @@
     local.get $xs.len
     call $rt:release_spilled'4
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $rt:release_ref
@@ -2322,6 +2335,8 @@
           br 2
         end
         local.get $xs.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref

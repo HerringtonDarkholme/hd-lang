@@ -933,6 +933,7 @@
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $send (param $shared.len i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 26 |     shared := words.clone()
@@ -1436,6 +1437,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref'1

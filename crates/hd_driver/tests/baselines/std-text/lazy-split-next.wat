@@ -8,6 +8,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:bytes_index" (func $rt:bytes_index (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "search_from" (func $search_from (param i32 i32 i32 i32 i32 i64 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $next_line (param $cursor i32) (result i32 i32)
     ;; 20 |     cursor.next()
@@ -102,6 +103,8 @@
           i32.sub
           local.set $t3
           local.tee $t4
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t4
             call $retain
@@ -116,6 +119,8 @@
       return
     end
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref
@@ -308,6 +313,8 @@
       i32.sub
       local.set $t4
       local.tee $t6
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t6
         call $retain
@@ -439,6 +446,8 @@
       i32.sub
       local.set $t1
       local.tee $t6
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t6
         call $retain
@@ -487,6 +496,8 @@
     i32.sub
     local.set $t0
     local.tee $t4
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t4
       call $retain

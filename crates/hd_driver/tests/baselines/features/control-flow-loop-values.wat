@@ -8,6 +8,7 @@
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $first_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32) (local $t0 i32)
     ;; 8 |     for x in xs:
@@ -90,6 +91,8 @@
           br 2
         end
         local.get $xs.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref
@@ -186,6 +189,8 @@
       end
     ;; 24 |     let out = s
       local.get $s.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $s.0
         call $rt:release_ref

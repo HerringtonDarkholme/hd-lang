@@ -10,6 +10,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $e.0 i32) (local $item.0 i32) (local $t2 i32)
@@ -211,6 +212,8 @@
         i32.add
         local.set $t1
         local.get $e.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $e.0
           call $rt:release_ref
@@ -435,6 +438,8 @@
         i32.add
         local.set $t1
         local.get $e.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $e.0
           call $rt:release_ref
@@ -471,6 +476,8 @@
   (func $as_value#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32 i32)
     ;; 21 |     wrap_with(errors, SyncError.Fs)
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain

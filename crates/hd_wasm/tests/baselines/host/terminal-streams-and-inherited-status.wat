@@ -14,6 +14,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $terminal (param $stream i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
@@ -712,6 +713,8 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $command.program.1
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $command.program.1
                   call $rt:release_ref
@@ -735,6 +738,8 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $command.args.buffer.ptr
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $command.args.buffer.ptr
                 call $rt:release_ref
@@ -1214,6 +1219,8 @@
     i32.const 1
     i32.store $heap offset=176
     local.get $t33
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t33
       call $retain
@@ -1270,6 +1277,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $terminal (param $stream i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
@@ -1968,6 +1976,8 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $command.program.1
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $command.program.1
                   call $rt:release_ref
@@ -1991,6 +2001,8 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $command.args.buffer.ptr
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $command.args.buffer.ptr
                 call $rt:release_ref
@@ -2470,6 +2482,8 @@
     i32.const 1
     i32.store $heap offset=176
     local.get $t33
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t33
       call $retain

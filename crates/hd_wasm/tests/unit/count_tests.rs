@@ -2,7 +2,7 @@ mod tests {
     use hd_base::Hash128;
     use hd_wasm::testing::count_tests::*;
     use hd_wasm::testing::module::Module;
-    use hd_wasm::testing::module::{Func, Ins, Site, Sym, Val};
+    use hd_wasm::testing::module::{Func, Global, Ins, Site, Sym, Val};
     use hd_wasm::testing::op::Op as I;
     use hd_wasm::testing::rt::Helper;
     use wasm_encoder::BlockType;
@@ -116,6 +116,89 @@ mod tests {
     }
 
     #[test]
+    fn interior_counts_skip_static_and_stack_addresses_but_keep_heap_calls() {
+        use hd_wasm::testing::module::Import;
+        use std::io::Write as _;
+
+        let mut module = Module::default();
+        let data = module.static_bytes(b"static", 1);
+        let mut run = module.func("check", vec![Val::I32], vec![]);
+        let retain = Sym::Inst(config().retain);
+        let release = Sym::Helper(Helper::ReleaseRef);
+        run.get(0);
+        run.call(retain.clone());
+        run.get(0);
+        run.call(release.clone());
+        assert!(lower(
+            &mut run,
+            Counts {
+                skipped: None,
+                ..config()
+            }
+        ));
+        // Observe the actual guarded calls without running the allocator
+        // on synthetic addresses. Only replace their targets after lowering.
+        for (target, name) in [(retain, "retain"), (release, "release")] {
+            let original = run.intern(target);
+            let observer = run.intern(Sym::Import(Import::new("counts", name, &[Val::I32], &[])));
+            for ins in &mut run.body {
+                if let Ins::Call(id, _) = ins
+                    && *id == original
+                {
+                    *id = observer;
+                }
+            }
+        }
+        let entry = Sym::Inst(Hash128(1));
+        module.define(entry.clone(), run);
+        module.export("check", entry);
+
+        let mut places = module.func("places", vec![], vec![Val::I32; 3]);
+        places.static_addr(data);
+        places.global_get(Global::Stack);
+        places.i32(16);
+        places.op(I::I32Sub);
+        places.global_get(Global::HeapTop);
+        let addresses = Sym::Inst(Hash128(2));
+        module.define(addresses.clone(), places);
+        module.export("places", addresses);
+
+        let wasm = module.finish().expect("link count guards");
+        let script = r"
+            import assert from 'node:assert/strict'
+            const chunks = []
+            for await (const chunk of process.stdin) chunks.push(chunk)
+            const calls = []
+            const counts = {
+                retain(ptr) { calls.push(['retain', ptr]) },
+                release(ptr) { calls.push(['release', ptr]) },
+            }
+            const { instance } = await WebAssembly.instantiate(Buffer.concat(chunks), { counts })
+            const { places, check } = instance.exports
+            const [data, frame, heap] = places()
+            assert.ok(0 < data && data < frame && frame < heap)
+            for (const addr of [0, data + 1, frame, heap - 1]) check(addr)
+            assert.deepEqual(calls, [])
+            for (const addr of [heap, heap + 17, -1]) {
+                check(addr)
+                assert.deepEqual(calls.splice(0), [['retain', addr], ['release', addr]])
+            }
+        ";
+        let mut child = hd_testkit::node::command()
+            .args(["--input-type=module", "-e", script])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("start node");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&wasm)
+            .expect("write wasm");
+        assert!(child.wait().expect("run node").success());
+    }
+
+    #[test]
     fn modes_keep_known_inlining_tracing_and_skipped_count_behavior() {
         for acyclic in [false, true] {
             for known_inlined in [false, true] {
@@ -145,7 +228,7 @@ mod tests {
                             .iter()
                             .filter(|i| matches!(i, Ins::GlobalGet(_)))
                             .count(),
-                        usize::from(!acyclic && !known_inlined)
+                        2 + usize::from(!acyclic && !known_inlined)
                     );
                     assert_eq!(
                         f.body

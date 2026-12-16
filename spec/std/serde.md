@@ -81,7 +81,7 @@ A `Deserializer` reads the same tree, one call per value:
 | r[std-serde.read.bytes] Bytes | `bytes(expected: string) -> Result[List[u8], Self::Error]` | the next byte string, in the format's representation |
 | r[std-serde.read.list] List | `begin_list()`, then `next_item()` before each item | `next_item` is `true` when an item follows, and `false` after the last |
 | r[std-serde.read.map-scalar-keys] Map | `begin_map()`, then `next_map_key()` before each entry | `next_map_key` is the entry's `MapKeyValue`, or `.None` after the last |
-| r[std-serde.read.data-record] Data record | `begin_data(facts, choices)`, then the calls for its members, then `end_data()` | `begin_data` is the index of the one struct variant; its default calls `begin_variant`, and `end_data`'s default calls `end_variant` |
+| r[std-serde.read.data-record.local-ref] Data record | `begin_data(facts, v)`, then the calls for its members, then `end_data()` | `begin_data` is the index of the one struct variant; its default calls `begin_variant`, and `end_data`'s default calls `end_variant` |
 | r[std-serde.read.enum-record] Enum record | `begin_variant(facts, choices)`, then the calls for its payload, then `end_variant()` | `begin_variant` is the index in `choices` of the variant read |
 | r[std-serde.read.required-newtype-variant] Newtype variant | `begin_variant(facts, choices)`, `begin_newtype_variant()`, then the direct payload value, then `end_variant()` | `begin_variant` selects the variant; `begin_newtype_variant` is required, so each format must position the reader at the direct payload or return its own error |
 | r[std-serde.read.tuple-variant] Tuple variant | `begin_variant(facts, choices)`, `begin_tuple_variant(len)`, then `next_item()` before each direct payload value, then `end_variant()` | `begin_variant` selects the variant; `begin_tuple_variant` positions a payload of exactly `len` items |
@@ -96,12 +96,16 @@ A `Deserializer` reads the same tree, one call per value:
 1. r[std-serde.read.one-value] A `deserialize` call reads exactly one value.
 2. r[std-serde.read.expected] Each scalar call's `expected` names the type being read, as `"u8"`. A format's error for a value of another kind may report it.
 3. r[std-serde.read.member.local-ref] A `member(m: &Member)` call positions the next value of that member, which the format may report as absent.
-4. r[std-serde.read.choice-metadata] `choices` holds the `VariantInfo` of every variant offered to `begin_variant`, in declaration order. `begin_data` receives a list containing the struct's one variant.
+4. r[std-serde.read.variant-choice-metadata] `choices` holds the `VariantInfo` of every variant offered to `begin_variant`, in declaration order.
 5. r[std-serde.read.tuple-variant-default] `Deserializer`'s default `begin_tuple_variant` rejects the value through `invalid("tuple variant")`, so a format must opt in to tuple variants.
 6. r[std-serde.read.next-field.args] `next_field`'s `id` is the record's member directory id, [`annot.structure.members.id`](../lang/14-annotations.md#r-annot.structure.members.id), so every record of one type passes the same `id`. `guess` is the index of the member after the one the previous key named, or 0 before the first key.
 
 7. r[std-serde.read.bytes-default] `Deserializer.bytes` defaults to reading a list of `u8` values, rejecting an item outside `0..=255`.
 8. r[std-serde.read.bytes-skip] The default `skip` consumes a native `Bytes` value through `bytes("value")`.
+
+9. r[std-serde.read.data-args.local-ref] `begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[usize, Self::Error]` borrows the struct's one variant.
+10. r[std-serde.read.data-retained] A format that keeps borrowed data metadata clones it itself.
+11. r[std-serde.read.data-default] The default `begin_data` calls `begin_variant(facts, [(*v).clone()])`, offering one owned variant to the existing variant entry point.
 
 ```text
 use std.encoding.Deserializer

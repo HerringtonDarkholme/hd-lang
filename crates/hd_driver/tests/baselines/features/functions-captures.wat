@@ -12,6 +12,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -59,6 +60,8 @@
       end
     end
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain
@@ -362,6 +365,8 @@
     i32.const 1
     local.set $t1
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain

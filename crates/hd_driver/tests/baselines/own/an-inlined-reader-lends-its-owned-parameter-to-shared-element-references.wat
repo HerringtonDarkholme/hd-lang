@@ -1778,6 +1778,7 @@
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $block'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $at i32)
@@ -2188,6 +2189,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t5
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t5
       call $rt:release_ref
@@ -2592,6 +2595,7 @@
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at'1 i32) (local $t0 i32) (local $at'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $at'3 i32)
@@ -2981,6 +2985,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t5
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t5
       call $rt:release_ref

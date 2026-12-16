@@ -6,6 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $total_len (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $n i32) (local $at i32)
     ;; 9 |     let n: usize = 0
@@ -197,6 +198,8 @@
             local.get $t1
             i32.store $heap offset=4
             local.tee $at
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $at
               call $rt:release_ref

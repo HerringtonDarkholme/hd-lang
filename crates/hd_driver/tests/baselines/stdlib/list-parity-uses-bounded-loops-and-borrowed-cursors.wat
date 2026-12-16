@@ -2948,6 +2948,7 @@
   (import "fixture" "impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]" (func $"impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
@@ -3131,6 +3132,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $alignment
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $alignment
       call $rt:release_ref'1
@@ -3147,6 +3150,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $alignment
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $alignment
       call $rt:release_ref'1
@@ -3410,6 +3415,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $alignment
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $alignment
       call $rt:release_ref'1
@@ -3426,6 +3433,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $alignment
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $alignment
       call $rt:release_ref'1
@@ -3611,6 +3620,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $alignment
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $alignment
       call $rt:release_ref'1
@@ -3858,6 +3869,8 @@
             call $"println[string]"
     ;; 33 |     for chunk in saved.chunks_exact(2):
             local.get $chunk.start
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $chunk.start
               call $rt:release_ref'1
@@ -4077,11 +4090,15 @@
             br 2
           end
           local.get $block
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $block
             call $rt:release_ref'1
           end
           local.get $block
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $block
             call $rt:release_ref'1
@@ -4189,6 +4206,8 @@
         i32.load $heap offset=4
         local.set $index
         local.tee $value.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $value.0
           call $retain

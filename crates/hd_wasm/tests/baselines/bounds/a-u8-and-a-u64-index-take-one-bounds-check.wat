@@ -10,6 +10,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $total'1 i32) (local $i'1 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $total'2 i32) (local $i'2 i64) (local $destination i32) (local $at i32)
@@ -402,6 +403,8 @@
     call $"println[string]"
     ;; 24 |     xs := [10, 20, 30]
     local.get $xs.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $xs.buffer.capacity
       call $rt:release_ref

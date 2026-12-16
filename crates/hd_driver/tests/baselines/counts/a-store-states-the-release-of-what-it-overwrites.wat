@@ -4,6 +4,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $eat (param $s.0 i32) (param $s.1 i32) (result i32)
@@ -27,6 +28,8 @@
       i32.add
       call $make
       local.get $s.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $s.0
         call $rt:release_ref
@@ -41,6 +44,8 @@
     call $eat
     local.get $s.0
     ;; 22 |     let mut s = make(k)
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $rt:release_ref
@@ -73,6 +78,8 @@
     i32.add
     i32.load $heap
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -105,6 +112,8 @@
     local.get $k
     i32.store $heap offset=4
     local.tee $r
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $r
       call $rt:release_ref

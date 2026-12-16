@@ -10,6 +10,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $text (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 5 |     fn!() -> string: value
@@ -181,6 +182,8 @@
     local.get $t0
     i32.load $heap offset=28
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -196,6 +199,8 @@
     local.get $t2
     i32.store $heap offset=28
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -242,6 +247,8 @@
       local.set $value.1
     else
       local.get $value.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $value.0
         call $retain
@@ -355,6 +362,8 @@
         i32.and
         i32.store $heap offset=12
         local.get $t3
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t3
           call $rt:release_ref
@@ -376,6 +385,8 @@
       local.get $t0
       i32.load $heap offset=32
       local.tee $t1
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t1
         call $rt:release_ref
@@ -384,6 +395,8 @@
     local.get $t0
     i32.load $heap offset=28
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -399,6 +412,8 @@
     local.get $t2
     i32.store $heap offset=28
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -410,6 +425,8 @@
     i32.load $heap offset=8
     local.set $t1
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $retain

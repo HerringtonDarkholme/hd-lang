@@ -5,6 +5,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $"error From 2.0 for LoadError.from" (param $value.0 i32) (param $value.1 i32) (result i32 i32 i32 i64 i32 i32)
     ;; 25 | @error
@@ -30,6 +31,8 @@
     ;; 27 |     @error("cannot read $path")
       local.set $self
       local.tee $text.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $text.0
         call $retain
@@ -60,6 +63,8 @@
       local.get $self
       call $rt:memory_copy/0/0
       local.get $text.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $text.0
         call $rt:release_ref
@@ -220,6 +225,8 @@
     call $"error Display for LoadError.to_string"
     local.set $e
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -337,6 +344,8 @@
     ;; 21 |     @error("not found: $path")
       local.set $self
       local.tee $text.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $text.0
         call $retain
@@ -370,6 +379,8 @@
       local.get $self
       call $rt:memory_copy/0/0
       local.get $text.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $text.0
         call $rt:release_ref

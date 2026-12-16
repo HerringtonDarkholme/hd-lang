@@ -7,6 +7,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $generic_reads (param $s.0 i32) (param $s.1 i32) (result i32)
@@ -50,6 +51,8 @@
     i32.load $heap offset=4
     local.set $index
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain
@@ -59,16 +62,22 @@
     call $ident
     local.set $index
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
     end
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref'1
     end
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref'1
@@ -113,6 +122,8 @@
     call $ident
     local.set $s.0
     local.tee $s.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.1
       call $retain
@@ -167,6 +178,8 @@
     call $ident
     local.set $value
     local.tee $result.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $result.0
       call $retain
@@ -179,6 +192,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32)
     ;; 64 |     result := ident(value.name)
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $result.0
       call $rt:release_ref'1

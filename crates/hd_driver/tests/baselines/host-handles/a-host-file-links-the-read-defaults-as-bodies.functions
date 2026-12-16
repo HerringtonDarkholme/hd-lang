@@ -286,9 +286,9 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
+std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[string]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [Result[string, std.io.IoError]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -709,10 +709,11 @@ std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
 std/text/continuation_byte#0
 std/rt.alloc/release_value#0 [std.meta.VariantRecord[std.fs.FileId]]
-std/rt.alloc/release_value#0 [std.meta.MembersRecord[std.meta.VariantInfo]]
+std/rt.alloc/release_value#0 [std.meta.VariantInfo]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.KeyRecord[std.fs.FileId]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
+std/rt.alloc/release_value#0 [std.meta.MembersRecord[std.fs.FileId]]
 std/rt.alloc/release_value#0 [(string, *std.meta.Inspectable)]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
@@ -726,7 +727,6 @@ std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [List[string]]
-std/rt.alloc/release_value#0 [std.meta.VariantInfo]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/retain_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
@@ -756,10 +756,10 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
+std/rt.alloc/release_value#0 [std.meta.FieldRecord[std.encoding.json.ObjectEntry, usize]]
+std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[string]]
-std/rt.alloc/release_value#0 [std.meta.FieldRecord[std.meta.VariantInfo, string]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [Result[string, std.io.IoError]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -1050,6 +1050,9 @@ rt:dyn_slot#1
 rt:dyn_slot#2
 rt:dyn_slot#3
 rt:dyn_slot#4
+rt:dyn_trap#0
+rt:dyn_trap#1
+rt:dyn_trap#2
 rt:fmt_u64
 rt:hd:FsRead/File.read
 rt:hd:FsRead/open

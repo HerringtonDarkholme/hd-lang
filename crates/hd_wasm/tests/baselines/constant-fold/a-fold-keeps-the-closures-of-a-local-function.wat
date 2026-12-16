@@ -13,6 +13,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields'1" (func $rt:retain_fields'1 (param i32)))
   (import "fixture" "rt:retain_fields'2" (func $rt:retain_fields'2 (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 29 |     s := Shelf { item: +7 }
@@ -29,6 +30,8 @@
     call $"println[string]"
     ;; 29 |     s := Shelf { item: +7 }
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref'1
@@ -54,11 +57,15 @@
     i32.load $heap offset=16
     local.set $v.0
     local.tee $offset.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $offset.0
       call $retain
     end
     local.get $v.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.0
       call $retain
@@ -110,6 +117,8 @@
     i32.load $heap offset=4
     local.set $offset.0
     local.tee $capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $capacity
       call $retain
@@ -119,11 +128,15 @@
     local.get $offset.0
     call $"impl StringBuilder.push"
     local.get $capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $capacity
       call $rt:release_ref'1
     end
     local.get $ctx
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $ctx
       call $rt:release_ref'1
@@ -227,6 +240,8 @@
     i32.load $heap offset=4
     local.set $env
     local.tee $result
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $result
       call $retain
@@ -236,11 +251,15 @@
     local.get $env
     call $"impl StringBuilder.push"
     local.get $result
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $result
       call $rt:release_ref'1
     end
     local.get $v.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.0
       call $rt:release_ref'1
@@ -286,6 +305,8 @@
     local.get $ctx
     call $rt:memory_copy/0/0
     local.get $offset.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $offset.0
       call $rt:release_ref'1
@@ -302,6 +323,8 @@
     local.get $capacity
     call $rt:memory_copy/0/0
     local.get $block
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $block
       call $rt:release_ref'1
@@ -318,6 +341,8 @@
     local.get $env
     call $rt:memory_copy/0/0
     local.get $v.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.0
       call $rt:release_ref'1
@@ -366,11 +391,15 @@
   (func $"impl[T < Display & 'static & Copy] Shelf[T].show#1[i32, string, string]" (param $env i32) (param $v.0 i32) (param $v.1 i32) (param $t i32) (param $u.0 i32) (param $u.1 i32) (param $ctx i32) (result i32 i32)
     ;; 20 |         fn both[V < Display & 'static & Copy](v: V, t: T, u: U) -> string:
     local.get $v.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.0
       call $retain
     end
     local.get $u.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $u.0
       call $retain
@@ -400,6 +429,8 @@
     local.get $env
     call $rt:retain_fields'1
     local.get $u.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $u.0
       call $rt:release_ref'1
@@ -430,6 +461,8 @@
     local.set $env
     local.set $v.1
     local.get $v.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.0
       call $rt:release_ref'1
@@ -458,11 +491,15 @@
     call $rt:memory_copy/0/0
     ;; 20 |         fn both[V < Display & 'static & Copy](v: V, t: T, u: U) -> string:
     local.get $v.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.1
       call $rt:release_ref'1
     end
     local.get $u.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $u.0
       call $rt:release_ref'1
@@ -474,6 +511,8 @@
   (func $"impl[T < Display & 'static & Copy] Shelf[T].show#2[i32, string, string, i32]" (param $env i32) (param $w i32) (param $v.0 i32) (param $v.1 i32) (param $ctx i32) (result i32 i32)
     ;; 21 |             fn deep[W < Display & 'static & Copy](w: W, v: V) -> string:
     local.get $v.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.0
       call $retain
@@ -497,6 +536,8 @@
     local.get $env
     call $rt:retain_fields'2
     local.get $v.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.0
       call $rt:release_ref'1
@@ -527,6 +568,8 @@
     local.get $env
     i32.load $heap offset=8
     local.tee $ctx
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $ctx
       call $retain
@@ -626,6 +669,8 @@
     i32.load $heap offset=4
     local.set $env
     local.tee $offset
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $offset
       call $retain
@@ -635,11 +680,15 @@
     local.get $env
     call $"impl StringBuilder.push"
     local.get $offset
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $offset
       call $rt:release_ref'1
     end
     local.get $ctx
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $ctx
       call $rt:release_ref'1
@@ -679,6 +728,8 @@
     local.get $t0
     call $rt:memory_copy/0/0
     local.get $text
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text
       call $rt:release_ref'1
@@ -695,6 +746,8 @@
     local.get $env
     call $rt:memory_copy/0/0
     local.get $ctx
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $ctx
       call $rt:release_ref'1

@@ -15,6 +15,7 @@
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"generic[Tally]" (param $frame i32) (param $t5 i64) (result i64 i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
@@ -156,6 +157,8 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $t4
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t4
                   call $rt:release_ref'1
@@ -179,6 +182,8 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $t3
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t3
                 call $rt:release_ref'1
@@ -443,6 +448,8 @@
       local.get $t0
       i32.load $heap offset=16
       local.tee $t0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t0
         call $rt:release_ref'1
@@ -602,6 +609,8 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $t4
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t4
                   call $rt:release_ref'1
@@ -625,6 +634,8 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $t5
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t5
                 call $rt:release_ref'1

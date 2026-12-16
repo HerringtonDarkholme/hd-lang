@@ -5,6 +5,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $siblings (param $x i32) (result i32)
     ;; 15 |     let (a, b) = two(x)
@@ -292,6 +293,8 @@
     local.get $s.1
     call $rt:memory_copy/0/0
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $rt:release_ref
@@ -425,6 +428,8 @@
     call $"println[string]"
     ;; 40 |     let (s, m) = nested("s", 2)
     local.get $t8
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t8
       call $rt:release_ref

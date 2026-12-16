@@ -10,6 +10,7 @@
   (import "fixture" "impl[T < Ord] Heap[T].pop[string]" (func $"impl[T < Ord] Heap[T].pop[string]" (param i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $seen (param $s i32) (param $a.0 i32) (param $a.1 i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 12 |     _ := s.insert(a)
@@ -52,6 +53,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $a.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $rt:release_ref
@@ -87,6 +90,8 @@
     end
     ;; 16 |     q.push_back(a)
     local.get $a.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $rt:release_ref
@@ -118,6 +123,8 @@
     end
     ;; 22 |     h.push(a)
     local.get $a.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $rt:release_ref

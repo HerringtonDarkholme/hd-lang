@@ -5,6 +5,7 @@
   (import "fixture" "release_value[Joiner]" (func $"release_value[Joiner]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Joiner.tagged[string]" (param $self i32) (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 15 |         value
@@ -76,6 +77,8 @@
     call $"impl Joiner.join"
     local.set $t1
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref

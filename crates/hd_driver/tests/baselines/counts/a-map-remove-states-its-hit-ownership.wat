@@ -7,6 +7,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.remove[usize, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[usize, i32]" (param i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $unused (param $values i32) (param $t1 i32) (param $t2 i32) (local $t0 i32)
     ;; 21 |     _ := values.remove(&key)
@@ -40,6 +41,8 @@
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, string]"
     drop
     local.tee $values
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $values
       call $rt:release_ref
@@ -47,6 +50,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $values
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $values
       call $rt:release_ref

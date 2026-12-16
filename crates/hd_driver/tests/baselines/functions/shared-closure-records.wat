@@ -68,11 +68,14 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 25 funcref))
   (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 31 |     needs_base(value)
     local.get $provider0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0
       call $retain
@@ -90,6 +93,8 @@
     i32.const 12
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.get $provider0.vtable
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0.vtable
       call $rt:release_ref

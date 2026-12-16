@@ -5,6 +5,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -27,6 +28,8 @@
     i32.const 2
     call $sum
     local.get $width
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $width
       call $rt:release_ref
@@ -122,6 +125,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

@@ -3,6 +3,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -15,6 +16,8 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $a.0
     local.tee $a.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.1
       call $rt:release_ref
@@ -68,6 +71,8 @@
     i32.const 4
     i32.add
     local.set $d.name.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $d.name.0
       call $rt:release_ref
@@ -88,6 +93,8 @@
     i32.load $heap offset=4
     local.set $self
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain
@@ -113,6 +120,8 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $d.0
     local.tee $d.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $d.1
       call $rt:release_ref

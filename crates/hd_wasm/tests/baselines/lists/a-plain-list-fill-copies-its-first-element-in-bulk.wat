@@ -2,6 +2,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl[T < Clone] List[T] #2.fill[string]" (param $t0 i32) (param $t3 i32) (param $t4 i32) (local $t1 i32) (local $t2 i32)
     ;; (no span)
@@ -29,6 +30,8 @@
         i32.add
         i32.load $heap
         local.tee $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $rt:release_ref
@@ -60,6 +63,8 @@
     i32.add
     i32.load $heap
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref

@@ -3,6 +3,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $read_cell (param $c.value.0 i32) (param $c.value.1 i32) (result i32)
@@ -20,6 +21,8 @@
     local.get $value.1
     i32.store $heap offset=4
     local.tee $self
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $self
       call $rt:release_ref
@@ -57,6 +60,8 @@
     local.get $t2
     i32.store $heap offset=4
     local.tee $c
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $c
       call $rt:release_ref
@@ -78,6 +83,8 @@
     local.get $s.1
     i32.store $heap offset=4
     local.tee $c
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $c
       call $rt:release_ref

@@ -23,6 +23,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $ranged (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t0 i32)
@@ -1073,6 +1074,8 @@
     local.get $t2
     call $rt:memory_copy/0/0
     local.get $text.0'1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'1
       call $rt:release_ref'2
@@ -1089,6 +1092,8 @@
     local.get $t3
     call $rt:memory_copy/0/0
     local.get $text.0'2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'2
       call $rt:release_ref'2
@@ -1105,6 +1110,8 @@
     local.get $t4
     call $rt:memory_copy/0/0
     local.get $text.0'3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'3
       call $rt:release_ref'2
@@ -1115,6 +1122,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $text.0'4
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'4
       call $rt:release_ref'2
@@ -2031,6 +2040,8 @@
     local.get $t2
     call $rt:memory_copy/0/0
     local.get $text.0'1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'1
       call $rt:release_ref'2
@@ -2047,6 +2058,8 @@
     local.get $t3
     call $rt:memory_copy/0/0
     local.get $text.0'2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'2
       call $rt:release_ref'2
@@ -2063,6 +2076,8 @@
     local.get $t4
     call $rt:memory_copy/0/0
     local.get $text.0'3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'3
       call $rt:release_ref'2
@@ -2079,6 +2094,8 @@
     local.get $t5
     call $rt:memory_copy/0/0
     local.get $text.0'4
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'4
       call $rt:release_ref'2
@@ -2095,6 +2112,8 @@
     local.get $t6
     call $rt:memory_copy/0/0
     local.get $value
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value
       call $rt:release_ref'2
@@ -2110,6 +2129,8 @@
     call $"println[string]"
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t11
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t11
       call $rt:release_ref'2

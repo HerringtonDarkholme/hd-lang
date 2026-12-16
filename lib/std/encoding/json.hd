@@ -3120,7 +3120,7 @@ impl Deserializer for JsonReader:
             .Some(key) => .Ok(.Some(MapKeyValue.Text(key)))
             .None => .Ok(.None)
 
-    fn begin_data(&mut self, facts: Facts, choices: List[VariantInfo]) -> Result[usize, JsonError]:
+    fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[usize, JsonError]:
         if self.open == 0 && self.inline_root.is_some():
             self.inline_pending = true
         if self.present:
@@ -4449,7 +4449,7 @@ impl Deserializer for StreamReader:
                 self.open = top
                 .Ok(.None)
 
-    fn begin_data(&mut self, facts: Facts, choices: List[VariantInfo]) -> Result[usize, JsonError]:
+    fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[usize, JsonError]:
         if self.value_byte("object")? != 123:
             return .Err(self.fail("object"))
         self.open_object(StreamKind.Record)?

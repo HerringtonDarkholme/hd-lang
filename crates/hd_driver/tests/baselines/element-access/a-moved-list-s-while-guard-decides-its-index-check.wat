@@ -1979,6 +1979,7 @@
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -2106,6 +2107,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -2183,6 +2186,8 @@
     call $"println[string]"
     ;; 39 |     println("${past(&plain)}")
     local.get $decoded.buffer.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.ptr
       call $rt:release_ref
@@ -2275,6 +2280,8 @@
     call $"println[string]"
     ;; 33 |     escaped := "ab%01"
     local.get $decoded.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.capacity
       call $rt:release_ref
@@ -2936,6 +2943,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
@@ -3353,6 +3361,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -3432,6 +3442,8 @@
     call $"println[string]"
     ;; 39 |     println("${past(&plain)}")
     local.get $decoded.buffer.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.ptr
       call $rt:release_ref
@@ -3526,6 +3538,8 @@
     call $"println[string]"
     ;; 33 |     escaped := "ab%01"
     local.get $decoded.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.capacity
       call $rt:release_ref
@@ -3541,6 +3555,8 @@
     i32.load $heap offset=4
     local.set $text
     local.tee $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $retain
@@ -3551,6 +3567,8 @@
     local.get $text
     call $string_to_bytes
     local.get $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $rt:release_ref
@@ -3622,6 +3640,8 @@
     i32.load $heap offset=4
     local.set $text
     local.tee $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $retain
@@ -3632,6 +3652,8 @@
     local.get $text
     call $string_to_bytes
     local.get $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $rt:release_ref

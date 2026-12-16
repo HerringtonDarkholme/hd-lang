@@ -6,6 +6,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $replace (param $values i32) (param $value i32) (param $t1 i32) (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 5 |     previous := values.get(&key).copied()
@@ -49,6 +50,8 @@
         i32.load $heap offset=4
         local.set $t2
         local.tee $t3
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t3
           call $retain

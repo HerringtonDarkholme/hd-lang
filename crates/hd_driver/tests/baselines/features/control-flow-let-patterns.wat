@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $present (param $o.0 i32) (param $o.1 i32) (result i32)
     ;; 24 |     let .Some(s) = o else:
     block
@@ -25,6 +26,8 @@
     ;; 12 |     let User { name, tags } = u
     local.get $u.name.0
     ;; 13 |     name.len() + tags.len()
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $u.name.0
       call $rt:release_ref
@@ -48,6 +51,8 @@
     ;; 16 |     let User { name } = u
     local.get $u.name.0
     ;; 17 |     name
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $u.name.0
       call $retain
