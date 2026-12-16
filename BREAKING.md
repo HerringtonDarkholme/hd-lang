@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+## v0.0.12 — 2026-12-16
+
 - `Deserializer.begin_data` now takes one borrowed `&VariantInfo`, not a
   `List[VariantInfo]` (#3163); a format that keeps metadata clones it itself.
   Change implementations to `begin_data(&mut self, facts: Facts, v: &VariantInfo)`
