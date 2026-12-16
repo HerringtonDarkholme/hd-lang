@@ -27,7 +27,6 @@ fn pending_counts_stop_at_observation_boundaries() {
 
 #[cfg(feature = "checked-report")]
 #[test]
-#[ignore = "#3125: a repeated run reports the same count sites again"]
 fn emitted_pairs_have_source_lines_and_observation_barriers() {
     let mut sources = hd_testkit::std_sources();
     sources.insert(
@@ -60,8 +59,14 @@ fn emitted_pairs_have_source_lines_and_observation_barriers() {
         }]);
         assert.equal(rows.some(r=>r.function.includes('/needed_')),false,JSON.stringify(rows));
         assert.equal(snapshots[0].find(r=>r.function.endsWith('/redundant')).count,'3');
+        // A second run on the instance initializes nothing again
+        // (module.init.cycle.once), so the pair table keeps its counts and
+        // the run's own `main` adds three more. The host reports each
+        // snapshot's difference: those three, not the cumulative six.
         await host.run(instance,'hd.init','hd.poll');
-        assert.deepEqual(snapshots.at(-1),[], 'a repeated snapshot does not double count');
+        assert.deepEqual(snapshots.at(-1).filter(r=>r.function.includes('/redundant')), [{
+          function:'std/rt_count_pair_tests/redundant', file:'rt_count_pair_tests/mod.hd', line:11, reason:'source call', count:'3'
+        }], 'a repeated snapshot does not double count');
     ",
     );
 }

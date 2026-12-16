@@ -154,6 +154,21 @@ fn arm(b: &Body, topo: &Topology, blk: u32) -> Option<(Option<u32>, Ty, u64)> {
     Some((dest, ty, bits))
 }
 
+thread_local! {
+    static PLANS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Counts, on this thread while `run` runs, what planning constant
+/// matches visits: each arm and each case once, and each of the enum's
+/// variants a plan's table covers (#3125).
+pub fn count_plans<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    hd_base::work::count(&PLANS, run)
+}
+
+fn charge(n: usize) {
+    hd_base::work::tally(&PLANS, n);
+}
+
 /// A value match left in place for ownership. Reuse its decision reads
 /// and the same lookup plan at emission, when the loan and drop order
 /// are fixed. A store needs an actual TIR rewrite, so it stays as written.
@@ -230,6 +245,7 @@ fn analyze(
         }
         None
     };
+    charge(arms.len());
     for &blk in arms {
         let (place, ty, bits) = arm(b, topo, blk)?;
         if place != dest || ty != output {
@@ -253,6 +269,7 @@ fn analyze(
     let rest = loop {
         let (&other, pairs) = b.record(b.data[cur][1]).split_last()?;
         for &[case, blk] in pairs.as_chunks::<2>().0 {
+            charge(1);
             if !seen.insert(case) {
                 return None;
             }
@@ -372,7 +389,7 @@ fn table(by_case: &[(u32, u64)], rest: Option<u64>, tags: usize) -> Option<Vec<O
     if tags > 64 && tags > by_case.len().saturating_mul(2) {
         return None;
     }
-
+    charge(tags);
     let mut table = vec![rest; tags];
     for &(case, v) in by_case {
         *table.get_mut(usize::try_from(case).ok()?)? = Some(v);
