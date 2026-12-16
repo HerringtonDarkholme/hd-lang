@@ -326,3 +326,69 @@ fn a_release_walk_probes_the_store_for_no_owned_node() {
         dev.counters.owned_probes
     );
 }
+
+/// Only an unrelated body's use changes. The callee and caller keep
+/// their checked hashes. A warm hit must recheck the use count (#3179).
+#[test]
+fn a_second_use_invalidates_the_sole_caller_bonus() {
+    const ONE: &str = include_str!("../cases/inline/sole-loop-caller.hd");
+    let compile = |store: &MemoryStore, text: &str| {
+        let mut src = MemorySources::default();
+        src.insert("main.hd", text);
+        let host = hd_testkit::serial_host(&src, store);
+        let packages = Packages {
+            target: hd_driver::EngineTarget::Wasmtime,
+            build_profile: hd_driver::BuildProfile::Release,
+            level: OptLevel::Optimized,
+            verify_own: true,
+            ..Packages::default()
+        };
+        let out = build_packages(
+            &host,
+            "own",
+            &packages,
+            &Goal::Program {
+                entry: "main".into(),
+            },
+        );
+        assert!(out.wasm.is_some(), "{}", out.render());
+        out
+    };
+    let kept = |out: &Output| {
+        out.counters
+            .bodies_owned
+            .iter()
+            .any(|s| s == "own/main/score")
+    };
+    let exported = ONE.replace("fn score(", "pub fn score(");
+    let recursive = ONE.replace("return total", "return score(data, path)");
+    for text in [exported, recursive] {
+        let cold = compile(&MemoryStore::default(), &text);
+        assert!(kept(&cold), "{:?}", cold.counters.bodies_owned);
+    }
+    let call = "score(data, path)";
+    let value =
+        "let f: fn(&List[List[i32]], &List[(usize, usize)]) -> i32 = score\n    f(data, path)";
+    for use_site in [call, value] {
+        let prefix =
+            "\nfn other(data: &List[List[i32]], path: &List[(usize, usize)]) -> i32:\n    ";
+        let before = format!("{ONE}{prefix}0\n");
+        let after = format!("{ONE}{prefix}{use_site}\n");
+        let store = MemoryStore::default();
+        let first = compile(&store, &before);
+        let warm = compile(&store, &after);
+        let cold = compile(&MemoryStore::default(), &after);
+        assert_eq!(warm.wasm, cold.wasm, "{use_site}");
+        assert!(
+            warm.counters
+                .bodies_inlined
+                .iter()
+                .any(|s| s == "own/main/main"),
+            "{:?}",
+            warm.counters.bodies_inlined
+        );
+        assert!(!kept(&first), "{:?}", first.counters.bodies_owned);
+        assert!(kept(&cold), "{:?}", cold.counters.bodies_owned);
+        assert_ne!(first.wasm, cold.wasm);
+    }
+}

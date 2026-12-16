@@ -78,10 +78,12 @@ pub(super) enum Kind {
     /// ([`Run::module_constants`]): a fold through a binding reads it, and
     /// an edit to any body of the module may change it.
     Constants,
+    /// Sole direct caller of a private function, keyed by callee path.
+    Caller,
 }
 
 impl Kind {
-    const ALL: [Kind; 9] = [
+    const ALL: [Kind; 10] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
@@ -91,6 +93,7 @@ impl Kind {
         Kind::ReturnLoan,
         Kind::Body,
         Kind::Constants,
+        Kind::Caller,
     ];
 
     /// Whether the passes over a component write this entry of a member:
@@ -225,6 +228,111 @@ fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
     r.ok().then_some(asks)
 }
 
+impl hd_opt::inline::CallUses for Env<'_> {
+    fn sole_caller(&self, def: hd_base::DefId) -> Option<hd_base::DefId> {
+        let id = self.run.names().path_hash(def);
+        let (caller, answer) = self.caller_answer(id);
+        note_program(Kind::Caller, id, answer);
+        caller
+    }
+}
+
+impl Env<'_> {
+    fn caller_answer(&self, id: Hash128) -> (Option<hd_base::DefId>, Hash128) {
+        let caller = self.unique_caller(id);
+        (
+            caller,
+            caller.map_or_default(|c| self.run.names().path_hash(c)),
+        )
+    }
+
+    fn unique_caller(&self, id: Hash128) -> Option<hd_base::DefId> {
+        use hd_base::DefId;
+        use hd_resolve::ItemData;
+        use hd_tir::ir::{Callee, Tag};
+        let bodies = &self.p.bodies.all;
+        let m = bodies.get(&id)?.wire.as_ref()?.0;
+        // Std's private entry points may also be used by runtime glue.
+        if usize::from(self.run.table.modules[m].package) + 1 == self.run.table.packages.len() {
+            return None;
+        }
+        // cost: index body keys once per release run. Module privacy
+        // (module.vis.private-default) bounds the use scan to one pass
+        // over each queried module, with no caller-by-callee search.
+        let modules = self.run.summaries.as_ref()?.inline.uses.get_or_init(|| {
+            let mut index = HashMap::<usize, hd_opt::inline::ModuleUses>::default();
+            for (&key, b) in bodies {
+                if let Some((m, ..)) = &b.wire {
+                    index.entry(*m).or_default().bodies.push(key);
+                }
+            }
+            index
+        });
+        let module = modules.get(&m)?;
+        let callers = module.callers.get_or_init(|| {
+            let mut uses = HashMap::<DefId, Option<DefId>>::default();
+            for key in &module.bodies {
+                let Some((b, _)) = self.run.decode(&bodies[key]) else {
+                    return HashMap::default();
+                };
+                let topo = std::cell::OnceCell::new();
+                for (i, &tag) in b.tags.iter().enumerate() {
+                    let (def, caller) = match tag {
+                        Tag::ItemRef | Tag::DefaultCall => {
+                            let Some(&d) = b.record(b.data[i][0]).first() else {
+                                continue;
+                            };
+                            (DefId::from_raw(d), None)
+                        }
+                        t if t.is_call() => {
+                            let Some(Callee::Item { def, targs }) = b.callee(i) else {
+                                continue;
+                            };
+                            let direct = tag == Tag::Call
+                                && targs == TyList::EMPTY
+                                && def != b.item
+                                && topo.get_or_init(|| hd_tir::ir::Topology::new(b)).loop_of[i]
+                                    != hd_tir::ir::NONE;
+                            (def, direct.then_some(b.item))
+                        }
+                        _ => continue,
+                    };
+                    uses.entry(def).and_modify(|v| *v = None).or_insert(caller);
+                }
+            }
+            uses.into_iter()
+                .filter_map(|(def, caller)| {
+                    let item = self.p.items.get(def)?;
+                    let sig = match &item.data {
+                        ItemData::Fn(sig, _) => sig,
+                        ItemData::Method { owner, sig, .. } => {
+                            let parent = self.p.items.get(*owner)?;
+                            if !parent.generics.is_empty()
+                                || !matches!(
+                                    parent.data,
+                                    ItemData::Impl {
+                                        trait_: DefId::NONE,
+                                        ..
+                                    }
+                                )
+                            {
+                                return None;
+                            }
+                            sig
+                        }
+                        _ => return None,
+                    };
+                    if item.public || !sig.generics.is_empty() {
+                        return None;
+                    }
+                    Some((self.run.names().path_hash(def), caller?))
+                })
+                .collect()
+        });
+        callers.get(&id).copied()
+    }
+}
+
 /// Whether query `ask` still has answer `then`: a summary's, a
 /// return-loan layout's, a checked body's TIR hash, or a module's
 /// constant bindings' digest.
@@ -237,6 +345,7 @@ fn unchanged(
 ) -> bool {
     let now = match ask.kind {
         Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
+        Kind::Caller => Some(env.caller_answer(ask.id).1),
         Kind::Constants => (p.bodies.all.get(&ask.id))
             .and_then(|b| b.wire.as_ref())
             .and_then(|(m, ..)| env.run.module_constants(*m))
@@ -344,7 +453,7 @@ impl Summaries {
                 )))
             }
             // Asked of the environment and the program ([`unchanged`]).
-            Kind::ReturnLoan | Kind::Body | Kind::Constants => Hash128::default(),
+            Kind::ReturnLoan | Kind::Body | Kind::Constants | Kind::Caller => Hash128::default(),
         }
     }
 }

@@ -1,0 +1,18 @@
+# @dump: functions stdout wat
+# @build: wasmtime release
+# Each entry starts with fresh locals. The middle call returns early.
+fn score(data: &List[List[i32]], path: &List[(usize, usize)]) -> i32:
+    let total = 0
+    for i in 0..path.len():
+        point := path[i]
+        value := data[point._0][point._1]
+        if value < 0:
+            return total
+        total += value
+    total
+
+pub fn main() -> void $ Console:
+    rows := [[2, 3], [4, -1]]
+    paths := [[(0usize, 1usize), (1usize, 0usize)], [(0usize, 0usize), (1usize, 1usize)], [(1usize, 0usize)]]
+    for i in 0..paths.len():
+        println(score(&rows, &paths[i]))
