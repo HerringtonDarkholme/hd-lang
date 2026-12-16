@@ -118,11 +118,18 @@ fn format_one(path: &Path, shown: &str, check: bool) -> Result<bool, Vec<Diag>> 
         return Ok(false);
     }
     if check {
-        let absolute = std::path::absolute(path).map_err(error)?;
-        if hd_run::lexical_path(&absolute) == target {
-            println!("{shown}");
-        } else {
+        // Windows can expand short names or change case even without
+        // a link. Check the supplied path itself, including directories.
+        // cost: only for changed --check files, at most one metadata
+        // lookup per nonempty component, stopping at the first link.
+        if path
+            .ancestors()
+            .take_while(|part| !part.as_os_str().is_empty())
+            .any(Path::is_symlink)
+        {
             println!("{}", target.display());
+        } else {
+            println!("{shown}");
         }
         return Ok(true);
     }
