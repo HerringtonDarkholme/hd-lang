@@ -675,7 +675,7 @@ lowers their instructions.
 - **Matches on enums.** A decision's chain of
   `SwitchTag`s on one value branches once on the tag: two targets that
   only go to arms are one `br_if`. A normalized index with entries 0
-  and 1 plus a default uses two direct comparisons (#3158), including
+  and 1 plus a default uses two direct comparisons, including
   when entry 2 repeats the default. The index is evaluated once.
   Larger decisions keep the `br_table`
   (`Em::switch_to_arms`). A match through `&` on a whole enum read only
@@ -2533,7 +2533,7 @@ frame on the **local stack** instead.
 - **Suspending roots**. A root with a suspension point
   keeps its locals in its frame object, which outlives each await, so a
   local whose every `Ref` is a local reference that one `Await` takes as
-  an argument, or one `Call` whose result is `void` or `bool` (#3144),
+  an argument, or one `Call` whose result is `void` or `bool`,
   lives in a slot of that object (`storage::framed_slots`), between the
   frame's header and its save area. Such a call never suspends its
   caller and returns nothing that points into the slot. The await calls a known
