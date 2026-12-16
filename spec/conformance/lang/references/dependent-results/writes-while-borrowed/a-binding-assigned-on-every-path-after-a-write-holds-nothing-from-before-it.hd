@@ -1,0 +1,77 @@
+# test: a binding declared on every path between a cursor's reassignment and its read holds nothing the reassignment changed
+# Spec 13 Writes While Borrowed: ref.excl.live.
+# expect-stdout: 6
+# expect-stdout: 6
+# expect-stdout: a
+# expect-stdout: x0
+# expect-stdout: x1
+# Walks a chain of one-input shaders through an `(&Node)?` cursor that is
+# reassigned inside the arm that matched it, then reads the cursor again.
+enum Extent:
+    FromInputs(f64)
+    Fixed
+
+struct Shader:
+    inputs: List[Node]
+    extent: Extent
+
+enum Node:
+    Leaf(i64)
+    Shaded(Shader)
+
+fn innermost(shader: &Shader) -> i64:
+    let mut first = shader.inputs.first_ref()
+    let n = 0
+    while first.is_some():
+        match first:
+            .Some(.Shaded(inner)) if inner.inputs.len() == 1 =>
+                match inner.extent:
+                    .FromInputs(_) =>
+                        n += 1
+                        first = inner.inputs.first_ref()
+                    _ => break
+            _ => break
+    let total = n
+    for k in 0..shader.inputs.len():
+        input := if k == 0: first.unwrap() else: &shader.inputs[k]
+        match input:
+            .Leaf(v) => total += v
+            _ => pass
+    total
+
+fn innermost_unguarded(shader: &Shader) -> i64:
+    let mut first = shader.inputs.first_ref()
+    let n = 0
+    while first.is_some():
+        match first:
+            .Some(.Shaded(inner)) =>
+                n += 1
+                first = inner.inputs.first_ref()
+            _ => break
+    let total = n
+    for k in 0..shader.inputs.len():
+        input := first.unwrap()
+        match input:
+            .Leaf(v) => total += v
+            _ => pass
+    total
+
+struct User:
+    name: string
+
+fn reread(u: &mut User) -> void $ Console:
+    let mut r = &u.name
+    for i in 0..3:
+        r = &u.name
+        println(*r)
+        u.name = "x${i}"
+
+pub fn main() -> void $ Console:
+    tree := Shader {
+        inputs: [Node.Shaded(Shader { inputs: [Node.Leaf(5)], extent: .FromInputs(1.0) })],
+        extent: .Fixed,
+    }
+    println("${innermost(&tree)}")
+    println("${innermost_unguarded(&tree)}")
+    let mut u = User { name: "a" }
+    reread(&mut u)
