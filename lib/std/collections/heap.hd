@@ -79,9 +79,8 @@ impl[T < Ord] Heap[T]:
             left := 2 * parent + 1
             let larger = left
             if left + 1 < size:
-                match data.offset(left).as_ref().cmp(data.offset(left + 1).as_ref()):
-                    .Less => larger = left + 1
-                    _ => pass
+                order := data.offset(left).as_ref().cmp(data.offset(left + 1).as_ref())
+                larger += right_offset(order)
             match value.cmp(data.offset(larger).as_ref()):
                 .Less => parent = larger
                 _ => break
@@ -300,3 +299,11 @@ impl[T < Ord] Heap[T]:
     ## See [std-collections.heap.iter.borrowed](../../../spec/std/collections.md#r-std-collections.heap.iter.borrowed).
     pub fn iter['a](&'a self) -> SpanIter[T, 'a]:
         self.items.span().iter()
+
+# Adjacent children differ by one. As in Rust's BinaryHeap, add the
+# comparison bit. Matching the argument here lets the compiler fold
+# the match before inlining. A tie keeps the left child.
+fn right_offset(order: Ordering) -> usize:
+    match order:
+        .Less => 1
+        _ => 0
