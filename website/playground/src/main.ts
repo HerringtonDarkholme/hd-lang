@@ -139,12 +139,12 @@ function save(): void {
   }
 }
 
-function sameProject(a: Project, b: Project): boolean {
-  const paths = Object.keys(a.files);
+function sameProject(left: Project, right: Project): boolean {
+  const paths = Object.keys(left.files);
   return (
-    a.main === b.main &&
-    paths.length === Object.keys(b.files).length &&
-    paths.every((path) => a.files[path] === b.files[path])
+    left.main === right.main &&
+    paths.length === Object.keys(right.files).length &&
+    paths.every((path) => left.files[path] === right.files[path])
   );
 }
 

@@ -323,21 +323,9 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     await page.context().close();
   });
 
-  await step("an unedited example is stored by id; an edit stores the text", async () => {
-    const page = await openPage();
-    const saved = () =>
-      page.evaluate(() => JSON.parse(localStorage.getItem("hd-playground-project") ?? "null"));
-    await page.selectOption("#examples", "contracts");
-    assert.deepEqual(await saved(), { example: "contracts" });
-    await page.locator(".cm-content").click();
-    await page.keyboard.press("End");
-    await page.keyboard.type(" # edited");
-    await page.waitForFunction(() =>
-      (localStorage.getItem("hd-playground-project") ?? "").includes("# edited"),
-    );
-    assert.equal(typeof (await saved()).files, "object");
-    await page.context().close();
-  });
+  await step("an unedited example is stored by id; an edit stores the text", () =>
+    exampleStorage(openPage),
+  );
 
   await step("the WAT view shows the module, copies, downloads, and reports errors", async () => {
     const source =
@@ -481,6 +469,23 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
  * The default profile's traits a browser provides, `Clock` and `Random`,
  * run; a `main` that needs another stops before it runs.
  */
+/** An unedited example is stored by its id, so a later visit opens today's version; an edit stores the text. */
+async function exampleStorage(openPage: () => Promise<Page>): Promise<void> {
+  const page = await openPage();
+  const saved = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("hd-playground-project") ?? "null"));
+  await page.selectOption("#examples", "contracts");
+  assert.deepEqual(await saved(), { example: "contracts" });
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" # edited");
+  await page.waitForFunction(() =>
+    (localStorage.getItem("hd-playground-project") ?? "").includes("# edited"),
+  );
+  assert.equal(typeof (await saved()).files, "object");
+  await page.context().close();
+}
+
 async function hostCapabilities(
   openPage: (hash?: string) => Promise<Page>,
   code: (source: string) => string,
