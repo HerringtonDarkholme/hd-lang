@@ -27,7 +27,7 @@ app/main/advance
   %9 = Read copy [$29 .end] : usize
   %10 = Read copy [$29 .inclusive] : bool
   %11 = NewStruct [%8 %9 %10 %7] : RangeIter[usize]
-  %12 = Break L14 %11 : never
+  %12 = Break L12 %11 : never
   %13 = Block - : RangeIter[usize]
   %14 = Scope %13 [] : RangeIter[usize]
   %15 = Store [$2] %14 : ()
@@ -36,7 +36,7 @@ app/main/advance
   %18 = Read copy [$2 .at] : usize
   %19 = Read copy [$2 .end] : usize
   %20 = Prim Ge [%18 %19] : bool
-  %21 = Break L16 - : never
+  %21 = Break L14 - : never
   %22 = Block - : never
   %23 = If %20 [%22 -] : ()
   %24 = Read copy [$2 .at] : usize
@@ -47,7 +47,7 @@ app/main/advance
   %29 = Store [$2 .at] %28 : ()
   %30 = Read copy [$27] : usize
   %31 = Store [$4] %30 : ()
-  %32 = Break L15 - : never
+  %32 = Break L13 - : never
   %33 = Block - : never
   %34 = Scope %33 [] : never
   %35 = Block - : ()
@@ -80,14 +80,14 @@ app/main/advance
   %65 = Read copy [$20] : usize
   %66 = Store [$25] %65 : ()
   %67 = Read copy [$25] : usize
-  %68 = Break L11 %67 : never
+  %68 = Break L10 %67 : never
   %69 = Block - : usize
   %70 = Scope %69 [] : usize
   %71 = Store [$21] %70 : ()
   %72 = Read copy [$21] : usize
   %73 = Block - : ()
   %74 = Read copy [*$0 .len] : usize
-  %75 = Break L10 %74 : never
+  %75 = Break L9 %74 : never
   %76 = Block - : usize
   %77 = Scope %76 [] : usize
   %78 = Prim Ge [%72 %77] : bool
@@ -100,11 +100,11 @@ app/main/advance
   %85 = Read copy [*$0 .buffer .ptr] : Ptr[Body]
   %86 = Read copy [$23] : usize
   %87 = Call std/rt.memory/impl[T] Ptr[T].offset[Body] (%85, %86) : Ptr[Body]
-  %88 = Break L9 %87 : never
+  %88 = Break L8 %87 : never
   %89 = Block - : Ptr[Body]
   %90 = Scope %89 [] : Ptr[Body]
   %91 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Body] (%90) : &Body
-  %92 = Break L12 %91 : never
+  %92 = Break L11 %91 : never
   %93 = Block - : &Body
   %94 = Scope %93 [] : &Body
   %95 = Read copy [*%94 .x] : f64
@@ -116,7 +116,7 @@ app/main/advance
   %101 = Read copy [$13] : usize
   %102 = Store [$18] %101 : ()
   %103 = Read copy [$18] : usize
-  %104 = Break L7 %103 : never
+  %104 = Break L6 %103 : never
   %105 = Block - : usize
   %106 = Scope %105 [] : usize
   %107 = Store [$14] %106 : ()
@@ -139,7 +139,7 @@ app/main/advance
   %126 = Block - : Ptr[Body]
   %127 = Scope %126 [] : Ptr[Body]
   %128 = Call std/rt.memory/impl[T] Ptr[T].as_mut[Body] (%127) : &mut Body
-  %129 = Break L8 %128 : never
+  %129 = Break L7 %128 : never
   %130 = Block - : &mut Body
   %131 = Scope %130 [] : &mut Body
   %132 = Store [*%131 .x] %98 : ()
@@ -185,7 +185,7 @@ app/main/advance
   %172 = LoanEnd [%170] : ()
   %173 = Block - : ()
   %174 = Scope %173 [] : ()
-  %175 = Break L17 - : never
+  %175 = Break L15 - : never
   %176 = Block - : ()
   %177 = Scope %176 [] : ()
   %178 = Break L0 - : never

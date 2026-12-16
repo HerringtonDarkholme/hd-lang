@@ -75,13 +75,13 @@ fn load(path: string) -> Result[string, *dyn Error]:
 >   %7 = Read borrow [$0] : string
 >   %8 = Intrinsic StrConcat [%7 "!"] : string
 >   %9 = Store [$6] %8 : ()
->   %10 = Break L2 - : never
+>   %10 = Break L1 - : never
 >   %11 = Block - : never
 >   %12 = Read move [$0] : string
 >   %13 = Intrinsic Empty [] : ()
 >   %14 = NewVariant #0 [%12] : FsError
 >   %15 = Store [$7] %14 : ()
->   %16 = Break L3 - : never
+>   %16 = Break L2 - : never
 >   %17 = Block - : never
 >   %18 = If %6 [%11 %17] : never
 >   %19 = Block - : never
@@ -92,7 +92,7 @@ fn load(path: string) -> Result[string, *dyn Error]:
 >   %24 = Intrinsic Empty [] : ()
 >   %25 = Block %23 : string
 >   %26 = Scope %25 [] : string
->   %27 = Break L4 %26 : never
+>   %27 = Break L3 %26 : never
 >   %28 = Block - : ()
 >   %29 = Scope %28 [] : ()
 >   %30 = Read move [$7] : FsError

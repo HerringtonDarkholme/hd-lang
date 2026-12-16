@@ -93,7 +93,7 @@ pub fn main!() -> void $ Console + Clock:
 >   %71 = Block - : i64
 >   %72 = Scope %71 [] : i64
 >   %73 = NewStruct [%72] : Duration
->   %74 = Break L11 %73 : never
+>   %74 = Break L9 %73 : never
 >   %75 = Block - : Duration
 >   %76 = Scope %75 [] : Duration
 >   %77 = Await std/time/sleep[] (%76) : ()

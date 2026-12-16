@@ -47,7 +47,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %11 = Read copy [$37 .end] : usize
 >   %12 = Read copy [$37 .inclusive] : bool
 >   %13 = NewStruct [%10 %11 %12 %9] : RangeIter[usize]
->   %14 = Break L15 %13 : never
+>   %14 = Break L13 %13 : never
 >   %15 = Block - : RangeIter[usize]
 >   %16 = Scope %15 [] : RangeIter[usize]
 >   %17 = Store [$4] %16 : ()
@@ -56,7 +56,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %20 = Read copy [$4 .at] : usize
 >   %21 = Read copy [$4 .end] : usize
 >   %22 = Prim Ge [%20 %21] : bool
->   %23 = Break L20 - : never
+>   %23 = Break L18 - : never
 >   %24 = Block - : never
 >   %25 = If %22 [%24 -] : ()
 >   %26 = Read copy [$4 .at] : usize
@@ -67,7 +67,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %31 = Store [$4 .at] %30 : ()
 >   %32 = Read copy [$35] : usize
 >   %33 = Store [$6] %32 : ()
->   %34 = Break L19 - : never
+>   %34 = Break L17 - : never
 >   %35 = Block - : never
 >   %36 = Scope %35 [] : never
 >   %37 = Block - : ()
@@ -95,7 +95,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %62 = Scope %61 [] : ()
 >   %238 = Block - : ()
 >   %239 = Scope %238 [] : ()
->   %240 = Break L21 - : never
+>   %240 = Break L19 - : never
 >   %241 = Block - : ()
 >   %242 = Scope %241 [] : ()
 >   %243 = Break L0 - : never
@@ -114,7 +114,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
         for i in 0..xs.len():
 >   %68 = Block - : ()
 >   %69 = Read copy [*$0 .len] : usize
->   %70 = Break L13 %69 : never
+>   %70 = Break L12 %69 : never
 >   %71 = Block - : usize
 >   %72 = Scope %71 [] : usize
 >   %73 = NewStruct [0:usize %72 0:bool] : Range[usize]
@@ -126,7 +126,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %82 = Read copy [$31 .end] : usize
 >   %83 = Read copy [$31 .inclusive] : bool
 >   %84 = NewStruct [%81 %82 %83 %80] : RangeIter[usize]
->   %85 = Break L12 %84 : never
+>   %85 = Break L11 %84 : never
 >   %86 = Block - : RangeIter[usize]
 >   %87 = Scope %86 [] : RangeIter[usize]
 >   %88 = Store [$7] %87 : ()
@@ -135,7 +135,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %91 = Read copy [$7 .at] : usize
 >   %92 = Read copy [$7 .end] : usize
 >   %93 = Prim Ge [%91 %92] : bool
->   %94 = Break L17 - : never
+>   %94 = Break L15 - : never
 >   %95 = Block - : never
 >   %96 = If %93 [%95 -] : ()
 >   %97 = Read copy [$7 .at] : usize
@@ -146,7 +146,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %102 = Store [$7 .at] %101 : ()
 >   %103 = Read copy [$29] : usize
 >   %104 = Store [$9] %103 : ()
->   %105 = Break L16 - : never
+>   %105 = Break L14 - : never
 >   %106 = Block - : never
 >   %107 = Scope %106 [] : never
 >   %108 = Block - : ()
@@ -174,7 +174,7 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %133 = Scope %132 [] : ()
 >   %189 = Block - : ()
 >   %190 = Scope %189 [] : ()
->   %191 = Break L18 - : never
+>   %191 = Break L16 - : never
 >   %192 = Block - : ()
 >   %193 = Scope %192 [] : ()
 >   %194 = Break L1 - : never

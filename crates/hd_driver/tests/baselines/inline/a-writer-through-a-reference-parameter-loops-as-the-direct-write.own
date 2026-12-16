@@ -98,7 +98,7 @@ fn direct(buf: &mut List[f64]) -> void:
 >   %2 = Block - : ()
 >   %3 = Block - : ()
 >   %4 = Read copy [*$0 .len] : usize
->   %5 = Break L10 %4 : never
+>   %5 = Break L8 %4 : never
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Prim Lt [%1 %7] : bool
@@ -116,7 +116,7 @@ fn direct(buf: &mut List[f64]) -> void:
 >   %14 = Read copy [$14] : usize
 >   %15 = Store [$19] %14 : ()
 >   %16 = Read copy [$19] : usize
->   %17 = Break L8 %16 : never
+>   %17 = Break L6 %16 : never
 >   %18 = Block - : usize
 >   %19 = Scope %18 [] : usize
 >   %20 = Store [$15] %19 : ()
@@ -134,11 +134,11 @@ fn direct(buf: &mut List[f64]) -> void:
 >   %34 = Read copy [*$0 .buffer .ptr] : Ptr[f64]
 >   %35 = Read copy [$17] : usize
 >   %36 = Call std/rt.memory/impl[T] Ptr[T].offset[f64] (%34, %35) : Ptr[f64]
->   %37 = Break L6 %36 : never
+>   %37 = Break L5 %36 : never
 >   %38 = Block - : Ptr[f64]
 >   %39 = Scope %38 [] : Ptr[f64]
 >   %40 = Call std/rt.memory/impl[T] Ptr[T].as_ref[f64] (%39) : &f64
->   %41 = Break L9 %40 : never
+>   %41 = Break L7 %40 : never
 >   %42 = Block - : &f64
 >   %43 = Scope %42 [] : &f64
 >   %44 = Read copy [*%43] : f64
@@ -151,7 +151,7 @@ fn direct(buf: &mut List[f64]) -> void:
 >   %51 = Read copy [$3] : usize
 >   %52 = Store [$12] %51 : ()
 >   %53 = Read copy [$12] : usize
->   %54 = Break L4 %53 : never
+>   %54 = Break L3 %53 : never
 >   %55 = Block - : usize
 >   %56 = Scope %55 [] : usize
 >   %57 = Store [$5] %56 : ()
@@ -187,7 +187,7 @@ fn direct(buf: &mut List[f64]) -> void:
 >   %89 = Read copy [$4] : f64
 >   %90 = Store [ptr %88] %89 : ()
 >   %91 = Block - : ()
->   %92 = Break L5 - : never
+>   %92 = Break L4 - : never
 >   %93 = Block - : ()
 >   %94 = Scope %93 [] : ()
 >   %98 = Block - : ()
@@ -222,7 +222,7 @@ fn via_helper(buf: &mut List[f64]) -> void:
 >   %2 = Block - : ()
 >   %3 = Block - : ()
 >   %4 = Read copy [*$0 .len] : usize
->   %5 = Break L11 %4 : never
+>   %5 = Break L9 %4 : never
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Prim Lt [%1 %7] : bool
@@ -241,7 +241,7 @@ fn via_helper(buf: &mut List[f64]) -> void:
 >   %15 = Read copy [$17] : usize
 >   %16 = Store [$22] %15 : ()
 >   %17 = Read copy [$22] : usize
->   %18 = Break L9 %17 : never
+>   %18 = Break L7 %17 : never
 >   %19 = Block - : usize
 >   %20 = Scope %19 [] : usize
 >   %21 = Store [$18] %20 : ()
@@ -259,11 +259,11 @@ fn via_helper(buf: &mut List[f64]) -> void:
 >   %35 = Read copy [*$0 .buffer .ptr] : Ptr[f64]
 >   %36 = Read copy [$20] : usize
 >   %37 = Call std/rt.memory/impl[T] Ptr[T].offset[f64] (%35, %36) : Ptr[f64]
->   %38 = Break L7 %37 : never
+>   %38 = Break L6 %37 : never
 >   %39 = Block - : Ptr[f64]
 >   %40 = Scope %39 [] : Ptr[f64]
 >   %41 = Call std/rt.memory/impl[T] Ptr[T].as_ref[f64] (%40) : &f64
->   %42 = Break L10 %41 : never
+>   %42 = Break L8 %41 : never
 >   %43 = Block - : &f64
 >   %44 = Scope %43 [] : &f64
 >   %45 = Read copy [*%44] : f64
@@ -280,7 +280,7 @@ fn via_helper(buf: &mut List[f64]) -> void:
 >   %56 = Read copy [$6] : usize
 >   %57 = Store [$15] %56 : ()
 >   %58 = Read copy [$15] : usize
->   %59 = Break L4 %58 : never
+>   %59 = Break L3 %58 : never
 >   %60 = Block - : usize
 >   %61 = Scope %60 [] : usize
 >   %62 = Store [$8] %61 : ()
@@ -316,10 +316,10 @@ fn via_helper(buf: &mut List[f64]) -> void:
 >   %94 = Read copy [$7] : f64
 >   %95 = Store [ptr %93] %94 : ()
 >   %96 = Block - : ()
->   %97 = Break L5 - : never
+>   %97 = Break L4 - : never
 >   %98 = Block - : ()
 >   %99 = Scope %98 [] : ()
->   %100 = Break L6 - : never
+>   %100 = Break L5 - : never
 >   %101 = Block - : ()
 >   %102 = Scope %101 [] : ()
 >   %106 = Block - : ()

@@ -71,7 +71,7 @@ pub fn area(x: Shape) -> i64:
 >   %3 = Read borrow [$6] : &Shape
 >   %4 = Read copy [$0] : Shape
 >   %5 = Intrinsic TagMap [%4 1:u64 0:u64 1:u64 1:u64 0:u64] : bool
->   %6 = Break L3 %5 : never
+>   %6 = Break L2 %5 : never
 >   %7 = Block - : bool
 >   %8 = Scope %7 [] : bool
 >   %9 = LoanEnd [$6] : ()
@@ -93,7 +93,7 @@ pub fn area(x: Shape) -> i64:
 >   %24 = SwitchTag %17 [%21] : never
 >   %25 = Block - : never
 >   %26 = Match %12 [%25 %14 %16] : i64
->   %27 = Break L2 %26 : never
+>   %27 = Break L1 %26 : never
 >   %28 = Block - : i64
 >   %29 = Scope %28 [] : i64
 >   %30 = LoanEnd [$4] : ()
@@ -111,7 +111,7 @@ pub fn area(x: Shape) -> i64:
 >   %45 = SwitchTag %38 [%42] : never
 >   %46 = Block - : never
 >   %47 = Match %33 [%46 %35 %37] : i64
->   %48 = Break L1 %47 : never
+>   %48 = Break L0 %47 : never
 >   %49 = Block - : i64
 >   %50 = Scope %49 [] : i64
 >   %51 = LoanEnd [$2] : ()
@@ -157,7 +157,7 @@ pub fn main() -> void $ Console:
 >   %30 = SwitchTag %23 [%27] : never
 >   %31 = Block - : never
 >   %32 = Match %18 [%31 %20 %22] : i64
->   %33 = Break L7 %32 : never
+>   %33 = Break L2 %32 : never
 >   %34 = Block - : i64
 >   %35 = Scope %34 [] : i64
 >   %36 = LoanEnd [$11] : ()
@@ -175,7 +175,7 @@ pub fn main() -> void $ Console:
 >   %51 = SwitchTag %44 [%48] : never
 >   %52 = Block - : never
 >   %53 = Match %39 [%52 %41 %43] : i64
->   %54 = Break L6 %53 : never
+>   %54 = Break L1 %53 : never
 >   %55 = Block - : i64
 >   %56 = Scope %55 [] : i64
 >   %57 = LoanEnd [$9] : ()
@@ -185,7 +185,7 @@ pub fn main() -> void $ Console:
 >   %61 = Unreachable  : never
 >   %80 = Block - : i64
 >   %81 = If 1:bool [%60 %80] : i64
->   %82 = Break L9 %81 : never
+>   %82 = Break L3 %81 : never
 >   %83 = Block - : i64
 >   %84 = Scope %83 [] : i64
 >   %85 = Drop [$7] : ()
@@ -203,7 +203,7 @@ pub fn main() -> void $ Console:
 >   %158 = Prim Select [0:bool 1:i64 0:i64] : i64
 >   %159 = Block %158 : i64
 >   %160 = If 0:bool [%144 %159] : i64
->   %161 = Break L4 %160 : never
+>   %161 = Break L0 %160 : never
 >   %162 = Block - : i64
 >   %163 = Scope %162 [] : i64
 >   %164 = Call std/console/println[i64] (%163) tail : ()

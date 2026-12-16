@@ -305,7 +305,7 @@ fn other_path(n: usize, early: bool) -> usize:
 >   %68 = Block - : ()
 >   %69 = Block - : ()
 >   %70 = Call std/rt.bytes/bytes_slice[] (%67, 0:usize, 6:usize) : string
->   %71 = Break L3 %70 : never
+>   %71 = Break L2 %70 : never
 >   %72 = Block - : string
 >   %73 = Scope %72 [] : string
 >   %74 = Intrinsic StrEq [%73 "prefix"] : bool
@@ -387,7 +387,7 @@ fn moved_while_live(n: usize) -> usize:
 >   %62 = Block - : ()
 >   %63 = Call std/rt.bytes/bytes_slice[] (%60, 0:usize, 6:usize) : string
 >   %64 = Retain %63 Value #0 : ()
->   %65 = Break L3 %63 : never
+>   %65 = Break L2 %63 : never
 >   %66 = Block - : string
 >   %67 = Scope %66 [] : string
 >   %68 = Store [$2] %67 : ()
@@ -475,7 +475,7 @@ fn parameter_moved(piece: string, early: bool) -> usize:
 >   %67 = Block - : ()
 >   %68 = Call std/rt.bytes/bytes_slice[] (%65, 0:usize, 6:usize) : string
 >   %69 = Retain %68 Value #0 : ()
->   %70 = Break L3 %68 : never
+>   %70 = Break L2 %68 : never
 >   %71 = Block - : string
 >   %72 = Scope %71 [] : string
 >   %73 = Intrinsic StrEq [%72 "prefix"] : bool
@@ -567,7 +567,7 @@ fn moved_then_refilled(n: usize) -> usize:
 >   %68 = Block - : ()
 >   %69 = Block - : ()
 >   %70 = Call std/rt.bytes/bytes_slice[] (%67, 0:usize, 6:usize) : string
->   %71 = Break L3 %70 : never
+>   %71 = Break L2 %70 : never
 >   %72 = Block - : string
 >   %73 = Scope %72 [] : string
 >   %74 = Intrinsic StrEq [%73 "prefix"] : bool

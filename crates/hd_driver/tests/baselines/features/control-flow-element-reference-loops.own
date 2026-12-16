@@ -32,7 +32,7 @@ fn total_len(xs: List[string]) -> usize:
 >   %5 = Intrinsic Empty [] : ()
 >   %6 = Read copy [$0 .len] : usize
 >   %7 = NewStruct [%4 0:usize %6] : ListIter[string]
->   %8 = Break L4 %7 : never
+>   %8 = Break L3 %7 : never
 >   %9 = Block - : ListIter[string]
 >   %10 = Scope %9 [] : ListIter[string]
 >   %11 = Store [$2] %10 : ()
@@ -43,7 +43,7 @@ fn total_len(xs: List[string]) -> usize:
 >   %16 = Read copy [$7] : usize
 >   %17 = Read copy [$2 .end] : usize
 >   %18 = Prim Ge [%16 %17] : bool
->   %19 = Break L6 - : never
+>   %19 = Break L5 - : never
 >   %20 = Block - : never
 >   %21 = If %18 [%20 -] : ()
 >   %22 = Read copy [$7] : usize
@@ -63,7 +63,7 @@ fn total_len(xs: List[string]) -> usize:
 >   %36 = LoanEnd [%25] : ()
 >   %37 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%34) : &string
 >   %38 = Store [$4] %37 : ()
->   %39 = Break L5 - : never
+>   %39 = Break L4 - : never
 >   %40 = Block - : never
 >   %41 = Scope %40 [] : never
 >   %42 = Block - : ()
@@ -71,7 +71,7 @@ fn total_len(xs: List[string]) -> usize:
 >   %53 = Block - : ()
 >   %54 = Scope %53 [] : ()
 >   %55 = LoanEnd [$4] : ()
->   %56 = Break L7 - : never
+>   %56 = Break L6 - : never
 >   %57 = Block - : ()
 >   %58 = Scope %57 [] : ()
 >   %59 = Break L0 - : never
@@ -117,7 +117,7 @@ fn through_ref(r: &List[string]) -> usize:
 >   %4 = Read copy [$10] : &List[string]
 >   %5 = Retain %4 Value #0 : ()
 >   %6 = NewStruct [%4 0:usize %3] : ListIter[string]
->   %7 = Break L4 %6 : never
+>   %7 = Break L3 %6 : never
 >   %8 = Block - : ListIter[string]
 >   %9 = Scope %8 [] : ListIter[string]
 >   %10 = Store [$2] %9 : ()
@@ -128,7 +128,7 @@ fn through_ref(r: &List[string]) -> usize:
 >   %15 = Read copy [$7] : usize
 >   %16 = Read copy [$2 .end] : usize
 >   %17 = Prim Ge [%15 %16] : bool
->   %18 = Break L6 - : never
+>   %18 = Break L5 - : never
 >   %19 = Block - : never
 >   %20 = If %17 [%19 -] : ()
 >   %21 = Read copy [$7] : usize
@@ -148,7 +148,7 @@ fn through_ref(r: &List[string]) -> usize:
 >   %35 = LoanEnd [%24] : ()
 >   %36 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%33) : &string
 >   %37 = Store [$4] %36 : ()
->   %38 = Break L5 - : never
+>   %38 = Break L4 - : never
 >   %39 = Block - : never
 >   %40 = Scope %39 [] : never
 >   %41 = Block - : ()
@@ -156,7 +156,7 @@ fn through_ref(r: &List[string]) -> usize:
 >   %52 = Block - : ()
 >   %53 = Scope %52 [] : ()
 >   %54 = LoanEnd [$4] : ()
->   %55 = Break L7 - : never
+>   %55 = Break L6 - : never
 >   %56 = Block - : ()
 >   %57 = Scope %56 [] : ()
 >   %58 = Break L0 - : never
@@ -204,7 +204,7 @@ fn shouted(prices: List[string]) -> List[string]:
 >   %8 = Read move [$9] : &mut List[string]
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = NewStruct [%8 0:usize %7] : ListIterMut[string]
->   %11 = Break L3 %10 : never
+>   %11 = Break L2 %10 : never
 >   %12 = Block - : ListIterMut[string]
 >   %13 = Scope %12 [] : ListIterMut[string]
 >   %14 = Store [$2] %13 : ()
@@ -213,7 +213,7 @@ fn shouted(prices: List[string]) -> List[string]:
 >   %17 = Read copy [$6] : usize
 >   %18 = Read copy [$2 .end] : usize
 >   %19 = Prim Ge [%17 %18] : bool
->   %20 = Break L5 - : never
+>   %20 = Break L4 - : never
 >   %21 = Block - : never
 >   %22 = If %19 [%21 -] : ()
 >   %23 = Read copy [$6] : usize
@@ -233,7 +233,7 @@ fn shouted(prices: List[string]) -> List[string]:
 >   %37 = LoanEnd [%26] : ()
 >   %38 = Call std/rt.memory/impl[T] Ptr[T].as_mut[string] (%35) : &mut string
 >   %39 = Store [$4] %38 : ()
->   %40 = Break L4 - : never
+>   %40 = Break L3 - : never
 >   %41 = Block - : never
 >   %42 = Scope %41 [] : never
 >   %43 = Block - : ()
@@ -241,7 +241,7 @@ fn shouted(prices: List[string]) -> List[string]:
 >   %49 = Block - : ()
 >   %50 = Scope %49 [] : ()
 >   %51 = LoanEnd [$4] : ()
->   %52 = Break L6 - : never
+>   %52 = Break L5 - : never
 >   %53 = Block - : ()
 >   %54 = Scope %53 [] : ()
 >   %55 = Break L0 - : never

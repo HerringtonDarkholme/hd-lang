@@ -141,7 +141,7 @@ fn str_slice_len(s: string, n: usize) -> usize:
 >   %59 = Block - : ()
 >   %60 = Read copy [$6] : usize
 >   %61 = Call std/rt.bytes/bytes_slice[] (%58, 0:usize, %60) : string
->   %62 = Break L3 %61 : never
+>   %62 = Break L2 %61 : never
 >   %63 = Block - : string
 >   %64 = Scope %63 [] : string
 >   %65 = Store [$2] %64 : ()

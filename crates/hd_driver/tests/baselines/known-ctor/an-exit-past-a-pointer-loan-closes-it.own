@@ -391,7 +391,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %9 = Read copy [*$5 .end] : usize
 >   %10 = Prim Ge [%8 %9] : bool
 >   %11 = LoanClose %5 : ()
->   %12 = Break L4 - : never
+>   %12 = Break L2 - : never
 >   %13 = Block - : never
 >   %14 = If %10 [%13 -] : ()
 >   %15 = Read copy [*$5 .at] : usize
@@ -401,7 +401,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %19 = Store [*$5 .at] %18 : ()
 >   %20 = Read copy [$6] : usize
 >   %21 = LoanClose %5 : ()
->   %23 = Break L3 - : never
+>   %23 = Break L1 - : never
 >   %24 = Block - : never
 >   %25 = Scope %24 [] : never
 >   %26 = Block - : never
@@ -409,7 +409,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %28 = Block - : ()
 >   %29 = Scope %28 [] : ()
 >   %35 = Scope %34 [] : ()
->   %36 = Break L5 - : never
+>   %36 = Break L3 - : never
 >   %37 = Block - : ()
 >   %38 = Scope %37 [] : ()
 >   %41 = Scope %40 [] : never
@@ -454,7 +454,7 @@ fn drain_local(end: usize) -> usize:
 >   %4 = Read copy [$1 .at] : usize
 >   %5 = Read copy [$1 .end] : usize
 >   %6 = Prim Ge [%4 %5] : bool
->   %7 = Break L3 - : never
+>   %7 = Break L2 - : never
 >   %8 = Block - : never
 >   %9 = If %6 [%8 -] : ()
 >   %10 = Read copy [$1 .at] : usize
@@ -463,13 +463,13 @@ fn drain_local(end: usize) -> usize:
 >   %13 = Prim Add [%12 1:usize] : usize
 >   %14 = Store [$1 .at] %13 : ()
 >   %15 = Read copy [$5] : usize
->   %17 = Break L2 - : never
+>   %17 = Break L1 - : never
 >   %18 = Block - : never
 >   %19 = Scope %18 [] : never
 >   %20 = Block - : ()
 >   %21 = Scope %20 [] : ()
 >   %27 = Scope %26 [] : ()
->   %28 = Break L4 - : never
+>   %28 = Break L3 - : never
 >   %29 = Block - : ()
 >   %30 = Scope %29 [] : ()
 >   %33 = Scope %32 [] : never
@@ -523,7 +523,7 @@ pub fn main() -> void $ Console:
 >   %15 = Read copy [*$10 .end] : usize
 >   %16 = Prim Ge [%14 %15] : bool
 >   %17 = NewVariant #0 [] : usize?
->   %18 = Break L7 %17 : never
+>   %18 = Break L6 %17 : never
 >   %19 = Block - : never
 >   %20 = If %16 [%19 -] : ()
 >   %21 = Read copy [*$10 .at] : usize
@@ -533,7 +533,7 @@ pub fn main() -> void $ Console:
 >   %25 = Store [*$10 .at] %24 : ()
 >   %26 = Read copy [$11] : usize
 >   %27 = NewVariant #1 [%26] : usize?
->   %28 = Break L7 %27 : never
+>   %28 = Break L6 %27 : never
 >   %29 = Block - : usize?
 >   %30 = Scope %29 [] : usize?
 >   %31 = LoanClose %11 : ()
@@ -547,7 +547,7 @@ pub fn main() -> void $ Console:
 >   %42 = SwitchTag %37 [#1 %39 %41] : never
 >   %43 = Block - : never
 >   %44 = Match %34 [%43 %35 %36] : bool
->   %45 = Break L6 %44 : never
+>   %45 = Break L5 %44 : never
 >   %46 = Block - : bool
 >   %47 = Scope %46 [] : bool
 >   %48 = Call std/console/println[bool] (%47) : ()
@@ -560,7 +560,7 @@ pub fn main() -> void $ Console:
 >   %54 = Read copy [$4 .at] : usize
 >   %55 = Read copy [$4 .end] : usize
 >   %56 = Prim Ge [%54 %55] : bool
->   %57 = Break L3 - : never
+>   %57 = Break L2 - : never
 >   %58 = Block - : never
 >   %59 = If %56 [%58 -] : ()
 >   %60 = Read copy [$4 .at] : usize
@@ -570,7 +570,7 @@ pub fn main() -> void $ Console:
 >   %64 = Store [$4 .at] %63 : ()
 >   %65 = Read copy [$8] : usize
 >   %66 = Store [$6] %65 : ()
->   %67 = Break L2 - : never
+>   %67 = Break L1 - : never
 >   %68 = Block - : never
 >   %69 = Scope %68 [] : never
 >   %70 = Block - : ()
@@ -581,7 +581,7 @@ pub fn main() -> void $ Console:
 >   %75 = Store [$5] %74 : ()
 >   %76 = Block - : ()
 >   %77 = Scope %76 [] : ()
->   %78 = Break L4 - : never
+>   %78 = Break L3 - : never
 >   %79 = Block - : ()
 >   %80 = Scope %79 [] : ()
 >   %81 = Break L0 - : never
@@ -596,7 +596,7 @@ pub fn main() -> void $ Console:
 >   %90 = Block - : ()
 >   %91 = Loop %90 - : ()
 >   %92 = Read copy [$5] : usize
->   %93 = Break L5 %92 : never
+>   %93 = Break L4 %92 : never
 >   %94 = Block - : usize
 >   %95 = Scope %94 [] : usize
 >   %96 = Call std/console/println[usize] (%95) tail : ()
@@ -719,7 +719,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %9 = Read copy [*$5 .end] : usize
 >   %10 = Prim Ge [%8 %9] : bool
 >   %11 = LoanClose %5 : ()
->   %12 = Break L4 - : never
+>   %12 = Break L2 - : never
 >   %13 = Block - : never
 >   %14 = If %10 [%13 -] : ()
 >   %15 = Read copy [*$5 .at] : usize
@@ -729,7 +729,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %19 = Store [*$5 .at] %18 : ()
 >   %20 = Read copy [$6] : usize
 >   %21 = LoanClose %5 : ()
->   %23 = Break L3 - : never
+>   %23 = Break L1 - : never
 >   %24 = Block - : never
 >   %25 = Scope %24 [] : never
 >   %26 = Block - : never
@@ -737,7 +737,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %28 = Block - : ()
 >   %29 = Scope %28 [] : ()
 >   %35 = Scope %34 [] : ()
->   %36 = Break L5 - : never
+>   %36 = Break L3 - : never
 >   %37 = Block - : ()
 >   %38 = Scope %37 [] : ()
 >   %41 = Scope %40 [] : never
@@ -782,7 +782,7 @@ fn drain_local(end: usize) -> usize:
 >   %4 = Read copy [$1 .at] : usize
 >   %5 = Read copy [$1 .end] : usize
 >   %6 = Prim Ge [%4 %5] : bool
->   %7 = Break L3 - : never
+>   %7 = Break L2 - : never
 >   %8 = Block - : never
 >   %9 = If %6 [%8 -] : ()
 >   %10 = Read copy [$1 .at] : usize
@@ -791,13 +791,13 @@ fn drain_local(end: usize) -> usize:
 >   %13 = Prim Add [%12 1:usize] : usize
 >   %14 = Store [$1 .at] %13 : ()
 >   %15 = Read copy [$5] : usize
->   %17 = Break L2 - : never
+>   %17 = Break L1 - : never
 >   %18 = Block - : never
 >   %19 = Scope %18 [] : never
 >   %20 = Block - : ()
 >   %21 = Scope %20 [] : ()
 >   %27 = Scope %26 [] : ()
->   %28 = Break L4 - : never
+>   %28 = Break L3 - : never
 >   %29 = Block - : ()
 >   %30 = Scope %29 [] : ()
 >   %33 = Scope %32 [] : never
@@ -851,7 +851,7 @@ pub fn main() -> void $ Console:
 >   %15 = Read copy [*$10 .end] : usize
 >   %16 = Prim Ge [%14 %15] : bool
 >   %17 = NewVariant #0 [] : usize?
->   %18 = Break L7 %17 : never
+>   %18 = Break L6 %17 : never
 >   %19 = Block - : never
 >   %20 = If %16 [%19 -] : ()
 >   %21 = Read copy [*$10 .at] : usize
@@ -861,7 +861,7 @@ pub fn main() -> void $ Console:
 >   %25 = Store [*$10 .at] %24 : ()
 >   %26 = Read copy [$11] : usize
 >   %27 = NewVariant #1 [%26] : usize?
->   %28 = Break L7 %27 : never
+>   %28 = Break L6 %27 : never
 >   %29 = Block - : usize?
 >   %30 = Scope %29 [] : usize?
 >   %31 = LoanClose %11 : ()
@@ -875,7 +875,7 @@ pub fn main() -> void $ Console:
 >   %42 = SwitchTag %37 [#1 %39 %41] : never
 >   %43 = Block - : never
 >   %44 = Match %34 [%43 %35 %36] : bool
->   %45 = Break L6 %44 : never
+>   %45 = Break L5 %44 : never
 >   %46 = Block - : bool
 >   %47 = Scope %46 [] : bool
 >   %48 = Call std/console/println[bool] (%47) : ()
@@ -888,7 +888,7 @@ pub fn main() -> void $ Console:
 >   %54 = Read copy [$4 .at] : usize
 >   %55 = Read copy [$4 .end] : usize
 >   %56 = Prim Ge [%54 %55] : bool
->   %57 = Break L3 - : never
+>   %57 = Break L2 - : never
 >   %58 = Block - : never
 >   %59 = If %56 [%58 -] : ()
 >   %60 = Read copy [$4 .at] : usize
@@ -898,7 +898,7 @@ pub fn main() -> void $ Console:
 >   %64 = Store [$4 .at] %63 : ()
 >   %65 = Read copy [$8] : usize
 >   %66 = Store [$6] %65 : ()
->   %67 = Break L2 - : never
+>   %67 = Break L1 - : never
 >   %68 = Block - : never
 >   %69 = Scope %68 [] : never
 >   %70 = Block - : ()
@@ -909,7 +909,7 @@ pub fn main() -> void $ Console:
 >   %75 = Store [$5] %74 : ()
 >   %76 = Block - : ()
 >   %77 = Scope %76 [] : ()
->   %78 = Break L4 - : never
+>   %78 = Break L3 - : never
 >   %79 = Block - : ()
 >   %80 = Scope %79 [] : ()
 >   %81 = Break L0 - : never
@@ -924,7 +924,7 @@ pub fn main() -> void $ Console:
 >   %90 = Block - : ()
 >   %91 = Loop %90 - : ()
 >   %92 = Read copy [$5] : usize
->   %93 = Break L5 %92 : never
+>   %93 = Break L4 %92 : never
 >   %94 = Block - : usize
 >   %95 = Scope %94 [] : usize
 >   %96 = Call std/console/println[usize] (%95) tail : ()

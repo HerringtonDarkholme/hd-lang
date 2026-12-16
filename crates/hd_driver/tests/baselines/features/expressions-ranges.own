@@ -48,7 +48,7 @@ fn lens(xs: List[string]) -> usize:
 >   %130 = Block %124 : usize
     for i in 0..xs.len():
 >   %1 = Read copy [$0 .len] : usize
->   %2 = Break L8 %1 : never
+>   %2 = Break L7 %1 : never
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
 >   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
@@ -60,7 +60,7 @@ fn lens(xs: List[string]) -> usize:
 >   %14 = Read copy [$16 .end] : usize
 >   %15 = Read copy [$16 .inclusive] : bool
 >   %16 = NewStruct [%13 %14 %15 %12] : RangeIter[usize]
->   %17 = Break L7 %16 : never
+>   %17 = Break L6 %16 : never
 >   %18 = Block - : RangeIter[usize]
 >   %19 = Scope %18 [] : RangeIter[usize]
 >   %20 = Store [$2] %19 : ()
@@ -69,7 +69,7 @@ fn lens(xs: List[string]) -> usize:
 >   %23 = Read copy [$2 .at] : usize
 >   %24 = Read copy [$2 .end] : usize
 >   %25 = Prim Ge [%23 %24] : bool
->   %26 = Break L10 - : never
+>   %26 = Break L9 - : never
 >   %27 = Block - : never
 >   %28 = If %25 [%27 -] : ()
 >   %29 = Read copy [$2 .at] : usize
@@ -80,7 +80,7 @@ fn lens(xs: List[string]) -> usize:
 >   %34 = Store [$2 .at] %33 : ()
 >   %35 = Read copy [$14] : usize
 >   %36 = Store [$4] %35 : ()
->   %37 = Break L9 - : never
+>   %37 = Break L8 - : never
 >   %38 = Block - : never
 >   %39 = Scope %38 [] : never
 >   %40 = Block - : ()
@@ -108,7 +108,7 @@ fn lens(xs: List[string]) -> usize:
 >   %65 = Scope %64 [] : ()
 >   %112 = Block - : ()
 >   %113 = Scope %112 [] : ()
->   %114 = Break L11 - : never
+>   %114 = Break L10 - : never
 >   %115 = Block - : ()
 >   %116 = Scope %115 [] : ()
 >   %117 = Break L0 - : never

@@ -35,7 +35,7 @@ fn through[F < Fn() -> void](text: &string, f: F) -> &string:
 >   %13 = Read copy [$8 .end] : usize
 >   %14 = Read copy [$8 .inclusive] : bool
 >   %15 = NewStruct [%12 %13 %14 %11] : RangeIter[usize]
->   %16 = Break L2 %15 : never
+>   %16 = Break L1 %15 : never
 >   %17 = Block - : RangeIter[usize]
 >   %18 = Scope %17 [] : RangeIter[usize]
 >   %19 = Store [$3] %18 : ()
@@ -44,7 +44,7 @@ fn through[F < Fn() -> void](text: &string, f: F) -> &string:
 >   %22 = Read copy [$3 .at] : usize
 >   %23 = Read copy [$3 .end] : usize
 >   %24 = Prim Ge [%22 %23] : bool
->   %25 = Break L4 - : never
+>   %25 = Break L3 - : never
 >   %26 = Block - : never
 >   %27 = If %24 [%26 -] : ()
 >   %28 = Read copy [$3 .at] : usize
@@ -52,7 +52,7 @@ fn through[F < Fn() -> void](text: &string, f: F) -> &string:
 >   %30 = Prim Add [%28 %29] : usize
 >   %31 = Store [$3 .at] %30 : ()
 >   %32 = Block - : ()
->   %33 = Break L3 - : never
+>   %33 = Break L2 - : never
 >   %34 = Block - : never
 >   %35 = Scope %34 [] : never
 >   %36 = Block - : ()
@@ -79,7 +79,7 @@ fn through[F < Fn() -> void](text: &string, f: F) -> &string:
 >   %60 = Scope %59 [] : ()
 >   %63 = Block - : ()
 >   %64 = Scope %63 [] : ()
->   %65 = Break L5 - : never
+>   %65 = Break L4 - : never
 >   %66 = Block - : ()
 >   %67 = Scope %66 [] : ()
 >   %68 = Break L0 - : never
@@ -124,7 +124,7 @@ fn kept(text: &string) -> &string:
 >   %20 = Read copy [$9 .end] : usize
 >   %21 = Read copy [$9 .inclusive] : bool
 >   %22 = NewStruct [%19 %20 %21 %18] : RangeIter[usize]
->   %23 = Break L3 %22 : never
+>   %23 = Break L1 %22 : never
 >   %24 = Block - : RangeIter[usize]
 >   %25 = Scope %24 [] : RangeIter[usize]
 >   %26 = Store [$4] %25 : ()
@@ -133,7 +133,7 @@ fn kept(text: &string) -> &string:
 >   %29 = Read copy [$4 .at] : usize
 >   %30 = Read copy [$4 .end] : usize
 >   %31 = Prim Ge [%29 %30] : bool
->   %32 = Break L5 - : never
+>   %32 = Break L2 - : never
 >   %33 = Block - : never
 >   %34 = If %31 [%33 -] : ()
 >   %35 = Read copy [$4 .at] : usize
@@ -141,7 +141,7 @@ fn kept(text: &string) -> &string:
 >   %37 = Prim Add [%35 %36] : usize
 >   %38 = Store [$4 .at] %37 : ()
 >   %39 = Block - : ()
->   %40 = Break L6 - : never
+>   %40 = Break L3 - : never
 >   %41 = Block - : never
 >   %42 = Scope %41 [] : never
 >   %43 = Block - : ()
@@ -168,7 +168,7 @@ fn kept(text: &string) -> &string:
 >   %67 = Scope %66 [] : ()
 >   %72 = Block - : ()
 >   %73 = Block - : ()
->   %74 = Break L6 - : never
+>   %74 = Break L3 - : never
 >   %75 = Block - : ()
 >   %76 = Scope %75 [] : ()
 >   %77 = Break L0 - : never
@@ -180,7 +180,7 @@ fn kept(text: &string) -> &string:
 >   %83 = Loop %82 - : ()
 >   %84 = Read copy [$3] : &string
 >   %85 = Retain %84 Value #0 : ()
->   %86 = Break L7 %84 : never
+>   %86 = Break L4 %84 : never
 >   %87 = Block - : &string
 >   %88 = Scope %87 [] : &string
 >   %89 = Block %88 : &string

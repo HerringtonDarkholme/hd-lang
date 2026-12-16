@@ -3,8 +3,8 @@
 # @helpers: std/iter/Iterator.fold
 # expected: `fold`'s loop over the std `map`/`filter` chain calls neither
 # adapter's `next` nor either closure: std marks its adapters' `next`
-# `@inline`. The chain through `Evens`, a cursor of the program's own
-# without the mark, keeps its `Evens.next` call in `fold`'s loop.
+# `@inline`. The shorter chain through the program's own cursor, `Evens`,
+# also fits the caller after unused labels go. Its two loops run inline.
 fn kept(items: &List[i32], r: i32) -> i32:
     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
 

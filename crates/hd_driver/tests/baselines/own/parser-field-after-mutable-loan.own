@@ -29,7 +29,7 @@ impl Parser:
 >   %2 = Read copy [$11] : usize
 >   %3 = Block - : ()
 >   %4 = Read copy [*$0 .chars .len] : usize
->   %5 = Break L7 %4 : never
+>   %5 = Break L6 %4 : never
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Prim Lt [%2 %7] : bool
@@ -39,7 +39,7 @@ impl Parser:
 >   %12 = Read copy [$4] : usize
 >   %13 = Store [$9] %12 : ()
 >   %14 = Read copy [$9] : usize
->   %15 = Break L5 %14 : never
+>   %15 = Break L4 %14 : never
 >   %16 = Block - : usize
 >   %17 = Scope %16 [] : usize
 >   %18 = Store [$5] %17 : ()
@@ -61,7 +61,7 @@ impl Parser:
 >   %36 = Block - : Ptr[char]
 >   %37 = Scope %36 [] : Ptr[char]
 >   %38 = Call std/rt.memory/impl[T] Ptr[T].as_ref[char] (%37) : &char
->   %39 = Break L6 %38 : never
+>   %39 = Break L5 %38 : never
 >   %40 = Block - : &char
 >   %41 = Scope %40 [] : &char
 >   %42 = Read copy [*%41] : char
