@@ -2394,7 +2394,6 @@ try {{
 /// A type introduced after the base needs new release-table slots. Its
 /// cyclic graph and a closure retaining it survive every code epoch.
 #[test]
-#[ignore = "#3108: copied self-cycle pointer conflicts with the receiver borrow"]
 fn linked_cycles_and_captured_references_survive_checkpoint_restore() {
     use std::io::Write as _;
     for cap in [1, 20_000] {

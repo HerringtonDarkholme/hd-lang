@@ -1,0 +1,33 @@
+# test: a change through a `*mut` read from an element reads the element slot only, so it may change the object that holds the list
+# Spec 13 Call-Scoped Access: ref.elem.access.temporary; Conflicts Through Aliases: ref.excl.alias.path-pointer.
+struct Node:
+    children: List[*mut Node]
+    value: usize
+
+impl Node:
+    fn bump(*mut self, by: usize) -> void:
+        self.value += by
+
+tests:
+    use std.testing.assert_equal
+
+    it("a compound field write through a pointer to the list's own holder"):
+        root := box(Node { children: [], value: 1 })
+        root.children.push(root)
+        root.children[0].value += 1
+        assert_equal(root.value, 2, reason="the element's pointer was read before the write")
+
+    it("a field write through a pointer to another node"):
+        root := box(Node { children: [], value: 1 })
+        other := box(Node { children: [], value: 10 })
+        root.children.push(other)
+        root.children[0].value += 5
+        assert_equal(other.value, 15, reason="the write went through the element's pointer")
+        assert_equal(root.value, 1, reason="the holder did not change")
+
+    it("a `*mut self` call through a pointer to the list's own holder"):
+        root := box(Node { children: [], value: 1 })
+        root.children.push(root)
+        root.children[0].bump(root.children.len())
+        root.children[0].value = root.children[0].value * 10
+        assert_equal(root.value, 20, reason="each change read the element slot and ended")
