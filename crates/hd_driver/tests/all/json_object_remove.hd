@@ -132,7 +132,7 @@ fn edges() -> void:
         _ => panic("expected an error at the first live item")
 
 pub fn main() -> void $ Console:
-    assert_equal(object_storage_sizes_for_test(), (8, 24, 16))
+    assert_equal(object_storage_sizes_for_test(), (12, 32, 24))
     assert(slot_queries_for_test(), reason="empty metadata and vacant physical slots have no value")
     edges()
     small_churn()
