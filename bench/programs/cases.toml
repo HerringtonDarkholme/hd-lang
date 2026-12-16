@@ -832,6 +832,7 @@ hd = "bench/programs/regex-scan/main.hd"
 js = "bench/programs/regex-scan/main.js"
 go = "bench/programs/regex-scan/main.go"
 rust = "bench/programs/regex-scan/Cargo.toml"
+mbt = "bench/programs/regex-scan/main.mbt"
 expected = "bench/programs/regex-scan/expected.out"
 
 [[cases]]
