@@ -85,7 +85,7 @@ pub trait ProgramEnv: LayoutEnv {
         _args: TyList,
         _slot: Option<usize>,
         _promoted: u64,
-    ) -> StageResult<Option<Arc<Body>>> {
+    ) -> StageResult<Option<facts::Folded>> {
         Ok(None)
     }
     fn is_fact_find(&self, _def: DefId) -> bool {
@@ -100,7 +100,7 @@ pub trait ProgramEnv: LayoutEnv {
         _args: TyList,
         _selected: &Body,
         _context: &mut facts::Context<'_>,
-    ) -> StageResult<Option<Arc<Body>>> {
+    ) -> StageResult<Option<facts::Folded>> {
         Ok(None)
     }
     /// Per sub-body of `def`'s checked body, the type-parameter ranges of
@@ -3752,7 +3752,7 @@ impl Cx<'_> {
             .get(&id)
             .copied()
             .unwrap_or(facts::UNKNOWN);
-        self.fact_proof(body, context, retained)
+        self.fact_proof(body, context, retained, &[])
     }
 
     fn fact_proof(
@@ -3760,6 +3760,7 @@ impl Cx<'_> {
         body: &Body,
         context: facts::Origin,
         retained: Option<Arc<Body>>,
+        concrete: &[(u32, Ty)],
     ) -> Arc<Vec<facts::Origin>> {
         let Some(source_env) = self.env.fact_proof_env() else {
             return Arc::default();
@@ -3772,7 +3773,7 @@ impl Cx<'_> {
             self.fact_body_storage.push(body);
         }
         let params = self.fact_origins.fields(context).to_vec();
-        let values = {
+        let mut values = {
             facts::prepare_sources(
                 &mut self.fact_origins,
                 &mut self.fact_sources,
@@ -3780,7 +3781,8 @@ impl Cx<'_> {
                 body,
             );
             let shapes = source_env.inlined_fact_shapes();
-            if params.iter().any(|&p| p != facts::UNKNOWN)
+            if !concrete.is_empty()
+                || params.iter().any(|&p| p != facts::UNKNOWN)
                 || facts::starts_fact_list(body, &shapes)
                 || facts::factory_calls(body).iter().any(|k| {
                     self.fact_sources
@@ -3800,6 +3802,17 @@ impl Cx<'_> {
                 Vec::new()
             }
         };
+        // A proven indexed load can lower to pointer arithmetic before
+        // collection. Keep its exact origin alongside ordinary factory
+        // proofs, scoped to this body and its argument context.
+        if !concrete.is_empty() {
+            crate::work::fact_work(|work| work.proven_receivers += concrete.len() as u64);
+        }
+        for &(value, ty) in concrete {
+            values[value as usize] = self
+                .fact_origins
+                .dynamic(&|t| source_env.fact_type_hash(t), ty);
+        }
         let values = Arc::new(values);
         self.fact_proofs.insert(key, values.clone());
         values

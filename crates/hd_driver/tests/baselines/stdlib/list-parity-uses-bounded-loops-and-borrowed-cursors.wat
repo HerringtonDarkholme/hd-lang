@@ -977,23 +977,23 @@
       block
         block
           local.get $part.items
+          local.set $t1
+          local.get $t1
+          call $"impl[T, 'a] Span[T, 'a].len[string]"
+          local.set $part.start
+          i32.const 0
+          local.set $t1
+          local.get $part.items
           i32.load $heap
           local.set $t1
           local.get $part.items
           i32.load $heap offset=4
-          local.set $part.start
-          local.get $part.items
-          i32.load $heap offset=8
           local.set $part.end
           local.get $part.items
+          i32.load $heap offset=8
           local.set $at
-          local.get $at
-          call $"impl[T, 'a] Span[T, 'a].len[string]"
+          i32.const 0
           local.set $size
-          i32.const 0
-          local.set $at
-          i32.const 0
-          local.set $at
           br 0
         end
       end
@@ -1010,16 +1010,16 @@
       local.get $t1
       i32.store $heap
       local.get $t2
-      local.get $part.start
+      local.get $part.end
       i32.store $heap offset=4
       local.get $t2
-      local.get $part.end
+      local.get $at
       i32.store $heap offset=8
       local.get $t2
-      local.get $at
+      local.get $size
       i32.store $heap offset=12
       local.get $t2
-      local.get $size
+      local.get $part.start
       i32.store $heap offset=16
       local.get $t2
       local.set $t1
@@ -2438,23 +2438,23 @@
       block
         block
           local.get $part.items
+          local.set $t1
+          local.get $t1
+          call $"impl[T, 'a] Span[T, 'a].len[string]"
+          local.set $part.start
+          i32.const 0
+          local.set $t1
+          local.get $part.items
           i32.load $heap
           local.set $t1
           local.get $part.items
           i32.load $heap offset=4
-          local.set $part.start
-          local.get $part.items
-          i32.load $heap offset=8
           local.set $part.end
           local.get $part.items
+          i32.load $heap offset=8
           local.set $at
-          local.get $at
-          call $"impl[T, 'a] Span[T, 'a].len[string]"
+          i32.const 0
           local.set $size
-          i32.const 0
-          local.set $at
-          i32.const 0
-          local.set $at
           br 0
         end
       end
@@ -2471,16 +2471,16 @@
       local.get $t1
       i32.store $heap
       local.get $t2
-      local.get $part.start
+      local.get $part.end
       i32.store $heap offset=4
       local.get $t2
-      local.get $part.end
+      local.get $at
       i32.store $heap offset=8
       local.get $t2
-      local.get $at
+      local.get $size
       i32.store $heap offset=12
       local.get $t2
-      local.get $size
+      local.get $part.start
       i32.store $heap offset=16
       local.get $t2
       local.set $t1

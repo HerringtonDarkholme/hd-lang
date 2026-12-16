@@ -314,12 +314,15 @@ impl Cx<'_> {
                     },
                 )?
             };
-            if let Some(body) = folded {
+            if let Some(super::Folded { body, concrete }) = folded {
+                if !concrete.is_empty() {
+                    self.fact_proof(&body, context, Some(body.clone()), &concrete);
+                }
                 admission.nodes[id].folded = Some(body);
                 admission.mark(id);
                 continue;
             }
-            let values = self.fact_proof(&original, context, Some(original.clone()));
+            let values = self.fact_proof(&original, context, Some(original.clone()), &[]);
             let calls = admission.calls.get(base.idx()).cloned().unwrap_or_default();
             for row in 0..original.len() {
                 if let Some(Target::Call(target)) = calls.get(&hd_tir::ir::u32_of(row)) {

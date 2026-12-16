@@ -210,6 +210,36 @@ fn useful_fact_shapes_make_one_context_each_with_linear_body_work() {
 }
 
 #[test]
+fn present_fact_slots_share_the_linear_instance_budget() {
+    // Each distinct shape has a present payload and lowers an indexed read.
+    let small = fact_work(include_str!(
+        "programs/structure_specialize/fact_present_10.hd"
+    ));
+    let large = fact_work(include_str!(
+        "programs/structure_specialize/fact_present_40.hd"
+    ));
+    assert_eq!(
+        (small.proven_receivers, large.proven_receivers),
+        (10, 40),
+        "{small:?} → {large:?}"
+    );
+    assert_eq!(
+        (small.clones, large.clones),
+        (10, 40),
+        "{small:?} → {large:?}"
+    );
+    assert!(
+        small.candidate_rows > 0 && small.proof_rows > 0,
+        "{small:?}"
+    );
+    assert!(
+        large.candidate_rows <= 4 * small.candidate_rows
+            && large.proof_rows <= 4 * small.proof_rows,
+        "{small:?} → {large:?}"
+    );
+}
+
+#[test]
 fn recursive_fact_arguments_do_not_form_context_combinations() {
     for (width, source) in [
         (

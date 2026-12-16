@@ -4730,12 +4730,16 @@ impl Module {
                 {
                     const_value(v, bits)
                 }
-                // Extensions can see allocations from earlier segments. If
-                // no earlier module exported a floor, skip only null there.
+                // Round the exclusion bound down, never the heap itself.
+                // AArch64 can compare a 12-bit immediate shifted by 12.
+                // The last partial 4 KiB of static data or stack may reach
+                // the helper, which checks ownership independently.
+                // An extension without an imported floor may see earlier
+                // allocations, so only null can be excluded there.
                 (Global::HeapFloor, _) => ConstExpr::i32_const(if previous.is_some() {
                     1
                 } else {
-                    heap_base.cast_signed()
+                    (heap_base & !0xfff).max(1).cast_signed()
                 }),
                 (Global::HeapTop, _) => ConstExpr::i32_const(heap_base.cast_signed()),
                 (Global::HeapEnd, _) => ConstExpr::i32_const((heap_pages << 16).cast_signed()),
