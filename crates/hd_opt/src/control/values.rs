@@ -236,9 +236,13 @@ pub(super) fn run(b: &mut Body) -> Result<bool, String> {
     // Adopt only each sealed value tree, not unrelated context-bearing
     // computations in its prefix. Trees stop at another typed join.
     let mut adopt = vec![NONE; n];
-    let mut valid = candidates.clone();
+    let mut valid = candidates;
+    // A single return without a decision is not a merge. Keep it
+    // intact for the caller's constant propagation instead of adding
+    // an identity conversion and retyping its enclosing scopes.
+    let mut branched = vec![false; valid.len()];
     let mut work = Vec::new();
-    for (l, &yes) in candidates.iter().enumerate() {
+    for (l, &yes) in valid.iter().enumerate() {
         if yes {
             work.push((b.label_inst[l], u32_of(l)));
         }
@@ -268,6 +272,7 @@ pub(super) fn run(b: &mut Body) -> Result<bool, String> {
             }
             Tag::Scope => work.push((b.data[i][0], root)),
             Tag::If | Tag::Match => {
+                branched[root as usize] = true;
                 let blocks = b.record(b.data[i][1]);
                 let offset = usize::from(b.tags[i] == Tag::Match);
                 for &a in &blocks[offset..] {
@@ -299,6 +304,10 @@ pub(super) fn run(b: &mut Body) -> Result<bool, String> {
         if block != NONE && adopt[block as usize] != NONE && converted[l] != exits[l] {
             valid[adopt[block as usize] as usize] = false;
         }
+    }
+    for (ok, has_decision) in valid.iter_mut().zip(branched) {
+        super::charge(1);
+        *ok &= has_decision;
     }
     if !valid.iter().any(|&v| v) {
         return Ok(false);
@@ -508,6 +517,27 @@ mod tests {
         let result = b.close_scope(scope, block, Ty::I32, at);
         let root = b.close_block(root, Some(result), Ty::I32, at);
         (b.finish(root, &[]).expect("closed return tree"), decision.0)
+    }
+
+    #[test]
+    fn a_single_literal_exit_has_no_join_to_merge() {
+        let at = NodeIdx::NONE;
+        let mut b = TirBuilder::new(DefId::from_raw(94), BodyKind::Fn);
+        let root = b.open_block();
+        let label = u32_of(b.body().label_inst.len());
+        b.body_mut().label_inst.push(NONE);
+        let scope = b.open_scope();
+        let block = b.open_block();
+        let value = b.const_value(Ty::I32, 7);
+        b.emit(Tag::Break, label, value.0, Ty::NEVER, at);
+        let block = b.close_block(block, None, Ty::I32, at);
+        b.body_mut().label_inst[label as usize] = block.0;
+        let result = b.close_scope(scope, block, Ty::I32, at);
+        let root = b.close_block(root, Some(result), Ty::I32, at);
+        let mut body = b.finish(root, &[]).expect("single literal exit");
+        let tags = body.tags.clone();
+        assert!(!run(&mut body).unwrap());
+        assert_eq!(body.tags, tags);
     }
 
     #[test]

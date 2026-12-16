@@ -391,8 +391,8 @@ enum LoadError:
 >   %20 = Block - : ()
 >   %21 = Block - : ()
 >   %22 = NewVariant #0 [] : &dyn Error?
->   %23 = Coerce %22 [Identity -] : &dyn Error?
->   %24 = Block %23 : &dyn Error?
+>   %23 = Break L0 %22 : never
+>   %24 = Block - : &dyn Error?
 >   %25 = Scope %24 [] : &dyn Error?
 >   summary kept []
         error: FsError,

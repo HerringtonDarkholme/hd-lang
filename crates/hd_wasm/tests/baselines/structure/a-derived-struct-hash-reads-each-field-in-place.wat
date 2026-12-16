@@ -71,11 +71,12 @@
       local.get $self.low
       local.get $self.accumulator
       i64.xor
+      local.set $self.low
       local.get $a.y
       i64.const -4563226453097033507
       i64.xor
       local.set $a.y
-      local.tee $self.low
+      local.get $self.low
       i64.const 4294967295
       i64.and
       local.tee $self.accumulator

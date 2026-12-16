@@ -222,10 +222,15 @@
     local.get $t
     i64.load $heap
   )
-  (func $bump (result i64) (local $t0 i32) (local $bits i64)
+  (func $bump (result i64) (local $value i64) (local $t0 i32)
     ;; 23 |     HITS.fetch_add(1, .Relaxed)
+    i64.const 1
+    local.set $value
     block
       block
+        block
+          br 0
+        end
         block
           i32.const 1
           local.set $t0
@@ -234,7 +239,7 @@
         local.get $t0
         if (result i64)
           i32.const 40 ;; &HITS
-          i64.const 1
+          local.get $value
           i64.atomic.rmw.add
         else
           i32.const 40 ;; &HITS
@@ -242,13 +247,13 @@
           i32.atomic.rmw.add
           i64.extend_i32_u
         end
-        local.set $bits
+        local.set $value
         block
           br 0
         end
         br 0
       end
-      local.get $bits
+      local.get $value
       return
     end
     i64.const 0

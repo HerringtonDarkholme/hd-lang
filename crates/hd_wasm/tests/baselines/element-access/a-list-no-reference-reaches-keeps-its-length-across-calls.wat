@@ -864,16 +864,19 @@
         local.set $t1
     ;; 22 |         drain(b)
         block
-          local.get $b
-          i32.load $heap offset=8
-          local.tee $size
-          i32.eqz
-          br_if 0
-          local.get $b
-          local.get $size
-          i32.const 1
-          i32.sub
-          i32.store $heap offset=8
+          block
+            local.get $b
+            i32.load $heap offset=8
+            local.tee $size
+            i32.eqz
+            br_if 1
+            local.get $b
+            local.get $size
+            i32.const 1
+            i32.sub
+            i32.store $heap offset=8
+            br 1
+          end
         end
     ;; 23 |         s = s + ys[i]
         local.get $s

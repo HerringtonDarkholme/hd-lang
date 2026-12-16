@@ -53,8 +53,8 @@ app/main/replaced
   %37 = Read copy [$8] : usize
   %38 = Store [$12] 0:usize : ()
   %39 = Read copy [$12] : usize
-  %40 = Coerce %39 [Identity -] : usize
-  %41 = Block %40 : usize
+  %40 = Break L0 %39 : never
+  %41 = Block - : usize
   %42 = Scope %41 [] : usize
   %43 = Store [$10] %42 : ()
   %44 = Read copy [$10] : usize
@@ -81,7 +81,7 @@ app/main/replaced
   %65 = Release %64 Operation #3 : ()
   %66 = Read borrow [$11] : &P
   %67 = Drop [$11] : ()
-  %68 = Break L0 - : never
+  %68 = Break L1 - : never
   %69 = Block - : ()
   %70 = Scope %69 [] : ()
   %71 = LoanEnd [$7] : ()

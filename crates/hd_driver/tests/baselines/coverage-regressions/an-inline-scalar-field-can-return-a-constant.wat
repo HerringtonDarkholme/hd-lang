@@ -7,28 +7,32 @@
     block
     ;; 32 |         f0: scalar(counter),
       block
-        local.get $counter
-        i32.load $heap
-        local.set $t0
-        local.get $t0
-        i32.const 2147483646
-        i32.gt_s
-        if
-          call $rt:panic
-          unreachable
+        block
+          local.get $counter
+          i32.load $heap
+          local.set $t0
+          local.get $t0
+          i32.const 2147483646
+          i32.gt_s
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $t0
+          i32.const 1
+          i32.add
+          local.set $t0
+          local.get $counter
+          i32.load $heap
+          local.set $t1
+          local.get $counter
+          local.get $t0
+          i32.store $heap
+          local.get $t2
+          i32.const 12345
+          i32.store $heap
+          br 0
         end
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-        local.get $counter
-        i32.load $heap
-        local.set $t1
-        local.get $counter
-        local.get $t0
-        i32.store $heap
-        i32.const 12345
-        local.set $counter
       end
       ;; ...
     end
@@ -42,28 +46,32 @@
     block
     ;; 32 |         f0: scalar(counter),
       block
-        local.get $counter
-        i32.load $heap
-        local.set $t0
-        local.get $t0
-        i32.const 2147483646
-        i32.gt_s
-        if
-          call $rt:panic
-          unreachable
+        block
+          local.get $counter
+          i32.load $heap
+          local.set $t0
+          local.get $t0
+          i32.const 2147483646
+          i32.gt_s
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $t0
+          i32.const 1
+          i32.add
+          local.set $t0
+          local.get $counter
+          i32.load $heap
+          local.set $t1
+          local.get $counter
+          local.get $t0
+          i32.store $heap
+          local.get $t2
+          i32.const 12345
+          i32.store $heap
+          br 0
         end
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-        local.get $counter
-        i32.load $heap
-        local.set $t1
-        local.get $counter
-        local.get $t0
-        i32.store $heap
-        i32.const 12345
-        local.set $counter
       end
       ;; ...
     end
@@ -80,6 +88,9 @@
     i32.const 1
     i32.add
     i32.store $heap
+    local.get $t0
+    i32.const 12345
+    i32.store $heap
     ;; ...
   )
 )
@@ -93,6 +104,9 @@
     i32.load $heap
     i32.const 1
     i32.add
+    i32.store $heap
+    local.get $t0
+    i32.const 12345
     i32.store $heap
     ;; ...
   )

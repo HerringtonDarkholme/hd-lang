@@ -234,8 +234,11 @@
                             i64.xor
                             local.set $h.accumulator
                             block
-                              i64.const -4563226453097033507
-                              local.set $h.low
+                              block
+                                i64.const -4563226453097033507
+                                local.set $h.low
+                                br 0
+                              end
                             end
                             local.get $h.high
                             local.get $h.low
@@ -581,8 +584,11 @@
                     i64.xor
                     local.set $value'3
                     block
-                      i64.const -4563226453097033507
-                      local.set $h.accumulator
+                      block
+                        i64.const -4563226453097033507
+                        local.set $h.accumulator
+                        br 0
+                      end
                     end
                     local.get $h.low
                     local.get $h.accumulator

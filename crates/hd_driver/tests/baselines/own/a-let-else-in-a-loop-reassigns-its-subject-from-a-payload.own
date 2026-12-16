@@ -180,8 +180,8 @@ pub fn main() -> void $ Console:
 >   %42 = Block - : ()
 >   %43 = Loop %42 - : ()
 >   %44 = Drop [$1] : ()
->   %45 = Coerce 0:usize [Identity -] : usize
->   %46 = Block %45 : usize
+>   %45 = Break L2 0:usize : never
+>   %46 = Block - : usize
 >   %47 = Scope %46 [] : usize
 >   %48 = Call std/console/println[usize] (%47) tail : ()
 >   %49 = Block - : ()

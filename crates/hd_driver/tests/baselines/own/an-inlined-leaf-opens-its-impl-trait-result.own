@@ -7,8 +7,8 @@ app/main/total
   %7 = Block - : ()
   %8 = Block - : ()
   %9 = Coerce 9:i32 [Identity -] : i32
-  %10 = Coerce %9 [Identity -] : i32
-  %11 = Block %10 : i32
+  %10 = Break L0 %9 : never
+  %11 = Block - : i32
   %12 = Scope %11 [] : i32
   %13 = Block %12 : i32
   summary kept []

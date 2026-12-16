@@ -207,86 +207,89 @@
                 call $rt:panic'3
                 unreachable
               end
-              local.get $text
-              i32.eqz
-              br_if 0
-              local.get $text
-              local.get $out
-              i32.load $heap offset=4
-              local.get $out
-              i32.load $heap offset=8
-              i32.sub
-              i32.gt_u
-              if
-                local.get $out
-                local.get $text
-                call $"impl TextBuffer #2.grow_bytes"
-              end
-              local.get $out
-              i32.load $heap offset=8
-              local.set $index
-              local.get $out
-              i32.load $heap
-              local.get $index
-              i32.add
-              local.tee $index
-              local.tee $t8
-              i32.const 61
-              i32.store8 $heap offset=6
-              local.get $t8
-              i32.const 25970
-              i32.store16 $heap offset=4 align=1
-              local.get $t8
-              i32.const 1868981602
-              i32.store $heap align=1
-              local.get $index
-              i32.const 7
-              i32.add
-              local.get $value
-              i32.add
-              local.set $value
               block
-                loop
-                  local.get $value
-                  i32.const 1
-                  i32.sub
-                  local.tee $value
-                  local.get $remaining
-                  i64.const 10
-                  i64.rem_u
-                  i32.wrap_i64
-                  i32.const 255
-                  i32.and
-                  i32.const 48
-                  i32.add
-                  i32.store8 $heap
-                  local.get $remaining
-                  i64.const 10
-                  i64.div_u
-                  local.tee $remaining
-                  i64.const 0
-                  i64.eq
-                  br_if 1
-                  br 0
+                local.get $text
+                i32.eqz
+                br_if 1
+                local.get $text
+                local.get $out
+                i32.load $heap offset=4
+                local.get $out
+                i32.load $heap offset=8
+                i32.sub
+                i32.gt_u
+                if
+                  local.get $out
+                  local.get $text
+                  call $"impl TextBuffer #2.grow_bytes"
                 end
+                local.get $out
+                i32.load $heap offset=8
+                local.set $index
+                local.get $out
+                i32.load $heap
+                local.get $index
+                i32.add
+                local.tee $index
+                local.tee $t8
+                i32.const 61
+                i32.store8 $heap offset=6
+                local.get $t8
+                i32.const 25970
+                i32.store16 $heap offset=4 align=1
+                local.get $t8
+                i32.const 1868981602
+                i32.store $heap align=1
+                local.get $index
+                i32.const 7
+                i32.add
+                local.get $value
+                i32.add
+                local.set $value
+                block
+                  loop
+                    local.get $value
+                    i32.const 1
+                    i32.sub
+                    local.tee $value
+                    local.get $remaining
+                    i64.const 10
+                    i64.rem_u
+                    i32.wrap_i64
+                    i32.const 255
+                    i32.and
+                    i32.const 48
+                    i32.add
+                    i32.store8 $heap
+                    local.get $remaining
+                    i64.const 10
+                    i64.div_u
+                    local.tee $remaining
+                    i64.const 0
+                    i64.eq
+                    br_if 1
+                    br 0
+                  end
+                end
+                local.get $index
+                local.get $t6
+                i32.add
+                i32.const 32
+                i32.store8 $heap
+                local.get $index
+                local.get $t7
+                i32.add
+                local.get $t5
+                local.get $t1
+                call $rt:memory_copy/0/0
+                local.get $out
+                local.get $out
+                i32.load $heap offset=8
+                local.get $text
+                i32.add
+                i32.store $heap offset=8
+                br 1
               end
-              local.get $index
-              local.get $t6
-              i32.add
-              i32.const 32
-              i32.store8 $heap
-              local.get $index
-              local.get $t7
-              i32.add
-              local.get $t5
-              local.get $t1
-              call $rt:memory_copy/0/0
-              local.get $out
-              local.get $out
-              i32.load $heap offset=8
-              local.get $text
-              i32.add
-              i32.store $heap offset=8
             end
             local.get $t3
             if
@@ -457,37 +460,40 @@
               call $rt:panic'3
               unreachable
             end
-            local.get $part.1
-            i32.eqz
-            br_if 0
-            local.get $part.1
-            local.get $out
-            i32.load $heap offset=4
-            local.get $out
-            i32.load $heap offset=8
-            i32.sub
-            i32.gt_u
-            if
-              local.get $out
+            block
               local.get $part.1
-              call $"impl TextBuffer #2.grow_bytes"
+              i32.eqz
+              br_if 1
+              local.get $part.1
+              local.get $out
+              i32.load $heap offset=4
+              local.get $out
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $out
+                local.get $part.1
+                call $"impl TextBuffer #2.grow_bytes"
+              end
+              local.get $out
+              i32.load $heap offset=8
+              local.set $value
+              local.get $out
+              i32.load $heap
+              local.get $value
+              i32.add
+              local.get $part.0
+              local.get $part.1
+              call $rt:memory_copy/0/0
+              local.get $out
+              local.get $out
+              i32.load $heap offset=8
+              local.get $part.1
+              i32.add
+              i32.store $heap offset=8
+              br 1
             end
-            local.get $out
-            i32.load $heap offset=8
-            local.set $value
-            local.get $out
-            i32.load $heap
-            local.get $value
-            i32.add
-            local.get $part.0
-            local.get $part.1
-            call $rt:memory_copy/0/0
-            local.get $out
-            local.get $out
-            i32.load $heap offset=8
-            local.get $part.1
-            i32.add
-            i32.store $heap offset=8
           end
     ;; 29 |         out.push(part)
           local.get $out
@@ -523,37 +529,40 @@
               call $rt:panic'3
               unreachable
             end
-            local.get $part.1
-            i32.eqz
-            br_if 0
-            local.get $part.1
-            local.get $out
-            i32.load $heap offset=4
-            local.get $out
-            i32.load $heap offset=8
-            i32.sub
-            i32.gt_u
-            if
-              local.get $out
+            block
               local.get $part.1
-              call $"impl TextBuffer #2.grow_bytes"
+              i32.eqz
+              br_if 1
+              local.get $part.1
+              local.get $out
+              i32.load $heap offset=4
+              local.get $out
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $out
+                local.get $part.1
+                call $"impl TextBuffer #2.grow_bytes"
+              end
+              local.get $out
+              i32.load $heap offset=8
+              local.set $value
+              local.get $out
+              i32.load $heap
+              local.get $value
+              i32.add
+              local.get $part.0
+              local.get $part.1
+              call $rt:memory_copy/0/0
+              local.get $out
+              local.get $out
+              i32.load $heap offset=8
+              local.get $part.1
+              i32.add
+              i32.store $heap offset=8
+              br 1
             end
-            local.get $out
-            i32.load $heap offset=8
-            local.set $value
-            local.get $out
-            i32.load $heap
-            local.get $value
-            i32.add
-            local.get $part.0
-            local.get $part.1
-            call $rt:memory_copy/0/0
-            local.get $out
-            local.get $out
-            i32.load $heap offset=8
-            local.get $part.1
-            i32.add
-            i32.store $heap offset=8
           end
     ;; 26 |     for value in 0..count:
           local.get $part.0
@@ -631,68 +640,71 @@
               call $rt:panic'3
               unreachable
             end
-            local.get $text
-            i32.eqz
-            br_if 0
-            local.get $text
-            local.get $out
-            i32.load $heap offset=4
-            local.get $out
-            i32.load $heap offset=8
-            i32.sub
-            i32.gt_u
-            if
-              local.get $out
-              local.get $text
-              call $"impl TextBuffer #2.grow_bytes"
-            end
-            local.get $out
-            i32.load $heap offset=8
-            local.set $index
-            local.get $out
-            i32.load $heap
-            local.get $index
-            i32.add
-            local.tee $index
-            i32.const 1031365995
-            i32.store $heap align=1
-            local.get $index
-            i32.const 4
-            i32.add
-            local.get $value
-            i32.add
-            local.set $value
             block
-              loop
-                local.get $value
-                i32.const 1
-                i32.sub
-                local.tee $value
-                local.get $remaining
-                i64.const 10
-                i64.rem_u
-                i32.wrap_i64
-                i32.const 255
-                i32.and
-                i32.const 48
-                i32.add
-                i32.store8 $heap
-                local.get $remaining
-                i64.const 10
-                i64.div_u
-                local.tee $remaining
-                i64.const 0
-                i64.eq
-                br_if 1
-                br 0
+              local.get $text
+              i32.eqz
+              br_if 1
+              local.get $text
+              local.get $out
+              i32.load $heap offset=4
+              local.get $out
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $out
+                local.get $text
+                call $"impl TextBuffer #2.grow_bytes"
               end
+              local.get $out
+              i32.load $heap offset=8
+              local.set $index
+              local.get $out
+              i32.load $heap
+              local.get $index
+              i32.add
+              local.tee $index
+              i32.const 1031365995
+              i32.store $heap align=1
+              local.get $index
+              i32.const 4
+              i32.add
+              local.get $value
+              i32.add
+              local.set $value
+              block
+                loop
+                  local.get $value
+                  i32.const 1
+                  i32.sub
+                  local.tee $value
+                  local.get $remaining
+                  i64.const 10
+                  i64.rem_u
+                  i32.wrap_i64
+                  i32.const 255
+                  i32.and
+                  i32.const 48
+                  i32.add
+                  i32.store8 $heap
+                  local.get $remaining
+                  i64.const 10
+                  i64.div_u
+                  local.tee $remaining
+                  i64.const 0
+                  i64.eq
+                  br_if 1
+                  br 0
+                end
+              end
+              local.get $out
+              local.get $out
+              i32.load $heap offset=8
+              local.get $text
+              i32.add
+              i32.store $heap offset=8
+              br 1
             end
-            local.get $out
-            local.get $out
-            i32.load $heap offset=8
-            local.get $text
-            i32.add
-            i32.store $heap offset=8
           end
     ;; 18 |     for value in 0..count:
           br 1
@@ -805,37 +817,40 @@
             call $rt:panic'3
             unreachable
           end
-          local.get $part.1
-          i32.eqz
-          br_if 0
-          local.get $part.1
-          local.get $out
-          i32.load $heap offset=4
-          local.get $out
-          i32.load $heap offset=8
-          i32.sub
-          i32.gt_u
-          if
-            local.get $out
+          block
             local.get $part.1
-            call $"impl TextBuffer #2.grow_bytes"
+            i32.eqz
+            br_if 1
+            local.get $part.1
+            local.get $out
+            i32.load $heap offset=4
+            local.get $out
+            i32.load $heap offset=8
+            i32.sub
+            i32.gt_u
+            if
+              local.get $out
+              local.get $part.1
+              call $"impl TextBuffer #2.grow_bytes"
+            end
+            local.get $out
+            i32.load $heap offset=8
+            local.set $value
+            local.get $out
+            i32.load $heap
+            local.get $value
+            i32.add
+            local.get $part.0
+            local.get $part.1
+            call $rt:memory_copy/0/0
+            local.get $out
+            local.get $out
+            i32.load $heap offset=8
+            local.get $part.1
+            i32.add
+            i32.store $heap offset=8
+            br 1
           end
-          local.get $out
-          i32.load $heap offset=8
-          local.set $value
-          local.get $out
-          i32.load $heap
-          local.get $value
-          i32.add
-          local.get $part.0
-          local.get $part.1
-          call $rt:memory_copy/0/0
-          local.get $out
-          local.get $out
-          i32.load $heap offset=8
-          local.get $part.1
-          i32.add
-          i32.store $heap offset=8
         end
     ;; 36 |         total += part.len()
         local.get $part.0
@@ -1005,37 +1020,40 @@
               call $rt:panic'3
               unreachable
             end
-            local.get $text.1
-            i32.eqz
-            br_if 0
-            local.get $text.1
-            local.get $out
-            i32.load $heap offset=4
-            local.get $out
-            i32.load $heap offset=8
-            i32.sub
-            i32.gt_u
-            if
-              local.get $out
+            block
               local.get $text.1
-              call $"impl TextBuffer #2.grow_bytes"
+              i32.eqz
+              br_if 1
+              local.get $text.1
+              local.get $out
+              i32.load $heap offset=4
+              local.get $out
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $out
+                local.get $text.1
+                call $"impl TextBuffer #2.grow_bytes"
+              end
+              local.get $out
+              i32.load $heap offset=8
+              local.set $value
+              local.get $out
+              i32.load $heap
+              local.get $value
+              i32.add
+              local.get $text.0'2
+              local.get $text.1
+              call $rt:memory_copy/0/0
+              local.get $out
+              local.get $out
+              i32.load $heap offset=8
+              local.get $text.1
+              i32.add
+              i32.store $heap offset=8
+              br 1
             end
-            local.get $out
-            i32.load $heap offset=8
-            local.set $value
-            local.get $out
-            i32.load $heap
-            local.get $value
-            i32.add
-            local.get $text.0'2
-            local.get $text.1
-            call $rt:memory_copy/0/0
-            local.get $out
-            local.get $out
-            i32.load $heap offset=8
-            local.get $text.1
-            i32.add
-            i32.store $heap offset=8
           end
     ;; 51 |     for value in 0..count:
           local.get $text.0'2
@@ -1185,97 +1203,100 @@
                 call $rt:panic'3
                 unreachable
               end
-              local.get $text
-              i32.eqz
-              br_if 0
-              local.get $text
-              local.get $out
-              i32.load $heap offset=4
-              local.get $out
-              i32.load $heap offset=8
-              i32.sub
-              i32.gt_u
-              if
-                local.get $out
-                local.get $text
-                call $"impl TextBuffer #2.grow_bytes"
-              end
-              local.get $out
-              i32.load $heap offset=8
-              local.set $index
-              local.get $out
-              i32.load $heap
-              local.get $index
-              i32.add
-              local.tee $index
-              local.tee $t1
-              i32.const 15713
-              i32.store16 $heap offset=4 align=1
-              local.get $t1
-              i32.const 1953260900
-              i32.store $heap align=1
-              local.get $index
-              i32.const 6
-              i32.add
-              local.set $index
-              local.get $value'2
-              i64.const 0
-              i64.lt_s
-              if (result i64)
-                i64.const 0
-                local.get $value'2
-                i64.const 1
-                i64.add
-                i64.sub
-                i64.const 1
-                i64.add
-              else
-                local.get $value'2
-              end
-              local.set $value'3
-              local.get $index
-              local.get $value'1
-              i32.add
-              local.set $value'1
               block
-                loop
-                  local.get $value'1
-                  i32.const 1
-                  i32.sub
-                  local.tee $value'1
-                  local.get $value'3
-                  i64.const 10
-                  i64.rem_u
-                  i32.wrap_i64
-                  i32.const 255
-                  i32.and
-                  i32.const 48
-                  i32.add
-                  i32.store8 $heap
-                  local.get $value'3
-                  i64.const 10
-                  i64.div_u
-                  local.tee $value'3
-                  i64.const 0
-                  i64.eq
-                  br_if 1
-                  br 0
+                local.get $text
+                i32.eqz
+                br_if 1
+                local.get $text
+                local.get $out
+                i32.load $heap offset=4
+                local.get $out
+                i32.load $heap offset=8
+                i32.sub
+                i32.gt_u
+                if
+                  local.get $out
+                  local.get $text
+                  call $"impl TextBuffer #2.grow_bytes"
                 end
-              end
-              local.get $value'2
-              i64.const 0
-              i64.lt_s
-              if
+                local.get $out
+                i32.load $heap offset=8
+                local.set $index
+                local.get $out
+                i32.load $heap
                 local.get $index
-                i32.const 45
-                i32.store8 $heap
+                i32.add
+                local.tee $index
+                local.tee $t1
+                i32.const 15713
+                i32.store16 $heap offset=4 align=1
+                local.get $t1
+                i32.const 1953260900
+                i32.store $heap align=1
+                local.get $index
+                i32.const 6
+                i32.add
+                local.set $index
+                local.get $value'2
+                i64.const 0
+                i64.lt_s
+                if (result i64)
+                  i64.const 0
+                  local.get $value'2
+                  i64.const 1
+                  i64.add
+                  i64.sub
+                  i64.const 1
+                  i64.add
+                else
+                  local.get $value'2
+                end
+                local.set $value'3
+                local.get $index
+                local.get $value'1
+                i32.add
+                local.set $value'1
+                block
+                  loop
+                    local.get $value'1
+                    i32.const 1
+                    i32.sub
+                    local.tee $value'1
+                    local.get $value'3
+                    i64.const 10
+                    i64.rem_u
+                    i32.wrap_i64
+                    i32.const 255
+                    i32.and
+                    i32.const 48
+                    i32.add
+                    i32.store8 $heap
+                    local.get $value'3
+                    i64.const 10
+                    i64.div_u
+                    local.tee $value'3
+                    i64.const 0
+                    i64.eq
+                    br_if 1
+                    br 0
+                  end
+                end
+                local.get $value'2
+                i64.const 0
+                i64.lt_s
+                if
+                  local.get $index
+                  i32.const 45
+                  i32.store8 $heap
+                end
+                local.get $out
+                local.get $out
+                i32.load $heap offset=8
+                local.get $text
+                i32.add
+                i32.store $heap offset=8
+                br 1
               end
-              local.get $out
-              local.get $out
-              i32.load $heap offset=8
-              local.get $text
-              i32.add
-              i32.store $heap offset=8
             end
     ;; 66 |     for value in values:
             br 1
@@ -1390,47 +1411,50 @@
                 call $rt:panic'3
                 unreachable
               end
-              local.get $text
-              i32.eqz
-              br_if 0
-              local.get $text
-              local.get $out
-              i32.load $heap offset=4
-              local.get $out
-              i32.load $heap offset=8
-              i32.sub
-              i32.gt_u
-              if
-                local.get $out
+              block
                 local.get $text
-                call $"impl TextBuffer #2.grow_bytes"
+                i32.eqz
+                br_if 1
+                local.get $text
+                local.get $out
+                i32.load $heap offset=4
+                local.get $out
+                i32.load $heap offset=8
+                i32.sub
+                i32.gt_u
+                if
+                  local.get $out
+                  local.get $text
+                  call $"impl TextBuffer #2.grow_bytes"
+                end
+                local.get $out
+                i32.load $heap offset=8
+                local.set $labels.len
+                local.get $out
+                i32.load $heap
+                local.get $labels.len
+                i32.add
+                local.tee $labels.len
+                local.tee $t1
+                i32.const 61
+                i32.store8 $heap offset=4
+                local.get $t1
+                i32.const 1701667182
+                i32.store $heap align=1
+                local.get $labels.len
+                i32.const 5
+                i32.add
+                local.get $labels.buffer.capacity
+                local.get $labels.buffer.ptr
+                call $rt:memory_copy/0/0
+                local.get $out
+                local.get $out
+                i32.load $heap offset=8
+                local.get $text
+                i32.add
+                i32.store $heap offset=8
+                br 1
               end
-              local.get $out
-              i32.load $heap offset=8
-              local.set $labels.len
-              local.get $out
-              i32.load $heap
-              local.get $labels.len
-              i32.add
-              local.tee $labels.len
-              local.tee $t1
-              i32.const 61
-              i32.store8 $heap offset=4
-              local.get $t1
-              i32.const 1701667182
-              i32.store $heap align=1
-              local.get $labels.len
-              i32.const 5
-              i32.add
-              local.get $labels.buffer.capacity
-              local.get $labels.buffer.ptr
-              call $rt:memory_copy/0/0
-              local.get $out
-              local.get $out
-              i32.load $heap offset=8
-              local.get $text
-              i32.add
-              i32.store $heap offset=8
             end
     ;; 61 |     for label in labels:
             br 1
@@ -1542,74 +1566,77 @@
               call $rt:panic'3
               unreachable
             end
-            local.get $text
-            i32.eqz
-            br_if 0
-            local.get $text
-            local.get $out
-            i32.load $heap offset=4
-            local.get $out
-            i32.load $heap offset=8
-            i32.sub
-            i32.gt_u
-            if
-              local.get $out
-              local.get $text
-              call $"impl TextBuffer #2.grow_bytes"
-            end
-            local.get $out
-            i32.load $heap offset=8
-            local.set $index
-            local.get $out
-            i32.load $heap
-            local.get $index
-            i32.add
-            local.tee $index
-            local.get $t2
-            local.get $t1
-            call $rt:memory_copy/0/0
-            local.get $index
-            local.get $t1
-            i32.add
-            i32.const 61
-            i32.store8 $heap
-            local.get $index
-            local.get $t3
-            i32.add
-            local.get $value
-            i32.add
-            local.set $value
             block
-              loop
-                local.get $value
-                i32.const 1
-                i32.sub
-                local.tee $value
-                local.get $remaining
-                i64.const 10
-                i64.rem_u
-                i32.wrap_i64
-                i32.const 255
-                i32.and
-                i32.const 48
-                i32.add
-                i32.store8 $heap
-                local.get $remaining
-                i64.const 10
-                i64.div_u
-                local.tee $remaining
-                i64.const 0
-                i64.eq
-                br_if 1
-                br 0
+              local.get $text
+              i32.eqz
+              br_if 1
+              local.get $text
+              local.get $out
+              i32.load $heap offset=4
+              local.get $out
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $out
+                local.get $text
+                call $"impl TextBuffer #2.grow_bytes"
               end
+              local.get $out
+              i32.load $heap offset=8
+              local.set $index
+              local.get $out
+              i32.load $heap
+              local.get $index
+              i32.add
+              local.tee $index
+              local.get $t2
+              local.get $t1
+              call $rt:memory_copy/0/0
+              local.get $index
+              local.get $t1
+              i32.add
+              i32.const 61
+              i32.store8 $heap
+              local.get $index
+              local.get $t3
+              i32.add
+              local.get $value
+              i32.add
+              local.set $value
+              block
+                loop
+                  local.get $value
+                  i32.const 1
+                  i32.sub
+                  local.tee $value
+                  local.get $remaining
+                  i64.const 10
+                  i64.rem_u
+                  i32.wrap_i64
+                  i32.const 255
+                  i32.and
+                  i32.const 48
+                  i32.add
+                  i32.store8 $heap
+                  local.get $remaining
+                  i64.const 10
+                  i64.div_u
+                  local.tee $remaining
+                  i64.const 0
+                  i64.eq
+                  br_if 1
+                  br 0
+                end
+              end
+              local.get $out
+              local.get $out
+              i32.load $heap offset=8
+              local.get $text
+              i32.add
+              i32.store $heap offset=8
+              br 1
             end
-            local.get $out
-            local.get $out
-            i32.load $heap offset=8
-            local.get $text
-            i32.add
-            i32.store $heap offset=8
           end
     ;; 45 |     for value in 0..count:
           local.get $t2
@@ -1701,72 +1728,75 @@
               call $rt:panic'3
               unreachable
             end
-            local.get $part
-            i32.eqz
-            br_if 0
-            local.get $part
-            local.get $self
-            i32.load $heap offset=4
-            local.get $self
-            i32.load $heap offset=8
-            i32.sub
-            i32.gt_u
-            if
-              local.get $self
-              local.get $part
-              call $"impl TextBuffer #2.grow_bytes"
-            end
-            local.get $self
-            i32.load $heap offset=8
-            local.set $index
-            local.get $self
-            i32.load $heap
-            local.get $index
-            i32.add
-            local.tee $index
-            local.tee $t1
-            i32.const 61
-            i32.store8 $heap offset=4
-            local.get $t1
-            i32.const 1835365481
-            i32.store $heap align=1
-            local.get $index
-            i32.const 5
-            i32.add
-            local.get $value
-            i32.add
-            local.set $value
             block
-              loop
-                local.get $value
-                i32.const 1
-                i32.sub
-                local.tee $value
-                local.get $remaining
-                i64.const 10
-                i64.rem_u
-                i32.wrap_i64
-                i32.const 255
-                i32.and
-                i32.const 48
-                i32.add
-                i32.store8 $heap
-                local.get $remaining
-                i64.const 10
-                i64.div_u
-                local.tee $remaining
-                i64.const 0
-                i64.eq
-                br_if 1
-                br 0
+              local.get $part
+              i32.eqz
+              br_if 1
+              local.get $part
+              local.get $self
+              i32.load $heap offset=4
+              local.get $self
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $self
+                local.get $part
+                call $"impl TextBuffer #2.grow_bytes"
               end
+              local.get $self
+              i32.load $heap offset=8
+              local.set $index
+              local.get $self
+              i32.load $heap
+              local.get $index
+              i32.add
+              local.tee $index
+              local.tee $t1
+              i32.const 61
+              i32.store8 $heap offset=4
+              local.get $t1
+              i32.const 1835365481
+              i32.store $heap align=1
+              local.get $index
+              i32.const 5
+              i32.add
+              local.get $value
+              i32.add
+              local.set $value
+              block
+                loop
+                  local.get $value
+                  i32.const 1
+                  i32.sub
+                  local.tee $value
+                  local.get $remaining
+                  i64.const 10
+                  i64.rem_u
+                  i32.wrap_i64
+                  i32.const 255
+                  i32.and
+                  i32.const 48
+                  i32.add
+                  i32.store8 $heap
+                  local.get $remaining
+                  i64.const 10
+                  i64.div_u
+                  local.tee $remaining
+                  i64.const 0
+                  i64.eq
+                  br_if 1
+                  br 0
+                end
+              end
+              local.get $self
+              local.get $self
+              i32.load $heap offset=8
+              local.get $part
+              i32.add
+              i32.store $heap offset=8
+              br 1
             end
-            local.get $self
-            local.get $self
-            i32.load $heap offset=8
-            local.get $part
-            i32.add
-            i32.store $heap offset=8
           end
           local.get $self
           if
@@ -1881,74 +1911,77 @@
                 call $rt:panic'3
                 unreachable
               end
-              local.get $text
-              i32.eqz
-              br_if 0
-              local.get $text
-              local.get $out
-              i32.load $heap offset=4
-              local.get $out
-              i32.load $heap offset=8
-              i32.sub
-              i32.gt_u
-              if
-                local.get $out
-                local.get $text
-                call $"impl TextBuffer #2.grow_bytes"
-              end
-              local.get $out
-              i32.load $heap offset=8
-              local.set $index
-              local.get $out
-              i32.load $heap
-              local.get $index
-              i32.add
-              local.tee $index
-              local.get $t2
-              local.get $t1
-              call $rt:memory_copy/0/0
-              local.get $index
-              local.get $t1
-              i32.add
-              i32.const 61
-              i32.store8 $heap
-              local.get $index
-              local.get $t3
-              i32.add
-              local.get $value
-              i32.add
-              local.set $value
               block
-                loop
-                  local.get $value
-                  i32.const 1
-                  i32.sub
-                  local.tee $value
-                  local.get $remaining
-                  i64.const 10
-                  i64.rem_u
-                  i32.wrap_i64
-                  i32.const 255
-                  i32.and
-                  i32.const 48
-                  i32.add
-                  i32.store8 $heap
-                  local.get $remaining
-                  i64.const 10
-                  i64.div_u
-                  local.tee $remaining
-                  i64.const 0
-                  i64.eq
-                  br_if 1
-                  br 0
+                local.get $text
+                i32.eqz
+                br_if 1
+                local.get $text
+                local.get $out
+                i32.load $heap offset=4
+                local.get $out
+                i32.load $heap offset=8
+                i32.sub
+                i32.gt_u
+                if
+                  local.get $out
+                  local.get $text
+                  call $"impl TextBuffer #2.grow_bytes"
                 end
+                local.get $out
+                i32.load $heap offset=8
+                local.set $index
+                local.get $out
+                i32.load $heap
+                local.get $index
+                i32.add
+                local.tee $index
+                local.get $t2
+                local.get $t1
+                call $rt:memory_copy/0/0
+                local.get $index
+                local.get $t1
+                i32.add
+                i32.const 61
+                i32.store8 $heap
+                local.get $index
+                local.get $t3
+                i32.add
+                local.get $value
+                i32.add
+                local.set $value
+                block
+                  loop
+                    local.get $value
+                    i32.const 1
+                    i32.sub
+                    local.tee $value
+                    local.get $remaining
+                    i64.const 10
+                    i64.rem_u
+                    i32.wrap_i64
+                    i32.const 255
+                    i32.and
+                    i32.const 48
+                    i32.add
+                    i32.store8 $heap
+                    local.get $remaining
+                    i64.const 10
+                    i64.div_u
+                    local.tee $remaining
+                    i64.const 0
+                    i64.eq
+                    br_if 1
+                    br 0
+                  end
+                end
+                local.get $out
+                local.get $out
+                i32.load $heap offset=8
+                local.get $text
+                i32.add
+                i32.store $heap offset=8
+                br 1
               end
-              local.get $out
-              local.get $out
-              i32.load $heap offset=8
-              local.get $text
-              i32.add
-              i32.store $heap offset=8
             end
     ;; 57 |     for index in 0..labels.len():
             local.get $t2

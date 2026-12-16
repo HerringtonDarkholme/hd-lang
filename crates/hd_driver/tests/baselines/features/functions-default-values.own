@@ -212,24 +212,23 @@ fn use_label(s: string) -> string:
 > app/main/use_label
 >   local $0 s: string [param read]
 >   local $4 suffix: string [read]
->   %0 = Coerce "!" [Identity -] : string
->   %1 = Retain %0 Value #0 : ()
->   %2 = Block %0 : string
->   %3 = Scope %2 [] : string
->   %4 = Store [$4] %3 : ()
->   %5 = Read borrow [$0] : string
->   %6 = Read borrow [$4] : string
->   %7 = Intrinsic StrConcat [%5 %6] : string
->   %8 = Break L0 %7 : never
->   %9 = Block - : string
->   %10 = Scope %9 [] : string
->   %11 = Drop [$4] : ()
->   %12 = Intrinsic ParamOwned [0:i32] : bool
->   %13 = Drop [$0] : ()
->   %14 = Block - : ()
->   %15 = If %12 [%14 -] : ()
->   %16 = Release %17 Exit local $0 #2 : ()
->   %17 = Block %10 : string
+>   %0 = Break L0 "!" : never
+>   %1 = Block - : string
+>   %2 = Scope %1 [] : string
+>   %3 = Store [$4] %2 : ()
+>   %4 = Read borrow [$0] : string
+>   %5 = Read borrow [$4] : string
+>   %6 = Intrinsic StrConcat [%4 %5] : string
+>   %7 = Break L1 %6 : never
+>   %8 = Block - : string
+>   %9 = Scope %8 [] : string
+>   %10 = Drop [$4] : ()
+>   %11 = Intrinsic ParamOwned [0:i32] : bool
+>   %12 = Drop [$0] : ()
+>   %13 = Block - : ()
+>   %14 = If %11 [%13 -] : ()
+>   %15 = Release %16 Exit local $0 #2 : ()
+>   %16 = Block %9 : string
 >   summary kept [] borrows [$0]
 
 fn reference_default['a](

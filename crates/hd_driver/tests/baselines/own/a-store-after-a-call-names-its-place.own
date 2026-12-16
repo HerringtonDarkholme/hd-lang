@@ -59,8 +59,8 @@ fn fill(n: usize) -> List[usize]:
 >   %22 = Read copy [$10] : usize
 >   %23 = Store [$14] 1:usize : ()
 >   %24 = Read copy [$14] : usize
->   %25 = Coerce %24 [Identity -] : usize
->   %26 = Block %25 : usize
+>   %25 = Break L2 %24 : never
+>   %26 = Block - : usize
 >   %27 = Scope %26 [] : usize
 >   %28 = Store [$12] %27 : ()
 >   %29 = Read copy [$12] : usize
@@ -84,7 +84,7 @@ fn fill(n: usize) -> List[usize]:
 >   %47 = Read copy [$11] : usize
 >   %48 = Store [ptr %45] %47 : ()
 >   %49 = Read copy [$13] : usize
->   %50 = Break L1 - : never
+>   %50 = Break L3 - : never
 >   %51 = Block - : ()
 >   %52 = Scope %51 [] : ()
 >   %53 = LoanEnd [$9] : ()
@@ -100,8 +100,8 @@ fn fill(n: usize) -> List[usize]:
 >   %62 = Read copy [$4] : usize
 >   %63 = Store [$8] 0:usize : ()
 >   %64 = Read copy [$8] : usize
->   %65 = Coerce %64 [Identity -] : usize
->   %66 = Block %65 : usize
+>   %65 = Break L0 %64 : never
+>   %66 = Block - : usize
 >   %67 = Scope %66 [] : usize
 >   %68 = Store [$6] %67 : ()
 >   %69 = Read copy [$6] : usize
@@ -125,7 +125,7 @@ fn fill(n: usize) -> List[usize]:
 >   %87 = Read copy [$5] : usize
 >   %88 = Store [ptr %85] %87 : ()
 >   %89 = Read copy [$7] : usize
->   %90 = Break L0 - : never
+>   %90 = Break L1 - : never
 >   %91 = Block - : ()
 >   %92 = Scope %91 [] : ()
 >   %93 = LoanEnd [$3] : ()

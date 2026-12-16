@@ -306,8 +306,8 @@ fn generic_first(xs: List[string]) -> usize:
 >   %1 = Block - : ()
 >   %2 = Store [$10] 0:usize : ()
 >   %3 = Read copy [$10] : usize
->   %4 = Coerce %3 [Identity -] : usize
->   %5 = Block %4 : usize
+>   %4 = Break L3 %3 : never
+>   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
 >   %7 = Store [$6] %6 : ()
 >   %8 = Read copy [$6] : usize
@@ -330,13 +330,13 @@ fn generic_first(xs: List[string]) -> usize:
 >   %25 = Block - : Ptr[string]
 >   %26 = Scope %25 [] : Ptr[string]
 >   %27 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%26) : &string
->   %28 = Break L3 %27 : never
+>   %28 = Break L4 %27 : never
 >   %29 = Block - : &string
 >   %30 = Scope %29 [] : &string
 >   %31 = Read copy [*%30] : string
 >   %32 = Retain %31 Value #0 : ()
 >   %33 = LoanEnd [%30] : ()
->   %34 = Break L4 %31 : never
+>   %34 = Break L5 %31 : never
 >   %35 = Block - : string
 >   %36 = Scope %35 [] : string
 >   %37 = Store [$1] %36 : ()

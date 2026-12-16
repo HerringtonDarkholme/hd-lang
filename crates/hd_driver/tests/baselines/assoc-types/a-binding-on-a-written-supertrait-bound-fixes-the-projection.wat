@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     let mut c = Cells { items: [1, 2] }
     global.get $stack
     global.get $stack_limit
@@ -43,7 +43,8 @@
     i32.store $heap offset=4
     local.get $block
     ;; 25 |     bump(&mut c)
-    local.get $block
+    local.tee $t1
+    local.get $t1
     i32.load $heap
     i32.const 10
     i32.add

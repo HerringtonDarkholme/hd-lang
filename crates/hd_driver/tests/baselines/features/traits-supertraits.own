@@ -122,7 +122,7 @@ fn use_pup(p: Pup) -> usize:
 >   local $2 d: Pup [read]
 >   local $3 $ref: string [read assigned mutated]
 >   local $4 $ref: string [read assigned mutated]
->   %0 = Retain %45 Entry local $0 #0 : ()
+>   %0 = Retain %44 Entry local $0 #0 : ()
     widen(&p) + loud(p)
 >   %1 = Box #0 #0 : ()
 >   %2 = Ref local frame [$0] : &Pup
@@ -140,35 +140,34 @@ fn use_pup(p: Pup) -> usize:
 >   %14 = Intrinsic Empty [] : ()
 >   %15 = Store [$2] %13 : ()
 >   %16 = Read borrow [$2 .name] : string
->   %17 = Break L2 %16 : never
+>   %17 = Break L3 %16 : never
 >   %18 = Block - : string
 >   %19 = Scope %18 [] : string
 >   %20 = Store [$3] %19 : ()
 >   %21 = Read borrow [$3] : string
 >   %22 = Call std/core/bytes_len[] (%21) : usize
->   %23 = Break L1 %22 : never
+>   %23 = Break L2 %22 : never
 >   %24 = Block - : usize
 >   %25 = Scope %24 [] : usize
 >   %26 = Block - : ()
 >   %27 = Block - : ()
->   %28 = Coerce "woof" [Identity -] : string
->   %29 = Retain %28 Value #0 : ()
->   %30 = Block %28 : string
->   %31 = Scope %30 [] : string
->   %32 = Store [$4] %31 : ()
->   %33 = Read borrow [$4] : string
->   %34 = Call std/core/bytes_len[] (%33) : usize
->   %35 = Break L0 %34 : never
->   %36 = Block - : usize
->   %37 = Scope %36 [] : usize
->   %38 = Drop [$4] : ()
->   %39 = Prim Add [%25 %37] : usize
->   %40 = Break L3 %39 : never
->   %41 = Block - : usize
->   %42 = Scope %41 [] : usize
->   %43 = Drop [$2] : ()
->   %44 = Prim Add [%10 %42] : usize
->   %45 = Block %44 : usize
+>   %28 = Break L1 "woof" : never
+>   %29 = Block - : string
+>   %30 = Scope %29 [] : string
+>   %31 = Store [$4] %30 : ()
+>   %32 = Read borrow [$4] : string
+>   %33 = Call std/core/bytes_len[] (%32) : usize
+>   %34 = Break L0 %33 : never
+>   %35 = Block - : usize
+>   %36 = Scope %35 [] : usize
+>   %37 = Drop [$4] : ()
+>   %38 = Prim Add [%25 %36] : usize
+>   %39 = Break L4 %38 : never
+>   %40 = Block - : usize
+>   %41 = Scope %40 [] : usize
+>   %42 = Drop [$2] : ()
+>   %43 = Prim Add [%10 %41] : usize
+>   %44 = Block %43 : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
 >   summary kept [$0] writes

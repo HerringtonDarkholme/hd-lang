@@ -478,11 +478,12 @@
       local.get $t11
       local.get $t3
       i64.xor
+      local.set $t11
       local.get $t1
       i64.const -4563226453097033507
       i64.xor
       local.set $t1
-      local.tee $t11
+      local.get $t11
       i64.const 4294967295
       i64.and
       local.tee $t3

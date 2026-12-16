@@ -205,7 +205,7 @@ fn pushes(n: usize) -> List[i32]:
 >   %28 = Read copy [$15] : usize
 >   %29 = Prim Add [%28 1:usize] : usize
 >   %30 = Store [*$13 .len] %29 : ()
->   %31 = Break L2 - : never
+>   %31 = Break L3 - : never
 >   %32 = Block - : ()
 >   %33 = Scope %32 [] : ()
 >   %34 = LoanEnd [$13] : ()
@@ -241,7 +241,7 @@ fn pushes(n: usize) -> List[i32]:
 >   %61 = Read copy [$12] : usize
 >   %62 = Prim Add [%61 1:usize] : usize
 >   %63 = Store [*$10 .len] %62 : ()
->   %64 = Break L1 - : never
+>   %64 = Break L2 - : never
 >   %65 = Block - : ()
 >   %66 = Scope %65 [] : ()
 >   %67 = LoanEnd [$10] : ()
@@ -254,8 +254,8 @@ fn pushes(n: usize) -> List[i32]:
 >   %74 = Read copy [$5] : usize
 >   %75 = Store [$9] 0:usize : ()
 >   %76 = Read copy [$9] : usize
->   %77 = Coerce %76 [Identity -] : usize
->   %78 = Block %77 : usize
+>   %77 = Break L0 %76 : never
+>   %78 = Block - : usize
 >   %79 = Scope %78 [] : usize
 >   %80 = Store [$7] %79 : ()
 >   %81 = Read copy [$7] : usize
@@ -279,7 +279,7 @@ fn pushes(n: usize) -> List[i32]:
 >   %99 = Read copy [$6] : i32
 >   %100 = Store [ptr %97] 3:i32 : ()
 >   %101 = Read copy [$8] : i32
->   %102 = Break L0 - : never
+>   %102 = Break L1 - : never
 >   %103 = Block - : ()
 >   %104 = Scope %103 [] : ()
 >   %105 = LoanEnd [$4] : ()
@@ -357,7 +357,7 @@ fn copied(n: usize) -> List[i32]:
 >   %42 = Read copy [$12] : usize
 >   %43 = Prim Add [%42 1:usize] : usize
 >   %44 = Store [*$10 .len] %43 : ()
->   %45 = Break L1 - : never
+>   %45 = Break L2 - : never
 >   %46 = Block - : ()
 >   %47 = Scope %46 [] : ()
 >   %48 = LoanEnd [$10] : ()
@@ -374,8 +374,8 @@ fn copied(n: usize) -> List[i32]:
 >   %58 = Read copy [$5] : usize
 >   %59 = Store [$9] 0:usize : ()
 >   %60 = Read copy [$9] : usize
->   %61 = Coerce %60 [Identity -] : usize
->   %62 = Block %61 : usize
+>   %61 = Break L0 %60 : never
+>   %62 = Block - : usize
 >   %63 = Scope %62 [] : usize
 >   %64 = Store [$7] %63 : ()
 >   %65 = Read copy [$7] : usize
@@ -399,7 +399,7 @@ fn copied(n: usize) -> List[i32]:
 >   %83 = Read copy [$6] : i32
 >   %84 = Store [ptr %81] %83 : ()
 >   %85 = Read copy [$8] : i32
->   %86 = Break L0 - : never
+>   %86 = Break L1 - : never
 >   %87 = Block - : ()
 >   %88 = Scope %87 [] : ()
 >   %89 = LoanEnd [$4] : ()

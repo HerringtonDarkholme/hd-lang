@@ -2,7 +2,6 @@
 (module
   (import "fixture" "Structure.structure tuple.structure members 0[std.meta.Annotate]" (func $"Structure.structure tuple.structure members 0[std.meta.Annotate]" (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "impl[HdS] MembersRecord[HdS].find_position[std.crypto.aes.Aes]" (func $"impl[HdS] MembersRecord[HdS].find_position[std.crypto.aes.Aes]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[std.meta.Target]" (func $"impl[T < Clone] Clone for List[T].clone[std.meta.Target]" (param i32) (result i32 i32 i32)))
@@ -33,11 +32,7 @@
         block
           block
             block
-              local.get $t0
-              i32.load $heap
-              i32.load $heap offset=16
-              i32.eqz
-              if
+              block
                 local.get $t0
                 i32.load $heap offset=12
                 i32.load $heap
@@ -54,10 +49,6 @@
                 end
                 br 1
               end
-              local.get $t0
-              i32.const 0
-              call $"impl[HdS] MembersRecord[HdS].find_position[std.crypto.aes.Aes]"
-              local.set $t1
             end
             br 1
           end
@@ -65,8 +56,6 @@
         local.get $t1
         i32.eqz
         br_if 0
-        local.get $t1
-        i32.load $heap offset=20
         local.get $t1
         if
           local.get $t1
@@ -78,29 +67,18 @@
             call $rt:release_ref
           end
         end
-        i32.eqz
-        if
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          call $rt:release_spilled
-          local.get $t2
-          call $"impl[T < Clone] Clone for List[T].clone[std.meta.Target]"
-          local.set $t3
-          local.set $t4
-          local.set $t5
-          i32.const 1
-          local.set $t6
-        else
-          i32.const 2511 ;; &"structure-variant-mismatch"
-          i32.const 26
-          i32.const 2537 ;; &"the key names no member of the variant `Annotate`"
-          i32.const 49
-          i32.const 20
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        call $rt:release_spilled
+        local.get $t2
+        call $"impl[T < Clone] Clone for List[T].clone[std.meta.Target]"
+        local.set $t3
+        local.set $t4
+        local.set $t5
+        i32.const 1
+        local.set $t6
         block
           block
             block
@@ -137,7 +115,7 @@
         local.get $t5
       else
         block
-          i32.const 2586 ;; &"the clone source names every member"
+          i32.const 2511 ;; &"the clone source names every member"
           i32.const 35
           i32.const 21
           call_indirect $table0 (param i32 i32)
@@ -154,7 +132,7 @@
       return
     end
     block
-      i32.const 2621 ;; &"a clone never fails"
+      i32.const 2546 ;; &"a clone never fails"
       i32.const 19
       i32.const 21
       call_indirect $table0 (param i32 i32)
@@ -178,11 +156,7 @@
         block
           block
             block
-              local.get $t0
-              i32.load $heap
-              i32.load $heap offset=16
-              i32.eqz
-              if
+              block
                 local.get $t0
                 i32.load $heap offset=12
                 i32.load $heap
@@ -199,10 +173,6 @@
                 end
                 br 1
               end
-              local.get $t0
-              i32.const 0
-              call $"impl[HdS] MembersRecord[HdS].find_position[std.crypto.aes.Aes]"
-              local.set $t1
             end
             br 1
           end
@@ -210,8 +180,6 @@
         local.get $t1
         i32.eqz
         br_if 0
-        local.get $t1
-        i32.load $heap offset=20
         local.get $t1
         if
           local.get $t1
@@ -223,29 +191,18 @@
             call $rt:release_ref
           end
         end
-        i32.eqz
-        if
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          call $rt:release_spilled
-          local.get $t2
-          call $"impl[T < Clone] Clone for List[T].clone[(u32, u32, u32, u32, u32, u32, u32, u32)]"
-          local.set $t3
-          local.set $t4
-          local.set $t5
-          i32.const 1
-          local.set $t6
-        else
-          i32.const 2511 ;; &"structure-variant-mismatch"
-          i32.const 26
-          i32.const 2901 ;; &"the key names no member of the variant `Aes`"
-          i32.const 44
-          i32.const 20
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        call $rt:release_spilled
+        local.get $t2
+        call $"impl[T < Clone] Clone for List[T].clone[(u32, u32, u32, u32, u32, u32, u32, u32)]"
+        local.set $t3
+        local.set $t4
+        local.set $t5
+        i32.const 1
+        local.set $t6
         block
           block
             block
@@ -282,7 +239,7 @@
         local.get $t5
       else
         block
-          i32.const 2586 ;; &"the clone source names every member"
+          i32.const 2511 ;; &"the clone source names every member"
           i32.const 35
           i32.const 21
           call_indirect $table0 (param i32 i32)
@@ -299,7 +256,7 @@
       return
     end
     block
-      i32.const 2621 ;; &"a clone never fails"
+      i32.const 2546 ;; &"a clone never fails"
       i32.const 19
       i32.const 21
       call_indirect $table0 (param i32 i32)
@@ -355,7 +312,7 @@
       block
         br 1
       end
-      i32.const 2621 ;; &"a clone never fails"
+      i32.const 2546 ;; &"a clone never fails"
       i32.const 19
       i32.const 21
       call_indirect $table0 (param i32 i32)

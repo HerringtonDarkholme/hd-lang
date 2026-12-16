@@ -266,13 +266,13 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
     x.len() + y.len() + kept[0].len()
 >   %29 = Read borrow [$4] : string
 >   %30 = Call std/core/bytes_len[] (%29) : usize
->   %31 = Break L5 %30 : never
+>   %31 = Break L6 %30 : never
 >   %32 = Block - : usize
 >   %33 = Scope %32 [] : usize
 >   %34 = Drop [$4] : ()
 >   %35 = Read borrow [$5] : string
 >   %36 = Call std/core/bytes_len[] (%35) : usize
->   %37 = Break L4 %36 : never
+>   %37 = Break L5 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
 >   %40 = Drop [$5] : ()
@@ -281,8 +281,8 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   %43 = Block - : ()
 >   %44 = Store [$14] 0:usize : ()
 >   %45 = Read copy [$14] : usize
->   %46 = Coerce %45 [Identity -] : usize
->   %47 = Block %46 : usize
+>   %46 = Break L3 %45 : never
+>   %47 = Block - : usize
 >   %48 = Scope %47 [] : usize
 >   %49 = Store [$10] %48 : ()
 >   %50 = Read copy [$10] : usize
@@ -305,7 +305,7 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   %67 = Block - : Ptr[string]
 >   %68 = Scope %67 [] : Ptr[string]
 >   %69 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%68) : &string
->   %70 = Break L3 %69 : never
+>   %70 = Break L4 %69 : never
 >   %71 = Block - : &string
 >   %72 = Scope %71 [] : &string
 >   %73 = Ref local [*%72] : &string

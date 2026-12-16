@@ -233,6 +233,9 @@
           i32.const 0
           local.set $at
           block
+            block
+              br 0
+            end
           end
           local.get $self
           call $"impl[T] List[T].len[&P]"

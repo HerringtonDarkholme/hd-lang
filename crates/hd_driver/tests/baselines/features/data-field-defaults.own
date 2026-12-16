@@ -79,18 +79,17 @@ struct Config:
 fn make(name: string) -> Config:
 > app/main/make
 >   local $0 name: string [param read]
->   %0 = Retain %10 Entry local $0 #0 : ()
+>   %0 = Retain %9 Entry local $0 #0 : ()
     Config { name: name }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = DefaultCall [app/main/Config.retries []] [] : i32
->   %4 = Coerce "default" [Identity -] : string
->   %5 = Retain %4 Value #0 : ()
->   %6 = Block %4 : string
->   %7 = Scope %6 [] : string
->   %8 = DefaultCall [app/main/Config.tags []] [] : List[string]
->   %9 = NewStruct [%3 %7 %8 %1] : Config
->   %10 = Block %9 : Config
+>   %4 = Break L0 "default" : never
+>   %5 = Block - : string
+>   %6 = Scope %5 [] : string
+>   %7 = DefaultCall [app/main/Config.tags []] [] : List[string]
+>   %8 = NewStruct [%3 %6 %7 %1] : Config
+>   %9 = Block %8 : Config
 >   exit sub 0 drops [$0]
 >   summary kept [$0] writes
 
@@ -98,18 +97,17 @@ fn shorthand(name: string, tags: List[string]) -> Config:
 > app/main/shorthand
 >   local $0 name: string [param read]
 >   local $1 tags: List[string] [param read]
->   %0 = Retain %11 Entry local $0 #0 : ()
+>   %0 = Retain %10 Entry local $0 #0 : ()
     Config { name, tags }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Read move [$1] : List[string]
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = DefaultCall [app/main/Config.retries []] [] : i32
->   %6 = Coerce "default" [Identity -] : string
->   %7 = Retain %6 Value #0 : ()
->   %8 = Block %6 : string
->   %9 = Scope %8 [] : string
->   %10 = NewStruct [%5 %9 %3 %1] : Config
->   %11 = Block %10 : Config
+>   %6 = Break L0 "default" : never
+>   %7 = Block - : string
+>   %8 = Scope %7 [] : string
+>   %9 = NewStruct [%5 %8 %3 %1] : Config
+>   %10 = Block %9 : Config
 >   exit sub 0 drops [$0 $1]
 >   summary kept [$0 $1] writes

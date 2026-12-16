@@ -263,7 +263,7 @@ pub fn main() -> void $ Console:
 >   %9 = Read copy [$11] : usize
 >   %10 = Store [$16] %9 : ()
 >   %11 = Read copy [$16] : usize
->   %12 = Break L5 %11 : never
+>   %12 = Break L6 %11 : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = Store [$12] %14 : ()
@@ -271,7 +271,7 @@ pub fn main() -> void $ Console:
 >   %17 = Block - : ()
 >   %18 = Block - : ()
 >   %19 = Read copy [$0 .tape .cells .len] : usize
->   %20 = Break L4 %19 : never
+>   %20 = Break L5 %19 : never
 >   %21 = Block - : usize
 >   %22 = Scope %21 [] : usize
 >   %23 = Prim Ge [%16 %22] : bool
@@ -284,18 +284,18 @@ pub fn main() -> void $ Console:
 >   %30 = Read copy [$0 .tape .cells .buffer .ptr] : Ptr[i32]
 >   %31 = Read copy [$14] : usize
 >   %32 = Call std/rt.memory/impl[T] Ptr[T].offset[i32] (%30, %31) : Ptr[i32]
->   %33 = Break L3 %32 : never
+>   %33 = Break L4 %32 : never
 >   %34 = Block - : Ptr[i32]
 >   %35 = Scope %34 [] : Ptr[i32]
 >   %36 = Call std/rt.memory/impl[T] Ptr[T].as_mut[i32] (%35) : &mut i32
->   %37 = Break L6 %36 : never
+>   %37 = Break L7 %36 : never
 >   %38 = Block - : &mut i32
 >   %39 = Scope %38 [] : &mut i32
 >   %40 = Read copy [*%39] : i32
 >   %41 = Prim Add [%40 3:i32] : i32
 >   %42 = Store [*%39] %41 : ()
 >   %43 = LoanEnd [%39] : ()
->   %44 = Break L7 - : never
+>   %44 = Break L8 - : never
 >   %45 = Block - : ()
 >   %46 = Scope %45 [] : ()
     println(machine.tape.cells[0])
@@ -303,8 +303,8 @@ pub fn main() -> void $ Console:
 >   %48 = Block - : ()
 >   %49 = Store [$7] 0:usize : ()
 >   %50 = Read copy [$7] : usize
->   %51 = Coerce %50 [Identity -] : usize
->   %52 = Block %51 : usize
+>   %51 = Break L2 %50 : never
+>   %52 = Block - : usize
 >   %53 = Scope %52 [] : usize
 >   %54 = Store [$3] %53 : ()
 >   %55 = Read copy [$3] : usize
@@ -327,7 +327,7 @@ pub fn main() -> void $ Console:
 >   %72 = Block - : Ptr[i32]
 >   %73 = Scope %72 [] : Ptr[i32]
 >   %74 = Call std/rt.memory/impl[T] Ptr[T].as_ref[i32] (%73) : &i32
->   %75 = Break L2 %74 : never
+>   %75 = Break L3 %74 : never
 >   %76 = Block - : &i32
 >   %77 = Scope %76 [] : &i32
 >   %78 = Read copy [*%77] : i32

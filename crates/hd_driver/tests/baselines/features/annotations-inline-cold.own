@@ -151,7 +151,7 @@ fn first_len(xs: &List[string]) -> usize:
 >   %1 = Read copy [*$0 .len] : usize
 >   %2 = Store [$10] %1 : ()
 >   %3 = Read copy [$10] : usize
->   %4 = Break L4 %3 : never
+>   %4 = Break L5 %3 : never
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
 >   %7 = Prim Eq [%6 0:usize] : bool
@@ -166,8 +166,8 @@ fn first_len(xs: &List[string]) -> usize:
 >   %13 = Block - : ()
 >   %14 = Store [$8] 0:usize : ()
 >   %15 = Read copy [$8] : usize
->   %16 = Coerce %15 [Identity -] : usize
->   %17 = Block %16 : usize
+>   %16 = Break L3 %15 : never
+>   %17 = Block - : usize
 >   %18 = Scope %17 [] : usize
 >   %19 = Store [$4] %18 : ()
 >   %20 = Read copy [$4] : usize
@@ -190,7 +190,7 @@ fn first_len(xs: &List[string]) -> usize:
 >   %37 = Block - : Ptr[string]
 >   %38 = Scope %37 [] : Ptr[string]
 >   %39 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%38) : &string
->   %40 = Break L3 %39 : never
+>   %40 = Break L4 %39 : never
 >   %41 = Block - : &string
 >   %42 = Scope %41 [] : &string
 >   %43 = Ref local [*%42] : &string
@@ -217,11 +217,11 @@ fn use_first(xs: List[string]) -> usize:
 >   %0 = Box #0 #0 : ()
 >   %1 = Block - : ()
 >   %2 = Read copy [$0 .len] : usize
->   %3 = Break L4 %2 : never
+>   %3 = Break L5 %2 : never
 >   %4 = Block - : usize
 >   %5 = Scope %4 [] : usize
 >   %6 = Prim Eq [%5 0:usize] : bool
->   %7 = Break L5 0:usize : never
+>   %7 = Break L6 0:usize : never
 >   %8 = Block - : never
 >   %9 = If %6 [%8 -] : ()
 >   %10 = Block - : ()
@@ -229,8 +229,8 @@ fn use_first(xs: List[string]) -> usize:
 >   %12 = Block - : ()
 >   %13 = Store [$9] 0:usize : ()
 >   %14 = Read copy [$9] : usize
->   %15 = Coerce %14 [Identity -] : usize
->   %16 = Block %15 : usize
+>   %15 = Break L3 %14 : never
+>   %16 = Block - : usize
 >   %17 = Scope %16 [] : usize
 >   %18 = Store [$5] %17 : ()
 >   %19 = Read copy [$5] : usize
@@ -253,7 +253,7 @@ fn use_first(xs: List[string]) -> usize:
 >   %36 = Block - : Ptr[string]
 >   %37 = Scope %36 [] : Ptr[string]
 >   %38 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%37) : &string
->   %39 = Break L3 %38 : never
+>   %39 = Break L4 %38 : never
 >   %40 = Block - : &string
 >   %41 = Scope %40 [] : &string
 >   %42 = Ref local [*%41] : &string
@@ -267,7 +267,7 @@ fn use_first(xs: List[string]) -> usize:
 >   %50 = Scope %49 [] : usize
 >   %51 = LoanClose %43 : ()
 >   %52 = Drop [$2] : ()
->   %53 = Break L5 %50 : never
+>   %53 = Break L6 %50 : never
 >   %54 = Block - : usize
 >   %55 = Scope %54 [] : usize
 >   %56 = Ref local frame [$0] : &List[string]

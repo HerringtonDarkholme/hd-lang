@@ -108,8 +108,8 @@ fn call_receiver(xs: List[*mut Node], s: string) -> void:
 >   %7 = Read copy [$5] : usize
 >   %8 = Store [$10] %7 : ()
 >   %9 = Read copy [$10] : usize
->   %10 = Coerce %9 [Identity -] : usize
->   %11 = Block %10 : usize
+>   %10 = Break L2 %9 : never
+>   %11 = Block - : usize
 >   %12 = Scope %11 [] : usize
 >   %13 = Store [$6] %12 : ()
 >   %14 = Read copy [$6] : usize
@@ -132,13 +132,13 @@ fn call_receiver(xs: List[*mut Node], s: string) -> void:
 >   %31 = Block - : Ptr[*mut Node]
 >   %32 = Scope %31 [] : Ptr[*mut Node]
 >   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[*mut Node] (%32) : &*mut Node
->   %34 = Break L2 %33 : never
+>   %34 = Break L3 %33 : never
 >   %35 = Block - : &*mut Node
 >   %36 = Scope %35 [] : &*mut Node
 >   %37 = Read copy [*%36] : *mut Node
 >   %38 = Retain %37 Value #0 : ()
 >   %39 = LoanEnd [%36] : ()
->   %40 = Break L3 %37 : never
+>   %40 = Break L4 %37 : never
 >   %41 = Block - : *mut Node
 >   %42 = Scope %41 [] : *mut Node
 >   %43 = Read move [$1] : string

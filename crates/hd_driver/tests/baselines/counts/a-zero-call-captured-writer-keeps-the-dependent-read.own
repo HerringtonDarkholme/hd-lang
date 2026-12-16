@@ -167,8 +167,8 @@ fn element() -> string:
 >   %27 = Read copy [$7] : usize
 >   %28 = Store [$11] 0:usize : ()
 >   %29 = Read copy [$11] : usize
->   %30 = Coerce %29 [Identity -] : usize
->   %31 = Block %30 : usize
+>   %30 = Break L0 %29 : never
+>   %31 = Block - : usize
 >   %32 = Scope %31 [] : usize
 >   %33 = Store [$9] %32 : ()
 >   %34 = Read copy [$9] : usize
@@ -195,7 +195,7 @@ fn element() -> string:
 >   %55 = Release %54 Operation #3 : ()
 >   %56 = Read borrow [$10] : *mut P
 >   %57 = Drop [$10] : ()
->   %58 = Break L0 - : never
+>   %58 = Break L1 - : never
 >   %59 = Block - : ()
 >   %60 = Scope %59 [] : ()
 >   %61 = LoanClose %22 : ()

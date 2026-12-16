@@ -1002,8 +1002,8 @@ pub fn main() -> void $ Console:
 >   %5 = Block - : ()
 >   %6 = Store [$17] 1:usize : ()
 >   %7 = Read copy [$17] : usize
->   %8 = Coerce %7 [Identity -] : usize
->   %9 = Block %8 : usize
+>   %8 = Break L6 %7 : never
+>   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize
 >   %11 = Store [$13] %10 : ()
 >   %12 = Read copy [$13] : usize
@@ -1026,7 +1026,7 @@ pub fn main() -> void $ Console:
 >   %29 = Block - : Ptr[string]
 >   %30 = Scope %29 [] : Ptr[string]
 >   %31 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%30) : &string
->   %32 = Break L6 %31 : never
+>   %32 = Break L7 %31 : never
 >   %33 = Block - : &string
 >   %34 = Scope %33 [] : &string
 >   %35 = Read copy [*%34] : string

@@ -98,16 +98,19 @@
             i64.add
             local.set $s
     ;; 38 |         _ := xs.pop()
-            local.get $xs
-            i32.load $heap offset=8
-            local.tee $value
-            i32.eqz
-            br_if 1
-            local.get $xs
-            local.get $value
-            i32.const 1
-            i32.sub
-            i32.store $heap offset=8
+            block
+              local.get $xs
+              i32.load $heap offset=8
+              local.tee $value
+              i32.eqz
+              br_if 2
+              local.get $xs
+              local.get $value
+              i32.const 1
+              i32.sub
+              i32.store $heap offset=8
+              br 2
+            end
     ;; 36 |     for i in 0..n:
             br 1
           end
