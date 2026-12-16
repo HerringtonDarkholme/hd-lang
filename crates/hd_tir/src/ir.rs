@@ -15,6 +15,25 @@ use hd_base::{
 use hd_types::{Ty, TyList};
 
 mod copy;
+/// The words of a constant-initialized binding's value
+/// (`module.init.constant`, [`Body::const_values`]), one tree in prefix
+/// order, read against the binding's type:
+///
+/// - [`SCALAR`](const_value::SCALAR), then the value's bits, low word
+///   first: an integer, a `bool` or a `char`;
+/// - [`LIST`](const_value::LIST), then the count `n`, then `n` scalars'
+///   bits, two words each: a `List` literal of constants, its values in
+///   static data;
+/// - [`BOX`](const_value::BOX), then the referent's tree: a `box` of a
+///   constant, an object in static data that no count changes;
+/// - [`FIELDS`](const_value::FIELDS), then the count of fields, then each
+///   field's tree in declaration order: a struct literal.
+pub mod const_value {
+    pub const SCALAR: u32 = 0;
+    pub const LIST: u32 = 1;
+    pub const BOX: u32 = 2;
+    pub const FIELDS: u32 = 3;
+}
 pub mod flow;
 pub mod guard;
 mod lift;
@@ -1379,6 +1398,15 @@ pub struct Body {
     /// that value before any statement runs, so the body stores none of
     /// them. The checker's output, hashed.
     pub const_inits: Vec<(DefId, Ty, [u32; 2])>,
+    /// An init body's constant-initialized bindings of a type made of
+    /// several values (`module.init.constant`): per row, the binding, its
+    /// type and its value's words in [`Body::const_words`], as
+    /// [`const_value`] encodes them. The backend gives the binding that
+    /// value when its module cycle's initialization starts, so the body
+    /// stores none of them. The checker's output, hashed.
+    pub const_values: Vec<(DefId, Ty, Range32)>,
+    /// The words of [`Body::const_values`].
+    pub const_words: Vec<u32>,
     /// The ownership passes' exit set (`docs/compiler/tir-v2.md`,
     /// "Ownership statements"): per row, a sub-body and an owned local of
     /// it that may still hold a value at the sub-body's one exit, which

@@ -47,7 +47,7 @@
     ;; 31 |     $.with(Meter=counters):
     local.get $t1
     ;; 32 |         count(n)
-    i32.const 528 ;; &vtable[rt:dyn_slot]
+    i32.const 448 ;; &vtable[rt:dyn_slot]
     call $count
     ;; 31 |     $.with(Meter=counters):
     local.get $t1

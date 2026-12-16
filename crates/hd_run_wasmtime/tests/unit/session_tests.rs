@@ -347,6 +347,32 @@ fn later_inputs_read_and_assign_earlier_bindings() {
     });
 }
 
+/// std's float-text tables are constant values (`module.init.constant`)
+/// that input 1 never reads. Input 2 reads them first and sets them up;
+/// input 3 reads them again, through a function of its own, from what an
+/// earlier input set up.
+#[test]
+fn std_tables_take_their_values_where_an_input_first_holds_them() {
+    let inputs = [
+        include_str!(
+            "programs/repl/std_tables_take_their_values_where_an_input_first_holds_them_1.hd"
+        ),
+        include_str!(
+            "programs/repl/std_tables_take_their_values_where_an_input_first_holds_them_2.hd"
+        ),
+        include_str!(
+            "programs/repl/std_tables_take_their_values_where_an_input_first_holds_them_3.hd"
+        ),
+    ];
+    with_session(|session, io| {
+        let mut repl = repl(session);
+        for input in inputs {
+            assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
+        }
+        assert_eq!(text(&io.out), "3\n1.5\n0.25\n");
+    });
+}
+
 /// The `prices` example of `docs/compiler/live-execution.md` §2.2, with std's `Map`
 /// stored by index: a function of input 2 reads the map input 1 binds,
 /// after input 3 stored into it.

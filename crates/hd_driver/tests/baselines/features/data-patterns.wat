@@ -21,7 +21,7 @@
           br 1
     ;; 16 |     match u:
         end
-        i32.const 391 ;; &"none"
+        i32.const 311 ;; &"none"
         i32.const 4
         local.set $name.1
         local.set $name.0

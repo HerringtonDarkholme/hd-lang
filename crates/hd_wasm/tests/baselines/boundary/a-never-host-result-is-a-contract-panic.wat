@@ -2,8 +2,8 @@
 (module
   (import "fixture" "hd:Vault/stop" (func $hd:Vault/stop (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     $.use(Vault).stop()
     block

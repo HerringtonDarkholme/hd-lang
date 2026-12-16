@@ -79,6 +79,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             // ruled out: initializer order is used only by finish-time folding and helpers.
             init_insts: _,
             slot_consts,
+            init_values,
             open_world,
             driven,
             blocking_driven,
@@ -159,6 +160,20 @@ impl<'i, 'a> Keys<'i, 'a> {
                 h.hash(k);
                 h.hash(canon(&mut memo, t));
                 h.u64(bits);
+            }
+        }
+        h.len(init_values.len());
+        for (at, values) in init_values {
+            h.hash(*at);
+            h.len(values.len());
+            for v in values {
+                h.hash(v.binding);
+                h.hash(canon(&mut memo, v.ty));
+                h.len(v.words.len());
+                for &w in &v.words {
+                    h.u64(u64::from(w));
+                }
+                h.u8(u8::from(v.written) | u8::from(v.reruns) << 1);
             }
         }
         sorted(

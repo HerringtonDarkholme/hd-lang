@@ -184,7 +184,6 @@ std/float_text_internal/display#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.encoding.json.ObjectEntry, string]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, usize]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*Map[string, bool]]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u32]
 std/rt.cycle/sweep#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [std.encoding.json.Json]
 std/encoding.json/impl JsonObject.take_metadata#0
@@ -229,7 +228,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].save_end
 std/meta/Structure.structure tuple.structure members 1#0 [std.encoding.json.ObjectEntry]
 std/meta/Structure.structure tuple.structure handle 0#0 [std.encoding.json.ObjectEntry]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
-std/hash_crc32_internal/init.init#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.Inspectable]
 app/main/Pair.structure handle 0 0#1
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
@@ -256,7 +254,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectEn
 std/encoding.json/impl JsonObject.index_dense#0
 std/collections.list/impl[T] List[T].reserve_for#0 [List[usize]]
 std/rt.alloc/alloc#0
-std/float_text_internal/init.init#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [usize, usize]
 std/encoding.json/impl JsonWriter.close#0
@@ -315,7 +312,6 @@ std/rt.cycle/trace_resolved#0
 std/encoding.json/impl Serializer for JsonWriter.end_data#0
 std/rt.bytes/concat_all#0
 std/encoding.serde/write_inline#0 [std.encoding.json.JsonWriter, i64]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.find_index#0 [(usize, usize?), usize]
 std/encoding.serde/Serialize.inline_shape#adapter
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [usize, bool]
@@ -431,6 +427,8 @@ std/rt.alloc/release_value#0 [std.encoding.serde.InlineFieldNames]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[(usize, usize?), *Map[string, bool]]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject?]
+std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]?]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
@@ -447,8 +445,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json?]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [std.encoding.json.OpenFrame]
 std/rt.alloc/release_value#0 [Map[(usize, usize?), *Map[string, bool]]]

@@ -44,6 +44,7 @@ pub(crate) use borrow::lent_receiver_reads;
 pub(crate) use hd_tir::own::pointer::LoanSite;
 pub(crate) use hd_tir::own::pointer::global_root;
 mod closure;
+mod const_value;
 pub(crate) mod control;
 mod count;
 mod ctx;

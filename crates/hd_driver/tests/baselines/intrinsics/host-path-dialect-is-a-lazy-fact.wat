@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "path_dialect" (global $path_dialect (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (result i32) (local $expected i32) (local $same i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64)
     ;; 13 |     expected := dialect()
     global.get $stack
@@ -253,9 +253,9 @@
       local.get $same
       if
     ;; 18 |         panic("immutable host fact changed")
-        i32.const 320 ;; &"immutable host fact changed"
+        i32.const 281 ;; &"immutable host fact changed"
         i32.const 27
-        i32.const 4
+        i32.const 0
         call_indirect $table0 (param i32 i32)
         unreachable
     ;; 17 |     if !same:
@@ -302,7 +302,7 @@
 (module
   (import "fixture" "hd:rt/path_is_windows" (func $hd:rt/path_is_windows (result i32)))
   (import "fixture" "path_dialect" (global $path_dialect (mut i32)))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (result i32) (local $expected i32) (local $same i32) (local $t0 i32)
     ;; 13 |     expected := dialect()
     call $dialect
@@ -340,9 +340,9 @@
     i32.eqz
     if
     ;; 18 |         panic("immutable host fact changed")
-      i32.const 320 ;; &"immutable host fact changed"
+      i32.const 205 ;; &"immutable host fact changed"
       i32.const 27
-      i32.const 4
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     ;; 17 |     if !same:

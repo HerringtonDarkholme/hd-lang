@@ -6170,7 +6170,6 @@ fn a_repl_input_builds_only_itself_however_many_inputs_came_before() {
 // Checker: #2097, each global collection mutation must probe the existing
 // name index instead of scanning every top-level binding.
 #[test]
-#[ignore = "#3125: four global mutability probes instead of one per binding"]
 fn global_mutability_questions_use_the_name_index() {
     on_test_stack(|| {
         let work = |n: usize| {

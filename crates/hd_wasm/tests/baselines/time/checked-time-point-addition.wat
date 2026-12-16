@@ -21,9 +21,9 @@
         local.get $point.nanos
         return
       end
-      i32.const 239 ;; &"integer-overflow"
+      i32.const 159 ;; &"integer-overflow"
       i32.const 16
-      i32.const 255 ;; &"timestamp seconds overflow"
+      i32.const 175 ;; &"timestamp seconds overflow"
       i32.const 26
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)

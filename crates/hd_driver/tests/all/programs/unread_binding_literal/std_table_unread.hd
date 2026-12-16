@@ -1,0 +1,4 @@
+use std.encoding.json.{parse}
+
+pub fn main() -> void $ Console:
+    println(parse("[1]").expect("valid JSON"))

@@ -879,6 +879,7 @@ wire_enum!(Static {
     1 => Record(a, b, c),
     2 => Slot(a, b),
     3 => Literal(a, b),
+    4 => Room(a, b),
 });
 /// A package host interface goes in the module's contract once, by
 /// content: a unit that records one is emitted again each link.

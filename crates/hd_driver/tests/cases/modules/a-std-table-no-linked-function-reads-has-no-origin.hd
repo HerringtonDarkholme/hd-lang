@@ -1,0 +1,12 @@
+# @dump: functions
+# @build: dev | release
+# std's CRC-32 tables are constant-initialized (`module.init.constant`):
+# std's unit stores their address at its cycle's first init, here
+# `serde`'s, which `parse` reaches. No linked function reads them, so
+# the link drops that store and places none of their values, and the
+# origins name no data for it, as LLVM's GlobalDCE drops a global
+# nothing names. No `hash_crc32_internal` init runs.
+use std.encoding.json.{parse}
+
+pub fn main() -> void $ Console:
+    println(parse("[1]").expect("valid JSON"))

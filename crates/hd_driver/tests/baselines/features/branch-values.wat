@@ -74,13 +74,13 @@
           call $rt:release_ref
         end
     ;; 24 |         2 => return "returned"
-        i32.const 331 ;; &"returned"
+        i32.const 251 ;; &"returned"
         i32.const 8
         return
     ;; 21 |     match k:
       end
     ;; 25 |         _ => panic("branch")
-      i32.const 339 ;; &"branch"
+      i32.const 259 ;; &"branch"
       i32.const 6
       i32.const 0
       call_indirect $table0 (param i32 i32)

@@ -1,0 +1,10 @@
+# @dump: wat
+# @repl: 3
+# module.init.constant: earlier inputs hold std's float-text tables in
+# Wasm globals. Input 3 displays an `f64`, which reads the tables through
+# a reference, so it holds them in slots, which its init fills first.
+Option.Some(1.5)
+# @input: 1
+1 + 2
+# @input: 2
+2 + 3

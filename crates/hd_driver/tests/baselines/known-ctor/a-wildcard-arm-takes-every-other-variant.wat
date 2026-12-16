@@ -140,7 +140,7 @@
     i32.eqz
     if (result i32)
       i32.const 0
-      i32.const 425 ;; &"hello"
+      i32.const 345 ;; &"hello"
       i32.const 5
       local.set $n
       local.set $t0
@@ -150,9 +150,9 @@
       i32.eq
       if (result i32)
         i32.const 1
-        i32.const 430 ;; &"hi"
+        i32.const 350 ;; &"hi"
         i32.const 2
-        i32.const 432 ;; &"there"
+        i32.const 352 ;; &"there"
         i32.const 5
         local.set $t1
         local.set $t2

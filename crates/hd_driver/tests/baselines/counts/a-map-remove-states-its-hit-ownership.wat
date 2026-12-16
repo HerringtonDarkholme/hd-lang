@@ -166,7 +166,7 @@
   (func $constant_key (param $values i32) (result i32 i32 i32 i32)
     ;; 18 |     values.remove(&"fixed")
     local.get $values
-    i32.const 480
+    i32.const 400
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]"
   )
 )

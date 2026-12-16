@@ -112,7 +112,7 @@
             local.get $t1
             i32.load $heap
             local.set $n
-            i32.const 804 ;; &"k"
+            i32.const 724 ;; &"k"
             i32.const 1
             local.get $n
             call $"impl string.repeat"
@@ -788,7 +788,7 @@
                 i32.const 0
                 local.set $provider0
                 local.get $provider1
-                i32.const 760 ;; &vtable[rt:dyn_trap, rt:drive]
+                i32.const 680 ;; &vtable[rt:dyn_trap, rt:drive]
                 local.set $provider0
                 local.set $provider0.vtable
                 i32.const 0
@@ -1015,7 +1015,7 @@
               call $"impl StringBuilder.room_unsigned"
               local.get $t10
               local.get $provider1.vtable
-              i32.const 805 ;; &" "
+              i32.const 725 ;; &" "
               i32.const 1
               call $"impl StringBuilder.room_text"
               local.get $t10
@@ -2364,7 +2364,7 @@
             local.get $t1
             i32.load $heap offset=8
             local.set $sizer.0
-            i32.const 806 ;; &"v"
+            i32.const 726 ;; &"v"
             i32.const 1
             local.get $sizer.0
             call $"impl string.repeat"

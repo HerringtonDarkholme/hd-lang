@@ -14,7 +14,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 18 funcref))
   (func $"impl Update[string] for Sink.update" (param $self i32) (param $value.0 i32) (param $value.1 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |         self.text = value
     block
@@ -80,7 +80,7 @@
       local.get $sink
       local.set $t1
       local.get $t1
-      i32.const 764 ;; &"kept"
+      i32.const 684 ;; &"kept"
       i32.const 4
       call $"impl Update[string] for Sink.update"
       i32.const 0
@@ -310,7 +310,7 @@
           local.get $t3
           i32.eqz
           if
-            i32.const 11
+            i32.const 10
             local.set $step
     ;; 28 |     step!()
             global.get $stack
@@ -811,7 +811,7 @@
           local.set $t1
     ;; 14 |     pause!()
           i32.const 8
-          i32.const 2
+          i32.const 1
           call $rt:new/class-1
           local.set $sink
     ;; 15 |     let mut sink = Sink { text: "" }
@@ -829,7 +829,7 @@
           local.get $sink
           local.set $t2
           local.get $t2
-          i32.const 768 ;; &"helper"
+          i32.const 688 ;; &"helper"
           i32.const 6
           call $"impl Update[string] for Sink.update"
           i32.const 0

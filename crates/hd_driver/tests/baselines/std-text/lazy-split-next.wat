@@ -132,7 +132,7 @@
   )
   (func $byte_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     text.split(",")
-    i32.const 891 ;; &","
+    i32.const 811 ;; &","
     i32.load8_u $heap
     local.tee $t0
     local.get $t0
@@ -520,7 +520,7 @@
   )
   (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 14 |     text.lines()
-    i32.const 668 ;; &"\n"
+    i32.const 588 ;; &"\n"
     i32.load8_u $heap
     local.tee $t0
     local.get $t0

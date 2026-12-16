@@ -53,9 +53,9 @@
     i64.const 2562047
     i64.gt_s
     if
-      i32.const 403 ;; &"integer-overflow"
+      i32.const 323 ;; &"integer-overflow"
       i32.const 16
-      i32.const 419 ;; &"integer overflow"
+      i32.const 339 ;; &"integer overflow"
       i32.const 16
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -88,7 +88,7 @@
         local.set $t2
       end
       local.get $t2
-      i32.const 435 ;; &"Duration::seconds with a negative count: "
+      i32.const 355 ;; &"Duration::seconds with a negative count: "
       i32.const 41
       memory.copy $heap $heap
       local.get $t2
@@ -106,9 +106,9 @@
     i64.const 9223372036
     i64.gt_s
     if
-      i32.const 403 ;; &"integer-overflow"
+      i32.const 323 ;; &"integer-overflow"
       i32.const 16
-      i32.const 419 ;; &"integer overflow"
+      i32.const 339 ;; &"integer overflow"
       i32.const 16
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -128,9 +128,9 @@
     i64.sub
     i64.gt_s
     if
-      i32.const 403 ;; &"integer-overflow"
+      i32.const 323 ;; &"integer-overflow"
       i32.const 16
-      i32.const 419 ;; &"integer overflow"
+      i32.const 339 ;; &"integer overflow"
       i32.const 16
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)

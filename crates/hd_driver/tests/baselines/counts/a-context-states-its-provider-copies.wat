@@ -37,7 +37,7 @@
     local.get $first.0
     i32.store $heap offset=24
     local.get $first.1
-    i32.const 408 ;; &vtable[]
+    i32.const 328 ;; &vtable[]
     i32.store $heap offset=28
     global.get $heap_floor
     i32.ge_u
@@ -148,7 +148,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $label.0
-    i32.const 408 ;; &vtable[]
+    i32.const 328 ;; &vtable[]
     i32.store $heap offset=28
     local.get $label.0
   )
@@ -173,7 +173,7 @@
     local.get $ctx
     i32.store $heap offset=24
     local.get $label.0
-    i32.const 408 ;; &vtable[]
+    i32.const 328 ;; &vtable[]
     i32.store $heap offset=28
     local.get $label.0
   )

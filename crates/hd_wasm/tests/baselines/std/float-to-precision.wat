@@ -1003,6 +1003,10 @@
       i32.const 8
       i32.sub
       local.tee $t16
+      i32.load $heap
+      i32.eqz
+      br_if 0
+      local.get $t16
       call $hold_room
       i32.eqz
       if

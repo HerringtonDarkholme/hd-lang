@@ -3,4 +3,4 @@ exit: 3
 -- stdout
 more than the live bytes: true
 -- stderr
-panic: count-audit: free of a 131072-byte block with 11248 live bytes
+panic: count-audit: free of a 131072-byte block with 0 live bytes

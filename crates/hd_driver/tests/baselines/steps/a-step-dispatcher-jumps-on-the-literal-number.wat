@@ -25,7 +25,7 @@
   (import "fixture" "owner" (global $owner (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 97 funcref))
+  (import "fixture" "table0" (table $table0 96 funcref))
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t0 i32)
     ;; ...
     block
@@ -97,7 +97,7 @@
             local.set $t3
             local.get $t3
             if
-              i32.const 4980 ;; &vtable[std/remote/crossing_absent#adapter]
+              i32.const 5844 ;; &vtable[std/remote/crossing_absent#adapter]
               local.set $t3
               local.get $t3
               local.get $t2
@@ -168,7 +168,7 @@
           local.set $t1
           local.get $t1
           if
-            i32.const 4992 ;; &vtable[std/remote/crossing_absent#adapter]
+            i32.const 5856 ;; &vtable[std/remote/crossing_absent#adapter]
             local.set $t1
             local.get $t1
             i32.const 0
@@ -225,7 +225,7 @@
       i32.const 2
       i32.store $heap
       i32.const 0
-      i32.const 5184 ;; &vtable[rt:hd:Console/write_sync]
+      i32.const 6048 ;; &vtable[rt:hd:Console/write_sync]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -241,7 +241,7 @@
       local.get $t1
       local.get $t0
       i32.const 0
-      i32.const 5188 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 6052 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -370,7 +370,7 @@
       i32.const 3
       i32.store $heap
       i32.const 0
-      i32.const 5176 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
+      i32.const 6040 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
       local.set $t0
       local.set $t1
       i32.const 2632
@@ -389,7 +389,7 @@
       call $rt:ctx_new
       local.set $t2
       i32.const 0
-      i32.const 5184 ;; &vtable[rt:hd:Console/write_sync]
+      i32.const 6048 ;; &vtable[rt:hd:Console/write_sync]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -412,7 +412,7 @@
       local.get $t0
       i32.store $heap offset=28
       i32.const 0
-      i32.const 5188 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 6052 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1

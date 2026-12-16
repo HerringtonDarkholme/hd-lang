@@ -1,0 +1,24 @@
+# test: a push past a constant-initialized list's values moves them to the heap, and each test starts with the constant values
+# Spec 10 Module Initialization: module.init.constant. The list's values start in static data;
+# the push moves them, and the next test starts again from the literal.
+let mut log: List[i32] = [10, 20]
+
+fn record(value: i32) -> void:
+    log.push(value)
+
+tests:
+    use std.testing.assert_equal
+
+    it("a push grows the list"):
+        assert_equal(log.len(), 2, reason="the literal's values")
+        record(30)
+        record(40)
+        assert_equal(log.len(), 4, reason="two pushes")
+        assert_equal(log[0] + log[3], 50, reason="the old and new values")
+
+    it("the next test starts again"):
+        assert_equal(log.len(), 2, reason="the literal's values")
+        assert_equal(log[1], 20, reason="the second value")
+        _ := log.pop()
+        record(25)
+        assert_equal(log[1], 25, reason="a pop then a push writes in place")

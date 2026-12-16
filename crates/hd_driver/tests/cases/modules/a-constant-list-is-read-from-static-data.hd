@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: dev | release
+# `squares` is constant-initialized (`module.init.constant`): its values
+# are static data whose count word is 0, so a read is a load from that
+# data, with no init that builds the list and no count change.
+# expected: no code writes `squares`, so its length and room address
+# could fold too: no bounds check, and one load of the item.
+let squares: List[u32] = [1, 4, 9, 16]
+
+fn third() -> u32:
+    squares[2]
+    #^^^^^^^^^

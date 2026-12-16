@@ -1346,6 +1346,15 @@ impl Func {
         }
     }
 
+    /// Pushes binding literal address `at` ([`Module::binding_literal`]),
+    /// which the link places only if a function still pushes it.
+    pub fn binding_static(&mut self, at: DataAddr) {
+        if let Some(statics) = &mut self.statics {
+            statics.insert(at);
+        }
+        self.push(Ins::Static(at));
+    }
+
     pub fn address(&mut self, address: Address) {
         match address {
             Address::Static(at) => self.static_addr(at),
@@ -1635,6 +1644,17 @@ impl Session {
     pub(crate) fn has_binding(&self, key: Hash128) -> bool {
         self.globals.contains_key(&Global::Binding(key))
     }
+
+    /// The bindings an earlier input gave Wasm globals, which keep the
+    /// values it stored. One pass over the globals.
+    pub(crate) fn stored_bindings(&self) -> hd_base::HashSet<Hash128> {
+        (self.globals.keys())
+            .filter_map(|g| match g {
+                Global::Storage(h, ..) => Some(*h),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// A vtable index held by [`Module::vtable_reserve`] until
@@ -1791,6 +1811,8 @@ enum Static {
     Slot(u32, u32),
     /// [`Module::binding_literal`]: the bytes and the pointer's offset.
     Literal(Vec<u8>, u32),
+    /// [`Module::static_room`].
+    Room(Vec<u8>, u32),
 }
 
 /// An edit of a table that emission writes and never reads, applied in
@@ -1814,6 +1836,27 @@ pub(crate) enum Edit {
     CTable(hd_host_abi::c::Table),
 }
 
+/// A constant-initialized binding of a type made of several values
+/// (`module.init.constant`), which its module cycle's first init stores
+/// ([`Facts::init_values`]).
+#[derive(Clone, Debug)]
+pub struct InitValue {
+    /// The binding's path hash.
+    pub binding: Hash128,
+    /// Its type.
+    pub ty: hd_types::Ty,
+    /// Its value ([`hd_tir::ir::const_value`]).
+    pub words: Vec<u32>,
+    /// Whether some code writes the binding or a place in it: a list's
+    /// values then get static data of their own, which no other constant
+    /// shares.
+    pub written: bool,
+    /// Whether the binding's init runs again, as a test program's does
+    /// before each test: a written list's values are then copied back
+    /// from a pristine copy each time it runs.
+    pub reruns: bool,
+}
+
 /// What the link prepares before it emits the instances, which their
 /// emission reads and never writes: one copy, shared by the units that
 /// emit at once (#2383). [`Module`] reads it through `Deref`.
@@ -1835,6 +1878,11 @@ pub struct Facts {
     /// cycle's are its first run's, so each has its value before any
     /// statement of the cycle runs ([`crate::const_globals`]).
     pub slot_consts: BTreeMap<Hash128, Vec<(Hash128, hd_types::Ty, u64)>>,
+    /// The constant-initialized bindings of a type made of several
+    /// values (`module.init.constant`), by the init instance whose start
+    /// stores them, as [`Facts::slot_consts`] are: each binding's value
+    /// words ([`hd_tir::ir::const_value`]).
+    pub init_values: BTreeMap<Hash128, Vec<InitValue>>,
     /// Initialized session interfaces can receive callers from later modules.
     pub open_world: bool,
     /// The bang methods that some call awaits at once through a trait
@@ -2081,6 +2129,7 @@ impl Module {
                 allocation_kind_reporting: true,
                 init_insts: Vec::default(),
                 slot_consts: BTreeMap::default(),
+                init_values: BTreeMap::default(),
                 open_world: Default::default(),
                 driven: hd_base::HashSet::default(),
                 blocking_driven: hd_base::HashSet::default(),
@@ -2735,16 +2784,13 @@ impl Module {
                     *ins = Ins::Static(placed);
                 }
             }
+            // A literal no function pushes any more, whose init store went
+            // with the last function that read it, is dead data, as LLVM's
+            // GlobalDCE drops a global nothing names: no origin names it.
             if let Some(statics) = &mut f.statics {
                 *statics = statics
                     .iter()
-                    .map(|&at| {
-                        if pending(at) {
-                            place(at).unwrap_or(at)
-                        } else {
-                            at
-                        }
-                    })
+                    .filter_map(|&at| if pending(at) { place(at) } else { Some(at) })
                     .collect();
             }
         });
@@ -2790,6 +2836,20 @@ impl Module {
         }
     }
 
+    /// The address of a new copy of `bytes` in static data, aligned to
+    /// `align`, which no other use shares: values the program writes in
+    /// place, as Rust's `.data` holds a `static mut` array.
+    pub fn static_room(&mut self, bytes: &[u8], align: u32) -> DataAddr {
+        if self.symbols.is_local() {
+            return self.unit_static(Static::Room(bytes.to_vec(), align));
+        }
+        self.datum(crate::static_data::Datum::bytes(
+            bytes.to_vec(),
+            align,
+            Vec::new(),
+        ))
+    }
+
     /// The address of `size` new zero bytes of static data, aligned to
     /// `align`, which no other use shares: a slot the program writes.
     pub fn static_slot(&mut self, size: u32, align: u32) -> DataAddr {
@@ -2828,6 +2888,7 @@ impl Module {
                 }
                 Static::Slot(size, align) => self.static_slot(size, align),
                 Static::Literal(bytes, offset) => self.binding_literal(&bytes, offset),
+                Static::Room(bytes, align) => self.static_room(&bytes, align),
             };
             remap.data.push(placed.data);
         }
@@ -4792,6 +4853,7 @@ impl Module {
                 crate::static_data::mark(&mut layout.chunks, at);
             }
         }
+        crate::static_data::mark_pointed(&mut layout.chunks, &layout.bytes, &layout.pointers);
         let data = if session {
             let mut data = DataSection::new();
             if !layout.bytes.is_empty() {

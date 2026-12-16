@@ -4,13 +4,13 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]" (param i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
   (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl Display for bool.to_string" (func $"impl Display for bool.to_string" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].len[u32]" (func $"impl[T] List[T].len[u32]" (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].len[u8]" (func $"impl[T] List[T].len[u8]" (param i32) (result i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -27,7 +27,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $data i32) (local $t5 i32) (local $t6 i32) (local $into i32) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i64) (local $t12 i64)
     ;; 16 |     disk := $.use(Disk)
     global.get $stack
@@ -198,7 +198,7 @@
       local.set $t5
       local.get $t5
       i32.const 3
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t5
       i32.const 0
@@ -342,7 +342,7 @@
       local.get $into
       local.set $t6
       local.get $t6
-      call $"impl[T] List[T].len[u32]"
+      call $"impl[T] List[T].len[u8]"
       local.set $t7
       i32.const 0
       local.set $t6
@@ -442,7 +442,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t3
       local.get $into
-      i32.const 648 ;; &" "
+      i32.const 612 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t3
@@ -452,7 +452,7 @@
       call $"impl StringBuilder.room_text"
       local.get $t3
       local.get $provider1
-      i32.const 648 ;; &" "
+      i32.const 612 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t3
@@ -477,7 +477,7 @@
     local.get $t0
     call $"impl[T] AsSpan[T] for List[T].span_base[i32]"
     local.get $t0
-    call $"impl[T] List[T].len[u32]"
+    call $"impl[T] List[T].len[u8]"
     call $hd:pkg:4a5136287679f55232773dc2d414152a/fill
   )
   (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/write (param $t1 i32) (param $t0 i32) (result i32)
@@ -485,7 +485,7 @@
     local.get $t0
     call $"impl[T] AsSpan[T] for List[T].span_base[u8]"
     local.get $t0
-    call $"impl[T] List[T].len[u32]"
+    call $"impl[T] List[T].len[u8]"
     call $hd:pkg:4a5136287679f55232773dc2d414152a/write
   )
 )

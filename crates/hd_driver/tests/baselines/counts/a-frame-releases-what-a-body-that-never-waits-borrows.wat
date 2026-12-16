@@ -798,7 +798,7 @@
   (func $change'2 (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 13 |     n.text = "m"
     block
-      i32.const 629 ;; &"m"
+      i32.const 549 ;; &"m"
       i32.const 1
       local.set $t0
       local.set $t0

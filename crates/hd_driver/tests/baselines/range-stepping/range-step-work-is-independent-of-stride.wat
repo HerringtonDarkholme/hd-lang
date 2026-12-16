@@ -144,7 +144,7 @@
     local.get $step
     i32.eqz
     if
-      i32.const 331 ;; &"step_by requires a nonzero step"
+      i32.const 251 ;; &"step_by requires a nonzero step"
       i32.const 31
       i32.const 0
       call_indirect $table0 (param i32 i32)
@@ -191,7 +191,7 @@
     local.get $step
     i32.eqz
     if
-      i32.const 331 ;; &"step_by requires a nonzero step"
+      i32.const 251 ;; &"step_by requires a nonzero step"
       i32.const 31
       i32.const 0
       call_indirect $table0 (param i32 i32)
