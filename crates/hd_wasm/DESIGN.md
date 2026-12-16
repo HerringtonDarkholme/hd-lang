@@ -2202,7 +2202,9 @@ references, and open values.
   call would answer: a known payload start, null and the header's count, and
   on a release `Tracing` too, since a gray object's count can reach 0 in a
   mark. An interior address must be at least the immutable initial heap
-  base. Null, static data and stack slots lie below it and have no count.
+  base rounded down to 4 KiB, which AArch64 compares as one shifted
+  immediate. Null, static data and stack slots lie below it and have no
+  count; the helper checks any address in the last partial page itself.
   An extension imports that floor or, when absent, skips only null.
   The runtime's own helpers keep plain calls:
   their fields mostly hold real counts, and the test there made binary_trees
