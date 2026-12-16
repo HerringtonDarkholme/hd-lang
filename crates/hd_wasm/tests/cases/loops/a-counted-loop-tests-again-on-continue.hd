@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: wasmtime release std
+# The constant range enters immediately. Skipping a value must still
+# check the next index, even when the last value is skipped.
+pub fn count(xs: &List[List[i32]], n: usize) -> usize:
+    let mut hits: usize = 0
+    for row in 0..n:
+        for i in 0..9:
+            if xs[row][i] == 0:
+                continue
+            hits += i
+    hits

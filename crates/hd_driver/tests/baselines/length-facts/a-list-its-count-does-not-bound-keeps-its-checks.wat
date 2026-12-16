@@ -107,10 +107,6 @@
         block
           loop
             local.get $t2
-            i32.const 2
-            i32.ge_u
-            br_if 1
-            local.get $t2
             i32.const 1
             i32.add
             local.set $t2
@@ -120,7 +116,11 @@
             i32.add
             local.set $k
     ;; 46 |         for _ in 0..2:
-            br 0
+            local.get $t2
+            i32.const 2
+            i32.lt_u
+            br_if 0
+            br 1
           end
         end
     ;; 44 |     while k < n:

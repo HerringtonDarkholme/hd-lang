@@ -1,4 +1,5 @@
-//! Move a leading, invariant bounds panic out of a counted loop.
+//! Rotate a counted innermost loop when its first trip is proven or
+//! when rotation moves a leading invariant bounds panic out of it.
 //! Like LLVM `GuardWidening`, require the condition to be available
 //! before the loop. Unlike a deopt guard, a panic cannot be speculated.
 //! Keep the zero-trip test, then check once before entering the body.
@@ -14,7 +15,9 @@ use wasm_encoder::BlockType::Empty;
 struct Plan {
     head: usize,
     latch: usize,
-    guard: Range<usize>,
+    test: usize,
+    guard: Option<Range<usize>>,
+    continues: bool,
     redundant: Vec<Range<usize>>,
 }
 
@@ -31,7 +34,72 @@ fn condition(body: &[Ins]) -> Option<(u32, u32)> {
     }
 }
 
-fn plan(b: &[Ins], s: &Structure, head: usize, visit: &mut impl FnMut()) -> Option<Plan> {
+// Only cross straight-line setup. A load can trap, but stays in place.
+// cost: each preceding run ends at its loop's opening block.
+fn starts_at_zero(b: &[Ins], index: u32, visit: &mut impl FnMut()) -> bool {
+    for (i, ins) in b.iter().enumerate().rev() {
+        visit();
+        if matches!(ins, Op(I::LocalSet(x)) if *x == index) {
+            return i > 0 && matches!(b[i - 1], Op(I::I32Const(0)));
+        }
+        if !matches!(
+            ins,
+            Op(I::LocalGet(_) | I::LocalSet(_) | I::I32Const(_) | I::I32Load(_))
+        ) {
+            return false;
+        }
+    }
+    false
+}
+
+fn nonempty(
+    b: &[Ins],
+    s: &Structure,
+    head: usize,
+    test: usize,
+    visit: &mut impl FnMut(),
+) -> Option<Plan> {
+    let [Op(I::LocalGet(index)), Op(I::I32Const(limit)), ..] = &b[test..] else {
+        return None;
+    };
+    if *limit == 0 || !starts_at_zero(&b[..head - 1], *index, visit) {
+        return None;
+    }
+    let latch = s.end[head] - 1;
+    let mut continues = false;
+    let mut exits = false;
+    // A new block around the body makes old continues reach the latch.
+    // Only insert it when no outward edge needs its depth adjusted.
+    for (i, ins) in b.iter().enumerate().take(latch).skip(test + 4) {
+        visit();
+        if let Op(I::Br(d) | I::BrIf(d)) = ins {
+            let back = s.depth[i] - s.depth[head] - 1;
+            continues |= *d as usize == back;
+            exits |= *d as usize > back;
+        } else if matches!(ins, Op(I::BrTable(..)) | Ins::LoadAll) {
+            return None;
+        }
+    }
+    if continues && exits {
+        return None;
+    }
+    Some(Plan {
+        head,
+        latch,
+        test,
+        guard: None,
+        continues,
+        redundant: Vec::new(),
+    })
+}
+
+fn plan(
+    b: &[Ins],
+    s: &Structure,
+    head: usize,
+    test: usize,
+    visit: &mut impl FnMut(),
+) -> Option<Plan> {
     let end = s.end[head];
     if s.end[head - 1] != end + 1
         || s.loops[end] != s.loops[head + 1]
@@ -39,7 +107,16 @@ fn plan(b: &[Ins], s: &Structure, head: usize, visit: &mut impl FnMut()) -> Opti
     {
         return None;
     }
-    let latch = end - 1;
+    if test == head + 1
+        && let Some(p) = guarded(b, s, head, visit)
+    {
+        return Some(p);
+    }
+    nonempty(b, s, head, test, visit)
+}
+
+fn guarded(b: &[Ins], s: &Structure, head: usize, visit: &mut impl FnMut()) -> Option<Plan> {
+    let latch = s.end[head] - 1;
     // Only non-trapping local setup can precede the first check. Its
     // failure arm must not observe this setup or branch to the loop.
     let mut at = head + 5;
@@ -109,9 +186,31 @@ fn plan(b: &[Ins], s: &Structure, head: usize, visit: &mut impl FnMut()) -> Opti
     Some(Plan {
         head,
         latch,
-        guard: start..stop + 1,
+        test: head + 1,
+        guard: Some(start..stop + 1),
+        continues: false,
         redundant,
     })
+}
+
+// Empty blocks can surround the body. The test must still exit to the
+// block immediately outside the loop. Each such prefix belongs to one loop.
+fn entry_test(b: &[Ins], head: usize, visit: &mut impl FnMut()) -> Option<usize> {
+    let mut test = head + 1;
+    while matches!(b.get(test), Some(Op(I::Block(Empty)))) {
+        visit();
+        test += 1;
+    }
+    match &b[test..] {
+        [
+            Op(I::LocalGet(_)),
+            Op(I::LocalGet(_) | I::I32Const(_)),
+            Op(I::I32GeU),
+            Op(I::BrIf(d)),
+            ..,
+        ] if *d as usize == test - head => Some(test),
+        _ => None,
+    }
 }
 
 /// Cost: one header scan, one shared block index, constant passes over
@@ -120,30 +219,25 @@ pub fn run(f: &mut Func, visit: &mut impl FnMut()) -> bool {
     let b = &f.body;
     let mut plans = Vec::new();
     let mut structure = None;
-    for (i, w) in b.windows(6).enumerate() {
+    for (i, w) in b.windows(2).enumerate() {
         visit();
-        if matches!(
-            w,
-            [
-                Op(I::Block(Empty)),
-                Op(I::Loop(Empty)),
-                Op(I::LocalGet(_)),
-                Op(I::LocalGet(_) | I::I32Const(_)),
-                Op(I::I32GeU),
-                Op(I::BrIf(1))
-            ]
-        ) {
-            if structure.is_none() {
-                let Some(s) = Structure::new(b, visit) else {
-                    return false;
-                };
-                structure = Some(s);
-            }
-            if let Some(s) = &structure
-                && let Some(p) = plan(b, s, i + 1, visit)
-            {
-                plans.push(p);
-            }
+        if !matches!(w, [Op(I::Block(Empty)), Op(I::Loop(Empty))]) {
+            continue;
+        }
+        let head = i + 1;
+        let Some(test) = entry_test(b, head, visit) else {
+            continue;
+        };
+        if structure.is_none() {
+            let Some(s) = Structure::new(b, visit) else {
+                return false;
+            };
+            structure = Some(s);
+        }
+        if let Some(s) = &structure
+            && let Some(p) = plan(b, s, head, test, visit)
+        {
+            plans.push(p);
         }
     }
     if plans.is_empty() {
@@ -156,32 +250,51 @@ pub fn run(f: &mut Func, visit: &mut impl FnMut()) -> bool {
         head,
         latch,
         guard,
+        test,
+        continues,
         redundant,
     } in plans
     {
-        for range in [cursor..head, head + 1..head + 4] {
-            out.extend_from_slice(&b[range.clone()]);
-            origins.copy(range);
+        out.extend_from_slice(&b[cursor..head]);
+        origins.copy(cursor..head);
+        if let Some(guard) = guard {
+            out.extend_from_slice(&b[test..test + 3]);
+            origins.copy(test..test + 3);
+            out.push(Op(I::BrIf(0)));
+            origins.copy(test + 3..test + 4);
+            for range in [guard.clone(), head..test, test + 4..guard.start] {
+                out.extend_from_slice(&b[range.clone()]);
+                origins.copy(range);
+            }
+            cursor = guard.end;
+        } else {
+            out.push(b[head]);
+            origins.copy(head..head + 1);
+            if continues {
+                out.push(Op(I::Block(Empty)));
+                origins.copy(head..head + 1);
+            }
+            out.extend_from_slice(&b[head + 1..test]);
+            origins.copy(head + 1..test);
+            cursor = test + 4;
         }
-        out.push(Op(I::BrIf(0)));
-        origins.copy(head + 4..head + 5);
-        for range in [guard.clone(), head..head + 1, head + 5..guard.start] {
-            out.extend_from_slice(&b[range.clone()]);
-            origins.copy(range);
-        }
-        cursor = guard.end;
         for gone in redundant {
             out.extend_from_slice(&b[cursor..gone.start]);
             origins.copy(cursor..gone.start);
             cursor = gone.end;
         }
-        for range in [cursor..latch, head + 1..head + 3] {
-            out.extend_from_slice(&b[range.clone()]);
-            origins.copy(range);
+        out.extend_from_slice(&b[cursor..latch]);
+        origins.copy(cursor..latch);
+        if continues {
+            // The original branch also discards spare stack operands.
+            out.extend([Op(I::Br(0)), Op(I::End)]);
+            origins.merged(latch..latch + 1, 2);
         }
+        out.extend_from_slice(&b[test..test + 2]);
+        origins.copy(test..test + 2);
         // Explicit exit discards any operands the old br 0 discarded.
         out.extend([I::I32LtU, I::BrIf(0), I::Br(1)].map(Op));
-        origins.merged(head + 3..head + 5, 3);
+        origins.merged(test + 2..test + 4, 3);
         cursor = latch + 1;
     }
     out.extend_from_slice(&b[cursor..]);
