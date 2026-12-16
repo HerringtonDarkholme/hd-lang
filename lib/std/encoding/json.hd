@@ -3963,6 +3963,55 @@ impl StreamReader:
                 _ => pass
         .Err(self.fail(expected))
 
+    # Like Jackson's nextFieldName, try the expected wire bytes before
+    # tokenizing the key. Only ordinary names without naming or skip facts
+    # qualify. Leave the cursor and frame untouched on every miss.
+    fn take_expected(
+        &mut self,
+        top: usize,
+        members: &List[Member],
+        facts: &Facts,
+        guess: usize,
+    ) -> bool:
+        if (
+            guess >= members.len()
+            || self.pending
+            || top < self.frame_limit
+            || self.tag_ats[top] != no_offset()
+            || !facts.items.is_empty()
+        ):
+            return false
+        member := &members[guess]
+        if !member.facts.items.is_empty():
+            return false
+        name := member.name
+        length := bytes_len(name)
+        text := self.parser.text
+        let quote = self.parser.at
+        if !self.firsts[top]:
+            if quote >= self.parser.size || bytes_at(text, quote) != 44:
+                return false
+            quote += 1
+        if quote >= self.parser.size || self.parser.size - quote < 3:
+            return false
+        if length > self.parser.size - quote - 3 || bytes_at(text, quote) != 34:
+            return false
+        end := quote + 1 + length
+        if bytes_at(text, end) != 34 || bytes_at(text, end + 1) != 58:
+            return false
+        # Cost: stop at the first mismatch. The matched prefix belongs to
+        # this token because it contains no escape, quote or control byte.
+        let i: usize = 0
+        while i < length:
+            byte := bytes_at(text, quote + 1 + i)
+            if byte != bytes_at(name, i) || byte < 32 || byte == 34 || byte == 92:
+                return false
+            i += 1
+        self.firsts[top] = false
+        self.plain = true
+        self.parser.at = end + 2
+        true
+
     # The index of the member whose wire name the validated key at `quote`
     # spells: `guess` first, then each member whose name has the key's
     # length, or `members.len()` when none does.
@@ -4592,19 +4641,14 @@ impl Deserializer for StreamReader:
         if !self.record_frame(top)?:
             return .Ok(.None)
         while true:
-            match self.next_quote(top)?:
-                .Some(quote) =>
-                    k := self.match_key(quote, members, id, &facts, guess)?
-                    self.expect(58)?
-                    if k < members.len():
-                        if top < self.frame_limit:
-                            self.trail.push(.Steps(top, self.steps[top]))
-                        self.steps[top] = -1
-                        if top < self.frame_limit:
-                            self.trail.push(.Names(top, self.names[top]))
-                        self.names[top] = json_member_name(&members[k], &facts)
-                        self.pending = true
-                        return .Ok(.Some(k))
+            let k = guess
+            if !self.take_expected(top, members, &facts, guess):
+                quote := match self.next_quote(top)?:
+                    .Some(at) => at
+                    .None => return .Ok(.None)
+                k = self.match_key(quote, members, id, &facts, guess)?
+                self.expect(58)?
+                if k >= members.len():
                     match self.inline_object(top):
                         .Some(buffer) =>
                             let mut pending = buffer
@@ -4617,7 +4661,15 @@ impl Deserializer for StreamReader:
                             pending.add(key, value)
                             self.store_inline(top, .Some(pending))
                         .None => self.pass_value()?
-                .None => return .Ok(.None)
+                    continue
+            if top < self.frame_limit:
+                self.trail.push(.Steps(top, self.steps[top]))
+            self.steps[top] = -1
+            if top < self.frame_limit:
+                self.trail.push(.Names(top, self.names[top]))
+            self.names[top] = json_member_name(&members[k], &facts)
+            self.pending = true
+            return .Ok(.Some(k))
         .Ok(.None)
 
     fn prepare_fields(&mut self, members: &List[Member], facts: Facts) -> Result[void, JsonError]:

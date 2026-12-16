@@ -5,6 +5,11 @@
 use std.encoding.json.{decode, parse, Json, JsonError}
 use std.encoding.{Deserialize, Deserializer, Serialize}
 
+@derive(Deserialize, Debug, Eq)
+struct Prefix:
+    key: i64
+    keyboard: i64
+
 @derive(Serialize, Deserialize, Debug, Eq)
 struct Point:
     x: i64
@@ -87,6 +92,31 @@ fn depth_of(node: &Node) -> i32:
 
 tests:
     use std.testing.{assert, it}
+
+    it("matches complete field names and falls back without consuming the key"):
+        for text in [
+            "{\"key\":1,\"keyboard\":2}",
+            "{\"keyboard\":2,\"key\":1}",
+            "{\"ke\":0,\"key\":1,\"keyboards\":0,\"keyboard\":2}",
+            "{\"\\u006bey\":1,\"keyboard\":2}",
+            "{\"key\" :1,\"keyboard\"\t:2}",
+        ]:
+            assert(
+                decode::[Prefix](text) == .Ok(Prefix { key: 1, keyboard: 2 }),
+                "each complete name selects its own field",
+            )
+        assert(
+            decode::[Prefix]("{\"key\":1}") == .Err(JsonError.MissingField("\$.keyboard")),
+            "a prefix does not fill the longer field",
+        )
+        assert(
+            decode::[Prefix]("{\"key\":1,\"key\":2}") == .Err(JsonError.DuplicateField("\$.key")),
+            "duplicate detection spans both paths",
+        )
+        assert(
+            decode::[Prefix]("{\"ke") == .Err(JsonError.UnexpectedEnd(4)),
+            "the parser reports the original offset inside the key",
+        )
 
     it("reads keys in any order"):
         found := decode::[Row](
