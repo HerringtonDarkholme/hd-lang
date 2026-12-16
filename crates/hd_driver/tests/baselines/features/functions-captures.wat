@@ -285,7 +285,7 @@
     ;; (no span)
     i32.add
   )
-  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $alignment i32) (local $xs.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $alignment i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -314,9 +314,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    ;; 16 |     let mut xs: List[string] = []
     local.get $alignment
-    ;; 19 |     add()
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -357,8 +355,8 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
+    local.set $xs.buffer.capacity
     local.set $alignment
-    local.set $xs.buffer.ptr
     i32.const 1
     local.set $t1
     local.get $s.0
@@ -366,28 +364,48 @@
       local.get $s.0
       call $retain
     end
-    local.get $xs.buffer.ptr
+    local.get $alignment
     local.get $s.0
     i32.store $heap
-    local.get $xs.buffer.ptr
+    local.get $alignment
     local.get $s.1
     i32.store $heap offset=4
-    ;; 20 |     xs.len()
-    local.get $alignment
     i32.const 1
+    local.set $xs.len
+    ;; 20 |     xs.len()
+    local.get $xs.buffer.capacity
+    local.get $xs.len
     i32.le_u
     if
+      i32.const 1
+      i32.const -1
+      local.get $xs.len
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 95 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 5
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $xs.len
+      i32.const 1
+      i32.add
+      local.set $t1
       local.get $t0
       i64.const 0
       i64.store $heap offset=40
       local.get $t0
-      local.get $xs.buffer.ptr
+      local.get $alignment
       i32.store $heap offset=48
       local.get $t0
-      local.get $alignment
+      local.get $xs.buffer.capacity
       i32.store $heap offset=52
       local.get $t0
-      i32.const 1
+      local.get $xs.len
       i32.store $heap offset=56
       local.get $t0
       i32.const 1
@@ -407,7 +425,7 @@
       local.get $t0
       i32.const 48
       i32.add
-      i32.const 2
+      local.get $t1
       call $"impl[T] List[T].reserve_for[string]"
       local.get $t0
       i32.load $heap offset=48
@@ -422,13 +440,15 @@
       local.get $t0
       i32.const 0
       i32.store $heap offset=56
+      local.set $xs.buffer.capacity
       local.set $alignment
-      local.set $xs.buffer.ptr
       i32.const 1
       local.set $t1
     end
-    local.get $xs.buffer.ptr
+    local.get $alignment
+    local.get $xs.len
     i32.const 8
+    i32.mul
     i32.add
     local.tee $t2
     local.get $s.0
@@ -436,15 +456,19 @@
     local.get $t2
     local.get $s.1
     i32.store $heap offset=4
+    local.get $xs.len
+    i32.const 1
+    i32.add
+    local.set $xs.len
     ;; (no span)
     local.get $t1
     if
-      local.get $xs.buffer.ptr
       local.get $alignment
-      i32.const 2
+      local.get $xs.buffer.capacity
+      local.get $xs.len
       call $rt:release_spilled
     end
-    i32.const 2
+    local.get $xs.len
     local.get $t0
     i32.const 80
     i32.add

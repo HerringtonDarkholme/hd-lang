@@ -50,9 +50,9 @@ fn count_while(xs: List[string]) -> usize:
 >   %18 = Block - : ()
 >   %19 = Block - : ()
 >   %20 = Read copy [$0 .len] : usize
->   %21 = Break L3 %20 : never
->   %22 = Block - : usize
->   %23 = Scope %22 [] : usize
+>   %21 = Break L3 - : never
+>   %22 = Block - : ()
+>   %23 = Scope %22 [] : ()
 >   %24 = Block - : ()
 >   %25 = Unreachable  : never
 >   %26 = Block - : never

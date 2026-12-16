@@ -20,9 +20,6 @@
           i32.const 0
           local.set $at
           block
-            block
-              br 0
-            end
           end
           local.get $values
           call $"impl[T] List[T].len[string]"

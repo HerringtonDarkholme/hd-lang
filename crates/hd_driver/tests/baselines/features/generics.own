@@ -24,7 +24,7 @@ fn first[T < Copy](xs: List[T]) -> T?:
 >   local $5 index: usize [read]
 >   local $7 self: usize [read]
 >   %0 = Read copy [$0 .len] : usize
->   %1 = Break L4 %0 : never
+>   %1 = Break L3 %0 : never
 >   %2 = Block - : usize
 >   %3 = Scope %2 [] : usize
 >   %4 = Prim Gt [%3 0:usize] : bool
@@ -32,8 +32,8 @@ fn first[T < Copy](xs: List[T]) -> T?:
 >   %6 = Block - : ()
 >   %7 = Store [$7] 0:usize : ()
 >   %8 = Read copy [$7] : usize
->   %9 = Break L2 %8 : never
->   %10 = Block - : usize
+>   %9 = Coerce %8 [Identity -] : usize
+>   %10 = Block %9 : usize
 >   %11 = Scope %10 [] : usize
 >   %12 = Store [$3] %11 : ()
 >   %13 = Read copy [$3] : usize
@@ -57,7 +57,7 @@ fn first[T < Copy](xs: List[T]) -> T?:
 >   %31 = Scope %30 [] : Ptr[T]
 >   %32 = Call std/rt.memory/impl[T] Ptr[T].as_ref[T] (%31) : &T
 >   %33 = Drop [%31] : ()
->   %34 = Break L3 %32 : never
+>   %34 = Break L2 %32 : never
 >   %35 = Block - : &T
 >   %36 = Scope %35 [] : &T
 >   %37 = Read copy [*%36] : T
@@ -186,22 +186,22 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   %0 = Retain %107 Entry local $0 #0 : ()
     ident(s).len() + size(&xs) + first(xs).unwrap_or("").len() + keep(s).len()
 >   %1 = Read borrow [$0] : string
->   %2 = Break L11 %1 : never
+>   %2 = Break L10 %1 : never
 >   %3 = Block - : string
 >   %4 = Scope %3 [] : string
 >   %5 = Store [$2] %4 : ()
 >   %6 = Read borrow [$2] : string
 >   %7 = Call std/core/bytes_len[] (%6) : usize
->   %8 = Break L10 %7 : never
+>   %8 = Break L9 %7 : never
 >   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize
 >   %11 = Read copy [$1 .len] : usize
->   %12 = Break L9 %11 : never
+>   %12 = Break L8 %11 : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = Prim Add [%10 %14] : usize
 >   %16 = Read copy [$1 .len] : usize
->   %17 = Break L7 %16 : never
+>   %17 = Break L6 %16 : never
 >   %18 = Block - : usize
 >   %19 = Scope %18 [] : usize
 >   %20 = Prim Gt [%19 0:usize] : bool
@@ -209,8 +209,8 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   %22 = Block - : ()
 >   %23 = Store [$17] 0:usize : ()
 >   %24 = Read copy [$17] : usize
->   %25 = Break L5 %24 : never
->   %26 = Block - : usize
+>   %25 = Coerce %24 [Identity -] : usize
+>   %26 = Block %25 : usize
 >   %27 = Scope %26 [] : usize
 >   %28 = Store [$13] %27 : ()
 >   %29 = Read copy [$13] : usize
@@ -233,7 +233,7 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   %46 = Block - : Ptr[string]
 >   %47 = Scope %46 [] : Ptr[string]
 >   %48 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%47) : &string
->   %49 = Break L6 %48 : never
+>   %49 = Break L5 %48 : never
 >   %50 = Block - : &string
 >   %51 = Scope %50 [] : &string
 >   %52 = Read copy [*%51] : string
@@ -244,7 +244,7 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   %57 = NewVariant #0 [] : string?
 >   %58 = Block %57 : string?
 >   %59 = If %20 [%56 %58] : string?
->   %60 = Break L8 %59 : never
+>   %60 = Break L7 %59 : never
 >   %61 = Block - : string?
 >   %62 = Scope %61 [] : string?
 >   %63 = Store [$8] "" : ()

@@ -70,8 +70,8 @@ fn first(xs: &List[string]) -> usize:
 >   %2 = Block - : ()
 >   %3 = Store [$9] 0:usize : ()
 >   %4 = Read copy [$9] : usize
->   %5 = Break L3 %4 : never
->   %6 = Block - : usize
+>   %5 = Coerce %4 [Identity -] : usize
+>   %6 = Block %5 : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Store [$5] %7 : ()
 >   %9 = Read copy [$5] : usize
@@ -94,7 +94,7 @@ fn first(xs: &List[string]) -> usize:
 >   %26 = Block - : Ptr[string]
 >   %27 = Scope %26 [] : Ptr[string]
 >   %28 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%27) : &string
->   %29 = Break L4 %28 : never
+>   %29 = Break L3 %28 : never
 >   %30 = Block - : &string
 >   %31 = Scope %30 [] : &string
 >   %32 = Ref local [*%31] : &string

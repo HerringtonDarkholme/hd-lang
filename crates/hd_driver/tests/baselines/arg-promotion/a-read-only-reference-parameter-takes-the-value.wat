@@ -134,7 +134,7 @@
     return_call $"total[i32]"
   )
   (func $use_point (result i32)
-    ;; 32 |     norm(&p)
+    ;; 31 |     let p = Point { x: +1, y: +2 }
     i32.const 144
   )
   (func $norm (param $p i32) (result i32) (local $t0 i32) (local $t1 i64)

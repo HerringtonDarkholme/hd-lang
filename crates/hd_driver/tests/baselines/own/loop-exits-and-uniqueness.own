@@ -120,7 +120,7 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   %10 = Read copy [$17 .end] : usize
 >   %11 = Read copy [$17 .inclusive] : bool
 >   %12 = NewStruct [%9 %10 %11 %8] : RangeIter[usize]
->   %13 = Break L7 %12 : never
+>   %13 = Break L6 %12 : never
 >   %14 = Block - : RangeIter[usize]
 >   %15 = Scope %14 [] : RangeIter[usize]
 >   %16 = Store [$2] %15 : ()
@@ -129,7 +129,7 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   %19 = Read copy [$2 .at] : usize
 >   %20 = Read copy [$2 .end] : usize
 >   %21 = Prim Ge [%19 %20] : bool
->   %22 = Break L9 - : never
+>   %22 = Break L8 - : never
 >   %23 = Block - : never
 >   %24 = If %21 [%23 -] : ()
 >   %25 = Read copy [$2 .at] : usize
@@ -140,7 +140,7 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   %30 = Store [$2 .at] %29 : ()
 >   %31 = Read copy [$15] : usize
 >   %32 = Store [$4] %31 : ()
->   %33 = Break L8 - : never
+>   %33 = Break L7 - : never
 >   %34 = Block - : never
 >   %35 = Scope %34 [] : never
 >   %36 = Block - : ()
@@ -168,7 +168,7 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   %61 = Scope %60 [] : ()
 >   %118 = Block - : ()
 >   %119 = Scope %118 [] : ()
->   %120 = Break L10 - : never
+>   %120 = Break L9 - : never
 >   %121 = Block - : ()
 >   %122 = Scope %121 [] : ()
 >   %123 = Break L0 - : never
@@ -233,7 +233,7 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   %112 = Read copy [$7] : usize
 >   %113 = Prim Add [%112 1:usize] : usize
 >   %114 = Store [*$5 .len] %113 : ()
->   %115 = Break L5 - : never
+>   %115 = Break L9 - : never
 >   %116 = Block - : ()
 >   %117 = Scope %116 [] : ()
 >   summary kept [] writes
@@ -256,14 +256,14 @@ fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
 >   %1 = Read move [$1 .buffer] : Buffer[usize]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewStruct [%1 0:usize %0] : ListIntoIter[usize]
->   %4 = Break L8 %3 : never
+>   %4 = Break L7 %3 : never
 >   %5 = Block - : ListIntoIter[usize]
 >   %6 = Scope %5 [] : ListIntoIter[usize]
 >   %7 = Store [$2] %6 : ()
 >   %8 = Read copy [$2 .at] : usize
 >   %9 = Read copy [$2 .end] : usize
 >   %10 = Prim Ge [%8 %9] : bool
->   %11 = Break L10 - : never
+>   %11 = Break L9 - : never
 >   %12 = Block - : never
 >   %13 = If %10 [%12 -] : ()
 >   %14 = Read copy [$2 .at] : usize
@@ -277,19 +277,19 @@ fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
 >   %22 = Read copy [$2 .buffer .ptr] : Ptr[usize]
 >   %23 = Read copy [$17] : usize
 >   %24 = Call std/rt.memory/impl[T] Ptr[T].offset[usize] (%22, %23) : Ptr[usize]
->   %25 = Break L6 %24 : never
+>   %25 = Break L5 %24 : never
 >   %26 = Block - : Ptr[usize]
 >   %27 = Scope %26 [] : Ptr[usize]
 >   %28 = Read move [ptr %27] : usize
 >   %29 = Store [$4] %28 : ()
->   %30 = Break L9 - : never
+>   %30 = Break L8 - : never
 >   %31 = Block - : never
 >   %32 = Scope %31 [] : never
 >   %33 = Block - : ()
 >   %34 = Scope %33 [] : ()
 >   %91 = Block - : ()
 >   %92 = Scope %91 [] : ()
->   %93 = Break L11 - : never
+>   %93 = Break L10 - : never
 >   %94 = Block - : ()
 >   %95 = Scope %94 [] : ()
 >   %96 = Break L0 - : never
@@ -355,7 +355,7 @@ fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
 >   %85 = Read copy [$7] : usize
 >   %86 = Prim Add [%85 1:usize] : usize
 >   %87 = Store [*$5 .len] %86 : ()
->   %88 = Break L5 - : never
+>   %88 = Break L10 - : never
 >   %89 = Block - : ()
 >   %90 = Scope %89 [] : ()
 >   exit sub 0 drops [$1]

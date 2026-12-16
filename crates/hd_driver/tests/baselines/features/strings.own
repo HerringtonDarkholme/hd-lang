@@ -49,7 +49,7 @@ fn interp(a: string, n: i64) -> string:
 >   %16 = Prim Conv [%15] : u64
 >   %17 = Block %16 : u64
 >   %18 = If %8 [%14 %17] : u64
->   %19 = Break L8 %18 : never
+>   %19 = Break L7 %18 : never
 >   %20 = Block - : u64
 >   %21 = Scope %20 [] : u64
 >   %22 = Call std/rt.bytes/unsigned_width[] (%21) : usize
@@ -57,7 +57,7 @@ fn interp(a: string, n: i64) -> string:
 >   %24 = Prim Lt [%23 0:i64] : bool
 >   %25 = Prim Select [%24 1:usize 0:usize] : usize
 >   %26 = Prim Add [%22 %25] : usize
->   %27 = Break L9 %26 : never
+>   %27 = Break L8 %26 : never
 >   %28 = Block - : usize
 >   %29 = Scope %28 [] : usize
 >   %30 = Prim Add [0:usize %1] : usize
@@ -69,7 +69,7 @@ fn interp(a: string, n: i64) -> string:
 >   %36 = Read borrow [$21] : string
 >   %37 = Call std/rt.memory/string_bytes[] (%36) : Ptr[u8]
 >   %38 = Read copy [%37 .address] : usize
->   %39 = Break L7 %38 : never
+>   %39 = Break L6 %38 : never
 >   %40 = Block - : usize
 >   %41 = Scope %40 [] : usize
 >   %42 = Store [$18] %41 : ()
@@ -85,7 +85,7 @@ fn interp(a: string, n: i64) -> string:
 >   %52 = Read borrow [$20] : string
 >   %53 = Call std/core/bytes_len[] (%52) : usize
 >   %54 = Call std/rt.memory/copy[] (%48, %51, %53) : ()
->   %55 = Break L6 - : never
+>   %55 = Break L5 - : never
 >   %56 = Block - : ()
 >   %57 = Scope %56 [] : ()
 >   %58 = Store [$15] %41 : ()
@@ -100,7 +100,7 @@ fn interp(a: string, n: i64) -> string:
 >   %67 = Read borrow [$17] : string
 >   %68 = Call std/core/bytes_len[] (%67) : usize
 >   %69 = Call std/rt.memory/copy[] (%63, %66, %68) : ()
->   %70 = Break L5 - : never
+>   %70 = Break L4 - : never
 >   %71 = Block - : ()
 >   %72 = Scope %71 [] : ()
 >   %73 = Drop [$17] : ()
@@ -180,7 +180,7 @@ fn interp(a: string, n: i64) -> string:
 >   %147 = Break L3 - : never
 >   %148 = Block - : ()
 >   %149 = Scope %148 [] : ()
->   %150 = Break L4 - : never
+>   %150 = Break L3 - : never
 >   %151 = Block - : ()
 >   %152 = Scope %151 [] : ()
 >   %153 = Read move [%33] : string

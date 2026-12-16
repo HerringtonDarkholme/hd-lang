@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $alignment i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $alignment i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $at i32)
     ;; 20 |     let empty: List[i64] = List.new()
     global.get $stack
     global.get $stack_limit
@@ -101,58 +101,63 @@
       local.set $t2
     end
     local.get $t2
-    local.set $destination
-    local.get $value'1
-    i64.const 0
-    i64.lt_s
-    if (result i64)
-      i64.const 0
-      local.get $value'1
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-    else
-      local.get $value'1
-    end
-    local.set $value'2
-    local.get $destination
-    local.get $alignment
-    i32.add
-    local.set $alignment
+    local.set $at
     block
-      loop
-        local.get $alignment
-        i32.const 1
-        i32.sub
-        local.tee $alignment
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
+      block
+        local.get $value'1
         i64.const 0
-        i64.eq
-        br_if 1
-        br 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'1
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'1
+        end
+        local.set $value'2
+        local.get $at
+        local.get $alignment
+        i32.add
+        local.set $alignment
+        block
+          loop
+            local.get $alignment
+            i32.const 1
+            i32.sub
+            local.tee $alignment
+            local.get $value'2
+            i64.const 10
+            i64.rem_u
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            i32.const 48
+            i32.add
+            i32.store8 $heap
+            local.get $value'2
+            i64.const 10
+            i64.div_u
+            local.tee $value'2
+            i64.const 0
+            i64.eq
+            br_if 1
+            br 0
+          end
+        end
+        local.get $value'1
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $at
+          i32.const 45
+          i32.store8 $heap
+        end
+        br 1
       end
-    end
-    local.get $value'1
-    i64.const 0
-    i64.lt_s
-    if
-      local.get $destination
-      i32.const 45
-      i32.store8 $heap
     end
     local.get $t2
     local.get $t1
@@ -335,58 +340,63 @@
       local.set $t2
     end
     local.get $t2
-    local.set $destination
-    local.get $value'1
-    i64.const 0
-    i64.lt_s
-    if (result i64)
-      i64.const 0
-      local.get $value'1
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-    else
-      local.get $value'1
-    end
-    local.set $value'2
-    local.get $destination
-    local.get $alignment
-    i32.add
-    local.set $alignment
+    local.set $at
     block
-      loop
-        local.get $alignment
-        i32.const 1
-        i32.sub
-        local.tee $alignment
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
+      block
+        local.get $value'1
         i64.const 0
-        i64.eq
-        br_if 1
-        br 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'1
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'1
+        end
+        local.set $value'2
+        local.get $at
+        local.get $alignment
+        i32.add
+        local.set $alignment
+        block
+          loop
+            local.get $alignment
+            i32.const 1
+            i32.sub
+            local.tee $alignment
+            local.get $value'2
+            i64.const 10
+            i64.rem_u
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            i32.const 48
+            i32.add
+            i32.store8 $heap
+            local.get $value'2
+            i64.const 10
+            i64.div_u
+            local.tee $value'2
+            i64.const 0
+            i64.eq
+            br_if 1
+            br 0
+          end
+        end
+        local.get $value'1
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $at
+          i32.const 45
+          i32.store8 $heap
+        end
+        br 1
       end
-    end
-    local.get $value'1
-    i64.const 0
-    i64.lt_s
-    if
-      local.get $destination
-      i32.const 45
-      i32.store8 $heap
     end
     local.get $t2
     local.get $t1

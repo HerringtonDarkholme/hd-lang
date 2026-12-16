@@ -1282,61 +1282,68 @@
             local.set $provider0.vtable
           end
           local.get $provider0.vtable
-          local.set $destination
-          local.get $value'1
-          i64.const 0
-          i64.lt_s
-          if
-            local.get $value'1
-            i64.const 1
-            i64.add
-            local.set $value'2
-            i64.const 0
-            local.get $value'2
-            i64.sub
-            i64.const 1
-            i64.add
-            local.set $value'2
-          else
-            local.get $value'1
-            local.set $value'2
-          end
-          local.get $destination
-          local.get $result.0
-          i32.add
-          local.set $result.0
+          local.set $at
           block
-            loop
-              local.get $result.0
-              i32.const 1
-              i32.sub
-              local.tee $result.0
-              local.get $value'2
-              i64.const 10
-              i64.rem_u
-              i32.wrap_i64
-              i32.const 255
-              i32.and
-              i32.const 48
-              i32.add
-              i32.store8 $heap
-              local.get $value'2
-              i64.const 10
-              i64.div_u
-              local.tee $value'2
+            local.get $at
+            local.set $destination
+            block
+              local.get $value'1
               i64.const 0
-              i64.eq
-              br_if 1
-              br 0
+              i64.lt_s
+              if
+                local.get $value'1
+                i64.const 1
+                i64.add
+                local.set $value'2
+                i64.const 0
+                local.get $value'2
+                i64.sub
+                i64.const 1
+                i64.add
+                local.set $value'2
+              else
+                local.get $value'1
+                local.set $value'2
+              end
+              local.get $destination
+              local.get $result.0
+              i32.add
+              local.set $result.0
+              block
+                loop
+                  local.get $result.0
+                  i32.const 1
+                  i32.sub
+                  local.tee $result.0
+                  local.get $value'2
+                  i64.const 10
+                  i64.rem_u
+                  i32.wrap_i64
+                  i32.const 255
+                  i32.and
+                  i32.const 48
+                  i32.add
+                  i32.store8 $heap
+                  local.get $value'2
+                  i64.const 10
+                  i64.div_u
+                  local.tee $value'2
+                  i64.const 0
+                  i64.eq
+                  br_if 1
+                  br 0
+                end
+              end
+              local.get $value'1
+              i64.const 0
+              i64.lt_s
+              if
+                local.get $destination
+                i32.const 45
+                i32.store8 $heap
+              end
+              br 1
             end
-          end
-          local.get $value'1
-          i64.const 0
-          i64.lt_s
-          if
-            local.get $destination
-            i32.const 45
-            i32.store8 $heap
           end
           local.get $provider0.vtable
           local.get $provider0

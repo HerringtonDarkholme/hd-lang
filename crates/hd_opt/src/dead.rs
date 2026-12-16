@@ -98,10 +98,16 @@ fn charge_n(k: usize) {
 /// same-value coercion, a constructor, a closure whose captured locals
 /// hold no `Drop` value, or an item's function value. A map literal
 /// hashes its keys, which may run any code, so it is no such value.
-fn inert_value(b: &Body, i: usize, drops: &dyn Fn(Ty) -> bool) -> bool {
+fn inert_value(
+    b: &Body,
+    i: usize,
+    drops: &dyn Fn(Ty) -> bool,
+    access: &dyn Fn(&Body, usize) -> bool,
+) -> bool {
     match b.tags[i] {
         Tag::Read | Tag::Ref => {
-            (b.tags[i] == Tag::Ref || b.data[i][1] != ReadMode::Move as u32)
+            !access(b, i)
+                && (b.tags[i] == Tag::Ref || b.data[i][1] != ReadMode::Move as u32)
                 && b.decode_place(b.data[i][0]).is_some_and(|p| {
                     let root = match p.root {
                         PlaceRoot::Local(l) => b.local_ty.get(l.idx()).copied(),
@@ -163,9 +169,17 @@ struct Sweep {
 
 /// Deletes the dead code of `b` ([`self`]); `quiet` says whether a call
 /// has no effect a caller sees, so it goes when its result is unused, and
-/// `drops` whether a value of a type may hold a `Drop` value. Returns
-/// whether it deleted anything.
-pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty) -> bool) -> bool {
+/// `drops` whether a value of a type may hold a `Drop` value. `access`
+/// marks a `Read`/`Ref` whose runtime check is observable even if its scalar
+/// result is unused, and a join whose counted value must stay materialized.
+/// Both effects are independent of user `Drop`.
+/// Returns whether it deleted anything.
+pub fn run(
+    b: &mut Body,
+    quiet: &dyn Fn(&Body, usize) -> bool,
+    drops: &dyn Fn(Ty) -> bool,
+    access: &dyn Fn(&Body, usize) -> bool,
+) -> bool {
     let n = b.len();
     let locals = b.local_ty.len();
     let mut d = Sweep {
@@ -280,9 +294,9 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
             // using it does.
             Tag::Closure => {
                 charge_n(captures(b, i).len());
-                inert[i] = d.uses[i] > 0 && inert_value(b, i, drops);
+                inert[i] = d.uses[i] > 0 && inert_value(b, i, drops, access);
             }
-            _ => inert[i] = inert_value(b, i, drops),
+            _ => inert[i] = inert_value(b, i, drops, access),
         }
     }
     // A `Scope` whose block leaves only to blocks inside it.
@@ -328,9 +342,11 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
     let discardable = |b: &Body, d: &Sweep, i: usize| {
         !root[i]
             && !checked(b, d, i)
-            && values
-                .as_ref()
-                .is_some_and(|_| results::Index::can_discard(b, d, i, &root, drops))
+            && values.as_ref().is_some_and(|_| {
+                results::join(b, i)
+                    && !access(b, i)
+                    && results::Index::can_discard(b, d, i, &root, drops)
+            })
     };
     d.work = (0..n)
         .filter(|&i| {
@@ -476,4 +492,14 @@ fn release_value(word: u32, d: &mut Sweep) {
             d.work.push(value.0);
         }
     }
+}
+
+/// Internal fixtures without runtime-checked access types.
+#[cfg(test)]
+fn run_plain(
+    b: &mut Body,
+    quiet: &dyn Fn(&Body, usize) -> bool,
+    drops: &dyn Fn(Ty) -> bool,
+) -> bool {
+    run(b, quiet, drops, &|_, _| false)
 }

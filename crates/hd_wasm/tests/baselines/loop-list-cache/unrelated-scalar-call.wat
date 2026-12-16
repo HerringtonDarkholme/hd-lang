@@ -3,49 +3,99 @@
   (import "fixture" "ten" (func $ten (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $write (param $n i32) (result i32 i32 i32) (local $xs.buffer.ptr i32) (local $t0 i32) (local $value'1 i32) (local $value'2 i32)
+  (func $write (param $n i32) (result i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $value'2 i32)
     ;; ...
     ;; 14 |     for i in 0..n:
     i32.const 0
     local.set $t0
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value'1
-        i32.const 1
-        i32.add
-        local.set $t0
+    local.get $n
+    local.get $t1
+    i32.le_u
+    if
+      block
+        loop
+          block
+            block
+              local.get $t0
+              local.get $n
+              i32.ge_u
+              br_if 3
+              local.get $t0
+              local.tee $value'1
+              i32.const 1
+              i32.add
+              local.set $t0
     ;; 15 |         xs[i] = value(i)
-        local.get $value'1
-        i32.const 0
-        call $ten
-        i32.add
-        local.set $value'2
-        local.get $value'1
-        i32.const 3
-        i32.ge_u
-        if
-          i32.const 391 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 410 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $xs.buffer.ptr
-        local.get $value'1
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $value'2
-        i32.store $heap
+              local.get $value'1
+              i32.const 0
+              call $ten
+              i32.add
+              local.set $value'2
+              block
+                local.get $t2
+                local.get $value'1
+                i32.const 4
+                i32.mul
+                i32.add
+                local.get $value'2
+                i32.store $heap
+                br 2
+              end
     ;; 14 |     for i in 0..n:
-        br 0
+              br 1
+            end
+          end
+          br 0
+        end
+      end
+    else
+      block
+        loop
+          block
+            block
+              local.get $t0
+              local.get $n
+              i32.ge_u
+              br_if 3
+              local.get $t0
+              local.tee $value'1
+              i32.const 1
+              i32.add
+              local.set $t0
+    ;; 15 |         xs[i] = value(i)
+              local.get $value'1
+              i32.const 0
+              call $ten
+              i32.add
+              local.set $value'2
+              block
+                local.get $value'1
+                local.get $t1
+                i32.ge_u
+                if
+                  i32.const 391 ;; &"index-out-of-bounds"
+                  i32.const 19
+                  i32.const 410 ;; &"list index out of bounds"
+                  i32.const 24
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t2
+                local.get $value'1
+                i32.const 4
+                i32.mul
+                i32.add
+                local.get $value'2
+                i32.store $heap
+                br 2
+              end
+    ;; 14 |     for i in 0..n:
+              br 1
+            end
+          end
+          br 0
+        end
       end
     end
     ;; ...

@@ -4,7 +4,7 @@ use hd_tir::ir::{
 };
 use hd_types::{Ty, TyList};
 
-use super::{WORK, run};
+use super::{WORK, run_plain as run};
 
 const N: NodeIdx = NodeIdx::from_raw(1);
 

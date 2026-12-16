@@ -43,27 +43,30 @@
           i32.add
           i64.load $heap
           local.set $value'2
-          local.get $value'1
-          local.get $perm
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            i32.const 239 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 258 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
+          block
+            local.get $value'1
+            local.get $perm
+            i32.load $heap offset=8
+            i32.ge_u
+            if
+              i32.const 239 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 258 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $perm
+            i32.load $heap
+            local.get $value'1
+            i32.const 8
+            i32.mul
+            i32.add
+            local.get $value'2
+            i64.store $heap
+            br 2
           end
-          local.get $perm
-          i32.load $heap
-          local.get $value'1
-          i32.const 8
-          i32.mul
-          i32.add
-          local.get $value'2
-          i64.store $heap
     ;; 7 |     for i in 0..r:
           br 1
         end

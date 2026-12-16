@@ -69,7 +69,7 @@ fn lend(h: *mut Point) -> usize:
 >   %3 = Read copy [*$6 .n] : i32
 >   %4 = Prim Add [%3 1:i32] : i32
 >   %5 = Store [*$6 .n] %4 : ()
->   %6 = Break L4 - : never
+>   %6 = Break L3 - : never
 >   %7 = Block - : ()
 >   %8 = Scope %7 [] : ()
 >   %9 = LoanClose %1 : ()
@@ -94,7 +94,7 @@ fn lend(h: *mut Point) -> usize:
 >   %21 = Break L2 - : never
 >   %22 = Block - : ()
 >   %23 = Scope %22 [] : ()
->   %24 = Break L3 - : never
+>   %24 = Break L2 - : never
 >   %25 = Block - : ()
 >   %26 = Scope %25 [] : ()
 >   %27 = LoanClose %12 : ()
@@ -136,7 +136,7 @@ fn local(s: string) -> usize:
 >   %3 = Read copy [$1 .n] : i32
 >   %4 = Prim Add [%3 1:i32] : i32
 >   %5 = Store [$1 .n] %4 : ()
->   %6 = Break L4 - : never
+>   %6 = Break L3 - : never
 >   %7 = Block - : ()
 >   %8 = Scope %7 [] : ()
     let r: &mut Point = &mut origin
@@ -147,7 +147,7 @@ fn local(s: string) -> usize:
 >   %12 = Break L2 - : never
 >   %13 = Block - : ()
 >   %14 = Scope %13 [] : ()
->   %15 = Break L3 - : never
+>   %15 = Break L2 - : never
 >   %16 = Block - : ()
 >   %17 = Scope %16 [] : ()
     view(&origin)

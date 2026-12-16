@@ -1055,33 +1055,38 @@
             call $rt:str
             local.set $provider0.vtable
           end
-          local.get $provider0.vtable
-          local.get $provider0
-          i32.add
-          local.set $provider0
           block
-            loop
+            block
+              local.get $provider0.vtable
               local.get $provider0
-              i32.const 1
-              i32.sub
-              local.tee $provider0
-              local.get $extra
-              i64.const 10
-              i64.rem_u
-              i32.wrap_i64
-              i32.const 255
-              i32.and
-              i32.const 48
               i32.add
-              i32.store8 $heap
-              local.get $extra
-              i64.const 10
-              i64.div_u
-              local.tee $extra
-              i64.const 0
-              i64.eq
-              br_if 1
-              br 0
+              local.set $provider0
+              block
+                loop
+                  local.get $provider0
+                  i32.const 1
+                  i32.sub
+                  local.tee $provider0
+                  local.get $extra
+                  i64.const 10
+                  i64.rem_u
+                  i32.wrap_i64
+                  i32.const 255
+                  i32.and
+                  i32.const 48
+                  i32.add
+                  i32.store8 $heap
+                  local.get $extra
+                  i64.const 10
+                  i64.div_u
+                  local.tee $extra
+                  i64.const 0
+                  i64.eq
+                  br_if 1
+                  br 0
+                end
+              end
+              br 1
             end
           end
           local.get $provider0.vtable

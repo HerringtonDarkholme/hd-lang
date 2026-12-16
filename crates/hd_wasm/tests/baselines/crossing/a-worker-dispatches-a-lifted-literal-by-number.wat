@@ -1242,33 +1242,41 @@
                 local.set $self.1
               end
               local.get $self.1
-              local.tee $fallback
-              local.get $self.2
-              i32.add
-              local.set $self.2
+              local.set $fallback
               block
-                loop
+                local.get $fallback
+                local.set $self.0
+                block
+                  local.get $self.0
                   local.get $self.2
-                  i32.const 1
-                  i32.sub
-                  local.tee $self.2
-                  local.get $t3
-                  i64.const 10
-                  i64.rem_u
-                  i32.wrap_i64
-                  i32.const 255
-                  i32.and
-                  i32.const 48
                   i32.add
-                  i32.store8 $heap
-                  local.get $t3
-                  i64.const 10
-                  i64.div_u
-                  local.tee $t3
-                  i64.const 0
-                  i64.eq
-                  br_if 1
-                  br 0
+                  local.set $self.2
+                  block
+                    loop
+                      local.get $self.2
+                      i32.const 1
+                      i32.sub
+                      local.tee $self.2
+                      local.get $t3
+                      i64.const 10
+                      i64.rem_u
+                      i32.wrap_i64
+                      i32.const 255
+                      i32.and
+                      i32.const 48
+                      i32.add
+                      i32.store8 $heap
+                      local.get $t3
+                      i64.const 10
+                      i64.div_u
+                      local.tee $t3
+                      i64.const 0
+                      i64.eq
+                      br_if 1
+                      br 0
+                    end
+                  end
+                  br 1
                 end
               end
               local.get $fallback

@@ -89,11 +89,11 @@ pub fn main!() -> void $ Console + Clock:
 >   %67 = Block - : ()
 >   %68 = Block - : ()
 >   %69 = Coerce 1000000:i64 [Identity -] : i64
->   %70 = Break L8 %69 : never
+>   %70 = Break L7 %69 : never
 >   %71 = Block - : i64
 >   %72 = Scope %71 [] : i64
 >   %73 = NewStruct [%72] : Duration
->   %74 = Break L11 %73 : never
+>   %74 = Break L10 %73 : never
 >   %75 = Block - : Duration
 >   %76 = Scope %75 [] : Duration
 >   %77 = Await std/time/sleep[] (%76) : ()
@@ -133,7 +133,7 @@ pub fn main!() -> void $ Console + Clock:
 >   %109 = Prim Conv [%108] : u64
 >   %110 = Block %109 : u64
 >   %111 = If %101 [%107 %110] : u64
->   %112 = Break L6 %111 : never
+>   %112 = Break L5 %111 : never
 >   %113 = Block - : u64
 >   %114 = Scope %113 [] : u64
 >   %115 = Call std/rt.bytes/unsigned_width[] (%114) : usize
@@ -141,7 +141,7 @@ pub fn main!() -> void $ Console + Clock:
 >   %117 = Prim Lt [%116 0:i64] : bool
 >   %118 = Prim Select [%117 1:usize 0:usize] : usize
 >   %119 = Prim Add [%115 %118] : usize
->   %120 = Break L7 %119 : never
+>   %120 = Break L6 %119 : never
 >   %121 = Block - : usize
 >   %122 = Scope %121 [] : usize
 >   %123 = Prim Add [0:usize %122] : usize
@@ -151,7 +151,7 @@ pub fn main!() -> void $ Console + Clock:
 >   %127 = Read borrow [$16] : string
 >   %128 = Call std/rt.memory/string_bytes[] (%127) : Ptr[u8]
 >   %129 = Read copy [%128 .address] : usize
->   %130 = Break L5 %129 : never
+>   %130 = Break L4 %129 : never
 >   %131 = Block - : usize
 >   %132 = Scope %131 [] : usize
 >   %133 = Store [$3] %132 : ()
@@ -230,7 +230,7 @@ pub fn main!() -> void $ Console + Clock:
 >   %206 = Break L3 - : never
 >   %207 = Block - : ()
 >   %208 = Scope %207 [] : ()
->   %209 = Break L4 - : never
+>   %209 = Break L3 - : never
 >   %210 = Block - : ()
 >   %211 = Scope %210 [] : ()
 >   %212 = Call std/console/println[string] (%124) : ()

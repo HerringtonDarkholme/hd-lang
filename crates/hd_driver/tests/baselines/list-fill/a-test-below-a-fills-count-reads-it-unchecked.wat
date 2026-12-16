@@ -103,93 +103,104 @@
     end
     block
       loop
-        local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-        local.get $capacity'1
-        local.get $t2
-        i32.le_u
-        if
-          i32.const 1
-          i32.const -1
-          local.get $t2
-          i32.sub
-          i32.gt_u
-          if
-            i32.const 64 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 143 ;; &"collection capacity does not fit the address space"
-            i32.const 50
+        block
+          block
+            local.get $t1
+            local.get $n
+            i32.ge_u
+            br_if 3
+            local.get $t1
             i32.const 1
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
+            i32.add
+            local.set $t1
+            block
+              block
+                local.get $capacity'1
+                local.get $t2
+                i32.le_u
+                if
+                  i32.const 1
+                  i32.const -1
+                  local.get $t2
+                  i32.sub
+                  i32.gt_u
+                  if
+                    i32.const 64 ;; &"heap-exhausted"
+                    i32.const 14
+                    i32.const 143 ;; &"collection capacity does not fit the address space"
+                    i32.const 50
+                    i32.const 1
+                    call_indirect $table0 (param i32 i32 i32 i32)
+                    unreachable
+                  end
+                  local.get $t2
+                  i32.const 1
+                  i32.add
+                  local.set $capacity'2
+                  local.get $t0
+                  i64.const 0
+                  i64.store $heap
+                  local.get $t0
+                  local.get $alignment
+                  i32.store $heap offset=8
+                  local.get $t0
+                  local.get $capacity'1
+                  i32.store $heap offset=12
+                  local.get $t0
+                  local.get $t2
+                  i32.store $heap offset=16
+                  local.get $t0
+                  i32.const 1
+                  i32.store $heap offset=20
+                  local.get $t0
+                  i32.const 1
+                  i32.store $heap offset=24
+                  local.get $t0
+                  i32.const 1
+                  i32.store $heap offset=28
+                  local.get $t0
+                  i32.const 1
+                  i32.store $heap offset=32
+                  local.get $t0
+                  i32.const 1
+                  i32.store $heap offset=36
+                  local.get $t0
+                  i32.const 8
+                  i32.add
+                  local.get $capacity'2
+                  call $"impl[T] List[T].reserve_for[bool]"
+                  local.get $t0
+                  i32.load $heap offset=8
+                  local.get $t0
+                  i32.load $heap offset=12
+                  local.get $t0
+                  i32.const 0
+                  i32.store $heap offset=8
+                  local.get $t0
+                  i32.const 0
+                  i32.store $heap offset=12
+                  local.get $t0
+                  i32.const 0
+                  i32.store $heap offset=16
+                  local.set $capacity'1
+                  local.set $alignment
+                end
+                local.get $alignment
+                local.get $t2
+                i32.add
+                i32.const 0
+                i32.store8 $heap
+                local.get $t2
+                i32.const 1
+                i32.add
+                local.set $t2
+                br 3
+              end
+              br 2
+            end
+            br 1
           end
-          local.get $t2
-          i32.const 1
-          i32.add
-          local.set $capacity'2
-          local.get $t0
-          i64.const 0
-          i64.store $heap
-          local.get $t0
-          local.get $alignment
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $capacity'1
-          i32.store $heap offset=12
-          local.get $t0
-          local.get $t2
-          i32.store $heap offset=16
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=20
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=24
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=28
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=32
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=36
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $capacity'2
-          call $"impl[T] List[T].reserve_for[bool]"
-          local.get $t0
-          i32.load $heap offset=8
-          local.get $t0
-          i32.load $heap offset=12
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=8
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=12
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=16
-          local.set $capacity'1
-          local.set $alignment
         end
-        local.get $alignment
-        local.get $t2
-        i32.add
-        i32.const 0
-        i32.store8 $heap
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $t2
         br 0
       end
     end
@@ -340,110 +351,124 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $width'1 i32) (local $value'2 i64) (local $width'2 i32) (local $t0 i32) (local $offset i32) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 23 |     println("${marks(10, 3)} ${marks(0, 1)}")
     i32.const 10
     i32.const 3
     call $marks
     i64.extend_i32_u
-    local.tee $remaining'1
+    local.tee $value'1
     call $unsigned_width
-    local.tee $at
+    local.tee $width'1
     i32.const 0
     i32.const 1
     call $marks
     i64.extend_i32_u
-    local.tee $remaining'2
+    local.tee $value'2
     call $unsigned_width
-    local.set $t0
-    local.tee $t1
+    local.set $width'2
+    local.tee $t0
     i32.const 1
     i32.add
-    local.tee $t2
-    local.get $t0
+    local.tee $offset
+    local.get $width'2
     i32.add
-    local.tee $t3
+    local.tee $t1
     i32.const 16
-    local.set $t4
+    local.set $t2
     if
-      local.get $t3
+      local.get $t1
       call $rt:str
-      local.set $t4
+      local.set $t2
     end
-    local.get $t4
-    local.tee $t5
-    local.get $at
-    i32.add
-    local.set $at
+    local.get $t2
+    local.tee $at'1
+    local.set $at'2
     block
-      loop
-        local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining'1
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
+      block
+        local.get $at'2
+        local.get $width'1
         i32.add
-        i32.store8 $heap
-        local.get $remaining'1
-        i64.const 10
-        i64.div_u
-        local.tee $remaining'1
-        i64.const 0
-        i64.eq
-        br_if 1
-        br 0
+        local.set $width'1
+        block
+          loop
+            local.get $width'1
+            i32.const 1
+            i32.sub
+            local.tee $width'1
+            local.get $value'1
+            i64.const 10
+            i64.rem_u
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            i32.const 48
+            i32.add
+            i32.store8 $heap
+            local.get $value'1
+            i64.const 10
+            i64.div_u
+            local.tee $value'1
+            i64.const 0
+            i64.eq
+            br_if 1
+            br 0
+          end
+        end
+        br 1
       end
     end
-    local.get $t5
-    local.get $t1
+    local.get $at'1
+    local.get $t0
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $t2
-    i32.add
-    local.get $t0
-    i32.add
-    local.set $at
     block
-      loop
-        local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
+      local.get $at'1
+      local.get $offset
+      i32.add
+      local.set $width'1
+      block
+        local.get $width'1
+        local.get $width'2
         i32.add
-        i32.store8 $heap
-        local.get $remaining'2
-        i64.const 10
-        i64.div_u
-        local.tee $remaining'2
-        i64.const 0
-        i64.eq
-        br_if 1
-        br 0
+        local.set $width'1
+        block
+          loop
+            local.get $width'1
+            i32.const 1
+            i32.sub
+            local.tee $width'1
+            local.get $value'2
+            i64.const 10
+            i64.rem_u
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            i32.const 48
+            i32.add
+            i32.store8 $heap
+            local.get $value'2
+            i64.const 10
+            i64.div_u
+            local.tee $value'2
+            i64.const 0
+            i64.eq
+            br_if 1
+            br 0
+          end
+        end
+        br 1
       end
     end
-    local.get $t4
-    local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t4
+    local.get $t2
     if
-      local.get $t4
+      local.get $t2
       call $rt:release_ref
     end
   )

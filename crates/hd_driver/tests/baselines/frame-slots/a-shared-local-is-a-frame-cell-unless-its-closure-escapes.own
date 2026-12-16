@@ -181,7 +181,7 @@ fn listed() -> usize:
 >   %19 = Read copy [$18] : u64
 >   %20 = Prim Eq [%19 0:u64] : bool
 >   %21 = Read copy [$17] : usize
->   %22 = Break L5 %21 : never
+>   %22 = Break L4 %21 : never
 >   %23 = Block - : never
 >   %24 = If %20 [%23 -] : ()
 >   %25 = Read copy [$18] : u64
@@ -201,20 +201,20 @@ fn listed() -> usize:
 >   %39 = Call std/rt.memory/store_u32[] (%38, 0:u32) : ()
 >   %40 = Read copy [$19] : usize
 >   %41 = Prim Add [%40 8:usize] : usize
->   %42 = Break L5 %41 : never
+>   %42 = Break L4 %41 : never
 >   %43 = Block - : usize
 >   %44 = Scope %43 [] : usize
 >   %45 = NewStruct [%44] : Ptr[fn() -> ()]
 >   %46 = Read copy [$14] : usize
 >   %47 = NewStruct [%45 %46] : Buffer[fn() -> ()]
->   %48 = Break L6 %47 : never
+>   %48 = Break L5 %47 : never
 >   %49 = Block - : Buffer[fn() -> ()]
 >   %50 = Scope %49 [] : Buffer[fn() -> ()]
 >   %51 = NewStruct [%50 0:usize] : List[fn() -> ()]
->   %52 = Break L7 %51 : never
+>   %52 = Break L6 %51 : never
 >   %53 = Block - : List[fn() -> ()]
 >   %54 = Scope %53 [] : List[fn() -> ()]
->   %55 = Break L8 %54 : never
+>   %55 = Break L7 %54 : never
 >   %56 = Block - : List[fn() -> ()]
 >   %57 = Scope %56 [] : List[fn() -> ()]
 >   %59 = Store [$1] %57 : ()
@@ -237,7 +237,7 @@ fn listed() -> usize:
 >   %76 = Intrinsic Empty [] : ()
 >   %77 = Call std/collections.list/impl[T] List[T].push[fn() -> ()] (%74, %75) : ()
 >   %77 keeps %75
->   %78 = Break L4 - : never
+>   %78 = Break L3 - : never
 >   %79 = Block - : ()
 >   %80 = Scope %79 [] : ()
 >   %81 = LoanEnd [%71] : ()
@@ -250,8 +250,8 @@ fn listed() -> usize:
 >   %87 = Block - : ()
 >   %88 = Store [$9] 0:usize : ()
 >   %89 = Read copy [$9] : usize
->   %90 = Break L2 %89 : never
->   %91 = Block - : usize
+>   %90 = Coerce %89 [Identity -] : usize
+>   %91 = Block %90 : usize
 >   %92 = Scope %91 [] : usize
 >   %93 = Store [$5] %92 : ()
 >   %94 = Read copy [$5] : usize
@@ -274,7 +274,7 @@ fn listed() -> usize:
 >   %111 = Block - : Ptr[fn() -> ()]
 >   %112 = Scope %111 [] : Ptr[fn() -> ()]
 >   %113 = Call std/rt.memory/impl[T] Ptr[T].as_ref[fn() -> ()] (%112) : &(fn() -> ())
->   %114 = Break L3 %113 : never
+>   %114 = Break L2 %113 : never
 >   %115 = Block - : &(fn() -> ())
 >   %116 = Scope %115 [] : &(fn() -> ())
 >   %117 = Read copy [*%116] : fn() -> ()
@@ -391,8 +391,8 @@ fn captured() -> usize:
 >   local $8 n: *mut usize [read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
->   %44 = Drop [$0] : ()
->   %45 = Block %42 : usize
+>   %47 = Drop [$0] : ()
+>   %48 = Block %45 : usize
     let mut inc = fn() -> void: n += 1
 >   %2 = Retain %9 Entry captures #0 : ()
 >   %3 = Read copy [$0] : usize
@@ -418,7 +418,7 @@ fn captured() -> usize:
 >   %19 = Read copy [*$8] : usize
 >   %20 = Prim Add [%19 1:usize] : usize
 >   %21 = Store [*$8] %20 : ()
->   %22 = Break L2 - : never
+>   %22 = Break L1 - : never
 >   %23 = Block - : ()
 >   %24 = Scope %23 [] : ()
 >   %25 = Read borrow [$1] : closure fn() -> ()
@@ -428,19 +428,22 @@ fn captured() -> usize:
 >   %29 = Read copy [*$5] : usize
 >   %30 = Prim Add [%29 1:usize] : usize
 >   %31 = Store [*$5] %30 : ()
->   %32 = Break L1 - : never
+>   %32 = Block - : ()
 >   %33 = Block - : ()
 >   %34 = Scope %33 [] : ()
->   %35 = Block - : ()
+>   %35 = Break L0 - : never
 >   %36 = Block - : ()
 >   %37 = Scope %36 [] : ()
->   %38 = Break L0 - : never
+>   %38 = Block - : ()
 >   %39 = Block - : ()
 >   %40 = Scope %39 [] : ()
->   %41 = Drop [$1] : ()
+>   %41 = Break L0 - : never
+>   %42 = Block - : ()
+>   %43 = Scope %42 [] : ()
+>   %44 = Drop [$1] : ()
     n
->   %42 = Read copy [$0] : usize
->   %43 = Drop [$0] : ()
+>   %45 = Read copy [$0] : usize
+>   %46 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   storage sub 0: $0 slot

@@ -2,9 +2,9 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "unique[List[i32]]" (func $"unique[List[i32]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -17,7 +17,7 @@
     i32.const 1
     i32.add
   )
-  (func $moved (param $size i32) (result i32) (local $block i32) (local $t0 i32)
+  (func $moved (param $size i32) (result i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
     ;; 23 |     items := [size, size]
     global.get $stack
     global.get $stack_limit
@@ -44,27 +44,110 @@
     local.get $block
     i32.const 8
     i32.add
-    local.tee $block
+    i32.const 2
+    local.set $block
+    local.set $t1
+    local.get $t1
     local.get $size
     i32.store $heap
-    local.get $block
+    i32.const 1
+    local.set $t2
+    i32.const 2
+    local.get $t2
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $t2
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 95 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t2
+      i32.const 1
+      i32.add
+      local.set $block
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=80
+      local.get $t0
+      local.get $t1
+      i32.store $heap offset=88
+      local.get $t0
+      i32.const 2
+      i32.store $heap offset=92
+      local.get $t0
+      local.get $t2
+      i32.store $heap offset=96
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=100
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=104
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=108
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=112
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=116
+      local.get $t0
+      i32.const 88
+      i32.add
+      local.get $block
+      call $"impl[T] List[T].reserve_for[i32]"
+      local.get $t0
+      i32.load $heap offset=88
+      local.get $t0
+      i32.load $heap offset=92
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=88
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=92
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=96
+      local.set $block
+      local.set $t1
+    end
+    local.get $t1
+    local.get $t2
+    i32.const 4
+    i32.mul
+    i32.add
     local.get $size
-    i32.store $heap offset=4
+    i32.store $heap
+    local.get $t2
+    i32.const 1
+    i32.add
+    local.set $t2
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $block
+    local.get $t1
     i32.store $heap offset=8
     ;; 24 |     run(fn() -> usize: items.len())
     local.get $t0
     ;; 23 |     items := [size, size]
-    i32.const 2
+    local.get $block
     ;; 24 |     run(fn() -> usize: items.len())
     i32.store $heap offset=12
     local.get $t0
     ;; 23 |     items := [size, size]
-    i32.const 2
+    local.get $t2
     ;; 24 |     run(fn() -> usize: items.len())
     i32.store $heap offset=16
     local.get $t0

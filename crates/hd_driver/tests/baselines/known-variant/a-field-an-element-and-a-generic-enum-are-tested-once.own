@@ -120,9 +120,9 @@ pub fn element(xs: List[Shape], i: usize) -> i64:
 >   %43 = Block - : ()
 >   %44 = Block - : ()
 >   %45 = Read copy [$0 .len] : usize
->   %46 = Break L1 %45 : never
->   %47 = Block - : usize
->   %48 = Scope %47 [] : usize
+>   %46 = Break L1 - : never
+>   %47 = Block - : ()
+>   %48 = Scope %47 [] : ()
 >   %49 = Block - : ()
 >   %50 = Unreachable  : never
 >   %51 = Block - : never

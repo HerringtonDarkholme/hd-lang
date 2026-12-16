@@ -3315,6 +3315,7 @@
 )
 == @build: v8 release
 (module
+  ;; @helper std/time/checked_point_add: inlined or removed by this build
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "check_equal[i64]" (func $"check_equal[i64]" (param i64 i64 i32 i32)))
   (import "fixture" "check_equal[u32]" (func $"check_equal[u32]" (param i32 i32 i32 i32)))
@@ -3326,75 +3327,13 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "f64_text" (func $f64_text (param f64) (result i32 i32)))
+  (import "fixture" "impl Timestamp.checked_add" (func $"impl Timestamp.checked_add" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 22 funcref))
-  (func $checked_point_add (param $t2 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32)
-    ;; (no span)
-    local.get $t0
-    local.get $t1
-    i64.const 1000000000
-    i64.rem_s
-    i32.wrap_i64
-    i32.add
-    local.set $t0
-    local.get $t1
-    i64.const 1000000000
-    i64.div_s
-    local.get $t0
-    i32.const 1000000000
-    i32.ge_u
-    i64.extend_i32_u
-    i64.add
-    local.set $t1
-    block
-      block
-        local.get $t1
-        i64.const 0
-        i64.gt_s
-        if
-          local.get $t2
-          i64.const 9223372036854775807
-          local.get $t1
-          i64.sub
-          i64.gt_s
-          br_if 1
-        end
-        local.get $t1
-        i64.const 0
-        i64.lt_s
-        if
-          local.get $t2
-          i64.const -9223372036854775808
-          local.get $t1
-          i64.sub
-          i64.lt_s
-          br_if 1
-        end
-        local.get $t2
-        local.get $t1
-        i64.add
-        local.set $t2
-        br 1
-      end
-      block
-        i32.const 0
-        i64.const 0
-        i32.const 0
-        return
-      end
-    end
-    local.get $t0
-    i32.const 1000000000
-    i32.rem_u
-    local.set $t0
-    i32.const 1
-    local.get $t2
-    local.get $t0
-  )
   (func $main (local $t1 f64) (local $start.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $text.0 i32) (local $t0 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     global.get $stack
@@ -3806,7 +3745,7 @@
       i64.const 0
       i64.ne
       if
-        i32.const 1514 ;; &"Duration::from_secs_f64 with NaN"
+        i32.const 1559 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
         i32.const 20
         call_indirect $table0 (param i32 i32)
@@ -3840,7 +3779,7 @@
         end
         local.get $t7
         local.tee $t8
-        i32.const 1546 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 1591 ;; &"Duration::from_secs_f64 with a negative value: "
         i32.const 47
         memory.copy $heap $heap
         local.get $t8
@@ -3865,9 +3804,9 @@
     i64.const 2047
     i64.eq
     if
-      i32.const 1593 ;; &"integer-overflow"
+      i32.const 964 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1609 ;; &"Duration::from_secs_f64 with an infinite value"
+      i32.const 1638 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
       i32.const 17
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -3970,7 +3909,7 @@
         end
         local.get $t7
         local.tee $t8
-        i32.const 1655 ;; &"Duration::from_secs_f64 overflows: "
+        i32.const 1684 ;; &"Duration::from_secs_f64 overflows: "
         i32.const 35
         memory.copy $heap $heap
         local.get $t8
@@ -3984,7 +3923,7 @@
           local.get $t5
           call $rt:release_ref
         end
-        i32.const 1593 ;; &"integer-overflow"
+        i32.const 964 ;; &"integer-overflow"
         i32.const 16
         local.get $t7
         local.get $t6
@@ -4094,9 +4033,9 @@
           i32.eqz
           br_if 1
         end
-        i32.const 1593 ;; &"integer-overflow"
+        i32.const 964 ;; &"integer-overflow"
         i32.const 16
-        i32.const 1690 ;; &"Duration::from_secs_f64 overflows"
+        i32.const 1719 ;; &"Duration::from_secs_f64 overflows"
         i32.const 33
         i32.const 17
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -4154,9 +4093,9 @@
           i32.eqz
           br_if 1
         end
-        i32.const 1593 ;; &"integer-overflow"
+        i32.const 964 ;; &"integer-overflow"
         i32.const 16
-        i32.const 1690 ;; &"Duration::from_secs_f64 overflows"
+        i32.const 1719 ;; &"Duration::from_secs_f64 overflows"
         i32.const 33
         i32.const 17
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -4197,7 +4136,7 @@
       end
       local.get $t7
       local.tee $t8
-      i32.const 1655 ;; &"Duration::from_secs_f64 overflows: "
+      i32.const 1684 ;; &"Duration::from_secs_f64 overflows: "
       i32.const 35
       memory.copy $heap $heap
       local.get $t8
@@ -4211,7 +4150,7 @@
         local.get $t5
         call $rt:release_ref
       end
-      i32.const 1593 ;; &"integer-overflow"
+      i32.const 964 ;; &"integer-overflow"
       i32.const 16
       local.get $t7
       local.get $t6
@@ -4281,9 +4220,9 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1593 ;; &"integer-overflow"
+      i32.const 964 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1690 ;; &"Duration::from_secs_f64 overflows"
+      i32.const 1719 ;; &"Duration::from_secs_f64 overflows"
       i32.const 33
       i32.const 17
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -4298,32 +4237,18 @@
       local.get $t1
     end
   )
-  (func $moved (param $point.seconds i64) (param $point.nanos i32) (param $delay i64) (result i64 i32) (local $t1 i32) (local $value.0'1 i64) (local $value.1'1 i32) (local $t0 i32) (local $t2 i32) (local $value.0'2 i64) (local $value.1'2 i32)
+  (func $moved (param $point.seconds i64) (param $point.nanos i32) (param $delay i64) (result i64 i32) (local $t0 i32) (local $t1 i32) (local $value.0 i64) (local $value.1 i32)
     ;; 13 |     point.checked_add(delay).unwrap().checked_sub(delay).unwrap()
     local.get $point.seconds
     local.get $point.nanos
     local.get $delay
-    call $checked_point_add
+    call $"impl Timestamp.checked_add"
     local.set $point.nanos
     local.set $point.seconds
     local.set $t0
     block
       block
         local.get $t0
-        i32.eqz
-        br_if 0
-        local.get $point.seconds
-        local.get $point.nanos
-        local.set $value.1'1
-        local.set $value.0'1
-        i32.const 1
-        local.set $t1
-        br 1
-      end
-    end
-    block
-      block
-        local.get $t1
         i32.eqz
         br_if 0
         br 1
@@ -4334,34 +4259,34 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    local.get $value.0'1
-    local.get $value.1'1
+    local.get $point.seconds
+    local.get $point.nanos
     local.get $delay
     call $checked_point_sub
     local.set $point.nanos
     local.set $point.seconds
-    local.set $t1
+    local.set $t0
     block
       block
-        local.get $t1
+        local.get $t0
         i32.eqz
         br_if 0
         local.get $point.seconds
         local.get $point.nanos
-        local.set $value.1'2
-        local.set $value.0'2
+        local.set $value.1
+        local.set $value.0
         i32.const 1
-        local.set $t2
+        local.set $t1
         br 1
       end
     end
     block
       block
-        local.get $t2
+        local.get $t1
         i32.eqz
         br_if 0
-        local.get $value.0'2
-        local.get $value.1'2
+        local.get $value.0
+        local.get $value.1
         return
       end
       i32.const 2433 ;; &"called `Option::unwrap()` on a `None` value"

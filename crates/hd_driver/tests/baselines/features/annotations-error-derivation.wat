@@ -89,7 +89,7 @@
     ;; 25 | @error
     local.get $t0
   )
-  (func $"impl Display for YamlError.to_string" (param $self i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32) (local $t2 i32)
+  (func $"impl Display for YamlError.to_string" (param $self i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $at i32) (local $t2 i32)
     ;; 15 |         "bad yaml at line ${self.line}"
     local.get $self
     i64.load $heap
@@ -127,7 +127,7 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $destination
+    local.tee $at
     local.tee $t2
     i64.const 2334393380926157921
     i64.store $heap offset=9 align=1
@@ -140,61 +140,66 @@
     local.get $t2
     i64.const 7813008101420065122
     i64.store $heap align=1
-    local.get $destination
-    i32.const 17
-    i32.add
-    local.set $destination
-    local.get $value'1
-    i64.const 0
-    i64.lt_s
-    if (result i64)
-      i64.const 0
-      local.get $value'1
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-    else
-      local.get $value'1
-    end
-    local.set $value'2
-    local.get $destination
-    local.get $self
-    i32.add
-    local.set $self
     block
-      loop
-        local.get $self
-        i32.const 1
-        i32.sub
-        local.tee $self
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
+      local.get $at
+      i32.const 17
+      i32.add
+      local.set $at
+      block
+        local.get $value'1
         i64.const 0
-        i64.eq
-        br_if 1
-        br 0
+        i64.lt_s
+        if (result i64)
+          i64.const 0
+          local.get $value'1
+          i64.const 1
+          i64.add
+          i64.sub
+          i64.const 1
+          i64.add
+        else
+          local.get $value'1
+        end
+        local.set $value'2
+        local.get $at
+        local.get $self
+        i32.add
+        local.set $self
+        block
+          loop
+            local.get $self
+            i32.const 1
+            i32.sub
+            local.tee $self
+            local.get $value'2
+            i64.const 10
+            i64.rem_u
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            i32.const 48
+            i32.add
+            i32.store8 $heap
+            local.get $value'2
+            i64.const 10
+            i64.div_u
+            local.tee $value'2
+            i64.const 0
+            i64.eq
+            br_if 1
+            br 0
+          end
+        end
+        local.get $value'1
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $at
+          i32.const 45
+          i32.store8 $heap
+        end
+        br 1
       end
-    end
-    local.get $value'1
-    i64.const 0
-    i64.lt_s
-    if
-      local.get $destination
-      i32.const 45
-      i32.store8 $heap
     end
     local.get $t1
     local.get $t0

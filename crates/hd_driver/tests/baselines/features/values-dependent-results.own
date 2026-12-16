@@ -27,8 +27,8 @@ fn first_name(us: &List[User]) -> &string:
 >   %2 = Block - : ()
 >   %3 = Store [$7] 0:usize : ()
 >   %4 = Read copy [$7] : usize
->   %5 = Break L2 %4 : never
->   %6 = Block - : usize
+>   %5 = Coerce %4 [Identity -] : usize
+>   %6 = Block %5 : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Store [$3] %7 : ()
 >   %9 = Read copy [$3] : usize
@@ -51,7 +51,7 @@ fn first_name(us: &List[User]) -> &string:
 >   %26 = Block - : Ptr[User]
 >   %27 = Scope %26 [] : Ptr[User]
 >   %28 = Call std/rt.memory/impl[T] Ptr[T].as_ref[User] (%27) : &User
->   %29 = Break L3 %28 : never
+>   %29 = Break L2 %28 : never
 >   %30 = Block - : &User
 >   %31 = Scope %30 [] : &User
 >   %32 = Ref local [*%31 .name] : &string
@@ -97,8 +97,8 @@ fn read_list(us: List[User]) -> usize:
 >   %2 = Block - : ()
 >   %3 = Store [$9] 0:usize : ()
 >   %4 = Read copy [$9] : usize
->   %5 = Break L3 %4 : never
->   %6 = Block - : usize
+>   %5 = Coerce %4 [Identity -] : usize
+>   %6 = Block %5 : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Store [$5] %7 : ()
 >   %9 = Read copy [$5] : usize
@@ -121,14 +121,14 @@ fn read_list(us: List[User]) -> usize:
 >   %26 = Block - : Ptr[User]
 >   %27 = Scope %26 [] : Ptr[User]
 >   %28 = Call std/rt.memory/impl[T] Ptr[T].as_ref[User] (%27) : &User
->   %29 = Break L4 %28 : never
+>   %29 = Break L3 %28 : never
 >   %30 = Block - : &User
 >   %31 = Scope %30 [] : &User
 >   %32 = Ref local [*%31 .name] : &string
 >   %33 = LoanBegin %32 #0 : ()
 >   %34 = LoanClose %33 : ()
 >   %35 = LoanEnd [%31] : ()
->   %36 = Break L5 %32 : never
+>   %36 = Break L4 %32 : never
 >   %37 = Block - : &string
 >   %38 = Scope %37 [] : &string
 >   %39 = Read borrow [*%38] : string

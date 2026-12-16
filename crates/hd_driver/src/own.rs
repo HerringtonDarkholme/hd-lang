@@ -1436,6 +1436,64 @@ impl OwnCx for Env<'_> {
 }
 
 impl Env<'_> {
+    /// User Drop and a counted access are separate effects. Cache each packed
+    /// place once: O(rows + distinct projection words), with existing cached
+    /// field-type queries and no recursive type/provenance search.
+    fn discard_dead(
+        &self,
+        b: &mut Body,
+        quiet: &dyn Fn(&Body, usize) -> bool,
+        drops: &dyn Fn(Ty) -> bool,
+    ) {
+        let places = std::cell::RefCell::new(hd_base::HashMap::default());
+        let access = |body: &Body, i: usize| {
+            if !matches!(body.tags[i], hd_tir::Tag::Read | hd_tir::Tag::Ref) {
+                return OwnCx::counted(self, body.ty[i]);
+            }
+            let word = body.data[i][0];
+            *places
+                .borrow_mut()
+                .entry(word)
+                .or_insert_with(|| self.checked_dead_access(body, word))
+        };
+        hd_opt::dead::run(b, quiet, drops, &access);
+    }
+
+    fn checked_dead_access(&self, b: &Body, word: u32) -> bool {
+        use hd_tir::ir::{Proj, Root};
+        let p = b.view(word);
+        let mut ty = match p.root {
+            Root::Local(l) => b.local_ty[l as usize],
+            Root::Value(v) => b.ty[v as usize],
+            Root::Global(_, ty) => ty,
+            _ => return true,
+        };
+        let mut variant = None;
+        for step in p.steps(b) {
+            match step {
+                Proj::Deref => {
+                    let TyData::Ref { inner, counted, .. } = self.run.pool.get(ty) else {
+                        return true;
+                    };
+                    if counted {
+                        return true;
+                    }
+                    ty = inner;
+                    variant = None;
+                }
+                Proj::Variant(v) => variant = Some(v),
+                Proj::Field(field) => {
+                    let Some(next) = self.own_place_part(PlacePart { ty, variant, field }) else {
+                        return true;
+                    };
+                    ty = next;
+                    variant = None;
+                }
+            }
+        }
+        false
+    }
+
     /// Runs `f` in the ownership view: as ownership work ([`OwnWork`]),
     /// over the run's layout cache, never a link's
     /// ([`hd_layout::cached_apart_for_run`]). The run memoizes the policy
@@ -2970,8 +3028,9 @@ impl InlineEnv for Env<'_> {
         if self.run.known_ctor {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let payload = self.run.syms.intern("$payload");
-            let mapped =
-                hd_opt::known_ctor::map_returns(copy, &copies, &|t| self.holds_drop(t) == Tri::No);
+            let mapped = hd_opt::known_ctor::map_returns(copy, &copies, &|t| {
+                !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No
+            });
             let threaded = hd_opt::known_ctor::run(copy, &copies, payload).ok()? || mapped;
             if threaded && self.run.const_fold {
                 // The site's first fold precedes threading. Normalize the
@@ -2996,7 +3055,7 @@ impl InlineEnv for Env<'_> {
                                 )
                         )
                 };
-                hd_opt::dead::run(copy, &quiet, &drops);
+                self.discard_dead(copy, &quiet, &drops);
             }
             hd_opt::control::run(copy).ok()?;
         }
@@ -4041,7 +4100,9 @@ impl Env<'_> {
         if self.run.known_ctor && inlined {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let payload = self.run.syms.intern("$payload");
-            hd_opt::known_ctor::map_returns(body, &copies, &|t| self.holds_drop(t) == Tri::No);
+            hd_opt::known_ctor::map_returns(body, &copies, &|t| {
+                !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No
+            });
             hd_opt::known_ctor::run(body, &copies, payload)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
@@ -4117,7 +4178,7 @@ impl Env<'_> {
                             )
                     )
             };
-            hd_opt::dead::run(body, &quiet, &drops);
+            self.discard_dead(body, &quiet, &drops);
             if expanded {
                 let next = hd_opt::inline::fold_initializers(self, body, hash);
                 if next != hash {
@@ -4125,7 +4186,7 @@ impl Env<'_> {
                     if let Some(folded) = hd_mono::defaults::fold(body, &shapes, true) {
                         *body = folded;
                     }
-                    hd_opt::dead::run(body, &quiet, &drops);
+                    self.discard_dead(body, &quiet, &drops);
                 }
             }
             // Sinking arithmetic past a reservation must never delay an
@@ -4156,7 +4217,7 @@ impl Env<'_> {
                 if full_copy::forward(body, &memory, &|b, word| self.room_pointer(b, word))
                     .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
                 {
-                    hd_opt::dead::run(body, &quiet, &drops);
+                    self.discard_dead(body, &quiet, &drops);
                 }
                 // Only ordinary writes to fresh storage and its
                 // deallocator can go. Atomics and copies may observe
@@ -4173,7 +4234,7 @@ impl Env<'_> {
                     }
                 };
                 if hd_opt::dead::allocations(body, &plain, &drops) {
-                    hd_opt::dead::run(body, &quiet, &drops);
+                    self.discard_dead(body, &quiet, &drops);
                 }
             }
         }

@@ -1211,127 +1211,132 @@
                 call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
                 local.set $count
                 local.set $self.buffer.capacity
-                local.get $self.buffer.capacity
-                i32.eqz
-                br_if 1
-                local.get $self.buffer.capacity
-                local.get $count
-                call $fetch'2
-                local.set $self.buffer.capacity
-                local.get $self.buffer.ptr
-                local.get $keys.buffer.ptr
-                i32.le_u
-                if
-                  i32.const -1
-                  local.get $keys.buffer.ptr
-                  i32.sub
-                  local.set $count
-                  i32.const 1
-                  local.get $count
-                  i32.gt_u
-                  if
-                    i32.const 16 ;; &"heap-exhausted"
-                    i32.const 14
-                    i32.const 95 ;; &"collection capacity does not fit the address space"
-                    i32.const 50
-                    i32.const 14
-                    call_indirect $table0 (param i32 i32 i32 i32)
-                    unreachable
-                  end
-                  local.get $keys.buffer.ptr
-                  i32.const 1
-                  i32.add
-                  local.set $count
-                  local.get $self.buffer.ptr
-                  local.set $t4
-                  i32.const 32
-                  i32.const -2147483647
-                  call $rt:new/class-3
-                  local.tee $self.buffer.ptr
-                  local.get $t3
-                  i32.store $heap
-                  local.get $self.buffer.ptr
-                  local.get $t4
-                  i32.store $heap offset=4
-                  local.get $self.buffer.ptr
-                  local.get $keys.buffer.ptr
-                  i32.store $heap offset=8
-                  local.get $self.buffer.ptr
-                  i32.const 1
-                  i32.store $heap offset=12
-                  local.get $self.buffer.ptr
-                  i32.const 1
-                  i32.store $heap offset=16
-                  local.get $self.buffer.ptr
-                  i32.const 1
-                  i32.store $heap offset=20
-                  local.get $self.buffer.ptr
-                  i32.const 1
-                  i32.store $heap offset=24
-                  local.get $self.buffer.ptr
-                  i32.const 1
-                  i32.store $heap offset=28
-                  local.get $self.buffer.ptr
-                  local.get $count
-                  call $"impl[T] List[T].reserve_for[Suspend[string]]"
-                  local.get $self.buffer.ptr
-                  i32.const 0
-                  i32.store $heap offset=12
-                  local.get $self.buffer.ptr
-                  i32.const 0
-                  i32.store $heap offset=16
-                  local.get $self.buffer.ptr
-                  i32.const 0
-                  i32.store $heap offset=20
-                  local.get $self.buffer.ptr
-                  i32.const 0
-                  i32.store $heap offset=24
-                  local.get $self.buffer.ptr
-                  i32.const 0
-                  i32.store $heap offset=28
-                  local.get $self.buffer.ptr
-                  i32.load $heap
-                  local.get $self.buffer.ptr
-                  i32.load $heap offset=4
-                  local.get $self.buffer.ptr
-                  local.get $t1
-                  i32.load $heap offset=16
-                  i32.store $heap
-                  local.get $self.buffer.ptr
-                  local.get $t1
-                  i32.load $heap offset=20
-                  i32.store $heap offset=4
-                  local.get $self.buffer.ptr
-                  local.get $t1
-                  i32.load $heap offset=24
-                  i32.store $heap offset=8
-                  local.get $self.buffer.ptr
-                  if
+                block
+                  block
+                    local.get $self.buffer.capacity
+                    i32.eqz
+                    br_if 3
+                    local.get $self.buffer.capacity
+                    local.get $count
+                    call $fetch'2
+                    local.set $self.buffer.capacity
                     local.get $self.buffer.ptr
-                    i32.const 8
-                    i32.sub
-                    i32.load $heap
-                    global.get $tracing
-                    i32.or
+                    local.get $keys.buffer.ptr
+                    i32.le_u
                     if
+                      i32.const -1
+                      local.get $keys.buffer.ptr
+                      i32.sub
+                      local.set $count
+                      i32.const 1
+                      local.get $count
+                      i32.gt_u
+                      if
+                        i32.const 16 ;; &"heap-exhausted"
+                        i32.const 14
+                        i32.const 95 ;; &"collection capacity does not fit the address space"
+                        i32.const 50
+                        i32.const 14
+                        call_indirect $table0 (param i32 i32 i32 i32)
+                        unreachable
+                      end
+                      local.get $keys.buffer.ptr
+                      i32.const 1
+                      i32.add
+                      local.set $count
                       local.get $self.buffer.ptr
-                      call $rt:release_ref'2
+                      local.set $t4
+                      i32.const 32
+                      i32.const -2147483647
+                      call $rt:new/class-3
+                      local.tee $self.buffer.ptr
+                      local.get $t3
+                      i32.store $heap
+                      local.get $self.buffer.ptr
+                      local.get $t4
+                      i32.store $heap offset=4
+                      local.get $self.buffer.ptr
+                      local.get $keys.buffer.ptr
+                      i32.store $heap offset=8
+                      local.get $self.buffer.ptr
+                      i32.const 1
+                      i32.store $heap offset=12
+                      local.get $self.buffer.ptr
+                      i32.const 1
+                      i32.store $heap offset=16
+                      local.get $self.buffer.ptr
+                      i32.const 1
+                      i32.store $heap offset=20
+                      local.get $self.buffer.ptr
+                      i32.const 1
+                      i32.store $heap offset=24
+                      local.get $self.buffer.ptr
+                      i32.const 1
+                      i32.store $heap offset=28
+                      local.get $self.buffer.ptr
+                      local.get $count
+                      call $"impl[T] List[T].reserve_for[Suspend[string]]"
+                      local.get $self.buffer.ptr
+                      i32.const 0
+                      i32.store $heap offset=12
+                      local.get $self.buffer.ptr
+                      i32.const 0
+                      i32.store $heap offset=16
+                      local.get $self.buffer.ptr
+                      i32.const 0
+                      i32.store $heap offset=20
+                      local.get $self.buffer.ptr
+                      i32.const 0
+                      i32.store $heap offset=24
+                      local.get $self.buffer.ptr
+                      i32.const 0
+                      i32.store $heap offset=28
+                      local.get $self.buffer.ptr
+                      i32.load $heap
+                      local.get $self.buffer.ptr
+                      i32.load $heap offset=4
+                      local.get $self.buffer.ptr
+                      local.get $t1
+                      i32.load $heap offset=16
+                      i32.store $heap
+                      local.get $self.buffer.ptr
+                      local.get $t1
+                      i32.load $heap offset=20
+                      i32.store $heap offset=4
+                      local.get $self.buffer.ptr
+                      local.get $t1
+                      i32.load $heap offset=24
+                      i32.store $heap offset=8
+                      local.get $self.buffer.ptr
+                      if
+                        local.get $self.buffer.ptr
+                        i32.const 8
+                        i32.sub
+                        i32.load $heap
+                        global.get $tracing
+                        i32.or
+                        if
+                          local.get $self.buffer.ptr
+                          call $rt:release_ref'2
+                        end
+                      end
+                      local.set $self.buffer.ptr
+                      local.set $t3
                     end
+                    local.get $t3
+                    local.get $keys.buffer.ptr
+                    i32.const 4
+                    i32.mul
+                    i32.add
+                    local.get $self.buffer.capacity
+                    i32.store $heap
+                    local.get $keys.buffer.ptr
+                    i32.const 1
+                    i32.add
+                    local.set $keys.buffer.ptr
+                    br 1
                   end
-                  local.set $self.buffer.ptr
-                  local.set $t3
                 end
-                local.get $t3
-                local.get $keys.buffer.ptr
-                i32.const 4
-                i32.mul
-                i32.add
-                local.get $self.buffer.capacity
-                i32.store $heap
-                local.get $keys.buffer.ptr
-                i32.const 1
-                i32.add
-                local.set $keys.buffer.ptr
                 br 0
               end
             end

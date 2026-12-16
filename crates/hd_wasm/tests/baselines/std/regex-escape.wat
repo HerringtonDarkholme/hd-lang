@@ -719,33 +719,44 @@
         local.get $t4
         call $is_meta_character
         if
-          i32.const 1
-          local.get $t2
-          i32.load $heap offset=4
-          local.get $t2
-          i32.load $heap offset=8
-          i32.sub
-          i32.gt_u
-          if
-            local.get $t2
-            i32.const 1
-            call $"impl TextBuffer #2.grow_bytes"
-          end
-          local.get $t2
-          i32.load $heap offset=8
+          i32.const 573 ;; &"\\"
           local.set $t3
-          local.get $t2
-          i32.load $heap
-          local.get $t3
-          i32.add
-          i32.const 92
-          i32.store8 $heap
-          local.get $t2
-          local.get $t2
-          i32.load $heap offset=8
-          i32.const 1
-          i32.add
-          i32.store $heap offset=8
+          block
+            block
+              i32.const 1
+              local.get $t2
+              i32.load $heap offset=4
+              local.get $t2
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $t2
+                i32.const 1
+                call $"impl TextBuffer #2.grow_bytes"
+              end
+              local.get $t2
+              i32.load $heap offset=8
+              local.set $t1
+              local.get $t2
+              i32.load $heap
+              local.get $t1
+              i32.add
+              local.get $t3
+              i32.load8_u $heap
+              i32.store8 $heap
+              block
+                local.get $t2
+                local.get $t2
+                i32.load $heap offset=8
+                i32.const 1
+                i32.add
+                i32.store $heap offset=8
+                br 2
+              end
+              br 1
+            end
+          end
         end
         local.get $t2
         local.get $t4

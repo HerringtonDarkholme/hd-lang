@@ -179,25 +179,28 @@
           i32.const 0
           i32.store8 $heap
     ;; 29 |         k[i] = 0
-          local.get $value
-          local.get $k
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            i32.const 239 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 258 ;; &"list index out of bounds"
-            i32.const 24
+          block
+            local.get $value
+            local.get $k
+            i32.load $heap offset=8
+            i32.ge_u
+            if
+              i32.const 239 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 258 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $k
+            i32.load $heap
+            local.get $value
+            i32.add
             i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
+            i32.store8 $heap
+            br 2
           end
-          local.get $k
-          i32.load $heap
-          local.get $value
-          i32.add
-          i32.const 0
-          i32.store8 $heap
     ;; 20 |     for i in 0..n:
           br 1
         end

@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $run (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $tape i32) (result i32) (local $t0 i32)
+  (func $run (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $tape i32) (result i32) (local $t0 i32) (local $sum i32) (local $at i32) (local $t4 i32)
     ;; 27 |     total(&names, tape)
     global.get $stack
     global.get $stack_limit
@@ -53,12 +53,57 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.get $tape
-    call $total
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    block
+      loop
+        local.get $t2
+        local.tee $at
+        local.get $t1
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $t2
+        local.get $t3
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
+        local.get $sum
+        local.get $tape
+        i32.load $heap
+        local.get $tape
+        i32.load $heap offset=4
+        i32.eq
+        i32.add
+        local.set $sum
+        local.get $tape
+        i32.load $heap
+        local.set $t4
+        local.get $at
+        i32.load $heap offset=4
+        local.set $at
+        local.get $tape
+        local.get $t4
+        local.get $at
+        i32.add
+        i32.store $heap
+        br 0
+      end
+    end
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[string]]"
+    local.get $sum
     local.get $t0
     i32.const 40
     i32.add
@@ -72,7 +117,7 @@
     i32.load $heap offset=4
     i32.eq
   )
-  (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $tape i32) (result i32)
+  (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $at i32) (local $t3 i32)
     ;; 30 |     total(&groups[0], tape)
     i32.const 0
     local.get $groups.len
@@ -87,12 +132,57 @@
       unreachable
     end
     local.get $groups.buffer.ptr
-    local.get $tape
-    call $total
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $groups.buffer.ptr
+    i32.const 0
+    local.set $t1
+    local.set $t2
+    block
+      loop
+        local.get $t1
+        local.tee $at
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $t1
+        local.get $t2
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
+        local.get $sum
+        local.get $tape
+        i32.load $heap
+        local.get $tape
+        i32.load $heap offset=4
+        i32.eq
+        i32.add
+        local.set $sum
+        local.get $tape
+        i32.load $heap
+        local.set $t3
+        local.get $at
+        i32.load $heap offset=4
+        local.set $at
+        local.get $tape
+        local.get $t3
+        local.get $at
+        i32.add
+        i32.store $heap
+        br 0
+      end
+    end
     local.get $groups.buffer.ptr
     local.get $groups.buffer.capacity
     local.get $groups.len
     call $rt:release_spilled
+    local.get $sum
   )
   (func $total (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $at i32) (local $t2 i32)
     ;; 20 |     for item in items:

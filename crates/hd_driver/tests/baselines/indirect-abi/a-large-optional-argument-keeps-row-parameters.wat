@@ -283,12 +283,12 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at i32) (local $t1 i32) (local $t0 i32) (local $remaining i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width i32) (local $at i32) (local $t1 i32) (local $t0 i32) (local $remaining i64)
     ;; ...
     ;; 27 |     println("${finish(opts)}")
     i64.const 0
     call $unsigned_width
-    local.tee $at
+    local.tee $width
     local.tee $t0
     i32.const 16
     local.set $t1
@@ -298,32 +298,39 @@
       local.set $t1
     end
     local.get $t1
-    local.get $at
-    i32.add
     local.set $at
     block
-      loop
+      block
         local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
+        local.get $width
         i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.const 0
-        i64.eq
-        br_if 1
-        br 0
+        local.set $width
+        block
+          loop
+            local.get $width
+            i32.const 1
+            i32.sub
+            local.tee $width
+            local.get $remaining
+            i64.const 10
+            i64.rem_u
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            i32.const 48
+            i32.add
+            i32.store8 $heap
+            local.get $remaining
+            i64.const 10
+            i64.div_u
+            local.tee $remaining
+            i64.const 0
+            i64.eq
+            br_if 1
+            br 0
+          end
+        end
+        br 1
       end
     end
     local.get $t1
@@ -340,12 +347,12 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at i32) (local $t1 i32) (local $t0 i32) (local $remaining i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width i32) (local $at i32) (local $t1 i32) (local $t0 i32) (local $remaining i64)
     ;; ...
     ;; 27 |     println("${finish(opts)}")
     i64.const 0
     call $unsigned_width
-    local.tee $at
+    local.tee $width
     local.tee $t0
     i32.const 16
     local.set $t1
@@ -355,32 +362,39 @@
       local.set $t1
     end
     local.get $t1
-    local.get $at
-    i32.add
     local.set $at
     block
-      loop
+      block
         local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
+        local.get $width
         i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.const 0
-        i64.eq
-        br_if 1
-        br 0
+        local.set $width
+        block
+          loop
+            local.get $width
+            i32.const 1
+            i32.sub
+            local.tee $width
+            local.get $remaining
+            i64.const 10
+            i64.rem_u
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            i32.const 48
+            i32.add
+            i32.store8 $heap
+            local.get $remaining
+            i64.const 10
+            i64.div_u
+            local.tee $remaining
+            i64.const 0
+            i64.eq
+            br_if 1
+            br 0
+          end
+        end
+        br 1
       end
     end
     local.get $t1

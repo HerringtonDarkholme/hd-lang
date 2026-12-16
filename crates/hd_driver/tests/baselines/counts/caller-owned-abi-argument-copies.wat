@@ -3,25 +3,25 @@
   (import "fixture" "impl Sample for string.seed" (func $"impl Sample for string.seed" (param i32) (result i32 i32)))
   (import "fixture" "impl[S] Source[S] for Seeds.member[(string, i32), string]" (func $"impl[S] Source[S] for Seeds.member[(string, i32), string]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $t0 i32) (local $size i32) (local $value.0 i32)
+  (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $t1 i32) (local $t0 i32) (local $size i32)
     ;; ...
     ;; 50 |         match s.member(h, .Some(F::seed(7))):
     i32.const 7
     call $"impl Sample for string.seed"
-    local.set $value.0
     local.set $size
-    local.get $t0
+    local.set $t0
+    local.get $t1
     i32.const 8
     i32.add
     local.get $h
+    local.get $t0
     local.get $size
-    local.get $value.0
     call $"impl[S] Source[S] for Seeds.member[(string, i32), string]"
     drop
     local.set $h
-    local.get $size
+    local.get $t0
     if
-      local.get $size
+      local.get $t0
       call $rt:release_ref
     end
     ;; ...

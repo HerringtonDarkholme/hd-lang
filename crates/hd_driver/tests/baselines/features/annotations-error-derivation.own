@@ -53,7 +53,7 @@ impl Display for YamlError:
 >   %16 = Prim Conv [%15] : u64
 >   %17 = Block %16 : u64
 >   %18 = If %8 [%14 %17] : u64
->   %19 = Break L7 %18 : never
+>   %19 = Break L6 %18 : never
 >   %20 = Block - : u64
 >   %21 = Scope %20 [] : u64
 >   %22 = Call std/rt.bytes/unsigned_width[] (%21) : usize
@@ -61,7 +61,7 @@ impl Display for YamlError:
 >   %24 = Prim Lt [%23 0:i64] : bool
 >   %25 = Prim Select [%24 1:usize 0:usize] : usize
 >   %26 = Prim Add [%22 %25] : usize
->   %27 = Break L8 %26 : never
+>   %27 = Break L7 %26 : never
 >   %28 = Block - : usize
 >   %29 = Scope %28 [] : usize
 >   %30 = Coerce 17:usize [Identity -] : usize
@@ -72,7 +72,7 @@ impl Display for YamlError:
 >   %35 = Read borrow [$17] : string
 >   %36 = Call std/rt.memory/string_bytes[] (%35) : Ptr[u8]
 >   %37 = Read copy [%36 .address] : usize
->   %38 = Break L6 %37 : never
+>   %38 = Break L5 %37 : never
 >   %39 = Block - : usize
 >   %40 = Scope %39 [] : usize
 >   %41 = Store [$14] %40 : ()
@@ -87,7 +87,7 @@ impl Display for YamlError:
 >   %50 = Read borrow [$16] : string
 >   %51 = Call std/core/bytes_len[] (%50) : usize
 >   %52 = Call std/rt.memory/copy[] (%46, %49, %51) : ()
->   %53 = Break L5 - : never
+>   %53 = Break L4 - : never
 >   %54 = Block - : ()
 >   %55 = Scope %54 [] : ()
 >   %56 = Drop [$16] : ()
@@ -167,7 +167,7 @@ impl Display for YamlError:
 >   %130 = Break L3 - : never
 >   %131 = Block - : ()
 >   %132 = Scope %131 [] : ()
->   %133 = Break L4 - : never
+>   %133 = Break L3 - : never
 >   %134 = Block - : ()
 >   %135 = Scope %134 [] : ()
 >   %136 = Read move [%32] : string
@@ -391,8 +391,8 @@ enum LoadError:
 >   %20 = Block - : ()
 >   %21 = Block - : ()
 >   %22 = NewVariant #0 [] : &dyn Error?
->   %23 = Break L0 %22 : never
->   %24 = Block - : &dyn Error?
+>   %23 = Coerce %22 [Identity -] : &dyn Error?
+>   %24 = Block %23 : &dyn Error?
 >   %25 = Scope %24 [] : &dyn Error?
 >   summary kept []
         error: FsError,

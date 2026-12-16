@@ -185,100 +185,122 @@
     local.set $t1
     block
       loop
-        local.get $parts
-        local.tee $at
-        local.get $alignment
-        i32.ge_u
-        br_if 1
-        local.get $at
-        i32.const 1
-        i32.add
-        local.set $parts
-        local.get $t1
-        i32.load $heap
-        local.get $at
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $at
-    ;; 13 |         sb.push(*p)
-        local.get $at
-        i32.load $heap
-        local.get $at
-        i32.load $heap offset=4
-        local.set $at
-        local.tee $text.0
-        if
-          local.get $text.0
-          call $retain
-        end
         block
-          local.get $at
-          i32.eqz
-          br_if 0
-          local.get $at
-          local.get $t0
-          i32.load $heap offset=4
-          local.get $t0
-          i32.load $heap offset=8
-          i32.sub
-          i32.gt_u
-          if
-            local.get $t0
+          block
+            local.get $parts
+            local.tee $at
+            local.get $alignment
+            i32.ge_u
+            br_if 3
             local.get $at
-            call $"impl TextBuffer #2.grow_bytes"
-          end
-          local.get $t0
-          i32.load $heap offset=8
-          local.set $index
-          local.get $t0
-          i32.load $heap
-          local.get $index
-          i32.add
-          local.get $text.0
-          local.get $at
-          call $rt:memory_copy/0/0
-          local.get $t0
-          local.get $t0
-          i32.load $heap offset=8
-          local.get $at
-          i32.add
-          i32.store $heap offset=8
-        end
-        local.get $text.0
-        if
-          local.get $text.0
-          call $rt:release_ref'1
-        end
+            i32.const 1
+            i32.add
+            local.set $parts
+            local.get $t1
+            i32.load $heap
+            local.get $at
+            i32.const 8
+            i32.mul
+            i32.add
+            local.set $at
+    ;; 13 |         sb.push(*p)
+            local.get $at
+            i32.load $heap
+            local.get $at
+            i32.load $heap offset=4
+            local.set $at
+            local.tee $text.0
+            if
+              local.get $text.0
+              call $retain
+            end
+            block
+              block
+                local.get $at
+                i32.eqz
+                br_if 1
+                local.get $at
+                local.get $t0
+                i32.load $heap offset=4
+                local.get $t0
+                i32.load $heap offset=8
+                i32.sub
+                i32.gt_u
+                if
+                  local.get $t0
+                  local.get $at
+                  call $"impl TextBuffer #2.grow_bytes"
+                end
+                local.get $t0
+                i32.load $heap offset=8
+                local.set $index
+                local.get $t0
+                i32.load $heap
+                local.get $index
+                i32.add
+                local.get $text.0
+                local.get $at
+                call $rt:memory_copy/0/0
+                block
+                  local.get $t0
+                  local.get $t0
+                  i32.load $heap offset=8
+                  local.get $at
+                  i32.add
+                  i32.store $heap offset=8
+                  br 2
+                end
+                br 1
+              end
+            end
+            local.get $text.0
+            if
+              local.get $text.0
+              call $rt:release_ref'1
+            end
     ;; 14 |         sb.push(",")
-        i32.const 1
-        local.get $t0
-        i32.load $heap offset=4
-        local.get $t0
-        i32.load $heap offset=8
-        i32.sub
-        i32.gt_u
-        if
-          local.get $t0
-          i32.const 1
-          call $"impl TextBuffer #2.grow_bytes"
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.set $at
-        local.get $t0
-        i32.load $heap
-        local.get $at
-        i32.add
-        i32.const 44
-        i32.store8 $heap
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=8
-        i32.const 1
-        i32.add
-        i32.store $heap offset=8
+            i32.const 485 ;; &","
+            local.set $at
+            block
+              block
+                i32.const 1
+                local.get $t0
+                i32.load $heap offset=4
+                local.get $t0
+                i32.load $heap offset=8
+                i32.sub
+                i32.gt_u
+                if
+                  local.get $t0
+                  i32.const 1
+                  call $"impl TextBuffer #2.grow_bytes"
+                end
+                local.get $t0
+                i32.load $heap offset=8
+                local.set $text.0
+                local.get $t0
+                i32.load $heap
+                local.get $text.0
+                i32.add
+                local.get $at
+                i32.load8_u $heap
+                i32.store8 $heap
+                block
+                  local.get $t0
+                  local.get $t0
+                  i32.load $heap offset=8
+                  i32.const 1
+                  i32.add
+                  i32.store $heap offset=8
+                  br 2
+                end
+                br 1
+              end
+            end
     ;; 12 |     for p in parts:
+            br 1
+          end
+        end
         br 0
       end
     end

@@ -561,7 +561,7 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   %150 = Read copy [$23] : usize
 >   %151 = Prim Add [%150 1:usize] : usize
 >   %152 = Store [$1 .len] %151 : ()
->   %153 = Break L14 - : never
+>   %153 = Break L1 - : never
 >   %154 = Block - : ()
 >   %155 = Scope %154 [] : ()
 >   %156 = Break L1 - : never

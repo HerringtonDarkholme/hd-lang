@@ -23,26 +23,31 @@
         br 1
       end
     end
-    local.get $state
-    local.get $self
-    i64.load $heap
-    local.set $t0
-    local.get $state
-    i64.load $heap
-    i64.const 31
-    i64.mul
-    local.get $t0
-    i64.add
-    i64.store $heap
+    block
+      block
+        local.get $self
+        i64.load $heap
+        local.set $t0
+        local.get $state
+        local.get $state
+        i64.load $heap
+        i64.const 31
+        i64.mul
+        local.get $t0
+        i64.add
+        i64.store $heap
+        br 1
+      end
+    end
     local.get $self
     i32.const 8
     i32.add
     local.set $self
     block
-      local.get $state
       local.get $self
       i64.load $heap
       local.set $t0
+      local.get $state
       local.get $state
       i64.load $heap
       i64.const 31
@@ -90,20 +95,29 @@
     i32.add
     global.set $stack
   )
-  (func $direct_hash'1 (param $value'1 i32) (result i64) (local $value'2 i64)
+  (func $direct_hash'1 (param $value'1 i32) (result i64) (local $state i64) (local $value'2 i64)
     ;; 38 |     value.first.hash(&mut state)
-    i64.const 0
     local.get $value'1
     i64.load $heap
+    local.set $state
+    i64.const 0
+    local.get $state
     i64.add
+    local.set $state
     ;; 39 |     value.second.hash(&mut state)
     local.get $value'1
     i64.load $heap offset=8
     local.set $value'2
-    i64.const 31
-    i64.mul
-    local.get $value'2
-    i64.add
+    block
+      local.get $state
+      i64.const 31
+      i64.mul
+      local.get $value'2
+      i64.add
+      return
+    end
+    ;; 40 |     state.total
+    local.get $state
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i64) (local $t4 i64) (local $alignment'1 i32) (local $alignment'2 i32) (local $t5 i32)
     ;; 57 |     value := Pair { first: 3, second: 5 }
@@ -385,11 +399,18 @@
     i64.const 0
     local.get $value.first
     i64.add
+    local.set $value.first
     ;; 39 |     value.second.hash(&mut state)
-    i64.const 31
-    i64.mul
-    local.get $value.second
-    i64.add
+    block
+      local.get $value.first
+      i64.const 31
+      i64.mul
+      local.get $value.second
+      i64.add
+      return
+    end
+    ;; 40 |     state.total
+    local.get $value.first
   )
   (func $direct_equal'1 (param $left.first i64) (param $left.second i64) (param $right.first i64) (param $right.second i64) (result i32)
     ;; 44 |     left.first == right.first && left.second == right.second
@@ -411,10 +432,8 @@
           block
             block
               block
-                block
     ;; (no span)
-                  br 1
-                end
+                br 2
               end
               br 1
             end
@@ -422,17 +441,14 @@
           block
             block
               block
-                block
-                  local.get $self
-                  i64.load $heap
-                  local.get $other
-                  i64.load $heap
-                  i64.eq
-                  br_if 1
-                  br 2
-                end
+                local.get $self
+                i64.load $heap
+                local.get $other
+                i64.load $heap
+                i64.eq
+                br_if 2
+                br 1
               end
-              br 1
             end
             block
               br 4
@@ -444,26 +460,21 @@
           local.set $self
           block
             block
-              block
-                block
-                  local.get $other
-                  i32.const 8
-                  i32.add
-                  local.set $other
-                  local.get $self
-                  i64.load $heap
-                  local.get $other
-                  i64.load $heap
-                  i64.eq
-                  br_if 1
-                  br 2
-                end
-              end
+              local.get $other
+              i32.const 8
+              i32.add
+              local.set $other
+              local.get $self
+              i64.load $heap
+              local.get $other
+              i64.load $heap
+              i64.eq
+              br_if 3
               br 1
             end
-            block
-              br 4
-            end
+          end
+          block
+            br 3
           end
           br 1
         end
@@ -490,16 +501,16 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 819 ;; &"Pair"
-      i32.const 4
-      local.set $shape.name.1
-      local.set $shape.name.0
       block
+        i32.const 819 ;; &"Pair"
+        i32.const 4
+        local.set $shape.name.1
+        local.set $shape.name.0
         block
-          br 1
+          block
+            br 1
+          end
         end
-      end
-      block
         block
           br 1
         end

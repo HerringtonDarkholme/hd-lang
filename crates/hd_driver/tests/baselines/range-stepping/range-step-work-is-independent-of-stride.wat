@@ -202,14 +202,19 @@
     local.set $start
     local.set $cursor.source.at
     ;; 14 |     _ := cursor.next()
-    local.get $start
-    if
-      local.get $cursor.source.at
-      i32.const 1
-      i32.add
-      i32.const 255
-      i32.and
-      local.set $cursor.source.at
+    block
+      block
+        local.get $start
+        if
+          local.get $cursor.source.at
+          i32.const 1
+          i32.add
+          i32.const 255
+          i32.and
+          local.set $cursor.source.at
+        end
+        br 1
+      end
     end
     ;; 15 |     cursor.next()
     i32.const 1

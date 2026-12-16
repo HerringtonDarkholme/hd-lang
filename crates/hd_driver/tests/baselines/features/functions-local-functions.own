@@ -93,7 +93,7 @@ fn local_plain(xs: List[string]) -> usize:
         if ys.len() > 0: ys[0].len() else: 0
     first_len(xs)
 >   %0 = Read copy [$0 .len] : usize
->   %1 = Break L6 %0 : never
+>   %1 = Break L5 %0 : never
 >   %2 = Block - : usize
 >   %3 = Scope %2 [] : usize
 >   %4 = Prim Gt [%3 0:usize] : bool
@@ -101,8 +101,8 @@ fn local_plain(xs: List[string]) -> usize:
 >   %6 = Block - : ()
 >   %7 = Store [$9] 0:usize : ()
 >   %8 = Read copy [$9] : usize
->   %9 = Break L4 %8 : never
->   %10 = Block - : usize
+>   %9 = Coerce %8 [Identity -] : usize
+>   %10 = Block %9 : usize
 >   %11 = Scope %10 [] : usize
 >   %12 = Store [$5] %11 : ()
 >   %13 = Read copy [$5] : usize
@@ -125,7 +125,7 @@ fn local_plain(xs: List[string]) -> usize:
 >   %30 = Block - : Ptr[string]
 >   %31 = Scope %30 [] : Ptr[string]
 >   %32 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%31) : &string
->   %33 = Break L5 %32 : never
+>   %33 = Break L4 %32 : never
 >   %34 = Block - : &string
 >   %35 = Scope %34 [] : &string
 >   %36 = Ref local [*%35] : &string

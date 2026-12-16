@@ -1,4 +1,4 @@
-use crate::dead::{WORK, run};
+use crate::dead::{WORK, run_plain as run};
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_tir::ir::{
     Body, BodyKind, Callee, Coercion, NONE, PrimOp, Providers, ReadMode, Tag, TirBuilder,
@@ -309,4 +309,61 @@ fn discarded_join_work_is_linear_in_width_and_forwarding_depth() {
         }
         assert!(counts[1] < 12 * counts[0], "{counts:?}");
     }
+}
+
+#[test]
+fn discarded_no_drop_value_keeps_a_runtime_checked_access() {
+    use hd_tir::ir::{Place, PlaceRoot, Proj};
+    for checked in [false, true] {
+        let pool = InternPool::new();
+        let pointer = pool.intern_ty(&TyData::Ref {
+            inner: Ty::I32,
+            mutable: true,
+            counted: checked,
+        });
+        let mut b = TirBuilder::new(DefId::from_raw(970), BodyKind::Fn);
+        let root = b.open_block();
+        let local = b.local(pointer, Symbol::NONE, local_flags::PARAM, AT);
+        let scope = b.open_scope();
+        let block = b.open_block();
+        let place = b.place(&Place {
+            root: PlaceRoot::Local(local),
+            proj: vec![Proj::Deref],
+        });
+        let read = b.emit(Tag::Read, place, ReadMode::Copy as u32, Ty::I32, AT);
+        let block = b.close_block(block, Some(read), Ty::I32, AT);
+        let scope = b.close_scope(scope, block, Ty::I32, AT);
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        // ruled out: a builder error is a failure of this generated valid-IR fixture.
+        let mut b = b.finish(root, &[]).expect("checked no-Drop access fixture");
+        assert!(crate::dead::run(
+            &mut b,
+            &|_, _| false,
+            &|_| false,
+            &|_, i| checked && i == read.0 as usize
+        ));
+        assert_eq!(b.ty[scope.0 as usize], Ty::VOID);
+        if checked {
+            assert_eq!(b.tags[scope.0 as usize], Tag::Scope);
+            assert_eq!(b.tags[read.0 as usize], Tag::Read);
+            assert!(b.record(b.data[block.0 as usize][0]).contains(&read.0));
+        } else {
+            // A proven local access remains removable with its inert owner.
+            assert_eq!(b.tags[scope.0 as usize], Tag::Block);
+            assert!(b.record(b.data[scope.0 as usize][0]).is_empty());
+        }
+        assert!(hd_tir::ir::verify_checked(&b).is_empty());
+    }
+}
+
+#[test]
+fn counted_join_demand_is_independent_of_user_drop() {
+    let (mut b, scope) = scopes(2, 0, false, false, false);
+    let original = b.ty[scope as usize];
+    crate::dead::run(&mut b, &|_, _| false, &|_| false, &|_, i| {
+        i == scope as usize
+    });
+    assert_eq!(b.ty[scope as usize], original);
+    assert_eq!(b.tags[scope as usize], Tag::Scope);
+    assert!(hd_tir::ir::verify_checked(&b).is_empty());
 }

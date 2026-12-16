@@ -82,7 +82,7 @@ pub fn main() -> void $ Console:
 >   %8 = Read borrow [$12] : string
 >   %9 = Call std/rt.memory/string_bytes[] (%8) : Ptr[u8]
 >   %10 = Read copy [%9 .address] : usize
->   %11 = Break L4 %10 : never
+>   %11 = Break L3 %10 : never
 >   %12 = Block - : usize
 >   %13 = Scope %12 [] : usize
 >   %14 = Store [$9] %13 : ()
@@ -97,7 +97,7 @@ pub fn main() -> void $ Console:
 >   %23 = Read borrow [$11] : string
 >   %24 = Call std/core/bytes_len[] (%23) : usize
 >   %25 = Call std/rt.memory/copy[] (%19, %22, %24) : ()
->   %26 = Break L3 - : never
+>   %26 = Break L2 - : never
 >   %27 = Block - : ()
 >   %28 = Scope %27 [] : ()
 >   %29 = Drop [$11] : ()
@@ -146,7 +146,7 @@ pub fn main() -> void $ Console:
 >   %72 = Break L1 - : never
 >   %73 = Block - : ()
 >   %74 = Scope %73 [] : ()
->   %75 = Break L2 - : never
+>   %75 = Break L1 - : never
 >   %76 = Block - : ()
 >   %77 = Scope %76 [] : ()
 >   %78 = Call std/console/println[string] (%5) : ()

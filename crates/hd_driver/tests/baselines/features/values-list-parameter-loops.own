@@ -408,7 +408,7 @@ pub fn run(steps: i64) -> f64:
 >   %17 = Read copy [$27] : u64
 >   %18 = Prim Eq [%17 0:u64] : bool
 >   %19 = Read copy [$26] : usize
->   %20 = Break L9 %19 : never
+>   %20 = Break L8 %19 : never
 >   %21 = Block - : never
 >   %22 = If %18 [%21 -] : ()
 >   %23 = Read copy [$27] : u64
@@ -428,20 +428,20 @@ pub fn run(steps: i64) -> f64:
 >   %37 = Call std/rt.memory/store_u32[] (%36, 0:u32) : ()
 >   %38 = Read copy [$28] : usize
 >   %39 = Prim Add [%38 8:usize] : usize
->   %40 = Break L9 %39 : never
+>   %40 = Break L8 %39 : never
 >   %41 = Block - : usize
 >   %42 = Scope %41 [] : usize
 >   %43 = NewStruct [%42] : Ptr[Body]
 >   %44 = Read copy [$23] : usize
 >   %45 = NewStruct [%43 %44] : Buffer[Body]
->   %46 = Break L10 %45 : never
+>   %46 = Break L9 %45 : never
 >   %47 = Block - : Buffer[Body]
 >   %48 = Scope %47 [] : Buffer[Body]
 >   %49 = NewStruct [%48 0:usize] : List[Body]
->   %50 = Break L11 %49 : never
+>   %50 = Break L10 %49 : never
 >   %51 = Block - : List[Body]
 >   %52 = Scope %51 [] : List[Body]
->   %53 = Break L12 %52 : never
+>   %53 = Break L11 %52 : never
 >   %54 = Block - : List[Body]
 >   %55 = Scope %54 [] : List[Body]
 >   %56 = Box #1 #0 : ()
@@ -456,7 +456,7 @@ pub fn run(steps: i64) -> f64:
 >   %65 = Coerce %64 [Identity -] : &mut List[Body]
 >   %66 = Read copy [$20] : Body
 >   %67 = Call std/collections.list/impl[T] List[T].push[Body] (%65, %66) : ()
->   %68 = Break L8 - : never
+>   %68 = Break L7 - : never
 >   %69 = Block - : ()
 >   %70 = Scope %69 [] : ()
 >   %71 = LoanEnd [%62] : ()
@@ -466,7 +466,7 @@ pub fn run(steps: i64) -> f64:
 >   %75 = Coerce %74 [Identity -] : &mut List[Body]
 >   %76 = Read copy [$18] : Body
 >   %77 = Call std/collections.list/impl[T] List[T].push[Body] (%75, %76) : ()
->   %78 = Break L7 - : never
+>   %78 = Break L6 - : never
 >   %79 = Block - : ()
 >   %80 = Scope %79 [] : ()
 >   %81 = LoanEnd [%72] : ()
@@ -487,7 +487,7 @@ pub fn run(steps: i64) -> f64:
 >   %97 = Read copy [$15 .end] : i64
 >   %98 = Read copy [$15 .inclusive] : bool
 >   %99 = NewStruct [%96 %97 %98 %95] : RangeIter[i64]
->   %100 = Break L6 %99 : never
+>   %100 = Break L5 %99 : never
 >   %101 = Block - : RangeIter[i64]
 >   %102 = Scope %101 [] : RangeIter[i64]
 >   %103 = Store [$3] %102 : ()
@@ -496,7 +496,7 @@ pub fn run(steps: i64) -> f64:
 >   %106 = Read copy [$3 .at] : i64
 >   %107 = Read copy [$3 .end] : i64
 >   %108 = Prim Ge [%106 %107] : bool
->   %109 = Break L14 - : never
+>   %109 = Break L13 - : never
 >   %110 = Block - : never
 >   %111 = If %108 [%110 -] : ()
 >   %112 = Read copy [$3 .at] : i64
@@ -504,7 +504,7 @@ pub fn run(steps: i64) -> f64:
 >   %114 = Prim Add [%112 %113] : i64
 >   %115 = Store [$3 .at] %114 : ()
 >   %116 = Block - : ()
->   %117 = Break L13 - : never
+>   %117 = Break L12 - : never
 >   %118 = Block - : never
 >   %119 = Scope %118 [] : never
 >   %120 = Block - : ()
@@ -531,7 +531,7 @@ pub fn run(steps: i64) -> f64:
 >   %144 = Scope %143 [] : ()
 >   %148 = Block - : ()
 >   %149 = Scope %148 [] : ()
->   %150 = Break L15 - : never
+>   %150 = Break L14 - : never
 >   %151 = Block - : ()
 >   %152 = Scope %151 [] : ()
 >   %153 = Break L0 - : never
@@ -550,8 +550,8 @@ pub fn run(steps: i64) -> f64:
 >   %161 = Block - : ()
 >   %162 = Store [$11] 0:usize : ()
 >   %163 = Read copy [$11] : usize
->   %164 = Break L3 %163 : never
->   %165 = Block - : usize
+>   %164 = Coerce %163 [Identity -] : usize
+>   %165 = Block %164 : usize
 >   %166 = Scope %165 [] : usize
 >   %167 = Store [$7] %166 : ()
 >   %168 = Read copy [$7] : usize
@@ -574,7 +574,7 @@ pub fn run(steps: i64) -> f64:
 >   %185 = Block - : Ptr[Body]
 >   %186 = Scope %185 [] : Ptr[Body]
 >   %187 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Body] (%186) : &Body
->   %188 = Break L4 %187 : never
+>   %188 = Break L3 %187 : never
 >   %189 = Block - : &Body
 >   %190 = Scope %189 [] : &Body
 >   %191 = Read copy [*%190 .x] : f64

@@ -730,32 +730,41 @@
             local.set $provider0
           end
           local.get $provider0
-          local.get $provider0.vtable
-          i32.add
-          local.set $provider0.vtable
+          local.set $at
           block
-            loop
+            local.get $at
+            local.set $provider1
+            block
+              local.get $provider1
               local.get $provider0.vtable
-              i32.const 1
-              i32.sub
-              local.tee $provider0.vtable
-              local.get $bytes
-              i64.const 10
-              i64.rem_u
-              i32.wrap_i64
-              i32.const 255
-              i32.and
-              i32.const 48
               i32.add
-              i32.store8 $heap
-              local.get $bytes
-              i64.const 10
-              i64.div_u
-              local.tee $bytes
-              i64.const 0
-              i64.eq
-              br_if 1
-              br 0
+              local.set $provider0.vtable
+              block
+                loop
+                  local.get $provider0.vtable
+                  i32.const 1
+                  i32.sub
+                  local.tee $provider0.vtable
+                  local.get $bytes
+                  i64.const 10
+                  i64.rem_u
+                  i32.wrap_i64
+                  i32.const 255
+                  i32.and
+                  i32.const 48
+                  i32.add
+                  i32.store8 $heap
+                  local.get $bytes
+                  i64.const 10
+                  i64.div_u
+                  local.tee $bytes
+                  i64.const 0
+                  i64.eq
+                  br_if 1
+                  br 0
+                end
+              end
+              br 1
             end
           end
           local.get $provider0
