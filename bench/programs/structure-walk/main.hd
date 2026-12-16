@@ -106,13 +106,13 @@ impl[S] Walker[S] for ValidationWalker[S]:
         .Ok(())
 
 trait Validate:
-    fn validate(self) -> usize
+    fn validate(&self) -> usize
 
 impl[T] Validate for T by Structure:
-    fn validate(self) -> usize:
+    fn validate(&self) -> usize:
         context := box(ValidationContext { errors: 0 })
         let mut walker = ValidationWalker::[T] { context: context }
-        _ := Structure::walk(&self, &mut walker)
+        _ := Structure::walk(self, &mut walker)
         context.errors
 
 struct Signup:
@@ -131,7 +131,7 @@ impl Validate for Signup by Structure:
     password = [Length { minimum: 12, maximum: 256 }]
     age = [MinU8 { value: 18u8 }, MaxU8 { value: 130u8 }]
 
-fn validate(value: Signup) -> usize:
+fn validate(value: &Signup) -> usize:
     value.validate()
 
 pub fn main() -> void $ Console:
@@ -156,13 +156,18 @@ pub fn main() -> void $ Console:
             age: 18u8,
         },
     ]
-    controls := [validate(values[0]), validate(values[1]), validate(values[2]), validate(values[3])]
+    controls := [
+        validate(&values[0]),
+        validate(&values[1]),
+        validate(&values[2]),
+        validate(&values[3]),
+    ]
     if controls != [0, 5, 3, 1]:
         panic("validation controls disagree")
     let checksum = 0
     for _ in 0..87_500:
-        checksum += validate(values[0])
-        checksum += validate(values[1])
-        checksum += validate(values[2])
-        checksum += validate(values[3])
+        checksum += validate(&values[0])
+        checksum += validate(&values[1])
+        checksum += validate(&values[2])
+        checksum += validate(&values[3])
     println(checksum)
