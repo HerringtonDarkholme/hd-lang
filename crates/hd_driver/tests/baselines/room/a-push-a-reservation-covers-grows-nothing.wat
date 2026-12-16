@@ -202,7 +202,7 @@
     i32.add
     global.set $stack
   )
-  (func $mapped (param $xs i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $t1 i32) (local $at i32) (local $value i64)
+  (func $mapped (param $xs i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $t1 i32) (local $value i64)
     ;; 22 |     let mut out: List[i64] = []
     global.get $stack
     global.get $stack_limit
@@ -248,47 +248,42 @@
     call $"impl[T] List[T].reserve[i64]"
     ;; 24 |     for x in xs:
     local.get $xs
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $alignment
     local.get $xs
-    i32.const 0
-    local.set $xs
+    i32.load $heap offset=8
     local.set $t1
     block
       loop
-        local.get $xs
-        local.tee $at
-        local.get $alignment
-        i32.ge_u
-        br_if 1
-        local.get $at
-        i32.const 1
-        i32.add
-        local.set $xs
         local.get $t1
-        i32.load $heap
-        local.get $at
+        i32.eqz
+        br_if 1
+        local.get $alignment
+        local.tee $xs
         i32.const 8
-        i32.mul
         i32.add
-        local.set $at
+        local.set $alignment
+        local.get $t1
+        i32.const 1
+        i32.sub
+        local.set $t1
     ;; 25 |         out.push(x * 2)
-        local.get $at
+        local.get $xs
         i64.load $heap
         i64.const 2
         i64.mul
         local.set $value
         local.get $t0
         i32.load $heap offset=16
-        local.set $at
+        local.set $xs
         local.get $t0
         i32.load $heap offset=12
-        local.get $at
+        local.get $xs
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $at
+          local.get $xs
           i32.sub
           i32.gt_u
           if
@@ -303,21 +298,21 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $at
+          local.get $xs
           i32.const 1
           i32.add
           call $"impl[T] List[T].reserve_for[string]"
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $at
+        local.get $xs
         i32.const 8
         i32.mul
         i32.add
         local.get $value
         i64.store $heap
         local.get $t0
-        local.get $at
+        local.get $xs
         i32.const 1
         i32.add
         i32.store $heap offset=16

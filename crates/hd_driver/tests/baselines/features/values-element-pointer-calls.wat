@@ -17,48 +17,43 @@
     i64.add
     i64.store $heap
   )
-  (func $save (param $node i32) (param $k i32) (local $t0 i32) (local $t1 i32) (local $at i32) (local $size i32)
+  (func $save (param $node i32) (param $k i32) (local $t0 i32) (local $t1 i32) (local $size i32)
     ;; 34 |     for e in &node.children:
     local.get $node
     i32.const 8
     i32.add
     local.tee $node
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $t0
     local.get $node
-    i32.const 0
-    local.set $node
+    i32.load $heap offset=8
     local.set $t1
     loop
       block
         block
-          local.get $node
-          local.tee $at
-          local.get $t0
-          i32.ge_u
-          br_if 0
-          local.get $at
-          i32.const 1
-          i32.add
-          local.set $node
           local.get $t1
-          i32.load $heap
-          local.get $at
+          i32.eqz
+          br_if 0
+          local.get $t0
+          local.tee $node
           i32.const 4
-          i32.mul
           i32.add
-          local.set $at
+          local.set $t0
+          local.get $t1
+          i32.const 1
+          i32.sub
+          local.set $t1
     ;; 35 |         keep(*e, k)
-          local.get $at
+          local.get $node
           i32.load $heap
-          local.tee $at
+          local.tee $node
           if
-            local.get $at
+            local.get $node
             i32.const 8
             i32.sub
             i32.load $heap
             if
-              local.get $at
+              local.get $node
               call $retain_known
             end
           end
@@ -96,7 +91,7 @@
           i32.const 4
           i32.mul
           i32.add
-          local.get $at
+          local.get $node
           i32.store $heap
           local.get $k
           local.get $size
@@ -207,7 +202,7 @@
     i32.add
     global.set $stack
   )
-  (func $walk (param $node i32) (param $sink.0 i32) (param $sink.1 i32) (local $t0 i32) (local $t1 i32) (local $at i32)
+  (func $walk (param $node i32) (param $sink.0 i32) (param $sink.1 i32) (local $t0 i32) (local $t1 i32)
     ;; 16 |     sink.emit(node.value)
     local.get $sink.0
     local.get $node
@@ -220,33 +215,28 @@
     i32.const 8
     i32.add
     local.tee $node
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $t0
     local.get $node
-    i32.const 0
-    local.set $node
+    i32.load $heap offset=8
     local.set $t1
     loop
       block
         block
-          local.get $node
-          local.tee $at
-          local.get $t0
-          i32.ge_u
-          br_if 0
-          local.get $at
-          i32.const 1
-          i32.add
-          local.set $node
           local.get $t1
-          i32.load $heap
-          local.get $at
+          i32.eqz
+          br_if 0
+          local.get $t0
+          local.tee $node
           i32.const 4
-          i32.mul
           i32.add
-          local.set $at
+          local.set $t0
+          local.get $t1
+          i32.const 1
+          i32.sub
+          local.set $t1
     ;; 18 |         walk(*child, sink)
-          local.get $at
+          local.get $node
           i32.load $heap
           local.get $sink.0
           local.get $sink.1

@@ -670,39 +670,36 @@
     i64.add
     i64.store $heap
   )
-  (func $"impl Hasher for Sink.write" (param $self i32) (param $bytes i32) (local $t0 i32) (local $t1 i32) (local $at i32)
+  (func $"impl Hasher for Sink.write" (param $self i32) (param $bytes i32) (local $t0 i32) (local $t1 i32)
     ;; 23 |         for byte in bytes:
     local.get $bytes
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $t0
     local.get $bytes
-    i32.const 0
-    local.set $bytes
+    i32.load $heap offset=8
     local.set $t1
     loop
       block
         block
-          local.get $bytes
-          local.tee $at
-          local.get $t0
-          i32.ge_u
+          local.get $t1
+          i32.eqz
           br_if 0
-          local.get $at
+          local.get $t0
+          local.tee $bytes
           i32.const 1
           i32.add
-          local.set $bytes
+          local.set $t0
           local.get $t1
-          i32.load $heap
-          local.get $at
-          i32.add
-          local.set $at
+          i32.const 1
+          i32.sub
+          local.set $t1
     ;; 24 |             self.total = self.total.wrapping_mul(31).wrapping_add(u64(*byte))
           local.get $self
           local.get $self
           i64.load $heap
           i64.const 31
           i64.mul
-          local.get $at
+          local.get $bytes
           i32.load8_u $heap
           i64.extend_i32_u
           i64.add

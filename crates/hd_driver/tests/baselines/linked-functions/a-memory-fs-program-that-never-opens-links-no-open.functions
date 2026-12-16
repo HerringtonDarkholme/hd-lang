@@ -316,6 +316,7 @@ std/meta/Structure.structure tuple.structure handle 0 4#0 [std.fs.StoredFile, st
 std/text/impl Iterator[string] for Split.next#0
 std/fs/impl MemoryFs.new#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, u64]
+std/collections.list/impl[T] List[T].iter#0 [string]
 std/rt.cycle/mark#0
 std/rt.bytes/string_from_buffer#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.find_index#0 [u64, *std.fs.StoredFile]

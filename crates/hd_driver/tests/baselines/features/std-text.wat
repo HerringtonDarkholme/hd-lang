@@ -139,7 +139,7 @@
     i32.add
     global.set $stack
   )
-  (func $build (param $parts i32) (result i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $at i32) (local $text.0 i32) (local $index i32)
+  (func $build (param $parts i32) (result i32 i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $text.0 i32) (local $index i32)
     ;; 11 |     sb := StringBuilder::new()
     i32.const 1
     local.set $alignment
@@ -180,38 +180,33 @@
     i32.store $heap offset=32
     ;; 12 |     for p in parts:
     local.get $parts
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $alignment
     local.get $parts
-    i32.const 0
-    local.set $parts
+    i32.load $heap offset=8
     local.set $t1
     block
       loop
         block
           block
-            local.get $parts
-            local.tee $at
-            local.get $alignment
-            i32.ge_u
-            br_if 3
-            local.get $at
-            i32.const 1
-            i32.add
-            local.set $parts
             local.get $t1
-            i32.load $heap
-            local.get $at
+            i32.eqz
+            br_if 3
+            local.get $alignment
+            local.tee $parts
             i32.const 8
-            i32.mul
             i32.add
-            local.set $at
+            local.set $alignment
+            local.get $t1
+            i32.const 1
+            i32.sub
+            local.set $t1
     ;; 13 |         sb.push(*p)
-            local.get $at
+            local.get $parts
             i32.load $heap
-            local.get $at
+            local.get $parts
             i32.load $heap offset=4
-            local.set $at
+            local.set $parts
             local.tee $text.0
             global.get $heap_floor
             i32.ge_u
@@ -221,10 +216,10 @@
             end
             block
               block
-                local.get $at
+                local.get $parts
                 i32.eqz
                 br_if 1
-                local.get $at
+                local.get $parts
                 local.get $t0
                 i32.load $heap offset=4
                 local.get $t0
@@ -233,7 +228,7 @@
                 i32.gt_u
                 if
                   local.get $t0
-                  local.get $at
+                  local.get $parts
                   call $"impl TextBuffer #2.grow_bytes"
                 end
                 local.get $t0
@@ -244,12 +239,12 @@
                 local.get $index
                 i32.add
                 local.get $text.0
-                local.get $at
+                local.get $parts
                 call $rt:memory_copy/0/0
                 local.get $t0
                 local.get $t0
                 i32.load $heap offset=8
-                local.get $at
+                local.get $parts
                 i32.add
                 i32.store $heap offset=8
                 br 1
@@ -264,7 +259,7 @@
             end
     ;; 14 |         sb.push(",")
             i32.const 485 ;; &","
-            local.set $at
+            local.set $parts
             i32.const 1
             local.get $t0
             i32.load $heap offset=4
@@ -284,7 +279,7 @@
             i32.load $heap
             local.get $text.0
             i32.add
-            local.get $at
+            local.get $parts
             i32.load8_u $heap
             i32.store8 $heap
             local.get $t0

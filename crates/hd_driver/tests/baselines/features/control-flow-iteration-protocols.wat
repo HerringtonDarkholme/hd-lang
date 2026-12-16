@@ -10,7 +10,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $twice (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $n i32) (local $at i32)
+  (func $twice (param $t1 i32) (param $t2 i32) (param $front i32) (result i32) (local $t0 i32) (local $n i32)
     ;; 26 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -36,7 +36,7 @@
     local.get $t2
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $front
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -55,33 +55,28 @@
     i32.store $heap offset=36
     ;; 27 |     for x in &xs:
     local.get $t0
-    i32.const 0
+    i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=16
     local.set $t1
     local.set $t2
-    i32.load $heap offset=8
-    local.set $t3
     block
       loop
-        local.get $t2
-        local.tee $at
         local.get $t1
-        i32.ge_u
+        i32.eqz
         br_if 1
-        local.get $at
-        i32.const 1
+        local.get $t2
+        local.tee $front
+        i32.const 8
         i32.add
         local.set $t2
-        local.get $t3
-        local.get $at
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $at
+        local.get $t1
+        i32.const 1
+        i32.sub
+        local.set $t1
     ;; 28 |         n += x.len()
         local.get $n
-        local.get $at
+        local.get $front
         i32.load $heap offset=4
         i32.add
         local.set $n
@@ -91,33 +86,28 @@
     end
     ;; 29 |     for x in &xs:
     local.get $t0
-    i32.const 0
+    i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=16
     local.set $t1
     local.set $t2
-    i32.load $heap offset=8
-    local.set $t3
     block
       loop
-        local.get $t2
-        local.tee $at
         local.get $t1
-        i32.ge_u
+        i32.eqz
         br_if 1
-        local.get $at
-        i32.const 1
+        local.get $t2
+        local.tee $front
+        i32.const 8
         i32.add
         local.set $t2
-        local.get $t3
-        local.get $at
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $at
+        local.get $t1
+        i32.const 1
+        i32.sub
+        local.set $t1
     ;; 30 |         n += x.len()
         local.get $n
-        local.get $at
+        local.get $front
         i32.load $heap offset=4
         i32.add
         local.set $n

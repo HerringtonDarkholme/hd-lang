@@ -322,6 +322,7 @@ std/rt.cycle/length#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
 std/meta/Structure.structure tuple.structure handle 0 1#1 [(string, string?), string?]
 std/text/impl StringBuilder.text_width#0
+std/collections.list/impl[T] List[T].iter#0 [*std.meta.VariantRecord[(string, string?)]]
 std/format/dbg_nested#adapter
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.process.Command, List[u8]?]
 std/rt.memory/run_of_room#0 [string]
@@ -416,6 +417,7 @@ std/rt.checked/release#0
 std/process/ProcessError.structure handle 5#1
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.path.Path?]
+std/collections.list/impl[T] List[T].iter#0 [*std.meta.Inspectable]
 std/format/dbg_nested#0 [&i32]
 std/format/impl[S] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessOutput, i32]
 std/process/ProcessOutput.structure handle 0 4#0
@@ -493,6 +495,7 @@ std/format/impl DebugTuple.field#0 [&std.path.Path]
 std/format/impl DebugWriter.debug_tuple#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [(string, string?)]
 std/format/impl Debug for string.debug#0
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [string]
 std/meta/Structure.build#0 [std.process.Command, std.core.CloneSource[std.process.Command, &()]]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [string]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].data_variant#0 [std.process.Command]

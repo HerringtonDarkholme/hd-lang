@@ -32,7 +32,7 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "impl[T] List[T].iter[string]" (func $"impl[T] List[T].iter[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[string]" (func $"impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[string]" (func $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[string]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -1307,7 +1307,7 @@
       local.get $t1
       local.set $add.0
       local.get $add.0
-      call $"impl[T] List[T].iter[string]"
+      call $"impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter[string]"
       local.set $add.1
       local.set $self.end
       local.set $self.start
