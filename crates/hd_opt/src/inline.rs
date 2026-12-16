@@ -79,8 +79,8 @@ pub const CALL_PENALTY: usize = wasm_threshold(25);
 pub struct Priced<'a>(pub &'a dyn RowCost);
 
 impl RowCost for Priced<'_> {
-    fn row(&self, body: &Body, i: usize) -> usize {
-        self.0.row(body, i)
+    fn row(&self, body: &Body, i: usize, labelled: bool) -> usize {
+        self.0.row(body, i, labelled)
             + if self.0.lowers_to_call(body, i) {
                 CALL_PENALTY
             } else {
@@ -4406,7 +4406,7 @@ mod tests {
     struct EachRow;
 
     impl hd_tir::inline::RowCost for EachRow {
-        fn row(&self, _: &Body, _: usize) -> usize {
+        fn row(&self, _: &Body, _: usize, _: bool) -> usize {
             1
         }
     }

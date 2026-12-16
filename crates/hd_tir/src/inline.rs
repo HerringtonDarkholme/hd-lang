@@ -256,14 +256,14 @@ pub fn copyable(c: &Body) -> bool {
 /// list of tags or names of its own.
 pub trait RowCost {
     /// The cost of row `i` of `body`: what its lowering emits, its
-    /// operands' rows aside.
-    fn row(&self, body: &Body, i: usize) -> usize;
+    /// operands' rows aside. `labelled` marks a target in `body.label_inst`.
+    fn row(&self, body: &Body, i: usize, labelled: bool) -> usize;
     /// The cost of `Read` or `Store` row `i` when the reference its
     /// place starts at lends a caller's local slot, which the copy's
     /// splice names in its place and scalar replacement then splits: the
     /// access to that slot's own part.
     fn slot_access(&self, body: &Body, i: usize) -> usize {
-        self.row(body, i)
+        self.row(body, i, false)
     }
     /// Whether row `i` of `body` stays a call once lowered: a call of a
     /// body, a closure's, or an intrinsic the backend lowers to one. The
@@ -285,7 +285,7 @@ pub struct SlotArgs<'a> {
 }
 
 impl RowCost for SlotArgs<'_> {
-    fn row(&self, body: &Body, i: usize) -> usize {
+    fn row(&self, body: &Body, i: usize, labelled: bool) -> usize {
         if matches!(body.tags[i], Tag::Read | Tag::Store) {
             let v = body.view(body.data[i][0]);
             if let crate::ir::Root::Local(l) = v.root
@@ -295,7 +295,7 @@ impl RowCost for SlotArgs<'_> {
                 return self.cost.slot_access(body, i);
             }
         }
-        self.cost.row(body, i)
+        self.cost.row(body, i, labelled)
     }
 
     fn lowers_to_call(&self, body: &Body, i: usize) -> bool {
@@ -364,7 +364,7 @@ pub struct EachRow;
 
 #[cfg(any(test, feature = "test-utils"))]
 impl RowCost for EachRow {
-    fn row(&self, _: &Body, _: usize) -> usize {
+    fn row(&self, _: &Body, _: usize, _: bool) -> usize {
         1
     }
 }
@@ -392,16 +392,22 @@ pub fn sized(c: &Body, limit: usize, cost: &dyn RowCost) -> bool {
 /// runs once.
 ///
 /// cost: one pass over `c` for its cold arms and one for the sum, each
-/// row priced once.
+/// row priced once. Index labels once in the existing row column after
+/// finding cold arms, so a cold target stays free. O(rows + labels).
 #[must_use]
 pub fn lowered_size(c: &Body, limit: usize, cost: &dyn RowCost) -> Option<usize> {
-    let cold = cold_arms(c);
+    let mut cold = cold_arms(c);
+    for &target in &c.label_inst {
+        if let Some(state @ Cold::Warm) = cold.get_mut(target as usize) {
+            *state = Cold::Labelled;
+        }
+    }
     let mut size = 0usize;
     for i in 0..c.len() {
         if cold[i] == Cold::Run {
             continue;
         }
-        size = size.saturating_add(cost.row(c, i));
+        size = size.saturating_add(cost.row(c, i, cold[i] == Cold::Labelled));
         if size > limit {
             return None;
         }
@@ -700,6 +706,8 @@ pub fn cold_rows(c: &Body) -> Vec<bool> {
 enum Cold {
     /// Outside every cold arm.
     Warm,
+    /// A warm target marked only during pricing, after cold discovery.
+    Labelled,
     /// Inside one: the arm and what it runs before its last call.
     Run,
     /// The never-returning call that ends one.
