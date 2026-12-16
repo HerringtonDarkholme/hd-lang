@@ -22,7 +22,7 @@
 == @build: std,release
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $second (param $items i32) (result v128) (local $self i32) (local $t0 i32) (local $t1 i32)
     ;; 42 |     items[1]
     block
@@ -47,7 +47,7 @@
         i32.const 19
         i32.const 518 ;; &"list index out of bounds"
         i32.const 24
-        i32.const 8
+        i32.const 7
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end

@@ -329,10 +329,10 @@ fn first!(n: usize) -> usize $ Clock:
 >   local $23 repeated: string [read assigned mutated]
 >   local $24 run: string [read assigned mutated]
 >   local $25 remaining: usize [read assigned mutated]
->   %0 = Retain %193 Cold row #0 : ()
->   %1 = Retain %193 Materialize row #0 : ()
->   %2 = Release %193 FrameDrop row #2 : ()
->   %3 = Release %193 FrameDrop child #2 : ()
+>   %0 = Retain %192 Cold row #0 : ()
+>   %1 = Retain %192 Materialize row #0 : ()
+>   %2 = Release %192 FrameDrop row #2 : ()
+>   %3 = Release %192 FrameDrop child #2 : ()
 >   %4 = Read copy [$0] : usize
 >   %5 = Store [$21] "a" : ()
 >   %6 = Store [$22] %4 : ()
@@ -381,8 +381,8 @@ fn first!(n: usize) -> usize $ Clock:
 >   %49 = Box #1 #1 : ()
 >   %50 = Store [$1] %48 : ()
 >   %96 = Box #2 #1 : ()
->   %160 = Box #3 #1 : ()
->   %193 = Block %191 : usize
+>   %160 = Box #3 #0 : ()
+>   %192 = Block %190 : usize
     let b = "b".repeat(n)
 >   %51 = Read copy [$0] : usize
 >   %52 = Store [$16] "b" : ()
@@ -522,10 +522,9 @@ fn first!(n: usize) -> usize $ Clock:
 >   %187 = FlagClear [$3] #26 : ()
 >   %188 = Read move [$3] : List[Suspend[usize]]
 >   %189 = Intrinsic Empty [] : ()
->   %190 = Drop [$3] : ()
->   %191 = Await std/task/race[usize] (%188) : usize
->   %192 = Release %191 Operation child #2 : ()
->   %194 = Return - #2 : never
->   storage sub 0: $1 cell, $2 cell, $3 cell
+>   %190 = Await std/task/race[usize] (%188) : usize
+>   %191 = Release %190 Operation child #2 : ()
+>   %193 = Return - #2 : never
+>   storage sub 0: $1 cell, $2 cell, $3 slot
 >   summary none
->   cancel %191 releases [%4294967295]
+>   cancel %190 releases [%4294967295]

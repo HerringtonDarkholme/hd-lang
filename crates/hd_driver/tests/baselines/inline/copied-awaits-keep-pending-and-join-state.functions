@@ -191,11 +191,13 @@ rt:new/class-3
 rt:new/class-4
 rt:new/class-5
 rt:new/class-6
+rt:new/class-7
 rt:alloc_class/1
 rt:alloc_class/3
 rt:alloc_class/4
 rt:alloc_class/5
 rt:alloc_class/6
+rt:alloc_class/7
 rt:free_class
 rt:free_class_loaded
 rt:free_frame
@@ -673,11 +675,13 @@ rt:new/class-3
 rt:new/class-4
 rt:new/class-5
 rt:new/class-6
+rt:new/class-7
 rt:alloc_class/1
 rt:alloc_class/3
 rt:alloc_class/4
 rt:alloc_class/5
 rt:alloc_class/6
+rt:alloc_class/7
 rt:free_class
 rt:free_class_loaded
 rt:free_frame

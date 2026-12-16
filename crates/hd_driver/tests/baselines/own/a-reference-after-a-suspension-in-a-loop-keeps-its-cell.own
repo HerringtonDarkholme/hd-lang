@@ -30,7 +30,7 @@ fn run!(n: i32) -> void:
 >   local $2 i: i32 [read assigned mutated]
 >   %0 = Release %23 FrameDrop child #2 : ()
 >   %1 = NewStruct [0:i32 "a"] : Counter
->   %2 = Box #1 #1 : ()
+>   %2 = Box #1 #0 : ()
 >   %3 = Store [$1] %1 : ()
 >   %23 = Block - : ()
     let i = +0
@@ -60,5 +60,5 @@ fn run!(n: i32) -> void:
 >   %21 = LoanEnd [%19] : ()
 >   %22 = Drop [$1] : ()
 >   exit sub 0 drops [$1]
->   storage sub 0: $1 cell
+>   storage sub 0: $1 slot
 >   cancel %8 releases [%2147483649 %4294967295]

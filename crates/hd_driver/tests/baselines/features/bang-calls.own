@@ -135,12 +135,12 @@ fn either!(a: string, b: string) -> usize:
 >   local $14 alignment: usize [read]
 >   local $15 bytes: u64 [:= read assigned]
 >   local $16 block: usize [:= read assigned]
->   %0 = Retain %105 Cold local $0 #0 : ()
->   %1 = Retain %105 Entry local $0 #0 : ()
->   %2 = Retain %105 Cold local $1 #0 : ()
->   %3 = Retain %105 Entry local $1 #0 : ()
+>   %0 = Retain %104 Cold local $0 #0 : ()
+>   %1 = Retain %104 Entry local $0 #0 : ()
+>   %2 = Retain %104 Cold local $1 #0 : ()
+>   %3 = Retain %104 Entry local $1 #0 : ()
     race!(label(a), label(b)).len()
->   %4 = Release %105 FrameDrop child #2 : ()
+>   %4 = Release %104 FrameDrop child #2 : ()
 >   %5 = Read move [$0] : string
 >   %6 = Intrinsic Empty [] : ()
 >   %7 = Call app/main/label[] (%5) : Suspend[string]
@@ -203,7 +203,7 @@ fn either!(a: string, b: string) -> usize:
 >   %64 = Break L6 %63 : never
 >   %65 = Block - : List[Suspend[string]]
 >   %66 = Scope %65 [] : List[Suspend[string]]
->   %67 = Box #2 #1 : ()
+>   %67 = Box #2 #0 : ()
 >   %68 = Store [$2] %66 : ()
 >   %69 = FlagSet [$2] #17 : ()
 >   %70 = Ref mut local [$2] : &mut List[Suspend[string]]
@@ -231,31 +231,30 @@ fn either!(a: string, b: string) -> usize:
 >   %92 = FlagClear [$2] #17 : ()
 >   %93 = Read move [$2] : List[Suspend[string]]
 >   %94 = Intrinsic Empty [] : ()
->   %95 = Drop [$2] : ()
->   %96 = Await std/task/race[string] (%93) : string
->   %97 = Release %96 Operation child #2 : ()
->   %98 = Store [$3] %96 : ()
->   %99 = Read borrow [$3] : string
->   %100 = Call std/core/bytes_len[] (%99) : usize
->   %101 = Break L0 %100 : never
->   %102 = Block - : usize
->   %103 = Scope %102 [] : usize
->   %104 = Drop [$3] : ()
->   %105 = Block %103 : usize
->   %108 = Intrinsic ParamOwned [0:i32] : bool
->   %109 = Drop [$0] : ()
->   %110 = Block - : ()
->   %111 = If %108 [%110 -] : ()
->   %112 = Intrinsic ParamOwned [1:i32] : bool
->   %113 = Drop [$1] : ()
->   %114 = Block - : ()
->   %115 = If %112 [%114 -] : ()
->   %116 = Block - : ()
+>   %95 = Await std/task/race[string] (%93) : string
+>   %96 = Release %95 Operation child #2 : ()
+>   %97 = Store [$3] %95 : ()
+>   %98 = Read borrow [$3] : string
+>   %99 = Call std/core/bytes_len[] (%98) : usize
+>   %100 = Break L0 %99 : never
+>   %101 = Block - : usize
+>   %102 = Scope %101 [] : usize
+>   %103 = Drop [$3] : ()
+>   %104 = Block %102 : usize
+>   %107 = Intrinsic ParamOwned [0:i32] : bool
+>   %108 = Drop [$0] : ()
+>   %109 = Block - : ()
+>   %110 = If %107 [%109 -] : ()
+>   %111 = Intrinsic ParamOwned [1:i32] : bool
+>   %112 = Drop [$1] : ()
+>   %113 = Block - : ()
+>   %114 = If %111 [%113 -] : ()
+>   %115 = Block - : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $2 cell
+>   storage sub 0: $2 slot
 >   summary none
->   cancel %96 releases [%4294967295]
->   cancel %105 releases [%4 %108 %4 %112]
+>   cancel %95 releases [%4294967295]
+>   cancel %104 releases [%4 %107 %4 %111]
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).

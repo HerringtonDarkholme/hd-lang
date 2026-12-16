@@ -1,0 +1,30 @@
+# @dump: own counts stdout
+# @build: release | release checked
+# `xs` is borrowed only by `add`, a direct call that returns `void`, so
+# `xs` lives in a slot of `collect`'s frame object, with no cell of its
+# own (#3144). The call never suspends `collect`, and its result points
+# nowhere. `ys` is borrowed by `count`, whose `usize` result could be an
+# address in `ys`, so `ys` keeps its counted cell.
+use std.meta.inline
+use std.time.{Clock, ms, sleep}
+
+@inline(.Never)
+fn add(xs: &mut List[i64], x: i64) -> void:
+    xs.push(x)
+
+@inline(.Never)
+fn count(ys: &List[i64]) -> usize:
+    ys.len()
+
+# subject
+fn collect!(n: i64) -> List[i64] $ Clock:
+    let mut xs: List[i64] = []
+    add(&mut xs, n)
+    sleep!(ms(1))
+    add(&mut xs, n + 1)
+    let ys: List[i64] = [n, n]
+    add(&mut xs, i64(count(&ys)))
+    xs
+
+pub fn main!() -> void $ Console + Clock:
+    println(debug(collect!(3)))

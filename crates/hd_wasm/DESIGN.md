@@ -2527,8 +2527,10 @@ frame on the **local stack** instead.
 - **Suspending roots**. A root with a suspension point
   keeps its locals in its frame object, which outlives each await, so a
   local whose every `Ref` is a local reference that one `Await` takes as
-  an argument lives in a slot of that object (`storage::awaited_slots`),
-  between the frame's header and its save area. The await calls a known
+  an argument, or one `Call` whose result is `void` or `bool` (#3144),
+  lives in a slot of that object (`storage::framed_slots`), between the
+  frame's header and its save area. Such a call never suspends its
+  caller and returns nothing that points into the slot. The await calls a known
   body directly, which saves the reference uncounted in its own frame;
   the caller drops that child before its own locals' ends, on
   cancellation too. An await of a trait value's method builds a cold

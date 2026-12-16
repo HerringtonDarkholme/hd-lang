@@ -26,15 +26,15 @@ fn fetch!(n: i64) -> Result[i64, E]:
 >   local $1 $ref: List[i64] [read assigned captured captured-assigned]
 >   %0 = Read copy [$0] : i64
 >   %1 = Prim Gt [%0 0:i64] : bool
->   %22 = If %1 [%4 %21] : Result[i64, E]
->   %23 = Block %22 : Result[i64, E]
+>   %21 = If %1 [%4 %20] : Result[i64, E]
+>   %22 = Block %21 : Result[i64, E]
         .Ok(n)
 >   %2 = Read copy [$0] : i64
 >   %3 = NewVariant #0 [%2] : Result[i64, E]
 >   %4 = Block %3 : Result[i64, E]
     else:
->   %6 = Box #1 #1 : ()
->   %21 = Block %20 : Result[i64, E]
+>   %6 = Box #1 #0 : ()
+>   %20 = Block %19 : Result[i64, E]
         .Err(E { codes: [2, 3] })
 >   %5 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (2:usize) : List[i64]
 >   %7 = Store [$1] %5 : ()
@@ -48,10 +48,9 @@ fn fetch!(n: i64) -> Result[i64, E]:
 >   %15 = FlagClear [$1] #2 : ()
 >   %16 = Read move [$1] : List[i64]
 >   %17 = Intrinsic Empty [] : ()
->   %18 = Drop [$1] : ()
->   %19 = NewStruct [%16] : E
->   %20 = NewVariant #1 [%19] : Result[i64, E]
->   storage sub 0: $1 cell
+>   %18 = NewStruct [%16] : E
+>   %19 = NewVariant #1 [%18] : Result[i64, E]
+>   storage sub 0: $1 slot
 
 pub fn main!() -> void $ Console:
     k := 3
@@ -71,13 +70,13 @@ pub fn main!() -> void $ Console:
 >   local $12 error: E [read assigned captured]
 >   local $13 $ref: List[i64] [read assigned captured captured-assigned]
 >   local $14 $ref: List[i64] [assigned]
->   %0 = Retain %180 Cold row #0 : ()
->   %1 = Retain %180 Materialize row #0 : ()
->   %2 = Release %180 FrameDrop row #2 : ()
->   %3 = Release %180 FrameDrop child #2 : ()
+>   %0 = Retain %179 Cold row #0 : ()
+>   %1 = Retain %179 Materialize row #0 : ()
+>   %2 = Release %179 FrameDrop row #2 : ()
+>   %3 = Release %179 FrameDrop child #2 : ()
 >   %4 = Store [$0] 3:i64 : ()
->   %106 = Box #13 #1 : ()
->   %180 = Block - : ()
+>   %106 = Box #13 #0 : ()
+>   %179 = Block - : ()
     plain := fn(r: Result[i64, E]) -> i64:
 >   %5 = Retain %48 Entry local $1 #0 : ()
 >   %7 = Box #6 #257 : ()
@@ -164,8 +163,8 @@ pub fn main!() -> void $ Console:
 >   %85 = Intrinsic Empty [] : ()
 >   %86 = Store [$10] %84 : ()
 >   %87 = Drop [$10] : ()
->   %192 = Drop [$12] : ()
->   %193 = Return - #2 : never
+>   %191 = Drop [$12] : ()
+>   %192 = Return - #2 : never
             .Err(error) => i64(error.codes.len())
 >   %75 = Ref local [$12 .codes] : &List[i64]
 >   %76 = Call std/collections.list/impl[T] List[T].len[i64] (%75) : usize
@@ -189,76 +188,75 @@ pub fn main!() -> void $ Console:
 >   %115 = FlagClear [$13] #22 : ()
 >   %116 = Read move [$13] : List[i64]
 >   %117 = Intrinsic Empty [] : ()
->   %118 = Drop [$13] : ()
->   %119 = NewStruct [%116] : E
->   %120 = NewVariant #1 [%119] : Result[i64, E]
->   %121 = CallValue %104 [%120] : i64
->   %122 = Prim Conv [%121] : i64
->   %123 = Call std/text/impl StringBuilder.signed_width[] (%122) : usize
->   %124 = Read move [$2] : closure fn(Result[i64, E]) -> i64
->   %125 = Intrinsic Empty [] : ()
->   %126 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
->   %127 = Store [$14] %126 : ()
->   %128 = Read move [$14] : List[i64]
->   %129 = Intrinsic Empty [] : ()
->   %130 = NewStruct [%128] : E
->   %131 = NewVariant #1 [%130] : Result[i64, E]
->   %132 = CallValue %124 [%131] : i64
->   %133 = Drop [%124] : ()
->   %134 = Prim Conv [%132] : i64
->   %135 = Call std/text/impl StringBuilder.signed_width[] (%134) : usize
->   %136 = Prim Add [0:usize %123] : usize
->   %137 = Prim Add [%136 1:usize] : usize
->   %138 = Prim Add [%137 %135] : usize
->   %139 = Call std/text/impl StringBuilder.value_new[] (%138) : string
->   %140 = Read copy [%139] : string
->   %141 = Retain %140 Value #0 : ()
->   %142 = Call std/text/impl StringBuilder.value_at[] (%140) : usize
->   %143 = Call std/text/impl StringBuilder.room_signed[] (%142, 0:usize, %122, %123) : ()
->   %144 = Call std/text/impl StringBuilder.room_text[] (%142, %136, " ") : ()
->   %145 = Call std/text/impl StringBuilder.room_signed[] (%142, %137, %134, %135) : ()
->   %146 = Read move [%139] : string
->   %147 = Intrinsic Empty [] : ()
->   %148 = Call std/console/println[string] (%146) : ()
+>   %118 = NewStruct [%116] : E
+>   %119 = NewVariant #1 [%118] : Result[i64, E]
+>   %120 = CallValue %104 [%119] : i64
+>   %121 = Prim Conv [%120] : i64
+>   %122 = Call std/text/impl StringBuilder.signed_width[] (%121) : usize
+>   %123 = Read move [$2] : closure fn(Result[i64, E]) -> i64
+>   %124 = Intrinsic Empty [] : ()
+>   %125 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
+>   %126 = Store [$14] %125 : ()
+>   %127 = Read move [$14] : List[i64]
+>   %128 = Intrinsic Empty [] : ()
+>   %129 = NewStruct [%127] : E
+>   %130 = NewVariant #1 [%129] : Result[i64, E]
+>   %131 = CallValue %123 [%130] : i64
+>   %132 = Drop [%123] : ()
+>   %133 = Prim Conv [%131] : i64
+>   %134 = Call std/text/impl StringBuilder.signed_width[] (%133) : usize
+>   %135 = Prim Add [0:usize %122] : usize
+>   %136 = Prim Add [%135 1:usize] : usize
+>   %137 = Prim Add [%136 %134] : usize
+>   %138 = Call std/text/impl StringBuilder.value_new[] (%137) : string
+>   %139 = Read copy [%138] : string
+>   %140 = Retain %139 Value #0 : ()
+>   %141 = Call std/text/impl StringBuilder.value_at[] (%139) : usize
+>   %142 = Call std/text/impl StringBuilder.room_signed[] (%141, 0:usize, %121, %122) : ()
+>   %143 = Call std/text/impl StringBuilder.room_text[] (%141, %135, " ") : ()
+>   %144 = Call std/text/impl StringBuilder.room_signed[] (%141, %136, %133, %134) : ()
+>   %145 = Read move [%138] : string
+>   %146 = Intrinsic Empty [] : ()
+>   %147 = Call std/console/println[string] (%145) : ()
     println("${later!(0)} ${later!(1)}")
->   %149 = Read borrow [$8] : closure fn!(i64) -> i64
->   %150 = CallValue %149 [0:i64] : Suspend[i64]
->   %151 = AwaitValue %150 : i64
->   %152 = Release %151 Operation child #2 : ()
->   %153 = Retain %151 Operation child #0 : ()
->   %154 = Drop [%150] : ()
->   %155 = Prim Conv [%151] : i64
->   %156 = Call std/text/impl StringBuilder.signed_width[] (%155) : usize
->   %157 = Read move [$8] : closure fn!(i64) -> i64
->   %158 = Intrinsic Empty [] : ()
->   %159 = CallValue %157 [1:i64] : Suspend[i64]
->   %160 = AwaitValue %159 : i64
->   %161 = Release %160 Operation child #2 : ()
->   %162 = Retain %160 Operation child #0 : ()
->   %163 = Drop [%159] : ()
->   %164 = Drop [%157] : ()
->   %165 = Prim Conv [%160] : i64
->   %166 = Call std/text/impl StringBuilder.signed_width[] (%165) : usize
->   %167 = Prim Add [0:usize %156] : usize
->   %168 = Prim Add [%167 1:usize] : usize
->   %169 = Prim Add [%168 %166] : usize
->   %170 = Call std/text/impl StringBuilder.value_new[] (%169) : string
->   %171 = Read copy [%170] : string
->   %172 = Retain %171 Value #0 : ()
->   %173 = Call std/text/impl StringBuilder.value_at[] (%171) : usize
->   %174 = Call std/text/impl StringBuilder.room_signed[] (%173, 0:usize, %155, %156) : ()
->   %175 = Call std/text/impl StringBuilder.room_text[] (%173, %167, " ") : ()
->   %176 = Call std/text/impl StringBuilder.room_signed[] (%173, %168, %165, %166) : ()
->   %177 = Read move [%170] : string
->   %178 = Intrinsic Empty [] : ()
->   %179 = Call std/console/println[string] (%177) : ()
+>   %148 = Read borrow [$8] : closure fn!(i64) -> i64
+>   %149 = CallValue %148 [0:i64] : Suspend[i64]
+>   %150 = AwaitValue %149 : i64
+>   %151 = Release %150 Operation child #2 : ()
+>   %152 = Retain %150 Operation child #0 : ()
+>   %153 = Drop [%149] : ()
+>   %154 = Prim Conv [%150] : i64
+>   %155 = Call std/text/impl StringBuilder.signed_width[] (%154) : usize
+>   %156 = Read move [$8] : closure fn!(i64) -> i64
+>   %157 = Intrinsic Empty [] : ()
+>   %158 = CallValue %156 [1:i64] : Suspend[i64]
+>   %159 = AwaitValue %158 : i64
+>   %160 = Release %159 Operation child #2 : ()
+>   %161 = Retain %159 Operation child #0 : ()
+>   %162 = Drop [%158] : ()
+>   %163 = Drop [%156] : ()
+>   %164 = Prim Conv [%159] : i64
+>   %165 = Call std/text/impl StringBuilder.signed_width[] (%164) : usize
+>   %166 = Prim Add [0:usize %155] : usize
+>   %167 = Prim Add [%166 1:usize] : usize
+>   %168 = Prim Add [%167 %165] : usize
+>   %169 = Call std/text/impl StringBuilder.value_new[] (%168) : string
+>   %170 = Read copy [%169] : string
+>   %171 = Retain %170 Value #0 : ()
+>   %172 = Call std/text/impl StringBuilder.value_at[] (%170) : usize
+>   %173 = Call std/text/impl StringBuilder.room_signed[] (%172, 0:usize, %154, %155) : ()
+>   %174 = Call std/text/impl StringBuilder.room_text[] (%172, %166, " ") : ()
+>   %175 = Call std/text/impl StringBuilder.room_signed[] (%172, %167, %164, %165) : ()
+>   %176 = Read move [%169] : string
+>   %177 = Intrinsic Empty [] : ()
+>   %178 = Call std/console/println[string] (%176) : ()
 >   exit sub 0 drops [$8]
 >   exit sub 1 drops [$1]
 >   exit sub 2 drops [$12]
->   storage sub 0: $13 cell
+>   storage sub 0: $13 slot
 >   storage sub 1: $5 slot, $6 cell
 >   storage sub 2: $11 slot, $12 cell
 >   cancel %56 releases [%2147483660 %4294967295]
 >   cancel %71 releases [%2147483660 %4294967295]
->   cancel %151 releases [%150 %2147483656 %4294967295]
->   cancel %160 releases [%157 %159 %4294967295]
+>   cancel %150 releases [%149 %2147483656 %4294967295]
+>   cancel %159 releases [%156 %158 %4294967295]
