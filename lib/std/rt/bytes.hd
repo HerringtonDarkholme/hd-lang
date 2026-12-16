@@ -234,8 +234,10 @@ impl TextRoom:
     pub fn new() -> TextRoom:
         TextRoom { room: "", len: 0 }
 
+    # The caller must initialize the reserved suffix before increasing
+    # len, and must not keep the address across another room operation.
     @inline(.Always)
-    fn spare(&mut self, additional: usize) -> Ptr[u8]:
+    pub fn spare(&mut self, additional: usize) -> Ptr[u8]:
         capacity := bytes_len(self.room)
         address := string_bytes(self.room).address
         if capacity == 0 || additional > capacity - self.len || load_u32(address - 8) != 1:

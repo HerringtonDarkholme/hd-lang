@@ -131,6 +131,7 @@ std/encoding.json/impl JsonWriter.key_path#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Member]
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].group_mask#0 [usize, bool]
+std/encoding.json/push_escaped_from#0
 std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/text/read_float64#0
 std/text/impl StringBuilder.value_at#0
@@ -296,6 +297,7 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [(usize,
 std/encoding.serde/impl[S, W < Serializer, 'a] SerializeWalker[S, W, 'a].annotated_member#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], i64]
 std/meta/Structure.structure tuple.structure handle 5 0#2 [std.encoding.json.Json, std.encoding.json.JsonObject]
 std/meta/Structure.structure tuple.structure handle 1 0#2 [std.encoding.json.Json, bool]
+std/encoding.json/write_quoted#0
 std/meta/Structure.structure tuple.structure handle 1 0#0 [std.encoding.json.Json, bool]
 std/meta/Structure.structure tuple.structure handle 2 0#2 [std.encoding.json.ObjectEntry, usize]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
@@ -1007,6 +1009,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
+std/encoding.json/write_quoted#0
 std/rt.hash/hash_key#0 [&usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, usize]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
@@ -1016,7 +1019,7 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 app/main/Row.structure handle 0#0
 std/encoding.json/impl Parser.hex4#0
-std/encoding.json/push_quoted#0
+std/encoding.json/push_escaped_from#0
 std/text/read_float64#0
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Facts]

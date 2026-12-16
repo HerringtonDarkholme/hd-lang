@@ -105,6 +105,7 @@ std/process/impl Command.stderr#0
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
 std/rt.checked/zero_count#0
 std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.process.Command]
+std/encoding.json/push_escaped_from#0
 std/process/ProcessError.structure handle 4 0#2
 std/text/impl StringBuilder.value_at#0
 std/rt.loan/find#0
@@ -200,6 +201,7 @@ std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Comm
 std/format/impl[S] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessError, std.process.ProcessOutput]
 std/core/impl['a, S] Walker[S] for EqualWalker[S, 'a].member#0 [std.process.ProcessError, std.process.ProcessOutput]
 std/format/impl[T < Debug, E < Debug] Debug for Result[T, E].debug#0 [std.path.Path?, std.process.ProcessError]
+std/encoding.json/write_quoted#0
 std/process/ProcessError.structure handle 0 0#0
 std/meta/Structure.structure tuple.structure handle 0 2#0 [std.process.Command, List[(string, string?)]]
 std/process/ProcessOutput.structure handle 0 2#2
