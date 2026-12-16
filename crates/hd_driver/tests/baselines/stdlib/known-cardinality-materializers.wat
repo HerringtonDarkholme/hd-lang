@@ -2,9 +2,9 @@
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (func $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
@@ -13,8 +13,9 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 27 funcref))
+  (import "fixture" "table0" (table $table0 23 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -35,9 +36,9 @@
       local.get $t1
       i32.eqz
       if
-        i32.const 912 ;; &"windows: size must be positive"
+        i32.const 736 ;; &"windows: size must be positive"
         i32.const 30
-        i32.const 13
+        i32.const 9
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -47,22 +48,26 @@
       local.tee $t3
       i32.gt_u
       if
-        i32.const 0
-        i32.const 12
         i32.const 4
-        call $room
-        local.set $t2
+        local.set $t1
+        block
+          block
+            br 1
+          end
+        end
         br 1
       end
       local.get $t3
       local.get $t1
       i32.sub
       local.set $t4
-      i32.const 0
-      i32.const 12
       i32.const 4
-      call $room
       local.set $t5
+      block
+        block
+          br 1
+        end
+      end
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -129,11 +134,11 @@
               i32.eqz
               br_if 1
             end
-            i32.const 866 ;; &"index-out-of-bounds"
+            i32.const 690 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 942 ;; &"span slice out of bounds"
+            i32.const 766 ;; &"span slice out of bounds"
             i32.const 24
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -151,11 +156,11 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 966 ;; &"heap-exhausted"
+              i32.const 790 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 980 ;; &"collection capacity does not fit the address space"
+              i32.const 804 ;; &"collection capacity does not fit the address space"
               i32.const 50
-              i32.const 14
+              i32.const 10
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
@@ -211,9 +216,9 @@
       i32.store $heap offset=16
       local.set $t4
       local.set $t5
-      local.set $t2
+      local.set $t1
     end
-    local.get $t2
+    local.get $t1
     local.get $t5
     local.get $t4
     local.get $t0
@@ -221,7 +226,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T] #2.map[i32, i32, main#closure6]" (param $t1 i32) (param $t0 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32)
+  (func $"impl[T] List[T] #2.map[i32, i32, main#closure6]" (param $t1 i32) (param $t0 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t8 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -240,182 +245,75 @@
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
-    local.tee $t3
+    local.set $t3
     i32.const 4
-    i32.const 4
-    call $room
     local.set $t4
+    block
+      local.get $t3
+      i64.extend_i32_u
+      i64.const 4
+      i64.mul
+      local.tee $t5
+      i64.const 0
+      i64.eq
+      br_if 0
+      local.get $t5
+      i64.const 4294836224
+      i64.gt_u
+      if
+        i32.const 790 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 854 ;; &"a buffer does not fit the heap"
+        i32.const 30
+        i32.const 10
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t5
+      i32.wrap_i64
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t4
+      i32.const 1
+      i32.store $heap
+      local.get $t4
+      i32.const 0
+      i32.store $heap offset=4
+      local.get $t4
+      i32.const 8
+      i32.add
+      local.set $t4
+    end
+    local.get $t1
+    i32.load $heap offset=8
+    local.set $t3
     local.get $t1
     i32.const 0
     local.set $t1
-    local.set $t5
+    local.set $t6
     block
       loop
         local.get $t1
-        local.tee $t6
-        local.get $t2
+        local.tee $t7
+        local.get $t3
         i32.ge_u
         br_if 1
-        local.get $t6
+        local.get $t7
         i32.const 1
         i32.add
         local.set $t1
-        local.get $t5
-        i32.load $heap
-        local.get $t6
-        i32.const 4
-        i32.mul
-        i32.add
-        local.set $t6
         local.get $t6
         i32.load $heap
-        local.set $t6
-        local.get $t3
-        local.get $t7
-        i32.le_u
-        if
-          i32.const 1
-          i32.const -1
-          local.get $t7
-          i32.sub
-          i32.gt_u
-          if
-            i32.const 966 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 14
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $t7
-          i32.const 1
-          i32.add
-          local.set $t8
-          local.get $t0
-          i64.const 0
-          i64.store $heap
-          local.get $t0
-          local.get $t4
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t3
-          i32.store $heap offset=12
-          local.get $t0
-          local.get $t7
-          i32.store $heap offset=16
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=20
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=24
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=28
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=32
-          local.get $t0
-          i32.const 1
-          i32.store $heap offset=36
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $t8
-          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
-          local.get $t0
-          i32.load $heap offset=8
-          local.get $t0
-          i32.load $heap offset=12
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=8
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=12
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=16
-          local.set $t3
-          local.set $t4
-        end
-        local.get $t4
         local.get $t7
         i32.const 4
         i32.mul
-        i32.add
-        local.get $t6
-        i32.store $heap
-        local.get $t7
-        i32.const 1
         i32.add
         local.set $t7
-        br 0
-      end
-    end
-    local.get $t4
-    local.get $t3
-    local.get $t7
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
-  )
-  (func $"impl[T] List[T] #2.map[i32, i32, fn(&i32) -> i32]" (param $t1 i32) (param $t7 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t8 i32) (local $t5 i32) (local $t6 i32) (local $t9 i32) (local $t0 i32)
-    ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t1
-    i32.load $heap offset=8
-    local.tee $t2
-    local.tee $t3
-    i32.const 4
-    i32.const 4
-    call $room
-    local.set $t4
-    local.get $t1
-    i32.const 0
-    local.set $t1
-    local.set $t5
-    block
-      loop
-        local.get $t1
-        local.tee $t6
+        local.get $t7
+        i32.load $heap
+        local.set $t7
         local.get $t2
-        i32.ge_u
-        br_if 1
-        local.get $t6
-        i32.const 1
-        i32.add
-        local.set $t1
-        local.get $t5
-        i32.load $heap
-        local.get $t6
-        i32.const 4
-        i32.mul
-        i32.add
-        local.set $t6
-        local.get $t7
-        local.get $t6
-        i32.const 0
-        local.get $t7
-        i32.load $heap
-        call_indirect $table0 (param i32 i32 i32) (result i32)
-        local.set $t6
-        local.get $t3
         local.get $t8
         i32.le_u
         if
@@ -425,11 +323,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -444,7 +342,7 @@
           local.get $t4
           i32.store $heap offset=8
           local.get $t0
-          local.get $t3
+          local.get $t2
           i32.store $heap offset=12
           local.get $t0
           local.get $t8
@@ -482,7 +380,7 @@
           local.get $t0
           i32.const 0
           i32.store $heap offset=16
-          local.set $t3
+          local.set $t2
           local.set $t4
         end
         local.get $t4
@@ -490,7 +388,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $t6
+        local.get $t7
         i32.store $heap
         local.get $t8
         i32.const 1
@@ -500,8 +398,191 @@
       end
     end
     local.get $t4
-    local.get $t3
+    local.get $t2
     local.get $t8
+    local.get $t0
+    i32.const 40
+    i32.add
+    global.set $stack
+  )
+  (func $"impl[T] List[T] #2.map[i32, i32, fn(&i32) -> i32]" (param $t1 i32) (param $t8 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t9 i32) (local $t6 i32) (local $t7 i32) (local $t10 i32) (local $t0 i32)
+    ;; (no span)
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 40
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 40
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t1
+    i32.load $heap offset=8
+    local.tee $t2
+    local.set $t3
+    i32.const 4
+    local.set $t4
+    block
+      local.get $t3
+      i64.extend_i32_u
+      i64.const 4
+      i64.mul
+      local.tee $t5
+      i64.const 0
+      i64.eq
+      br_if 0
+      local.get $t5
+      i64.const 4294836224
+      i64.gt_u
+      if
+        i32.const 790 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 854 ;; &"a buffer does not fit the heap"
+        i32.const 30
+        i32.const 10
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t5
+      i32.wrap_i64
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t4
+      i32.const 1
+      i32.store $heap
+      local.get $t4
+      i32.const 0
+      i32.store $heap offset=4
+      local.get $t4
+      i32.const 8
+      i32.add
+      local.set $t4
+    end
+    local.get $t1
+    i32.load $heap offset=8
+    local.set $t3
+    local.get $t1
+    i32.const 0
+    local.set $t1
+    local.set $t6
+    block
+      loop
+        local.get $t1
+        local.tee $t7
+        local.get $t3
+        i32.ge_u
+        br_if 1
+        local.get $t7
+        i32.const 1
+        i32.add
+        local.set $t1
+        local.get $t6
+        i32.load $heap
+        local.get $t7
+        i32.const 4
+        i32.mul
+        i32.add
+        local.set $t7
+        local.get $t8
+        local.get $t7
+        i32.const 0
+        local.get $t8
+        i32.load $heap
+        call_indirect $table0 (param i32 i32 i32) (result i32)
+        local.set $t7
+        local.get $t2
+        local.get $t9
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $t9
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 790 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 804 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 10
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t9
+          i32.const 1
+          i32.add
+          local.set $t10
+          local.get $t0
+          i64.const 0
+          i64.store $heap
+          local.get $t0
+          local.get $t4
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $t2
+          i32.store $heap offset=12
+          local.get $t0
+          local.get $t9
+          i32.store $heap offset=16
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=20
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=24
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=28
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=32
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=36
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $t10
+          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=12
+          local.get $t0
+          i32.const 0
+          i32.store $heap offset=8
+          local.get $t0
+          i32.const 0
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 0
+          i32.store $heap offset=16
+          local.set $t2
+          local.set $t4
+        end
+        local.get $t4
+        local.get $t9
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $t7
+        i32.store $heap
+        local.get $t9
+        i32.const 1
+        i32.add
+        local.set $t9
+        br 0
+      end
+    end
+    local.get $t4
+    local.get $t2
+    local.get $t9
     local.get $t0
     i32.const 40
     i32.add
@@ -526,17 +607,19 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 1283 ;; &"chunks: size must be positive"
+      i32.const 1161 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 13
+      i32.const 9
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    i32.const 0
-    i32.const 12
     i32.const 4
-    call $room
     local.set $t2
+    block
+      block
+        br 1
+      end
+    end
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -636,11 +719,11 @@
             i32.eqz
             br_if 1
           end
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 942 ;; &"span slice out of bounds"
+          i32.const 766 ;; &"span slice out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -658,11 +741,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -813,7 +896,7 @@
     local.get $t0
     return_call $"impl[T < Clone] List[T] #2.slice[i32]"
   )
-  (func $"impl[T < Clone] List[T] #2.reversed[i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t7 i32) (local $t0 i32)
+  (func $"impl[T < Clone] List[T] #2.reversed[i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -832,63 +915,101 @@
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
-    local.tee $t3
+    local.set $t3
     i32.const 4
-    i32.const 4
-    call $room
     local.set $t4
     block
+      local.get $t3
+      i64.extend_i32_u
+      i64.const 4
+      i64.mul
+      local.tee $t5
+      i64.const 0
+      i64.eq
+      br_if 0
+      local.get $t5
+      i64.const 4294836224
+      i64.gt_u
+      if
+        i32.const 790 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 854 ;; &"a buffer does not fit the heap"
+        i32.const 30
+        i32.const 10
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t5
+      i32.wrap_i64
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t4
+      i32.const 1
+      i32.store $heap
+      local.get $t4
+      i32.const 0
+      i32.store $heap offset=4
+      local.get $t4
+      i32.const 8
+      i32.add
+      local.set $t4
+    end
+    local.get $t1
+    i32.load $heap offset=8
+    local.set $t3
+    block
       loop
-        local.get $t2
+        local.get $t3
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.sub
-        local.tee $t2
-        local.tee $t5
+        local.tee $t3
+        local.tee $t6
         local.get $t1
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1527 ;; &"list index out of bounds"
+          i32.const 961 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
         local.get $t1
         i32.load $heap
-        local.get $t5
+        local.get $t6
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t5
-        local.get $t3
-        local.get $t6
+        local.set $t6
+        local.get $t2
+        local.get $t7
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $t6
+          local.get $t7
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t6
+          local.get $t7
           i32.const 1
           i32.add
-          local.set $t7
+          local.set $t8
           local.get $t0
           i64.const 0
           i64.store $heap
@@ -896,10 +1017,10 @@
           local.get $t4
           i32.store $heap offset=8
           local.get $t0
-          local.get $t3
+          local.get $t2
           i32.store $heap offset=12
           local.get $t0
-          local.get $t6
+          local.get $t7
           i32.store $heap offset=16
           local.get $t0
           i32.const 1
@@ -919,7 +1040,7 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t7
+          local.get $t8
           call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
           local.get $t0
           i32.load $heap offset=8
@@ -934,32 +1055,32 @@
           local.get $t0
           i32.const 0
           i32.store $heap offset=16
-          local.set $t3
+          local.set $t2
           local.set $t4
         end
         local.get $t4
-        local.get $t6
+        local.get $t7
         i32.const 4
         i32.mul
         i32.add
-        local.get $t5
-        i32.store $heap
         local.get $t6
+        i32.store $heap
+        local.get $t7
         i32.const 1
         i32.add
-        local.set $t6
+        local.set $t7
         br 0
       end
     end
     local.get $t4
-    local.get $t3
-    local.get $t6
+    local.get $t2
+    local.get $t7
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Clone] List[T] #2.zip[i32, i32]" (param $t1 i32) (param $t3 i32) (result i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t10 i32) (local $t0 i32)
+  (func $"impl[T < Clone] List[T] #2.zip[i32, i32]" (param $t1 i32) (param $t3 i32) (result i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t10 i32) (local $t8 i32) (local $t9 i32) (local $t11 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -989,94 +1110,130 @@
     end
     local.tee $t2
     local.tee $t4
-    i32.const 8
-    i32.const 4
-    call $room
     local.set $t5
+    i32.const 4
+    local.set $t6
+    block
+      local.get $t5
+      i64.extend_i32_u
+      i64.const 8
+      i64.mul
+      local.tee $t7
+      i64.const 0
+      i64.eq
+      br_if 0
+      local.get $t7
+      i64.const 4294836224
+      i64.gt_u
+      if
+        i32.const 790 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 854 ;; &"a buffer does not fit the heap"
+        i32.const 30
+        i32.const 10
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t7
+      i32.wrap_i64
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t6
+      i32.const 1
+      i32.store $heap
+      local.get $t6
+      i32.const 0
+      i32.store $heap offset=4
+      local.get $t6
+      i32.const 8
+      i32.add
+      local.set $t6
+    end
     block
       loop
-        local.get $t6
+        local.get $t8
         local.get $t2
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t6
+        local.get $t8
         local.get $t1
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1527 ;; &"list index out of bounds"
+          i32.const 961 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
         local.get $t1
         i32.load $heap
-        local.get $t6
+        local.get $t8
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t7
-        local.get $t6
+        local.set $t5
+        local.get $t8
         local.get $t3
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1527 ;; &"list index out of bounds"
+          i32.const 961 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t7
+        local.get $t5
         local.get $t3
         i32.load $heap
-        local.get $t6
+        local.get $t8
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t7
-        local.set $t8
+        local.set $t5
+        local.set $t9
         local.get $t4
-        local.get $t9
+        local.get $t10
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $t9
+          local.get $t10
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t9
+          local.get $t10
           i32.const 1
           i32.add
-          local.set $t10
+          local.set $t11
           local.get $t0
           i64.const 0
           i64.store $heap
           local.get $t0
-          local.get $t5
+          local.get $t6
           i32.store $heap offset=8
           local.get $t0
           local.get $t4
           i32.store $heap offset=12
           local.get $t0
-          local.get $t9
+          local.get $t10
           i32.store $heap offset=16
           local.get $t0
           i32.const 1
@@ -1096,7 +1253,7 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t10
+          local.get $t11
           call $"impl[T] List[T].reserve_for[string]"
           local.get $t0
           i32.load $heap offset=8
@@ -1112,33 +1269,33 @@
           i32.const 0
           i32.store $heap offset=16
           local.set $t4
-          local.set $t5
+          local.set $t6
         end
-        local.get $t5
-        local.get $t9
+        local.get $t6
+        local.get $t10
         i32.const 8
         i32.mul
         i32.add
-        local.tee $t10
-        local.get $t8
-        i32.store $heap
-        local.get $t10
-        local.get $t7
-        i32.store $heap offset=4
+        local.tee $t11
         local.get $t9
+        i32.store $heap
+        local.get $t11
+        local.get $t5
+        i32.store $heap offset=4
+        local.get $t10
         i32.const 1
         i32.add
-        local.set $t9
-        local.get $t6
+        local.set $t10
+        local.get $t8
         i32.const 1
         i32.add
-        local.set $t6
+        local.set $t8
         br 0
       end
     end
-    local.get $t5
+    local.get $t6
     local.get $t4
-    local.get $t9
+    local.get $t10
     local.get $t0
     i32.const 40
     i32.add
@@ -1150,7 +1307,7 @@
     local.get $transform
     return_call $"impl[T] List[T] #2.map[i32, i32, fn(&i32) -> i32]"
   )
-  (func $"impl[T < Clone] List[T] #2.slice[i32]" (param $t3 i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t0 i32)
+  (func $"impl[T < Clone] List[T] #2.slice[i32]" (param $t3 i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1179,11 +1336,11 @@
         i32.eqz
         br_if 1
       end
-      i32.const 866 ;; &"index-out-of-bounds"
+      i32.const 690 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 1597 ;; &"list slice out of bounds"
+      i32.const 1421 ;; &"list slice out of bounds"
       i32.const 24
-      i32.const 14
+      i32.const 10
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1191,10 +1348,46 @@
     local.get $t1
     i32.sub
     local.tee $t4
-    i32.const 4
-    i32.const 4
-    call $room
     local.set $t5
+    i32.const 4
+    local.set $t6
+    block
+      local.get $t5
+      i64.extend_i32_u
+      i64.const 4
+      i64.mul
+      local.tee $t7
+      i64.const 0
+      i64.eq
+      br_if 0
+      local.get $t7
+      i64.const 4294836224
+      i64.gt_u
+      if
+        i32.const 790 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 854 ;; &"a buffer does not fit the heap"
+        i32.const 30
+        i32.const 10
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t7
+      i32.wrap_i64
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t6
+      i32.const 1
+      i32.store $heap
+      local.get $t6
+      i32.const 0
+      i32.store $heap offset=4
+      local.get $t6
+      i32.const 8
+      i32.add
+      local.set $t6
+    end
     block
       loop
         local.get $t1
@@ -1207,11 +1400,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1527 ;; &"list index out of bounds"
+          i32.const 961 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1222,40 +1415,40 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t6
+        local.set $t5
         local.get $t4
-        local.get $t7
+        local.get $t8
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $t7
+          local.get $t8
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t7
+          local.get $t8
           i32.const 1
           i32.add
-          local.set $t8
+          local.set $t9
           local.get $t0
           i64.const 0
           i64.store $heap
           local.get $t0
-          local.get $t5
+          local.get $t6
           i32.store $heap offset=8
           local.get $t0
           local.get $t4
           i32.store $heap offset=12
           local.get $t0
-          local.get $t7
+          local.get $t8
           i32.store $heap offset=16
           local.get $t0
           i32.const 1
@@ -1275,7 +1468,7 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t8
+          local.get $t9
           call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
           local.get $t0
           i32.load $heap offset=8
@@ -1291,19 +1484,19 @@
           i32.const 0
           i32.store $heap offset=16
           local.set $t4
-          local.set $t5
+          local.set $t6
         end
-        local.get $t5
-        local.get $t7
+        local.get $t6
+        local.get $t8
         i32.const 4
         i32.mul
         i32.add
-        local.get $t6
+        local.get $t5
         i32.store $heap
-        local.get $t7
+        local.get $t8
         i32.const 1
         i32.add
-        local.set $t7
+        local.set $t8
         local.get $t1
         i32.const 1
         i32.add
@@ -1311,15 +1504,15 @@
         br 0
       end
     end
-    local.get $t5
+    local.get $t6
     local.get $t4
-    local.get $t7
+    local.get $t8
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
-  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t9 i32) (local $t5 i32) (local $t8 i32) (local $t6 i32) (local $t7 i32) (local $t10 i32) (local $t0 i32)
+  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t10 i32) (local $t6 i32) (local $t9 i32) (local $t7 i32) (local $t8 i32) (local $t11 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1338,32 +1531,70 @@
     local.get $t1
     i32.load $heap offset=20
     local.tee $t2
-    local.tee $t3
-    i32.const 12
+    local.set $t3
     i32.const 4
-    call $room
     local.set $t4
+    block
+      local.get $t3
+      i64.extend_i32_u
+      i64.const 12
+      i64.mul
+      local.tee $t5
+      i64.const 0
+      i64.eq
+      br_if 0
+      local.get $t5
+      i64.const 4294836224
+      i64.gt_u
+      if
+        i32.const 790 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 854 ;; &"a buffer does not fit the heap"
+        i32.const 30
+        i32.const 10
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t5
+      i32.wrap_i64
+      i32.const 8
+      i32.add
+      call $alloc
+      local.tee $t4
+      i32.const 1
+      i32.store $heap
+      local.get $t4
+      i32.const 0
+      i32.store $heap offset=4
+      local.get $t4
+      i32.const 8
+      i32.add
+      local.set $t4
+    end
+    local.get $t1
+    i32.load $heap offset=20
+    local.set $t3
     local.get $t1
     i32.const 0
     local.set $t1
-    local.set $t5
+    local.set $t6
     block
       loop
         block
-          local.get $t5
+          local.get $t6
           i32.load $heap offset=24
-          local.set $t6
-          local.get $t5
-          i32.load $heap
           local.set $t7
+          local.get $t6
+          i32.load $heap
+          local.set $t8
           block
             loop
               local.get $t1
-              local.get $t6
+              local.get $t7
               i32.lt_u
               i32.eqz
               br_if 1
-              local.get $t7
+              local.get $t8
               local.get $t1
               local.get $t1
               i32.const 1
@@ -1372,20 +1603,20 @@
               i32.const 16
               i32.mul
               i32.add
-              local.set $t8
+              local.set $t9
               block
-                local.get $t8
+                local.get $t9
                 i32.load $heap
                 i32.eqz
                 br_if 0
-                local.get $t8
+                local.get $t9
                 i32.const 12
                 i32.add
-                local.set $t7
-                local.get $t2
+                local.set $t8
+                local.get $t3
                 i32.const 1
                 i32.sub
-                local.set $t2
+                local.set $t3
                 br 3
               end
               br 0
@@ -1393,47 +1624,49 @@
           end
           i32.const 0
           i32.const 0
-          local.set $t7
           local.set $t8
+          local.set $t9
         end
-        local.get $t8
+        local.get $t9
         i32.eqz
         br_if 1
-        local.get $t8
+        local.get $t9
         i32.load $heap
-        local.get $t8
+        local.get $t9
         i32.load $heap offset=4
-        local.set $t6
-        local.tee $t8
+        local.set $t7
+        local.tee $t9
+        global.get $heap_floor
+        i32.ge_u
         if
-          local.get $t8
+          local.get $t9
           call $retain
         end
-        local.get $t7
+        local.get $t8
         i32.load $heap
-        local.set $t7
-        local.get $t3
-        local.get $t9
+        local.set $t8
+        local.get $t2
+        local.get $t10
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $t9
+          local.get $t10
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t9
+          local.get $t10
           i32.const 1
           i32.add
-          local.set $t10
+          local.set $t11
           local.get $t0
           i64.const 0
           i64.store $heap
@@ -1441,10 +1674,10 @@
           local.get $t4
           i32.store $heap offset=8
           local.get $t0
-          local.get $t3
+          local.get $t2
           i32.store $heap offset=12
           local.get $t0
-          local.get $t9
+          local.get $t10
           i32.store $heap offset=16
           local.get $t0
           i32.const 1
@@ -1464,7 +1697,7 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t10
+          local.get $t11
           call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
           local.get $t0
           i32.load $heap offset=8
@@ -1479,33 +1712,33 @@
           local.get $t0
           i32.const 0
           i32.store $heap offset=16
-          local.set $t3
+          local.set $t2
           local.set $t4
         end
         local.get $t4
-        local.get $t9
+        local.get $t10
         i32.const 12
         i32.mul
         i32.add
-        local.tee $t10
-        local.get $t8
-        i32.store $heap
-        local.get $t10
-        local.get $t6
-        i32.store $heap offset=4
-        local.get $t10
-        local.get $t7
-        i32.store $heap offset=8
+        local.tee $t11
         local.get $t9
+        i32.store $heap
+        local.get $t11
+        local.get $t7
+        i32.store $heap offset=4
+        local.get $t11
+        local.get $t8
+        i32.store $heap offset=8
+        local.get $t10
         i32.const 1
         i32.add
-        local.set $t9
+        local.set $t10
         br 0
       end
     end
     local.get $t4
-    local.get $t3
-    local.get $t9
+    local.get $t2
+    local.get $t10
     local.get $t0
     i32.const 40
     i32.add
@@ -1527,8 +1760,9 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 22 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -1549,9 +1783,9 @@
       local.get $t1
       i32.eqz
       if
-        i32.const 912 ;; &"windows: size must be positive"
+        i32.const 736 ;; &"windows: size must be positive"
         i32.const 30
-        i32.const 13
+        i32.const 9
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -1643,11 +1877,11 @@
               i32.eqz
               br_if 1
             end
-            i32.const 866 ;; &"index-out-of-bounds"
+            i32.const 690 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 942 ;; &"span slice out of bounds"
+            i32.const 766 ;; &"span slice out of bounds"
             i32.const 24
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1665,11 +1899,11 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 966 ;; &"heap-exhausted"
+              i32.const 790 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 980 ;; &"collection capacity does not fit the address space"
+              i32.const 804 ;; &"collection capacity does not fit the address space"
               i32.const 50
-              i32.const 14
+              i32.const 10
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
@@ -1796,11 +2030,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1943,11 +2177,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2044,9 +2278,9 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 1584 ;; &"chunks: size must be positive"
+      i32.const 1432 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 13
+      i32.const 9
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2154,11 +2388,11 @@
             i32.eqz
             br_if 1
           end
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 942 ;; &"span slice out of bounds"
+          i32.const 766 ;; &"span slice out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2176,11 +2410,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2371,11 +2605,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1828 ;; &"list index out of bounds"
+          i32.const 1232 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2397,11 +2631,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2525,11 +2759,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1828 ;; &"list index out of bounds"
+          i32.const 1232 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2546,11 +2780,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1828 ;; &"list index out of bounds"
+          i32.const 1232 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2574,11 +2808,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2699,11 +2933,11 @@
         i32.eqz
         br_if 1
       end
-      i32.const 866 ;; &"index-out-of-bounds"
+      i32.const 690 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 2029 ;; &"list slice out of bounds"
+      i32.const 1853 ;; &"list slice out of bounds"
       i32.const 24
-      i32.const 14
+      i32.const 10
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2727,11 +2961,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1828 ;; &"list index out of bounds"
+          i32.const 1232 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2753,11 +2987,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2927,6 +3161,8 @@
         i32.load $heap offset=4
         local.set $t6
         local.tee $t8
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t8
           call $retain
@@ -2946,11 +3182,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end

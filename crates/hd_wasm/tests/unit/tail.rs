@@ -337,4 +337,36 @@ mod tests {
         }
         assert!(seen.iter().all(|&w| w > 0));
     }
+
+    #[test]
+    fn a_result_kept_in_many_locals_passes_through_in_linear_work_at_width_1000() {
+        // `w` results of a marked call kept in `w` locals and read back in
+        // reverse: one pass-through run, which the call's jump drops.
+        let mut seen = Vec::new();
+        for width in [1usize, 10, 100, 1000] {
+            let m = Module::default();
+            let results = vec![Val::I64; width];
+            let mut f = m.func("f", vec![Val::I64], results.clone());
+            let first = f.local(Val::I64);
+            for _ in 1..width {
+                f.local(Val::I64);
+            }
+            let local = |k: usize| first + u32::try_from(k).unwrap_or(0);
+            let mut body = vec![Ins::Op(I::LocalGet(0)), call()];
+            body.extend((0..width).map(|k| Ins::Op(I::LocalSet(local(k)))));
+            body.extend((0..width).rev().map(|k| Ins::Op(I::LocalGet(local(k)))));
+            f.body = body;
+            let n = f.body.len();
+            let ((), work) = hd_wasm::work::count_tail_loops(|| {
+                lower(&mut f, SymId(1), &|_| Some(results.clone()));
+            });
+            assert_eq!(jumps(&f.body), 1, "{width}: {:?}", f.body);
+            assert_eq!(f.body.len(), 2, "{width}: the run goes with the jump");
+            assert!(work <= 8 * n as u64, "{width}: {work} for {n}");
+            seen.push((n, work));
+        }
+        let (n0, w0) = seen[2];
+        let (n1, w1) = seen[3];
+        assert!(w1 * n0 as u64 <= 2 * w0 * n1 as u64, "{seen:?}");
+    }
 }

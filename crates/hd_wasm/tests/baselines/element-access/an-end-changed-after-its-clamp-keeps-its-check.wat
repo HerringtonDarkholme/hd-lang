@@ -3,32 +3,32 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $restored (param $n i32) (result i32) (local $t0 i32) (local $size i32) (local $counts.buffer.ptr i32) (local $found i32) (local $e i32) (local $value i32)
+  (func $restored (param $n i32) (result i32) (local $t0 i32) (local $capacity'2 i32) (local $capacity'1 i32) (local $alignment i32) (local $t1 i32) (local $found i32)
     ;; ...
     ;; 13 |     for x in 0..e:
     i32.const 0
     ;; ...
     local.set $n
-    local.set $e
+    local.set $t0
     local.get $n
-    local.get $size
+    local.get $t1
     i32.le_u
     if
       block
         loop
-          local.get $e
+          local.get $t0
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $e
-          local.tee $value
+          local.get $t0
+          local.tee $capacity'1
           i32.const 1
           i32.add
-          local.set $e
+          local.set $t0
     ;; 14 |         found += usize(counts[x])
           local.get $found
-          local.get $counts.buffer.ptr
-          local.get $value
+          local.get $alignment
+          local.get $capacity'1
           i32.add
           i32.load8_u $heap
           i32.add
@@ -40,18 +40,18 @@
     else
       block
         loop
-          local.get $e
+          local.get $t0
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $e
-          local.tee $value
+          local.get $t0
+          local.tee $capacity'1
           i32.const 1
           i32.add
-          local.set $e
+          local.set $t0
     ;; 14 |         found += usize(counts[x])
-          local.get $value
-          local.get $size
+          local.get $capacity'1
+          local.get $t1
           i32.ge_u
           if
             i32.const 391 ;; &"index-out-of-bounds"
@@ -63,8 +63,8 @@
             unreachable
           end
           local.get $found
-          local.get $counts.buffer.ptr
-          local.get $value
+          local.get $alignment
+          local.get $capacity'1
           i32.add
           i32.load8_u $heap
           i32.add
@@ -74,9 +74,9 @@
         end
       end
     end
-    local.get $counts.buffer.ptr
-    local.get $t0
-    local.get $size
+    local.get $alignment
+    local.get $capacity'2
+    local.get $t1
     call $rt:release_spilled
     ;; ...
   )

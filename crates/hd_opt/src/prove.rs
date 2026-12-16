@@ -33,6 +33,7 @@ mod loop_loads;
 mod places;
 mod signs;
 mod table;
+pub(crate) mod unroll;
 mod vectors;
 
 /// The type and call facts the proofs read, which the backend's layout
@@ -382,6 +383,9 @@ fn induction_guard(
 ) -> Option<(u32, [u32; 2], bool, u32)> {
     if let Some((test, _, [first, second])) = hd_tir::own::loop_test(b, l)
         && first != second
+        // A literal outer branch may wrap the actual induction test.
+        // Follow its selected arm in the same prefix walk as a scope.
+        && selected_arm(b, test as usize).is_none()
     {
         let pair = conditions.strict(b, (b.data[test as usize][0], !first))?;
         return Some((test, pair, first, l));
@@ -392,7 +396,9 @@ fn induction_guard(
             scans(1);
             let [a, w] = b.data[x as usize];
             match b.tags[x as usize] {
-                Tag::Block | Tag::Read | Tag::Coerce | Tag::Prim => {}
+                // A store falls through. Its value still participates in the
+                // same place census that rules out clobbered inductions.
+                Tag::Store | Tag::Block | Tag::Read | Tag::Coerce | Tag::Prim => {}
                 Tag::Scope if b.record(w).is_empty() => {
                     block = a;
                     continue 'prefix;

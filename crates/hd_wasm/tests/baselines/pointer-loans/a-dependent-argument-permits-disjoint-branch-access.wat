@@ -478,6 +478,7 @@
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe (param $p i32) (param $other i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $value i32) (local $alias i32) (local $t2 i32) (local $t3 i32) (local $t5 i32)
@@ -729,6 +730,8 @@
             end
     ;; 26 |     for round in 0..4:
             local.get $value
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $value
               call $rt:release_ref'1

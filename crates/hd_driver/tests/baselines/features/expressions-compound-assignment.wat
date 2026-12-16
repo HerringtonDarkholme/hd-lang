@@ -6,6 +6,7 @@
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i64]" (func $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i64]" (param i32 i32) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -49,6 +50,8 @@
     local.get $t2
     i32.store $heap offset=4
     local.tee $t
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t
       call $rt:release_ref
@@ -100,6 +103,8 @@
     local.get $i
     i32.store $heap offset=4
     local.tee $xs
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $xs
       call $rt:release_ref
@@ -139,6 +144,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

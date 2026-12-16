@@ -11,8 +11,8 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -60,6 +60,8 @@
       end
     end
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain
@@ -286,7 +288,7 @@
     ;; (no span)
     i32.add
   )
-  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $alignment i32) (local $xs.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -303,17 +305,21 @@
     local.tee $t0
     global.set $stack
     ;; 16 |     let mut xs: List[string] = []
-    i32.const 0
-    i32.const 8
     i32.const 4
-    call $room
-    local.set $xs.buffer.ptr
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     ;; 19 |     add()
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $xs.buffer.ptr
+    ;; 16 |     let mut xs: List[string] = []
+    local.get $alignment
+    ;; 19 |     add()
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -354,11 +360,13 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.set $xs.buffer.capacity
+    local.set $alignment
     local.set $xs.buffer.ptr
     i32.const 1
     local.set $t1
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain
@@ -370,7 +378,7 @@
     local.get $s.1
     i32.store $heap offset=4
     ;; 20 |     xs.len()
-    local.get $xs.buffer.capacity
+    local.get $alignment
     i32.const 1
     i32.le_u
     if
@@ -381,7 +389,7 @@
       local.get $xs.buffer.ptr
       i32.store $heap offset=48
       local.get $t0
-      local.get $xs.buffer.capacity
+      local.get $alignment
       i32.store $heap offset=52
       local.get $t0
       i32.const 1
@@ -419,7 +427,7 @@
       local.get $t0
       i32.const 0
       i32.store $heap offset=56
-      local.set $xs.buffer.capacity
+      local.set $alignment
       local.set $xs.buffer.ptr
       i32.const 1
       local.set $t1
@@ -437,7 +445,7 @@
     local.get $t1
     if
       local.get $xs.buffer.ptr
-      local.get $xs.buffer.capacity
+      local.get $alignment
       i32.const 2
       call $rt:release_spilled
     end

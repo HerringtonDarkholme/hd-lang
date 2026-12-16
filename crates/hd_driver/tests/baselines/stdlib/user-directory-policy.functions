@@ -20,7 +20,6 @@ std/text/impl StringBuilder.value_at#0
 std/path_posix_internal/join#0
 std/rt.checked/retain#0
 std/rt.hash/hash_key#0 [&string]
-std/core/impl Hash for string.hash#0 [std.rt.hash.FoldHasher]
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 std/host/impl ScriptedSys.new#0
@@ -104,6 +103,7 @@ std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/host/cache_dir#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].group_mask#0 [string, string]
+std/rt.hash/impl FoldHasher.write_long_str#0
 std/num/Integer.max_value#0 [usize]
 std/rt.checked/hold#0
 std/rt.checked/release_known_acyclic#0
@@ -186,7 +186,6 @@ std/rt.checked/retained#0
 std/path_posix_internal/join#0
 std/rt.checked/retain#0
 std/rt.hash/hash_key#0 [&string]
-std/core/impl Hash for string.hash#0 [std.rt.hash.FoldHasher]
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 std/rt.alloc/block_of#0
@@ -222,6 +221,7 @@ std/rt.checked/freeable#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, string]
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
+std/rt.hash/impl FoldHasher.write_long_str#0
 std/rt.checked/hold#0
 std/result/expect_failed#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, string]]

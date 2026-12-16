@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (func $"impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (param i32 i32) (result i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "release_value[Queue[string]]" (func $"release_value[Queue[string]]" (param i32)))
@@ -18,8 +17,9 @@
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (func $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (param i32) (result i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $self.0 i64) (param $size i32) (local $t0 i32) (local $left i32) (local $larger i32) (local $t1 i32) (local $t2 i32)
     ;; 19 |         size := self.items.len()
     global.get $stack
@@ -80,11 +80,11 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 869 ;; &"index-out-of-bounds"
+            i32.const 717 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 888 ;; &"list index out of bounds"
+            i32.const 736 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 6
+            i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -103,11 +103,11 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 869 ;; &"index-out-of-bounds"
+            i32.const 717 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 888 ;; &"list index out of bounds"
+            i32.const 736 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 6
+            i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -141,11 +141,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 869 ;; &"index-out-of-bounds"
+          i32.const 717 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 888 ;; &"list index out of bounds"
+          i32.const 736 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 6
+          i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -180,11 +180,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 869 ;; &"index-out-of-bounds"
+          i32.const 717 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 888 ;; &"list index out of bounds"
+          i32.const 736 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 6
+          i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -205,11 +205,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 869 ;; &"index-out-of-bounds"
+          i32.const 717 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 888 ;; &"list index out of bounds"
+          i32.const 736 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 6
+          i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -244,11 +244,11 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 717 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 888 ;; &"list index out of bounds"
+      i32.const 736 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -310,11 +310,11 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 869 ;; &"index-out-of-bounds"
+            i32.const 717 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 888 ;; &"list index out of bounds"
+            i32.const 736 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 6
+            i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -333,11 +333,11 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 869 ;; &"index-out-of-bounds"
+            i32.const 717 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 888 ;; &"list index out of bounds"
+            i32.const 736 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 6
+            i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -381,11 +381,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 869 ;; &"index-out-of-bounds"
+          i32.const 717 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 888 ;; &"list index out of bounds"
+          i32.const 736 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 6
+          i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -435,11 +435,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 869 ;; &"index-out-of-bounds"
+          i32.const 717 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 888 ;; &"list index out of bounds"
+          i32.const 736 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 6
+          i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -464,11 +464,11 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 717 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 888 ;; &"list index out of bounds"
+      i32.const 736 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -481,7 +481,7 @@
     local.get $value
     i64.store $heap
   )
-  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $alignment i32) (local $t0 i32)
     ;; 45 |     let mut q = Queue::[string].new()
     global.get $stack
     global.get $stack_limit
@@ -497,16 +497,18 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    i32.const 8
     i32.const 4
-    call $room
-    local.set $t1
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $alignment
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -559,7 +561,7 @@
     i32.const 8
     i32.add
     i32.const 0
-    i32.const 1528 ;; &"z"
+    i32.const 1300 ;; &"z"
     i32.const 1
     call $"impl[T < Copy & Ord] Queue[T].settle[string]"
     ;; 50 |     q.items[0].len() + saved[0].len()
@@ -568,11 +570,11 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 717 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 888 ;; &"list index out of bounds"
+      i32.const 736 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -588,23 +590,23 @@
     local.get $a.0
     i32.ge_u
     if
-      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 717 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 888 ;; &"list index out of bounds"
+      i32.const 736 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
     local.get $b.0
     i32.load $heap offset=4
-    local.set $t1
+    local.set $alignment
     local.get $b.0
     local.get $a.1
     local.get $a.0
     call $rt:release_spilled'1
     local.get $b.1
-    local.get $t1
+    local.get $alignment
     i32.add
     ;; 45 |     let mut q = Queue::[string].new()
     local.get $t0
@@ -649,11 +651,11 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 869 ;; &"index-out-of-bounds"
+            i32.const 717 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 888 ;; &"list index out of bounds"
+            i32.const 736 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 6
+            i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -672,11 +674,11 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 869 ;; &"index-out-of-bounds"
+            i32.const 717 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 888 ;; &"list index out of bounds"
+            i32.const 736 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 6
+            i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -718,11 +720,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 869 ;; &"index-out-of-bounds"
+          i32.const 717 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 888 ;; &"list index out of bounds"
+          i32.const 736 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 6
+          i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -762,11 +764,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 869 ;; &"index-out-of-bounds"
+          i32.const 717 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 888 ;; &"list index out of bounds"
+          i32.const 736 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 6
+          i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -782,6 +784,8 @@
         i32.load $heap offset=4
         local.set $left
         local.tee $t0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t0
           call $retain
@@ -791,11 +795,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 869 ;; &"index-out-of-bounds"
+          i32.const 717 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 888 ;; &"list index out of bounds"
+          i32.const 736 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 6
+          i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -807,6 +811,8 @@
         i32.add
         i32.load $heap
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref
@@ -836,11 +842,11 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 717 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 888 ;; &"list index out of bounds"
+      i32.const 736 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -852,6 +858,8 @@
     i32.add
     i32.load $heap
     local.tee $size
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $size
       call $rt:release_ref
@@ -869,7 +877,7 @@
     local.get $value.1
     i32.store $heap offset=4
   )
-  (func $numbers (param $a i64) (param $b i64) (param $c i64) (result i64) (local $saved.len i32) (local $t0 i32) (local $saved.buffer.ptr i32) (local $saved.buffer.capacity i32)
+  (func $numbers (param $a i64) (param $b i64) (param $c i64) (result i64) (local $alignment i32) (local $t0 i32) (local $saved.buffer.ptr i32) (local $saved.buffer.capacity i32)
     ;; 36 |     let mut q = Queue::[i64].new()
     global.get $stack
     global.get $stack_limit
@@ -885,16 +893,18 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
     i32.const 8
-    i32.const 8
-    call $room
-    local.set $saved.len
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $saved.len
+    local.get $alignment
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -943,7 +953,7 @@
     i32.const 8
     i32.add
     call $"impl[T < Clone] Clone for List[T].clone[i64]"
-    local.set $saved.len
+    local.set $alignment
     local.set $saved.buffer.capacity
     local.set $saved.buffer.ptr
     ;; 41 |     q.settle(0, c)
@@ -959,11 +969,11 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 717 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 888 ;; &"list index out of bounds"
+      i32.const 736 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -972,14 +982,14 @@
     i64.load $heap
     local.set $a
     i32.const 0
-    local.get $saved.len
+    local.get $alignment
     i32.ge_u
     if
-      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 717 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 888 ;; &"list index out of bounds"
+      i32.const 736 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -990,7 +1000,7 @@
     ;; 36 |     let mut q = Queue::[i64].new()
     local.get $saved.buffer.ptr
     local.get $saved.buffer.capacity
-    local.get $saved.len
+    local.get $alignment
     call $rt:release_spilled'2
     local.get $t0
     i32.const 8
@@ -1001,7 +1011,7 @@
     i32.add
     global.set $stack
   )
-  (func $pairs (param $a i64) (param $b i64) (result i64) (local $saved.len i32) (local $t0 i32) (local $saved.buffer.ptr i32) (local $saved.buffer.capacity i32)
+  (func $pairs (param $a i64) (param $b i64) (result i64) (local $alignment i32) (local $t0 i32) (local $saved.buffer.ptr i32) (local $saved.buffer.capacity i32)
     ;; 53 |     let mut q = Queue::[(i64, usize)].new()
     global.get $stack
     global.get $stack_limit
@@ -1017,16 +1027,18 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    i32.const 16
     i32.const 8
-    call $room
-    local.set $saved.len
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $saved.len
+    local.get $alignment
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -1071,7 +1083,7 @@
     i32.const 8
     i32.add
     call $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]"
-    local.set $saved.len
+    local.set $alignment
     local.set $saved.buffer.capacity
     local.set $saved.buffer.ptr
     ;; 57 |     q.settle(0, (a, 2))
@@ -1088,11 +1100,11 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 717 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 888 ;; &"list index out of bounds"
+      i32.const 736 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1101,14 +1113,14 @@
     i64.load $heap
     local.set $a
     i32.const 0
-    local.get $saved.len
+    local.get $alignment
     i32.ge_u
     if
-      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 717 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 888 ;; &"list index out of bounds"
+      i32.const 736 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1119,7 +1131,7 @@
     ;; 53 |     let mut q = Queue::[(i64, usize)].new()
     local.get $saved.buffer.ptr
     local.get $saved.buffer.capacity
-    local.get $saved.len
+    local.get $alignment
     call $rt:release_spilled'2
     local.get $t0
     i32.const 8

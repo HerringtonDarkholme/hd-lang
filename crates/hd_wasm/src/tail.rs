@@ -35,6 +35,7 @@
 
 use crate::module::{Func, Global, Ins, Site, SymId, Val};
 use crate::op::{LabelListId, Op as I};
+use hd_base::HashSet;
 use wasm_encoder::{BlockType, ValType};
 
 /// No position.
@@ -63,7 +64,7 @@ pub fn lower(f: &mut Func, me: SymId, results: &dyn Fn(&Ins) -> Option<Vec<Val>>
             let mut j = k + 1;
             while let Some(l) = stack_restore(f, j)
                 .map(usize::from)
-                .or_else(|| pass_through(f, j))
+                .or_else(|| exits.pass.get(j).map(|&l| l as usize).filter(|&l| l != 0))
             {
                 dead[j..j + l].fill(true);
                 j += l;
@@ -116,6 +117,8 @@ struct Exits {
     restore: Vec<u32>,
     /// Each restore's length, at its start.
     len: Vec<u8>,
+    /// Per position, the length of a pass-through run there ([`pass_runs`]).
+    pass: Vec<u32>,
 }
 
 impl Exits {
@@ -154,6 +157,7 @@ impl Exits {
         let mut len = vec![0u8; n + 1];
         // Per position, the first one from there that control reaches
         // through `end`s, `else`s, `br`s to a block and restores alone.
+        let pass = pass_runs(f);
         let mut real: Vec<usize> = (0..=n).collect();
         exit[n] = true;
         for k in (0..n).rev() {
@@ -173,7 +177,10 @@ impl Exits {
                     t if matches!(f.body[t as usize], Ins::Op(I::Loop(_))) => continue,
                     t => after(&end, t as usize),
                 },
-                _ => match (stack_restore(f, k), pass_through(f, k)) {
+                _ => match (
+                    stack_restore(f, k),
+                    Some(pass[k] as usize).filter(|&l| l != 0),
+                ) {
                     (Some(l), _) => {
                         len[k] = l;
                         k + usize::from(l)
@@ -211,7 +218,12 @@ impl Exits {
                 restore[on]
             };
         }
-        Self { exit, restore, len }
+        Self {
+            exit,
+            restore,
+            len,
+            pass,
+        }
     }
 
     /// The restores, in order, on the way out from `from`.
@@ -253,32 +265,56 @@ fn after(end: &[u32], k: usize) -> usize {
     }
 }
 
-/// The length of the run at `k` that hands the values on top of the stack
-/// on as they are: `local.set`s of distinct locals, then `local.get`s of
-/// the same locals in reverse order, as the code that keeps a call's
-/// result in a local until its function returns it. Only locals it writes
-/// change, which nothing reads on a way out.
-fn pass_through(f: &Func, k: usize) -> Option<usize> {
-    let sets = f.body[k..]
-        .iter()
-        .take_while(|i| matches!(i, Ins::Op(I::LocalSet(_))))
-        .count();
-    if sets == 0 {
-        return None;
-    }
-    let local = |i: &Ins| match *i {
-        Ins::Op(I::LocalSet(l) | I::LocalGet(l)) => l,
-        _ => NONE,
+/// Per position, the length of the run there that hands the values on top
+/// of the stack on as they are, or 0: `local.set`s of distinct locals,
+/// then `local.get`s of the same locals in reverse order, as the code that
+/// keeps a call's result in a local until its function returns it. Only
+/// locals it writes change, which nothing reads on a way out.
+///
+/// A run from position `k` is the suffix of the maximal `local.set` run
+/// holding `k`, so one pass per maximal run answers all its positions: the
+/// suffix of `s` sets qualifies when the `local.get`s after the run mirror
+/// at least `s` sets, and the last `s` sets name distinct locals. Each
+/// maximal run of `m` sets costs O(m), so the whole body is O(n); asking
+/// each position alone rescanned its suffix, O(m^3) for one run.
+fn pass_runs(f: &Func) -> Vec<u32> {
+    let n = f.body.len();
+    let mut out = vec![0u32; n];
+    let set = |k: usize| match f.body[k] {
+        Ins::Op(I::LocalSet(l)) => Some(l),
+        _ => None,
     };
-    let set = &f.body[k..k + sets];
-    let get = f.body.get(k + sets..k + 2 * sets)?;
-    let mirrored = set
-        .iter()
-        .rev()
-        .zip(get)
-        .all(|(s, g)| matches!(g, Ins::Op(I::LocalGet(_))) && local(s) == local(g));
-    let distinct = (1..sets).all(|i| !set[..i].iter().any(|s| local(s) == local(&set[i])));
-    (mirrored && distinct).then_some(2 * sets)
+    let mut seen = HashSet::default();
+    let mut k = 0;
+    while k < n {
+        if set(k).is_none() {
+            k += 1;
+            continue;
+        }
+        let start = k;
+        while k < n && set(k).is_some() {
+            k += 1;
+        }
+        let m = k - start;
+        let mirror = (0..m)
+            .take_while(|&j| {
+                matches!(f.body.get(k + j), Some(Ins::Op(I::LocalGet(g))) if set(k - 1 - j) == Some(*g))
+            })
+            .count();
+        seen.clear();
+        let distinct = (0..m)
+            .take_while(|&j| set(k - 1 - j).is_some_and(|l| seen.insert(l)))
+            .count();
+        crate::work::tail_loops(m + mirror + distinct);
+        let fits = mirror.min(distinct);
+        for (o, slot) in out[start..k].iter_mut().enumerate() {
+            let s = m - o;
+            if s <= fits {
+                *slot = u32::try_from(2 * s).unwrap_or(0);
+            }
+        }
+    }
+    out
 }
 
 /// The length of the restore of the shadow stack's pointer that starts at

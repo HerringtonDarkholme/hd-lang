@@ -172,6 +172,7 @@
 == @build: release
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
   (func $consume (param $n i32) (result i32) (local $value.0 i32)
@@ -191,6 +192,8 @@
     ;; 20 |     callback := fn() -> usize: value.len()
     local.get $value.0
     ;; 19 |     value := make(n)
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $rt:release_ref

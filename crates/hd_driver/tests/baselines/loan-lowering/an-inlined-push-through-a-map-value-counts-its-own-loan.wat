@@ -3,7 +3,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut List[u32]]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut List[u32]]" (param i32 i32 i32)))
   (import "fixture" "release_value[Map[u32, *mut List[u32]]]" (func $"release_value[Map[u32, *mut List[u32]]]" (param i32)))
@@ -15,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32)
+  (func $main (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $alignment i32) (local $t1 i64) (local $t0 i32)
     ;; 11 |     let mut children: Map[u32, *mut List[u32]] = {}
     global.get $stack
     global.get $stack_limit
@@ -35,28 +34,28 @@
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]"
     local.set $t1
+    local.set $alignment
     local.set $t2
     local.set $t3
     local.set $t4
     local.set $t5
-    local.set $t6
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t6
+    local.get $t5
     i32.store $heap offset=8
     local.get $t0
-    local.get $t5
+    local.get $t4
     i32.store $heap offset=12
     local.get $t0
-    local.get $t4
+    local.get $t3
     i32.store $heap offset=24
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=28
     local.get $t0
-    local.get $t2
+    local.get $alignment
     i32.store $heap offset=32
     local.get $t0
     local.get $t1
@@ -86,45 +85,47 @@
     i32.const 1
     i32.store $heap offset=68
     ;; 12 |     children[7] = box::[List[u32]]([])
-    i32.const 0
     i32.const 4
-    i32.const 4
-    call $room
-    local.set $t2
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     ;; 11 |     let mut children: Map[u32, *mut List[u32]] = {}
     i32.const 32
     i32.const 1
     call $rt:new/class-3
-    local.tee $t3
+    local.tee $t2
     ;; 12 |     children[7] = box::[List[u32]]([])
-    local.get $t2
+    local.get $alignment
     i32.store $heap
-    local.get $t3
+    local.get $t2
     i32.const 0
     i32.store $heap offset=4
-    local.get $t3
+    local.get $t2
     i32.const 0
     i32.store $heap offset=8
-    local.get $t3
+    local.get $t2
     i32.const 1
     i32.store $heap offset=12
-    local.get $t3
+    local.get $t2
     i32.const 1
     i32.store $heap offset=16
-    local.get $t3
+    local.get $t2
     i32.const 1
     i32.store $heap offset=20
-    local.get $t3
+    local.get $t2
     i32.const 1
     i32.store $heap offset=24
-    local.get $t3
+    local.get $t2
     i32.const 1
     i32.store $heap offset=28
     local.get $t0
     i32.const 8
     i32.add
     i32.const 7
-    local.get $t3
+    local.get $t2
     call $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut List[u32]]"
     ;; 13 |     push_one(&children)
     local.get $t0

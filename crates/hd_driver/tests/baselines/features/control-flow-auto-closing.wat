@@ -11,6 +11,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[Guard]" (func $"release_value[Guard]" (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
@@ -53,6 +54,8 @@
     i32.load $heap offset=8
     local.set $self'1
     local.tee $value.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $retain

@@ -1760,6 +1760,9 @@ struct AllocationOrigins<'a> {
     values: Vec<OriginState>,
     locals: Vec<OriginState>,
     rooms: Vec<Option<memory_effects::Origin>>,
+    /// The call anchors of the body's copies of allocator entries
+    /// ([`CallMemory::Allocate`]), sorted; built on first use.
+    fresh_copies: Option<Vec<u32>>,
 }
 
 impl<'a> AllocationOrigins<'a> {
@@ -1770,7 +1773,40 @@ impl<'a> AllocationOrigins<'a> {
             values: vec![OriginState::New; body.len()],
             locals: vec![OriginState::New; body.local_ty.len()],
             rooms: vec![None; body.len()],
+            fresh_copies: None,
         }
+    }
+
+    /// Whether `Scope` `i` is the copy of an allocator entry: an inlined
+    /// frame of a [`CallMemory::Allocate`] callee whose call anchor is the
+    /// scope's own (`crate::inline`'s splice gives a copy's scope its
+    /// call's anchor). The entry's declaration says its result names a
+    /// block nothing else reaches, a promise about the call that its copy
+    /// keeps: LLVM carries a call's `noalias` result onto the inlined body
+    /// the same way (`AddReturnAttributes`). One pass over the frames per
+    /// body, then a binary search per scope.
+    fn copied_allocator(&mut self, i: usize) -> bool {
+        let b = self.body;
+        let Some(&anchor) = b.anchors.get(i) else {
+            return false;
+        };
+        let cx = self.cx;
+        let copies = self.fresh_copies.get_or_insert_with(|| {
+            let mut out: Vec<u32> = (b.inlined.frames.iter())
+                .filter(|f| {
+                    flow::charge(1);
+                    let callee = Callee::Item {
+                        def: hd_base::DefId::from_raw(f[2]),
+                        targs: hd_types::TyList::EMPTY,
+                    };
+                    cx.call_memory(&callee) == CallMemory::Allocate
+                })
+                .map(|f| f[3])
+                .collect();
+            hd_base::SliceSort::sort_stable(out.as_mut_slice());
+            out
+        });
+        copies.binary_search(&anchor).is_ok()
     }
 
     /// The storage a raw address writes into when it derives from a
@@ -1976,6 +2012,7 @@ impl<'a> AllocationOrigins<'a> {
                 .value_operands(i)
                 .map_or(AllocationOrigin::NONE, |values| self.derived(values)),
             Tag::Block if w != NONE => self.value(w),
+            Tag::Scope if self.copied_allocator(i) => AllocationOrigin::from_seed(u32_of(i)),
             _ => AllocationOrigin::NONE,
         };
         self.values[i] = if origin.safe && !origin.seeded {

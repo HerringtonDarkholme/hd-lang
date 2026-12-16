@@ -15,7 +15,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -48,7 +48,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -68,7 +68,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -133,7 +133,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -162,7 +162,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -184,7 +184,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -211,7 +211,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -241,7 +241,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -261,7 +261,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -326,7 +326,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -359,7 +359,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 202 ;; &"collection capacity does not fit the address space"
+        i32.const 172 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -392,7 +392,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -414,7 +414,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -443,7 +443,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -468,7 +468,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -488,7 +488,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -513,7 +513,7 @@
       local.get $xs.len
       i32.ge_u
       if
-        i32.const 183 ;; &"index-out-of-bounds"
+        i32.const 153 ;; &"index-out-of-bounds"
         i32.const 19
         i32.const 501 ;; &"list index out of bounds"
         i32.const 24
@@ -535,7 +535,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -604,7 +604,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -639,7 +639,7 @@
         i32.load $heap offset=16
         i32.ge_u
         if
-          i32.const 183 ;; &"index-out-of-bounds"
+          i32.const 153 ;; &"index-out-of-bounds"
           i32.const 19
           i32.const 501 ;; &"list index out of bounds"
           i32.const 24
@@ -675,7 +675,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 202 ;; &"collection capacity does not fit the address space"
+            i32.const 172 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -725,7 +725,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -745,7 +745,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24
@@ -765,7 +765,7 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 183 ;; &"index-out-of-bounds"
+      i32.const 153 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 501 ;; &"list index out of bounds"
       i32.const 24

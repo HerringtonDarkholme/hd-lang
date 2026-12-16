@@ -6,6 +6,7 @@
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $names (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32 i32)
     ;; 9 |     xs.into_iter()
@@ -84,6 +85,8 @@
         local.set $n
     ;; 13 |     for x in names(xs):
         local.get $xs.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref

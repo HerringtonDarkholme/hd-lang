@@ -20,6 +20,7 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -330,6 +331,8 @@
             end
     ;; 40 |     for value in 0..count:
             local.get $t5
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t5
               call $rt:release_ref'1
@@ -554,6 +557,8 @@
           end
     ;; 26 |     for value in 0..count:
           local.get $part.0
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $part.0
             call $rt:release_ref'1
@@ -834,6 +839,8 @@
         end
     ;; 36 |         total += part.len()
         local.get $part.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $part.0
           call $rt:release_ref'1
@@ -885,6 +892,8 @@
               local.set $t1
             else
               local.get $other.0
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $other.0
                 call $retain
@@ -932,6 +941,8 @@
           local.get $t1
           call $rt:memory_copy/0/0
           local.get $text.0'1
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $text.0'1
             call $rt:release_ref'1
@@ -1028,6 +1039,8 @@
           end
     ;; 51 |     for value in 0..count:
           local.get $text.0'2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $text.0'2
             call $rt:release_ref'1
@@ -1424,6 +1437,8 @@
           end
         end
         local.get $labels.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $labels.buffer.capacity
           call $rt:release_ref'1
@@ -1598,6 +1613,8 @@
           end
     ;; 45 |     for value in 0..count:
           local.get $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref'1
@@ -1824,6 +1841,8 @@
             i32.load $heap offset=4
             local.set $t1
             local.tee $t2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t2
               call $retain
@@ -1933,6 +1952,8 @@
             end
     ;; 57 |     for index in 0..labels.len():
             local.get $t2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t2
               call $rt:release_ref'1

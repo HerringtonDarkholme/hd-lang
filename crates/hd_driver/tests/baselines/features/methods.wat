@@ -9,7 +9,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $"impl Shelf.by_self" (param $self.books.buffer.ptr i32) (param $self.books.buffer.capacity i32) (param $self.books.len i32) (result i32)
     ;; 11 |         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
     local.get $self.books.len
@@ -46,11 +46,11 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 525 ;; &"heap-exhausted"
+        i32.const 212 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 579 ;; &"collection capacity does not fit the address space"
+        i32.const 350 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 4
+        i32.const 1
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end

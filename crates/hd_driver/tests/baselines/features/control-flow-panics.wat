@@ -9,6 +9,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[Res]" (func $"release_value[Res]" (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
@@ -33,6 +34,8 @@
     i32.load $heap offset=4
     local.set $self'1
     local.tee $value.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $retain
@@ -150,6 +153,8 @@
     end
     ;; 18 |     t := s + "!"
     local.get $t.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t.0
       call $rt:release_ref'2

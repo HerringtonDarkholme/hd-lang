@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
@@ -11,6 +11,7 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $"Steps.count[&mut Steps]" (param $self.0 i32) (param $self.1 i32) (result i32) (local $t0 i32) (local $found i32) (local $t1 i32)
@@ -48,6 +49,8 @@
         i32.load $heap offset=12
         local.set $self.1
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $retain
@@ -57,6 +60,8 @@
         i32.load $heap
         call_indirect $table0 (param i32) (result i32)
         local.get $self.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $self.0
           call $rt:release_ref
@@ -101,7 +106,7 @@
     ;; 25 |         if self.left == 0:
     i32.const 1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at i32) (local $t0 i32) (local $remaining i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $remaining i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 35 |     let mut down = Down { left: 3, items: ["d${1}"] }
     global.get $stack
     global.get $stack_limit
@@ -117,16 +122,23 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    i32.const 16 ;; &"heap-exhausted"
+    call $alloc
+    local.tee $block
     i32.const 1
+    i32.store $heap
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $block
     i32.const 8
-    i32.const 4
-    call $room
-    local.set $at
+    i32.add
+    local.set $block
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $at
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -152,12 +164,12 @@
     i64.const 1
     local.tee $remaining
     call $unsigned_width
-    local.set $at
+    local.set $block
     i32.const 1
-    local.get $at
+    local.get $block
     i32.add
     local.tee $t1
-    i32.const 16
+    i32.const 16 ;; &"heap-exhausted"
     local.set $t2
     if
       local.get $t1
@@ -171,15 +183,15 @@
     local.get $t3
     i32.const 1
     i32.add
-    local.get $at
+    local.get $block
     i32.add
-    local.set $at
+    local.set $block
     block
       loop
-        local.get $at
+        local.get $block
         i32.const 1
         i32.sub
-        local.tee $at
+        local.tee $block
         local.get $remaining
         i64.const 10
         i64.rem_u
@@ -207,7 +219,7 @@
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.load $heap offset=8
-    local.set $at
+    local.set $block
     local.get $t0
     i32.load $heap offset=12
     local.set $t1
@@ -230,7 +242,7 @@
     i32.const 3
     i32.store $heap offset=48
     local.get $t0
-    local.get $at
+    local.get $block
     i32.store $heap offset=52
     local.get $t0
     local.get $t1

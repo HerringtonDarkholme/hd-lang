@@ -3,6 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $query (param $rows i32) (param $rounds i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $value i32)
@@ -59,11 +60,15 @@
         i32.load $heap offset=4
         local.set $t1
         local.tee $value
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $value
           call $retain
         end
         local.get $value
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $value
           call $rt:release_ref

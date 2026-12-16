@@ -6,6 +6,7 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $go (result i32) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32)
@@ -88,6 +89,8 @@
     end
     ;; 30 |     $.with(Sink = first):
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1

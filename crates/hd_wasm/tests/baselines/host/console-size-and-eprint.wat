@@ -2,13 +2,13 @@
 == @build: v8 release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $size (param $stream i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32)
@@ -43,11 +43,13 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
     local.set $t1
+    block
+      block
+        br 1
+      end
+    end
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -101,6 +103,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref
@@ -125,13 +129,13 @@
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $size (param $stream i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32)
@@ -166,11 +170,13 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
     local.set $t1
+    block
+      block
+        br 1
+      end
+    end
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -224,6 +230,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref

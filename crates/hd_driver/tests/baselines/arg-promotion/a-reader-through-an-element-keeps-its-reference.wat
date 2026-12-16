@@ -2,6 +2,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl Tape.get" (param $self i32) (result i32) (local $key i32)
@@ -200,6 +201,8 @@
     i32.load $heap offset=4
     local.set $self
     local.tee $key
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $key
       call $retain
@@ -254,11 +257,15 @@
         i32.load $heap offset=4
         local.set $value
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $retain
         end
         local.get $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref

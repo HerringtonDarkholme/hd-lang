@@ -289,7 +289,15 @@ pub fn run(
     }
     // 3. Spills.
     let spills = if spill {
-        spills(b, pool, &topo, &alias, &base, &direct, &arg_use)
+        spills(
+            b,
+            pool,
+            &topo,
+            (&alias, &store_at),
+            &base,
+            &direct,
+            &arg_use,
+        )
     } else {
         Vec::new()
     };
@@ -403,12 +411,15 @@ struct Spill {
     inner: Ty,
 }
 
+/// A local's binding: the storage it names and the `Ref` that names it.
+type Binding = Option<(Fixed, u32)>;
+
 /// The spills of step 3, all or none per referent local.
 fn spills(
     b: &Body,
     pool: &InternPool,
     topo: &Topology,
-    alias: &[Option<(Fixed, u32)>],
+    (alias, store_at): (&[Binding], &[u32]),
     base: &[usize],
     uses: &[u32],
     arg_use: &[ArgUse],
@@ -423,17 +434,23 @@ fn spills(
     for c in &b.cap_local {
         kept[c.idx()] = true;
     }
-    // The `Ref`s that only make one binding: their binding's reads speak
-    // for them.
+    // The values each binding stores: the `Ref`, a coercion that keeps it
+    // (an inlined `&mut self` bound as `&self`), or a read of another
+    // binding. One used only by that store makes the binding alone, and
+    // the binding's reads speak for it.
     let mut binds = vec![false; n];
-    for (_, r) in alias.iter().flatten() {
-        binds[*r as usize] = true;
+    for (l, a) in alias.iter().enumerate() {
+        if a.is_some()
+            && let Some(v) = value(b.data[store_at[l] as usize][1], n)
+        {
+            binds[v] = true;
+        }
     }
     let mut out = Vec::new();
     let mut cold = Cold::new(b, topo);
     for v in 0..n {
         charge(1);
-        if uses[v] == 0 {
+        if uses[v] == 0 || binds[v] && uses[v] == 1 {
             continue;
         }
         let at = base[v];
@@ -458,7 +475,6 @@ fn spills(
                     kept[l.idx()] = true;
                     continue;
                 }
-                Some(_) if binds[v] && uses[v] == 1 => continue,
                 Some(f) => (f, v),
             }
         } else if let Some(l) = b.local_read(v) {

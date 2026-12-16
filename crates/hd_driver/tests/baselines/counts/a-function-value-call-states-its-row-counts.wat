@@ -3,6 +3,7 @@
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 8 funcref))
   (func $plain (param $callback i32) (result i32)
@@ -29,6 +30,8 @@
     local.get $provider0.vtable
     i32.store $heap offset=28
     local.get $provider0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0
       call $retain
@@ -38,6 +41,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -59,6 +64,8 @@
     local.get $provider0.vtable
     i32.store $heap offset=28
     local.get $provider0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0
       call $retain
@@ -68,6 +75,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -89,6 +98,8 @@
     local.get $provider0.vtable
     i32.store $heap offset=28
     local.get $provider0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0
       call $retain
@@ -98,6 +109,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref

@@ -4,6 +4,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $wildcard (param $n i32) (result i32) (local $text.1 i32)
     ;; 17 |     match make(n):
@@ -118,6 +119,8 @@
           call $"println[string]"
     ;; 22 |     for n in 0..3:
           local.get $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref

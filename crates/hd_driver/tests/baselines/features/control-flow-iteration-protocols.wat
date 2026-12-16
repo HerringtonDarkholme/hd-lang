@@ -7,6 +7,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $twice (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $n i32) (local $at i32)
@@ -210,6 +211,8 @@
         local.set $n
     ;; 21 |     for w in words:
         local.get $words.items.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $words.items.buffer.capacity
           call $rt:release_ref
@@ -280,6 +283,8 @@
     i32.load $heap offset=4
     local.set $self
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain

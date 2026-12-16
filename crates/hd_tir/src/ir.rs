@@ -40,6 +40,7 @@ mod lift;
 pub mod marks;
 mod nest;
 mod owned;
+mod repeat;
 mod root;
 mod slots;
 mod stores;
@@ -53,6 +54,7 @@ pub use lift::{Lifting, function_template, item_template, scopes as local_functi
 pub use nest::{Nest, buckets, csr};
 pub use owned::verify_owned;
 pub(crate) use owned::{owned_guard, param_flag_starts};
+pub use repeat::Regions;
 pub use root::{RootTables, root_places};
 pub use slots::{Loc, Operand, Role, Word, operands, slot_words, slots};
 pub use stores::{FieldStores, LocalStores};
@@ -1907,7 +1909,7 @@ impl Body {
     /// The value of each scope with exactly one producing exit. Instructions
     /// after that exit need not define its result; cleanup remains intact.
     /// Two instruction censuses visit each exit and scope once.
-    pub(crate) fn scope_forwarders(&self, mut visit: impl FnMut()) -> Vec<u32> {
+    pub fn scope_forwarders(&self, mut visit: impl FnMut()) -> Vec<u32> {
         let mut counts = vec![0u32; self.len()];
         let mut values = vec![NONE; self.len()];
         for (i, &tag) in self.tags.iter().enumerate() {

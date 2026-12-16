@@ -10,6 +10,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $list_copy (param $t.len i32) (param $t.buffer.capacity i32) (param $t.buffer.ptr i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
@@ -183,6 +184,8 @@
       i32.eqz
       br_if 0
       local.get $answer.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $answer.0
         call $retain
@@ -200,6 +203,8 @@
   (func $target (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 10 |     let t = a
     local.get $a.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $retain
@@ -213,6 +218,8 @@
     ;; 12 |     t.len() + a.len() + b.len()
     local.set $a.0
     local.tee $b.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $b.0
       call $rt:release_ref
@@ -388,12 +395,16 @@
   (func $early_copy (param $a.0 i32) (param $a.1 i32) (result i32) (local $self.0 i32)
     ;; 28 |     let t = a
     local.get $a.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $retain
     end
     ;; 29 |     n := a.len()
     local.get $a.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $rt:release_ref
@@ -407,6 +418,8 @@
     ;; 31 |     n + t.len()
     local.set $a.0
     local.tee $self.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $self.0
       call $rt:release_ref
@@ -427,6 +440,8 @@
     local.set $a.0
     local.tee $a.1
     ;; 16 |     let t = a
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.1
       call $rt:release_ref

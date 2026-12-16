@@ -2,6 +2,7 @@
 (module
   (import "fixture" "impl Group.get" (func $"impl Group.get" (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $check (param $s.0 i32) (param $s.1 i32) (result i32)
@@ -32,6 +33,8 @@
     i32.load $heap
     call_indirect $table0 (param i32) (result i32)
     local.get $s.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.1
       call $rt:release_ref

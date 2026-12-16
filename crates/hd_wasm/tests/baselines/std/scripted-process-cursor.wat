@@ -25,6 +25,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 17 funcref))
   (func $run_sample'1 (param $script i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args.buffer.ptr i32) (param $command.args.buffer.capacity i32) (param $command.args.len i32) (param $command.env.buffer.ptr i32) (param $command.env.buffer.capacity i32) (param $command.env.len i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes.0 i32) (param $command.stdin_bytes.1 i32) (param $command.stdin_bytes.2 i32) (param $command.stdin_bytes.3 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
@@ -519,6 +520,8 @@
       local.get $t0
       i32.load $heap offset=16
       local.tee $t0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t0
         call $rt:release_ref'2
@@ -635,6 +638,8 @@
   (func $"impl Process for ScriptedProcess.status" (param $t3 i32) (param $t0 i32) (param $t2 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i64) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i64) (param $t31 i32) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t37 i32) (local $t41 i32) (local $t42 i32) (local $t44 i32) (local $t45 i32) (local $t43 i32) (local $t39 i32) (local $t38 i32) (local $t40 i32)
     ;; (no span)
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain
@@ -1706,6 +1711,8 @@
     i32.load $heap offset=92
     local.set $t1
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -2347,6 +2354,8 @@
           i32.load $heap offset=4
           local.set $t38
           local.tee $t42
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t42
             call $retain
@@ -2478,6 +2487,8 @@
             i32.const 0
             i32.store $heap offset=4
             local.get $t43
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t43
               call $rt:release_ref'2
@@ -2511,6 +2522,8 @@
               local.get $t44
               call $rt:memory_copy/0/0
               local.get $t33
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t33
                 call $rt:release_ref'2
@@ -2518,6 +2531,8 @@
               local.get $t5
               local.set $t33
               local.get $t45
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t45
                 call $rt:release_ref'2
@@ -2604,6 +2619,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 17 funcref))
   (func $run_sample'1 (param $script i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args.buffer.ptr i32) (param $command.args.buffer.capacity i32) (param $command.args.len i32) (param $command.env.buffer.ptr i32) (param $command.env.buffer.capacity i32) (param $command.env.len i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes.0 i32) (param $command.stdin_bytes.1 i32) (param $command.stdin_bytes.2 i32) (param $command.stdin_bytes.3 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
@@ -3145,6 +3161,8 @@
       local.get $t0
       i32.load $heap offset=16
       local.tee $t0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t0
         call $rt:release_ref'2
@@ -3261,6 +3279,8 @@
   (func $"impl Process for ScriptedProcess.status" (param $t3 i32) (param $t0 i32) (param $t2 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i64) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i64) (param $t31 i32) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t37 i32) (local $t41 i32) (local $t42 i32) (local $t44 i32) (local $t45 i32) (local $t43 i32) (local $t39 i32) (local $t38 i32) (local $t40 i32)
     ;; (no span)
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain
@@ -4378,6 +4398,8 @@
     i32.load $heap offset=92
     local.set $t1
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -5067,6 +5089,8 @@
           i32.load $heap offset=4
           local.set $t39
           local.tee $t43
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t43
             call $retain
@@ -5198,6 +5222,8 @@
             i32.const 0
             i32.store $heap offset=4
             local.get $t44
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t44
               call $rt:release_ref'2
@@ -5231,6 +5257,8 @@
               local.get $t45
               call $rt:memory_copy/0/0
               local.get $t33
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t33
                 call $rt:release_ref'2
@@ -5238,6 +5266,8 @@
               local.get $t2
               local.set $t33
               local.get $t46
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t46
                 call $rt:release_ref'2

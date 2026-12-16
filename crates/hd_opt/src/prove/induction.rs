@@ -37,7 +37,19 @@ impl BodyFacts {
         if self.awaits[self.topo.sub[l as usize] as usize] {
             return None;
         }
-        let (test, [cur, end], exits, target) = induction_guard(b, l, &self.conditions)?;
+        let (test, pair, exits, target) = induction_guard(b, l, &self.conditions)?;
+        self.recurrence(b, l, test, pair, exits, target)
+    }
+
+    pub(super) fn recurrence(
+        &self,
+        b: &Body,
+        l: u32,
+        test: u32,
+        [cur, end]: [u32; 2],
+        exits: bool,
+        target: u32,
+    ) -> Option<Induction> {
         let read = row(cur, b.len())?;
         let ty = b.ty[read];
         if !integer(ty)
@@ -125,7 +137,7 @@ impl BodyFacts {
 pub(super) struct Counters {
     storage: FieldStores,
     sources: Vec<u32>,
-    scope_block: Vec<u32>,
+    pub(super) scope_block: Vec<u32>,
 }
 
 impl Counters {

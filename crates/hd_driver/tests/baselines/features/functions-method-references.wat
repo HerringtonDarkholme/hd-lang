@@ -4,6 +4,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[User]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[User]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[User]]" (func $"release_value[std.collections.list.ListIntoIter[User]]" (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -26,6 +27,8 @@
     local.get $n.1
     i32.store $heap offset=4
     local.tee $self
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $self
       call $rt:release_ref
@@ -101,6 +104,8 @@
         local.set $n
     ;; 33 |     for u in us:
         local.get $us.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $us.buffer.capacity
           call $rt:release_ref
@@ -136,6 +141,8 @@
     local.get $n.1
     i32.store $heap offset=4
     local.tee $u
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $u
       call $rt:release_ref

@@ -7,6 +7,7 @@
   (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -34,6 +35,8 @@
     i32.add
     i32.load $heap
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -209,6 +212,8 @@
       local.get $s.1
       i32.store $heap offset=4
       local.tee $xs
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $xs
         call $rt:release_ref
@@ -251,6 +256,8 @@
     i32.load $heap offset=4
     local.set $i
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain

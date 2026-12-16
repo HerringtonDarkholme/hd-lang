@@ -413,11 +413,7 @@ pub trait Deserializer:
     fn begin_map(&mut self) -> Result[void, Self::Error]
     fn next_key(&mut self) -> Result[string?, Self::Error]
     fn next_map_key(&mut self) -> Result[MapKeyValue?, Self::Error]
-    fn begin_data(
-        &mut self,
-        facts: Facts,
-        choices: List[VariantInfo],
-    ) -> Result[usize, Self::Error]
+    fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[usize, Self::Error]
     fn begin_variant(
         &mut self,
         facts: Facts,

@@ -6,6 +6,7 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -107,6 +108,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t4
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t4
       call $rt:release_ref'1

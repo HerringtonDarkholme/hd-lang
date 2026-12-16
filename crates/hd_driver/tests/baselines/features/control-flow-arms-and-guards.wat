@@ -2,6 +2,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $pick (param $t.0 i32) (param $t.1 i32) (param $t.2 i32) (param $t.3 i32) (result i32 i32)
     ;; 12 |     match t:
     block
@@ -32,6 +33,8 @@
           end
     ;; 13 |         .Named(n) if n.len() > 3 => n
           local.get $t.1
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t.1
             call $retain
@@ -43,6 +46,8 @@
         end
     ;; 14 |         .Pair(right=r, left=l) if l.len() > r.len() => l
         local.get $t.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t.0
           call $retain
@@ -54,6 +59,8 @@
       end
     ;; 15 |         .Pair(left=_, right=r) => r
       local.get $t.2
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t.2
         call $retain
@@ -80,6 +87,8 @@
             br_if 1
     ;; 21 |         other =>
             local.get $o.0
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $o.0
               call $retain
@@ -89,6 +98,8 @@
           else
     ;; 21 |         other =>
             local.get $o.0
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $o.0
               call $retain
@@ -108,12 +119,16 @@
       local.set $o.1
     ;; 19 |     match o:
       local.get $o.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $o.0
         call $rt:release_ref
       end
     end
     local.get $o.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $o.0
       call $rt:release_ref

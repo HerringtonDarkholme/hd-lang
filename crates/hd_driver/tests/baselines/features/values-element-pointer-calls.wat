@@ -3,7 +3,6 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[*Node]" (func $"impl[T] List[T].reserve_for[*Node]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "release_value[Keeper]" (func $"release_value[Keeper]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -114,7 +113,7 @@
       br 0
     end
   )
-  (func $run (param $root i32) (result i64) (local $t0 i32) (local $t1 i32)
+  (func $run (param $root i32) (result i64) (local $t0 i32) (local $alignment i32)
     ;; 38 |     let mut total = Total { sum: 0 }
     global.get $stack
     global.get $stack_limit
@@ -144,18 +143,20 @@
     i32.const 344 ;; &vtable[rt:dyn_slot]
     call $walk
     ;; 40 |     let mut keeper = Keeper { saved: [] }
-    i32.const 0
     i32.const 4
-    i32.const 4
-    call $room
-    local.set $t1
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     ;; 38 |     let mut total = Total { sum: 0 }
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
     ;; 40 |     let mut keeper = Keeper { saved: [] }
-    local.get $t1
+    local.get $alignment
     ;; 38 |     let mut total = Total { sum: 0 }
     i32.store $heap offset=24
     ;; 40 |     let mut keeper = Keeper { saved: [] }

@@ -3,11 +3,12 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $init.init (local $remaining i64) (local $at i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
     ;; (no span)
@@ -89,10 +90,17 @@
     local.get $t1
     i32.store $heap offset=4
     ;; 8 | names := ["a${1}", "b"]
-    i32.const 2
+    i32.const 24 ;; &names
+    call $alloc
+    local.tee $at
+    i32.const 1
+    i32.store $heap
+    local.get $at
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $at
     i32.const 8
-    i32.const 4
-    call $room
+    i32.add
     local.set $at
     ;; (no span)
     local.get $t0
@@ -230,6 +238,8 @@
     i32.load $heap offset=4
     local.set $t0
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain

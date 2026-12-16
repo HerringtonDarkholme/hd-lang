@@ -296,6 +296,7 @@ impl Eq for never:
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for string:
+    @inline(.Always)
     fn hash[H < Hasher](&self, state: &mut H) -> void:
         state.write_u64(u64(bytes_len(*self)))
         state.write_str(*self)
@@ -508,6 +509,10 @@ struct CloneSource[S, 'a]:
 
 impl['a, S] Source[S] for CloneSource[S, 'a]:
     type Error = never
+
+    # Data has a single choice. No directory is needed to select it.
+    fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], never]:
+        .Ok(choice)
 
     fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], never]:
         for choice in choices:

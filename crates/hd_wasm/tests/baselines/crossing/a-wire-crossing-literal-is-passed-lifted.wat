@@ -2,7 +2,7 @@
 (module
   ;; @helper app/main/run: inlined or removed by this build
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[u8]" (func $"impl[T] List[T].push[u8]" (param i32 i32)))
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
   (import "fixture" "crossing_number[fn((u32, Image)) -> Image]" (func $"crossing_number[fn((u32, Image)) -> Image]" (param i64 i32) (result i64)))
@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 26 |     println(demo(Image { width: 4, pixels: [1, 2, 3] }, 64))
     global.get $stack
     global.get $stack_limit
@@ -26,16 +26,23 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 3
+    i32.const 11
+    call $alloc
+    local.tee $block
     i32.const 1
-    i32.const 1
-    call $room
-    local.set $t1
+    i32.store $heap
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 8
+    i32.add
+    local.set $block
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 3
@@ -75,13 +82,13 @@
     call $"impl[T] List[T].push[u8]"
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.load $heap offset=16
-    local.set $t3
+    local.set $t2
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
@@ -92,9 +99,9 @@
     i32.const 0
     i32.store $heap offset=16
     i32.const 4
+    local.get $block
     local.get $t1
     local.get $t2
-    local.get $t3
     i32.const 64
     call $demo
     local.get $provider0

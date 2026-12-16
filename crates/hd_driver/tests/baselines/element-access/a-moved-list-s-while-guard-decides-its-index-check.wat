@@ -1978,8 +1978,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -2107,6 +2107,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -2184,6 +2186,8 @@
     call $"println[string]"
     ;; 39 |     println("${past(&plain)}")
     local.get $decoded.buffer.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.ptr
       call $rt:release_ref
@@ -2276,6 +2280,8 @@
     call $"println[string]"
     ;; 33 |     escaped := "ab%01"
     local.get $decoded.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.capacity
       call $rt:release_ref
@@ -2331,7 +2337,7 @@
     local.get $text
     call $rt:release_spilled
   )
-  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
+  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -2354,11 +2360,13 @@
     local.set $text.1
     local.set $bytes.buffer.ptr
     ;; 13 |     let mut out: List[u8] = []
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
-    local.set $out.buffer.ptr
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     ;; 15 |     while at < bytes.len():
     block
       loop
@@ -2456,7 +2464,7 @@
                 i64.const 0
                 i64.store $heap
                 local.get $t0
-                local.get $out.buffer.ptr
+                local.get $alignment
                 i32.store $heap offset=8
                 local.get $t0
                 local.get $out.buffer.capacity
@@ -2498,9 +2506,9 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.set $out.buffer.capacity
-                local.set $out.buffer.ptr
+                local.set $alignment
               end
-              local.get $out.buffer.ptr
+              local.get $alignment
               local.get $out.len
               i32.add
               local.get $byte
@@ -2545,7 +2553,7 @@
             i64.const 0
             i64.store $heap offset=40
             local.get $t0
-            local.get $out.buffer.ptr
+            local.get $alignment
             i32.store $heap offset=48
             local.get $t0
             local.get $out.buffer.capacity
@@ -2587,9 +2595,9 @@
             i32.const 0
             i32.store $heap offset=56
             local.set $out.buffer.capacity
-            local.set $out.buffer.ptr
+            local.set $alignment
           end
-          local.get $out.buffer.ptr
+          local.get $alignment
           local.get $out.len
           i32.add
           local.get $byte
@@ -2614,7 +2622,7 @@
     local.get $text.0
     call $rt:release_spilled
     ;; 23 |     out
-    local.get $out.buffer.ptr
+    local.get $alignment
     local.get $out.buffer.capacity
     local.get $out.len
     ;; 12 |     bytes := text.to_utf8()
@@ -2623,7 +2631,7 @@
     i32.add
     global.set $stack
   )
-  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
+  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -2648,11 +2656,13 @@
     local.set $bytes.buffer.capacity
     local.set $bytes.buffer.ptr
     ;; 13 |     let mut out: List[u8] = []
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
-    local.set $out.buffer.ptr
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     ;; 15 |     while at < bytes.len():
     block
       loop
@@ -2750,7 +2760,7 @@
                 i64.const 0
                 i64.store $heap
                 local.get $t0
-                local.get $out.buffer.ptr
+                local.get $alignment
                 i32.store $heap offset=8
                 local.get $t0
                 local.get $out.buffer.capacity
@@ -2792,9 +2802,9 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.set $out.buffer.capacity
-                local.set $out.buffer.ptr
+                local.set $alignment
               end
-              local.get $out.buffer.ptr
+              local.get $alignment
               local.get $out.len
               i32.add
               local.get $byte
@@ -2839,7 +2849,7 @@
             i64.const 0
             i64.store $heap offset=40
             local.get $t0
-            local.get $out.buffer.ptr
+            local.get $alignment
             i32.store $heap offset=48
             local.get $t0
             local.get $out.buffer.capacity
@@ -2881,9 +2891,9 @@
             i32.const 0
             i32.store $heap offset=56
             local.set $out.buffer.capacity
-            local.set $out.buffer.ptr
+            local.set $alignment
           end
-          local.get $out.buffer.ptr
+          local.get $alignment
           local.get $out.len
           i32.add
           local.get $byte
@@ -2908,7 +2918,7 @@
     local.get $text
     call $rt:release_spilled
     ;; 23 |     out
-    local.get $out.buffer.ptr
+    local.get $alignment
     local.get $out.buffer.capacity
     local.get $out.len
     ;; 12 |     bytes := text.to_utf8()
@@ -2933,6 +2943,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
@@ -3350,6 +3361,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -3429,6 +3442,8 @@
     call $"println[string]"
     ;; 39 |     println("${past(&plain)}")
     local.get $decoded.buffer.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.ptr
       call $rt:release_ref
@@ -3523,6 +3538,8 @@
     call $"println[string]"
     ;; 33 |     escaped := "ab%01"
     local.get $decoded.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.capacity
       call $rt:release_ref
@@ -3538,6 +3555,8 @@
     i32.load $heap offset=4
     local.set $text
     local.tee $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $retain
@@ -3548,6 +3567,8 @@
     local.get $text
     call $string_to_bytes
     local.get $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $rt:release_ref
@@ -3619,6 +3640,8 @@
     i32.load $heap offset=4
     local.set $text
     local.tee $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $retain
@@ -3629,6 +3652,8 @@
     local.get $text
     call $string_to_bytes
     local.get $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $rt:release_ref

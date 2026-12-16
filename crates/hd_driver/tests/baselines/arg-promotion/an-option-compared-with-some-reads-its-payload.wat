@@ -5,6 +5,7 @@
   (import "fixture" "clear#adapter" (func $clear#adapter (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $first_len (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $at i32) (local $item i32)
@@ -179,6 +180,8 @@
     i32.const 0
     i32.store $heap offset=4
     local.tee $text
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text
       call $rt:release_ref

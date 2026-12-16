@@ -6,6 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "retain_value[Pair]" (func $"retain_value[Pair]" (param i32 i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $q.a.1 i32) (local $q.b.0 i32) (local $q.a.0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $text.0 i32) (local $t0 i32)
     ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
@@ -85,6 +86,8 @@
     local.get $q.a.1
     call $rt:memory_copy/0/0
     local.get $q.b.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $q.b.0
       call $rt:release_ref
@@ -96,6 +99,8 @@
     local.get $t0
     call $rt:memory_copy/0/0
     local.get $text.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0
       call $rt:release_ref
@@ -107,6 +112,8 @@
     call $"println[string]"
     ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

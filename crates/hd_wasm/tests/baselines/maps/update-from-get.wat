@@ -10,6 +10,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $changed_rhs (param $counts i32) (param $t1 i32) (param $t2 i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $t3 i64)
     ;; 30 |     counts[&word] += change(counts, other)
@@ -50,6 +51,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -108,6 +111,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -136,6 +141,8 @@
     local.get $t1
     i32.store $heap offset=4
     local.tee $words
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $words
       call $rt:release_ref
@@ -265,6 +272,8 @@
     i32.load $heap offset=12
     local.set $t1
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -278,6 +287,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref
@@ -355,6 +366,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -401,6 +414,8 @@
     i32.load $heap offset=12
     local.set $t1
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -414,6 +429,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref

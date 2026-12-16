@@ -1,0 +1,78 @@
+# test: a reader may retain its own clone of borrowed data metadata
+# Spec std/serde Reading: std-serde.read.data-args.local-ref, std-serde.read.data-retained.
+use std.encoding.{Deserializer, ValueKind}
+use std.meta.{Facts, VariantInfo, Member, SelfRef, Inspectable}
+
+struct Reader:
+    saved: VariantInfo? = .None
+
+impl Deserializer for Reader:
+    type Error = string
+    type Mark = void
+
+    fn mark(&mut self) -> void:
+        ()
+
+    fn reset(&mut self, to: void) -> void:
+        pass
+
+    fn peek(&mut self) -> Result[ValueKind, string]:
+        .Err("unused")
+    fn is_null(&mut self) -> Result[bool, string]:
+        .Err("unused")
+    fn bool(&mut self, expected: string) -> Result[bool, string]:
+        .Err("unused")
+    fn int(&mut self, expected: string) -> Result[i64, string]:
+        .Err("unused")
+    fn uint(&mut self, expected: string) -> Result[u64, string]:
+        .Err("unused")
+    fn float(&mut self, expected: string) -> Result[f64, string]:
+        .Err("unused")
+    fn text(&mut self, expected: string) -> Result[string, string]:
+        .Err("unused")
+    fn begin_list(&mut self) -> Result[void, string]:
+        .Err("unused")
+    fn next_item(&mut self) -> Result[bool, string]:
+        .Err("unused")
+    fn begin_map(&mut self) -> Result[void, string]:
+        .Err("unused")
+    fn next_key(&mut self) -> Result[string?, string]:
+        .Err("unused")
+    fn begin_variant(&mut self, facts: Facts, choices: List[VariantInfo]) -> Result[usize, string]:
+        .Err("unused")
+    fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[usize, string]:
+        self.saved = .Some((*v).clone())
+        .Ok(0)
+    fn begin_newtype_variant(&mut self) -> Result[void, string]:
+        .Err("unused")
+    fn begin_tuple_variant(&mut self, len: usize) -> Result[void, string]:
+        .Err("unused")
+    fn member(&mut self, m: &Member) -> Result[void, string]:
+        .Err("unused")
+    fn end_variant(&mut self) -> Result[void, string]:
+        .Err("unused")
+    fn invalid(&mut self, expected: string) -> string:
+        expected
+
+tests:
+    use std.testing.assert_equal
+
+    it("a retained clone is independent and the borrowed metadata stays usable"):
+        let mut info = VariantInfo {
+            name: "Row",
+            index: 0,
+            facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
+            doc: .Some("original"),
+            of_data: true,
+            shared: [],
+            self_ref: SelfRef.Absent,
+        }
+        let mut reader = Reader {}
+        assert_equal(reader.begin_data(info.facts.clone(), &info), .Ok(0))
+        info.name = "Changed"
+        assert_equal(info.name, "Changed")
+        match reader.saved:
+            .Some(saved) =>
+                assert_equal(saved.name, "Row")
+                assert_equal(saved.doc, .Some("original"))
+            .None => assert_equal(true, false)

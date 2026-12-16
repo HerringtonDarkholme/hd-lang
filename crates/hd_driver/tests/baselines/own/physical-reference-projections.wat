@@ -6,6 +6,7 @@
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Probes.same" (param $a i32) (param $b i32) (result i32)
     ;; 25 |         a is b
@@ -42,6 +43,8 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $ctx
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $ctx
       call $retain
@@ -53,6 +56,8 @@
     local.set $env
     ;; 53 |         fn() -> usize:
     local.get $ctx
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $ctx
       call $rt:release_ref
@@ -103,6 +108,8 @@
     i32.store8 $heap
     local.get $t1
     ;; 49 |         borrowed.len() + copy.len()
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

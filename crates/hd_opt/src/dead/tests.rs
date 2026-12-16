@@ -272,3 +272,107 @@ fn dead_closures_cost_linear_work_at_width_10000_and_depth_20() {
     // and deleted, its capture read, its sub-body pushed once.
     assert!(large <= 16 * 20 * 10_000, "{large}");
 }
+
+#[derive(Clone, Copy, PartialEq)]
+enum Observe {
+    None,
+    Read,
+    Escape,
+    Effect,
+    Loan,
+}
+
+fn private_rooms(width: usize, obs: Observe) -> usize {
+    use hd_tir::ir::{NONE, ReadMode, Ref};
+    use hd_tir::own::CallMemory;
+    let mut b = TirBuilder::new(DefId::from_raw(100), BodyKind::Fn);
+    let root = b.open_block();
+    let call = |b: &mut TirBuilder, id, args: &[Ref], ty| {
+        b.call(
+            &Callee::Item {
+                def: DefId::from_raw(id),
+                targs: TyList::EMPTY,
+            },
+            args,
+            Providers::None,
+            ty,
+            N,
+        )
+    };
+    let one = b.const_value(Ty::I32, 1);
+    for _ in 0..width {
+        let ptr = call(&mut b, 1, &[one], Ty::I32);
+        let address = call(&mut b, 2, &[ptr, one], Ty::I32);
+        call(&mut b, 3, &[address, one], Ty::VOID);
+        let read = call(&mut b, 4, &[address], Ty::I32);
+        match obs {
+            Observe::None => {}
+            Observe::Read => {
+                call(&mut b, 8, &[read], Ty::VOID);
+            }
+            Observe::Escape => {
+                let local = b.local(
+                    Ty::I32,
+                    Symbol::NONE,
+                    local_flags::READ | local_flags::ASSIGNED,
+                    N,
+                );
+                b.set(local, ptr, N);
+                let escapes = b.get(local, ReadMode::Copy, Ty::I32, N);
+                call(&mut b, 8, &[escapes], Ty::VOID);
+            }
+            Observe::Loan => {
+                let loan = b.emit(Tag::LoanBegin, address.0, 0, Ty::VOID, N);
+                b.emit(Tag::LoanClose, loan.0, NONE, Ty::VOID, N);
+            }
+            Observe::Effect => {
+                call(&mut b, 8, &[address], Ty::VOID);
+            }
+        }
+        call(&mut b, 5, &[ptr], Ty::VOID);
+    }
+    let root = b.close_block(root, None, Ty::VOID, N);
+    let mut body = b
+        .finish(root, &[])
+        // ruled out: the fixture emits each address before all its users.
+        .expect("all pointers precede their uses");
+    let memory = |callee: &Callee| {
+        let Callee::Item { def, .. } = callee else {
+            return CallMemory::None;
+        };
+        match def.raw() {
+            1 => CallMemory::Allocate,
+            2 => CallMemory::Derive(0),
+            3 | 5 => CallMemory::Write(0),
+            4 => CallMemory::Load(0),
+            _ => CallMemory::None,
+        }
+    };
+    WORK.with(|w| w.set(0));
+    let before = body.data.clone();
+    assert_eq!(
+        super::allocations(&mut body, &memory, &|_| false),
+        obs == Observe::None
+    );
+    if obs == Observe::None {
+        assert!(!body.tags.contains(&Tag::Call));
+    } else {
+        assert_eq!(before, body.data);
+    }
+    assert_eq!(hd_tir::ir::verify_checked(&body), []);
+    WORK.with(std::cell::Cell::get)
+}
+
+#[test]
+fn an_unused_allocation_goes_with_dead_reads_writes_and_its_free() {
+    for obs in [
+        Observe::None,
+        Observe::Read,
+        Observe::Escape,
+        Observe::Loan,
+        Observe::Effect,
+    ] {
+        let small = private_rooms(100, obs);
+        assert!(private_rooms(1000, obs) <= 10 * small + 8);
+    }
+}

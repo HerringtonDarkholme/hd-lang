@@ -11,7 +11,6 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -475,7 +474,7 @@
     local.get $t0
     i64.add
   )
-  (func $grow (param $n i64) (result i64) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $t0 i32)
+  (func $grow (param $n i64) (result i64) (local $alignment i32) (local $xs.buffer.ptr i32) (local $t0 i32)
     ;; 30 |     let mut xs: List[i64] = []
     global.get $stack
     global.get $stack_limit
@@ -491,17 +490,21 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
     i32.const 8
-    i32.const 8
-    call $room
-    local.set $xs.buffer.ptr
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     ;; 31 |     xs.push(n)
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $xs.buffer.ptr
+    ;; 30 |     let mut xs: List[i64] = []
+    local.get $alignment
+    ;; 31 |     xs.push(n)
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -542,13 +545,13 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.set $xs.buffer.capacity
+    local.set $alignment
     local.tee $xs.buffer.ptr
     local.get $n
     i64.store $heap
     ;; 30 |     let mut xs: List[i64] = []
     local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
+    local.get $alignment
     i32.const 1
     call $rt:release_spilled'2
     ;; 32 |     i64(xs.len())

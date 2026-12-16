@@ -4,13 +4,15 @@
   (import "fixture" "check_equal[bool]" (func $"check_equal[bool]" (param i32 i32 i32 i32)))
   (import "fixture" "check_equal[u64]" (func $"check_equal[u64]" (param i64 i64 i32 i32)))
   (import "fixture" "debug[&Pair]" (func $"debug[&Pair]" (param i32) (result i32 i32)))
-  (import "fixture" "debug[Direct]" (func $"debug[Direct]" (param i64 i64) (result i32 i32)))
+  (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "check_equal[string]" (func $"check_equal[string]" (param i32 i32 i32 i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl DebugWriter.debug_struct" (func $"impl DebugWriter.debug_struct" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl DebugStruct.field[&u64]" (func $"impl DebugStruct.field[&u64]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl DebugStruct.finish" (func $"impl DebugStruct.finish" (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -103,19 +105,19 @@
     local.get $value'2
     i64.add
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i64) (local $t4 i64) (local $alignment'1 i32) (local $alignment'2 i32) (local $t5 i32)
     ;; 57 |     value := Pair { first: 3, second: 5 }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -220,11 +222,150 @@
     i32.const 8
     i32.add
     call $"debug[&Pair]"
+    local.set $t1
+    local.set $t2
     local.get $t0
     i64.load $heap offset=8
+    local.set $t3
     local.get $t0
     i64.load $heap offset=16
-    call $"debug[Direct]"
+    local.set $t4
+    ;; 57 |     value := Pair { first: 3, second: 5 }
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=72
+    local.get $t0
+    ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
+    local.get $t3
+    ;; 57 |     value := Pair { first: 3, second: 5 }
+    i64.store $heap offset=80
+    ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
+    local.get $t0
+    local.get $t4
+    i64.store $heap offset=88
+    i32.const 4
+    local.set $alignment'1
+    block
+      block
+        br 1
+      end
+    end
+    i32.const 4
+    local.set $alignment'2
+    block
+      block
+        br 1
+      end
+    end
+    i32.const 88
+    i32.const 1
+    call $rt:new/class-6
+    local.tee $t5
+    local.get $alignment'1
+    i32.store $heap
+    local.get $t5
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $t5
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t5
+    i32.const 0
+    i32.store8 $heap offset=28
+    local.get $t5
+    i32.const 0
+    i32.store8 $heap offset=29
+    local.get $t5
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t5
+    local.get $alignment'2
+    i32.store $heap offset=16
+    local.get $t5
+    i32.const 0
+    i32.store $heap offset=20
+    local.get $t5
+    i32.const 0
+    i32.store $heap offset=24
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=40
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=56
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=60
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=64
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=68
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=72
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=76
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=80
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=84
+    local.get $t5
+    if
+      local.get $t5
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t5
+        call $retain_known
+      end
+    end
+    local.get $t0
+    i32.const 80
+    i32.add
+    local.get $t5
+    call $"impl Debug for Direct.debug"
+    local.get $t5
+    i32.const 16 ;; &""
+    i32.const 0
+    call $"impl[T < Display] List[T].join[string]"
+    local.set $alignment'1
+    local.set $alignment'2
+    local.get $t5
+    if
+      local.get $t5
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t5
+        call $rt:release_ref
+      end
+    end
+    local.get $t2
+    local.get $t1
+    local.get $alignment'2
+    local.get $alignment'1
     i32.const 16 ;; &""
     i32.const 0
     call $"check_equal[string]"
@@ -234,7 +375,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 72
+    i32.const 96
     i32.add
     global.set $stack
     return_call $"println[string]"

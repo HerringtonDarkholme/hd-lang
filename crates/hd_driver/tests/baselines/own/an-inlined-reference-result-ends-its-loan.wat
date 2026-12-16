@@ -287,6 +287,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32)
@@ -333,6 +334,8 @@
     i32.load $heap offset=4
     local.set $p
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain

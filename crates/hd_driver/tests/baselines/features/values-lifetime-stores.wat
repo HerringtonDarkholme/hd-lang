@@ -4,13 +4,13 @@
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, &User]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, &User]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[&User]" (func $"impl[T] List[T].reserve_for[&User]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[&User]" (func $"impl[T] List[T].push[&User]" (param i32 i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "release_value[List[&User]]" (func $"release_value[List[&User]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Map[string, &User]]" (func $"release_value[Map[string, &User]]" (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -23,6 +23,8 @@
     i32.load $heap offset=4
     local.set $t0
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -51,7 +53,7 @@
       if
         i32.const 48 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 97 ;; &"collection capacity does not fit the address space"
+        i32.const 127 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -77,7 +79,7 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $total (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32) (local $t6 i32) (local $t5 i64)
+  (func $total (param $alignment i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t5 i32) (local $t4 i64)
     ;; 17 |     let mut seen: List[&User] = []
     global.get $stack
     global.get $stack_limit
@@ -97,30 +99,32 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $alignment
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=12
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=24
     local.get $t0
-    local.get $t4
+    local.get $t3
     i32.store $heap offset=28
-    i32.const 0
     i32.const 4
-    i32.const 4
-    call $room
-    local.set $t1
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     local.get $t0
     i64.const 0
     i64.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $alignment
     i32.store $heap offset=40
     local.get $t0
     i32.const 0
@@ -163,36 +167,36 @@
     i32.const 0
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]"
-    local.set $t5
+    local.set $t4
+    local.set $alignment
     local.set $t1
     local.set $t2
     local.set $t3
-    local.set $t4
-    local.set $t6
+    local.set $t5
     ;; 17 |     let mut seen: List[&User] = []
     local.get $t0
     i64.const 0
     i64.store $heap offset=72
     local.get $t0
     ;; 20 |     let mut by: Map[string, &User] = {}
-    local.get $t6
+    local.get $t5
     ;; 17 |     let mut seen: List[&User] = []
     i32.store $heap offset=80
     ;; 20 |     let mut by: Map[string, &User] = {}
     local.get $t0
-    local.get $t4
+    local.get $t3
     i32.store $heap offset=84
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=96
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=100
     local.get $t0
-    local.get $t1
+    local.get $alignment
     i32.store $heap offset=104
     local.get $t0
-    local.get $t5
+    local.get $t4
     i64.store $heap offset=88
     local.get $t0
     i32.const 1
@@ -223,17 +227,19 @@
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
-    local.tee $t2
+    local.set $alignment
+    local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
-      local.get $t2
+      local.get $t1
       call $retain
     end
     local.get $t0
     i32.const 80
     i32.add
-    local.get $t2
     local.get $t1
+    local.get $alignment
     local.get $t0
     i32.const 8
     i32.add
@@ -256,7 +262,7 @@
     i32.load $heap offset=40
     i32.load $heap
     i32.load $heap offset=4
-    local.set $t1
+    local.set $alignment
     i32.const 1
     local.get $t0
     i32.load $heap offset=48
@@ -274,38 +280,42 @@
     i32.load $heap offset=40
     i32.load $heap offset=4
     i32.load $heap offset=4
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.const 40
     i32.add
     call $"release_value[List[&User]]"
     local.get $t0
     i32.load $heap offset=24
-    local.tee $t3
+    local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
-      local.get $t3
+      local.get $t2
       call $rt:release_ref
     end
+    local.get $alignment
     local.get $t1
-    local.get $t2
     i32.add
-    local.set $t1
+    local.set $alignment
     local.get $t0
     i32.load $heap offset=100
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.const 80
     i32.add
     call $"release_value[Map[string, &User]]"
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t3
+    local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
-      local.get $t3
+      local.get $t2
       call $rt:release_ref
     end
+    local.get $alignment
     local.get $t1
-    local.get $t2
     i32.add
     ;; 17 |     let mut seen: List[&User] = []
     local.get $t0

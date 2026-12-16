@@ -371,14 +371,23 @@ pub trait InlineEnv: ProgramEnv + RowCost {
     /// method with no written hint takes `.Auto`, and its site's
     /// [`HINT_THRESHOLD`].
     fn derived_inline(&self) -> bool;
-    /// Whether `def` is a runtime allocator entry (`@allocator`), whose
-    /// declared memory relation is a fact about its call, as LLVM's
-    /// `allockind` is about a call of its function: a copy leaves no call
-    /// to carry it, so the entry is never copied.
-    fn allocator(&self, def: DefId) -> bool {
+    /// Whether `def` is a freeing allocator entry (`@allocator(.Free)`):
+    /// its declaration says every write it makes is to the block it
+    /// frees, a fact about each write inside its body that a copy has
+    /// nowhere to carry, so the entry stays a call, as LLVM keeps `free`
+    /// one. A `.Fresh` entry copies: its fact is about its result, which
+    /// ownership reads from the copy's scope (`hd_tir::own`'s
+    /// `copied_allocator`).
+    fn frees(&self, def: DefId) -> bool {
         let _ = def;
         false
     }
+    /// Only fresh allocations supply independent storage. A deallocator
+    /// also passes the inlining barrier, but never starts a new object.
+    fn fresh_allocator(&self, _def: DefId) -> bool {
+        false
+    }
+
     /// Whether `def` is marked `@cold`: its own calls are priced as a
     /// function compiled for size prices them ([`OPT_SIZE_THRESHOLD`]).
     fn cold_item(&self, def: DefId) -> bool {
@@ -462,10 +471,11 @@ type Cycle = std::sync::Arc<[DefId]>;
 /// ([`InlineEnv::reads_note`]).
 #[derive(Default)]
 pub struct Memo {
+    initializers: initializers::Cache,
     /// Per callee and type arguments, the copy a call of it inlines, its
     /// own calls copied first, and its hash, or `None` when a call of it
     /// stays (`callee_copy`).
-    inlined: Mutex<HashMap<(DefId, TyList), Option<Inlined>>>,
+    inlined: Mutex<HashMap<(DefId, TyList), Option<readers::Candidate>>>,
     /// The instances the inliner found on a cycle of calls
     /// (`inline_into`): a call of one stays a call.
     recursive: Mutex<HashSet<(DefId, TyList)>>,
@@ -543,7 +553,7 @@ impl Memo {
     fn cached_copy(&self, key: (DefId, TyList)) -> ControlFlow<Option<Inlined>> {
         let made = lock(&self.inlined).get(&key).cloned();
         match made {
-            Some(made) => ControlFlow::Break(made),
+            Some(made) => ControlFlow::Break(made.and_then(readers::Candidate::ordinary)),
             None if lock(&self.recursive).contains(&key) => ControlFlow::Break(None),
             None => ControlFlow::Continue(()),
         }
@@ -675,11 +685,32 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Non-generic bodies skip instantiation. Resolve bound calls at closed
+/// receivers (including opaque results) before inlining both ordinary
+/// bodies and analysis copies of initializers. Open receivers stay bound.
+pub fn rechoose_closed(env: &dyn InlineEnv, body: &mut Body) {
+    hd_tir::inline::rechoose(body, &|t, s, a| {
+        let s = hd_mono::reveal(env.pool(), env, s)?;
+        env.select_choice(t, s, a)
+    });
+}
+
 /// Copies into `body` each call of a small function `callee_copy`
 /// allows (`docs/compiler/tir-v2.md`, "The inliner"), before the passes,
 /// each parameter bound by its pass mode, and returns the body's hash with
 /// each copied callee's TIR hash.
 pub fn inline_calls(env: &dyn InlineEnv, body: &mut Body, args: TyList, hash: Hash128) -> Hash128 {
+    let h = inline_raw(env, body, args, hash);
+    initializers::fold(env, body, h)
+}
+
+mod initializers;
+mod readers;
+pub use initializers::fold as fold_initializers;
+
+// Initializer discovery uses this entry point. It must never start a
+// second initializer walk on the native stack.
+fn inline_raw(env: &dyn InlineEnv, body: &mut Body, args: TyList, hash: Hash128) -> Hash128 {
     let stack = Stack::new((body.item, None), false, env.inline_hint(body.item));
     stack.root_args.set(args);
     run_inline(env, body, hash, &stack)
@@ -1742,7 +1773,7 @@ impl dyn InlineEnv + '_ {
             let made = lock(&memo.inlined).get(&(def, targs)).cloned();
             if made.is_some() || lock(&memo.recursive).contains(&(def, targs)) {
                 memo.note(self, (def, targs));
-                return made.flatten();
+                return made.flatten().and_then(readers::Candidate::ordinary);
             }
         }
         if !key.local()
@@ -1753,7 +1784,10 @@ impl dyn InlineEnv + '_ {
                 .filter(|(body, _)| self.copy_metadata_fits(def, body))
         {
             if let Some(memo) = memo {
-                lock(&memo.inlined).insert((def, targs), Some(c.clone()));
+                lock(&memo.inlined).insert(
+                    (def, targs),
+                    Some(readers::Candidate::Ready(std::sync::Arc::new(c.clone()))),
+                );
             }
             return Some(c);
         }
@@ -1789,6 +1823,7 @@ impl dyn InlineEnv + '_ {
         } else {
             None
         };
+        let mut delayed = None;
         let made = instance.and_then(|(copy, hash, fits)| {
             if let Some(memo) = memo
                 && lock(&memo.recursive).contains(&(def, targs))
@@ -1824,7 +1859,14 @@ impl dyn InlineEnv + '_ {
                 {
                     Some((nested, h))
                 }
-                _ => fits.then_some((copy, hash)),
+                _ if fits => Some((copy, hash)),
+                other => {
+                    if hint == InlineHint::Default && memo.is_some() {
+                        let (candidate, h) = other.unwrap_or((copy, hash));
+                        delayed = readers::defer(self, candidate, h);
+                    }
+                    None
+                }
             }
         });
         // Preparation copies ready callees bottom-up. A remaining suspension
@@ -1835,7 +1877,13 @@ impl dyn InlineEnv + '_ {
                 && (hint != InlineHint::Default || copy_metadata_fits(body))
         });
         if let Some(memo) = memo {
-            lock(&memo.inlined).insert((def, targs), made.clone());
+            lock(&memo.inlined).insert(
+                (def, targs),
+                made.clone()
+                    .map(std::sync::Arc::new)
+                    .map(readers::Candidate::Ready)
+                    .or(delayed),
+            );
         }
         made
     }
@@ -2207,7 +2255,7 @@ impl dyn InlineEnv + '_ {
         if !(release || decorated)
             || self.intrinsic(def).is_some()
             || hint == InlineHint::Never
-            || self.allocator(def)
+            || self.frees(def)
         {
             return None;
         }
@@ -2548,7 +2596,7 @@ impl dyn InlineEnv + '_ {
     /// cost: one pass over the instructions; each source's closure code is
     /// extracted once per body, and all copies splice in one rebuild.
     fn fold_static(&self, body: &mut Body) -> Vec<Hash128> {
-        use crate::static_data::{Leaf, Statics};
+        use crate::static_data::Statics;
         // Built-once data is a handle call's or a top-level binding's.
         let global_read = |i: usize| {
             let w = body.data[i][0];
@@ -2559,10 +2607,19 @@ impl dyn InlineEnv + '_ {
         if !body.tags.contains(&Tag::Call) && !(0..body.len()).any(global_read) {
             return Vec::new();
         }
-        let n = body.len();
         let once = |def, args| self.once_body(def, args);
         let globals = |def| self.constant_global(def);
-        let mut statics = Statics::new(self.pool(), &once, &globals, body);
+        let statics = Statics::new(self.pool(), &once, &globals, body);
+        self.fold_from(body, statics)
+    }
+
+    fn fold_from(
+        &self,
+        body: &mut Body,
+        mut statics: crate::static_data::Statics<'_>,
+    ) -> Vec<Hash128> {
+        use crate::static_data::Leaf;
+        let n = body.len();
         // The call each value is the callee of.
         let mut callee_of = vec![hd_tir::ir::NONE; n];
         for (i, &tag) in body.tags.iter().enumerate() {
@@ -2577,6 +2634,27 @@ impl dyn InlineEnv + '_ {
         let mut strings = HashMap::default();
         let mut codes = Vec::new();
         for i in 0..n {
+            // As in defaults::switched, keep only the selected edge of
+            // a switch whose discriminant became a scalar static load.
+            // Leave the operand and its evaluation in place.
+            if body.tags[i] == Tag::SwitchInt
+                && !used.is_empty()
+                && let Some((_, bits)) = statics.literal(body, body.data[i][0])
+                && let Some((&default, pairs)) = body.record(body.data[i][1]).split_last()
+                && !pairs.is_empty()
+            {
+                let arm = pairs
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .find(|case| u64::from(case[0]) == bits & u64::from(u32::MAX))
+                    .map_or(default, |case| case[1]);
+                if let Some(&ty) = body.ty.get(arm as usize)
+                    && (ty != Ty::NEVER || matches!(body.ty[i], Ty::VOID | Ty::NEVER))
+                {
+                    body.data[i][1] = body.push_record(&[arm]);
+                }
+            }
             if body.tags[i] != Tag::Read
                 || body.data[i][1] == hd_tir::ir::ReadMode::Move as u32
                 || body.data[i][0] & place::BARE_LOCAL != 0
@@ -3475,6 +3553,10 @@ impl dyn InlineEnv + '_ {
     }
 
     fn fits_call(&self, caller: &Body, c: usize, copy: &mut Body) -> bool {
+        self.bind_call(caller, c, copy, true)
+    }
+
+    fn bind_call(&self, caller: &Body, c: usize, copy: &mut Body, emit: bool) -> bool {
         // Literal closures also reach this gate without callee preparation.
         // Every copied body must complete before cancellation can unwind it.
         if copy.tags.iter().copied().any(crate::whole::is_point) {
@@ -3487,7 +3569,8 @@ impl dyn InlineEnv + '_ {
         };
         let args = hd_tir::inline::arguments(caller, c);
         // Only a whole forwarding wrapper preserves an existing Memory place.
-        if self.inline_hint(copy.item) != InlineHint::Always
+        if emit
+            && self.inline_hint(copy.item) != InlineHint::Always
             && self.memory_value(caller.ty[c]).1
             && !hd_tir::own::returned_param(copy).is_some_and(|n| {
                 args.get(usize::from(n)).is_some_and(|&a| {
@@ -3538,8 +3621,18 @@ impl dyn InlineEnv + '_ {
 /// ([`LocalStores::unique`]), but none for a parameter or a local a `Ref`
 /// takes.
 pub(crate) fn value_sets(body: &Body) -> Vec<Option<u32>> {
+    local_definitions(body, LocalStores::unique)
+}
+
+/// Index a local only if its own storage never has its address taken.
+pub(crate) fn local_definitions(
+    body: &Body,
+    definition: impl Fn(&LocalStores, usize) -> Option<u32>,
+) -> Vec<Option<u32>> {
     let stores = LocalStores::new(body);
-    let mut sets: Vec<_> = (0..body.local_ty.len()).map(|l| stores.unique(l)).collect();
+    let mut sets: Vec<_> = (0..body.local_ty.len())
+        .map(|l| definition(&stores, l))
+        .collect();
     for i in 0..body.len() {
         if body.tags[i] == Tag::Ref
             && let Some(l) = body.local_in_place(body.data[i][0])
@@ -4499,7 +4592,13 @@ mod tests {
         // A copy completed before the cycle was published still takes the
         // normal cached-copy path, whose caller checks active ancestors.
         let body = Body::new(key.0, BodyKind::Fn);
-        super::lock(&memo.inlined).insert(key, Some((body, hd_base::Hash128(7))));
+        super::lock(&memo.inlined).insert(
+            key,
+            Some(super::readers::Candidate::Ready(std::sync::Arc::new((
+                body,
+                hd_base::Hash128(7),
+            )))),
+        );
         assert_eq!(
             memo.cached_copy(key).break_value().flatten().unwrap().1,
             hd_base::Hash128(7)

@@ -2966,6 +2966,7 @@
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -3035,6 +3036,8 @@
       local.set $t1
     end
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref
@@ -3116,6 +3119,8 @@
     local.get $t2
     call $rt:memory_copy/0/0
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -3123,6 +3128,8 @@
       call $skipped_test
     end
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref
@@ -3156,6 +3163,8 @@
       local.get $t1
       local.set $t2
       local.get $t5
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t5
         call $retain
@@ -3192,6 +3201,8 @@
     local.get $t5
     i32.store $heap offset=4
     local.tee $t5
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t5
       call $rt:release_ref
@@ -3210,6 +3221,8 @@
     local.get $t7
     i32.store $heap offset=4
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -3244,6 +3257,8 @@
     i32.load $heap offset=4
     local.set $t2
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $retain
@@ -3254,6 +3269,8 @@
     local.get $t2
     call $string_to_bytes
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref
@@ -3515,6 +3532,8 @@
       local.set $text.1
     end
     local.get $text.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0
       call $rt:release_ref
@@ -3588,6 +3607,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $value.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $rt:release_ref
@@ -3953,6 +3974,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $text.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.1
       call $rt:release_ref
@@ -4020,6 +4043,8 @@
     call $"println[string]"
     ;; 10 |     text := encode_component("a/b +", .PathSegment)
     local.get $text.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.1
       call $rt:release_ref
@@ -4646,6 +4671,8 @@
         call $room
         local.set $t3
         local.get $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $rt:release_ref
@@ -4744,6 +4771,8 @@
             i32.sub
             local.set $t1
             local.tee $t3
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t3
               call $retain
@@ -4751,6 +4780,8 @@
               call $skipped_test
             end
             local.get $t2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t2
               call $rt:release_ref
@@ -4848,6 +4879,8 @@
             local.get $t1
             local.set $t4
             local.get $t2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t2
               call $retain
@@ -4960,6 +4993,8 @@
           i32.add
           local.set $t7
           local.get $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref
@@ -5243,6 +5278,8 @@
         i32.load $heap offset=4
         local.set $t1
         local.tee $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $retain
@@ -5253,6 +5290,8 @@
         local.get $t1
         call $string_to_bytes
         local.get $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $rt:release_ref

@@ -360,6 +360,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 8 |     let mut first = TextRoom.new()
@@ -406,6 +407,8 @@
     i32.load $heap offset=16
     local.set $t2
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $retain
@@ -450,6 +453,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref
@@ -462,6 +467,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref
@@ -478,6 +485,8 @@
     local.get $t0
     i32.load $heap offset=32
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref
@@ -491,6 +500,8 @@
     call $"println[string]"
     ;; 8 |     let mut first = TextRoom.new()
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref

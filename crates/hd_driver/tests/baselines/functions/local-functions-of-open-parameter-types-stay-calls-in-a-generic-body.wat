@@ -8,6 +8,7 @@
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -384,6 +385,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t16
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t16
       call $rt:release_ref
@@ -424,6 +427,8 @@
     call $"println[string]"
     ;; 55 |     println("${plain(7)} ${held(7)} ${borrowed(7)} ${tupled(7)} ${counted(7, fn(v: i32) -> i32: v + 1)} ${literal(7)} ${P { n: 7 }.twice()}")
     local.get $width
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $width
       call $rt:release_ref
@@ -503,6 +508,8 @@
     local.get $t0
     i32.load $heap offset=24
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -518,6 +525,8 @@
     local.get $t2
     i32.store $heap offset=28
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain

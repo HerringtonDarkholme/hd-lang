@@ -3,6 +3,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl Vec2.keep" (param $self i32) (result i32)
@@ -21,6 +22,8 @@
     ;; 21 |         self.name = n
     local.get $n.0
     local.get $self.name.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $self.name.0
       call $rt:release_ref
@@ -46,23 +49,31 @@
   (func $mut_self (param $v.name.0 i32) (param $v.name.1 i32) (param $v.x i64) (param $n.0 i32) (param $n.1 i32) (result i32)
     ;; 45 |     w := v.renamed(n)
     local.get $v.name.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.name.0
       call $retain
     end
     local.get $n.0
     local.get $v.name.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.name.0
       call $rt:release_ref
     end
     ;; 46 |     w.name.len() + v.name.len()
     local.tee $n.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $n.0
       call $rt:release_ref
     end
     local.get $v.name.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $v.name.0
       call $rt:release_ref

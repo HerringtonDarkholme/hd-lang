@@ -4,6 +4,7 @@
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $replace (param $first.0 i32) (param $first.1 i32) (param $last.0 i32) (param $last.1 i32) (result i32) (local $t0 i32)
     ;; 30 |     $.context(Tag=Named { label: first }, Tag=Named { label: last })
@@ -38,6 +39,8 @@
     local.get $first.1
     i32.const 328 ;; &vtable[]
     i32.store $heap offset=28
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -75,11 +78,15 @@
     local.get $ctx
     i32.store $heap offset=28
     local.get $label.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $label.0
       call $retain
     end
     local.tee $ctx
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $ctx
       call $rt:release_ref
@@ -112,6 +119,8 @@
     local.get $ctx
     i32.store $heap offset=28
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain

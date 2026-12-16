@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $bump#1 (param $env i32) (param $y i64) (param $ctx i32) (result i64)
     ;; 63 |     once(x, fn(y): y + k)
@@ -179,6 +180,8 @@
     local.get $name.1
     call $"lengths[label#closure1]"
     local.get $name.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $name.0
       call $rt:release_ref

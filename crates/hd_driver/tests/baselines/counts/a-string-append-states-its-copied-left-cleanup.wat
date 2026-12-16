@@ -6,6 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -30,6 +31,8 @@
     i32.load $heap offset=4
     local.set $ctx
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain
@@ -57,6 +60,8 @@
     local.get $suffix.1
     call $rt:memory_copy/0/0
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -70,6 +75,8 @@
     local.get $t1
     i32.store $heap offset=4
     local.tee $env
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $env
       call $rt:release_ref
@@ -101,6 +108,8 @@
     local.get $suffix.0
     i32.store $heap offset=4
     local.tee $text
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text
       call $rt:release_ref
@@ -160,6 +169,8 @@
     i32.load $heap offset=12
     local.set $text.0
     local.tee $text.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.1
       call $retain
@@ -168,6 +179,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $suffix.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $suffix.0
       call $rt:release_ref
@@ -190,6 +203,8 @@
     i32.const 11
     i32.store $heap offset=4
     local.tee $text
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text
       call $rt:release_ref
@@ -205,6 +220,8 @@
     i32.load $heap offset=4
     local.set $t0
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -236,11 +253,15 @@
     local.get $t2
     call $rt:memory_copy/0/0
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref
     end
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -254,6 +275,8 @@
     local.get $t4
     i32.store $heap offset=4
     local.tee $text
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text
       call $rt:release_ref
@@ -293,6 +316,8 @@
     local.set $text.0
     local.set $text.1
     local.get $suffix.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $suffix.0
       call $retain
@@ -319,6 +344,8 @@
     i32.add
     call $run
     local.get $suffix.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $suffix.0
       call $rt:release_ref
@@ -326,6 +353,8 @@
     ;; 18 |     let mut append = fn() -> void: current += suffix
     local.get $suffix.0
     ;; 19 |     run(append)
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $suffix.0
       call $rt:release_ref
@@ -337,6 +366,8 @@
     i32.load $heap offset=12
     local.set $text.0
     local.tee $text.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.1
       call $retain
@@ -345,6 +376,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $suffix.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $suffix.0
       call $rt:release_ref
@@ -380,6 +413,8 @@
     i32.load $heap offset=4
     local.set $t0
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -407,6 +442,8 @@
     local.get $env
     call $rt:memory_copy/0/0
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -420,6 +457,8 @@
     local.get $t2
     i32.store $heap offset=4
     local.tee $env
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $env
       call $rt:release_ref

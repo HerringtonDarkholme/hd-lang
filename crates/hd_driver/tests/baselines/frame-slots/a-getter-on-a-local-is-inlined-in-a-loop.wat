@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $total (param $k i64) (result i64) (local $t0 i32) (local $sum i64) (local $t1 i64) (local $t2 i32)
     ;; 21 |     user := User { name: "ada", age: 36 }
@@ -59,6 +60,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref

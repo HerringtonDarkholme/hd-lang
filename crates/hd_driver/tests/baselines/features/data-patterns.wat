@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $pick (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (param $u.age i32) (result i32 i32) (local $name.0 i32) (local $name.1 i32)
     ;; 16 |     match u:
     local.get $u.name.0
@@ -28,6 +29,8 @@
       end
     ;; 18 |         User { name } => name
       local.get $name.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $name.0
         call $retain
@@ -57,6 +60,8 @@
     local.set $u.name.1
     local.get $u.tags.len
     call $rt:release_spilled'2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $u.name.0
       call $rt:release_ref

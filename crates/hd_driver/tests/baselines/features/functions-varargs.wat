@@ -4,10 +4,11 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $spread (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32)
     ;; 18 |     total(xs...)
@@ -74,6 +75,8 @@
         i32.add
         local.set $n
         local.get $xs.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref
@@ -91,7 +94,7 @@
     i32.add
     global.set $stack
   )
-  (func $three (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $c.0 i32) (param $c.1 i32) (result i32) (local $t1 i32) (local $t0 i32) (local $n i32)
+  (func $three (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $c.0 i32) (param $c.1 i32) (result i32) (local $block i32) (local $t0 i32) (local $n i32)
     ;; 15 |     total(a, b, c)
     global.get $stack
     global.get $stack_limit
@@ -107,16 +110,23 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 3
+    i32.const 32
+    call $alloc
+    local.tee $block
+    i32.const 1
+    i32.store $heap
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $block
     i32.const 8
-    i32.const 4
-    call $room
-    local.set $t1
+    i32.add
+    local.set $block
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 3
@@ -224,6 +234,8 @@
         i32.add
         local.set $n
         local.get $a.1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $a.1
           call $rt:release_ref
@@ -241,7 +253,7 @@
     i32.add
     global.set $stack
   )
-  (func $through_value (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t1 i32) (local $t0 i32) (local $n i32)
+  (func $through_value (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $block i32) (local $t0 i32) (local $n i32)
     ;; 24 |     f := total
     global.get $stack
     global.get $stack_limit
@@ -258,18 +270,25 @@
     local.tee $t0
     global.set $stack
     ;; 25 |     f(a, b)
-    i32.const 2
+    i32.const 24
+    call $alloc
+    local.tee $block
+    i32.const 1
+    i32.store $heap
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $block
     i32.const 8
-    i32.const 4
-    call $room
-    local.set $t1
+    i32.add
+    local.set $block
     ;; 24 |     f := total
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
     ;; 25 |     f(a, b)
-    local.get $t1
+    local.get $block
     ;; 24 |     f := total
     i32.store $heap offset=8
     ;; 25 |     f(a, b)
@@ -373,6 +392,8 @@
         i32.add
         local.set $n
         local.get $a.1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $a.1
           call $rt:release_ref
@@ -461,6 +482,8 @@
         local.set $n
     ;; 10 |     for p in parts:
         local.get $parts.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $parts.buffer.capacity
           call $rt:release_ref
@@ -480,7 +503,7 @@
     i32.add
     global.set $stack
   )
-  (func $none (result i32) (local $n i32) (local $p.1 i32) (local $t0 i32) (local $t1 i32)
+  (func $none (result i32) (local $alignment i32) (local $n i32) (local $t0 i32) (local $t1 i32)
     ;; 21 |     total()
     global.get $stack
     global.get $stack_limit
@@ -496,16 +519,18 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    i32.const 8
     i32.const 4
-    call $room
-    local.set $p.1
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $p.1
+    local.get $alignment
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -540,16 +565,18 @@
         i32.const 8
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-        local.set $p.1
+        local.set $alignment
         local.set $t1
         local.get $t1
         i32.eqz
         br_if 1
         local.get $n
-        local.get $p.1
+        local.get $alignment
         i32.add
         local.set $n
         local.get $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref

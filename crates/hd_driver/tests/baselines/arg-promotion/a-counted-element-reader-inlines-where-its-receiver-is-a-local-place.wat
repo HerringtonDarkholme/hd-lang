@@ -2,16 +2,17 @@
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $local (param $n i32) (result i32) (local $size i32) (local $t0 i32) (local $tape.names.buffer.capacity i32) (local $tape.names.len i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
+  (func $local (param $n i32) (result i32) (local $block i32) (local $t0 i32) (local $tape.names.buffer.capacity i32) (local $tape.names.len i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
     ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
@@ -27,16 +28,23 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 2
+    i32.const 24
+    call $alloc
+    local.tee $block
+    i32.const 1
+    i32.store $heap
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $block
     i32.const 8
-    i32.const 4
-    call $room
-    local.set $size
+    i32.add
+    local.set $block
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $size
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -61,15 +69,15 @@
     i32.store $heap offset=36
     local.get $t0
     i32.load $heap offset=16
-    local.set $size
+    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.get $size
+    local.get $block
     i32.le_u
     if
       i32.const 1
       i32.const -1
-      local.get $size
+      local.get $block
       i32.sub
       i32.gt_u
       if
@@ -81,7 +89,7 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $size
+      local.get $block
       i32.const 1
       i32.add
       local.set $tape.names.buffer.capacity
@@ -93,7 +101,7 @@
     end
     local.get $t0
     i32.load $heap offset=8
-    local.get $size
+    local.get $block
     i32.const 8
     i32.mul
     i32.add
@@ -104,21 +112,21 @@
     i32.const 1
     i32.store $heap offset=4
     local.get $t0
-    local.get $size
+    local.get $block
     i32.const 1
     i32.add
     i32.store $heap offset=16
     local.get $t0
     i32.load $heap offset=16
-    local.set $size
+    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.get $size
+    local.get $block
     i32.le_u
     if
       i32.const 1
       i32.const -1
-      local.get $size
+      local.get $block
       i32.sub
       i32.gt_u
       if
@@ -130,7 +138,7 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $size
+      local.get $block
       i32.const 1
       i32.add
       local.set $tape.names.buffer.capacity
@@ -142,7 +150,7 @@
     end
     local.get $t0
     i32.load $heap offset=8
-    local.get $size
+    local.get $block
     i32.const 8
     i32.mul
     i32.add
@@ -153,13 +161,13 @@
     i32.const 2
     i32.store $heap offset=4
     local.get $t0
-    local.get $size
+    local.get $block
     i32.const 1
     i32.add
     i32.store $heap offset=16
     local.get $t0
     i32.load $heap offset=8
-    local.set $size
+    local.set $block
     local.get $t0
     i32.load $heap offset=12
     local.set $tape.names.buffer.capacity
@@ -209,7 +217,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $size
+        local.get $block
         local.get $key
         i32.const 8
         i32.mul
@@ -220,11 +228,15 @@
         i32.load $heap offset=4
         local.set $key
         local.tee $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $retain
         end
         local.get $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $rt:release_ref
@@ -238,7 +250,7 @@
       end
     end
     local.get $tape.at
-    local.get $size
+    local.get $block
     local.get $tape.names.buffer.capacity
     local.get $tape.names.len
     call $rt:release_spilled
@@ -297,11 +309,15 @@
         i32.load $heap offset=4
         local.set $value
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $retain
         end
         local.get $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref
@@ -346,6 +362,8 @@
     i32.load $heap offset=4
     local.set $self
     local.tee $key
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $key
       call $retain
@@ -400,11 +418,15 @@
         i32.load $heap offset=4
         local.set $value
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $retain
         end
         local.get $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref
@@ -424,180 +446,63 @@
 == @build: v8 release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $local (param $n i32) (result i32) (local $size i32) (local $t0 i32) (local $tape.names.buffer.capacity i32) (local $tape.names.len i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
+  (func $local (param $n i32) (result i32) (local $block i32) (local $t0 i32) (local $tape.names.buffer.ptr i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
     ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 80
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 80
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 2
-    i32.const 8
-    i32.const 4
-    call $room
-    local.set $size
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $size
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 2
-    i32.store $heap offset=12
-    local.get $t0
+    i32.const 24
+    call $alloc
+    local.tee $block
+    i32.const 1
+    i32.store $heap
+    local.get $block
     i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $size
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $size
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 342 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $size
-      i32.const 1
-      i32.add
-      local.set $tape.names.buffer.capacity
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $tape.names.buffer.capacity
-      call $"impl[T] List[T].reserve_for[string]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $size
+    i32.store $heap offset=4
+    local.get $block
     i32.const 8
-    i32.mul
     i32.add
-    local.tee $tape.names.buffer.capacity
+    local.tee $block
+    local.tee $tape.names.buffer.ptr
     i32.const 341 ;; &"a"
     i32.store $heap
-    local.get $tape.names.buffer.capacity
+    local.get $tape.names.buffer.ptr
     i32.const 1
     i32.store $heap offset=4
-    local.get $t0
-    local.get $size
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $size
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $size
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 342 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $size
-      i32.const 1
-      i32.add
-      local.set $tape.names.buffer.capacity
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $tape.names.buffer.capacity
-      call $"impl[T] List[T].reserve_for[string]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $size
+    local.get $block
     i32.const 8
-    i32.mul
     i32.add
-    local.tee $tape.names.buffer.capacity
+    local.tee $tape.names.buffer.ptr
     i32.const 392 ;; &"bc"
     i32.store $heap
-    local.get $tape.names.buffer.capacity
+    local.get $tape.names.buffer.ptr
     i32.const 2
     i32.store $heap offset=4
-    local.get $t0
-    local.get $size
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=8
-    local.set $size
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $tape.names.buffer.capacity
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $tape.names.len
-    local.get $t0
     i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    i32.const 0
+    local.get $block
+    i32.const 2
+    local.set $block
+    local.set $tape.names.buffer.ptr
     local.set $tape.at
     ;; 26 |     for i in 0..n:
     i32.const 0
@@ -620,7 +525,7 @@
         local.tee $tape.at
     ;; 28 |         total += tape.name().len()
         local.tee $key
-        local.get $tape.names.len
+        i32.const 2
         i32.ge_u
         if
           i32.const 394 ;; &"index-out-of-bounds"
@@ -631,7 +536,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $size
+        local.get $tape.names.buffer.ptr
         local.get $key
         i32.const 8
         i32.mul
@@ -642,11 +547,15 @@
         i32.load $heap offset=4
         local.set $key
         local.tee $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $retain
         end
         local.get $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $rt:release_ref
@@ -660,15 +569,15 @@
       end
     end
     local.get $tape.at
-    local.get $size
-    local.get $tape.names.buffer.capacity
-    local.get $tape.names.len
+    local.get $tape.names.buffer.ptr
+    local.get $block
+    i32.const 2
     call $rt:release_spilled
     ;; 29 |     total
     local.get $total
     ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     local.get $t0
-    i32.const 40
+    i32.const 80
     i32.add
     global.set $stack
   )
@@ -719,11 +628,15 @@
         i32.load $heap offset=4
         local.set $value
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $retain
         end
         local.get $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref
@@ -768,6 +681,8 @@
     i32.load $heap offset=4
     local.set $self
     local.tee $key
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $key
       call $retain
@@ -822,11 +737,15 @@
         i32.load $heap offset=4
         local.set $value
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $retain
         end
         local.get $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref

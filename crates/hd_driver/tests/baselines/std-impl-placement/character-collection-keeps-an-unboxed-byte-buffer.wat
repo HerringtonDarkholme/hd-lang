@@ -2,7 +2,6 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
   (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
@@ -11,6 +10,7 @@
   (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl FromIterator[char] for string.from_iter[std.text.Chars]" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32 i32) (local $t0 i32)
     ;; (no span)
@@ -44,11 +44,13 @@
       local.get $t0
       local.get $t4
       i32.store $heap offset=20
-      i32.const 0
       i32.const 1
-      i32.const 1
-      call $room
       local.set $t1
+      block
+        block
+          br 1
+        end
+      end
       local.get $t0
       i64.const 0
       i64.store $heap offset=24
@@ -152,6 +154,8 @@
           local.get $t0
           i32.load $heap offset=8
           local.tee $t3
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t3
             call $rt:release_ref
@@ -171,6 +175,8 @@
       local.get $t0
       i32.load $heap offset=8
       local.tee $t2
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t2
         call $rt:release_ref
@@ -206,6 +212,7 @@
   (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl FromIterator[char] for string.from_iter[std.text.Chars]" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32 i32) (local $t0 i32)
     ;; (no span)
@@ -347,6 +354,8 @@
           local.get $t0
           i32.load $heap offset=8
           local.tee $t3
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t3
             call $rt:release_ref
@@ -368,6 +377,8 @@
       local.get $t0
       i32.load $heap offset=8
       local.tee $t2
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t2
         call $rt:release_ref

@@ -8,7 +8,6 @@
   (import "fixture" "locate" (func $locate (param i32 i32) (result i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -24,6 +23,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 25 funcref))
@@ -77,6 +77,8 @@
           local.set $t7
         end
         local.get $t3
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t3
           call $retain
@@ -115,17 +117,21 @@
           i32.const 0
           i32.store $heap offset=4
           local.tee $t1
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t1
             call $rt:release_ref'1
           end
           br 1
         end
-        i32.const 0
         i32.const 1
-        i32.const 1
-        call $room
         local.set $t11
+        block
+          block
+            br 1
+          end
+        end
         i32.const 36
         i32.const 1
         call $rt:new/class-3
@@ -247,6 +253,8 @@
             i32.sub
             local.set $t10
             local.tee $t9
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t9
               call $retain
@@ -285,6 +293,8 @@
               i32.store $heap offset=8
             end
             local.get $t9
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t9
               call $rt:release_ref'1
@@ -445,6 +455,8 @@
           end
         end
         local.get $t6
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t6
           call $rt:release_ref'1
@@ -469,6 +481,8 @@
         i32.const 0
         i32.store $heap offset=4
         local.tee $t6
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t6
           call $rt:release_ref'1
@@ -577,11 +591,15 @@
         i32.sub
         local.set $t7
         local.tee $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $retain
         end
         local.get $t3
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t3
           call $rt:release_ref'1
@@ -591,6 +609,8 @@
         local.get $t7
         call $"impl StringBuilder.push"
         local.get $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $rt:release_ref'1
@@ -676,6 +696,8 @@
         end
       end
       local.get $t6
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t6
         call $rt:release_ref'1
@@ -742,6 +764,8 @@
             local.set $t7
           end
           local.get $t4
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t4
             call $retain
@@ -780,17 +804,21 @@
             i32.const 0
             i32.store $heap offset=4
             local.tee $t1
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t1
               call $rt:release_ref'1
             end
             br 1
           end
-          i32.const 0
           i32.const 1
-          i32.const 1
-          call $room
           local.set $t11
+          block
+            block
+              br 1
+            end
+          end
           i32.const 36
           i32.const 1
           call $rt:new/class-3
@@ -912,6 +940,8 @@
               i32.sub
               local.set $t10
               local.tee $t9
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t9
                 call $retain
@@ -950,6 +980,8 @@
                 i32.store $heap offset=8
               end
               local.get $t9
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t9
                 call $rt:release_ref'1
@@ -1108,6 +1140,8 @@
             end
           end
           local.get $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref'1
@@ -1115,6 +1149,8 @@
           local.get $t0
           i32.load $heap offset=8
           local.tee $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref'1
@@ -1134,6 +1170,8 @@
           i32.const 0
           i32.store $heap offset=4
           local.tee $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref'1
@@ -1242,11 +1280,15 @@
           i32.sub
           local.set $t7
           local.tee $t3
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t3
             call $retain
           end
           local.get $t4
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t4
             call $rt:release_ref'1
@@ -1256,6 +1298,8 @@
           local.get $t7
           call $"impl StringBuilder.push"
           local.get $t3
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t3
             call $rt:release_ref'1
@@ -1341,6 +1385,8 @@
           end
         end
         local.get $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $rt:release_ref'1
@@ -1349,6 +1395,8 @@
       local.get $t0
       i32.load $heap offset=8
       local.tee $t3
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t3
         call $rt:release_ref'1
@@ -1375,7 +1423,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 2488 ;; &"x"
+    i32.const 2448 ;; &"x"
     i32.const 1
     i32.const 0
     return_call $"impl Regex.replacing[string]"
@@ -1396,7 +1444,7 @@
         br_if 0
         br 1
       end
-      i32.const 2873 ;; &"whole"
+      i32.const 2833 ;; &"whole"
       i32.const 5
       i32.const 19
       call_indirect $table0 (param i32 i32)
@@ -1418,6 +1466,8 @@
     i32.const 33
     i32.store8 $heap
     local.get $value.text.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.text.0
       call $rt:release_ref'1

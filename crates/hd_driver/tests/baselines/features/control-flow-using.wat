@@ -14,6 +14,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -52,6 +53,8 @@
     i32.load $heap offset=4
     local.set $self'1
     local.tee $value.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $retain
@@ -284,6 +287,8 @@
     i32.load $heap offset=4
     local.set $r
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain

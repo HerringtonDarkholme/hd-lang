@@ -601,6 +601,7 @@ wire_enum!(Global {
     34 => PathDialect,
     35 => HeldLocks,
     36 => StepRoots,
+    37 => HeapFloor,
 });
 wire_enum!(super::Address {
     0 => Static(a),

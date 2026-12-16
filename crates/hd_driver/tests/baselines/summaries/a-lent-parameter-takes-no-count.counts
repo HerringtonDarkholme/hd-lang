@@ -55,5 +55,6 @@ pub fn main() -> void $ Console:
     println(collect(f))
 > app/main/main
 >   retain app.main.Field [name.0] (stored)
+>   release List[app.main.Field] (last use)
     println(apply(weight, f))
     println(pinned())

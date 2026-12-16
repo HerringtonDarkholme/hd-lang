@@ -644,7 +644,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $probe_range_sort (param $n i32) (result i32) (local $t1 i32) (local $value i32) (local $t0 i32) (local $sum i32)
+  (func $probe_range_sort (param $n i32) (result i32) (local $capacity i32) (local $t1 i32) (local $t0 i32) (local $sum i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -668,20 +668,13 @@
     ;; ...
     i32.store $heap offset=8
     ;; ...
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    ;; ...
-    i32.store $heap offset=48
-    ;; ...
     ;; 29 |     for i in 0..n:
     i32.const 0
     ;; ...
     i32.const 2
     call $"arrange[probe_range_sort#closure1]"
     i32.const 0
-    local.set $value
+    local.set $capacity
     block
       ;; ...
       if
@@ -690,20 +683,20 @@
           block
             loop
     ;; 30 |         sum += xs[i]
-              local.get $value
+              local.get $capacity
               local.get $n
               i32.ge_u
               br_if 1
-              local.get $value
+              local.get $capacity
               local.tee $t1
               i32.const 1
               i32.add
-              local.set $value
+              local.set $capacity
     ;; 29 |     for i in 0..n:
               local.get $sum
     ;; 30 |         sum += xs[i]
               local.get $t0
-              i32.load $heap offset=48
+              i32.load $heap offset=8
               local.get $t1
               i32.const 4
               i32.mul
@@ -721,18 +714,18 @@
       block
         loop
     ;; 30 |         sum += xs[i]
-          local.get $value
+          local.get $capacity
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $value
+          local.get $capacity
           local.tee $t1
           i32.const 1
           i32.add
-          local.set $value
+          local.set $capacity
           local.get $t1
           local.get $t0
-          i32.load $heap offset=56
+          i32.load $heap offset=16
           i32.ge_u
           if
             i32.const 236 ;; &"index-out-of-bounds"
@@ -747,7 +740,7 @@
           local.get $sum
     ;; 30 |         sum += xs[i]
           local.get $t0
-          i32.load $heap offset=48
+          i32.load $heap offset=8
           local.get $t1
           i32.const 4
           i32.mul
@@ -762,7 +755,7 @@
     end
     ;; 30 |         sum += xs[i]
     local.get $t0
-    i32.const 48
+    i32.const 8
     i32.add
     call $"release_value[List[usize]]"
     ;; (no span)

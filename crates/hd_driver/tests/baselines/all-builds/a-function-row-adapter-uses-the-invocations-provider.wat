@@ -285,6 +285,7 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 13 funcref))
@@ -325,6 +326,8 @@
     i32.const 396 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -334,6 +337,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1
@@ -343,6 +348,8 @@
     call $"println[i32]"
     ;; 30 |     $.with(Named=box(S { n: 4 })):
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref'1
@@ -372,6 +379,8 @@
     i32.const 396 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -381,6 +390,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1
@@ -390,6 +401,8 @@
     call $"println[i32]"
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref'1
@@ -418,6 +431,7 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 12 funcref))
@@ -458,6 +472,8 @@
     i32.const 828 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -469,6 +485,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1
@@ -480,6 +498,8 @@
     call $"println[i32]"
     ;; 30 |     $.with(Named=box(S { n: 4 })):
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref'1
@@ -511,6 +531,8 @@
     i32.const 828 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -522,6 +544,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1
@@ -533,6 +557,8 @@
     call $"println[i32]"
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref'1

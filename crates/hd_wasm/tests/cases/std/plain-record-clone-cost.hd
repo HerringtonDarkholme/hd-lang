@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
 # @helper: std/core/impl[T] Clone for T by Structure.clone
-# Automatic Clone still uses the ordinary Structure traversal (#3103).
+# Each record reaches its one List clone without a runtime field search (#3103).
 use std.meta.Annotate
 use std.crypto.aes.Aes
 

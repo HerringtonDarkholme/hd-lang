@@ -3,6 +3,7 @@
   ;; @helper std/net/impl TcpListener for ScriptedListener.local_address: inlined or removed by this build
   ;; @helper std/net/impl UdpSocket for ScriptedUdp.local_address: inlined or removed by this build
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $udp_address (param $socket i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $address.0.0 i32) (local $address.0.1 i32) (local $address.1 i32)
     ;; 12 |     socket.local_address()
@@ -31,6 +32,8 @@
           i32.eqz
           br_if 0
           local.get $address.0.0
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $address.0.0
             call $retain
@@ -96,6 +99,8 @@
           i32.eqz
           br_if 0
           local.get $address.0.0
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $address.0.0
             call $retain
