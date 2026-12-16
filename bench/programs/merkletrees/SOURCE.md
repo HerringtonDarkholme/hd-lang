@@ -8,3 +8,5 @@ Hanabi, revision `ad18b203dd1769724f4eea94fc3ac1e99f6593e0`, MIT (see LICENSE).
 - `main.hd`: our port; same algorithm and output. The standard-library Rust source builds directly with rustc.
 
 The hd entry reads maximum depth from argv at run time, as the Rust and Go entries do. It retains the Rust default 10 and minimum depth 6. The harness passes the selected catalog argument 15 to every port; tree and hash algorithms are unchanged.
+
+`main.mbt`: our port of `main.rs`.

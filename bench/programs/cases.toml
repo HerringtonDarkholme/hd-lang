@@ -40,6 +40,7 @@ quick = []
 full = []
 hd = "bench/programs/dyn-iter/main.hd"
 go = "bench/programs/dyn-iter/main.go"
+mbt = "bench/programs/dyn-iter/main.mbt"
 expected = "bench/programs/dyn-iter/expected.out"
 
 [[cases]]
@@ -65,6 +66,7 @@ hd = "bench/programs/expr-eval/main.hd"
 js = "bench/programs/expr-eval/main.js"
 go = "bench/programs/expr-eval/main.go"
 rust = "bench/programs/expr-eval/Cargo.toml"
+mbt = "bench/programs/expr-eval/main.mbt"
 expected = "bench/programs/expr-eval/expected.out"
 
 [[cases]]
@@ -494,6 +496,7 @@ hd = "bench/programs/lru/main.hd"
 js = "bench/programs/lru/main.js"
 go = "bench/programs/lru/main.go"
 rust = "bench/programs/lru/Cargo.toml"
+mbt = "bench/programs/lru/main.mbt"
 expected = "bench/programs/lru/expected.out"
 
 [[cases]]
@@ -739,6 +742,7 @@ hd = "bench/programs/merkletrees/main.hd"
 js = "bench/programs/merkletrees/main.js"
 go = "bench/programs/merkletrees/main.go"
 rust = "bench/programs/merkletrees/main.rs"
+mbt = "bench/programs/merkletrees/main.mbt"
 expected = "bench/programs/merkletrees/expected.out"
 
 [[cases]]
@@ -854,6 +858,7 @@ hd = "bench/programs/route-search/main.hd"
 js = "bench/programs/route-search/main.js"
 go = "bench/programs/route-search/main.go"
 rust = "bench/programs/route-search/Cargo.toml"
+mbt = "bench/programs/route-search/main.mbt"
 expected = "bench/programs/route-search/expected.out"
 
 [[cases]]
@@ -1094,6 +1099,7 @@ full = []
 hd = "bench/programs/structure-walk/main.hd"
 go = "bench/programs/structure-walk/main.go"
 rust = "bench/programs/structure-walk/Cargo.toml"
+mbt = "bench/programs/structure-walk/main.mbt"
 expected = "bench/programs/structure-walk/expected.out"
 
 [[cases]]
@@ -1184,6 +1190,7 @@ hd = "bench/programs/awfy-havlak/main.hd"
 js = "bench/programs/awfy-havlak/main.js"
 go = "bench/programs/awfy-havlak/main.go"
 rust = "bench/programs/awfy-havlak/main.rs"
+mbt = "bench/programs/awfy-havlak/main.mbt"
 expected = "bench/programs/awfy-havlak/expected.out"
 
 [[cases]]
@@ -1198,6 +1205,7 @@ hd = "bench/programs/awfy-cd/main.hd"
 js = "bench/programs/awfy-cd/main.js"
 go = "bench/programs/awfy-cd/main.go"
 rust = "bench/programs/awfy-cd/main.rs"
+mbt = "bench/programs/awfy-cd/main.mbt"
 expected = "bench/programs/awfy-cd/expected.out"
 
 [[cases]]
@@ -1212,6 +1220,7 @@ hd = "bench/programs/plb2-sudoku/main.hd"
 js = "bench/programs/plb2-sudoku/main.js"
 go = "bench/programs/plb2-sudoku/main.go"
 rust = "bench/programs/plb2-sudoku/main.rs"
+mbt = "bench/programs/plb2-sudoku/main.mbt"
 expected = "bench/programs/plb2-sudoku/expected.out"
 
 [[cases]]
@@ -1226,6 +1235,7 @@ hd = "bench/programs/langarena-life/main.hd"
 js = "bench/programs/langarena-life/main.js"
 go = "bench/programs/langarena-life/main.go"
 rust = "bench/programs/langarena-life/main.rs"
+mbt = "bench/programs/langarena-life/main.mbt"
 expected = "bench/programs/langarena-life/expected.out"
 
 [[cases]]
@@ -1240,6 +1250,7 @@ hd = "bench/programs/kostya-matmul/main.hd"
 js = "bench/programs/kostya-matmul/main.js"
 go = "bench/programs/kostya-matmul/main.go"
 rust = "bench/programs/kostya-matmul/Cargo.toml"
+mbt = "bench/programs/kostya-matmul/main.mbt"
 expected = "bench/programs/kostya-matmul/expected.out"
 
 [[cases]]
@@ -1254,6 +1265,7 @@ hd = "bench/programs/kostya-base64/main.hd"
 js = "bench/programs/kostya-base64/main.js"
 go = "bench/programs/kostya-base64/main.go"
 rust = "bench/programs/kostya-base64/Cargo.toml"
+mbt = "bench/programs/kostya-base64/main.mbt"
 expected = "bench/programs/kostya-base64/expected.out"
 
 [[cases]]
@@ -1269,6 +1281,7 @@ hd = "bench/programs/brainfuck/main.hd"
 js = "bench/programs/brainfuck/main.js"
 go = "bench/programs/brainfuck/main.go"
 rust = "bench/programs/brainfuck/Cargo.toml"
+mbt = "bench/programs/brainfuck/main.mbt"
 expected = "bench/programs/brainfuck/expected.out"
 
 [[cases]]
@@ -1283,4 +1296,5 @@ hd = "bench/programs/awfy-json/main.hd"
 js = "bench/programs/awfy-json/main.js"
 go = "bench/programs/awfy-json/main.go"
 rust = "bench/programs/awfy-json/main.rs"
+mbt = "bench/programs/awfy-json/main.mbt"
 expected = "bench/programs/awfy-json/expected.out"

@@ -16,3 +16,5 @@ they do upstream. Work is O(bytes*repetitions), live space O(bytes).
 The adapted Rust manifest isolates this standalone benchmark from the repository workspace and retains the published release profile (LTO, one codegen unit, aborting panics and stripped symbols). The original manifest and lockfile remain untouched under upstream/.
 
 The hd entry reads size and iteration count from argv at run time, as the Rust and Go entries do (defaults 131072 and 8192). The harness passes the selected catalog arguments; encoding and decoding algorithms are unchanged.
+
+`main.mbt`: our port of `main.rs` on MoonBit's `moonbitlang/core/encoding/base64`.

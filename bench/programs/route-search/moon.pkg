@@ -1,0 +1,7 @@
+import {
+  "moonbitlang/core/deque",
+  "moonbitlang/core/hashset",
+  "moonbitlang/core/priority_queue",
+}
+
+pkgtype(kind: "executable")

@@ -16,3 +16,5 @@ input.json is extracted from RAP_BENCHMARK_MINIFIED without changes. It is 25,82
 The adapter reads a repetition count from argv (default 1). Every iteration performs the published verification and adds the operation-array length to a checksum, printed once. This extra checksum query is identical in all four languages. Parsing consumes O(document bytes) work per iteration, with amortized O(nodes) Vector slot copies and O(document bytes+nodes) live memory. Query fallback/error behavior follows upstream; this benchmark is not a replacement general-purpose JSON library.
 
 The hd entry reads the iteration count from argv at run time, as the Rust and Go entries do (default 1). The pinned JSON document remains embedded in every port; the harness passes the selected catalog arguments.
+
+`main.mbt`: our port of `main.rs`: the same parser and value objects behind a trait object. The input is embedded as a raw string, as `include_str!` embeds it.

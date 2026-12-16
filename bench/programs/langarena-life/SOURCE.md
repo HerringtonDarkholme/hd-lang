@@ -70,3 +70,5 @@ The first 50-generation candidate took 57 ms on HD V8; 600 generations took
 Every configuration passes one discarded preflight and all five timed samples.
 Only HD runtime determined calibration; the reference languages use the same input.
 No benchmark workaround or compiler change is included in this port.
+
+`main.mbt`: our port of `main.rs`: the same grid, neighbour lists and generation loop.

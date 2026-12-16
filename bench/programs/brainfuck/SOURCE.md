@@ -20,3 +20,5 @@ tests. No depth cap is introduced. The fixed benchmark dataset bounds recursion;
 no backend or benchmark tool adds input-controlled native recursion.
 
 The hd entry reads its program file from argv at run time, as the Rust and Go entries do. The harness passes the selected catalog arguments and grants read access only to the declared input file. The parser and interpreter algorithms are unchanged.
+
+`main.mbt`: our port of `main.rs`: the same recursive parser and interpreter. MoonBit's core has no file reader, so `bench.b` (220 bytes) is embedded.
