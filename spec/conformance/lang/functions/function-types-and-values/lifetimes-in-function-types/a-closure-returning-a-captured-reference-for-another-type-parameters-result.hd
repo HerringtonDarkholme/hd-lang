@@ -1,0 +1,29 @@
+# test: a closure for a scoped bound may still return a reference it captured
+# Spec 07 Function Types: fn.closure.lifetime.return.scoped,
+# fn.type.lifetime.result.param.position.shared. `map`'s closure returns
+# the captured `o`, not its input; the call's result holds what `o`
+# and the option hold.
+# expect-stdout: o
+struct Node:
+    name: string
+    kids: List[Node]
+
+impl Node:
+    fn child(&self, name: string) -> (&Node)?:
+        for kid in &self.kids:
+            if kid.name == name:
+                return .Some(kid)
+        .None
+
+    fn first_child(&self) -> (&Node)?:
+        self.kids.first_ref()
+
+fn tree() -> Node:
+    Node { name: "r", kids: [Node { name: "a", kids: [Node { name: "b", kids: [] }] }] }
+
+pub fn main() -> void $ Console:
+    root := tree()
+    other := Node { name: "o", kids: [] }
+    o := &other
+    found := root.child("a").map(fn(v): o)
+    println(found.unwrap().name)

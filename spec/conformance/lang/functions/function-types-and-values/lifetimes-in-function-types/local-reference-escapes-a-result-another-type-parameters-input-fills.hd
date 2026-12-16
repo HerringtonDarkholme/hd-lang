@@ -1,0 +1,15 @@
+# test: a call's result depends on the input another type parameter fills
+# Spec 13 Generic Locality: ref.generic.call.function. `first`'s result
+# may be what `right` returns, its `U` input `q`, so it is no `'p`
+# reference.
+struct Point:
+    x: i32
+
+fn first[T, U](f: fn(T, U) -> T, x: T, y: U) -> T:
+    f(x, y)
+
+fn right['a, 'b](a: &'a Point, b: &'b Point) -> &'b Point:
+    b
+
+fn bad['p, 'q](p: &'p Point, q: &'q Point) -> &'p Point:
+    first(right, p, q) # diagnostic: local-reference-escapes

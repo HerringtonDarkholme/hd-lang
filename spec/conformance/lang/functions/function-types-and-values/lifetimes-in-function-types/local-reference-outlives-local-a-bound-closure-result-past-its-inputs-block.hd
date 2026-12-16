@@ -1,0 +1,27 @@
+# test: a call's result that a closure for an Fn bound borrowed from its input may not outlive the input
+# Spec 13 Generic Locality: ref.generic.call.function. `map`'s result,
+# through `F < FnMut(T) -> U`, holds what the option held, which points
+# into `root`, so a use of it after `root`'s block has ended is an error.
+struct Node:
+    name: string
+    kids: List[Node]
+
+impl Node:
+    fn child(&self, name: string) -> (&Node)?:
+        for kid in &self.kids:
+            if kid.name == name:
+                return .Some(kid)
+        .None
+
+    fn first_child(&self) -> (&Node)?:
+        self.kids.first_ref()
+
+fn tree() -> Node:
+    Node { name: "r", kids: [Node { name: "a", kids: [Node { name: "b", kids: [] }] }] }
+
+fn name_len(fresh: bool, keep: (&string)?) -> usize:
+    let mut r = keep
+    if fresh:
+        root := tree()
+        r = root.child("a").map(fn(v): &v.name)
+    r.map_or(0, fn(s): s.len()) # diagnostic: local-reference-outlives-local

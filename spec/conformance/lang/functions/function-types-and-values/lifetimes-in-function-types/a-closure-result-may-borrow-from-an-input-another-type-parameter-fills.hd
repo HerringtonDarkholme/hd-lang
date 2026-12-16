@@ -1,0 +1,40 @@
+# test: a closure's result may borrow from an input that another type parameter fills
+# Spec 07 Function Types: fn.type.lifetime.result.param.position.shared.
+# `and_then` takes `fn(T) -> U?`, at `&Node` for both here, so the
+# closure's result may borrow from its input, whether its type is
+# inferred or written, and so may `map`'s with `F < FnMut(T) -> U`.
+# The call's result holds what the option held.
+# expect-stdout: b
+# expect-stdout: b
+# expect-stdout: a
+struct Node:
+    name: string
+    kids: List[Node]
+
+impl Node:
+    fn child(&self, name: string) -> (&Node)?:
+        for kid in &self.kids:
+            if kid.name == name:
+                return .Some(kid)
+        .None
+
+    fn first_child(&self) -> (&Node)?:
+        self.kids.first_ref()
+
+fn tree() -> Node:
+    Node { name: "r", kids: [Node { name: "a", kids: [Node { name: "b", kids: [] }] }] }
+
+fn grandchild(root: &Node) -> (&Node)?:
+    root.child("a").and_then(fn(v): v.child("b"))
+
+fn typed(root: &Node) -> (&Node)?:
+    root.child("a").and_then(fn(v: &Node) -> (&Node)?: v.first_child())
+
+fn name_of(root: &Node) -> (&string)?:
+    root.child("a").map(fn(v): &v.name)
+
+pub fn main() -> void $ Console:
+    root := tree()
+    println(grandchild(&root).unwrap().name)
+    println(typed(&root).unwrap().name)
+    println(*name_of(&root).unwrap())
