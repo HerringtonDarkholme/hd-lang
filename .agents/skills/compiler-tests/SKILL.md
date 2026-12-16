@@ -250,15 +250,11 @@ Every perf change reports the same table, so results compare across jobs.
     the cap is 3 MB; `website/test/web-compiler-smoke.ts` records the owner decision).
 - **Compile time:** json release compile, cold cache, interleaved. The
   compiler must not get slower.
-- **Reference languages** (hand-written JS, MoonBit linear and wasm-gc,
-  Rust, Go, any added later) are not part of a per-commit report.
+- **Reference languages** (Rust, Go and MoonBit native, with MoonBit's
+  cycle collector on; hand-written JS) are not part of a per-commit report.
   The orchestrator runs them once after a round of merges (owner rule):
-  `bash scripts/hd-tools.sh bench` with references,
-  `bash scripts/hd-tools.sh bench --work DIR`, and
-  `bash scripts/hd-tools.sh bench`.
-- **Goal:** beat hand-written JS on every program except
-  `progs/string-build` (the deliberately naive `out + s` loop). Then beat
-  MoonBit's linear backend clearly on every program at every tier.
-  Then MoonBit's wasm-gc backend.
+  `bash scripts/hd-tools.sh bench --engines wasmtime --lang hd,rs,go,mbt --work DIR`.
+- **Goal:** every program within 1.5x Rust on Wasmtime. Against MoonBit,
+  each program wins its runtime or its build time.
 - Report integer milliseconds. Release builds wrap integer overflow, as
   Rust does.
