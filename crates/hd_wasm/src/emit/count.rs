@@ -811,16 +811,17 @@ impl Em<'_, '_, '_> {
     }
 
     /// An exit set's `Drop` of local `l` (`hd_tir::own::elaborate`): it ends
-    /// the body, so its locals stay as they are.
+    /// the body, so its locals stay as they are. The locals are made here
+    /// when the exit is emitted before `l`'s first store: in a loop, an
+    /// earlier iteration may have stored a count the exit must release. A
+    /// local never stored is zero, and a zero releases nothing.
     fn release_exit(&mut self, l: LocalId) -> StageResult<()> {
         crate::work::exit_rows(1);
         if self.borrowed.contains(&l.idx()) || self.mem_release(l.idx())? {
             return Ok(());
         }
-        match self.locals.get(&l.idx()).cloned() {
-            Some(ls) => self.release_owned_local(l, &ls),
-            None => Ok(()),
-        }
+        let ls = self.local(l.raw())?;
+        self.release_owned_local(l, &ls)
     }
 
     /// Releases TIR local `l`'s count, when it holds a counted value, and
@@ -829,12 +830,12 @@ impl Em<'_, '_, '_> {
         if self.borrowed.contains(&l.idx()) || self.mem_release(l.idx())? {
             return Ok(());
         }
-        let Some(ls) = self.locals.get(&l.idx()).cloned() else {
-            return Ok(());
-        };
         if !self.is_cell(l.idx()) && !self.needs_drop(self.b.local_ty[l.idx()]) {
             return Ok(());
         }
+        // As at an exit: emitted before `l`'s first store, a loop's earlier
+        // iteration may still have stored a count here.
+        let ls = self.local(l.raw())?;
         self.release_owned_local(l, &ls)?;
         for x in ls {
             self.f.zero(x);
