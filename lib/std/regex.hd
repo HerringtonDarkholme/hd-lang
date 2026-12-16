@@ -24,6 +24,7 @@ use std.rt.{
     bytes_index,
     char_from_scalar,
     inline,
+    marking,
     panic_with,
 }
 use std.mem.replace
@@ -532,10 +533,11 @@ fn search_start(text: string, start: usize) -> usize:
     at
 
 # Rust regex's `Pool` hands a search cache back when its guard drops; a
-# capture set hands its slot buffer back to its VM the same way.
+# capture set hands its slot buffer back to its VM the same way. While the
+# cycle collector traces, the hook changes nothing (module.rt.drop.trace).
 impl Drop for Captures:
     fn drop(&mut self) -> void:
-        if self.home.capacity() < self.slots.capacity():
+        if !marking() && self.home.capacity() < self.slots.capacity():
             *self.home = replace(&mut self.slots, [])
 
 impl Captures:
@@ -571,11 +573,18 @@ impl Captures:
     pub fn name(&self, name: string) -> Match?:
         if name == "":
             return .None
-        let index: usize = 1
-        while index < self.names.len():
-            if self.names[index] == name:
-                return self.get(index)
-            index = index + 1
+        match self.group_named(name):
+            .Some(index) => self.get(index)
+            .None => .None
+
+    # The first group past the whole match whose name is `name`. The names
+    # are borrowed from their shared box, not copied.
+    fn group_named(&self, name: string) -> usize?:
+        let index: usize = 0
+        for group in &*self.names:
+            if index > 0 && *group == name:
+                return .Some(index)
+            index += 1
         .None
 
     ## Decodes this capture set as a record through its Deserialize implementation.
@@ -693,13 +702,11 @@ impl Deserializer for CaptureReader:
         if self.variant:
             return .Err(self.invalid("payload-free variant"))
         self.group = name
-        let index = 1
-        while index < self.captures.names.len():
-            if self.captures.names[index] == name:
+        match self.captures.group_named(name):
+            .Some(index) =>
                 self.current = self.captures.get(index)
-                return .Ok(())
-            index += 1
-        .Err(.MissingGroup(name))
+                .Ok(())
+            .None => .Err(.MissingGroup(name))
 
     fn end_variant(&mut self) -> Result[void, RegexError]:
         self.variant = false

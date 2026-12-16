@@ -199,6 +199,14 @@ const REVIEWED: &[(&str, &str, &str)] = &[
          live reference of a caller reaches the handle that `release` ends",
     ),
     (
+        "regex.hd",
+        "Captures",
+        "`home` is the private slot box of the VM that filled the capture \
+         set. Only `Vm.groups` reads it, and it moves the buffer out with \
+         `replace` before building a `Captures`, so no caller holds a \
+         reference into or a snapshot of the list the hook writes",
+    ),
+    (
         "rt/memory.hd",
         "Buffer",
         "the private pointer names this !Copy buffer's uniquely owned room; \
