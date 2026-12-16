@@ -4,7 +4,7 @@
 //
 //   pnpm run website:build && pnpm run website:e2e
 //
-// website/dist/ is served under /hd-lang/, the GitHub Pages base it is built
+// website/dist/ is served under SITE_BASE (default /hd-lang/), the base it is built
 // for. The tour's worker is the playground's compiler worker. Set
 // CHROME_PATH to pick the browser, and E2E_SCREENSHOTS to a directory to save
 // screenshots there.
@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromium, type Page } from "playwright-core";
 
-import { PAGES_BASE } from "./build.ts";
+import { PAGES_BASE as DEFAULT_BASE } from "./build.ts";
 import { playgroundSteps } from "./playground/e2e.ts";
 import { replSteps } from "./playground/e2e-repl.ts";
 import { encodeBase64Url } from "./playground/src/share.ts";
@@ -25,6 +25,7 @@ import { browserPath } from "./playground/test/chrome.ts";
 import { assertBackgroundToken } from "./playground/test/theme.ts";
 import { PLAYGROUND_APP_DIR, PLAYGROUND_PAGE } from "./src/pages.ts";
 
+const PAGES_BASE = process.env.SITE_BASE ?? DEFAULT_BASE;
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "dist");
 const SCREENSHOTS = process.env.E2E_SCREENSHOTS;
 const TYPES: Record<string, string> = {
@@ -197,8 +198,11 @@ try {
     assert.equal(overflow, 0, "no horizontal page scroll");
     assert.equal(await page.locator(".topnav").isVisible(), false);
     await page.click(".menu-button");
-    const spec = page.locator("#sidebar .sidebar-primary a", { hasText: "Spec" });
-    await spec.waitFor({ state: "visible" });
+    const sidebar = page.locator("#sidebar");
+    const overview = sidebar.getByRole("link", { name: "Overview", exact: true });
+    await sidebar.locator("summary", { hasText: /^Spec$/ }).click();
+    await overview.waitFor({ state: "visible" });
+    assert.equal(await overview.getAttribute("href"), `${PAGES_BASE}spec/`);
     await page.keyboard.press("Escape");
     const body = page.locator("body");
     const light = await assertBackgroundToken(body, "--bg", "light");
