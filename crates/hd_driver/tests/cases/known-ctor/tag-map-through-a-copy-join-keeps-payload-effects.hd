@@ -1,0 +1,51 @@
+# @dump: own stdout
+# @build: std dev | std release | std release checked
+# Mapping only the tag keeps the selected payload's evaluation in place.
+# An effect after the joined value remains before its mapping.
+use std.meta.inline
+
+struct Trace:
+    value: usize
+
+@inline(.Never)
+fn payload(trace: *mut Trace) -> i32:
+    trace.value = trace.value * 10 + 7
+    -7
+
+@inline(.Never)
+fn after(trace: *mut Trace) -> void:
+    trace.value = trace.value * 10 + 9
+
+@inline
+fn produce(first: bool, trace: *mut Trace) -> Result[void, i32]:
+    if first:
+        return .Ok(())
+    .Err(payload(trace))
+
+@inline
+fn mapped(first: bool, trace: *mut Trace) -> bool:
+    match produce(first, trace):
+        .Ok(_) => true
+        .Err(_) => false
+
+@inline
+fn mapped_after_effect(first: bool, trace: *mut Trace) -> bool:
+    result := produce(first, trace)
+    after(trace)
+    match result:
+        .Ok(_) => true
+        .Err(_) => false
+
+pub fn main() -> void $ Console:
+    trace := box(Trace { value: 0 })
+    a := mapped(true, trace)
+    println("$a ${trace.value}")
+    trace.value = 0
+    b := mapped(false, trace)
+    println("$b ${trace.value}")
+    trace.value = 0
+    c := mapped_after_effect(true, trace)
+    println("$c ${trace.value}")
+    trace.value = 0
+    d := mapped_after_effect(false, trace)
+    println("$d ${trace.value}")

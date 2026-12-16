@@ -15,15 +15,12 @@
               block
                 block
                   block
-                    block
-                      local.get $other
-                      i32.load $heap
-                      i32.eqz
-                      br_if 1
-                      br 2
-                    end
+                    local.get $other
+                    i32.load $heap
+                    i32.eqz
+                    br_if 2
+                    br 1
                   end
-                  br 1
                 end
                 block
                   br 6
@@ -38,34 +35,31 @@
                   block
                     block
                       block
-                        block
-                          local.get $other
-                          i32.load $heap
-                          br_if 0
-                          local.get $other
-                          i32.const 8
-                          i32.add
-                          local.set $other
-                          br 1
-                        end
-                        i32.const 159 ;; &"structure-variant-mismatch"
-                        i32.const 26
-                        i32.const 185 ;; &"the value does not hold the variant `Exact`"
-                        i32.const 43
-                        i32.const 0
-                        call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
+                        local.get $other
+                        i32.load $heap
+                        br_if 0
+                        local.get $other
+                        i32.const 8
+                        i32.add
+                        local.set $other
+                        br 1
                       end
-                      local.get $self
-                      f64.load $heap
-                      local.get $other
-                      f64.load $heap
-                      f64.eq
-                      br_if 1
-                      br 2
+                      i32.const 159 ;; &"structure-variant-mismatch"
+                      i32.const 26
+                      i32.const 185 ;; &"the value does not hold the variant `Exact`"
+                      i32.const 43
+                      i32.const 0
+                      call_indirect $table0 (param i32 i32 i32 i32)
+                      unreachable
                     end
+                    local.get $self
+                    f64.load $heap
+                    local.get $other
+                    f64.load $heap
+                    f64.eq
+                    br_if 2
+                    br 1
                   end
-                  br 1
                 end
                 block
                   br 6
@@ -76,14 +70,11 @@
             block
               block
                 block
-                  block
-                    local.get $other
-                    i32.load $heap
-                    br_if 1
-                    br 2
-                  end
+                  local.get $other
+                  i32.load $heap
+                  br_if 2
+                  br 1
                 end
-                br 1
               end
               block
                 br 5

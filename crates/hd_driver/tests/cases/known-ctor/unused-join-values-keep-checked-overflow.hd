@@ -1,0 +1,12 @@
+# @dump: own stdout
+# @build: std dev | std release checked
+# Discarding the return value does not discard dev arithmetic traps.
+# Release wraps; its checked flag audits counts, not arithmetic.
+use std.meta.inline
+
+@inline(.Always)
+fn add(value: i32) -> i32:
+    value + +2147483647
+
+pub fn main() -> void $ Console:
+    _ := add(+1)

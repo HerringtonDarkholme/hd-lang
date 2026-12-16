@@ -286,15 +286,12 @@
                 block
                   block
                     block
-                      block
-                        local.get $other
-                        i32.load8_u $heap
-                        i32.eqz
-                        br_if 1
-                        br 2
-                      end
+                      local.get $other
+                      i32.load8_u $heap
+                      i32.eqz
+                      br_if 2
+                      br 1
                     end
-                    br 1
                   end
                   block
                     br 7
@@ -305,16 +302,13 @@
               block
                 block
                   block
-                    block
-                      local.get $other
-                      i32.load8_u $heap
-                      i32.const 1
-                      i32.eq
-                      br_if 1
-                      br 2
-                    end
+                    local.get $other
+                    i32.load8_u $heap
+                    i32.const 1
+                    i32.eq
+                    br_if 2
+                    br 1
                   end
-                  br 1
                 end
                 block
                   br 6
@@ -325,16 +319,13 @@
             block
               block
                 block
-                  block
-                    local.get $other
-                    i32.load8_u $heap
-                    i32.const 2
-                    i32.eq
-                    br_if 1
-                    br 2
-                  end
+                  local.get $other
+                  i32.load8_u $heap
+                  i32.const 2
+                  i32.eq
+                  br_if 2
+                  br 1
                 end
-                br 1
               end
               block
                 br 5
@@ -396,10 +387,8 @@
           block
             block
               block
-                block
     ;; (no span)
-                  br 1
-                end
+                br 2
               end
               br 1
             end
@@ -420,22 +409,17 @@
           end
           block
             block
-              block
-                block
-                  local.get $self
-                  i64.load $heap
-                  local.get $other
-                  i64.load $heap
-                  i64.eq
-                  br_if 1
-                  br 2
-                end
-              end
+              local.get $self
+              i64.load $heap
+              local.get $other
+              i64.load $heap
+              i64.eq
+              br_if 3
               br 1
             end
-            block
-              br 4
-            end
+          end
+          block
+            br 3
           end
           br 1
         end
@@ -650,15 +634,12 @@
                 block
                   block
                     block
-                      block
-                        local.get $other
-                        i32.load $heap
-                        i32.eqz
-                        br_if 1
-                        br 2
-                      end
+                      local.get $other
+                      i32.load $heap
+                      i32.eqz
+                      br_if 2
+                      br 1
                     end
-                    br 1
                   end
                   block
                     br 7
@@ -669,16 +650,13 @@
               block
                 block
                   block
-                    block
-                      local.get $other
-                      i32.load $heap
-                      i32.const 1
-                      i32.eq
-                      br_if 1
-                      br 2
-                    end
+                    local.get $other
+                    i32.load $heap
+                    i32.const 1
+                    i32.eq
+                    br_if 2
+                    br 1
                   end
-                  br 1
                 end
                 block
                   br 6
@@ -694,38 +672,35 @@
                     block
                       block
                         block
-                          block
-                            local.get $other
-                            i32.load $heap
-                            i32.const 1
-                            i32.eq
-                            br_if 0
-                            br 1
-                          end
                           local.get $other
-                          i32.const 8
-                          i32.add
-                          local.set $other
+                          i32.load $heap
+                          i32.const 1
+                          i32.eq
+                          br_if 0
                           br 1
                         end
-                        i32.const 729 ;; &"structure-variant-mismatch"
-                        i32.const 26
-                        i32.const 755 ;; &"the value does not hold the variant `Circle`"
-                        i32.const 44
-                        i32.const 7
-                        call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
+                        local.get $other
+                        i32.const 8
+                        i32.add
+                        local.set $other
+                        br 1
                       end
-                      local.get $self
-                      i64.load $heap
-                      local.get $other
-                      i64.load $heap
-                      i64.eq
-                      br_if 1
-                      br 2
+                      i32.const 729 ;; &"structure-variant-mismatch"
+                      i32.const 26
+                      i32.const 755 ;; &"the value does not hold the variant `Circle`"
+                      i32.const 44
+                      i32.const 7
+                      call_indirect $table0 (param i32 i32 i32 i32)
+                      unreachable
                     end
+                    local.get $self
+                    i64.load $heap
+                    local.get $other
+                    i64.load $heap
+                    i64.eq
+                    br_if 2
+                    br 1
                   end
-                  br 1
                 end
                 block
                   br 6
@@ -736,16 +711,13 @@
             block
               block
                 block
-                  block
-                    local.get $other
-                    i32.load $heap
-                    i32.const 2
-                    i32.eq
-                    br_if 1
-                    br 2
-                  end
+                  local.get $other
+                  i32.load $heap
+                  i32.const 2
+                  i32.eq
+                  br_if 2
+                  br 1
                 end
-                br 1
               end
               block
                 br 5
@@ -761,38 +733,35 @@
                   block
                     block
                       block
-                        block
-                          local.get $other
-                          i32.load $heap
-                          i32.const 2
-                          i32.eq
-                          br_if 0
-                          br 1
-                        end
                         local.get $other
-                        i32.const 8
-                        i32.add
-                        local.set $t0
+                        i32.load $heap
+                        i32.const 2
+                        i32.eq
+                        br_if 0
                         br 1
                       end
-                      i32.const 729 ;; &"structure-variant-mismatch"
-                      i32.const 26
-                      i32.const 799 ;; &"the value does not hold the variant `Rect`"
-                      i32.const 42
-                      i32.const 7
-                      call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
+                      local.get $other
+                      i32.const 8
+                      i32.add
+                      local.set $t0
+                      br 1
                     end
-                    local.get $value
-                    i64.load $heap
-                    local.get $t0
-                    i64.load $heap
-                    i64.eq
-                    br_if 1
-                    br 2
+                    i32.const 729 ;; &"structure-variant-mismatch"
+                    i32.const 26
+                    i32.const 799 ;; &"the value does not hold the variant `Rect`"
+                    i32.const 42
+                    i32.const 7
+                    call_indirect $table0 (param i32 i32 i32 i32)
+                    unreachable
                   end
+                  local.get $value
+                  i64.load $heap
+                  local.get $t0
+                  i64.load $heap
+                  i64.eq
+                  br_if 2
+                  br 1
                 end
-                br 1
               end
               block
                 br 5
@@ -808,38 +777,35 @@
                   block
                     block
                       block
-                        block
-                          local.get $other
-                          i32.load $heap
-                          i32.const 2
-                          i32.eq
-                          br_if 0
-                          br 1
-                        end
                         local.get $other
-                        i32.const 16
-                        i32.add
-                        local.set $other
+                        i32.load $heap
+                        i32.const 2
+                        i32.eq
+                        br_if 0
                         br 1
                       end
-                      i32.const 729 ;; &"structure-variant-mismatch"
-                      i32.const 26
-                      i32.const 799 ;; &"the value does not hold the variant `Rect`"
-                      i32.const 42
-                      i32.const 7
-                      call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
+                      local.get $other
+                      i32.const 16
+                      i32.add
+                      local.set $other
+                      br 1
                     end
-                    local.get $self
-                    i64.load $heap
-                    local.get $other
-                    i64.load $heap
-                    i64.eq
-                    br_if 1
-                    br 2
+                    i32.const 729 ;; &"structure-variant-mismatch"
+                    i32.const 26
+                    i32.const 799 ;; &"the value does not hold the variant `Rect`"
+                    i32.const 42
+                    i32.const 7
+                    call_indirect $table0 (param i32 i32 i32 i32)
+                    unreachable
                   end
+                  local.get $self
+                  i64.load $heap
+                  local.get $other
+                  i64.load $heap
+                  i64.eq
+                  br_if 2
+                  br 1
                 end
-                br 1
               end
               block
                 br 5

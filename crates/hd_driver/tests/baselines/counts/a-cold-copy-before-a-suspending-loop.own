@@ -20,9 +20,9 @@ app/main/run
   %16 = Drop [%8] : ()
   %17 = Read borrow [$0] : string
   %18 = Call std/core/bytes_len[] (%17) : usize
-  %19 = Break L1 %18 : never
-  %20 = Block - : usize
-  %21 = Scope %20 [] : usize
+  %19 = Break L1 - : never
+  %20 = Block - : ()
+  %21 = Scope %20 [] : ()
   %22 = Break L0 - : never
   %23 = Block - : ()
   %24 = Break L0 - : never

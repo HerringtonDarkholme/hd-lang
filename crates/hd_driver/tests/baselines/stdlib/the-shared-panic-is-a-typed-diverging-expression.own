@@ -810,8 +810,8 @@ pub fn main() -> void:
 >   %235 = Block - : never
 >   %243 = Block - : ()
 >   %244 = Scope %235 [] : never
->   %245 = Break L0 %244 : never
->   %246 = Block - : i64
->   %247 = Scope %246 [] : i64
+>   %245 = Break L0 - : never
+>   %246 = Block - : ()
+>   %247 = Scope %246 [] : ()
 >   storage sub 0: $0 slot
 >   summary kept [] writes

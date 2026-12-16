@@ -1,0 +1,58 @@
+# @dump: own stdout
+# @build: dev | release | release checked
+# Constant-return merging keeps the prefix and exactly the selected arm.
+use std.meta.inline
+
+struct Trace:
+    value: usize
+
+@inline(.Never)
+fn stamp(trace: *mut Trace, digit: usize) -> void:
+    trace.value = trace.value * 10 + digit
+
+@inline
+fn choose(first: bool, trace: *mut Trace) -> i32:
+    stamp(trace, 1)
+    if first:
+        stamp(trace, 2)
+        return -7
+    else:
+        stamp(trace, 3)
+        return +9
+
+@inline
+fn choose_early(first: bool, trace: *mut Trace) -> i32:
+    stamp(trace, 1)
+    if first:
+        stamp(trace, 2)
+        return -7
+    return +9
+
+@inline
+fn choose_effectful_after(first: bool, trace: *mut Trace) -> i32:
+    stamp(trace, 1)
+    if first:
+        stamp(trace, 2)
+        return -7
+    stamp(trace, 3)
+    return +9
+
+pub fn main() -> void $ Console:
+    trace := box(Trace { value: 0 })
+    a := choose(true, trace)
+    println("$a ${trace.value}")
+    trace.value = 0
+    b := choose(false, trace)
+    println("$b ${trace.value}")
+    trace.value = 0
+    c := choose_early(true, trace)
+    println("$c ${trace.value}")
+    trace.value = 0
+    d := choose_early(false, trace)
+    println("$d ${trace.value}")
+    trace.value = 0
+    e := choose_effectful_after(true, trace)
+    println("$e ${trace.value}")
+    trace.value = 0
+    f := choose_effectful_after(false, trace)
+    println("$f ${trace.value}")

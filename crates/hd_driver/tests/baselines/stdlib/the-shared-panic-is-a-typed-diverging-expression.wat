@@ -1497,15 +1497,12 @@
     call $"check_equal[i64]"
     ;; 48 |     _ := scalar(.None)
     block
-      block
-        i32.const 516 ;; &"integer-overflow"
-        i32.const 16 ;; &""
-        i32.const 532 ;; &"typed range failure"
-        i32.const 19
-        i32.const 4
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
+      i32.const 516 ;; &"integer-overflow"
+      i32.const 16 ;; &""
+      i32.const 532 ;; &"typed range failure"
+      i32.const 19
+      i32.const 4
+      call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)

@@ -862,15 +862,19 @@ pub fn result_given(body: &Body, param: usize, value: u64) -> Option<u64> {
     }
 }
 
-/// The known scalar value of each instruction of `body`, exact integer
-/// arithmetic folded too: the build-time constants of a list literal
-/// (`std-simd.from-list.constant`). `None` where unknown, a step that
-/// would panic in a debug build included. Cost: [`Values`], O(n).
+/// Known scalar or fieldless-variant values, using the existing SCCP
+/// lattice. Knowing a value does not permit erasing its effects or ownership.
+/// Unknown values include arithmetic that would panic in a debug build.
+/// Cost: [`Values`], O(instructions + record words).
+#[must_use]
+pub fn known_values(body: &Body) -> Vec<Option<Value>> {
+    Values::compute_with(body, &[], &|_| None, true, None, &mut || {}).val
+}
+
+/// The scalar projection of [`known_values`], with the same linear cost.
 #[must_use]
 pub fn known_scalars(body: &Body) -> Vec<Option<u64>> {
-    let values = Values::compute_with(body, &[], &|_| None, true, None, &mut || {});
-    values
-        .val
+    known_values(body)
         .into_iter()
         .map(|v| match v? {
             Value::Scalar(bits) => Some(bits),

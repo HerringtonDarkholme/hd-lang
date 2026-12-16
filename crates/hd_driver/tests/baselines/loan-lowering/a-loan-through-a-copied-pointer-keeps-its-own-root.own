@@ -244,8 +244,8 @@ pub fn main() -> void $ Console:
 >   %111 = Read copy [*$22 .at] : usize
 >   %112 = Read copy [*$22 .end] : usize
 >   %113 = Prim Ge [%111 %112] : bool
->   %114 = NewVariant #0 [] : i32?
->   %115 = Break L10 %114 : never
+>   %114 = Block - : ()
+>   %115 = Break L10 - : never
 >   %116 = Block - : never
 >   %117 = If %113 [%116 -] : ()
 >   %118 = Read copy [*$22 .at] : usize
@@ -263,10 +263,10 @@ pub fn main() -> void $ Console:
 >   %130 = Block - : Ptr[i32]
 >   %131 = Scope %130 [] : Ptr[i32]
 >   %132 = Read move [ptr %131] : i32
->   %133 = NewVariant #1 [%132] : i32?
->   %134 = Break L10 %133 : never
->   %135 = Block - : i32?
->   %136 = Scope %135 [] : i32?
+>   %133 = Block - : ()
+>   %134 = Break L10 - : never
+>   %135 = Block - : ()
+>   %136 = Scope %135 [] : ()
 >   %137 = LoanClose %108 : ()
     println("${last_of(shared).unwrap_or(0)}")
 >   %138 = Read move [$2] : *mut ListIntoIter[i32]

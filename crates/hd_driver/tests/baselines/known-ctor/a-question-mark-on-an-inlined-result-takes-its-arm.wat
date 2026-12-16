@@ -443,13 +443,27 @@
     ;; 53 |     println("${optional(quarter(12))} ${optional(quarter(6))} ${optional(quarter(5))}")
     block
       block
-        br 1
+        block
+          block
+            block
+              br 1
+            end
+          end
+          br 1
+        end
+        block
+          i32.const 0
+          i64.const 0
+          local.set $x
+          local.set $t0
+          br 2
+        end
       end
+      i32.const 1
+      i64.const 3
+      local.set $x
+      local.set $t0
     end
-    i32.const 1
-    i64.const 3
-    local.set $x
-    local.set $t0
     local.get $t0
     local.get $x
     call $optional
@@ -457,6 +471,11 @@
     local.set $text.0'1
     block
       block
+        block
+          block
+            br 1
+          end
+        end
         br 1
       end
     end
@@ -467,12 +486,12 @@
     local.set $text.0'2
     block
       block
+        br 1
+      end
+      block
         block
           br 1
         end
-      end
-      block
-        br 1
       end
     end
     i32.const 0

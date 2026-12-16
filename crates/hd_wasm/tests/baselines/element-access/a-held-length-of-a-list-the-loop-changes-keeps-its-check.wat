@@ -115,16 +115,19 @@
         local.set $total
     ;; 30 |         shrink(xs)
         block
-          local.get $xs
-          i32.load $heap offset=8
-          local.tee $size'2
-          i32.eqz
-          br_if 0
-          local.get $xs
-          local.get $size'2
-          i32.const 1
-          i32.sub
-          i32.store $heap offset=8
+          block
+            local.get $xs
+            i32.load $heap offset=8
+            local.tee $size'2
+            i32.eqz
+            br_if 1
+            local.get $xs
+            local.get $size'2
+            i32.const 1
+            i32.sub
+            i32.store $heap offset=8
+            br 1
+          end
         end
     ;; 31 |         i += 1
         local.get $i

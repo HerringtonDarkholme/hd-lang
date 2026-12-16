@@ -101,11 +101,87 @@ fn kept(text: &string) -> &string:
     through(text, fn() -> void: ())
 > app/main/kept
 >   local $0 text: &string [param read]
+>   local $1 text: &string [read]
+>   local $3 picked: &string [read assigned]
+>   local $4 $ref: RangeIter[usize] [read assigned mutated]
+>   local $9 self: Range[usize] [read]
 >   %0 = Read borrow [$0] : &string
 >   %1 = Block - : ()
->   %2 = Closure #1 : closure fn() -> ()
->   %3 = Call app/main/through[closure fn() -> ()] (%0, %2) : &string
->   %4 = Retain %3 Operation operand 1 #0 : ()
->   %5 = Drop [%2] : ()
->   %6 = Block %3 : &string
+>   %2 = Block - : ()
+>   %3 = Store [$1] %0 : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %7 = Block - : ()
+>   %8 = Block - : ()
+>   %9 = Read borrow [$1] : &string
+>   %10 = Store [$3] %9 : ()
+>   %11 = NewStruct [0:usize 2:usize 0:bool] : Range[usize]
+>   %12 = Store [$9] %11 : ()
+>   %13 = Read copy [$9 .inclusive] : bool
+>   %17 = Block - : ()
+>   %18 = Coerce %13 [Identity -] : bool
+>   %19 = Read copy [$9 .start] : usize
+>   %20 = Read copy [$9 .end] : usize
+>   %21 = Read copy [$9 .inclusive] : bool
+>   %22 = NewStruct [%19 %20 %21 %18] : RangeIter[usize]
+>   %23 = Break L3 %22 : never
+>   %24 = Block - : RangeIter[usize]
+>   %25 = Scope %24 [] : RangeIter[usize]
+>   %26 = Store [$4] %25 : ()
+>   %27 = Block - : ()
+>   %28 = Block - : ()
+>   %29 = Read copy [$4 .at] : usize
+>   %30 = Read copy [$4 .end] : usize
+>   %31 = Prim Ge [%29 %30] : bool
+>   %32 = Break L5 - : never
+>   %33 = Block - : never
+>   %34 = If %31 [%33 -] : ()
+>   %35 = Read copy [$4 .at] : usize
+>   %36 = Coerce 1:usize [Identity -] : usize
+>   %37 = Prim Add [%35 %36] : usize
+>   %38 = Store [$4 .at] %37 : ()
+>   %39 = Block - : ()
+>   %40 = Break L6 - : never
+>   %41 = Block - : never
+>   %42 = Scope %41 [] : never
+>   %43 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Block - : ()
+>   %47 = Block - : ()
+>   %48 = Block - : ()
+>   %49 = Block - : ()
+>   %50 = Block - : ()
+>   %51 = Block - : ()
+>   %52 = Block - : ()
+>   %53 = Block - : ()
+>   %54 = Block - : ()
+>   %56 = Block - : ()
+>   %58 = Block - : ()
+>   %59 = Block - : ()
+>   %60 = Block - : ()
+>   %61 = Block - : ()
+>   %62 = Block - : ()
+>   %63 = Block - : ()
+>   %64 = Block - : never
+>   %65 = Scope %64 [] : never
+>   %66 = Block - : ()
+>   %67 = Scope %66 [] : ()
+>   %72 = Block - : ()
+>   %73 = Block - : ()
+>   %74 = Break L6 - : never
+>   %75 = Block - : ()
+>   %76 = Scope %75 [] : ()
+>   %77 = Break L0 - : never
+>   %78 = Block - : ()
+>   %79 = Scope %78 [] : ()
+>   %80 = Block - : ()
+>   %81 = Scope %80 [] : ()
+>   %82 = Block - : ()
+>   %83 = Loop %82 - : ()
+>   %84 = Read copy [$3] : &string
+>   %85 = Retain %84 Value #0 : ()
+>   %86 = Break L7 %84 : never
+>   %87 = Block - : &string
+>   %88 = Scope %87 [] : &string
+>   %89 = Block %88 : &string
 >   summary kept []

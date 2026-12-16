@@ -171,7 +171,7 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $cursor.source.end i32) (param $cursor.source.at i32) (param $cursor.source.items i32) (result i32 i32) (local $t0 i32) (local $item i32) (local $t1 i32)
+  (func $indexed (param $cursor.source.end i32) (param $cursor.source.at i32) (param $t1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32)
     ;; 9 |     let mut cursor = values.enumerate()
     global.get $stack
     global.get $stack_limit
@@ -197,7 +197,7 @@
     local.get $cursor.source.at
     i32.store $heap offset=12
     local.get $t0
-    local.get $cursor.source.items
+    local.get $t1
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -214,41 +214,37 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    local.get $t0
-    i32.const 8
-    i32.add
     i32.const 0
     local.get $t0
     i32.load $heap offset=16
     local.set $cursor.source.end
     local.set $cursor.source.at
-    local.set $cursor.source.items
     ;; 10 |     match cursor.next():
     block
       block
-        local.get $cursor.source.at
-        local.get $cursor.source.end
-        i32.ge_u
-        br_if 0
-        local.get $cursor.source.items
-        i32.load $heap
-        local.get $cursor.source.at
-        i32.const 4
-        i32.mul
-        i32.add
-        local.set $item
-        br 1
-      end
-    end
-    block
-      block
+        block
+          block
+            block
+              block
+                local.get $cursor.source.at
+                local.get $cursor.source.end
+                i32.ge_u
+                br_if 2
+                br 1
+              end
+            end
+            block
+              br 2
+            end
+          end
+          block
+            br 2
+          end
+        end
     ;; 11 |         .Some(pair) => .Some(pair._0)
-        local.get $item
-        i32.eqz
-        br_if 0
         i32.const 1
     ;; 10 |     match cursor.next():
-        local.set $t1
+        local.set $t2
         br 1
       end
     end
@@ -257,7 +253,9 @@
     i32.const 8
     i32.add
     call $"release_value[List[i32]]"
-    local.get $t1
+    ;; 10 |     match cursor.next():
+    local.get $t2
+    ;; 9 |     let mut cursor = values.enumerate()
     i32.const 0
     local.get $t0
     i32.const 40
@@ -436,7 +434,7 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $cursor.source.end i32) (param $cursor.source.at i32) (param $cursor.source.items i32) (result i32 i32) (local $t0 i32) (local $item i32) (local $t1 i32)
+  (func $indexed (param $cursor.source.end i32) (param $cursor.source.at i32) (param $t1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32)
     ;; 9 |     let mut cursor = values.enumerate()
     global.get $stack
     global.get $stack_limit
@@ -462,7 +460,7 @@
     local.get $cursor.source.at
     i32.store $heap offset=12
     local.get $t0
-    local.get $cursor.source.items
+    local.get $t1
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -479,41 +477,37 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    local.get $t0
-    i32.const 8
-    i32.add
     i32.const 0
     local.get $t0
     i32.load $heap offset=16
     local.set $cursor.source.end
     local.set $cursor.source.at
-    local.set $cursor.source.items
     ;; 10 |     match cursor.next():
     block
       block
-        local.get $cursor.source.at
-        local.get $cursor.source.end
-        i32.ge_u
-        br_if 0
-        local.get $cursor.source.items
-        i32.load $heap
-        local.get $cursor.source.at
-        i32.const 4
-        i32.mul
-        i32.add
-        local.set $item
-        br 1
-      end
-    end
-    block
-      block
+        block
+          block
+            block
+              block
+                local.get $cursor.source.at
+                local.get $cursor.source.end
+                i32.ge_u
+                br_if 2
+                br 1
+              end
+            end
+            block
+              br 2
+            end
+          end
+          block
+            br 2
+          end
+        end
     ;; 11 |         .Some(pair) => .Some(pair._0)
-        local.get $item
-        i32.eqz
-        br_if 0
         i32.const 1
     ;; 10 |     match cursor.next():
-        local.set $t1
+        local.set $t2
         br 1
       end
     end
@@ -522,7 +516,9 @@
     i32.const 8
     i32.add
     call $"release_value[List[i32]]"
-    local.get $t1
+    ;; 10 |     match cursor.next():
+    local.get $t2
+    ;; 9 |     let mut cursor = values.enumerate()
     i32.const 0
     local.get $t0
     i32.const 40

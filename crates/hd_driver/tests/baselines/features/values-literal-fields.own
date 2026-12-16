@@ -527,9 +527,9 @@ pub fn main() -> void $ Console:
 >   %114 = Block - : ()
 >   %115 = Block - : ()
 >   %116 = Read copy [$0 .buckets .len] : usize
->   %117 = Break L46 %116 : never
->   %118 = Block - : usize
->   %119 = Scope %118 [] : usize
+>   %117 = Break L46 - : never
+>   %118 = Block - : ()
+>   %119 = Scope %118 [] : ()
 >   %120 = Block - : ()
 >   %121 = Unreachable  : never
 >   %122 = Block - : never

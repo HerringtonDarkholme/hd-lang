@@ -240,9 +240,9 @@ fn demo(a: string, b: string) -> usize:
 >   %83 = Call app/main/Recorder.total for Recorder [] via TraitValue (%81) : usize
 >   %84 = LoanClose %82 : ()
 >   %85 = Drop [$10] : ()
->   %86 = Break L2 %83 : never
->   %87 = Block - : usize
->   %88 = Scope %87 [] : usize
+>   %86 = Break L2 - : never
+>   %87 = Block - : ()
+>   %88 = Scope %87 [] : ()
 >   %106 = Block - : ()
         _ := tick(b)
 >   %89 = ProviderGet Recorder : Recorder
@@ -259,9 +259,9 @@ fn demo(a: string, b: string) -> usize:
 >   %100 = Call app/main/Recorder.total for Recorder [] via TraitValue (%98) : usize
 >   %101 = LoanClose %99 : ()
 >   %102 = Drop [$8] : ()
->   %103 = Break L1 %100 : never
->   %104 = Block - : usize
->   %105 = Scope %104 [] : usize
+>   %103 = Break L1 - : never
+>   %104 = Block - : ()
+>   %105 = Scope %104 [] : ()
     tally.lines.len()
 >   %109 = Ref local [*$4 .lines] : &List[string]
 >   %110 = LoanBegin %109 #0 : ()
