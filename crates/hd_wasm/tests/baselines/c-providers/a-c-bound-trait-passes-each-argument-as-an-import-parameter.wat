@@ -47,14 +47,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
@@ -75,7 +75,7 @@
     local.get $frame
     if
       local.get $frame
-      i32.const 104
+      i32.const 72
       i32.add
       local.set $t1
     else
@@ -85,7 +85,7 @@
       local.set $t1
       local.get $t1
       i32.const 0
-      i32.const 80
+      i32.const 56
       memory.fill $heap
       local.get $t1
       local.get $provider0
@@ -162,7 +162,7 @@
             local.set $t5
             local.set $frame
             local.get $frame
-            i32.const 104
+            i32.const 72
             i32.add
             local.set $t1
             local.get $frame
@@ -189,23 +189,6 @@
             i32.const 0
             local.set $provider1
             local.get $t6
-            i32.const 1
-            i32.store $heap offset=12
-            local.get $t6
-            i32.const 1
-            i32.store $heap offset=16
-            local.get $t6
-            i32.const 1
-            i32.store $heap offset=20
-            local.get $t6
-            i32.const 1
-            i32.store $heap offset=24
-            local.get $t6
-            i32.const 1
-            i32.store $heap offset=28
-            i32.const 1
-            local.set $provider1
-            local.get $t6
             local.set $provider1
             local.get $provider1
             i32.const 1
@@ -219,8 +202,6 @@
             call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
             i32.const 0
             local.set $provider1
-            i32.const 0
-            local.set $provider1
             local.get $t6
             i32.load $heap
             local.set $provider1
@@ -230,18 +211,6 @@
             local.get $t6
             i32.load $heap offset=8
             local.set $t4
-            local.get $t6
-            local.get $t1
-            i32.load $heap offset=20
-            i32.store $heap
-            local.get $t6
-            local.get $t1
-            i32.load $heap offset=24
-            i32.store $heap offset=4
-            local.get $t6
-            local.get $t1
-            i32.load $heap offset=28
-            i32.store $heap offset=8
     ;; 18 |     disk := $.use(Disk)
             i32.const 32
             i32.const 1
@@ -293,14 +262,14 @@
             local.set $t5
             local.set $frame
             local.get $frame
-            i32.const 104
+            i32.const 72
             i32.add
             local.set $t1
             local.get $frame
             i64.const 0
-            i64.store $heap offset=64
+            i64.store $heap offset=48
             local.get $frame
-            i32.const 72
+            i32.const 56
             i32.add
             local.set $t7
     ;; 21 |     let mut into: List[i32] = [3]
@@ -320,29 +289,10 @@
             i32.const 0
             local.set $provider1
             local.get $t7
-            i32.const 1
-            i32.store $heap offset=12
-            local.get $t7
-            i32.const 1
-            i32.store $heap offset=16
-            local.get $t7
-            i32.const 1
-            i32.store $heap offset=20
-            local.get $t7
-            i32.const 1
-            i32.store $heap offset=24
-            local.get $t7
-            i32.const 1
-            i32.store $heap offset=28
-            i32.const 1
-            local.set $provider1
-            local.get $t7
             local.set $provider1
             local.get $provider1
             i32.const 3
             call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
-            i32.const 0
-            local.set $provider1
             i32.const 0
             local.set $provider1
             local.get $t7
@@ -353,19 +303,7 @@
             local.set $t4
             local.get $t7
             i32.load $heap offset=8
-            local.set $t8
-            local.get $t7
-            local.get $t1
-            i32.load $heap offset=32
-            i32.store $heap
-            local.get $t7
-            local.get $t1
-            i32.load $heap offset=36
-            i32.store $heap offset=4
-            local.get $t7
-            local.get $t1
-            i32.load $heap offset=40
-            i32.store $heap offset=8
+            local.set $t7
     ;; 18 |     disk := $.use(Disk)
             i32.const 32
             i32.const 2
@@ -373,38 +311,38 @@
             local.set $provider1
             local.get $t1
             local.get $provider1
-            i32.store $heap offset=44
+            i32.store $heap offset=20
     ;; 21 |     let mut into: List[i32] = [3]
             local.get $t1
-            i32.load $heap offset=44
+            i32.load $heap offset=20
             local.get $provider1.vtable
             i32.store $heap
             local.get $t1
-            i32.load $heap offset=44
+            i32.load $heap offset=20
             local.get $t4
             i32.store $heap offset=4
             local.get $t1
-            i32.load $heap offset=44
-            local.get $t8
+            i32.load $heap offset=20
+            local.get $t7
             i32.store $heap offset=8
             local.get $t1
-            i32.load $heap offset=44
+            i32.load $heap offset=20
             i32.const 1
             i32.store $heap offset=12
             local.get $t1
-            i32.load $heap offset=44
+            i32.load $heap offset=20
             i32.const 1
             i32.store $heap offset=16
             local.get $t1
-            i32.load $heap offset=44
+            i32.load $heap offset=20
             i32.const 1
             i32.store $heap offset=20
             local.get $t1
-            i32.load $heap offset=44
+            i32.load $heap offset=20
             i32.const 1
             i32.store $heap offset=24
             local.get $t1
-            i32.load $heap offset=44
+            i32.load $heap offset=20
             i32.const 1
             i32.store $heap offset=28
             i32.const 0
@@ -412,7 +350,7 @@
             i32.const 0
             local.set $t4
             i32.const 0
-            local.set $t8
+            local.set $t7
     ;; 22 |     n := disk.write("a.txt", &data, &mut at, 1.5)
             local.get $t6
             local.set $provider1
@@ -444,15 +382,15 @@
             local.set $provider1
             local.get $t1
             local.get $provider1
-            i32.store $heap offset=48
+            i32.store $heap offset=24
     ;; 22 |     n := disk.write("a.txt", &data, &mut at, 1.5)
             local.get $t1
-            i32.load $heap offset=48
+            i32.load $heap offset=24
             local.get $t4
             i32.store $heap
     ;; 23 |     ok := disk.fill(&mut into)
             local.get $t1
-            i32.load $heap offset=44
+            i32.load $heap offset=20
             local.set $provider1
             local.get $provider0.vtable
             local.get $provider1
@@ -469,10 +407,10 @@
             local.set $provider1
             local.get $t1
             local.get $provider1
-            i32.store $heap offset=52
+            i32.store $heap offset=28
     ;; 23 |     ok := disk.fill(&mut into)
             local.get $t1
-            i32.load $heap offset=52
+            i32.load $heap offset=28
             local.get $provider1.vtable
             i32.store8 $heap
     ;; 24 |     match disk.wait!(10):
@@ -481,13 +419,13 @@
             local.set $provider1
             local.get $t1
             local.get $provider1
-            i32.store $heap offset=60
+            i32.store $heap offset=36
             local.set $provider1
             local.get $t1
             local.get $provider1
-            i32.store $heap offset=56
+            i32.store $heap offset=32
             local.get $t1
-            i32.load $heap offset=56
+            i32.load $heap offset=32
             call $retain
     ;; 18 |     disk := $.use(Disk)
           end
@@ -524,10 +462,10 @@
                 local.set $provider1
               else
                 local.get $t1
-                i32.load $heap offset=56
+                i32.load $heap offset=32
                 i32.const 10
                 local.get $t1
-                i32.load $heap offset=60
+                i32.load $heap offset=36
                 i32.load $heap offset=12
                 call_indirect $table0 (param i32 i32) (result i32 i32 i32 i32 i32)
                 local.set $t4
@@ -557,7 +495,7 @@
                   local.set $t5
                   local.set $frame
                   local.get $frame
-                  i32.const 104
+                  i32.const 72
                   i32.add
                   local.set $t1
                   local.get $frame
@@ -613,47 +551,47 @@
             i32.const 0
             local.set $t3
             local.get $t1
-            i32.load $heap offset=56
+            i32.load $heap offset=32
             call $rt:release_ref'2
             i32.const 0
             local.set $provider1
             local.get $t1
             local.get $provider1
-            i32.store $heap offset=56
+            i32.store $heap offset=32
             i32.const 0
             local.set $provider1
             local.get $t1
             local.get $provider1
-            i32.store $heap offset=60
+            i32.store $heap offset=36
             local.get $t1
             i32.load $heap offset=16
             call $rt:release_ref'1
             local.get $t1
-            i32.load $heap offset=44
+            i32.load $heap offset=20
             call $rt:release_ref'1
             local.get $t1
-            i32.load $heap offset=48
+            i32.load $heap offset=24
             call $rt:release_ref'1
             local.get $t1
-            i32.load $heap offset=52
+            i32.load $heap offset=28
             call $rt:release_ref'1
             i32.const 1
             local.set $t9
             br 1
           end
           local.get $t1
-          i32.load $heap offset=56
+          i32.load $heap offset=32
           call $rt:release_ref'2
           i32.const 0
           local.set $provider1
           local.get $t1
           local.get $provider1
-          i32.store $heap offset=56
+          i32.store $heap offset=32
           i32.const 0
           local.set $provider1
           local.get $t1
           local.get $provider1
-          i32.store $heap offset=60
+          i32.store $heap offset=36
           i32.const 0
           local.set $provider0.vtable
           i32.const 0
@@ -665,15 +603,15 @@
           local.set $provider1
           local.get $provider1
           local.get $t1
-          i32.load $heap offset=64
+          i32.load $heap offset=40
           i32.store $heap
           local.get $provider1
           local.get $t1
-          i32.load $heap offset=68
+          i32.load $heap offset=44
           i32.store $heap offset=4
           local.get $provider1
           local.get $t1
-          i32.load $heap offset=72
+          i32.load $heap offset=48
           i32.store $heap offset=8
           local.get $provider1
           i32.const 0
@@ -758,7 +696,7 @@
               end
     ;; 25 |         .Ok(bytes) => println("${n} ${ok} ${bytes.len()} ${at} ${into[0]}")
               local.get $t1
-              i32.load $heap offset=48
+              i32.load $heap offset=24
               local.set $provider1.vtable
               local.get $provider1.vtable
               i32.load $heap
@@ -772,7 +710,7 @@
               call $"impl StringBuilder.signed_width"
               local.set $provider1.vtable
               local.get $t1
-              i32.load $heap offset=52
+              i32.load $heap offset=28
               local.set $provider0.vtable
               local.get $provider0.vtable
               call $"impl Display for bool.to_string"
@@ -819,7 +757,7 @@
               call $"impl StringBuilder.unsigned_width"
               local.set $t7
               local.get $t1
-              i32.load $heap offset=44
+              i32.load $heap offset=20
               local.set $t8
               local.get $t8
               i32.const 0
@@ -1172,29 +1110,29 @@
           i32.const 0
           local.set $provider1
           local.get $t1
-          i32.load $heap offset=52
+          i32.load $heap offset=28
           call $rt:release_ref'1
           i32.const 0
           local.set $provider1
           local.get $t1
           local.get $provider1
-          i32.store $heap offset=52
+          i32.store $heap offset=28
           local.get $t1
-          i32.load $heap offset=48
+          i32.load $heap offset=24
           call $rt:release_ref'1
           i32.const 0
           local.set $provider1
           local.get $t1
           local.get $provider1
-          i32.store $heap offset=48
+          i32.store $heap offset=24
           local.get $t1
-          i32.load $heap offset=44
+          i32.load $heap offset=20
           call $rt:release_ref'1
           i32.const 0
           local.set $provider1
           local.get $t1
           local.get $provider1
-          i32.store $heap offset=44
+          i32.store $heap offset=20
           local.get $t1
           i32.load $heap offset=16
           call $rt:release_ref'1
@@ -1244,7 +1182,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 80
+        i32.const 56
         i32.add
         global.set $stack
         return
@@ -1274,7 +1212,7 @@
         i32.store $heap offset=12
       end
       local.get $t0
-      i32.const 80
+      i32.const 56
       i32.add
       global.set $stack
       return
@@ -1287,7 +1225,7 @@
     local.set $t5
     local.set $frame
     local.get $frame
-    i32.const 104
+    i32.const 72
     i32.add
     local.set $t1
     local.get $frame
@@ -1309,7 +1247,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 80
+    i32.const 56
     i32.add
     global.set $stack
     return
@@ -1325,7 +1263,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 80
+    i32.const 56
     i32.add
     global.set $stack
   )
@@ -1422,10 +1360,10 @@
     if
     end
     local.get $t0
-    i32.load $heap offset=104
+    i32.load $heap offset=72
     call $rt:release_ref'2
     local.get $t0
-    i32.load $heap offset=112
+    i32.load $heap offset=80
     call $rt:release_ref'2
     local.get $t0
     i32.load $heap offset=16
@@ -1441,16 +1379,16 @@
     local.set $t0
     local.get $t0
     local.get $t1
-    i32.store $heap offset=104
+    i32.store $heap offset=72
     local.get $t0
     local.get $t2
-    i32.store $heap offset=108
+    i32.store $heap offset=76
     local.get $t0
     local.get $t3
-    i32.store $heap offset=112
+    i32.store $heap offset=80
     local.get $t0
     local.get $t4
-    i32.store $heap offset=116
+    i32.store $heap offset=84
     local.get $t1
     call $retain
     local.get $t3
@@ -1520,10 +1458,10 @@
       i32.or
       i32.store $heap offset=12
       local.get $t0
-      i32.const 104
+      i32.const 72
       i32.add
       local.get $t1
-      i32.const 80
+      i32.const 56
       memory.copy $heap $heap
       i32.const 1
       local.set $t2
@@ -1533,10 +1471,10 @@
     i32.and
     if
       local.get $t0
-      i32.load $heap offset=104
+      i32.load $heap offset=72
       call $retain
       local.get $t0
-      i32.load $heap offset=112
+      i32.load $heap offset=80
       call $retain
       i32.const 0
       local.set $t2

@@ -329,10 +329,10 @@ fn first!(n: usize) -> usize $ Clock:
 >   local $23 repeated: string [read assigned mutated]
 >   local $24 run: string [read assigned mutated]
 >   local $25 remaining: usize [read assigned mutated]
->   %0 = Retain %192 Cold row #0 : ()
->   %1 = Retain %192 Materialize row #0 : ()
->   %2 = Release %192 FrameDrop row #2 : ()
->   %3 = Release %192 FrameDrop child #2 : ()
+>   %0 = Retain %190 Cold row #0 : ()
+>   %1 = Retain %190 Materialize row #0 : ()
+>   %2 = Release %190 FrameDrop row #2 : ()
+>   %3 = Release %190 FrameDrop child #2 : ()
 >   %4 = Read copy [$0] : usize
 >   %5 = Store [$21] "a" : ()
 >   %6 = Store [$22] %4 : ()
@@ -382,7 +382,7 @@ fn first!(n: usize) -> usize $ Clock:
 >   %50 = Store [$1] %48 : ()
 >   %96 = Box #2 #1 : ()
 >   %160 = Box #3 #0 : ()
->   %192 = Block %190 : usize
+>   %190 = Block %188 : usize
     let b = "b".repeat(n)
 >   %51 = Read copy [$0] : usize
 >   %52 = Store [$16] "b" : ()
@@ -494,37 +494,35 @@ fn first!(n: usize) -> usize $ Clock:
 >   %158 = Block - : List[Suspend[usize]]
 >   %159 = Scope %158 [] : List[Suspend[usize]]
 >   %161 = Store [$3] %159 : ()
->   %162 = FlagSet [$3] #26 : ()
->   %163 = Ref mut local [$3] : &mut List[Suspend[usize]]
->   %164 = Store [$7] %99 : ()
->   %165 = Read borrow [%163] : &mut List[Suspend[usize]]
->   %166 = Coerce %165 [Identity -] : &mut List[Suspend[usize]]
->   %167 = Read move [$7] : Suspend[usize]
->   %168 = Intrinsic Empty [] : ()
->   %169 = Call std/collections.list/impl[T] List[T].push[Suspend[usize]] (%166, %167) : ()
->   %170 = Break L1 - : never
->   %171 = Block - : ()
->   %172 = Scope %171 [] : ()
->   %173 = LoanEnd [%163] : ()
->   %174 = Drop [$1] : ()
->   %175 = Ref mut local [$3] : &mut List[Suspend[usize]]
->   %176 = Store [$5] %102 : ()
->   %177 = Read borrow [%175] : &mut List[Suspend[usize]]
->   %178 = Coerce %177 [Identity -] : &mut List[Suspend[usize]]
->   %179 = Read move [$5] : Suspend[usize]
->   %180 = Intrinsic Empty [] : ()
->   %181 = Call std/collections.list/impl[T] List[T].push[Suspend[usize]] (%178, %179) : ()
->   %182 = Break L0 - : never
->   %183 = Block - : ()
->   %184 = Scope %183 [] : ()
->   %185 = LoanEnd [%175] : ()
->   %186 = Drop [$2] : ()
->   %187 = FlagClear [$3] #26 : ()
->   %188 = Read move [$3] : List[Suspend[usize]]
->   %189 = Intrinsic Empty [] : ()
->   %190 = Await std/task/race[usize] (%188) : usize
->   %191 = Release %190 Operation child #2 : ()
->   %193 = Return - #2 : never
+>   %162 = Ref mut local [$3] : &mut List[Suspend[usize]]
+>   %163 = Store [$7] %99 : ()
+>   %164 = Read borrow [%162] : &mut List[Suspend[usize]]
+>   %165 = Coerce %164 [Identity -] : &mut List[Suspend[usize]]
+>   %166 = Read move [$7] : Suspend[usize]
+>   %167 = Intrinsic Empty [] : ()
+>   %168 = Call std/collections.list/impl[T] List[T].push[Suspend[usize]] (%165, %166) : ()
+>   %169 = Break L1 - : never
+>   %170 = Block - : ()
+>   %171 = Scope %170 [] : ()
+>   %172 = LoanEnd [%162] : ()
+>   %173 = Drop [$1] : ()
+>   %174 = Ref mut local [$3] : &mut List[Suspend[usize]]
+>   %175 = Store [$5] %102 : ()
+>   %176 = Read borrow [%174] : &mut List[Suspend[usize]]
+>   %177 = Coerce %176 [Identity -] : &mut List[Suspend[usize]]
+>   %178 = Read move [$5] : Suspend[usize]
+>   %179 = Intrinsic Empty [] : ()
+>   %180 = Call std/collections.list/impl[T] List[T].push[Suspend[usize]] (%177, %178) : ()
+>   %181 = Break L0 - : never
+>   %182 = Block - : ()
+>   %183 = Scope %182 [] : ()
+>   %184 = LoanEnd [%174] : ()
+>   %185 = Drop [$2] : ()
+>   %186 = Read move [$3] : List[Suspend[usize]]
+>   %187 = Intrinsic Empty [] : ()
+>   %188 = Await std/task/race[usize] (%186) : usize
+>   %189 = Release %188 Operation child #2 : ()
+>   %191 = Return - #2 : never
 >   storage sub 0: $1 cell, $2 cell, $3 slot
 >   summary none
->   cancel %190 releases [%4294967295]
+>   cancel %188 releases [%4294967295]

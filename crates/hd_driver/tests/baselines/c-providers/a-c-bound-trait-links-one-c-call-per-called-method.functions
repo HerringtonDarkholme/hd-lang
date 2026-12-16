@@ -155,10 +155,10 @@ rt:to_buf
 rt:new
 rt:new/class-1
 rt:new/class-3
-rt:new/class-10
+rt:new/class-9
 rt:alloc_class/1
 rt:alloc_class/3
-rt:alloc_class/10
+rt:alloc_class/9
 rt:free_class
 rt:free_class_loaded
 rt:free_frame

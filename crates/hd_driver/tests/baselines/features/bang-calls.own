@@ -135,12 +135,12 @@ fn either!(a: string, b: string) -> usize:
 >   local $14 alignment: usize [read]
 >   local $15 bytes: u64 [:= read assigned]
 >   local $16 block: usize [:= read assigned]
->   %0 = Retain %104 Cold local $0 #0 : ()
->   %1 = Retain %104 Entry local $0 #0 : ()
->   %2 = Retain %104 Cold local $1 #0 : ()
->   %3 = Retain %104 Entry local $1 #0 : ()
+>   %0 = Retain %102 Cold local $0 #0 : ()
+>   %1 = Retain %102 Entry local $0 #0 : ()
+>   %2 = Retain %102 Cold local $1 #0 : ()
+>   %3 = Retain %102 Entry local $1 #0 : ()
     race!(label(a), label(b)).len()
->   %4 = Release %104 FrameDrop child #2 : ()
+>   %4 = Release %102 FrameDrop child #2 : ()
 >   %5 = Read move [$0] : string
 >   %6 = Intrinsic Empty [] : ()
 >   %7 = Call app/main/label[] (%5) : Suspend[string]
@@ -205,56 +205,54 @@ fn either!(a: string, b: string) -> usize:
 >   %66 = Scope %65 [] : List[Suspend[string]]
 >   %67 = Box #2 #0 : ()
 >   %68 = Store [$2] %66 : ()
->   %69 = FlagSet [$2] #17 : ()
->   %70 = Ref mut local [$2] : &mut List[Suspend[string]]
->   %71 = Store [$8] %7 : ()
->   %72 = Read borrow [%70] : &mut List[Suspend[string]]
->   %73 = Coerce %72 [Identity -] : &mut List[Suspend[string]]
->   %74 = Read move [$8] : Suspend[string]
->   %75 = Intrinsic Empty [] : ()
->   %76 = Call std/collections.list/impl[T] List[T].push[Suspend[string]] (%73, %74) : ()
->   %77 = Break L2 - : never
->   %78 = Block - : ()
->   %79 = Scope %78 [] : ()
->   %80 = LoanEnd [%70] : ()
->   %81 = Ref mut local [$2] : &mut List[Suspend[string]]
->   %82 = Store [$6] %10 : ()
->   %83 = Read borrow [%81] : &mut List[Suspend[string]]
->   %84 = Coerce %83 [Identity -] : &mut List[Suspend[string]]
->   %85 = Read move [$6] : Suspend[string]
->   %86 = Intrinsic Empty [] : ()
->   %87 = Call std/collections.list/impl[T] List[T].push[Suspend[string]] (%84, %85) : ()
->   %88 = Break L1 - : never
->   %89 = Block - : ()
->   %90 = Scope %89 [] : ()
->   %91 = LoanEnd [%81] : ()
->   %92 = FlagClear [$2] #17 : ()
->   %93 = Read move [$2] : List[Suspend[string]]
->   %94 = Intrinsic Empty [] : ()
->   %95 = Await std/task/race[string] (%93) : string
->   %96 = Release %95 Operation child #2 : ()
->   %97 = Store [$3] %95 : ()
->   %98 = Read borrow [$3] : string
->   %99 = Call std/core/bytes_len[] (%98) : usize
->   %100 = Break L0 %99 : never
->   %101 = Block - : usize
->   %102 = Scope %101 [] : usize
->   %103 = Drop [$3] : ()
->   %104 = Block %102 : usize
->   %107 = Intrinsic ParamOwned [0:i32] : bool
->   %108 = Drop [$0] : ()
->   %109 = Block - : ()
->   %110 = If %107 [%109 -] : ()
->   %111 = Intrinsic ParamOwned [1:i32] : bool
->   %112 = Drop [$1] : ()
+>   %69 = Ref mut local [$2] : &mut List[Suspend[string]]
+>   %70 = Store [$8] %7 : ()
+>   %71 = Read borrow [%69] : &mut List[Suspend[string]]
+>   %72 = Coerce %71 [Identity -] : &mut List[Suspend[string]]
+>   %73 = Read move [$8] : Suspend[string]
+>   %74 = Intrinsic Empty [] : ()
+>   %75 = Call std/collections.list/impl[T] List[T].push[Suspend[string]] (%72, %73) : ()
+>   %76 = Break L2 - : never
+>   %77 = Block - : ()
+>   %78 = Scope %77 [] : ()
+>   %79 = LoanEnd [%69] : ()
+>   %80 = Ref mut local [$2] : &mut List[Suspend[string]]
+>   %81 = Store [$6] %10 : ()
+>   %82 = Read borrow [%80] : &mut List[Suspend[string]]
+>   %83 = Coerce %82 [Identity -] : &mut List[Suspend[string]]
+>   %84 = Read move [$6] : Suspend[string]
+>   %85 = Intrinsic Empty [] : ()
+>   %86 = Call std/collections.list/impl[T] List[T].push[Suspend[string]] (%83, %84) : ()
+>   %87 = Break L1 - : never
+>   %88 = Block - : ()
+>   %89 = Scope %88 [] : ()
+>   %90 = LoanEnd [%80] : ()
+>   %91 = Read move [$2] : List[Suspend[string]]
+>   %92 = Intrinsic Empty [] : ()
+>   %93 = Await std/task/race[string] (%91) : string
+>   %94 = Release %93 Operation child #2 : ()
+>   %95 = Store [$3] %93 : ()
+>   %96 = Read borrow [$3] : string
+>   %97 = Call std/core/bytes_len[] (%96) : usize
+>   %98 = Break L0 %97 : never
+>   %99 = Block - : usize
+>   %100 = Scope %99 [] : usize
+>   %101 = Drop [$3] : ()
+>   %102 = Block %100 : usize
+>   %105 = Intrinsic ParamOwned [0:i32] : bool
+>   %106 = Drop [$0] : ()
+>   %107 = Block - : ()
+>   %108 = If %105 [%107 -] : ()
+>   %109 = Intrinsic ParamOwned [1:i32] : bool
+>   %110 = Drop [$1] : ()
+>   %111 = Block - : ()
+>   %112 = If %109 [%111 -] : ()
 >   %113 = Block - : ()
->   %114 = If %111 [%113 -] : ()
->   %115 = Block - : ()
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $2 slot
 >   summary none
->   cancel %95 releases [%4294967295]
->   cancel %104 releases [%4 %107 %4 %111]
+>   cancel %93 releases [%4294967295]
+>   cancel %102 releases [%4 %105 %4 %109]
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).
