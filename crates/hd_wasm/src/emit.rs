@@ -1303,7 +1303,7 @@ struct Em<'i, 'a, 'm> {
     locals: HashMap<usize, Vec<u32>>,
     /// The TIR locals some `Store` writes. Only such a local can hold a
     /// count at a release emitted before its first store, in a loop.
-    stored_locals: hd_base::HashSet<usize>,
+    stored_locals: std::sync::Arc<[bool]>,
     /// The providers in scope: each key's data and vtable locals.
     providers: Vec<(Ty, [u32; 2])>,
     /// Checked whole-key provider operand index, built once per call.
@@ -1622,13 +1622,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             short_origins: hd_base::HashSet::default(),
             short_holders: hd_base::HashSet::default(),
             locals: HashMap::default(),
-            stored_locals: (0..b.len())
-                .filter(|&i| b.tags[i] == Tag::Store)
-                .filter_map(|i| match b.view(b.data[i][0]).root {
-                    hd_tir::ir::Root::Local(l) => Some(l as usize),
-                    _ => None,
-                })
-                .collect(),
+            stored_locals: std::sync::Arc::clone(&facts.stored_locals),
             providers: Vec::new(),
             call_provider_pairs: HashMap::default(),
             provider_owners: HashMap::default(),

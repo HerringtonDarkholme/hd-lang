@@ -832,7 +832,7 @@ impl Em<'_, '_, '_> {
         if let Some(ls) = self.locals.get(&l.idx()) {
             return Ok(Some(ls.clone()));
         }
-        if !self.stored_locals.contains(&l.idx()) {
+        if !self.stored_locals[l.idx()] {
             return Ok(None);
         }
         self.local(l.raw()).map(Some)
