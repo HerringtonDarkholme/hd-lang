@@ -21,6 +21,7 @@ std/encoding.json/escape_text#0
 std/collections.list/impl[T] List[T].with_capacity#0 [string]
 std/format/impl DebugTuple.field#0 [&i32]
 std/process/ProcessError.structure handle 5 0#1
+std/rt.memory/impl[T] Buffer[T].at#0 [std.encoding.json.ObjectIndex]
 std/rt.cycle/marking#0
 std/rt.memory/impl[T] Buffer[T].at#0 [std.encoding.json.Json]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].invalid_flatten#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
@@ -193,6 +194,7 @@ std/text/impl StringBuilder.room_unsigned#0
 std/cli/args#0
 std/process/ProcessError.structure handle 2#1
 std/text/impl string.len#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectIndex]
 std/format/impl DebugTuple.named_field#0 [&i32]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, List[(string, string?)]]
 std/format/impl[S] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessError, std.process.ProcessOutput]
@@ -457,6 +459,7 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
 std/text/impl Iterator[string] for Split.next#0
 std/rt.loan/loan_shared#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIndex]
 std/text/impl StringBuilder.signed_width#0
 std/meta/Structure.structure tuple.structure handle 0 7#1 [std.process.Command, std.process.Stdio?]
 std/meta/Walker.data_member#0 [std.format.DebugShape[std.process.ProcessOutput], std.process.ProcessOutput, &(), i32]
@@ -542,6 +545,8 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.KeyRecord[std.encod
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.meta.VariantRecord[(usize, usize?)]]
 std/rt.alloc/release_value#0 [std.meta.VariantInfo]
+std/rt.alloc/release_value#0 [std.meta.MembersRecord[std.encoding.json.ObjectIndex]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectIndex]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[string]]
@@ -552,13 +557,14 @@ std/rt.alloc/release_value#0 [(string, *std.meta.Inspectable)]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, usize]]]
 std/rt.alloc/release_value#0 [(string, string?)]
-std/rt.alloc/release_value#0 [std.meta.MembersRecord[std.process.Command]]
+std/rt.alloc/release_value#0 [List[*std.meta.KeyRecord[std.encoding.json.ObjectIndex]]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
 std/rt.alloc/release_value#0 [std.process.Child]
+std/rt.alloc/release_value#0 [std.encoding.json.ObjectIndex]
 std/rt.alloc/release_value#0 [std.process.Stdio??]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/rt.alloc/release_value#0 [std.text.Lines]
-std/rt.alloc/release_value#0 [List[*std.meta.VariantRecord[(string, string?)]]]
+std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectIndex]]
 std/rt.alloc/release_value#0 [List[(string, string?)]?]
 std/rt.alloc/release_value#0 [std.meta.Member]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
@@ -659,6 +665,7 @@ rt:release_spilled#10
 rt:release_spilled#11
 rt:release_spilled#12
 rt:release_spilled#13
+rt:release_spilled#14
 rt:drop#0
 rt:drop#1
 rt:drop#2
