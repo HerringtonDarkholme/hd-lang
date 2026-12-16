@@ -168,9 +168,12 @@ export async function replSteps(options: ReplE2e): Promise<void> {
     await enter(repl, "use std.ops.defer\nuse std.time.{sleep, Duration}");
     await enter(
       repl,
-      'fn nap!() -> void:\n    defer(fn() -> void: dbg("woke"))\n    sleep!(Duration.seconds(+30))',
+      'fn nap!() -> void:\n    defer(fn() -> void: dbg("woke"))\n    dbg("sleeping")\n    sleep!(Duration.seconds(+30))',
     );
     await enter(repl, "nap!()");
+    // Running includes compilation. Stop only once the callback is registered
+    // and the worker can receive cancellation at the sleep.
+    await shows(repl, "debug", 'repl#10:3:5: "sleeping" = "sleeping"');
     await running(page, 11);
     const started = Date.now();
     await page.locator("#repl-stop").click();

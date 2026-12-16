@@ -89,6 +89,12 @@ jobs:
           # `/hd-lang` for the project site, empty for a custom domain.
           SITE_BASE: ${{ steps.pages.outputs.base_path }}/
 
+      - name: Test the built site in Chrome
+        timeout-minutes: 10
+        run: pnpm run website:e2e
+        env:
+          SITE_BASE: ${{ steps.pages.outputs.base_path }}/
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
