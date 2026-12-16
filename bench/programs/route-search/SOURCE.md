@@ -8,3 +8,5 @@ Licence: repository MIT licence.
 - `main.js`: authored or ported by us.
 - `main.rs`: ported by us from main.hd: the same grid, Dijkstra and breadth-first search, on std's `BinaryHeap` of `(-cost, node)`, a max-heap that sifts through a hole as hd's `Heap` does, std's `VecDeque`, and [`hashbrown`](https://crates.io/crates/hashbrown) 0.17.2's `HashSet` with its default hasher, foldhash, the hash hd's `Set` uses. hashbrown is the SwissTable that std's `HashSet` is built on, and the crate Rust programs take for a fast hasher by default. `neighbors` returns a new `Vec` each call, as main.hd returns a new list.
 - `Cargo.toml`, `Cargo.lock`: our build metadata: hashbrown at the exact versions above, and the release profile of the Kostya ports (LTO, one codegen unit, abort on panic).
+
+`main.mbt`: our port of `main.rs` on MoonBit core's max-heap `PriorityQueue`, `Deque` and `HashSet`.

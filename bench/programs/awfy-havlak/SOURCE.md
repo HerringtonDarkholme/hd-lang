@@ -25,3 +25,5 @@ Construction takes O(V+E) work and space. Loop recognition retains the source's 
 | `upstream/package.json` | `df200e45023d4ed495ff84d9dbe7c781946be1c77d90a8116de00b2729d0cea9` |
 
 The hd entry reads the dummy-loop count from argv at run time, as the Rust and Go entries do (default 1). The other four published parameters remain fixed in every port. The harness passes the selected catalog argument.
+
+`main.mbt`: our port of `main.rs`: the same Vector, Set, IdentityDictionary and loop finder.

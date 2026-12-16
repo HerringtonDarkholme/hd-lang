@@ -22,3 +22,5 @@ Output is the centre element of A*B, followed by a newline. The upstream
 calc(101) verification is included before the measured calculation.
 
 The hd entry reads matrix dimension from argv at run time, as the Rust and Go entries do (default 100). The harness passes the selected catalog arguments; matrix generation, transpose, multiplication and formatting are unchanged.
+
+`main.mbt`: our port of `main.rs`. MoonBit's core has no `{:.6}` formatter, so the result is rounded at six decimals by hand.

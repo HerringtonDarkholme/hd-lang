@@ -8,3 +8,5 @@ Hanabi, revision `ad18b203dd1769724f4eea94fc3ac1e99f6593e0`, MIT (see LICENSE).
 - `main.hd`: our port; same algorithm and output. Cargo files are our build metadata.
 
 The hd entry reads cache capacity and iteration count from argv at run time, as the Rust and Go entries do (defaults 100 and 10000). Capacity is carried by the cache; its linked-list and hash-table algorithms are unchanged. The harness passes the selected catalog arguments.
+
+`main.mbt`: our port of `main.rs`: a hash map into a doubly linked list of mutable nodes.

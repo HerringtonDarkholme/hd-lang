@@ -51,3 +51,5 @@ The JavaScript solver class and twenty-puzzle literal are byte-identical to
 upstream. Rust and Go solver bodies match their upstream sources after reversing
 only the documented checksum parameter/output substitution and formatting both.
 Temporary native binaries were removed after validation.
+
+`main.mbt`: our port of `main.rs`, with flat tables (`r[c * 9 + k]`, `c[r * 4 + k]`) and u8 counts wrapped at 256.

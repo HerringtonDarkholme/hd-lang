@@ -1,0 +1,6 @@
+import {
+  "moonbitlang/core/string",
+  "moonbitlang/regexp",
+}
+
+pkgtype(kind: "executable")

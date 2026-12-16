@@ -674,6 +674,8 @@ pub fn run!(
                     "2",
                     "program",
                 ],
+                # hd always collects cycles; MoonBit does only with this set.
+                &[("MOON_COLLECT_REF_CYCLE", .Some("1"))],
             )?
             row.set("mbtBuildMs", json_value(&f64(elapsed(build_start).as_milliseconds()))?)
             executable := native_artifact(output)?
