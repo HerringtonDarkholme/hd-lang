@@ -1407,6 +1407,7 @@ struct KeyWalk:
     pub seen_more: List[bool]
     pub ended: bool
     pub absent: bool
+    pub has_inline_members: bool = false
     pub prepared: bool
     pub phase: u8
 
@@ -1418,6 +1419,9 @@ impl KeyWalk:
             was := self.seen & bit != 0
             self.seen = self.seen | bit
             return was
+        self.mark_wide(k)
+
+    fn mark_wide(&mut self, k: usize) -> bool:
         while self.seen_more.len() <= k - 64:
             self.seen_more.push(false)
         was := self.seen_more[k - 64]
@@ -1429,29 +1433,11 @@ impl KeyWalk:
             return self.seen & (u64(1) << u64(k)) != 0
         k - 64 < self.seen_more.len() && self.seen_more[k - 64]
 
-# The index in `members.infos` of the next member to read, or `.None`.
-# Keyed: each member the reader names, in text order, then each unseen
-# unskipped member as absent; a member named twice is the reader's
-# duplicate error. Otherwise every unskipped member, in declaration order.
-fn next_index[R < Deserializer](
-    input: &mut R,
-    infos: &List[Member],
-    id: usize,
-    facts: Facts,
-    keyed: bool,
-    walk: &mut KeyWalk,
-) -> Result[usize?, R::Error]:
+# Positional readers visit every readable member. After the last key,
+# keyed readers visit unseen members as absent. Both finish with inline
+# and rest members. These walks are shared across all reader types.
+fn remaining_index(infos: &List[Member], keyed: bool, walk: &mut KeyWalk) -> usize?:
     if walk.phase == 0:
-        if keyed && !walk.ended:
-            match input.next_field(infos, id, facts, walk.at)?:
-                .Some(k) =>
-                    if walk.mark(k):
-                        return .Err(input.duplicate_field())
-                    walk.at = k + 1
-                    return .Ok(.Some(k))
-                .None =>
-                    walk.ended = true
-                    walk.at = 0
         while walk.at < infos.len():
             k := walk.at
             walk.at += 1
@@ -1460,7 +1446,7 @@ fn next_index[R < Deserializer](
                     if walk.was_seen(k):
                         continue
                     walk.absent = true
-                return .Ok(.Some(k))
+                return .Some(k)
         walk.phase = 1
         walk.at = 0
     # Flattened records claim their names before the rest map takes unknowns.
@@ -1471,10 +1457,10 @@ fn next_index[R < Deserializer](
             walk.at += 1
             if inline_kind(&infos[k]) == walk.phase && read_member(&infos[k]):
                 walk.absent = false
-                return .Ok(.Some(k))
+                return .Some(k)
         walk.phase += 1
         walk.at = 0
-    .Ok(.None)
+    .None
 
 @inline(.Always)
 pub fn inline_kind(m: &Member) -> u8:
@@ -1617,19 +1603,38 @@ impl['a, S, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, R::Error]:
         if !self.walk.prepared:
             if self.record_form() && has_inline(&members.infos):
+                self.walk.has_inline_members = true
                 # The reader owns this metadata and later field visits still need it.
                 self.input.prepare_fields(&members.infos, self.facts.clone())?
             self.walk.prepared = true
         keyed := self.keyed && self.record_form()
-        match next_index(
-            &mut *self.input,
-            &members.infos,
-            members.id(),
-            # The reader owns this metadata and later field visits still need it.
-            self.facts.clone(),
-            keyed,
-            &mut self.walk,
-        )?:
+        # Like serde_derive's visit_map, dispatch a named key directly.
+        # The reader still sees the end of the object and any duplicates.
+        if keyed && !self.walk.ended:
+            match self.input.next_field(
+                &members.infos,
+                members.id(),
+                self.facts.clone(),
+                self.walk.at,
+            )?:
+                .Some(k) =>
+                    if self.walk.mark(k):
+                        return .Err(self.input.duplicate_field())
+                    self.walk.at = k + 1
+                    return .Ok(members.at(members.infos[k].position))
+                .None =>
+                    self.walk.ended = true
+                    self.walk.at = 0
+                    # Cost: one word covers up to 64 distinct members.
+                    # A wider record always takes the linear walk below.
+                    # Inline and rest members need visits even with no keys.
+                    if (
+                        !self.walk.has_inline_members
+                        && usize(self.walk.seen.count_ones()) == members.infos.len()
+                    ):
+                        self.walk.phase = 3
+                        return .Ok(.None)
+        match remaining_index(&members.infos, keyed, &mut self.walk):
             .Some(k) => .Ok(members.at(members.infos[k].position))
             .None => .Ok(.None)
 
