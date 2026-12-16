@@ -1899,12 +1899,28 @@ impl Gen<'_, '_> {
         // reference) is reached through what that value was read through, so a `Read` or `Ref` of it holds the value's
         // loans (`ref.excl.alias.path-pointer`): one pass in instruction
         // order, as a root comes before its place.
+        //
+        // Two reads that no call lends hold nothing of their own (#3169).
+        // A scalar read through such a value is a copy, never a view of
+        // the object. A `*T` read through it is a copy of the pointer,
+        // which keeps its object alive by its count: it holds the loans
+        // only while a place rooted at it holds them. So the pointer a
+        // write reads from an element (`nodes[0].value += 1`) lets the
+        // element's loan end once it is read, as Rust's `*v[0]` ends
+        // `Index`'s borrow, while `&r.lead.name` still carries `r`'s
+        // loan to the reference. Cost: one pass in instruction order
+        // and one back over the pointer reads, each place once.
         let mut by_val: HashMap<u32, Vec<u32>> = HashMap::default();
         for &(h, k) in &rows {
             if let Holder::Value(v) = h {
                 by_val.entry(v).or_default().push(k);
             }
         }
+        let pool = self.s.pool;
+        let scalar = |t: Ty| matches!(pool.get(t), TyData::Prim(p) if p != hd_types::Prim::String);
+        let mut holds = vec![false; b.len()];
+        let mut places: HashMap<u32, Vec<u32>> = HashMap::default();
+        let mut pointers: Vec<(u32, Vec<u32>)> = Vec::new();
         for i in 0..w(b.len()) {
             if !matches!(b.tags[i as usize], Tag::Read | Tag::Ref) {
                 continue;
@@ -1925,8 +1941,26 @@ impl Gen<'_, '_> {
             let Some(from) = by_val.get(&x).cloned() else {
                 continue;
             };
-            rows.extend(from.iter().map(|&k| (Holder::Value(i), k)));
+            let copy = b.tags[i as usize] == Tag::Read && !lent_reads.contains(&i);
+            if copy && counted(i) {
+                pointers.push((i, from.clone()));
+            } else if !(copy && scalar(b.ty[i as usize])) {
+                rows.extend(from.iter().map(|&k| (Holder::Value(i), k)));
+                holds[i as usize] = true;
+            }
+            places.entry(x).or_default().push(i);
             by_val.entry(i).or_default().extend(from);
+        }
+        // Each place comes after its root, so backward order settles a
+        // chain of pointer reads from its last link.
+        for (i, from) in pointers.into_iter().rev() {
+            if places
+                .get(&i)
+                .is_some_and(|ps| ps.iter().any(|&p| holds[p as usize]))
+            {
+                rows.extend(from.iter().map(|&k| (Holder::Value(i), k)));
+                holds[i as usize] = true;
+            }
         }
         crate::work::scan_work(rows.len());
         rows.sort_stable();

@@ -1,0 +1,14 @@
+# test: a change through a value element takes its `&mut` element reference before its arguments run, so an argument that grows the list through an alias panics
+# Spec 13 Call-Scoped Access: ref.elem.access.temporary, ref.elem.access.alias.
+struct Row:
+    items: List[usize]
+
+fn grow(rows: *mut List[Row]) -> usize:
+    rows.push(Row { items: [] }) # panic: borrow-conflict
+    rows.len()
+
+tests:
+    it("the element reference is live while the argument runs"):
+        rows := box([Row { items: [] }])
+        alias := rows
+        rows[0].items.push(grow(alias))

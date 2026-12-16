@@ -1,0 +1,13 @@
+# test: a `&` element reference to a pointer element holds the list's holder while it is live, so a write to that holder through the element's pointer panics
+# Spec 13 Call-Scoped Access: ref.elem.access.alias; Conflicts Through Aliases: ref.excl.alias.path-pointer.
+struct Node:
+    children: List[*mut Node]
+    value: usize
+
+tests:
+    it("the kept reference's loan holds the node"):
+        root := box(Node { children: [], value: 1 })
+        root.children.push(root)
+        kept := &root.children[0]
+        root.children[0].value += 1 # panic: borrow-conflict
+        _ := kept.value

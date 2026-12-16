@@ -1,0 +1,19 @@
+# @dump: tir
+# The `*mut Node` read from `root.children[0]` is a copy of the pointer,
+# and the scalar read through it is a copy: neither holds the element
+# loan, so the loan closes once the pointer is read, before the store
+# writes `root` through it (#3169). `n := &root.children[0].name` keeps
+# a `Ref` on the pointer, which holds the loan, so that loan lives until
+# `*n` (`ref.excl.alias.path-pointer`).
+struct Node:
+    children: List[*mut Node]
+    value: usize
+    name: string
+
+fn bump(root: *mut Node) -> usize:
+    root.children[0].value += 1
+    root.value
+
+fn name(root: *mut Node) -> string:
+    n := &root.children[0].name
+    *n

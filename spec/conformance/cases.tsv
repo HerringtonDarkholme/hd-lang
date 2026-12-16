@@ -8488,6 +8488,9 @@ lang/control-flow/for-loops/a-mutable-element-loop-rejects-a-store-through-its-s
 lang/references/moves/a-mutable-reference-holder-moves-into-a-list-literal.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.move.use
 lang/references/moves/a-noncopy-newtype-moves-into-a-list-literal.hd	type	reject:use-of-moved-value	lang/04-type-system.md#r-types.newtype.holds
 lang/references/element-references/an-inner-index-call-cannot-read-an-already-exposed-mutable-ancestor.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.elem.index
+lang/references/element-references/a-write-through-a-pointer-element-reads-only-the-element-slot.hd	runtime	accept	lang/13-values-and-references.md#r-ref.elem.access.temporary
+lang/references/element-references/a-reference-to-a-pointer-element-kept-across-a-write-through-it-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.path-pointer
+lang/references/element-references/a-value-element-change-holds-its-element-until-the-change-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.elem.access.temporary
 std/iter/iterator-adapters/borrowed-items-copied-and-cloned.hd	runtime	accept	std/iter.md#r-std-iter.copied.value
 std/iter/size-hints/wide-ranges-report-saturated-remaining-bounds.hd	runtime	accept	std/iter.md#r-std-iter.size-hint.range
 std/iter/size-hints/adapters-preserve-conservative-state-aware-hints.hd	runtime	accept	std/iter.md#r-std-iter.size-hint.adapters
