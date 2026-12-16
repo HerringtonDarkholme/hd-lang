@@ -523,7 +523,7 @@ pub fn main() -> void $ Console:
 >   %15 = Read copy [*$10 .end] : usize
 >   %16 = Prim Ge [%14 %15] : bool
 >   %17 = NewVariant #0 [] : usize?
->   %18 = Break L4 %17 : never
+>   %18 = Break L7 %17 : never
 >   %19 = Block - : never
 >   %20 = If %16 [%19 -] : ()
 >   %21 = Read copy [*$10 .at] : usize
@@ -533,7 +533,7 @@ pub fn main() -> void $ Console:
 >   %25 = Store [*$10 .at] %24 : ()
 >   %26 = Read copy [$11] : usize
 >   %27 = NewVariant #1 [%26] : usize?
->   %28 = Break L4 %27 : never
+>   %28 = Break L7 %27 : never
 >   %29 = Block - : usize?
 >   %30 = Scope %29 [] : usize?
 >   %31 = LoanClose %11 : ()
@@ -547,7 +547,7 @@ pub fn main() -> void $ Console:
 >   %42 = SwitchTag %37 [#1 %39 %41] : never
 >   %43 = Block - : never
 >   %44 = Match %34 [%43 %35 %36] : bool
->   %45 = Break L3 %44 : never
+>   %45 = Break L6 %44 : never
 >   %46 = Block - : bool
 >   %47 = Scope %46 [] : bool
 >   %48 = Call std/console/println[bool] (%47) : ()
@@ -560,7 +560,7 @@ pub fn main() -> void $ Console:
 >   %54 = Read copy [$4 .at] : usize
 >   %55 = Read copy [$4 .end] : usize
 >   %56 = Prim Ge [%54 %55] : bool
->   %57 = Break L6 - : never
+>   %57 = Break L3 - : never
 >   %58 = Block - : never
 >   %59 = If %56 [%58 -] : ()
 >   %60 = Read copy [$4 .at] : usize
@@ -570,7 +570,7 @@ pub fn main() -> void $ Console:
 >   %64 = Store [$4 .at] %63 : ()
 >   %65 = Read copy [$8] : usize
 >   %66 = Store [$6] %65 : ()
->   %67 = Break L5 - : never
+>   %67 = Break L2 - : never
 >   %68 = Block - : never
 >   %69 = Scope %68 [] : never
 >   %70 = Block - : ()
@@ -581,7 +581,7 @@ pub fn main() -> void $ Console:
 >   %75 = Store [$5] %74 : ()
 >   %76 = Block - : ()
 >   %77 = Scope %76 [] : ()
->   %78 = Break L7 - : never
+>   %78 = Break L4 - : never
 >   %79 = Block - : ()
 >   %80 = Scope %79 [] : ()
 >   %81 = Break L0 - : never
@@ -596,7 +596,7 @@ pub fn main() -> void $ Console:
 >   %90 = Block - : ()
 >   %91 = Loop %90 - : ()
 >   %92 = Read copy [$5] : usize
->   %93 = Break L2 %92 : never
+>   %93 = Break L5 %92 : never
 >   %94 = Block - : usize
 >   %95 = Scope %94 [] : usize
 >   %96 = Call std/console/println[usize] (%95) tail : ()
@@ -851,7 +851,7 @@ pub fn main() -> void $ Console:
 >   %15 = Read copy [*$10 .end] : usize
 >   %16 = Prim Ge [%14 %15] : bool
 >   %17 = NewVariant #0 [] : usize?
->   %18 = Break L4 %17 : never
+>   %18 = Break L7 %17 : never
 >   %19 = Block - : never
 >   %20 = If %16 [%19 -] : ()
 >   %21 = Read copy [*$10 .at] : usize
@@ -861,7 +861,7 @@ pub fn main() -> void $ Console:
 >   %25 = Store [*$10 .at] %24 : ()
 >   %26 = Read copy [$11] : usize
 >   %27 = NewVariant #1 [%26] : usize?
->   %28 = Break L4 %27 : never
+>   %28 = Break L7 %27 : never
 >   %29 = Block - : usize?
 >   %30 = Scope %29 [] : usize?
 >   %31 = LoanClose %11 : ()
@@ -875,7 +875,7 @@ pub fn main() -> void $ Console:
 >   %42 = SwitchTag %37 [#1 %39 %41] : never
 >   %43 = Block - : never
 >   %44 = Match %34 [%43 %35 %36] : bool
->   %45 = Break L3 %44 : never
+>   %45 = Break L6 %44 : never
 >   %46 = Block - : bool
 >   %47 = Scope %46 [] : bool
 >   %48 = Call std/console/println[bool] (%47) : ()
@@ -888,7 +888,7 @@ pub fn main() -> void $ Console:
 >   %54 = Read copy [$4 .at] : usize
 >   %55 = Read copy [$4 .end] : usize
 >   %56 = Prim Ge [%54 %55] : bool
->   %57 = Break L6 - : never
+>   %57 = Break L3 - : never
 >   %58 = Block - : never
 >   %59 = If %56 [%58 -] : ()
 >   %60 = Read copy [$4 .at] : usize
@@ -898,7 +898,7 @@ pub fn main() -> void $ Console:
 >   %64 = Store [$4 .at] %63 : ()
 >   %65 = Read copy [$8] : usize
 >   %66 = Store [$6] %65 : ()
->   %67 = Break L5 - : never
+>   %67 = Break L2 - : never
 >   %68 = Block - : never
 >   %69 = Scope %68 [] : never
 >   %70 = Block - : ()
@@ -909,7 +909,7 @@ pub fn main() -> void $ Console:
 >   %75 = Store [$5] %74 : ()
 >   %76 = Block - : ()
 >   %77 = Scope %76 [] : ()
->   %78 = Break L7 - : never
+>   %78 = Break L4 - : never
 >   %79 = Block - : ()
 >   %80 = Scope %79 [] : ()
 >   %81 = Break L0 - : never
@@ -924,7 +924,7 @@ pub fn main() -> void $ Console:
 >   %90 = Block - : ()
 >   %91 = Loop %90 - : ()
 >   %92 = Read copy [$5] : usize
->   %93 = Break L2 %92 : never
+>   %93 = Break L5 %92 : never
 >   %94 = Block - : usize
 >   %95 = Scope %94 [] : usize
 >   %96 = Call std/console/println[usize] (%95) tail : ()

@@ -112,12 +112,11 @@
   )
   (func $digest (param $value i32) (result i64) (local $state i64) (local $a i64) (local $b i64)
     ;; 23 |     write(&mut state, value)
-    local.get $value
-    i64.extend_i32_u
-    local.set $state
     block
       i64.const -3750763034362895579
-      local.get $state
+      local.get $value
+      i64.extend_i32_u
+      local.tee $state
       i64.const 255
       i64.and
       i32.wrap_i64

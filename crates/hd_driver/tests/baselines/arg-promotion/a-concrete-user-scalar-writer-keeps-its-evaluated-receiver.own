@@ -169,7 +169,7 @@ fn digest(value: u32) -> u64:
 >   %39 = Read copy [$9] : u64
 >   %40 = Prim BitAnd [%39 4294967295:u64] : u64
 >   %41 = Prim BitOr [%38 %40] : u64
->   %42 = Break L2 %41 : never
+>   %42 = Break L1 %41 : never
 >   %43 = Block - : u64
 >   %44 = Scope %43 [] : u64
 >   %45 = Store [$1 .value] %44 : ()
@@ -217,7 +217,7 @@ fn digest(value: u32) -> u64:
 >   %87 = Read copy [$9] : u64
 >   %88 = Prim BitAnd [%87 4294967295:u64] : u64
 >   %89 = Prim BitOr [%86 %88] : u64
->   %90 = Break L3 %89 : never
+>   %90 = Break L2 %89 : never
 >   %91 = Block - : u64
 >   %92 = Scope %91 [] : u64
 >   %93 = Store [$1 .value] %92 : ()
@@ -265,7 +265,7 @@ fn digest(value: u32) -> u64:
 >   %135 = Read copy [$9] : u64
 >   %136 = Prim BitAnd [%135 4294967295:u64] : u64
 >   %137 = Prim BitOr [%134 %136] : u64
->   %138 = Break L4 %137 : never
+>   %138 = Break L3 %137 : never
 >   %139 = Block - : u64
 >   %140 = Scope %139 [] : u64
 >   %141 = Store [$1 .value] %140 : ()
@@ -313,7 +313,7 @@ fn digest(value: u32) -> u64:
 >   %183 = Read copy [$9] : u64
 >   %184 = Prim BitAnd [%183 4294967295:u64] : u64
 >   %185 = Prim BitOr [%182 %184] : u64
->   %186 = Break L5 %185 : never
+>   %186 = Break L4 %185 : never
 >   %187 = Block - : u64
 >   %188 = Scope %187 [] : u64
 >   %189 = Store [$1 .value] %188 : ()
@@ -336,7 +336,7 @@ fn digest(value: u32) -> u64:
 >   %206 = Scope %205 [] : ()
 >   %207 = Block - : ()
 >   %208 = Scope %207 [] : ()
->   %209 = Break L1 - : never
+>   %209 = Break L0 - : never
 >   %210 = Block - : ()
 >   %211 = Scope %210 [] : ()
     state.value

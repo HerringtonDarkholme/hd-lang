@@ -103,12 +103,13 @@
               i32.load $heap offset=8
               local.tee $value
               i32.eqz
-              br_if 0
+              br_if 2
               local.get $xs
               local.get $value
               i32.const 1
               i32.sub
               i32.store $heap offset=8
+              br 2
             end
     ;; 36 |     for i in 0..n:
             br 1

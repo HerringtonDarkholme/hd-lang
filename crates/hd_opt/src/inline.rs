@@ -451,6 +451,12 @@ pub trait InlineEnv: ProgramEnv + RowCost {
     fn clean_copy(&self, copy: &mut Body) {
         let _ = copy;
     }
+    /// Thread known constructor predecessors after this site's constants and
+    /// variants have folded, before pricing the same body that will splice.
+    /// A refused rewrite keeps the original call.
+    fn thread_copy(&self, _copy: &mut Body) -> Option<()> {
+        Some(())
+    }
     /// The cleanup an instance's own body takes after the inliner, given
     /// to a callee's copy once its own calls are copied (`inlined` when
     /// any was), with its hash: a caller prices and copies the callee as
@@ -1607,8 +1613,12 @@ impl dyn InlineEnv + '_ {
                         lends.get_or_init(|| hd_tir::ir::FieldStores::for_lends(body)),
                     )
                 };
-                if !given.is_empty() || !constants.is_empty() || !fields.is_empty() {
-                    self.simplify_given(&mut copy, &given, &constants, &fields, lent);
+                if (!given.is_empty() || !constants.is_empty() || !fields.is_empty())
+                    && self
+                        .simplify_given(&mut copy, &given, &constants, &fields, lent)
+                        .is_none()
+                {
+                    continue;
                 }
                 let slots = hd_tir::inline::SlotArgs {
                     cost: &self.rows(),
@@ -2563,7 +2573,7 @@ impl dyn InlineEnv + '_ {
         constants: &[(u32, Ty, u64)],
         fields: &[hd_tir::inline::SlotField],
         lent: u64,
-    ) {
+    ) -> Option<()> {
         let pool = self.pool();
         let scalar = |t: Ty| matches!(pool.get(t), TyData::Prim(p) if p != hd_types::Prim::String);
         let mut substituted = hd_tir::inline::substitute_constants(copy, constants, &scalar) != 0;
@@ -2581,6 +2591,9 @@ impl dyn InlineEnv + '_ {
         {
             *copy = folded;
         }
+        // Generic copies retain their joins until the site's facts have
+        // had their chance to remove them. Thread only the surviving exits.
+        self.thread_copy(copy)
     }
 
     /// Folds what `body` reads of built-once data (`crate::static_data`):

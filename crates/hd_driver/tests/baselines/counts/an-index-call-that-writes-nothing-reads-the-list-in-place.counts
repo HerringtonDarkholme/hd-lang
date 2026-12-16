@@ -48,3 +48,5 @@ impl Stack:
 
     fn read_drain(&self) -> usize:
         self.items[self.drain()].home
+> app/main/impl Stack.read_drain
+>   release counted reference (overwritten)

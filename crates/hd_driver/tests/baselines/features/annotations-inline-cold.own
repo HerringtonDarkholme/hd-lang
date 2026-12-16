@@ -328,9 +328,9 @@ fn check(xs: List[string], at: usize) -> string:
 >   %25 = Block - : ()
 >   %26 = Block - : ()
 >   %27 = Read copy [$0 .len] : usize
->   %28 = Break L1 %27 : never
->   %29 = Block - : usize
->   %30 = Scope %29 [] : usize
+>   %28 = Break L1 - : never
+>   %29 = Block - : ()
+>   %30 = Scope %29 [] : ()
 >   %31 = Block - : ()
 >   %32 = Unreachable  : never
 >   %33 = Block - : never

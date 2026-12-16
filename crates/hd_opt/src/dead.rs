@@ -25,6 +25,10 @@
 //!   whose block runs only reads, constructors, coercions, blocks and
 //!   `Break`s to blocks inside it has no effect, and goes whole when its
 //!   value is unused.
+//! - An unused no-drop Scope/If/Match result is a dead PHI even when its
+//!   computation has effects. Only its carried values go; the same worklist
+//!   releases those operands while all control, suites and statements stay.
+//!   Roots, live loan values and shared block results remain demanded.
 //! - An allocation nothing reads goes with the stores that only carry it
 //!   (#3022): a list literal, a struct update, and a closure, whose
 //!   environment is an allocation too. This is LLVM `InstCombine`'s removal
@@ -55,6 +59,9 @@
 //! once, a closure's sub-body pushed once when its last maker goes; one
 //! pass over the row tables. O(instructions + operand words + locals +
 //! sub-bodies + capture rows).
+//! Result demand adds one Break bucket and constant work per structural
+//! block edge, with 9 bytes per row plus 4 per Break of scratch storage
+//! where typed joins occur (5 bytes per row otherwise); no native recursion.
 
 mod allocations;
 pub use allocations::remove as allocations;
@@ -62,6 +69,7 @@ use hd_base::HashMap;
 use hd_tir::ir::{Body, NONE, Op, PlaceRoot, Proj, ReadMode, Ref, Tag, Word, slots, u32_of};
 use hd_types::Ty;
 
+mod results;
 #[cfg(test)]
 mod tests;
 
@@ -90,10 +98,16 @@ fn charge_n(k: usize) {
 /// same-value coercion, a constructor, a closure whose captured locals
 /// hold no `Drop` value, or an item's function value. A map literal
 /// hashes its keys, which may run any code, so it is no such value.
-fn inert_value(b: &Body, i: usize, drops: &dyn Fn(Ty) -> bool) -> bool {
+fn inert_value(
+    b: &Body,
+    i: usize,
+    drops: &dyn Fn(Ty) -> bool,
+    access: &dyn Fn(&Body, usize) -> bool,
+) -> bool {
     match b.tags[i] {
         Tag::Read | Tag::Ref => {
-            (b.tags[i] == Tag::Ref || b.data[i][1] != ReadMode::Move as u32)
+            !access(b, i)
+                && (b.tags[i] == Tag::Ref || b.data[i][1] != ReadMode::Move as u32)
                 && b.decode_place(b.data[i][0]).is_some_and(|p| {
                     let root = match p.root {
                         PlaceRoot::Local(l) => b.local_ty.get(l.idx()).copied(),
@@ -139,6 +153,10 @@ fn captures(b: &Body, i: usize) -> std::ops::Range<usize> {
 struct Sweep {
     gone: Vec<bool>,
     uses: Vec<u32>,
+    /// Structural consumers are distinct from value uses. A discarded join
+    /// never changes a block another control operation also runs.
+    block_users: Vec<u32>,
+    continued: Vec<bool>,
     reads: Vec<u32>,
     /// Per sub-body, the `Closure` rows that make it and remain.
     makers: Vec<u32>,
@@ -151,14 +169,24 @@ struct Sweep {
 
 /// Deletes the dead code of `b` ([`self`]); `quiet` says whether a call
 /// has no effect a caller sees, so it goes when its result is unused, and
-/// `drops` whether a value of a type may hold a `Drop` value. Returns
-/// whether it deleted anything.
-pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty) -> bool) -> bool {
+/// `drops` whether a value of a type may hold a `Drop` value. `access`
+/// marks a `Read`/`Ref` whose runtime check is observable even if its scalar
+/// result is unused, and a join whose counted value must stay materialized.
+/// Both effects are independent of user `Drop`.
+/// Returns whether it deleted anything.
+pub fn run(
+    b: &mut Body,
+    quiet: &dyn Fn(&Body, usize) -> bool,
+    drops: &dyn Fn(Ty) -> bool,
+    access: &dyn Fn(&Body, usize) -> bool,
+) -> bool {
     let n = b.len();
     let locals = b.local_ty.len();
     let mut d = Sweep {
         gone: vec![false; n],
         uses: vec![0u32; n],
+        block_users: vec![0u32; n],
+        continued: vec![false; n],
         // Per local: the places that read it (any but a store into it).
         reads: vec![0u32; locals],
         makers: vec![0u32; b.sub_root.len()],
@@ -169,11 +197,19 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
     };
     // Per local: its stores.
     let mut stores: HashMap<u32, Vec<u32>> = HashMap::default();
+    let mut has_results = false;
     for &l in &b.cap_local {
         d.reads[l.idx()] = u32::MAX;
     }
     for i in 0..n {
         charge();
+        has_results |= results::join(b, i);
+        if b.tags[i] == Tag::Continue {
+            let block = b.label_inst[b.data[i][0] as usize];
+            if let Some(continued) = d.continued.get_mut(block as usize) {
+                *continued = true;
+            }
+        }
         // A loan's operands are no uses: it goes with its value.
         if b.tags[i] == Tag::LoanBegin
             && let Some(v) = Ref(b.data[i][0]).as_inst()
@@ -191,6 +227,11 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
             *m += 1;
         }
         slots(b, i, |_, v, w| {
+            if w == Word::Block
+                && let Some(users) = d.block_users.get_mut(v as usize)
+            {
+                *users += 1;
+            }
             if matches!(w, Word::Value(_) | Word::Provider | Word::ProviderRef)
                 && let Some(v) = Ref(v).as_inst()
                 && let Some(u) = d.uses.get_mut(v.0 as usize)
@@ -253,13 +294,13 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
             // using it does.
             Tag::Closure => {
                 charge_n(captures(b, i).len());
-                inert[i] = d.uses[i] > 0 && inert_value(b, i, drops);
+                inert[i] = d.uses[i] > 0 && inert_value(b, i, drops, access);
             }
-            _ => inert[i] = inert_value(b, i, drops),
+            _ => inert[i] = inert_value(b, i, drops, access),
         }
     }
     // A `Scope` whose block leaves only to blocks inside it.
-    let sealed = |i: usize| {
+    let sealed = |b: &Body, i: usize| {
         let blk = b.data[i][0] as usize;
         b.tags[i] == Tag::Scope && inert[i] && reach.get(blk).is_some_and(|&r| r as usize <= blk)
     };
@@ -294,11 +335,25 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
         !root[i]
             && !checked(b, d, i)
             && ((!matches!(b.tags[i], Tag::Block | Tag::Scope | Tag::Break) && inert[i])
-                || sealed(i)
+                || sealed(b, i)
                 || (b.tags[i] == Tag::Call && quiet(b, i)))
     };
+    let values = has_results.then(|| results::Index::new(b)).flatten();
+    let discardable = |b: &Body, d: &Sweep, i: usize| {
+        !root[i]
+            && !checked(b, d, i)
+            && values.as_ref().is_some_and(|_| {
+                results::join(b, i)
+                    && !access(b, i)
+                    && results::Index::can_discard(b, d, i, &root, drops)
+            })
+    };
     d.work = (0..n)
-        .filter(|&i| d.uses[i] == 0 && b.tags[i] != Tag::Block && deletable(b, &d, i))
+        .filter(|&i| {
+            d.uses[i] == 0
+                && b.tags[i] != Tag::Block
+                && (deletable(b, &d, i) || discardable(b, &d, i))
+        })
         .map(u32_of)
         .collect();
     // Locals no place reads: each store goes with its value.
@@ -327,11 +382,17 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
             }
         } else if let Some(i) = d.work.pop() {
             let i = i as usize;
-            if d.gone[i] || d.uses[i] != 0 || !deletable(b, &d, i) {
+            if d.gone[i] || d.uses[i] != 0 {
                 continue;
             }
-            delete(b, i, &mut d);
-            changed = true;
+            if deletable(b, &d, i) {
+                delete(b, i, &mut d);
+                changed = true;
+            } else if discardable(b, &d, i)
+                && let Some(values) = &values
+            {
+                changed |= values.discard(b, &mut d, i);
+            }
         } else {
             break;
         }
@@ -395,14 +456,7 @@ fn delete(b: &Body, i: usize, d: &mut Sweep) {
         }
         slots(b, i, |_, v, w| match w {
             Word::Value(_) | Word::Provider | Word::ProviderRef => {
-                if let Some(v) = Ref(v).as_inst()
-                    && let Some(u) = d.uses.get_mut(v.0 as usize)
-                {
-                    *u -= 1;
-                    if *u == 0 {
-                        d.work.push(v.0);
-                    }
-                }
+                release_value(v, d);
             }
             // What a deleted `Scope` or block runs goes with it.
             Word::Block | Word::Inst => {
@@ -425,4 +479,27 @@ fn delete(b: &Body, i: usize, d: &mut Sweep) {
             }
         }
     }
+}
+
+/// Release exactly one counted value operand, whether its instruction goes
+/// or only a join's unused result goes. Each edge is released once.
+fn release_value(word: u32, d: &mut Sweep) {
+    if let Some(value) = Ref(word).as_inst()
+        && let Some(uses) = d.uses.get_mut(value.0 as usize)
+    {
+        *uses -= 1;
+        if *uses == 0 {
+            d.work.push(value.0);
+        }
+    }
+}
+
+/// Internal fixtures without runtime-checked access types.
+#[cfg(test)]
+fn run_plain(
+    b: &mut Body,
+    quiet: &dyn Fn(&Body, usize) -> bool,
+    drops: &dyn Fn(Ty) -> bool,
+) -> bool {
+    run(b, quiet, drops, &|_, _| false)
 }

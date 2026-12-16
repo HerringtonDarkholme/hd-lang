@@ -151,14 +151,14 @@
     ;; 55 |     let sum = count_or_zero(xs)
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    block
-      local.get $t0
-      i32.eqz
-      br_if 0
-      i32.const 1
-      local.set $sum
-    end
+    local.tee $t0
+    i32.eqz
+    local.set $sum
+    i32.const 0
+    i32.const 1
+    local.get $sum
+    select
+    local.set $sum
     ;; 56 |     for i in 0..n:
     i32.const 0
     local.set $t1

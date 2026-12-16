@@ -94,39 +94,42 @@
         i32.eqz
         if
           block
-            local.get $t6
-            i32.eqz
-            br_if 0
-            local.get $t6
-            local.get $t0
-            i32.load $heap offset=12
-            local.get $t0
-            i32.load $heap offset=16
-            i32.sub
-            i32.gt_u
-            if
-              local.get $t0
-              i32.const 8
-              i32.add
+            block
               local.get $t6
-              call $"impl TextBuffer #2.grow_bytes"
+              i32.eqz
+              br_if 1
+              local.get $t6
+              local.get $t0
+              i32.load $heap offset=12
+              local.get $t0
+              i32.load $heap offset=16
+              i32.sub
+              i32.gt_u
+              if
+                local.get $t0
+                i32.const 8
+                i32.add
+                local.get $t6
+                call $"impl TextBuffer #2.grow_bytes"
+              end
+              local.get $t0
+              i32.load $heap offset=16
+              local.set $t1
+              local.get $t0
+              i32.load $heap offset=8
+              local.get $t1
+              i32.add
+              local.get $t7
+              local.get $t6
+              call $rt:memory_copy/0/0
+              local.get $t0
+              local.get $t0
+              i32.load $heap offset=16
+              local.get $t6
+              i32.add
+              i32.store $heap offset=16
+              br 1
             end
-            local.get $t0
-            i32.load $heap offset=16
-            local.set $t1
-            local.get $t0
-            i32.load $heap offset=8
-            local.get $t1
-            i32.add
-            local.get $t7
-            local.get $t6
-            call $rt:memory_copy/0/0
-            local.get $t0
-            local.get $t0
-            i32.load $heap offset=16
-            local.get $t6
-            i32.add
-            i32.store $heap offset=16
           end
         end
         i32.const 0

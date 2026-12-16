@@ -110,9 +110,9 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %61 = Block - : ()
 >   %62 = Block - : ()
 >   %63 = Read copy [$3 .len] : usize
->   %64 = Break L6 %63 : never
->   %65 = Block - : usize
->   %66 = Scope %65 [] : usize
+>   %64 = Break L6 - : never
+>   %65 = Block - : ()
+>   %66 = Scope %65 [] : ()
 >   %67 = Block - : ()
 >   %68 = Unreachable  : never
 >   %69 = Block - : never

@@ -244,3 +244,80 @@ fn a_scrutinee_used_after_the_match_stays_built() {
     assert_eq!(run(&mut body, &|_| true, Symbol::from_raw(2)), Ok(false));
     assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Match).count(), 1);
 }
+
+/// One wide decision with independently returning predecessors: both axes
+/// grow together, so a per-exit scan of all cases would be quadratic.
+fn wide_returning_constructor_match(width: u32) -> Body {
+    let mut b = TirBuilder::new(DefId::from_raw(91), BodyKind::Fn);
+    let root = b.open_block();
+    let input = b.local(Ty::I32, Symbol::NONE, local_flags::PARAM, N);
+    let label = u32::try_from(b.body().label_inst.len()).unwrap();
+    b.body_mut().label_inst.push(NONE);
+    let producer = b.open_block();
+    for variant in 0..width {
+        let branch = if variant + 1 == width {
+            None
+        } else {
+            let read = b.get(input, ReadMode::Copy, Ty::I32, N);
+            let key = b.const_value(Ty::I32, u64::from(variant));
+            let cond = b.prim(hd_tir::ir::PrimOp::Eq as u32, &[read, key], Ty::BOOL, N);
+            Some((cond, b.open_block()))
+        };
+        let empty = b.refs_record(&[]);
+        let value = b.emit(Tag::NewVariant, variant, empty, Ty::BOOL, N);
+        b.emit(Tag::Break, label, value.0, Ty::NEVER, N);
+        if let Some((cond, branch)) = branch {
+            let branch = b.close_block(branch, None, Ty::NEVER, N);
+            let arms = b.refs_record(&[branch, Ref(NONE)]);
+            b.emit(Tag::If, cond.0, arms, Ty::VOID, N);
+        }
+    }
+    let producer = b.close_block(producer, None, Ty::BOOL, N);
+    b.body_mut().label_inst[label as usize] = producer.0;
+    let scope = b.open_scope();
+    let value = b.close_scope(scope, producer, Ty::BOOL, N);
+    let mut arms = Vec::new();
+    for _ in 0..width {
+        let arm = b.open_block();
+        arms.push(b.close_block(arm, None, Ty::VOID, N));
+    }
+    let decision = b.open_block();
+    let mut cases = Vec::new();
+    for variant in 0..width {
+        let leaf = b.open_block();
+        b.emit(Tag::ToArm, variant, NONE, Ty::NEVER, N);
+        let leaf = b.close_block(leaf, None, Ty::NEVER, N);
+        cases.extend([variant, leaf.0]);
+    }
+    cases.push(NONE);
+    let cases = b.body_mut().push_record(&cases);
+    b.emit(Tag::SwitchTag, value.0, cases, Ty::NEVER, N);
+    let decision = b.close_block(decision, None, Ty::NEVER, N);
+    let mut blocks = vec![decision];
+    blocks.extend(arms);
+    let blocks = b.refs_record(&blocks);
+    b.emit(Tag::Match, value.0, blocks, Ty::VOID, N);
+    let root = b.close_block(root, None, Ty::VOID, N);
+    // As in matches_after, the enum's identity is opaque to this pass.
+    // ruled out: this generated valid-IR fixture must finish; a builder error fails the test.
+    b.finish(root, &[]).expect("wide returning predecessors")
+}
+
+#[test]
+fn wide_cases_and_returning_edges_have_linear_counted_work() {
+    let mut previous = None;
+    for width in [100, 1000] {
+        let mut body = wide_returning_constructor_match(width);
+        WORK.with(|w| w.set(0));
+        assert_eq!(run(&mut body, &|_| true, Symbol::NONE), Ok(true));
+        let work = WORK.with(std::cell::Cell::get);
+        assert!(work > 0);
+        assert!(!body.tags.contains(&Tag::Match));
+        assert!(!body.tags.contains(&Tag::SwitchTag));
+        assert!(!body.tags.contains(&Tag::NewVariant));
+        if let Some(old) = previous {
+            assert!(work <= 11 * old, "wide cases/edges {old} -> {work}");
+        }
+        previous = Some(work);
+    }
+}

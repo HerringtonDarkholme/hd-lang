@@ -1,0 +1,81 @@
+# @dump: own stdout
+# @build: std dev | std release | std release checked
+# An unused scalar join loses its value, not its writes or cleanup.
+# An ignored owned or counted result still runs its drop.
+use std.meta.inline
+use std.rt.Drop
+use std.rt.cycle.marking
+
+struct Trace:
+    digits: usize
+    seen: usize
+
+@inline(.Never)
+fn stamp(trace: *mut Trace, digit: usize) -> void:
+    trace.digits = trace.digits * 10 + digit
+
+struct Guard:
+    trace: *mut Trace
+    digit: usize
+
+impl !Copy for Guard
+
+impl Drop for Guard:
+    fn drop(&mut self) -> void:
+        if !marking():
+            stamp(self.trace, self.digit)
+
+@inline(.Never)
+fn hold(guard: &Guard, trace: *mut Trace) -> void:
+    trace.seen += guard.digit
+
+@inline(.Always)
+fn decide(first: bool, trace: *mut Trace) -> i32:
+    stamp(trace, 1)
+    if first:
+        stamp(trace, 2)
+        return +7
+    stamp(trace, 3)
+    +9
+
+@inline(.Always)
+fn guarded(first: bool, trace: *mut Trace) -> i32:
+    guard := Guard { trace: trace, digit: 9 }
+    value := decide(first, trace)
+    hold(&guard, trace)
+    value
+
+@inline(.Always)
+fn owned(first: bool, trace: *mut Trace) -> Guard:
+    stamp(trace, 4)
+    if first:
+        return Guard { trace: trace, digit: 5 }
+    Guard { trace: trace, digit: 6 }
+
+@inline(.Always)
+fn counted(first: bool, trace: *mut Trace) -> *mut Guard:
+    stamp(trace, 7)
+    if first:
+        return box(Guard { trace: trace, digit: 8 })
+    box(Guard { trace: trace, digit: 9 })
+
+pub fn main() -> void $ Console:
+    trace := box(Trace { digits: 0, seen: 0 })
+    _ := guarded(true, trace)
+    println("${trace.digits} ${trace.seen}")
+    trace.digits = 0
+    trace.seen = 0
+    _ := guarded(false, trace)
+    println("${trace.digits} ${trace.seen}")
+    trace.digits = 0
+    _ := owned(true, trace)
+    println("${trace.digits}")
+    trace.digits = 0
+    _ := owned(false, trace)
+    println("${trace.digits}")
+    trace.digits = 0
+    _ := counted(true, trace)
+    println("${trace.digits}")
+    trace.digits = 0
+    _ := counted(false, trace)
+    println("${trace.digits}")

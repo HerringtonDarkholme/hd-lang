@@ -668,7 +668,7 @@ fn fold_known(
 
 // Typed constants use the same sign-extended representation as folded
 // integer primitives. Arithmetic itself wraps at the emitted result width.
-fn mapped_bits(ty: Ty, bits: u64) -> Option<u64> {
+pub(crate) fn mapped_bits(ty: Ty, bits: u64) -> Option<u64> {
     Some(match *Prim::ALL.get(ty.0 as usize)? {
         Prim::I8 => ((bits << 56).cast_signed() >> 56).cast_unsigned(),
         Prim::I16 => ((bits << 48).cast_signed() >> 48).cast_unsigned(),

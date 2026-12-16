@@ -411,10 +411,8 @@
           block
             block
               block
-                block
     ;; (no span)
-                  br 1
-                end
+                br 2
               end
               br 1
             end
@@ -422,17 +420,14 @@
           block
             block
               block
-                block
-                  local.get $self
-                  i64.load $heap
-                  local.get $other
-                  i64.load $heap
-                  i64.eq
-                  br_if 1
-                  br 2
-                end
+                local.get $self
+                i64.load $heap
+                local.get $other
+                i64.load $heap
+                i64.eq
+                br_if 2
+                br 1
               end
-              br 1
             end
             block
               br 4
@@ -444,26 +439,21 @@
           local.set $self
           block
             block
-              block
-                block
-                  local.get $other
-                  i32.const 8
-                  i32.add
-                  local.set $other
-                  local.get $self
-                  i64.load $heap
-                  local.get $other
-                  i64.load $heap
-                  i64.eq
-                  br_if 1
-                  br 2
-                end
-              end
+              local.get $other
+              i32.const 8
+              i32.add
+              local.set $other
+              local.get $self
+              i64.load $heap
+              local.get $other
+              i64.load $heap
+              i64.eq
+              br_if 3
               br 1
             end
-            block
-              br 4
-            end
+          end
+          block
+            br 3
           end
           br 1
         end
@@ -490,16 +480,16 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 819 ;; &"Pair"
-      i32.const 4
-      local.set $shape.name.1
-      local.set $shape.name.0
       block
+        i32.const 819 ;; &"Pair"
+        i32.const 4
+        local.set $shape.name.1
+        local.set $shape.name.0
         block
-          br 1
+          block
+            br 1
+          end
         end
-      end
-      block
         block
           br 1
         end
