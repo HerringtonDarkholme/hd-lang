@@ -88,6 +88,7 @@ mod edit_script;
 #[cfg(unix)]
 mod fifo;
 mod fixing;
+mod fmt_links;
 mod host_traits;
 #[cfg(unix)]
 mod http_server;

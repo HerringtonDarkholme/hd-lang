@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd fmt` follows source symlinks, including links outside the package
+  (#3175). It used to replace a file link with a formatted copy. Make a
+  local copy first if the shared source must stay unchanged. Scripts
+  reading `hd fmt --check` should expect the resolved target path for
+  linked sources. Repair or remove dangling `.hd` links before formatting.
+
 ## v0.0.12 — 2026-12-16
 
 - `Deserializer.begin_data` now takes one borrowed `&VariantInfo`, not a
