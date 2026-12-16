@@ -215,6 +215,7 @@ impl Regex:
             done,
             true,
             filter.literal != "",
+            filter.inner >= 0,
         )
         reverse := new_dfa(built.reverse, &built.classes, &built.reps, done, 0, false, false)
         .Ok(
@@ -2009,6 +2010,7 @@ struct Prefilter:
     lo: usize
     hi: i64
     firsts: List[u64]
+    inner: i32 = -1
 
 # What every match of a piece of the tree has, in bytes: at least `min`
 # and at most `max` of them (`max` -1 for no bound); `exact`, its text when
@@ -2036,7 +2038,43 @@ fn prefilter(node: &Node) -> Prefilter:
     if count_bits(&firsts) >= 128:
         # A set this full skips too little to pay for testing each byte.
         firsts = []
-    Prefilter { literal: summary.literal, lo: usize(summary.lo), hi: summary.hi, firsts: firsts }
+    let inner: i32 = -1
+    if summary.hi < 0 && firsts.len() == 4 && firsts[2] == 0 && firsts[3] == 0:
+        inner = inner_byte(node, &firsts)
+    Prefilter {
+        literal: summary.literal,
+        lo: usize(summary.lo),
+        hi: summary.hi,
+        firsts: firsts,
+        inner: inner,
+    }
+
+# regex-automata's ReverseInner with a one-state reverse prefix scan.
+# A nonempty unbounded run of an ASCII class followed by a literal
+# outside the class cannot span an earlier occurrence of that literal.
+# The first-byte set is exact for such a class. Check only the two
+# leading nodes and reuse the summary's bitmap.
+fn inner_byte(node: &Node, firsts: &List[u64]) -> i32:
+    match node:
+        .Concat(items) =>
+            if items.len() < 2:
+                return -1
+            match &items[0]:
+                .Repeat(body, min, max, _) =>
+                    if min == 0 || max.is_some():
+                        return -1
+                    match &*body:
+                        .Class(_, _) => pass
+                        _ => return -1
+                _ => return -1
+            match &items[1]:
+                .Literal(ch) =>
+                    byte := char_scalar(ch)
+                    if byte < 128 && (firsts[usize(byte / 64)] >> u64(byte % 64)) & 1 == 0:
+                        return i32(byte)
+                _ => pass
+        _ => pass
+    -1
 
 # The offsets of the two rarest bytes among the first 255 of `literal`,
 # the first the rarer, as memchr's packed pair picks them
@@ -2485,6 +2523,8 @@ struct Vm:
     one_pass: bool
     # The work of the last call: Pike VM searches the backtracker sent on
     # for want of visited bits, threads the Pike VM added, and rows it copied.
+    # Failed inner candidates that sent the search back to the full DFA.
+    inner_retries: usize = 0
     fallbacks: usize
     threads: usize
     copies: usize
@@ -2604,6 +2644,7 @@ fn ready(vm: &mut Vm, text: string, slot_count: usize, first: i64) -> void:
     vm.hit = first
     vm.near_from = 0
     vm.near_until = -1
+    vm.inner_retries = 0
     vm.fallbacks = 0
     vm.threads = 0
     vm.copies = 0
@@ -3818,6 +3859,7 @@ fn new_dfa(
     accept: usize,
     forward: bool,
     tagged: bool,
+    inner: bool = false,
 ) -> *mut Dfa:
     count := graph.at.len() - 1
     edges := graph.to.len()
@@ -3855,7 +3897,10 @@ fn new_dfa(
             },
         }
     )
-    for variant in [true, false]:
+    # The third start enters the pattern at node zero without the
+    # unanchored restart edges. The required class already consumed
+    # at least one byte before any contextual assertion can be reached.
+    for variant in 0..(if inner: 3 else: 2):
         let mut set: List[usize] = []
         _ := close(
             &dfa.graph,
@@ -3866,9 +3911,9 @@ fn new_dfa(
             dfa.forward,
             &mut set,
             0,
-            start,
-            forward && variant,
-            !forward && variant,
+            if variant == 2: 0 else: start,
+            forward && variant == 0,
+            !forward && variant == 0,
         )
         if !forward:
             set.sort()
@@ -3890,8 +3935,8 @@ fn reset(dfa: *mut Dfa) -> void:
         dfa.table[slot] = 0
         slot += 1
     dfa.start_codes.clear()
-    dfa.start_codes.push(unknown())
-    dfa.start_codes.push(unknown())
+    for _ in 0..dfa.starts.len():
+        dfa.start_codes.push(unknown())
     let empty: List[usize] = []
     _ := intern(dfa, &empty)
 
@@ -4119,18 +4164,17 @@ fn ends_matching(dfa: *mut Dfa, id: usize, begin: bool, end: bool) -> bool:
 # the end of the first match seen (hybrid/search.rs, find_fwd). Each byte
 # costs one table read until a special state, and the prefilter's literal
 # moves the search over the text a match cannot start in.
-fn forward_end(vm: &mut Vm, from: usize, earliest: bool) -> i64:
+fn forward_end(vm: &mut Vm, from: usize, earliest: bool, anchored: bool) -> i64:
     dfa := vm.forward
-    dfa.cleared = false
     text := vm.text
     size := vm.size
     let at = from
-    if vm.filtered:
+    if vm.filtered && !anchored:
         first := next_start(vm, from)
         if first < 0:
             return -1
         at = usize(first)
-    let code = start_code(dfa, if at == 0: 0 else: 1)
+    let code = start_code(dfa, if anchored: 2 else if at == 0: 0 else: 1)
     stride := dfa.stride
     stop := special()
     let found: i64 = -1
@@ -4219,7 +4263,29 @@ fn search(vm: &mut Vm, from: usize, earliest: bool) -> bool:
         return run(vm, from, earliest, -1)
     if vm.program.anchored && from > 0:
         return false
-    end := forward_end(vm, from, earliest)
+    vm.forward.cleared = false
+    # cost: one literal seek, one backward class run and at most one
+    # anchored attempt per search. A false candidate falls through to
+    # ordinary search once, even on overlapping or repeated near misses.
+    if vm.filter.inner >= 0:
+        let candidate = bytes_index(vm.text, from, u8(vm.filter.inner))
+        if candidate == vm.size:
+            return false
+        while candidate > from:
+            byte := bytes_at(vm.text, candidate - 1)
+            if (vm.filter.firsts[usize(byte / 64)] >> u64(byte % 64)) & 1 == 0:
+                break
+            candidate -= 1
+        confirmed := forward_end(vm, candidate, earliest, true)
+        if confirmed == -2:
+            return run(vm, from, earliest, -1)
+        if confirmed >= 0:
+            if !earliest:
+                vm.found[0] = i64(candidate)
+                vm.found[1] = confirmed
+            return true
+        vm.inner_retries += 1
+    end := forward_end(vm, from, earliest, false)
     if end == -2:
         return run(vm, from, earliest, -1)
     if end < 0:
@@ -4535,8 +4601,27 @@ tests:
         assert(!reads("[^a]", "a"))
         assert(reads("[ab][é€]", "a€"))
 
+    it("one false inner candidate falls back once regardless of later misses"):
+        regex := Regex::new("[a-z]+:[0-9]").expect("pattern")
+        assert_equal(regex.forward.starts.len(), 3)
+        for length in [1, 30, 3000]:
+            misses := "abc:x ".repeat(length)
+            assert_equal(regex.find(misses + "def:7").expect("match").text, "def:7")
+            assert_equal(regex.idle.inner_retries, 1)
+            assert(regex.find(misses).is_none())
+            assert_equal(regex.idle.inner_retries, 1)
+        for pattern in ["[ab:]+:", "[a-z]*:", "[a-z]{1,3}:", "[éa]+:", "[^:]+:"]:
+            other := Regex::new(pattern).expect("pattern")
+            assert_equal(other.forward.starts.len(), 2, reason=pattern)
+
     it("the lazy DFA finds what the Pike VM finds from every start"):
         cases := [
+            ("[a-z]+:[0-9]", "😀abc:4éx:9"),
+            ("[a-z]+?:x", "éabc:xx:x"),
+            ("[a-c]{2,}:x", "a:x😀abc:x"),
+            ("[ab]+:(ab|a)", ":ab:ab"),
+            ("[ab:]+:x", "aa:b:x"),
+            ("[ab]+:x", "éaaaa"),
             ("a+", "baab"),
             ("a+?", "baab"),
             ("(a|ab)(c|bcd)", "xabcd"),
@@ -4583,10 +4668,14 @@ tests:
                 )
 
     it("a full cache clears once in a search, then the Pike VM runs it"):
-        text := "abaababbbaabababbbaaabbabababbaabbbab"
+        text := "aa:abaababbbaabababbbaaabbabababbaabbbab"
         # The first pattern's forward DFA grows a state for each set of
         # places an `a` was seen at, and the second's reverse DFA does.
-        for (pattern, ahead) in [("[ab]*a[ab]{4}", true), ("[ab]{4}a[ab]*", false)]:
+        for (pattern, ahead) in [
+            ("[ab]*a[ab]{4}", true),
+            ("[ab]{4}a[ab]*", false),
+            ("[a]+:.*a[ab]{4}", true),
+        ]:
             regex := match Regex::new(pattern):
                 .Ok(regex) => regex
                 .Err(_) => panic("pattern $pattern")

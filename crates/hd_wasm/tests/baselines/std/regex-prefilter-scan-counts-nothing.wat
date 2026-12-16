@@ -7,21 +7,21 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 37 funcref))
+  (import "fixture" "table0" (table $table0 39 funcref))
   (func $next_start (param $t0 i32) (param $t5 i32) (result i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32)
     block
     ;; (no span)
       local.get $t0
-      i32.load $heap offset=80
+      i32.load $heap offset=88
       local.set $t1
       local.get $t0
-      i32.load $heap offset=4
+      i32.load $heap offset=44
       local.set $t2
       local.get $t0
-      i32.load $heap offset=16
+      i32.load $heap offset=56
       local.set $t3
       local.get $t0
-      i64.load $heap offset=8
+      i64.load $heap offset=48
       local.set $t4
       loop
         local.get $t2
@@ -44,7 +44,7 @@
               i32.eqz
               if
                 local.get $t0
-                i64.load $heap offset=48
+                i64.load $heap offset=16
                 i64.const 0
                 i64.lt_s
                 i32.eqz
@@ -54,16 +54,16 @@
               return
             end
             local.get $t0
-            i64.load $heap offset=48
+            i64.load $heap offset=16
             i32.wrap_i64
             local.get $t4
             i32.wrap_i64
             i32.sub
             local.set $t5
             local.get $t0
-            i32.load $heap offset=72
+            i32.load $heap offset=80
             local.get $t0
-            i32.load $heap offset=76
+            i32.load $heap offset=84
             local.set $t6
             local.set $t7
             block
@@ -99,7 +99,7 @@
           end
         end
         local.get $t0
-        i32.load $heap offset=28
+        i32.load $heap offset=68
         i32.eqz
         if
           local.get $t5
@@ -109,16 +109,16 @@
         local.get $t5
         local.set $t6
         local.get $t0
-        i32.load $heap offset=72
+        i32.load $heap offset=80
         local.get $t0
-        i32.load $heap offset=76
+        i32.load $heap offset=84
         local.set $t7
         local.set $t8
         local.get $t0
-        i32.load $heap offset=28
+        i32.load $heap offset=68
         local.set $t9
         local.get $t0
-        i32.load $heap offset=20
+        i32.load $heap offset=60
         local.set $t10
         local.get $t1
         local.get $t7
@@ -142,11 +142,11 @@
               local.get $t9
               i32.ge_u
               if
-                i32.const 3872 ;; &"index-out-of-bounds"
+                i32.const 4109 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 3891 ;; &"list index out of bounds"
+                i32.const 4128 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 31
+                i32.const 33
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -199,11 +199,11 @@
               local.get $t9
               i32.ge_u
               if
-                i32.const 3872 ;; &"index-out-of-bounds"
+                i32.const 4109 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 3891 ;; &"list index out of bounds"
+                i32.const 4128 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 31
+                i32.const 33
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -265,14 +265,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 96
     i32.sub
     local.tee $self.cursor.text.1
     global.set $stack
@@ -286,7 +286,7 @@
     local.get $self.cursor.text.1
     i32.load $heap offset=4
     local.get $self.cursor.text.1
-    i32.load $heap offset=40
+    i32.load $heap offset=48
     local.get $self.cursor.text.1
     i32.load $heap offset=8
     local.get $self.cursor.text.1
@@ -302,25 +302,27 @@
     local.get $self.cursor.text.1
     i32.load $heap offset=36
     local.get $self.cursor.text.1
-    i32.load $heap offset=44
-    local.get $self.cursor.text.1
-    i32.load $heap offset=48
+    i32.load $heap offset=40
     local.get $self.cursor.text.1
     i32.load $heap offset=52
     local.get $self.cursor.text.1
     i32.load $heap offset=56
     local.get $self.cursor.text.1
-    i32.load $heap offset=64
+    i32.load $heap offset=60
     local.get $self.cursor.text.1
-    i32.load $heap offset=68
+    i32.load $heap offset=64
     local.get $self.cursor.text.1
     i32.load $heap offset=72
     local.get $self.cursor.text.1
     i32.load $heap offset=76
     local.get $self.cursor.text.1
-    i32.load8_u $heap offset=80
+    i32.load $heap offset=80
     local.get $self.cursor.text.1
-    i32.const 88
+    i32.load $heap offset=84
+    local.get $self.cursor.text.1
+    i32.load8_u $heap offset=88
+    local.get $self.cursor.text.1
+    i32.const 96
     i32.add
     global.set $stack
     ;; ...

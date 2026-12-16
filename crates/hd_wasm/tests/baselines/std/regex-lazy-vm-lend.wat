@@ -11,24 +11,24 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 21 funcref))
+  (import "fixture" "table0" (table $table0 23 funcref))
   (func $"impl SearchCursor.next" (param $t0 i32) (result i32) (local $t1 i64) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
-    i32.load8_u $heap offset=80
+    i32.load8_u $heap offset=88
     if
       i32.const 0
       return
     end
     local.get $t0
-    i32.load $heap offset=76
+    i32.load $heap offset=84
     i32.eqz
     if
       local.get $t0
       local.get $t0
-      i32.load $heap offset=64
+      i32.load $heap offset=72
       local.get $t0
-      i32.load $heap offset=68
+      i32.load $heap offset=76
       i32.const 0
       call $"impl Regex.first_literal_at"
       local.tee $t1
@@ -37,14 +37,14 @@
       if
         local.get $t0
         i32.const 1
-        i32.store8 $heap offset=80
+        i32.store8 $heap offset=88
         i32.const 0
         return
       end
       local.get $t0
-      i32.load $heap offset=64
+      i32.load $heap offset=72
       local.get $t0
-      i32.load $heap offset=68
+      i32.load $heap offset=76
       local.set $t2
       local.tee $t3
       global.get $heap_floor
@@ -54,7 +54,7 @@
         call $retain
       end
       local.get $t0
-      i32.load $heap offset=72
+      i32.load $heap offset=80
       local.set $t4
       local.get $t0
       local.get $t3
@@ -64,7 +64,7 @@
       call $"impl Regex.take"
       local.set $t2
       local.get $t0
-      i32.const 76
+      i32.const 84
       i32.add
       local.tee $t3
       i32.load $heap
@@ -112,7 +112,7 @@
       end
     end
     local.get $t0
-    i32.const 76
+    i32.const 84
     i32.add
     local.tee $t4
     local.set $t2
@@ -143,7 +143,7 @@
     i32.eqz
     if
       local.get $t0
-      i32.load $heap offset=76
+      i32.load $heap offset=84
       local.set $t4
       block
         block
@@ -170,9 +170,9 @@
           end
           local.get $t4
           i32.const 0
-          i32.store8 $heap offset=280
+          i32.store8 $heap offset=292
           local.get $t4
-          i32.const 72
+          i32.const 80
           i32.add
           local.tee $t2
           i32.load $heap
@@ -229,7 +229,7 @@
         end
       end
       local.get $t0
-      i32.const 76
+      i32.const 84
       i32.add
       local.tee $t2
       i32.load $heap
@@ -277,7 +277,7 @@
       end
       local.get $t0
       i32.const 1
-      i32.store8 $heap offset=80
+      i32.store8 $heap offset=88
     end
     local.get $t6
   )
@@ -302,7 +302,7 @@
       return
     end
     local.get $t0
-    i32.const 76
+    i32.const 84
     i32.add
     local.tee $t1
     local.set $t2
@@ -324,7 +324,7 @@
       local.get $t3
       i32.load $heap
       local.get $t0
-      i32.load $heap offset=56
+      i32.load $heap offset=64
       local.tee $t0
       local.set $t3
       block
@@ -385,7 +385,7 @@
       return
     end
     local.get $t0
-    i32.const 76
+    i32.const 84
     i32.add
     local.tee $t0
     local.set $t1
@@ -408,44 +408,44 @@
       local.get $t2
       i32.load $heap
       local.tee $t0
-      i32.load $heap offset=248
+      i32.load $heap offset=260
       i32.ge_u
       if
-        i32.const 1928 ;; &"index-out-of-bounds"
+        i32.const 2165 ;; &"index-out-of-bounds"
         i32.const 19
-        i32.const 1947 ;; &"list index out of bounds"
+        i32.const 2184 ;; &"list index out of bounds"
         i32.const 24
-        i32.const 15
+        i32.const 17
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
       local.get $t0
-      i32.load $heap offset=240
+      i32.load $heap offset=252
       i64.load $heap
       i32.wrap_i64
       local.set $t2
       i32.const 1
       local.get $t0
-      i32.load $heap offset=248
+      i32.load $heap offset=260
       i32.ge_u
       if
-        i32.const 1928 ;; &"index-out-of-bounds"
+        i32.const 2165 ;; &"index-out-of-bounds"
         i32.const 19
-        i32.const 1947 ;; &"list index out of bounds"
+        i32.const 2184 ;; &"list index out of bounds"
         i32.const 24
-        i32.const 15
+        i32.const 17
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
       local.get $t0
-      i32.load $heap offset=240
+      i32.load $heap offset=252
       i64.load $heap offset=8
       i32.wrap_i64
       local.set $t1
       local.get $t0
-      i32.load $heap offset=72
+      i32.load $heap offset=80
       local.get $t0
-      i32.load $heap offset=76
+      i32.load $heap offset=84
       local.set $t0
       local.get $t2
       local.get $t1
