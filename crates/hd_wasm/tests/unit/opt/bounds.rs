@@ -826,4 +826,117 @@ const cases = [
             assert!(f.body.len() < 3 * len);
         }
     }
+
+    fn checked_loop(prefix: &[I], tail: &[I], copies: usize) -> Func {
+        use hd_wasm::testing::module::{HEAP, mem};
+        let mut f = Module::default().func("scan", vec![Val::I32; 4], vec![Val::I32]);
+        let guard = [
+            I::LocalGet(2),
+            I::LocalGet(3),
+            I::I32GeU,
+            I::If(Empty),
+            I::Unreachable,
+            I::End,
+        ];
+        for _ in 0..copies {
+            for op in [
+                I::Block(Empty),
+                I::Loop(Empty),
+                I::LocalGet(0),
+                I::LocalGet(1),
+                I::I32GeU,
+                I::BrIf(1),
+                I::LocalGet(0),
+                I::I32Const(1),
+                I::I32Add,
+                I::LocalSet(0),
+            ]
+            .into_iter()
+            .chain(prefix.iter().copied())
+            .chain(guard)
+            .chain([
+                I::I32Const(1024),
+                I::LocalGet(0),
+                I::I32Store(mem(HEAP, 0, 2)),
+            ])
+            .chain(guard)
+            .chain(tail.iter().copied())
+            .chain([I::Br(0), I::End, I::End])
+            {
+                f.op(op);
+            }
+        }
+        f.op(I::LocalGet(0));
+        f
+    }
+
+    #[test]
+    fn rotate_only_checks_the_first_entered_trip() {
+        // The old unconditional backedge also discarded the spare operand.
+        let mut base = checked_loop(&[], &[I::I32Const(9)], 1);
+        base.origins = Some(vec![Some(1); base.body.len()]);
+        let mut fast = base.clone();
+        assert!(hd_wasm::testing::opt::rotate_guard(&mut fast, &mut || {}));
+        assert_eq!(fast.origins.as_ref().map(Vec::len), Some(fast.body.len()));
+        assert_eq!(
+            fast.body
+                .iter()
+                .filter(|i| matches!(i, Ins::Op(I::Unreachable)))
+                .count(),
+            1
+        );
+        node(
+            base,
+            fast,
+            r"
+const cases = [[4,4,9,1],[5,3,1,0],[3,4,0,1],[3,4,1,1],[0,6,2,1],[0,6,2,3],[-4,-1,0,1]];
+",
+        );
+    }
+
+    #[test]
+    fn rotate_keeps_prior_effects_changing_operands_and_continues() {
+        use hd_wasm::testing::module::{HEAP, mem};
+        for mut f in [
+            checked_loop(
+                &[
+                    I::I32Const(1024),
+                    I::LocalGet(0),
+                    I::I32Store(mem(HEAP, 0, 2)),
+                ],
+                &[],
+                1,
+            ),
+            checked_loop(&[I::LocalGet(0), I::LocalSet(2)], &[], 1),
+            checked_loop(&[], &[I::LocalGet(1), I::LocalSet(3)], 1),
+            checked_loop(&[], &[I::LocalGet(0), I::BrIf(0)], 1),
+            checked_loop(
+                &[],
+                &[I::Block(Empty), I::LocalGet(0), I::BrIf(1), I::End],
+                1,
+            ),
+        ] {
+            assert!(!hd_wasm::testing::opt::rotate_guard(&mut f, &mut || {}));
+        }
+    }
+
+    #[test]
+    fn rotate_visits_disjoint_loops_linearly() {
+        for n in [100, 1000] {
+            let mut f = checked_loop(&[], &[], n);
+            let size = f.body.len();
+            let mut visits = 0;
+            assert!(hd_wasm::testing::opt::rotate_guard(&mut f, &mut || {
+                visits += 1;
+            }));
+            assert!(visits <= 5 * size);
+            assert_eq!(
+                f.body
+                    .iter()
+                    .filter(|i| matches!(i, Ins::Op(I::I32LtU)))
+                    .count(),
+                n
+            );
+        }
+    }
 }

@@ -134,6 +134,7 @@ pub(crate) mod fill;
 mod frame;
 mod narrow;
 pub(crate) mod peel;
+pub(crate) mod rotate;
 pub(crate) mod shrink_wrap;
 pub(crate) mod threads;
 

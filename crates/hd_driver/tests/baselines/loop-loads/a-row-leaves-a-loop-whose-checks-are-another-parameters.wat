@@ -122,29 +122,31 @@
           i32.load $heap
           local.set $t3
           block
+            local.get $self'2
+            i32.const 4
+            i32.ge_u
+            br_if 0
+    ;; 19 |                 counts[self.rows[hit][k]] -= 1
+            local.get $value'1
+            local.get $t0
+            i32.ge_u
+            if
+              i32.const 159 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 178 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+    ;; 18 |             for k in 0..4:
             loop
-              local.get $self'2
-              i32.const 4
-              i32.ge_u
-              br_if 1
               local.get $self'2
               local.tee $value'2
               i32.const 1
               i32.add
               local.set $self'2
     ;; 19 |                 counts[self.rows[hit][k]] -= 1
-              local.get $value'1
-              local.get $t0
-              i32.ge_u
-              if
-                i32.const 159 ;; &"index-out-of-bounds"
-                i32.const 19
-                i32.const 178 ;; &"list index out of bounds"
-                i32.const 24
-                i32.const 0
-                call_indirect $table0 (param i32 i32 i32 i32)
-                unreachable
-              end
               local.get $self'1
               local.get $value'1
               i32.const 12
@@ -195,7 +197,11 @@
               i32.sub
               i32.store $heap
     ;; 18 |             for k in 0..4:
-              br 0
+              local.get $self'2
+              i32.const 4
+              i32.lt_u
+              br_if 0
+              br 1
             end
           end
     ;; 13 |         for r in 0..9:

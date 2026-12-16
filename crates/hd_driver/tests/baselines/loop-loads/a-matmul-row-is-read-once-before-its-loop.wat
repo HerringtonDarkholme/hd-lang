@@ -14,29 +14,31 @@
     i32.load $heap
     local.set $a
     block
+      local.get $t0
+      local.get $n
+      i32.ge_u
+      br_if 0
+    ;; 10 |         total += a[i][k] * t[j][k]
+      local.get $i
+      local.get $t1
+      i32.ge_u
+      if
+        i32.const 311 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 330 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+    ;; 9 |     for k in 0..n:
       loop
-        local.get $t0
-        local.get $n
-        i32.ge_u
-        br_if 1
         local.get $t0
         local.tee $value
         i32.const 1
         i32.add
         local.set $t0
     ;; 10 |         total += a[i][k] * t[j][k]
-        local.get $i
-        local.get $t1
-        i32.ge_u
-        if
-          i32.const 311 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 330 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
         local.get $a
         local.get $i
         i32.const 12
@@ -110,7 +112,11 @@
         f64.add
         local.set $total
     ;; 9 |     for k in 0..n:
-        br 0
+        local.get $t0
+        local.get $n
+        i32.lt_u
+        br_if 0
+        br 1
       end
     end
     ;; 8 |     let mut total = 0.0
