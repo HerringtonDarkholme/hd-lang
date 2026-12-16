@@ -140,21 +140,20 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
 >   local $0 text: string [param read captured]
->   %0 = Retain %12 Entry local $0 #0 : ()
+>   %0 = Retain %11 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Box #0 #0 : ()
->   %2 = Read copy [$0] : string
->   %3 = Retain %2 Value #0 : ()
->   %4 = Ref local frame [$0] : &string
->   %5 = Call std/text/impl string.len[] (%4) : usize
->   %6 = LoanEnd [%4] : ()
->   %7 = Drop [$0] : ()
->   %8 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
->   %9 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
->   %10 = NewStruct [%2 %5 0:usize %8 %9 0:usize] : Record
->   %12 = Block %11 : Owner
+>   %2 = Ref local frame [$0] : &string
+>   %3 = Call std/text/impl string.len[] (%2) : usize
+>   %4 = LoanEnd [%2] : ()
+>   %5 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %6 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %7 = Read move [$0] : string
+>   %8 = Intrinsic Empty [] : ()
+>   %9 = NewStruct [%7 %3 0:usize %5 %6 0:usize] : Record
+>   %11 = Block %10 : Owner
     own_after_mutation(p, 0)
->   %11 = Call std/rt_tests.stage_case/own_after_mutation[] (%10, 0:usize) : Owner
+>   %10 = Call std/rt_tests.stage_case/own_after_mutation[] (%9, 0:usize) : Owner
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
 == @build: checked std
@@ -298,21 +297,20 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
 >   local $0 text: string [param read captured]
->   %0 = Retain %12 Entry local $0 #0 : ()
+>   %0 = Retain %11 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Box #0 #0 : ()
->   %2 = Read copy [$0] : string
->   %3 = Retain %2 Value #0 : ()
->   %4 = Ref local frame [$0] : &string
->   %5 = Call std/text/impl string.len[] (%4) : usize
->   %6 = LoanEnd [%4] : ()
->   %7 = Drop [$0] : ()
->   %8 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
->   %9 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
->   %10 = NewStruct [%2 %5 0:usize %8 %9 0:usize] : Record
->   %12 = Block %11 : Owner
+>   %2 = Ref local frame [$0] : &string
+>   %3 = Call std/text/impl string.len[] (%2) : usize
+>   %4 = LoanEnd [%2] : ()
+>   %5 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %6 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %7 = Read move [$0] : string
+>   %8 = Intrinsic Empty [] : ()
+>   %9 = NewStruct [%7 %3 0:usize %5 %6 0:usize] : Record
+>   %11 = Block %10 : Owner
     own_after_mutation(p, 0)
->   %11 = Call std/rt_tests.stage_case/own_after_mutation[] (%10, 0:usize) : Owner
+>   %10 = Call std/rt_tests.stage_case/own_after_mutation[] (%9, 0:usize) : Owner
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
 == @build: release std

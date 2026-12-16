@@ -21,10 +21,20 @@
 //!
 //! The read's place is the local or a field path of it: a dereference
 //! reads memory a call may change, so it stays where it is.
+//!
+//! A shared reference to the local between them is a read, not a change:
+//! nothing writes a place through a `&`, so the local holds the same value
+//! after its loan, and a call it is lent to cannot change it either.
+//! `counts[word] = counts.get(&word).copied().unwrap_or(0) + 1` reads
+//! `word` for the key, then lends it to `get`. The key's read is then
+//! its last access, so it moves instead of taking a count. Swift's
+//! `CanonicalizeOSSALifetime` treats a borrow as a use that ends before a
+//! later consuming use in the same way. Only a `&mut`, or a closure that
+//! shares the local, may change it.
 
 use super::{Loc, Operand, OwnCx, Role, operands, splice, tracked};
 use crate::ir::{
-    Body, CaptureMode, IntrinsicOp, NONE, ReadMode, Root, Tag, Topology, place, u32_of,
+    Body, CaptureMode, IntrinsicOp, NONE, ReadMode, Root, Tag, Topology, place, ref_word, u32_of,
 };
 
 /// The pass's tables, reused across bodies.
@@ -187,10 +197,11 @@ fn count_uses(b: &Body, ops: &mut Vec<Operand>, uses: &mut Vec<u32>) {
 /// Whether the instructions strictly between `v` and its consumer `i`
 /// read local `l` where `v`'s place overlaps, so `v` is not its last
 /// access (a disjoint field's read moves on its own, `super::moves`), and
-/// none of them can change `l`: no store or reference rooted at `l` (through a chain of
-/// reads too), no closure that captures it other than by copy, no
-/// suspension, and no collection change. When a reference or a shared
-/// capture elsewhere in the body may reach `l`, no call or store at all.
+/// none of them can change `l`: no store or `&mut` rooted at `l` (through
+/// a chain of reads too), no closure that captures it other than by copy,
+/// no suspension, and no collection change. A shared reference rooted at
+/// `l` reads it. When a `&mut` or a shared capture elsewhere in the body
+/// may reach `l`, no call or store at all.
 fn clear_between(b: &Body, l: u32, v: usize, i: usize, tables: &mut Tables) -> bool {
     if tables.roots.is_empty() {
         tables.roots = b.read_roots();
@@ -201,6 +212,9 @@ fn clear_between(b: &Body, l: u32, v: usize, i: usize, tables: &mut Tables) -> b
     for x in v + 1..i {
         match b.tags[x] {
             Tag::Read => reads |= overlaps(b, roots, b.data[v][0], b.data[x][0], l),
+            Tag::Ref if b.data[x][1] & ref_word::MUT == 0 => {
+                reads |= overlaps(b, roots, b.data[v][0], b.data[x][0], l);
+            }
             Tag::Store | Tag::Ref => {
                 if b.root_local(roots, b.data[x][0]) == Some(l) {
                     return false;
@@ -238,7 +252,7 @@ fn clear_between(b: &Body, l: u32, v: usize, i: usize, tables: &mut Tables) -> b
     if writes && tables.reach.is_empty() {
         count_reach(b, &tables.roots, &mut tables.reach);
     }
-    !writes || tables.reach[l as usize] == u32::from(b.tags[v] == Tag::Ref)
+    !writes || tables.reach[l as usize] == u32::from(mut_ref(b, v))
 }
 
 /// Whether place word `w` reads part of the place `p` of local `l` names
@@ -255,14 +269,19 @@ fn overlaps(b: &Body, roots: &[Root], p: u32, w: u32, l: u32) -> bool {
     a[..k] == c[..k]
 }
 
-/// Counts, per local, the `Ref`s rooted at it and its shared captures:
-/// whatever may reach it through memory.
+/// Whether instruction `x` is a `&mut` reference.
+fn mut_ref(b: &Body, x: usize) -> bool {
+    b.tags[x] == Tag::Ref && b.data[x][1] & ref_word::MUT != 0
+}
+
+/// Counts, per local, the `&mut`s rooted at it and its shared captures:
+/// whatever may change it through memory.
 fn count_reach(b: &Body, roots: &[Root], reach: &mut Vec<u32>) {
     reach.clear();
     reach.resize(b.local_ty.len(), 0);
     for x in 0..b.len() {
         match b.tags[x] {
-            Tag::Ref => {
+            Tag::Ref if mut_ref(b, x) => {
                 if let Some(l) = b.root_local(roots, b.data[x][0]) {
                     reach[l as usize] += 1;
                 }
