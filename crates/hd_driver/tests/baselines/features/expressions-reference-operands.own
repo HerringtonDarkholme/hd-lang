@@ -53,7 +53,7 @@ fn order_refs(a: &string, b: &string) -> bool:
 >   %5 = Retain %4 Operation operand 0 #0 : ()
 >   %6 = Retain %4 Operation operand 1 #0 : ()
 >   %7 = Store [$4] %4 : ()
->   %8 = Break L1 - : never
+>   %8 = Break L0 - : never
 >   %9 = Block - : never
 >   %10 = Scope %9 [] : never
 >   %11 = Block - : ()
@@ -64,7 +64,7 @@ fn order_refs(a: &string, b: &string) -> bool:
 >   %16 = SwitchTag %13 [#0 %14 %15] : bool
 >   %17 = Block %16 : bool
 >   %18 = Scope %17 [] : bool
->   %19 = Break L2 %18 : never
+>   %19 = Break L1 %18 : never
 >   %20 = Block - : bool
 >   %21 = Scope %20 [] : bool
 >   %22 = Block %21 : bool

@@ -15,7 +15,7 @@ fn str_lt(a: string, b: string) -> bool:
 >   %3 = Retain %2 Operation operand 0 #0 : ()
 >   %4 = Retain %2 Operation operand 1 #0 : ()
 >   %5 = Store [$4] %2 : ()
->   %6 = Break L1 - : never
+>   %6 = Break L0 - : never
 >   %7 = Block - : never
 >   %8 = Scope %7 [] : never
 >   %9 = Block - : ()
@@ -26,7 +26,7 @@ fn str_lt(a: string, b: string) -> bool:
 >   %14 = SwitchTag %11 [#0 %12 %13] : bool
 >   %15 = Block %14 : bool
 >   %16 = Scope %15 [] : bool
->   %17 = Break L2 %16 : never
+>   %17 = Break L1 %16 : never
 >   %18 = Block - : bool
 >   %19 = Scope %18 [] : bool
 >   %20 = Intrinsic ParamOwned [0:i32] : bool

@@ -203,7 +203,7 @@ pub fn looped(start: Shape, n: i64) -> i64:
 >   %14 = Read copy [$10 .end] : i64
 >   %15 = Read copy [$10 .inclusive] : bool
 >   %16 = NewStruct [%13 %14 %15 %12] : RangeIter[i64]
->   %17 = Break L2 %16 : never
+>   %17 = Break L1 %16 : never
 >   %18 = Block - : RangeIter[i64]
 >   %19 = Scope %18 [] : RangeIter[i64]
 >   %20 = Store [$4] %19 : ()
@@ -212,7 +212,7 @@ pub fn looped(start: Shape, n: i64) -> i64:
 >   %23 = Read copy [$4 .at] : i64
 >   %24 = Read copy [$4 .end] : i64
 >   %25 = Prim Ge [%23 %24] : bool
->   %26 = Break L4 - : never
+>   %26 = Break L3 - : never
 >   %27 = Block - : never
 >   %28 = If %25 [%27 -] : ()
 >   %29 = Read copy [$4 .at] : i64
@@ -220,7 +220,7 @@ pub fn looped(start: Shape, n: i64) -> i64:
 >   %31 = Prim Add [%29 %30] : i64
 >   %32 = Store [$4 .at] %31 : ()
 >   %33 = Block - : ()
->   %34 = Break L3 - : never
+>   %34 = Break L2 - : never
 >   %35 = Block - : never
 >   %36 = Scope %35 [] : never
 >   %37 = Block - : ()
@@ -247,7 +247,7 @@ pub fn looped(start: Shape, n: i64) -> i64:
 >   %61 = Scope %60 [] : ()
 >   %83 = Block - : ()
 >   %84 = Scope %83 [] : ()
->   %85 = Break L5 - : never
+>   %85 = Break L4 - : never
 >   %86 = Block - : ()
 >   %87 = Scope %86 [] : ()
 >   %88 = Break L0 - : never

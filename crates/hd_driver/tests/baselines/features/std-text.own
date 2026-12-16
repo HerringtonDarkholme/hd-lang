@@ -61,7 +61,7 @@ fn build(parts: &List[string]) -> string:
 >   %13 = Block - : ()
 >   %14 = Block - : ()
 >   %15 = Read copy [$18] : usize
->   %16 = Break L6 %15 : never
+>   %16 = Break L5 %15 : never
 >   %17 = Block - : never
 >   %18 = Scope %17 [] : never
 >   %19 = Block - : ()
@@ -86,18 +86,18 @@ fn build(parts: &List[string]) -> string:
 >   %38 = NewStruct [%37] : Ptr[u8]
 >   %39 = Block - : ()
 >   %40 = NewStruct [%38 0:usize] : Buffer[u8]
->   %41 = Break L7 %40 : never
+>   %41 = Break L6 %40 : never
 >   %42 = Block - : Buffer[u8]
 >   %43 = Scope %42 [] : Buffer[u8]
 >   %44 = NewStruct [%43 0:usize] : TextBuffer
->   %45 = Break L8 %44 : never
+>   %45 = Break L7 %44 : never
 >   %46 = Block - : TextBuffer
 >   %47 = Scope %46 [] : TextBuffer
 >   %48 = NewStruct [%47] : StringBuilder
 >   %49 = Box #14 #1 : ()
 >   %50 = Store [$14] %48 : ()
 >   %51 = Ref take mut [$14] : *mut StringBuilder
->   %52 = Break L9 %51 : never
+>   %52 = Break L8 %51 : never
 >   %53 = Block - : *mut StringBuilder
 >   %54 = Scope %53 [] : *mut StringBuilder
 >   %55 = Store [$1] %54 : ()
@@ -109,7 +109,7 @@ fn build(parts: &List[string]) -> string:
 >   %59 = Read copy [$13] : &List[string]
 >   %60 = Retain %59 Value #0 : ()
 >   %61 = NewStruct [%59 0:usize %58] : ListIter[string]
->   %62 = Break L5 %61 : never
+>   %62 = Break L4 %61 : never
 >   %63 = Block - : ListIter[string]
 >   %64 = Scope %63 [] : ListIter[string]
 >   %65 = Store [$2] %64 : ()
@@ -118,7 +118,7 @@ fn build(parts: &List[string]) -> string:
 >   %68 = Read copy [$10] : usize
 >   %69 = Read copy [$2 .end] : usize
 >   %70 = Prim Ge [%68 %69] : bool
->   %71 = Break L21 - : never
+>   %71 = Break L20 - : never
 >   %72 = Block - : never
 >   %73 = If %70 [%72 -] : ()
 >   %74 = Read copy [$10] : usize
@@ -138,7 +138,7 @@ fn build(parts: &List[string]) -> string:
 >   %88 = LoanEnd [%77] : ()
 >   %89 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%86) : &string
 >   %90 = Store [$4] %89 : ()
->   %91 = Break L20 - : never
+>   %91 = Break L19 - : never
 >   %92 = Block - : never
 >   %93 = Scope %92 [] : never
 >   %94 = Block - : ()
@@ -146,7 +146,7 @@ fn build(parts: &List[string]) -> string:
 >   %262 = Block - : ()
 >   %263 = Scope %262 [] : ()
 >   %264 = LoanEnd [$4] : ()
->   %265 = Break L22 - : never
+>   %265 = Break L21 - : never
 >   %266 = Block - : ()
 >   %267 = Scope %266 [] : ()
 >   %268 = Break L0 - : never
@@ -183,7 +183,7 @@ fn build(parts: &List[string]) -> string:
 >   %118 = Read copy [$45] : usize
 >   %119 = Block - : ()
 >   %120 = Read copy [*$44 .buffer .capacity] : usize
->   %121 = Break L18 %120 : never
+>   %121 = Break L17 %120 : never
 >   %122 = Block - : usize
 >   %123 = Scope %122 [] : usize
 >   %124 = Read copy [*$44 .len] : usize
@@ -200,10 +200,10 @@ fn build(parts: &List[string]) -> string:
 >   %135 = Read copy [*$44 .buffer .ptr] : Ptr[u8]
 >   %136 = Read copy [$47] : usize
 >   %137 = Call std/rt.memory/impl[T] Ptr[T].offset[u8] (%135, %136) : Ptr[u8]
->   %138 = Break L17 %137 : never
+>   %138 = Break L16 %137 : never
 >   %139 = Block - : Ptr[u8]
 >   %140 = Scope %139 [] : Ptr[u8]
->   %141 = Break L19 %140 : never
+>   %141 = Break L18 %140 : never
 >   %142 = Block - : Ptr[u8]
 >   %143 = Scope %142 [] : Ptr[u8]
 >   %144 = Store [$38] %143 : ()
@@ -219,7 +219,7 @@ fn build(parts: &List[string]) -> string:
 >   %154 = Read copy [$42] : usize
 >   %155 = Read copy [$43] : usize
 >   %156 = Call std/rt.memory/copy[] (%153, %154, %155) : ()
->   %157 = Break L16 - : never
+>   %157 = Break L15 - : never
 >   %158 = Block - : ()
 >   %159 = Scope %158 [] : ()
 >   %160 = Block - : ()
@@ -229,7 +229,7 @@ fn build(parts: &List[string]) -> string:
 >   %164 = Read copy [$40] : usize
 >   %165 = Prim Add [%163 %164] : usize
 >   %166 = Store [*$35 .len] %165 : ()
->   %167 = Break L15 - : never
+>   %167 = Break L14 - : never
 >   %168 = Block - : ()
 >   %169 = Scope %168 [] : ()
 >   %170 = LoanEnd [$35] : ()
@@ -266,7 +266,7 @@ fn build(parts: &List[string]) -> string:
 >   %200 = Read copy [$31] : usize
 >   %201 = Block - : ()
 >   %202 = Read copy [*$30 .buffer .capacity] : usize
->   %203 = Break L13 %202 : never
+>   %203 = Break L12 %202 : never
 >   %204 = Block - : usize
 >   %205 = Scope %204 [] : usize
 >   %206 = Read copy [*$30 .len] : usize
@@ -283,10 +283,10 @@ fn build(parts: &List[string]) -> string:
 >   %217 = Read copy [*$30 .buffer .ptr] : Ptr[u8]
 >   %218 = Read copy [$33] : usize
 >   %219 = Call std/rt.memory/impl[T] Ptr[T].offset[u8] (%217, %218) : Ptr[u8]
->   %220 = Break L12 %219 : never
+>   %220 = Break L11 %219 : never
 >   %221 = Block - : Ptr[u8]
 >   %222 = Scope %221 [] : Ptr[u8]
->   %223 = Break L14 %222 : never
+>   %223 = Break L13 %222 : never
 >   %224 = Block - : Ptr[u8]
 >   %225 = Scope %224 [] : Ptr[u8]
 >   %226 = Store [$24] %225 : ()
@@ -302,7 +302,7 @@ fn build(parts: &List[string]) -> string:
 >   %236 = Read copy [$28] : usize
 >   %237 = Read copy [$29] : usize
 >   %238 = Call std/rt.memory/copy[] (%235, %236, %237) : ()
->   %239 = Break L11 - : never
+>   %239 = Break L10 - : never
 >   %240 = Block - : ()
 >   %241 = Scope %240 [] : ()
 >   %242 = Block - : ()
@@ -312,7 +312,7 @@ fn build(parts: &List[string]) -> string:
 >   %246 = Read copy [$26] : usize
 >   %247 = Prim Add [%245 %246] : usize
 >   %248 = Store [*$21 .len] %247 : ()
->   %249 = Break L10 - : never
+>   %249 = Break L9 - : never
 >   %250 = Block - : ()
 >   %251 = Scope %250 [] : ()
 >   %252 = LoanEnd [$21] : ()

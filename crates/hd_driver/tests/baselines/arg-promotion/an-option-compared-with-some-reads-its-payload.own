@@ -31,7 +31,7 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 >   %3 = Read copy [$14] : &List[usize?]
 >   %4 = Retain %3 Value #0 : ()
 >   %5 = NewStruct [%3 0:usize %2] : ListIter[usize?]
->   %6 = Break L4 %5 : never
+>   %6 = Break L3 %5 : never
 >   %7 = Block - : ListIter[usize?]
 >   %8 = Scope %7 [] : ListIter[usize?]
 >   %9 = Store [$2] %8 : ()
@@ -40,7 +40,7 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 >   %12 = Read copy [$11] : usize
 >   %13 = Read copy [$2 .end] : usize
 >   %14 = Prim Ge [%12 %13] : bool
->   %15 = Break L6 - : never
+>   %15 = Break L5 - : never
 >   %16 = Block - : never
 >   %17 = If %14 [%16 -] : ()
 >   %18 = Read copy [$11] : usize
@@ -60,7 +60,7 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 >   %32 = LoanEnd [%21] : ()
 >   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[usize?] (%30) : &(usize?)
 >   %34 = Store [$4] %33 : ()
->   %35 = Break L5 - : never
+>   %35 = Break L4 - : never
 >   %36 = Block - : never
 >   %37 = Scope %36 [] : never
 >   %38 = Block - : ()
@@ -69,7 +69,7 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 >   %95 = Block - : ()
 >   %96 = Scope %95 [] : ()
 >   %97 = LoanEnd [$4] : ()
->   %98 = Break L7 - : never
+>   %98 = Break L6 - : never
 >   %99 = Block - : ()
 >   %100 = Scope %99 [] : ()
 >   %101 = Break L0 - : never
@@ -213,7 +213,7 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 >   %3 = Read copy [$14] : &List[Maybe[usize]]
 >   %4 = Retain %3 Value #0 : ()
 >   %5 = NewStruct [%3 0:usize %2] : ListIter[Maybe[usize]]
->   %6 = Break L4 %5 : never
+>   %6 = Break L3 %5 : never
 >   %7 = Block - : ListIter[Maybe[usize]]
 >   %8 = Scope %7 [] : ListIter[Maybe[usize]]
 >   %9 = Store [$2] %8 : ()
@@ -222,7 +222,7 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 >   %12 = Read copy [$11] : usize
 >   %13 = Read copy [$2 .end] : usize
 >   %14 = Prim Ge [%12 %13] : bool
->   %15 = Break L6 - : never
+>   %15 = Break L5 - : never
 >   %16 = Block - : never
 >   %17 = If %14 [%16 -] : ()
 >   %18 = Read copy [$11] : usize
@@ -242,7 +242,7 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 >   %32 = LoanEnd [%21] : ()
 >   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Maybe[usize]] (%30) : &Maybe[usize]
 >   %34 = Store [$4] %33 : ()
->   %35 = Break L5 - : never
+>   %35 = Break L4 - : never
 >   %36 = Block - : never
 >   %37 = Scope %36 [] : never
 >   %38 = Block - : ()
@@ -251,7 +251,7 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 >   %95 = Block - : ()
 >   %96 = Scope %95 [] : ()
 >   %97 = LoanEnd [$4] : ()
->   %98 = Break L7 - : never
+>   %98 = Break L6 - : never
 >   %99 = Block - : ()
 >   %100 = Scope %99 [] : ()
 >   %101 = Break L0 - : never
@@ -339,7 +339,7 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 >   %3 = Read copy [$16] : &List[Result[usize, i32]]
 >   %4 = Retain %3 Value #0 : ()
 >   %5 = NewStruct [%3 0:usize %2] : ListIter[Result[usize, i32]]
->   %6 = Break L4 %5 : never
+>   %6 = Break L3 %5 : never
 >   %7 = Block - : ListIter[Result[usize, i32]]
 >   %8 = Scope %7 [] : ListIter[Result[usize, i32]]
 >   %9 = Store [$2] %8 : ()
@@ -348,7 +348,7 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 >   %12 = Read copy [$13] : usize
 >   %13 = Read copy [$2 .end] : usize
 >   %14 = Prim Ge [%12 %13] : bool
->   %15 = Break L6 - : never
+>   %15 = Break L5 - : never
 >   %16 = Block - : never
 >   %17 = If %14 [%16 -] : ()
 >   %18 = Read copy [$13] : usize
@@ -368,7 +368,7 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 >   %32 = LoanEnd [%21] : ()
 >   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Result[usize, i32]] (%30) : &Result[usize, i32]
 >   %34 = Store [$4] %33 : ()
->   %35 = Break L5 - : never
+>   %35 = Break L4 - : never
 >   %36 = Block - : never
 >   %37 = Scope %36 [] : never
 >   %38 = Block - : ()
@@ -377,7 +377,7 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 >   %97 = Block - : ()
 >   %98 = Scope %97 [] : ()
 >   %99 = LoanEnd [$4] : ()
->   %100 = Break L7 - : never
+>   %100 = Break L6 - : never
 >   %101 = Block - : ()
 >   %102 = Scope %101 [] : ()
 >   %103 = Break L0 - : never
@@ -525,7 +525,7 @@ fn clear_all(xs: &mut List[Maybe[string]]) -> void:
 >   local $14 self: Range[usize] [read]
 >   %0 = Block - : ()
 >   %1 = Read copy [*$0 .len] : usize
->   %2 = Break L7 %1 : never
+>   %2 = Break L6 %1 : never
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
 >   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
@@ -537,7 +537,7 @@ fn clear_all(xs: &mut List[Maybe[string]]) -> void:
 >   %14 = Read copy [$14 .end] : usize
 >   %15 = Read copy [$14 .inclusive] : bool
 >   %16 = NewStruct [%13 %14 %15 %12] : RangeIter[usize]
->   %17 = Break L6 %16 : never
+>   %17 = Break L5 %16 : never
 >   %18 = Block - : RangeIter[usize]
 >   %19 = Scope %18 [] : RangeIter[usize]
 >   %20 = Store [$1] %19 : ()
@@ -546,7 +546,7 @@ fn clear_all(xs: &mut List[Maybe[string]]) -> void:
 >   %23 = Read copy [$1 .at] : usize
 >   %24 = Read copy [$1 .end] : usize
 >   %25 = Prim Ge [%23 %24] : bool
->   %26 = Break L9 - : never
+>   %26 = Break L8 - : never
 >   %27 = Block - : never
 >   %28 = If %25 [%27 -] : ()
 >   %29 = Read copy [$1 .at] : usize
@@ -557,7 +557,7 @@ fn clear_all(xs: &mut List[Maybe[string]]) -> void:
 >   %34 = Store [$1 .at] %33 : ()
 >   %35 = Read copy [$12] : usize
 >   %36 = Store [$3] %35 : ()
->   %37 = Break L8 - : never
+>   %37 = Break L7 - : never
 >   %38 = Block - : never
 >   %39 = Scope %38 [] : never
 >   %40 = Block - : ()
@@ -585,7 +585,7 @@ fn clear_all(xs: &mut List[Maybe[string]]) -> void:
 >   %65 = Scope %64 [] : ()
 >   %110 = Block - : ()
 >   %111 = Scope %110 [] : ()
->   %112 = Break L10 - : never
+>   %112 = Break L9 - : never
 >   %113 = Block - : ()
 >   %114 = Scope %113 [] : ()
 >   %115 = Break L0 - : never
@@ -665,7 +665,7 @@ fn first_len(xs: &List[Maybe[string]]) -> usize:
 >   %4 = Read copy [$12] : &List[Maybe[string]]
 >   %5 = Retain %4 Value #0 : ()
 >   %6 = NewStruct [%4 0:usize %3] : ListIter[Maybe[string]]
->   %7 = Break L5 %6 : never
+>   %7 = Break L4 %6 : never
 >   %8 = Block - : ListIter[Maybe[string]]
 >   %9 = Scope %8 [] : ListIter[Maybe[string]]
 >   %10 = Store [$2] %9 : ()
@@ -674,7 +674,7 @@ fn first_len(xs: &List[Maybe[string]]) -> usize:
 >   %13 = Read copy [$9] : usize
 >   %14 = Read copy [$2 .end] : usize
 >   %15 = Prim Ge [%13 %14] : bool
->   %16 = Break L7 - : never
+>   %16 = Break L6 - : never
 >   %17 = Block - : never
 >   %18 = If %15 [%17 -] : ()
 >   %19 = Read copy [$9] : usize
@@ -694,7 +694,7 @@ fn first_len(xs: &List[Maybe[string]]) -> usize:
 >   %33 = LoanEnd [%22] : ()
 >   %34 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Maybe[string]] (%31) : &Maybe[string]
 >   %35 = Store [$4] %34 : ()
->   %36 = Break L6 - : never
+>   %36 = Break L5 - : never
 >   %37 = Block - : never
 >   %38 = Scope %37 [] : never
 >   %39 = Block - : ()
@@ -702,7 +702,7 @@ fn first_len(xs: &List[Maybe[string]]) -> usize:
 >   %71 = Block - : ()
 >   %72 = Scope %71 [] : ()
 >   %73 = LoanEnd [$4] : ()
->   %74 = Break L8 - : never
+>   %74 = Break L7 - : never
 >   %75 = Block - : ()
 >   %76 = Scope %75 [] : ()
 >   %77 = Break L0 - : never

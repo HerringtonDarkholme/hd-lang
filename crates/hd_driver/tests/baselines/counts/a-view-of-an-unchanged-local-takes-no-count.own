@@ -569,7 +569,7 @@ fn changed_base(n: usize) -> usize:
 >   %62 = Block - : ()
 >   %63 = Call std/rt.bytes/bytes_slice[] (%60, 0:usize, 6:usize) : string
 >   %64 = Retain %63 Value #0 : ()
->   %65 = Break L4 %63 : never
+>   %65 = Break L3 %63 : never
 >   %66 = Block - : string
 >   %67 = Scope %66 [] : string
 >   %68 = Drop [$5] : ()

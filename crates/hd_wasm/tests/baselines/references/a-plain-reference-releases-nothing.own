@@ -19,7 +19,7 @@ fn set(xs: &mut List[i32], i: usize, v: i32) -> void:
 >   %3 = Read copy [$5] : usize
 >   %4 = Read copy [*$0 .len] : usize
 >   %5 = Prim Ge [%3 %4] : bool
->   %6 = Break L3 - : never
+>   %6 = Break L2 - : never
 >   %7 = Block - : never
 >   %8 = Block - : ()
 >   %9 = Read copy [$5] : usize
@@ -31,7 +31,7 @@ fn set(xs: &mut List[i32], i: usize, v: i32) -> void:
 >   %15 = Block - : Ptr[i32]
 >   %16 = Scope %15 [] : Ptr[i32]
 >   %17 = Call std/rt.memory/impl[T] Ptr[T].as_mut[i32] (%16) : &mut i32
->   %19 = Break L2 - : never
+>   %19 = Break L1 - : never
 >   %20 = Block - : never
 >   %21 = If %5 [%7 %20] : never
 >   %22 = Block - : never
@@ -40,7 +40,7 @@ fn set(xs: &mut List[i32], i: usize, v: i32) -> void:
 >   %25 = Scope %24 [] : ()
 >   %29 = Scope %28 [] : ()
 >   %30 = LoanEnd [$3] : ()
->   %31 = Break L4 - : never
+>   %31 = Break L3 - : never
 >   %32 = Block - : ()
 >   %33 = Scope %32 [] : ()
 >   %36 = Scope %35 [] : never

@@ -310,12 +310,6 @@
     i32.rem_s
     i32.eqz
   )
-  (func $kept_through_evens#2 (param $env i32) (param $a i32) (param $y i32) (param $ctx i32) (result i32)
-    ;; 25 |     Evens { at: 0, end: end }.map(fn(x): x + r).fold(+0, fn(a, y): a + y)
-    local.get $a
-    local.get $y
-    i32.add
-  )
   (func $kept_through_evens#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
     ;; 25 |     Evens { at: 0, end: end }.map(fn(x): x + r).fold(+0, fn(a, y): a + y)
     local.get $x
@@ -331,23 +325,12 @@
     i32.const 1000003
     i32.rem_s
   )
-  (func $kept_through_evens (param $end i32) (param $r i32) (result i32)
+  (func $kept_through_evens (param $end i32) (param $r i32) (result i32) (local $cursor.source.at i32) (local $total i32) (local $value i32)
     ;; 25 |     Evens { at: 0, end: end }.map(fn(x): x + r).fold(+0, fn(a, y): a + y)
     i32.const 0
     local.get $end
-    i32.const 4
-    local.get $r
-    i32.const 0
-    i32.const 5
-    i32.const 0
-    call $"Iterator.fold[std.iter.MapIter[Evens, i32, i32, kept_through_evens#closure1], i32, i32, kept_through_evens#closure2, {open row}]"
-  )
-  (func $"Iterator.fold[std.iter.MapIter[Evens, i32, i32, kept_through_evens#closure1], i32, i32, kept_through_evens#closure2, {open row}]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $ctx i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    local.get $t1
-    local.set $t0
-    local.set $t1
+    local.set $end
+    local.set $cursor.source.at
     block
       loop
         block
@@ -356,17 +339,17 @@
               block
                 block
                   loop
-                    local.get $t1
-                    local.get $t0
+                    local.get $cursor.source.at
+                    local.get $end
                     i32.lt_s
                     i32.eqz
                     br_if 1
-                    local.get $t1
-                    local.tee $t2
+                    local.get $cursor.source.at
+                    local.tee $value
                     i32.const 1
                     i32.add
-                    local.set $t1
-                    local.get $t2
+                    local.set $cursor.source.at
+                    local.get $value
                     i32.const 2
                     i32.rem_s
                     i32.eqz
@@ -378,10 +361,10 @@
               end
             end
             block
-              local.get $t2
-              local.get $t3
+              local.get $value
+              local.get $r
               i32.add
-              local.set $t2
+              local.set $value
               br 2
             end
           end
@@ -389,14 +372,14 @@
             br 3
           end
         end
-        local.get $t4
-        local.get $t2
+        local.get $total
+        local.get $value
         i32.add
-        local.set $t4
+        local.set $total
         br 0
       end
     end
-    local.get $t4
+    local.get $total
   )
   (func $kept#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
     ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)

@@ -172,14 +172,14 @@ impl Histogram:
 >   %4 = Read copy [$14] : usize
 >   %5 = Store [$19] %4 : ()
 >   %6 = Read copy [$19] : usize
->   %7 = Break L7 %6 : never
+>   %7 = Break L6 %6 : never
 >   %8 = Block - : usize
 >   %9 = Scope %8 [] : usize
 >   %10 = Store [$15] %9 : ()
 >   %11 = Read copy [$15] : usize
 >   %12 = Block - : ()
 >   %13 = Read copy [*$0 .buckets .len] : usize
->   %14 = Break L6 %13 : never
+>   %14 = Break L5 %13 : never
 >   %15 = Block - : usize
 >   %16 = Scope %15 [] : usize
 >   %17 = Prim Ge [%11 %16] : bool
@@ -192,11 +192,11 @@ impl Histogram:
 >   %24 = Read copy [*$0 .buckets .buffer .ptr] : Ptr[i64]
 >   %25 = Read copy [$17] : usize
 >   %26 = Call std/rt.memory/impl[T] Ptr[T].offset[i64] (%24, %25) : Ptr[i64]
->   %27 = Break L5 %26 : never
+>   %27 = Break L4 %26 : never
 >   %28 = Block - : Ptr[i64]
 >   %29 = Scope %28 [] : Ptr[i64]
 >   %30 = Call std/rt.memory/impl[T] Ptr[T].as_ref[i64] (%29) : &i64
->   %31 = Break L8 %30 : never
+>   %31 = Break L7 %30 : never
 >   %32 = Block - : &i64
 >   %33 = Scope %32 [] : &i64
 >   %34 = Read copy [*%33] : i64
@@ -208,7 +208,7 @@ impl Histogram:
 >   %40 = Read copy [$3] : usize
 >   %41 = Store [$12] %40 : ()
 >   %42 = Read copy [$12] : usize
->   %43 = Break L3 %42 : never
+>   %43 = Break L2 %42 : never
 >   %44 = Block - : usize
 >   %45 = Scope %44 [] : usize
 >   %46 = Store [$5] %45 : ()
@@ -244,7 +244,7 @@ impl Histogram:
 >   %78 = Read copy [$4] : i64
 >   %79 = Store [ptr %77] %78 : ()
 >   %80 = Block - : ()
->   %81 = Break L4 - : never
+>   %81 = Break L3 - : never
 >   %82 = Block - : ()
 >   %83 = Scope %82 [] : ()
 >   %84 = Block - : ()
@@ -414,7 +414,7 @@ pub fn main() -> void $ Console:
 >   %11 = Read copy [$114 .end] : usize
 >   %12 = Read copy [$114 .inclusive] : bool
 >   %13 = NewStruct [%10 %11 %12 %9] : RangeIter[usize]
->   %14 = Break L55 %13 : never
+>   %14 = Break L54 %13 : never
 >   %15 = Block - : RangeIter[usize]
 >   %16 = Scope %15 [] : RangeIter[usize]
 >   %17 = Store [$1] %16 : ()
@@ -423,7 +423,7 @@ pub fn main() -> void $ Console:
 >   %20 = Read copy [$1 .at] : usize
 >   %21 = Read copy [$1 .end] : usize
 >   %22 = Prim Ge [%20 %21] : bool
->   %23 = Break L57 - : never
+>   %23 = Break L56 - : never
 >   %24 = Block - : never
 >   %25 = If %22 [%24 -] : ()
 >   %26 = Read copy [$1 .at] : usize
@@ -434,7 +434,7 @@ pub fn main() -> void $ Console:
 >   %31 = Store [$1 .at] %30 : ()
 >   %32 = Read copy [$112] : usize
 >   %33 = Store [$3] %32 : ()
->   %34 = Break L56 - : never
+>   %34 = Break L55 - : never
 >   %35 = Block - : never
 >   %36 = Scope %35 [] : never
 >   %37 = Block - : ()
@@ -462,7 +462,7 @@ pub fn main() -> void $ Console:
 >   %62 = Scope %61 [] : ()
 >   %153 = Block - : ()
 >   %154 = Scope %153 [] : ()
->   %155 = Break L58 - : never
+>   %155 = Break L57 - : never
 >   %156 = Block - : ()
 >   %157 = Scope %156 [] : ()
 >   %158 = Break L0 - : never

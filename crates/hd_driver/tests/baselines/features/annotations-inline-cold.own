@@ -73,7 +73,7 @@ fn checksum(xs: &List[string]) -> usize:
 >   %4 = Read copy [$10] : &List[string]
 >   %5 = Retain %4 Value #0 : ()
 >   %6 = NewStruct [%4 0:usize %3] : ListIter[string]
->   %7 = Break L4 %6 : never
+>   %7 = Break L3 %6 : never
 >   %8 = Block - : ListIter[string]
 >   %9 = Scope %8 [] : ListIter[string]
 >   %10 = Store [$2] %9 : ()
@@ -84,7 +84,7 @@ fn checksum(xs: &List[string]) -> usize:
 >   %15 = Read copy [$7] : usize
 >   %16 = Read copy [$2 .end] : usize
 >   %17 = Prim Ge [%15 %16] : bool
->   %18 = Break L6 - : never
+>   %18 = Break L5 - : never
 >   %19 = Block - : never
 >   %20 = If %17 [%19 -] : ()
 >   %21 = Read copy [$7] : usize
@@ -104,7 +104,7 @@ fn checksum(xs: &List[string]) -> usize:
 >   %35 = LoanEnd [%24] : ()
 >   %36 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%33) : &string
 >   %37 = Store [$4] %36 : ()
->   %38 = Break L5 - : never
+>   %38 = Break L4 - : never
 >   %39 = Block - : never
 >   %40 = Scope %39 [] : never
 >   %41 = Block - : ()
@@ -112,7 +112,7 @@ fn checksum(xs: &List[string]) -> usize:
 >   %52 = Block - : ()
 >   %53 = Scope %52 [] : ()
 >   %54 = LoanEnd [$4] : ()
->   %55 = Break L7 - : never
+>   %55 = Break L6 - : never
 >   %56 = Block - : ()
 >   %57 = Scope %56 [] : ()
 >   %58 = Break L0 - : never

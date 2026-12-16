@@ -444,11 +444,11 @@ fn load(text: string) -> Result[i64, LoadError]:
 >   %5 = Prim Gt [%4 3:usize] : bool
 >   %6 = NewStruct [1:i64] : YamlError
 >   %7 = Store [$6] %6 : ()
->   %8 = Break L4 - : never
+>   %8 = Break L3 - : never
 >   %9 = Block - : never
 >   %10 = If %5 [%9 -] : ()
 >   %11 = Store [$5] 0:i64 : ()
->   %12 = Break L3 - : never
+>   %12 = Break L2 - : never
 >   %13 = Block - : never
 >   %14 = Scope %13 [] : never
 >   %15 = Block - : ()
@@ -456,7 +456,7 @@ fn load(text: string) -> Result[i64, LoadError]:
 >   %17 = Read copy [$5] : i64
 >   %18 = Block %17 : i64
 >   %19 = Scope %18 [] : i64
->   %20 = Break L5 %19 : never
+>   %20 = Break L4 %19 : never
 >   %21 = Block - : ()
 >   %22 = Scope %21 [] : ()
 >   %23 = Read copy [$6] : YamlError

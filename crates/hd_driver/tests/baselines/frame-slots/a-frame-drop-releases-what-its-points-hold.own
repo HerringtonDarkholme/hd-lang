@@ -231,7 +231,7 @@ fn pause!() -> string $ Clock:
 >   %53 = Block - : i64
 >   %54 = Scope %53 [] : i64
 >   %55 = NewStruct [%54] : Duration
->   %56 = Break L3 %55 : never
+>   %56 = Break L1 %55 : never
 >   %57 = Block - : Duration
 >   %58 = Scope %57 [] : Duration
 >   %59 = Await std/time/sleep[] (%58) : ()
@@ -275,7 +275,7 @@ fn gone!() -> usize $ Clock:
 >   %5 = Store [$0] %4 : ()
 >   %6 = Read borrow [$0] : string
 >   %7 = Call std/core/bytes_len[] (%6) : usize
->   %8 = Break L4 %7 : never
+>   %8 = Break L2 %7 : never
 >   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize
 >   %11 = Drop [$0] : ()
@@ -305,7 +305,7 @@ fn gone!() -> usize $ Clock:
 >   %62 = Block - : i64
 >   %63 = Scope %62 [] : i64
 >   %64 = NewStruct [%63] : Duration
->   %65 = Break L3 %64 : never
+>   %65 = Break L1 %64 : never
 >   %66 = Block - : Duration
 >   %67 = Scope %66 [] : Duration
 >   %68 = Await std/time/sleep[] (%67) : ()

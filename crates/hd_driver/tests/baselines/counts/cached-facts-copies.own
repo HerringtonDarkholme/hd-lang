@@ -82,7 +82,7 @@ impl[T] HasFacts for T by Structure:
 >   %4 = Store [$1] %2 : ()
 >   %13 = Block %11 : bool
         _ := Structure::walk(&self, &mut reader)
->   %42 = Break L4 - : never
+>   %42 = Break L0 - : never
 >   %44 = Scope %43 [] : ()
 >   %5 = Ref local frame [$0] : &T
 >   %6 = Ref mut local frame [$1] : &mut Reader[T]

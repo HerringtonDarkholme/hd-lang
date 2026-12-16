@@ -19,7 +19,7 @@ app/main/drive
   %13 = Read copy [$12 .end] : i32
   %14 = Read copy [$12 .inclusive] : bool
   %15 = NewStruct [%12 %13 %14 %11] : RangeIter[i32]
-  %16 = Break L4 %15 : never
+  %16 = Break L3 %15 : never
   %17 = Block - : RangeIter[i32]
   %18 = Scope %17 [] : RangeIter[i32]
   %19 = Store [$3] %18 : ()
@@ -28,7 +28,7 @@ app/main/drive
   %22 = Read copy [$3 .at] : i32
   %23 = Read copy [$3 .end] : i32
   %24 = Prim Ge [%22 %23] : bool
-  %25 = Break L6 - : never
+  %25 = Break L5 - : never
   %26 = Block - : never
   %27 = If %24 [%26 -] : ()
   %28 = Read copy [$3 .at] : i32
@@ -36,7 +36,7 @@ app/main/drive
   %30 = Prim Add [%28 %29] : i32
   %31 = Store [$3 .at] %30 : ()
   %32 = Block - : ()
-  %33 = Break L5 - : never
+  %33 = Break L4 - : never
   %34 = Block - : never
   %35 = Scope %34 [] : never
   %36 = Block - : ()
@@ -83,7 +83,7 @@ app/main/drive
   %80 = Store [$2] %79 : ()
   %81 = Block - : ()
   %82 = Scope %81 [] : ()
-  %83 = Break L7 - : never
+  %83 = Break L6 - : never
   %84 = Block - : ()
   %85 = Scope %84 [] : ()
   %86 = Break L0 - : never

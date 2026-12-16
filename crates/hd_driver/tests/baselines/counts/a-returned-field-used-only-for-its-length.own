@@ -26,7 +26,7 @@ app/main/query
   %11 = Read copy [$20 .end] : usize
   %12 = Read copy [$20 .inclusive] : bool
   %13 = NewStruct [%10 %11 %12 %9] : RangeIter[usize]
-  %14 = Break L9 %13 : never
+  %14 = Break L8 %13 : never
   %15 = Block - : RangeIter[usize]
   %16 = Scope %15 [] : RangeIter[usize]
   %17 = Store [$3] %16 : ()
@@ -39,7 +39,7 @@ app/main/query
   %24 = Read copy [$3 .at] : usize
   %25 = Read copy [$3 .end] : usize
   %26 = Prim Ge [%24 %25] : bool
-  %27 = Break L11 - : never
+  %27 = Break L10 - : never
   %28 = Block - : never
   %29 = If %26 [%28 -] : ()
   %30 = Read copy [$3 .at] : usize
@@ -50,7 +50,7 @@ app/main/query
   %35 = Store [$3 .at] %34 : ()
   %36 = Read copy [$18] : usize
   %37 = Store [$5] %36 : ()
-  %38 = Break L10 - : never
+  %38 = Break L9 - : never
   %39 = Block - : never
   %40 = Scope %39 [] : never
   %41 = Block - : ()
@@ -133,7 +133,7 @@ app/main/query
   %121 = Store [$2] %120 : ()
   %122 = Block - : ()
   %123 = Scope %122 [] : ()
-  %124 = Break L12 - : never
+  %124 = Break L11 - : never
   %125 = Block - : ()
   %126 = Scope %125 [] : ()
   %127 = Break L0 - : never

@@ -32,7 +32,7 @@ fn kept(n: i32) -> i32:
 >   %13 = Read copy [$10 .end] : i32
 >   %14 = Read copy [$10 .inclusive] : bool
 >   %15 = NewStruct [%12 %13 %14 %11] : RangeIter[i32]
->   %16 = Break L2 %15 : never
+>   %16 = Break L1 %15 : never
 >   %17 = Block - : RangeIter[i32]
 >   %18 = Scope %17 [] : RangeIter[i32]
 >   %19 = Store [$2] %18 : ()
@@ -41,7 +41,7 @@ fn kept(n: i32) -> i32:
 >   %22 = Read copy [$2 .at] : i32
 >   %23 = Read copy [$2 .end] : i32
 >   %24 = Prim Ge [%22 %23] : bool
->   %25 = Break L4 - : never
+>   %25 = Break L3 - : never
 >   %26 = Block - : never
 >   %27 = If %24 [%26 -] : ()
 >   %28 = Read copy [$2 .at] : i32
@@ -52,7 +52,7 @@ fn kept(n: i32) -> i32:
 >   %33 = Store [$2 .at] %32 : ()
 >   %34 = Read copy [$8] : i32
 >   %35 = Store [$4] %34 : ()
->   %36 = Break L3 - : never
+>   %36 = Break L2 - : never
 >   %37 = Block - : never
 >   %38 = Scope %37 [] : never
 >   %39 = Block - : ()
@@ -81,7 +81,7 @@ fn kept(n: i32) -> i32:
 >   %66 = Box #5 #1 : ()
 >   %92 = Block - : ()
 >   %93 = Scope %92 [] : ()
->   %94 = Break L5 - : never
+>   %94 = Break L4 - : never
 >   %95 = Block - : ()
 >   %96 = Scope %95 [] : ()
 >   %97 = Break L0 - : never
@@ -157,7 +157,7 @@ fn fresh(n: i32) -> i32:
 >   %11 = Read copy [$9 .end] : i32
 >   %12 = Read copy [$9 .inclusive] : bool
 >   %13 = NewStruct [%10 %11 %12 %9] : RangeIter[i32]
->   %14 = Break L3 %13 : never
+>   %14 = Break L2 %13 : never
 >   %15 = Block - : RangeIter[i32]
 >   %16 = Scope %15 [] : RangeIter[i32]
 >   %17 = Store [$2] %16 : ()
@@ -166,7 +166,7 @@ fn fresh(n: i32) -> i32:
 >   %20 = Read copy [$2 .at] : i32
 >   %21 = Read copy [$2 .end] : i32
 >   %22 = Prim Ge [%20 %21] : bool
->   %23 = Break L5 - : never
+>   %23 = Break L4 - : never
 >   %24 = Block - : never
 >   %25 = If %22 [%24 -] : ()
 >   %26 = Read copy [$2 .at] : i32
@@ -177,7 +177,7 @@ fn fresh(n: i32) -> i32:
 >   %31 = Store [$2 .at] %30 : ()
 >   %32 = Read copy [$7] : i32
 >   %33 = Store [$4] %32 : ()
->   %34 = Break L4 - : never
+>   %34 = Break L3 - : never
 >   %35 = Block - : never
 >   %36 = Scope %35 [] : never
 >   %37 = Block - : ()
@@ -205,7 +205,7 @@ fn fresh(n: i32) -> i32:
 >   %62 = Scope %61 [] : ()
 >   %78 = Block - : ()
 >   %79 = Scope %78 [] : ()
->   %80 = Break L6 - : never
+>   %80 = Break L5 - : never
 >   %81 = Block - : ()
 >   %82 = Scope %81 [] : ()
 >   %83 = Break L1 - : never

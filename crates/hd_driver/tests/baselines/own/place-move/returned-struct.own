@@ -79,14 +79,14 @@ fn inlined(xs: &mut List[Big], i: usize) -> void:
 >   %5 = Read copy [$16] : usize
 >   %6 = Store [$21] %5 : ()
 >   %7 = Read copy [$21] : usize
->   %8 = Break L8 %7 : never
+>   %8 = Break L7 %7 : never
 >   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize
 >   %11 = Store [$17] %10 : ()
 >   %12 = Read copy [$17] : usize
 >   %13 = Block - : ()
 >   %14 = Read copy [*$0 .len] : usize
->   %15 = Break L7 %14 : never
+>   %15 = Break L6 %14 : never
 >   %16 = Block - : usize
 >   %17 = Scope %16 [] : usize
 >   %18 = Prim Ge [%12 %17] : bool
@@ -99,11 +99,11 @@ fn inlined(xs: &mut List[Big], i: usize) -> void:
 >   %25 = Read copy [*$0 .buffer .ptr] : Ptr[Big]
 >   %26 = Read copy [$19] : usize
 >   %27 = Call std/rt.memory/impl[T] Ptr[T].offset[Big] (%25, %26) : Ptr[Big]
->   %28 = Break L6 %27 : never
+>   %28 = Break L5 %27 : never
 >   %29 = Block - : Ptr[Big]
 >   %30 = Scope %29 [] : Ptr[Big]
 >   %31 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Big] (%30) : &Big
->   %32 = Break L9 %31 : never
+>   %32 = Break L8 %31 : never
 >   %33 = Block - : &Big
 >   %34 = Scope %33 [] : &Big
 >   %35 = Read copy [*%34] : Big
@@ -118,7 +118,7 @@ fn inlined(xs: &mut List[Big], i: usize) -> void:
 >   %44 = Store [$14 .a] %43 : ()
 >   %45 = Read move [$14] : Big
 >   %46 = Intrinsic Empty [] : ()
->   %47 = Break L5 %45 : never
+>   %47 = Break L4 %45 : never
 >   %48 = Block - : Big
 >   %49 = Scope %48 [] : Big
 >   %50 = Block - : ()
@@ -127,7 +127,7 @@ fn inlined(xs: &mut List[Big], i: usize) -> void:
 >   %53 = Read copy [$3] : usize
 >   %54 = Store [$12] %53 : ()
 >   %55 = Read copy [$12] : usize
->   %56 = Break L3 %55 : never
+>   %56 = Break L2 %55 : never
 >   %57 = Block - : usize
 >   %58 = Scope %57 [] : usize
 >   %59 = Store [$5] %58 : ()
@@ -166,7 +166,7 @@ fn inlined(xs: &mut List[Big], i: usize) -> void:
 >   %94 = Store [ptr %91] %92 : ()
 >   %95 = Release %94 Operation #3 : ()
 >   %96 = Block - : ()
->   %97 = Break L4 - : never
+>   %97 = Break L3 - : never
 >   %98 = Block - : ()
 >   %99 = Scope %98 [] : ()
 >   %100 = Block - : ()

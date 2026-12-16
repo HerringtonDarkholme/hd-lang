@@ -63,7 +63,7 @@ pub fn waited!(h: &mut Holder) -> i64 $ Clock:
 >   %59 = Block - : i64
 >   %60 = Scope %59 [] : i64
 >   %61 = NewStruct [%60] : Duration
->   %62 = Break L3 %61 : never
+>   %62 = Break L1 %61 : never
 >   %63 = Block - : Duration
 >   %64 = Scope %63 [] : Duration
 >   %65 = Await std/time/sleep[] (%64) : ()

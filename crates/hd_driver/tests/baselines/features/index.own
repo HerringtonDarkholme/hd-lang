@@ -263,7 +263,7 @@ fn uniq_read(xs: &List[string], i: usize) -> usize:
 >   %3 = Read copy [$5] : usize
 >   %4 = Read copy [*$0 .len] : usize
 >   %5 = Prim Ge [%3 %4] : bool
->   %6 = Break L4 - : never
+>   %6 = Break L3 - : never
 >   %7 = Block - : never
 >   %8 = Block - : ()
 >   %9 = Read copy [$5] : usize
@@ -275,7 +275,7 @@ fn uniq_read(xs: &List[string], i: usize) -> usize:
 >   %15 = Block - : Ptr[string]
 >   %16 = Scope %15 [] : Ptr[string]
 >   %17 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%16) : &string
->   %19 = Break L3 - : never
+>   %19 = Break L2 - : never
 >   %20 = Block - : never
 >   %21 = If %5 [%7 %20] : never
 >   %22 = Block - : never
@@ -284,11 +284,11 @@ fn uniq_read(xs: &List[string], i: usize) -> usize:
 >   %25 = Scope %24 [] : ()
 >   %33 = Scope %32 [] : usize
 >   %34 = LoanEnd [$2] : ()
->   %35 = Break L5 %33 : never
+>   %35 = Break L4 %33 : never
 >   %36 = Block - : ()
 >   %37 = Scope %36 [] : ()
 >   %39 = Scope %38 [] : usize
->   %40 = Break L5 %39 : never
+>   %40 = Break L4 %39 : never
 >   %41 = Block - : usize
 >   %42 = Scope %41 [] : usize
 >   %43 = Block %42 : usize
@@ -321,7 +321,7 @@ fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   %4 = Read copy [$5] : usize
 >   %5 = Read copy [*$0 .len] : usize
 >   %6 = Prim Ge [%4 %5] : bool
->   %7 = Break L3 - : never
+>   %7 = Break L2 - : never
 >   %8 = Block - : never
 >   %9 = Block - : ()
 >   %10 = Read copy [$5] : usize
@@ -333,7 +333,7 @@ fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   %16 = Block - : Ptr[string]
 >   %17 = Scope %16 [] : Ptr[string]
 >   %18 = Call std/rt.memory/impl[T] Ptr[T].as_mut[string] (%17) : &mut string
->   %20 = Break L2 - : never
+>   %20 = Break L1 - : never
 >   %21 = Block - : never
 >   %22 = If %6 [%8 %21] : never
 >   %23 = Block - : never
@@ -342,7 +342,7 @@ fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   %26 = Scope %25 [] : ()
 >   %32 = Scope %31 [] : ()
 >   %33 = LoanEnd [$3] : ()
->   %34 = Break L4 - : never
+>   %34 = Break L3 - : never
 >   %35 = Block - : ()
 >   %36 = Scope %35 [] : ()
 >   %39 = Scope %38 [] : never

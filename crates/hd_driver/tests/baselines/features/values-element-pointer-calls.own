@@ -34,7 +34,7 @@ fn walk(node: &Node, sink: &mut dyn Sink) -> void:
 >   %6 = Read move [$9] : &List[*Node]
 >   %7 = Intrinsic Empty [] : ()
 >   %8 = NewStruct [%6 0:usize %5] : ListIter[*Node]
->   %9 = Break L3 %8 : never
+>   %9 = Break L2 %8 : never
 >   %10 = Block - : ListIter[*Node]
 >   %11 = Scope %10 [] : ListIter[*Node]
 >   %12 = Store [$2] %11 : ()
@@ -43,7 +43,7 @@ fn walk(node: &Node, sink: &mut dyn Sink) -> void:
 >   %15 = Read copy [$6] : usize
 >   %16 = Read copy [$2 .end] : usize
 >   %17 = Prim Ge [%15 %16] : bool
->   %18 = Break L5 - : never
+>   %18 = Break L4 - : never
 >   %19 = Block - : never
 >   %20 = If %17 [%19 -] : ()
 >   %21 = Read copy [$6] : usize
@@ -63,7 +63,7 @@ fn walk(node: &Node, sink: &mut dyn Sink) -> void:
 >   %35 = LoanEnd [%24] : ()
 >   %36 = Call std/rt.memory/impl[T] Ptr[T].as_ref[*Node] (%33) : &*Node
 >   %37 = Store [$4] %36 : ()
->   %38 = Break L4 - : never
+>   %38 = Break L3 - : never
 >   %39 = Block - : never
 >   %40 = Scope %39 [] : never
 >   %41 = Block - : ()
@@ -71,7 +71,7 @@ fn walk(node: &Node, sink: &mut dyn Sink) -> void:
 >   %49 = Block - : ()
 >   %50 = Scope %49 [] : ()
 >   %51 = LoanEnd [$4] : ()
->   %52 = Break L6 - : never
+>   %52 = Break L5 - : never
 >   %53 = Block - : ()
 >   %54 = Scope %53 [] : ()
 >   %55 = Break L0 - : never
@@ -207,7 +207,7 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %3 = Read move [$11] : &List[*Node]
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = NewStruct [%3 0:usize %2] : ListIter[*Node]
->   %6 = Break L4 %5 : never
+>   %6 = Break L3 %5 : never
 >   %7 = Block - : ListIter[*Node]
 >   %8 = Scope %7 [] : ListIter[*Node]
 >   %9 = Store [$2] %8 : ()
@@ -216,7 +216,7 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %12 = Read copy [$8] : usize
 >   %13 = Read copy [$2 .end] : usize
 >   %14 = Prim Ge [%12 %13] : bool
->   %15 = Break L11 - : never
+>   %15 = Break L10 - : never
 >   %16 = Block - : never
 >   %17 = If %14 [%16 -] : ()
 >   %18 = Read copy [$8] : usize
@@ -236,7 +236,7 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %32 = LoanEnd [%21] : ()
 >   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[*Node] (%30) : &*Node
 >   %34 = Store [$4] %33 : ()
->   %35 = Break L10 - : never
+>   %35 = Break L9 - : never
 >   %36 = Block - : never
 >   %37 = Scope %36 [] : never
 >   %38 = Block - : ()
@@ -244,7 +244,7 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %107 = Block - : ()
 >   %108 = Scope %107 [] : ()
 >   %109 = LoanEnd [$4] : ()
->   %110 = Break L12 - : never
+>   %110 = Break L11 - : never
 >   %111 = Block - : ()
 >   %112 = Scope %111 [] : ()
 >   %113 = Break L0 - : never
@@ -269,13 +269,13 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %49 = Block - : ()
 >   %50 = Block - : ()
 >   %51 = Read copy [*$12 .len] : usize
->   %52 = Break L8 %51 : never
+>   %52 = Break L7 %51 : never
 >   %53 = Block - : usize
 >   %54 = Scope %53 [] : usize
 >   %55 = Store [$14] %54 : ()
 >   %56 = Block - : ()
 >   %57 = Read copy [*$12 .buffer .capacity] : usize
->   %58 = Break L7 %57 : never
+>   %58 = Break L6 %57 : never
 >   %59 = Block - : usize
 >   %60 = Scope %59 [] : usize
 >   %61 = Read copy [$14] : usize
@@ -295,7 +295,7 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %75 = Read copy [$17] : usize
 >   %76 = Block - : ()
 >   %77 = Prim Add [%75 1:usize] : usize
->   %78 = Break L6 %77 : never
+>   %78 = Break L5 %77 : never
 >   %79 = Block - : usize
 >   %80 = Scope %79 [] : usize
 >   %81 = Call std/collections.list/impl[T] List[T].reserve_for[*Node] (%63, %80) : ()
@@ -307,7 +307,7 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %87 = Read copy [*$12 .buffer .ptr] : Ptr[*Node]
 >   %88 = Read copy [$16] : usize
 >   %89 = Call std/rt.memory/impl[T] Ptr[T].offset[*Node] (%87, %88) : Ptr[*Node]
->   %90 = Break L5 %89 : never
+>   %90 = Break L4 %89 : never
 >   %91 = Block - : Ptr[*Node]
 >   %92 = Scope %91 [] : Ptr[*Node]
 >   %93 = Read move [$13] : *Node
@@ -317,7 +317,7 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %97 = Read copy [$14] : usize
 >   %98 = Prim Add [%97 1:usize] : usize
 >   %99 = Store [*$12 .len] %98 : ()
->   %100 = Break L9 - : never
+>   %100 = Break L8 - : never
 >   %101 = Block - : ()
 >   %102 = Scope %101 [] : ()
 >   %103 = LoanEnd [$12] : ()
