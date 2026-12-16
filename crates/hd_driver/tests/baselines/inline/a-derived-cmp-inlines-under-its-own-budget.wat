@@ -85,7 +85,14 @@
                 block
                   local.get $t0
                   i32.load8_u $heap offset=8
-                  br_table 0 1 2 2
+                  local.tee $value
+                  i32.eqz
+                  br_if 0
+                  local.get $value
+                  i32.const 1
+                  i32.eq
+                  br_if 1
+                  br 2
                 end
                 block
                   block
@@ -235,7 +242,14 @@
                   block
                     local.get $t0
                     i32.load8_u $heap offset=8
-                    br_table 0 1 2 2
+                    local.tee $key
+                    i32.eqz
+                    br_if 0
+                    local.get $key
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   block
                     block
@@ -311,7 +325,14 @@
                   block
                     local.get $t0
                     i32.load8_u $heap offset=24
-                    br_table 0 1 2 2
+                    local.tee $value
+                    i32.eqz
+                    br_if 0
+                    local.get $value
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   block
                     block
@@ -436,7 +457,14 @@
                   block
                     local.get $t0
                     i32.load8_u $heap offset=8
-                    br_table 0 1 2 2
+                    local.tee $key
+                    i32.eqz
+                    br_if 0
+                    local.get $key
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   block
                     block
@@ -526,7 +554,14 @@
                   block
                     local.get $t0
                     i32.load8_u $heap offset=24
-                    br_table 0 1 2 2
+                    local.tee $value
+                    i32.eqz
+                    br_if 0
+                    local.get $value
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   block
                     block
@@ -669,7 +704,14 @@
                 block
                   local.get $t0
                   i32.load8_u $heap offset=8
-                  br_table 0 1 2 2
+                  local.tee $value
+                  i32.eqz
+                  br_if 0
+                  local.get $value
+                  i32.const 1
+                  i32.eq
+                  br_if 1
+                  br 2
                 end
                 block
                   block

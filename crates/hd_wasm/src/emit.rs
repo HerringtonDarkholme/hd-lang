@@ -2232,7 +2232,8 @@ impl Em<'_, '_, '_> {
     /// A switch on enum value `a` (#1422 step 11): `SwitchTag` `i` and
     /// the ones its `else` chains to on the same value branch once on the
     /// tag. In a match's decision, two targets that only go to arms are
-    /// one `br_if`; three or more are one `br_table` on the tag less the
+    /// one `br_if`; a pair of tests plus a default uses direct branches
+    /// where possible. Larger decisions use a `br_table` on the tag less the
     /// smallest case (one per window of a span wider than V8 allows,
     /// [`Em::br_tables`]), each target's block after it, its default the
     /// last `else`, or the last case where that `else` is `unreachable`

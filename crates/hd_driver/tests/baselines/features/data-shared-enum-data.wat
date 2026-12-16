@@ -32,7 +32,13 @@
       block
         block
           local.get $s
-          br_table 0 1 2
+          i32.eqz
+          br_if 0
+          local.get $s
+          i32.const 1
+          i32.eq
+          br_if 1
+          br 2
         end
         i32.const 16 ;; &HttpStatus.Ok.phrase
         i32.load $heap
@@ -88,7 +94,13 @@
         block
           block
             local.get $s
-            br_table 0 1 2
+            i32.eqz
+            br_if 0
+            local.get $s
+            i32.const 1
+            i32.eq
+            br_if 1
+            br 2
           end
           i32.const 16 ;; &HttpStatus.Ok.phrase
           local.set $s

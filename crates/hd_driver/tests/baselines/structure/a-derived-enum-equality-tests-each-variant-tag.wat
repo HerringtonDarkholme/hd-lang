@@ -281,7 +281,14 @@
     ;; (no span)
                   local.get $self
                   i32.load8_u $heap
-                  br_table 0 1 2 2
+                  local.tee $self
+                  i32.eqz
+                  br_if 0
+                  local.get $self
+                  i32.const 1
+                  i32.eq
+                  br_if 1
+                  br 2
                 end
                 block
                   block
@@ -629,7 +636,14 @@
     ;; (no span)
                   local.get $self
                   i32.load $heap
-                  br_table 0 1 2 2
+                  local.tee $value
+                  i32.eqz
+                  br_if 0
+                  local.get $value
+                  i32.const 1
+                  i32.eq
+                  br_if 1
+                  br 2
                 end
                 block
                   block

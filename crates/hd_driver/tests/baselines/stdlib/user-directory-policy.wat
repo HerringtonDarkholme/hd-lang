@@ -162,7 +162,13 @@
                   block
                     block
                       local.get $t8
-                      br_table 0 1 2
+                      i32.eqz
+                      br_if 0
+                      local.get $t8
+                      i32.const 1
+                      i32.eq
+                      br_if 1
+                      br 2
                       unreachable
                     end
                     local.get $t7
@@ -1925,7 +1931,13 @@
                 block
                   block
                     local.get $t3
-                    br_table 0 1 2
+                    i32.eqz
+                    br_if 0
+                    local.get $t3
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   local.get $t2
                   local.get $provider0.vtable

@@ -15,12 +15,16 @@
           block
     ;; 28 |         .Empty => 0
             block
-              block
-                local.get $c
-                i32.const 2
-                i32.sub
-                br_table 2 3 0
-              end
+              local.get $c
+              i32.const 2
+              i32.sub
+              local.tee $c
+              i32.eqz
+              br_if 1
+              local.get $c
+              i32.const 1
+              i32.eq
+              br_if 2
     ;; 30 |         .Text(finder) => finder.needle.len()
               local.get $t0
               local.set $finder.needle.1
