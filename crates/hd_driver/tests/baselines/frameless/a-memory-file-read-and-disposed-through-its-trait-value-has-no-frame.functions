@@ -523,6 +523,7 @@ rt:path_is_windows
 == @build: release
 std/meta/impl[HdS, HdF] FieldRecord[HdS, HdF].get#0 [std.fs.StoredFile, List[u8]]
 std/console/println#0 [string]
+std/collections.list/impl[T < Clone] List[T] #2.take#0 [string]
 std/rt.cycle/compact#0
 std/text/slice_out_of_bounds#0
 std/fs/impl MemoryFs.path#0
@@ -628,6 +629,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [u64, *st
 std/collections.list/impl[T] List[T].reserve_for#0 [std.meta.Member]
 std/meta/Source.data_member#0 [std.core.CloneSource[std.fs.StoredFile, &()], std.fs.StoredFile, std.fs.EntryKind]
 std/meta/Structure.structure tuple.structure handle 0 0#1 [std.fs.StoredFile, List[u8]]
+std/collections.list/impl[T < Clone] List[T] #2.slice#0 [string]
 std/fs/impl MemoryFs.file_at#0
 std/meta/Structure.structure tuple.structure handle 0 3#0 [std.fs.StoredFile, usize]
 std/rt.alloc/free#0
@@ -653,7 +655,6 @@ std/fs/FsRead.open#0.drop
 std/fs/FsRead.open#0
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
-std/collections.list/impl[T < Clone] List[T] #2.slice#0 [string]
 std/rt.hash/hash_key#0 [&u64]
 std/text/impl string.slice#0
 std/meta/Structure.structure tuple.structure handle 0 2#1 [std.fs.StoredFile, std.fs.FileId]
@@ -681,7 +682,6 @@ std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.fs.StoredFile]
 std/rt.cycle/hold_room#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, usize]
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
-std/collections.list/impl[T < Clone] List[T] #2.take#0 [string]
 std/path_windows_internal/separator#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [u64, *std.fs.StoredFile]

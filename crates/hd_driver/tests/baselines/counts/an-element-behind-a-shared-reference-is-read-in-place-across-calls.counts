@@ -72,10 +72,7 @@ impl Grid:
     fn step(&self) -> void:
         for y in 0..self.cells.len():
             for x in 0..self.cells[y].len():
-> app/main/impl Grid.step
->   release *mut app.main.Cell (last use)
                 cell := self.cells[y][x]
->   retain *mut app.main.Cell (stored)
                 next := cell.decide(&self.cells)
                 cell.next = next
 

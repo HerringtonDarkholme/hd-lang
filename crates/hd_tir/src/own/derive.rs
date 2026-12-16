@@ -25,7 +25,7 @@
 
 use hd_base::SliceSort as _;
 
-use super::{Loc, OwnCx, Pass, Role, Tri, fill, moves_value, operands, splice};
+use super::{CallMemory, Loc, OwnCx, Pass, Role, Tri, fill, moves_value, operands, splice};
 use crate::ir::flow::{Backward, BitArena, Flow, backward};
 use crate::ir::{
     Body, BodyKind, DEREF, IntrinsicOp, NONE, PlaceRoot, Proj, Providers, ReadMode, Ref, Root, Tag,
@@ -254,6 +254,9 @@ pub(crate) struct Tables {
     // bit): a reference into it holds no count, so that use keeps it live.
     root_uses: Vec<(u32, u32)>,
     reference_roots: Vec<u32>,
+    /// For each value and then local, the outermost room pointer read
+    /// rooted at a frozen parameter ([`element_rooms`]), else `NONE`.
+    rooms: Vec<u32>,
     // The counted reads that may keep a count.
     takers: Vec<u32>,
     // Per label: its wrapper `Scope` ([`wrappers`]), or `NONE`.
@@ -371,6 +374,26 @@ impl Tables {
             let mut d = p.push_steps(b, &mut self.chain);
             if std::mem::take(&mut handle) && self.chain.pop_if(|c| *c == DEREF).is_some() {
                 d -= 1;
+            }
+            let room_key = match p.root {
+                Root::Value(v) => v as usize,
+                Root::Local(l) => b.len() + l as usize,
+                _ => usize::MAX,
+            };
+            if walk == Walk::Read
+                && first
+                && d == 1
+                && derefs == 0
+                && let Some(&room) = self.rooms.get(room_key)
+                && room != NONE
+            {
+                // Only a shared parameter freezes the backing room for the
+                // entire call. Keep the reference's own lifetime everywhere
+                // else, including a loan through a counted pointer (#3160).
+                below = 0;
+                through_value = true;
+                word = b.data[room as usize][0];
+                continue;
             }
             let own = u32_of(self.chain.len()) - start;
             self.chain
@@ -889,6 +912,149 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
             }
         }
     }
+}
+
+/// [`Tables::rooms`]: [`element_room_reads`] per value, then each local
+/// whose one store is a reference to such an element and that nothing
+/// else addresses or captures. An element read is a read of the storage
+/// holding the buffer only when that storage stays frozen for the call.
+/// O(instructions + place words + locals).
+fn element_rooms(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
+    let n = b.len();
+    if !t.l.iter().any(|l| l.shared) {
+        t.rooms.clear();
+        return;
+    }
+    let mut rooms = element_room_reads(b, cx);
+    rooms.resize(n + b.local_ty.len(), NONE);
+    t.rooms = rooms;
+    for i in 0..n {
+        let [a, w] = b.data[i];
+        if b.tags[i] != Tag::Store || !b.view(a).whole() {
+            continue;
+        }
+        let Some(l) = b.local_in_place(a).map(hd_base::LocalId::idx) else {
+            continue;
+        };
+        let f = t.l[l];
+        if f.stores != 1 || f.reached || f.captured || b.local_flags[l] & local_flags::PARAM != 0 {
+            continue;
+        }
+        let Some(r) = Ref(w).as_inst().map(|r| r.0 as usize).filter(|&r| r < n) else {
+            continue;
+        };
+        if b.tags[r] != Tag::Ref {
+            continue;
+        }
+        let p = b.view(b.data[r][0]);
+        if let Root::Value(v) = p.root
+            && p.first(b) == Some(Proj::Deref)
+            && p.derefs(b) == 1
+        {
+            t.rooms[n + l] = t.rooms[v as usize];
+        }
+    }
+    let rooms = &t.rooms;
+    // A nested room is frozen only if each link is a projection of
+    // another such element or of a shared parameter. Resolve each read
+    // once, even for many references to one deeply nested element.
+    t.rooms = resolve_rooms(rooms.len(), |i| {
+        let room = rooms[i];
+        if room == NONE {
+            return Err(None);
+        }
+        if i != room as usize {
+            return Err(Some(room as usize));
+        }
+        let p = b.view(b.data[i][0]);
+        if p.first(b) != Some(Proj::Deref) || p.derefs(b) != 1 {
+            return Err(None);
+        }
+        match p.root {
+            Root::Local(l) => {
+                let f = t.l[l as usize];
+                if f.shared && f.stores == 0 {
+                    Ok(room)
+                } else {
+                    Err(Some(n + l as usize))
+                }
+            }
+            Root::Value(v) => Err(Some(v as usize)),
+            _ => Err(None),
+        }
+    });
+}
+
+/// Per value, the room pointer read ([`OwnCx::room_pointer`]) a
+/// reference into a `Buffer`'s room was made from, else `NONE`: a
+/// plain-result call ([`OwnCx::plain_result`], `Ptr.as_ref`) of an address
+/// derived ([`CallMemory::Derive`], `Ptr.offset`) from a read of the room
+/// pointer, through forwarding scopes and same-value coercions. The room
+/// has one owner, the storage holding the buffer
+/// (`module.rt.buffer.not-copyable`), and holds neither that storage nor
+/// any frame slot. Each value settles once along its one parent: O(n).
+pub(crate) fn element_room_reads(b: &Body, cx: &dyn OwnCx) -> Vec<u32> {
+    let n = b.len();
+    let parent = |i: usize| -> Result<u32, Option<usize>> {
+        let [a, _] = b.data[i];
+        let inst = |v: u32| Ref(v).as_inst().map(|r| r.0 as usize).filter(|&r| r < n);
+        match b.tags[i] {
+            Tag::Read if cx.room_pointer(b, a) => Ok(u32_of(i)),
+            Tag::Scope => Err(b.wrapper_value(i).and_then(inst)),
+            Tag::Coerce if b.same_value_coercion(i) => Err(inst(a)),
+            Tag::Call => {
+                let Some(c) = b.callee(i) else {
+                    return Err(None);
+                };
+                let mask = cx.raw_addresses(&c);
+                let k = match cx.call_memory(&c) {
+                    CallMemory::Derive(k) => Some(usize::from(k)),
+                    _ if cx.plain_result(&c) && mask.is_power_of_two() => {
+                        Some(mask.trailing_zeros() as usize)
+                    }
+                    _ => None,
+                };
+                Err(k
+                    .and_then(|k| b.call_args(i).get(k).copied())
+                    .and_then(inst))
+            }
+            _ => Err(None),
+        }
+    };
+    resolve_rooms(n, parent)
+}
+
+/// One parent per row. A cycle proves no origin. O(n) time and space.
+fn resolve_rooms(n: usize, parent: impl Fn(usize) -> Result<u32, Option<usize>>) -> Vec<u32> {
+    let mut rooms = vec![NONE; n];
+    // 0 unvisited, 1 on the path, 2 settled.
+    let mut state = vec![0u8; n];
+    let mut path = Vec::new();
+    for start in 0..n {
+        let mut at = start;
+        let room = loop {
+            crate::ir::flow::charge(1);
+            if state[at] == 2 {
+                break rooms[at];
+            }
+            if state[at] == 1 {
+                break NONE;
+            }
+            state[at] = 1;
+            path.push(at);
+            match parent(at) {
+                Ok(word) => break word,
+                Err(Some(next)) => at = next,
+                Err(None) => break NONE,
+            }
+        };
+        for at in path.drain(..) {
+            crate::ir::flow::charge(1);
+            rooms[at] = room;
+            state[at] = 2;
+        }
+    }
+    rooms
 }
 
 /// Unary forwarding scopes/coercions preserve RC identity (Swift SIL ARC).
@@ -2156,6 +2322,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables)
             receivers(b, cx, t);
         }
         frozen_params(b, cx, t);
+        element_rooms(b, cx, t);
         candidates(b, cx, t);
     }
     takers(b, cx, t);
@@ -3161,6 +3328,40 @@ mod lending_tests {
                 per_chain = work;
             }
             assert_eq!(work, width * per_chain);
+        }
+    }
+
+    #[test]
+    fn element_room_paths_settle_once_at_width_and_depth() {
+        let cx = CopyFacts {
+            copies: Tri::Yes,
+            drop: Tri::No,
+        };
+        for (width, depth) in [(10_000, 1), (1, 10_000), (1_000, 20)] {
+            // Forward references force the first query down the full chain.
+            // Each additional user shares its already settled suffix.
+            let mut b = Body::new(DefId::from_raw(4), BodyKind::Fn);
+            let kind = b.push_record(&[Coercion::Identity as u32, NONE]);
+            for i in 0..width + depth {
+                b.tags.push(Tag::Coerce);
+                b.data.push([u32_of((i + 1).max(width)), kind]);
+            }
+            b.tags.push(Tag::Block);
+            b.data.push([NONE, NONE]);
+            let (rooms, visits) = crate::ir::flow::work::measure(|| element_room_reads(&b, &cx));
+            assert!(rooms.iter().all(|&room| room == NONE));
+            assert!(visits >= b.len() && visits <= 3 * b.len());
+            let (origins, visits) = crate::ir::flow::work::measure(|| {
+                resolve_rooms(b.len(), |i| {
+                    if i == width + depth {
+                        Ok(u32_of(i))
+                    } else {
+                        Err(Some((i + 1).max(width)))
+                    }
+                })
+            });
+            assert!(origins.iter().all(|&root| root == u32_of(width + depth)));
+            assert!(visits <= 3 * b.len());
         }
     }
 

@@ -124,7 +124,7 @@
         br 1
       end
       i32.const 3
-      i32.const 2819 ;; &"file length exceeds the target address space"
+      i32.const 2843 ;; &"file length exceeds the target address space"
       i32.const 44
       local.set $t6
       local.set $t5
