@@ -220,6 +220,8 @@ pub enum InlineHint {
     Auto,
     /// Automatic binding of several shared inputs on local-reader targets.
     Shared,
+    /// The only direct call of a private loop, in the named caller.
+    Single(DefId),
     /// Require a copy at every statically known call.
     Always,
     /// Keep every call as a call.
@@ -238,9 +240,25 @@ pub struct InlineWork {
     pub depth: usize,
 }
 
+/// A checked module's private functions have no external users.
+/// Record the source caller, so a call copied elsewhere does not
+/// receive the last-call bonus a second time.
+pub trait CallUses {
+    /// None includes exports, table uses and recursive calls.
+    fn sole_caller(&self, def: DefId) -> Option<DefId>;
+}
+
+/// Group the lazy body keys once. Decode a module for this query only
+/// if one of its functions is a candidate.
+#[derive(Default)]
+pub struct ModuleUses {
+    pub bodies: Vec<Hash128>,
+    pub callers: std::sync::OnceLock<HashMap<Hash128, DefId>>,
+}
+
 /// What the inliner reads of the program beyond collection's view: the
 /// driver's tables, its decoded bodies and the backend's layout facts.
-pub trait InlineEnv: ProgramEnv + RowCost {
+pub trait InlineEnv: ProgramEnv + RowCost + CallUses {
     /// Number of logical alternatives, independent of layout.
     fn logical_variants(&self, _ty: Ty) -> Option<usize> {
         None
@@ -474,6 +492,7 @@ type Cycle = std::sync::Arc<[DefId]>;
 /// ([`InlineEnv::reads_note`]).
 #[derive(Default)]
 pub struct Memo {
+    pub uses: std::sync::OnceLock<HashMap<usize, ModuleUses>>,
     initializers: initializers::Cache,
     /// Per callee and type arguments, the copy a call of it inlines, its
     /// own calls copied first, and its hash, or `None` when a call of it
@@ -1409,9 +1428,22 @@ impl dyn InlineEnv + '_ {
             }
             let key = Key::new(def, targs, lifted.is_some(), closure.is_some());
             let hint = self.hint(key);
+            // Apply this credit only to the original site, never while
+            // preparing a copy. A chain of one-use loops cannot grow
+            // each ancestor's memoized copy by its descendants' sizes.
+            if let InlineHint::Single(caller) = hint
+                && (stack.frames.borrow().len() != 1
+                    || body.item != caller
+                    || !in_loop
+                    || !hd_tir::inline::plain_args(body, c))
+            {
+                continue;
+            }
             // Binding the borrowed inputs in a suspending frame can box
             // arguments that the original call lends from stack slots.
-            if hint == InlineHint::Shared && *suspending.get_or_init(|| self.suspends(body.item)) {
+            if matches!(hint, InlineHint::Shared | InlineHint::Single(_))
+                && *suspending.get_or_init(|| self.suspends(body.item))
+            {
                 continue;
             }
             // `.Always` holds at every site, one a copy exposed outside a
@@ -1461,6 +1493,15 @@ impl dyn InlineEnv + '_ {
             let Some((mut copy, callee_hash)) = ordinary else {
                 continue;
             };
+            // Only credit a leaf after simplifying its own calls. Copying
+            // an outer driver instead of the inner leaf keeps the hot call
+            // and can lose the inner loop's load and ownership proofs.
+            // cost: one pass over the prepared copy at its sole site.
+            if matches!(hint, InlineHint::Single(_))
+                && (0..copy.len()).any(|i| copy.ty[i] != Ty::NEVER && self.lowers_to_call(&copy, i))
+            {
+                continue;
+            }
             // A copy made for another caller may call one on the way down.
             if let Some(at) = self.calls_active(&copy, stack) {
                 self.found_stack_cycle(stack, at);
@@ -1602,7 +1643,7 @@ impl dyn InlineEnv + '_ {
             // callee: the copy as the site's arguments simplify it, which
             // is also the copy spliced. A copy that is one known value
             // costs nothing (`collapse`).
-            if !always {
+            if !always && !matches!(hint, InlineHint::Single(_)) {
                 let given = arguments
                     .get_or_init(|| crate::known_variant::Arguments::new(body))
                     .given(body, c);
@@ -1851,7 +1892,11 @@ impl dyn InlineEnv + '_ {
             }
             match nested {
                 Some((nested, h))
-                    if fits && matches!(hint, InlineHint::Auto | InlineHint::Always) =>
+                    if fits
+                        && matches!(
+                            hint,
+                            InlineHint::Auto | InlineHint::Always | InlineHint::Single(_)
+                        ) =>
                 {
                     Some((nested, h))
                 }
@@ -2249,6 +2294,11 @@ impl dyn InlineEnv + '_ {
                 self.fits_size(copy, LOCALLY_HOT_THRESHOLD)
                     && self.reference_params(copy, true).is_some()
             }
+            InlineHint::Single(_) => {
+                copy_metadata_fits(copy)
+                    && hd_tir::inline::copyable(copy)
+                    && self.reference_params(copy, true).is_some()
+            }
             InlineHint::Always => hd_tir::inline::copyable(copy),
             InlineHint::Never => false,
         }
@@ -2317,7 +2367,7 @@ impl dyn InlineEnv + '_ {
             InlineHint::Default => self.priced(body, sized),
             // Start bounded shared inputs at the simplified price.
             // The raw declaration already passed copy_metadata_fits.
-            InlineHint::Shared => hd_tir::inline::copyable(body),
+            InlineHint::Shared | InlineHint::Single(_) => hd_tir::inline::copyable(body),
             InlineHint::Auto => fits(LOCALLY_HOT_THRESHOLD),
             InlineHint::Always => hd_tir::inline::copyable(body),
             InlineHint::Never => false,
@@ -2347,9 +2397,9 @@ impl dyn InlineEnv + '_ {
         }
     }
 
-    /// Several borrowed addresses can share a caller's frame. Keep
-    /// single-input promotion on its usual path. An escaping reference
-    /// extends a loan and copying a loop can lose its own loop optimizations.
+    /// Several borrowed addresses can share a caller's frame. A loop
+    /// receives that binding only at its sole static use. A result that
+    /// carries a reference must retain its original loan boundary.
     /// Cost: linear in the declaration's arity and a metadata-bounded
     /// tag scan. Check the vector lengths before reading any body rows.
     fn item_hint(&self, def: DefId) -> InlineHint {
@@ -2360,24 +2410,37 @@ impl dyn InlineEnv + '_ {
             && self
                 .result(def)
                 .is_some_and(|t| !self.pool().types().has_ref(t))
-            && self.signature(def).is_some_and(|(params, _, _)| {
-                params.len() > 1
-                    && params.iter().all(|&t| {
-                        matches!(
-                            self.pool().get(t),
-                            TyData::Ref {
-                                counted: false,
-                                mutable: false,
-                                ..
-                            }
-                        )
-                    })
-            })
-            && self.checked_body(def).is_some_and(|(body, _)| {
-                copy_metadata_fits(body) && !body.tags.contains(&Tag::Loop)
-            })
+            && let Some((body, _)) = self.checked_body(def)
+            && copy_metadata_fits(body)
         {
-            InlineHint::Shared
+            // LLVM InlineCost's LastCallToStaticBonus credits removing
+            // the callee. Like Binaryen's one-use rule, keep the existing
+            // metadata bound on the declaration. The normal TIR splice
+            // remaps locals, returns and argument loans on every entry.
+            let Some((params, _, _)) = self.signature(def) else {
+                return hint;
+            };
+            let shared = |&t: &Ty| {
+                matches!(
+                    self.pool().get(t),
+                    TyData::Ref {
+                        counted: false,
+                        mutable: false,
+                        ..
+                    }
+                )
+            };
+            if body.tags.contains(&Tag::Loop) {
+                if params
+                    .iter()
+                    .all(|&t| shared(&t) || !self.pool().types().has_ref(t))
+                {
+                    return self.sole_caller(def).map_or(hint, InlineHint::Single);
+                }
+            } else if params.len() > 1 && params.iter().all(shared) {
+                return InlineHint::Shared;
+            }
+            hint
         } else {
             hint
         }
@@ -2530,7 +2593,9 @@ impl dyn InlineEnv + '_ {
         }
         let base = match hint {
             InlineHint::Default | InlineHint::Never => INLINE_THRESHOLD,
-            InlineHint::Shared | InlineHint::Auto | InlineHint::Always => HINT_THRESHOLD,
+            InlineHint::Shared | InlineHint::Single(_) | InlineHint::Auto | InlineHint::Always => {
+                HINT_THRESHOLD
+            }
         };
         let loops = &topo.get_or_init(|| hd_tir::ir::Topology::new(body)).loop_of;
         let mut frequency = 1u64;
