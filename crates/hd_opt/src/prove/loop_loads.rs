@@ -80,7 +80,7 @@ use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
 use hd_tir::ir::{
     Body, IntrinsicOp, NONE, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, place, u32_of,
 };
-use hd_types::Ty;
+use hd_types::{Prim, Ty};
 
 /// The intrinsic calls that write no memory and always return.
 pub(super) const PURE: &[&str] = &[
@@ -205,6 +205,37 @@ impl FieldWrites {
     }
 }
 
+/// LLVM `TypeBasedAliasAnalysis` uses frontend metadata. Here a direct
+/// field of a counted object has its declared hd type throughout its
+/// lifetime (ref.box.new, ref.excl.alias.counted-access). Different
+/// primitive leaves cannot overlap. Exclude string (owns memory), enum
+/// payloads, arbitrary pointers and aggregate stores. A room pointer has
+/// one usize address, so a usize store must invalidate it too.
+fn scalar_bit(ty: Ty) -> Option<u32> {
+    Prim::ALL
+        .get(ty.0 as usize)
+        .filter(|&&p| p != Prim::String)
+        .map(|_| 1 << ty.0)
+}
+
+fn counted_store(lists: &Lists<'_>, i: usize) -> Option<u32> {
+    let b = lists.b;
+    if b.tags[i] != Tag::Store {
+        return None;
+    }
+    let p = b.view(b.data[i][0]);
+    let root = p.local()?;
+    let mut steps = p.steps(b);
+    if !matches!(
+        (steps.next(), steps.next(), steps.next()),
+        (Some(Proj::Deref), Some(Proj::Field(_)), None)
+    ) || !super::counted_pointer(lists.cx, b.local_ty[root as usize])
+    {
+        return None;
+    }
+    scalar_bit(b.value_ty(b.data[i][1])?)
+}
+
 /// One loop's facts.
 struct LoopFacts<'a, 'b> {
     lists: &'a Lists<'b>,
@@ -224,6 +255,9 @@ struct LoopFacts<'a, 'b> {
     /// All writers preserve direct reads through a fixed shared formal.
     /// Unscoped raw writes still invalidate intervening guard proofs.
     parameter_stable: bool,
+    /// Primitive fields written through counted pointers, or all bits
+    /// for an unknown writer. Used only for moving direct copy loads.
+    written: u32,
     /// The parameter `p` whose header's room the loop's every writer
     /// writes, if one is ([`room_object`]).
     room_writes: Option<u32>,
@@ -379,6 +413,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         let mut pointer_places = HashMap::default();
         // Each pointer writer's room header ([`room_object`]).
         let mut rooms: HashMap<u32, u32> = HashMap::default();
+        // Cost: classify once per writer, fold into the existing room
+        // census. Each load tests one bit regardless of the writer count.
+        let mut scalars = HashMap::default();
         for i in 0..b.len() {
             let kill = !plain(i);
             kills[i + 1] = kills[i] + u32::from(kill);
@@ -426,6 +463,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                     };
                 if !scoped && !pointer {
                     unscoped.push((e, x));
+                    if in_loop && let Some(bit) = counted_store(&lists, i) {
+                        scalars.insert(x, bit);
+                    }
                 }
                 if pointer && let Some(p) = room_object(&lists, &defs, &f, i) {
                     rooms.insert(x, p);
@@ -456,10 +496,15 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             };
             let read_only = !f.nest.loop_holds(u32_of(l), &writers);
             let parameter_stable = !f.nest.loop_holds(u32_of(l), &unscoped);
+            let mut written = u32::MAX;
             let room_writes = if read_only {
                 None
             } else {
                 let members = lists.loop_members(u32_of(l), &writers);
+                written = members
+                    .iter()
+                    .try_fold(0, |bits, x| scalars.get(x).map(|bit| bits | bit))
+                    .unwrap_or(u32::MAX);
                 let first = members.first().and_then(|x| rooms.get(x)).copied();
                 first.filter(|p| members.iter().all(|x| rooms.get(x) == Some(p)))
             };
@@ -474,6 +519,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 first,
                 read_only,
                 parameter_stable,
+                written,
                 room_writes,
                 crosses_call: f.nest.loop_holds(u32_of(l), &calls),
                 conditional: &conditional,
@@ -762,7 +808,10 @@ impl LoopFacts<'_, '_> {
                 continue;
             };
             if !self.ready(self.defs.local(key))
-                || !self.read_only && !self.frozen(key) && !self.room_frozen(key)
+                || !self.read_only
+                    && !self.frozen(key)
+                    && !self.room_frozen(key)
+                    && !self.disjoint(key, x as usize)
             {
                 continue;
             }
@@ -794,10 +843,30 @@ impl LoopFacts<'_, '_> {
     /// A shared parameter stable under this loop's scoped writers. Its
     /// identity alone does not exclude global, pointer or captured writes.
     fn frozen(&self, key: Key) -> bool {
+        self.parameter_stable && self.shared_formal(key)
+    }
+
+    fn disjoint(&self, key: Key, i: usize) -> bool {
+        let b = self.lists.b;
+        if self.written == u32::MAX
+            || b.data[i][1] != ReadMode::Copy as u32
+            || !self.shared_formal(key)
+        {
+            return false;
+        }
+        match scalar_bit(b.ty[i]) {
+            Some(bit) => self.written & bit == 0,
+            None => {
+                self.written & (1 << Prim::Usize as u32) == 0
+                    && self.lists.cx.room_pointer(b, b.data[i][0])
+            }
+        }
+    }
+
+    fn shared_formal(&self, key: Key) -> bool {
         let b = self.lists.b;
         let k = self.defs.local(key) as usize;
-        self.parameter_stable
-            && self.defs.derefs(key) == 1
+        self.defs.derefs(key) == 1
             && self.defs.proj(key).first() == Some(&Proj::Deref)
             && self.lists.cx.shared_ref(b.local_ty[k])
             && super::load_reuse::fixed(b, self.lists.sets, self.cell, k)

@@ -2,38 +2,37 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"impl Grid.update" (param $self'1 i32) (local $value'1 i32) (local $value'2 i32) (local $self'2 i32)
+  (func $"impl Grid.update" (param $self'2 i32) (local $value'1 i32) (local $t0 i32) (local $t1 i32) (local $value'2 i32) (local $self'1 i32)
     ;; ...
     loop
       block
         block
           ;; ...
           block
+            ;; ...
+    ;; 23 |                 self.cells[y][x].update()
+            local.get $value'1
+            local.get $t0
+            i32.ge_u
+            if
+              i32.const 159 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 178 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
             loop
               ;; ...
-    ;; 23 |                 self.cells[y][x].update()
-              local.get $value'1
-              local.get $self'1
-              i32.load $heap offset=8
-              i32.ge_u
-              if
-                i32.const 159 ;; &"index-out-of-bounds"
-                i32.const 19
-                i32.const 178 ;; &"list index out of bounds"
-                i32.const 24
-                i32.const 0
-                call_indirect $table0 (param i32 i32 i32 i32)
-                unreachable
-              end
-              local.get $self'1
-              i32.load $heap
+              local.get $t1
               local.get $value'1
               i32.const 12
               i32.mul
               i32.add
-              local.set $self'2
+              local.set $self'1
               local.get $value'2
-              local.get $self'2
+              local.get $self'1
               i32.load $heap offset=8
               i32.ge_u
               if
@@ -45,7 +44,7 @@
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
-              local.get $self'2
+              local.get $self'1
               i32.load $heap
               local.get $value'2
               i32.const 4
