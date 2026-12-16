@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $total_len (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $n i32) (local $at i32)
+  (func $total_len (param $t1 i32) (param $t2 i32) (param $front i32) (result i32) (local $t0 i32) (local $n i32)
     ;; 9 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -34,7 +34,7 @@
     local.get $t2
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $front
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -53,33 +53,28 @@
     i32.store $heap offset=36
     ;; 10 |     for p in &xs:
     local.get $t0
-    i32.const 0
+    i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=16
     local.set $t1
     local.set $t2
-    i32.load $heap offset=8
-    local.set $t3
     block
       loop
-        local.get $t2
-        local.tee $at
         local.get $t1
-        i32.ge_u
+        i32.eqz
         br_if 1
-        local.get $at
-        i32.const 1
+        local.get $t2
+        local.tee $front
+        i32.const 8
         i32.add
         local.set $t2
-        local.get $t3
-        local.get $at
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $at
+        local.get $t1
+        i32.const 1
+        i32.sub
+        local.set $t1
     ;; 11 |         n += p.len()
         local.get $n
-        local.get $at
+        local.get $front
         i32.load $heap offset=4
         i32.add
         local.set $n
@@ -100,7 +95,7 @@
     i32.add
     global.set $stack
   )
-  (func $shouted (param $prices.buffer.ptr i32) (param $prices.buffer.capacity i32) (param $prices.len i32) (result i32 i32 i32) (local $t0 i32) (local $at i32) (local $t2 i32) (local $t1 i32)
+  (func $shouted (param $prices.buffer.ptr i32) (param $prices.buffer.capacity i32) (param $prices.len i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 21 |     let mut out = prices
     global.get $stack
     global.get $stack_limit
@@ -130,43 +125,36 @@
     i32.store $heap offset=16
     ;; 22 |     for p in &mut out:
     local.get $t0
-    i32.load $heap offset=16
+    i32.load $heap offset=8
     local.set $prices.buffer.ptr
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
+    i32.load $heap offset=16
     local.set $prices.buffer.capacity
-    local.set $prices.len
     block
       loop
         block
           block
             local.get $prices.buffer.capacity
-            local.tee $at
-            local.get $prices.buffer.ptr
-            i32.ge_u
+            i32.eqz
             br_if 3
-            local.get $at
-            i32.const 1
+            local.get $prices.buffer.ptr
+            local.tee $prices.len
+            i32.const 8
             i32.add
+            local.set $prices.buffer.ptr
+            local.get $prices.buffer.capacity
+            i32.const 1
+            i32.sub
             local.set $prices.buffer.capacity
+    ;; 23 |         *p = *p + "!"
             local.get $prices.len
             i32.load $heap
-            local.get $at
-            i32.const 8
-            i32.mul
-            i32.add
-            local.set $at
-    ;; 23 |         *p = *p + "!"
-            local.get $at
-            i32.load $heap
-            local.get $at
+            local.get $prices.len
             i32.const 0
             i32.store $heap
-            local.get $at
+            local.get $prices.len
             i32.load $heap offset=4
-            local.get $at
+            local.get $prices.len
             i32.const 0
             i32.store $heap offset=4
             i32.const 358 ;; &"!"
@@ -174,19 +162,19 @@
             call $rt:str_append
             local.set $t1
             local.set $t2
-            local.get $at
+            local.get $prices.len
             i32.load $heap
-            local.get $at
+            local.get $prices.len
             local.get $t2
             i32.store $heap
-            local.get $at
+            local.get $prices.len
             local.get $t1
             i32.store $heap offset=4
-            local.tee $at
+            local.tee $prices.len
             global.get $heap_floor
             i32.ge_u
             if
-              local.get $at
+              local.get $prices.len
               call $rt:release_ref
             end
     ;; 22 |     for p in &mut out:
@@ -209,36 +197,31 @@
     i32.add
     global.set $stack
   )
-  (func $through_ref (param $r i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $at i32)
+  (func $through_ref (param $r i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32)
     ;; 16 |     for p in r:
     local.get $r
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $t0
     local.get $r
-    i32.const 0
-    local.set $r
-    i32.load $heap
+    i32.load $heap offset=8
     local.set $t1
     block
       loop
-        local.get $r
-        local.tee $at
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $at
-        i32.const 1
-        i32.add
-        local.set $r
         local.get $t1
-        local.get $at
+        i32.eqz
+        br_if 1
+        local.get $t0
+        local.tee $r
         i32.const 8
-        i32.mul
         i32.add
-        local.set $at
+        local.set $t0
+        local.get $t1
+        i32.const 1
+        i32.sub
+        local.set $t1
     ;; 17 |         n += p.len()
         local.get $n
-        local.get $at
+        local.get $r
         i32.load $heap offset=4
         i32.add
         local.set $n

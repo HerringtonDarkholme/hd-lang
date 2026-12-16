@@ -2,62 +2,54 @@
 == @build: wasmtime release
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $sum (param $rows i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $at'1 i32) (local $t2 i32) (local $t3 i32) (local $at'2 i32)
+  (func $sum (param $rows i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 7 |     for row in rows:
     local.get $rows
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $t0
     local.get $rows
-    i32.const 0
-    local.set $rows
-    i32.load $heap
+    i32.load $heap offset=8
     local.set $t1
     block
       loop
         block
           block
-            local.get $rows
-            local.tee $at'1
-            local.get $t0
-            i32.ge_u
-            br_if 3
-            local.get $at'1
-            i32.const 1
-            i32.add
-            local.set $rows
             local.get $t1
-            local.get $at'1
+            i32.eqz
+            br_if 3
+            local.get $t0
+            local.tee $rows
             i32.const 12
-            i32.mul
             i32.add
-            local.set $at'1
+            local.set $t0
+            local.get $t1
+            i32.const 1
+            i32.sub
+            local.set $t1
     ;; 8 |         for value in row:
-            local.get $at'1
-            i32.load $heap offset=8
-            local.set $t2
-            local.get $at'1
-            i32.const 0
-            local.set $at'1
+            local.get $rows
             i32.load $heap
+            local.set $t2
+            local.get $rows
+            i32.load $heap offset=8
             local.set $t3
             block
               loop
-                local.get $at'1
-                local.tee $at'2
-                local.get $t2
-                i32.ge_u
+                local.get $t3
+                i32.eqz
                 br_if 1
-                local.get $at'2
+                local.get $t2
+                local.tee $rows
                 i32.const 1
                 i32.add
-                local.set $at'1
+                local.set $t2
                 local.get $t3
-                local.get $at'2
-                i32.add
-                local.set $at'2
+                i32.const 1
+                i32.sub
+                local.set $t3
     ;; 9 |             total += u64(*value)
                 local.get $total
-                local.get $at'2
+                local.get $rows
                 i32.load8_u $heap
                 i64.extend_i32_u
                 i64.add
@@ -80,62 +72,54 @@
 == @build: v8 release
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $sum (param $rows i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $at'1 i32) (local $t2 i32) (local $t3 i32) (local $at'2 i32)
+  (func $sum (param $rows i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 7 |     for row in rows:
     local.get $rows
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $t0
     local.get $rows
-    i32.const 0
-    local.set $rows
-    i32.load $heap
+    i32.load $heap offset=8
     local.set $t1
     block
       loop
         block
           block
-            local.get $rows
-            local.tee $at'1
-            local.get $t0
-            i32.ge_u
-            br_if 3
-            local.get $at'1
-            i32.const 1
-            i32.add
-            local.set $rows
             local.get $t1
-            local.get $at'1
+            i32.eqz
+            br_if 3
+            local.get $t0
+            local.tee $rows
             i32.const 12
-            i32.mul
             i32.add
-            local.set $at'1
+            local.set $t0
+            local.get $t1
+            i32.const 1
+            i32.sub
+            local.set $t1
     ;; 8 |         for value in row:
-            local.get $at'1
-            i32.load $heap offset=8
-            local.set $t2
-            local.get $at'1
-            i32.const 0
-            local.set $at'1
+            local.get $rows
             i32.load $heap
+            local.set $t2
+            local.get $rows
+            i32.load $heap offset=8
             local.set $t3
             block
               loop
-                local.get $at'1
-                local.tee $at'2
-                local.get $t2
-                i32.ge_u
+                local.get $t3
+                i32.eqz
                 br_if 1
-                local.get $at'2
+                local.get $t2
+                local.tee $rows
                 i32.const 1
                 i32.add
-                local.set $at'1
+                local.set $t2
                 local.get $t3
-                local.get $at'2
-                i32.add
-                local.set $at'2
+                i32.const 1
+                i32.sub
+                local.set $t3
     ;; 9 |             total += u64(*value)
                 local.get $total
-                local.get $at'2
+                local.get $rows
                 i32.load8_u $heap
                 i64.extend_i32_u
                 i64.add

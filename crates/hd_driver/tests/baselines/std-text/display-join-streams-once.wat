@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Display] List[T].join[i32]" (param $t2 i32) (param $t7 i32) (param $t6 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl[T < Display] List[T].join[i32]" (param $t2 i32) (param $t6 i32) (param $t5 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -66,39 +66,34 @@
     i32.const 1
     local.set $t1
     local.get $t2
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $t3
     local.get $t2
-    i32.const 0
-    local.set $t2
+    i32.load $heap offset=8
     local.set $t4
     block
       loop
-        local.get $t2
-        local.tee $t5
-        local.get $t3
-        i32.ge_u
-        br_if 1
-        local.get $t5
-        i32.const 1
-        i32.add
-        local.set $t2
         local.get $t4
-        i32.load $heap
-        local.get $t5
+        i32.eqz
+        br_if 1
+        local.get $t3
+        local.tee $t2
         i32.const 4
-        i32.mul
         i32.add
-        local.set $t5
+        local.set $t3
+        local.get $t4
+        i32.const 1
+        i32.sub
+        local.set $t4
         local.get $t1
         i32.eqz
         if
           block
             block
-              local.get $t6
+              local.get $t5
               i32.eqz
               br_if 1
-              local.get $t6
+              local.get $t5
               local.get $t0
               i32.load $heap offset=12
               local.get $t0
@@ -109,7 +104,7 @@
                 local.get $t0
                 i32.const 8
                 i32.add
-                local.get $t6
+                local.get $t5
                 call $"impl TextBuffer #2.grow_bytes"
               end
               local.get $t0
@@ -119,13 +114,13 @@
               i32.load $heap offset=8
               local.get $t1
               i32.add
-              local.get $t7
               local.get $t6
+              local.get $t5
               call $rt:memory_copy/0/0
               local.get $t0
               local.get $t0
               i32.load $heap offset=16
-              local.get $t6
+              local.get $t5
               i32.add
               i32.store $heap offset=16
               br 1
@@ -134,7 +129,7 @@
         end
         i32.const 0
         local.set $t1
-        local.get $t5
+        local.get $t2
         local.get $t0
         i32.const 8
         i32.add

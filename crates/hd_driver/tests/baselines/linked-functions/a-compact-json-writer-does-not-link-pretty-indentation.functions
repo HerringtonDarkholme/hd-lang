@@ -256,6 +256,7 @@ std/encoding.json/impl JsonWriter.start_value#0
 std/float_text_internal/big_shl#0
 std/rt.alloc/full#0
 std/collections.map/impl[K < Eq & Hash, V, 'a] Iterator[(&'a K, &'a V)] for MapIter[K, V, 'a].next#0 [string, bool]
+std/collections.list/impl[T] List[T].iter#0 [std.encoding.json.Json]
 std/float_text_internal/fp_mul#0
 std/option/impl[T] T?.as_mut#0 [List[std.encoding.json.WriteEnd]]
 std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].int#0 [std.encoding.json.Irregular]
@@ -362,6 +363,7 @@ std/meta/impl Facts.find#0 [std.encoding.serde.Rest]
 std/core/impl Eq for string.eq#0
 std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/meta/Structure.structure tuple.structure members 0#1 [std.encoding.json.ObjectIndex]
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [app.main.Row]
 app/main/Row.structure describe#0 [std.encoding.serde.InlineFieldNames]
 std/meta/impl[HdS, HdF] FieldRecord[HdS, HdF].fact#0 [app.main.Row, string, std.encoding.serde.SkipNone[string]]
 std/rt.alloc/unlink#0
@@ -475,6 +477,7 @@ std/encoding.serde/Serializer.inline_output#0 [std.encoding.json.TextWriter[std.
 std/encoding.serde/impl[S] Describer[S] for RegularProbe.variant#0 [app.main.Row]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].data_variant#0 [std.encoding.json.ObjectIndex]
 std/text/impl StringBuilder.room_text#0
+std/collections.list/impl[T] List[T].iter#0 [*std.meta.VariantRecord[std.encoding.json.Json]]
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.find_index#0 [(usize, usize?), *Map[string, bool]]
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
@@ -515,6 +518,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [usize, usize]
 std/core/impl[T < Hash] Hash for &T.hash#0 [(usize, usize?), std.rt.hash.FoldHasher]
 std/encoding.serde/impl[S] Describer[S] for InlineFieldNames.variant#0 [app.main.Row]
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [List[usize]]
 std/meta/impl[HdS, HdF] FieldRecord[HdS, HdF].fact#0 [app.main.Row, i64, std.encoding.serde.Skip]
 std/encoding.json/impl JsonWriter.close#0
 std/rt.bytes/impl TextRoom.grow#0
@@ -537,6 +541,7 @@ std/encoding.json/json_member_name#0
 std/float_text_internal/mul_shift#0
 std/float_text_internal/parse_decimal#0
 std/collections.list/impl[T] List[T].with_capacity#0 [std.encoding.inline_keys.Node]
+std/collections.list/impl[T] List[T].iter#0 [app.main.Row]
 std/encoding.serde/separated_variant_name#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [(string, *std.meta.Inspectable)]
 std/rt.alloc/span_pages#0
@@ -597,6 +602,7 @@ std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, bo
 std/encoding.serde/impl[S, W < Serializer] Describer[S] for InlineFieldChildren[W].member#0 [app.main.Row, std.encoding.json.JsonWriter, i64]
 std/encoding.json/object_of#0
 std/encoding.inline_keys/schema_components#0
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [std.encoding.json.ObjectEntry]
 std/meta/Structure.structure tuple.structure handle 2 0#1 [std.encoding.json.ObjectEntry, usize]
 std/rt.memory/impl[T] Buffer[T].grow#0 [app.main.Row]
 std/float_text_internal/pow5_bits#0
@@ -607,8 +613,10 @@ std/encoding.serde/case_name#0
 std/encoding.json/impl Serializer for JsonWriter.text#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [(usize, usize?), usize]
+std/collections.list/impl[T] List[T].iter#0 [*std.meta.Inspectable]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, usize]
 std/rt.cycle/trace_resolved#0
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [std.encoding.inline_keys.Node]
 std/encoding.json/impl Serializer for JsonWriter.end_data#0
 std/rt.bytes/concat_all#0
 std/encoding.serde/write_inline#0 [std.encoding.json.JsonWriter, i64]
@@ -631,6 +639,7 @@ std/rt.cycle/collection_due#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].close#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/impl Parser.unexpected#0
 std/collections.list/impl List[u8].grow_bytes#0
+std/collections.list/impl[T] List[T].iter#0 [List[usize]]
 std/meta/Structure.structure tuple.structure handle 3 0#1 [std.encoding.json.Json, string]
 app/main/Row.structure facts#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
@@ -671,6 +680,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIn
 std/rt.cycle/mark#0
 std/rt.bytes/string_from_buffer#0
 std/meta/Structure.structure tuple.structure handle 0 0#0 [std.encoding.json.ObjectIndex, Map[string, usize]]
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [std.encoding.json.Json]
 std/option/impl[T] T?.unwrap_or#0 [string]
 std/encoding.serde/impl[S, W < Serializer, 'a] Walker[S] for RestWriter[S, W, 'a].data_member#0 [app.main.Row, std.encoding.json.JsonWriter, string]
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
@@ -696,6 +706,7 @@ std/text/impl string.parse#0 [f64]
 std/encoding.json/impl Serializer for JsonWriter.invalid#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].begin_list#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 app/main/derive Serialize for Row.inline_fields#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
+std/collections.list/impl[T] List[T].iter#0 [std.encoding.inline_keys.Node]
 std/text/impl string.replace#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/encoding.json/line_break#0 [std.encoding.json.CompactLayout]
@@ -705,12 +716,14 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].finish#0
 std/meta/Structure.structure tuple.structure members 1#0 [std.encoding.json.Json]
 std/encoding.json/impl TextLayout for CompactLayout.line_break#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].regular#0 [app.main.Row]
+std/collections.list/impl[T] List[T].iter#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/float_number#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, bool]
 std/rt.memory/impl[T] Buffer[T].new#0 [std.encoding.inline_keys.Node]
 std/num/impl f64 #3.is_finite#0
 std/meta/Structure.structure tuple.structure members 2#0 [std.encoding.json.Json]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [(usize, usize?), *Map[string, bool]]
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [string]
 std/float_text_internal/approximate#0
 std/encoding.json/WriteEnd.structure walk#0 [std.core.EqualWalker[std.encoding.json.WriteEnd, &()]]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]

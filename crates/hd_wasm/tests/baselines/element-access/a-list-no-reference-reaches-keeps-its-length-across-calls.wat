@@ -612,36 +612,31 @@
     i32.add
     global.set $stack
   )
-  (func $sum (param $xs i32) (result i64) (local $s i64) (local $t0 i32) (local $t1 i32) (local $at i32)
+  (func $sum (param $xs i32) (result i64) (local $s i64) (local $t0 i32) (local $t1 i32)
     ;; 38 |     for x in xs:
     local.get $xs
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $t0
     local.get $xs
-    i32.const 0
-    local.set $xs
-    i32.load $heap
+    i32.load $heap offset=8
     local.set $t1
     block
       loop
-        local.get $xs
-        local.tee $at
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $at
-        i32.const 1
-        i32.add
-        local.set $xs
         local.get $t1
-        local.get $at
+        i32.eqz
+        br_if 1
+        local.get $t0
+        local.tee $xs
         i32.const 8
-        i32.mul
         i32.add
-        local.set $at
+        local.set $t0
+        local.get $t1
+        i32.const 1
+        i32.sub
+        local.set $t1
     ;; 39 |         s = s + *x
         local.get $s
-        local.get $at
+        local.get $xs
         i64.load $heap
         i64.add
         local.set $s
@@ -913,7 +908,7 @@
     i32.add
     global.set $stack
   )
-  (func $lent_between (param $n i32) (param $alignment i32) (param $t1 i32) (result i64) (local $t0 i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64) (local $s i64) (local $t3 i32) (local $at i32)
+  (func $lent_between (param $n i32) (param $alignment i32) (param $t1 i32) (result i64) (local $t0 i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64) (local $s i64) (local $front i32)
     ;; 43 |     n := xs.len()
     global.get $stack
     global.get $stack_limit
@@ -1068,32 +1063,27 @@
     end
     ;; 47 |     let s = sum(&xs)
     local.get $t0
-    i32.const 0
+    i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=16
     local.set $t2
     local.set $value'1
-    i32.load $heap offset=8
-    local.set $t3
     block
       loop
-        local.get $value'1
-        local.tee $at
         local.get $t2
-        i32.ge_u
+        i32.eqz
         br_if 1
-        local.get $at
-        i32.const 1
+        local.get $value'1
+        local.tee $front
+        i32.const 8
         i32.add
         local.set $value'1
-        local.get $t3
-        local.get $at
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $at
+        local.get $t2
+        i32.const 1
+        i32.sub
+        local.set $t2
         local.get $s
-        local.get $at
+        local.get $front
         i64.load $heap
         i64.add
         local.set $s

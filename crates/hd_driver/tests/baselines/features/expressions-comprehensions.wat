@@ -508,7 +508,7 @@
     i32.add
     global.set $stack
   )
-  (func $pairs (param $alignment i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $at'1 i32) (param $t4 i32) (result i32 i32 i32) (local $t0 i32) (local $t7 i32) (local $t8 i32) (local $t6 i32) (local $t5 i32) (local $at'2 i32) (local $item.0.1 i32) (local $item.0.0 i32) (local $item.1.0 i32) (local $t9 i32)
+  (func $pairs (param $alignment i32) (param $t1 i32) (param $t2 i32) (param $front'1 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $front'2 i32) (local $item.0.1 i32) (local $item.0.0 i32) (local $item.1.0 i32) (local $t7 i32)
     ;; 13 |     [for x in &xs for y in &ys if x.len() == y.len() => (*x, *y)]
     global.get $stack
     global.get $stack_limit
@@ -558,10 +558,10 @@
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    local.get $t3
+    local.get $front'1
     i32.store $heap offset=48
     local.get $t0
-    local.get $at'1
+    local.get $t3
     i32.store $heap offset=52
     local.get $t0
     local.get $t4
@@ -589,72 +589,58 @@
       end
     end
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
+    i32.load $heap offset=8
+    local.set $t1
     local.get $t0
     i32.load $heap offset=16
-    local.set $t1
     local.set $t2
-    local.set $t3
     block
       loop
         block
           block
             local.get $t2
-            local.tee $at'1
-            local.get $t1
-            i32.ge_u
+            i32.eqz
             br_if 3
-            local.get $at'1
-            i32.const 1
-            i32.add
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.get $at'1
+            local.get $t1
+            local.tee $front'1
             i32.const 8
-            i32.mul
             i32.add
-            local.set $at'1
+            local.set $t1
+            local.get $t2
+            i32.const 1
+            i32.sub
+            local.set $t2
             local.get $t0
-            i32.const 48
-            i32.add
-            i32.const 0
+            i32.load $heap offset=48
+            local.set $t3
             local.get $t0
             i32.load $heap offset=56
             local.set $t4
-            local.set $t5
-            local.set $t6
             block
               loop
                 block
                   block
-                    local.get $t5
-                    local.tee $at'2
                     local.get $t4
-                    i32.ge_u
+                    i32.eqz
                     br_if 3
-                    local.get $at'2
-                    i32.const 1
-                    i32.add
-                    local.set $t5
-                    local.get $t6
-                    i32.load $heap
-                    local.get $at'2
+                    local.get $t3
+                    local.tee $front'2
                     i32.const 8
-                    i32.mul
                     i32.add
-                    local.set $at'2
-                    local.get $at'1
+                    local.set $t3
+                    local.get $t4
+                    i32.const 1
+                    i32.sub
+                    local.set $t4
+                    local.get $front'1
                     i32.load $heap offset=4
-                    local.get $at'2
+                    local.get $front'2
                     i32.load $heap offset=4
                     i32.eq
                     if
-                      local.get $at'1
+                      local.get $front'1
                       i32.load $heap
-                      local.get $at'1
+                      local.get $front'1
                       i32.load $heap offset=4
                       local.set $item.0.1
                       local.tee $item.0.0
@@ -664,11 +650,11 @@
                         local.get $item.0.0
                         call $retain
                       end
-                      local.get $at'2
+                      local.get $front'2
                       i32.load $heap
-                      local.get $at'2
+                      local.get $front'2
                       i32.load $heap offset=4
-                      local.set $at'2
+                      local.set $front'2
                       local.tee $item.1.0
                       global.get $heap_floor
                       i32.ge_u
@@ -676,13 +662,13 @@
                         local.get $item.1.0
                         call $retain
                       end
-                      local.get $t7
-                      local.get $t8
+                      local.get $t5
+                      local.get $t6
                       i32.le_u
                       if
                         i32.const 1
                         i32.const -1
-                        local.get $t8
+                        local.get $t6
                         i32.sub
                         i32.gt_u
                         if
@@ -694,52 +680,52 @@
                           call_indirect $table0 (param i32 i32 i32 i32)
                           unreachable
                         end
-                        local.get $t8
+                        local.get $t6
                         i32.const 1
                         i32.add
-                        local.set $t9
+                        local.set $t7
                         local.get $t0
                         local.get $alignment
                         i32.store $heap offset=88
                         local.get $t0
-                        local.get $t7
+                        local.get $t5
                         i32.store $heap offset=92
                         local.get $t0
-                        local.get $t8
+                        local.get $t6
                         i32.store $heap offset=96
                         local.get $t0
                         i32.const 88
                         i32.add
-                        local.get $t9
+                        local.get $t7
                         call $"impl[T] List[T].reserve_for[(string, string)]"
                         local.get $t0
                         i32.load $heap offset=88
                         local.get $t0
                         i32.load $heap offset=92
-                        local.set $t7
+                        local.set $t5
                         local.set $alignment
                       end
                       local.get $alignment
-                      local.get $t8
+                      local.get $t6
                       i32.const 16 ;; &"heap-exhausted"
                       i32.mul
                       i32.add
-                      local.tee $t9
+                      local.tee $t7
                       local.get $item.0.0
                       i32.store $heap
-                      local.get $t9
+                      local.get $t7
                       local.get $item.0.1
                       i32.store $heap offset=4
-                      local.get $t9
+                      local.get $t7
                       local.get $item.1.0
                       i32.store $heap offset=8
-                      local.get $t9
-                      local.get $at'2
+                      local.get $t7
+                      local.get $front'2
                       i32.store $heap offset=12
-                      local.get $t8
+                      local.get $t6
                       i32.const 1
                       i32.add
-                      local.set $t8
+                      local.set $t6
                     end
                     br 1
                   end
@@ -762,8 +748,8 @@
     i32.add
     call $"release_value[List[string]]"
     local.get $alignment
-    local.get $t7
-    local.get $t8
+    local.get $t5
+    local.get $t6
     local.get $t0
     i32.const 104
     i32.add

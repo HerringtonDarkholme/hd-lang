@@ -2,7 +2,7 @@
 # An n-variant match, references into a payload, and an enum's drop (#1422).
 # Each payload is a struct at one offset: `code_of` reads `e.code` at its
 # offset in the enum, with no view.
-# expected: `area` loads the tag, then one `br_table`, and each arm loads
+# expected: `area` tests one tag load with direct branches, and each arm loads
 # only its own fields (#1422 steps 11 and 12).
 enum Shape:
     Circle(f64)

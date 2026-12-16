@@ -29,7 +29,17 @@
                     block
                       block
                         local.get $a
-                        br_table 0 1 2 7
+                        i32.eqz
+                        br_if 0
+                        local.get $a
+                        i32.const 1
+                        i32.eq
+                        br_if 1
+                        local.get $a
+                        i32.const 2
+                        i32.eq
+                        br_if 2
+                        br 7
                       end
                       local.get $s
                       f64.load $heap offset=8

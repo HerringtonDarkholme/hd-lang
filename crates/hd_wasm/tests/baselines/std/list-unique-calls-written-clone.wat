@@ -95,41 +95,36 @@
       end
     end
     local.get $t7
-    i32.load $heap offset=8
+    i32.load $heap
     local.set $t3
     local.get $t7
-    i32.const 0
-    local.set $t7
+    i32.load $heap offset=8
     local.set $t4
     block
       loop
         block
           block
-            local.get $t7
-            local.tee $t5
-            local.get $t3
-            i32.ge_u
-            br_if 3
-            local.get $t5
-            i32.const 1
-            i32.add
-            local.set $t7
             local.get $t4
-            i32.load $heap
-            local.get $t5
+            i32.eqz
+            br_if 3
+            local.get $t3
+            local.tee $t7
             i32.const 4
-            i32.mul
             i32.add
-            local.set $t5
+            local.set $t3
+            local.get $t4
+            i32.const 1
+            i32.sub
+            local.set $t4
             local.get $t0
             i32.const 8
             i32.add
-            local.get $t5
+            local.get $t7
             call $"impl[T < Eq & Hash] Set[T].insert[&Token]"
             if
-              local.get $t5
+              local.get $t7
               call $"impl Clone for Token.clone"
-              local.set $t5
+              local.set $t7
               local.get $t8
               local.get $t9
               i32.le_u
@@ -151,7 +146,7 @@
                 local.get $t9
                 i32.const 1
                 i32.add
-                local.set $t6
+                local.set $t5
                 local.get $t0
                 local.get $t2
                 i32.store $heap offset=88
@@ -164,7 +159,7 @@
                 local.get $t0
                 i32.const 88
                 i32.add
-                local.get $t6
+                local.get $t5
                 call $"impl[T] List[T].reserve_for[Token]"
                 local.get $t0
                 i32.load $heap offset=88
@@ -178,7 +173,7 @@
               i32.const 4
               i32.mul
               i32.add
-              local.get $t5
+              local.get $t7
               i32.store $heap
               local.get $t9
               i32.const 1

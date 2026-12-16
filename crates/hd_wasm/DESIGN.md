@@ -674,9 +674,9 @@ lowers their instructions.
   counted address is a whole value.
 - **Matches on enums.** A decision's chain of
   `SwitchTag`s on one value branches once on the tag: two targets that
-  only go to arms are one `br_if`. A normalized index with entries 0
-  and 1 plus a default uses two direct comparisons, including
-  when entry 2 repeats the default. The index is evaluated once.
+  only go to arms are one `br_if`. A single window of fewer than four
+  entries uses direct comparisons for its non-default entries, following
+  LLVM's default minimum jump-table size. The index is evaluated once.
   Larger decisions keep the `br_table`
   (`Em::switch_to_arms`). A match through `&` on a whole enum read only
   to decide and bind parts loads the tag once and each arm's fields where
@@ -700,8 +700,9 @@ lowers their instructions.
   branched on once (`emit/switch.rs`). A `br_table` on `cell - min`, as
   LLVM lowers a dense switch to a jump table, where it is no larger than
   a compare chain; else the chain, the target most values select last.
-  `i32??`'s match is `br_table` on value 0: `[Some(None), Some(Some x),
-  None]`; `a < b` on `Ordering?` is one compare, as in rustc. Through `&`,
+  The three entries for `i32??` on value 0, `[Some(None), Some(Some x),
+  None]`, use direct tests by the same minimum-size rule. Like rustc, hd
+  lowers `a < b` on `Ordering?` to one compare. Through `&`,
   a payload enum is read in place too and reuses the loaded cell
   (`Em::nested_lazy`).
 

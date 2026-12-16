@@ -30,7 +30,13 @@
                 block
                   block
                     local.get $y
-                    br_table 4 1 0 1
+                    i32.eqz
+                    br_if 4
+                    local.get $y
+                    i32.const 2
+                    i32.eq
+                    br_if 0
+                    br 1
                   end
     ;; 31 |         .Must(y) => y
                   local.get $a
@@ -88,7 +94,13 @@
               block
                 block
                   local.get $a.0
-                  br_table 4 1 0 1
+                  i32.eqz
+                  br_if 4
+                  local.get $a.0
+                  i32.const 2
+                  i32.eq
+                  br_if 0
+                  br 1
                 end
                 br 4
               end
@@ -117,7 +129,13 @@
             block
               block
                 local.get $v.0
-                br_table 3 0 4 0
+                i32.eqz
+                br_if 3
+                local.get $v.0
+                i32.const 2
+                i32.eq
+                br_if 4
+                br 0
               end
               br 1
             end

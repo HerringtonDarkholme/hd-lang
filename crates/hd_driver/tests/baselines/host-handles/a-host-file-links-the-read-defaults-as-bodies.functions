@@ -218,6 +218,7 @@ std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
 std/io/read_to_end#0.cancel
 std/io/read_to_end#0.drop
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [string]
 std/collections.list/impl[T] List[T].capacity#0 [u8]
 std/rt.scan/utf8_vector_start#3
 std/collections.list/growth_capacity#0
@@ -667,6 +668,7 @@ std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
 std/io/read_to_end#0.cancel
 std/io/read_to_end#0.drop
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [string]
 std/collections.list/impl[T] List[T].capacity#0 [u8]
 std/rt.scan/utf8_vector_start#3
 std/collections.list/growth_capacity#0
