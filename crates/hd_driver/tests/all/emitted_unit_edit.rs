@@ -245,7 +245,6 @@ fn merge_program(n: usize, edited: bool) -> Vec<(String, String)> {
 /// term quadratic in the program would make the second step larger; and
 /// a reused unit merges exactly as an emitted one does.
 #[test]
-#[ignore = "#3125: equal width unit additions have unequal merge work"]
 fn the_merge_of_units_is_linear_in_the_program() {
     let merge = |n: usize| {
         let store = MemoryStore::default();

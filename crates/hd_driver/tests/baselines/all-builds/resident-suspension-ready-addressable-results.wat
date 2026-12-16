@@ -11,8 +11,8 @@
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
@@ -992,6 +992,12 @@
               end
               i32.const 0
               local.set $t4
+              local.get $t1
+              i32.load $heap offset=8
+              call $rt:release_ref'2
+              local.get $t1
+              i32.load $heap offset=12
+              call $rt:release_ref'1
               i32.const 1
               local.set $t6
               br 2
@@ -2570,8 +2576,8 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "marking" (func $marking (result i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
@@ -3560,6 +3566,12 @@
               end
               i32.const 0
               local.set $t4
+              local.get $t1
+              i32.load $heap offset=8
+              call $rt:release_ref'2
+              local.get $t1
+              i32.load $heap offset=12
+              call $rt:release_ref'1
               i32.const 1
               local.set $t6
               br 2
@@ -5997,21 +6009,30 @@
                   call $rt:release_ref'1
                 end
               end
+              local.get $t1
+              i32.load $heap offset=8
+              local.tee $width
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $width
+                call $rt:release_ref'1
+              end
               i32.const 1
               local.set $t4
               br 2
             end
             local.get $t1
             local.get $width
-            i32.store $heap offset=8
+            i32.store $heap offset=16
             local.get $b
             local.get $t1
             local.get $text.1
-            i32.store $heap offset=16
+            i32.store $heap offset=12
             local.set $width
             local.get $t1
             local.get $width
-            i32.store $heap offset=12
+            i32.store $heap offset=8
             i32.const 0
             local.set $width
           end
@@ -6114,7 +6135,7 @@
               end
             end
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=8
             local.tee $b
             global.get $heap_floor
             i32.ge_u
@@ -6132,7 +6153,7 @@
           local.set $provider0
     ;; 26 |     println("$a $first $b $second")
           local.get $t1
-          i32.load $heap offset=8
+          i32.load $heap offset=16
           i64.extend_i32_s
           local.tee $value'1
           i64.const 0
@@ -6160,17 +6181,17 @@
           i32.add
           local.set $provider0.vtable
           local.get $t1
-          i32.load $heap offset=12
+          i32.load $heap offset=8
           local.get $t1
-          i32.load $heap offset=16
+          i32.load $heap offset=12
           local.set $text.1
           local.set $text.0
           local.get $t1
           i32.const 0
-          i32.store $heap offset=12
+          i32.store $heap offset=8
           local.get $t1
           i32.const 0
-          i32.store $heap offset=16
+          i32.store $heap offset=12
           local.get $b
           i64.extend_i32_s
           local.tee $value'2
@@ -8344,21 +8365,32 @@
                   call $skipped_test
                 end
               end
+              local.get $t1
+              i32.load $heap offset=8
+              local.tee $width
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $width
+                call $rt:release_ref'1
+              else
+                call $skipped_test
+              end
               i32.const 1
               local.set $t4
               br 2
             end
             local.get $t1
             local.get $width
-            i32.store $heap offset=8
+            i32.store $heap offset=16
             local.get $b
             local.get $t1
             local.get $text.1
-            i32.store $heap offset=16
+            i32.store $heap offset=12
             local.set $width
             local.get $t1
             local.get $width
-            i32.store $heap offset=12
+            i32.store $heap offset=8
             i32.const 0
             local.set $width
           end
@@ -8465,7 +8497,7 @@
               end
             end
             local.get $t1
-            i32.load $heap offset=12
+            i32.load $heap offset=8
             local.tee $b
             global.get $heap_floor
             i32.ge_u
@@ -8485,7 +8517,7 @@
           local.set $provider0
     ;; 26 |     println("$a $first $b $second")
           local.get $t1
-          i32.load $heap offset=8
+          i32.load $heap offset=16
           i64.extend_i32_s
           local.tee $value'1
           i64.const 0
@@ -8513,17 +8545,17 @@
           i32.add
           local.set $provider0.vtable
           local.get $t1
-          i32.load $heap offset=12
+          i32.load $heap offset=8
           local.get $t1
-          i32.load $heap offset=16
+          i32.load $heap offset=12
           local.set $text.1
           local.set $text.0
           local.get $t1
           i32.const 0
-          i32.store $heap offset=12
+          i32.store $heap offset=8
           local.get $t1
           i32.const 0
-          i32.store $heap offset=16
+          i32.store $heap offset=12
           local.get $b
           i64.extend_i32_s
           local.tee $value'2

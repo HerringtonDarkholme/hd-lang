@@ -24,8 +24,10 @@ use std.rt.{
     bytes_index,
     char_from_scalar,
     inline,
+    marking,
     panic_with,
 }
+use std.mem.replace
 use std.text.StringBuilder
 
 ## Quote text for literal use in a regular expression.
@@ -76,7 +78,8 @@ pub struct Regex:
     reverse: *mut Dfa
     # The VM a call searches with, kept between calls.
     idle: *mut Vm
-    names: List[string]
+    # Shared by every copy of the regex and every capture set it returns.
+    names: *List[string]
 
 # Where a match is: byte offsets into the searched text, and its text
 # (r-std-regex.match.decl-struct).
@@ -102,7 +105,10 @@ pub struct Match:
 pub struct Captures:
     text: string
     slots: List[i64]
-    names: List[string]
+    names: *List[string]
+    # The slot buffer of the VM that filled `slots`: dropping the set hands
+    # its buffer back there for the next call (`impl Drop for Captures`).
+    home: *mut List[i64]
 
 # Pattern errors carry their byte position; decode errors name the match
 # or group that could not be decoded (r-std-regex.error.variants-with-decode).
@@ -220,7 +226,7 @@ impl Regex:
                 reverse: reverse,
                 # Boxed because every copy of the regex shares it between calls.
                 idle: box(blank_vm(lowered, &filter, forward, reverse)),
-                names: names,
+                names: box(names),
             },
         )
 
@@ -228,7 +234,7 @@ impl Regex:
     ## See [std-regex.regex.capture-names](../../spec/std/regex.md#r-std-regex.regex.capture-names).
     pub fn capture_names(&self) -> List[string?]:
         let mut out: List[string?] = []
-        for name in &self.names:
+        for name in &*self.names:
             out.push(if *name == "": .None else: .Some(*name))
         out
 
@@ -291,7 +297,7 @@ impl Regex:
         if first < 0:
             return .None
         vm := self.take(text, self.slot_count(), first)
-        let found: Captures? = if locate(vm, from): .Some(vm.groups(&self.names)) else: .None
+        let found: Captures? = if locate(vm, from): .Some(vm.groups(self.names)) else: .None
         self.give(vm)
         found
 
@@ -404,7 +410,7 @@ impl Regex:
 
     # The groups of the match `vm` found, as a replacement expands them.
     fn groups_of(&self, vm: &Vm) -> Captures:
-        if vm.slot_count > 2: vm.groups(&self.names) else: vm.groups(&[""])
+        if vm.slot_count > 2: vm.groups(self.names) else: vm.groups(box::[List[string]]([""]))
 
     # The VM for one call on `text`: the regex's own, readied for it, or a
     # new one when a search holds that one. A replacement callback can
@@ -490,7 +496,7 @@ impl Iterator[Captures] for CaptureMatches:
         if !self.cursor.next():
             return .None
         match self.cursor.vm.as_ref():
-            .Some(vm) => .Some((&*(*vm)).groups(&self.cursor.regex.names))
+            .Some(vm) => .Some((&*(*vm)).groups(self.cursor.regex.names))
             .None => .None
 
 ## A lazy cursor over the pieces between non-overlapping matches.
@@ -526,6 +532,14 @@ fn search_start(text: string, start: usize) -> usize:
         at += 1
     at
 
+# Rust regex's `Pool` hands a search cache back when its guard drops; a
+# capture set hands its slot buffer back to its VM the same way. While the
+# cycle collector traces, the hook changes nothing (module.rt.drop.trace).
+impl Drop for Captures:
+    fn drop(&mut self) -> void:
+        if !marking() && self.home.capacity() < self.slots.capacity():
+            *self.home = replace(&mut self.slots, [])
+
 impl Captures:
     # The number of groups, plus one for the whole match
     # (r-std-regex.captures.len).
@@ -559,11 +573,18 @@ impl Captures:
     pub fn name(&self, name: string) -> Match?:
         if name == "":
             return .None
-        let index: usize = 1
-        while index < self.names.len():
-            if self.names[index] == name:
-                return self.get(index)
-            index = index + 1
+        match self.group_named(name):
+            .Some(index) => self.get(index)
+            .None => .None
+
+    # The first group past the whole match whose name is `name`. The names
+    # are borrowed from their shared box, not copied.
+    fn group_named(&self, name: string) -> usize?:
+        let index: usize = 0
+        for group in &*self.names:
+            if index > 0 && *group == name:
+                return .Some(index)
+            index += 1
         .None
 
     ## Decodes this capture set as a record through its Deserialize implementation.
@@ -681,13 +702,11 @@ impl Deserializer for CaptureReader:
         if self.variant:
             return .Err(self.invalid("payload-free variant"))
         self.group = name
-        let index = 1
-        while index < self.captures.names.len():
-            if self.captures.names[index] == name:
+        match self.captures.group_named(name):
+            .Some(index) =>
                 self.current = self.captures.get(index)
-                return .Ok(())
-            index += 1
-        .Err(.MissingGroup(name))
+                .Ok(())
+            .None => .Err(.MissingGroup(name))
 
     fn end_variant(&mut self) -> Result[void, RegexError]:
         self.variant = false
@@ -2607,19 +2626,15 @@ impl Vm:
     # result is dropped. List copy-on-write detaches once when changed
     # offsets would otherwise mutate a retained snapshot. Equal offsets
     # need no writes, even when a snapshot is retained on different text.
-    fn groups(&self, names: &List[string]) -> Captures:
-        slots := &mut *self.group_slots
-        if slots.len() != self.found.len():
-            let mut initial = List::[i64].with_capacity(self.found.len())
-            for slot in 0..self.found.len():
-                initial.push(self.found[slot])
-            *slots = initial
-        else:
-            for slot in 0..self.found.len():
-                value := self.found[slot]
-                if slots[slot] != value:
-                    slots[slot] = value
-        Captures { text: self.text, slots: slots.clone(), names: names.clone() }
+    # The capture set of the match in `found`. Its slots go in the buffer
+    # the last dropped set handed back, so a call whose result is dropped
+    # before the next allocates nothing; a set still held keeps its own.
+    fn groups(&self, names: *List[string]) -> Captures:
+        let mut slots = replace(&mut *self.group_slots, [])
+        slots.clear()
+        for slot in 0..self.found.len():
+            slots.push(self.found[slot])
+        Captures { text: self.text, slots: slots, names: names, home: self.group_slots }
 
 # Runs the next search of a `find_all` series (r-std-regex.find-all.next)
 # and leaves the match to report in `found`: after a match the next search
@@ -4387,7 +4402,7 @@ impl Debug for Captures:
         out.debug_struct("Captures")
             .field("text", self.text)
             .field("slots", &slots)
-            .field("names", &self.names)
+            .field("names", &*self.names)
             .finish()
 
 impl Debug for Regex:

@@ -5,6 +5,7 @@ std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
 std/encoding.json/escape_text#0
 std/collections.list/impl[T] List[T].with_capacity#0 [string]
+std/rt.memory/impl[T] Buffer[T].at#0 [std.encoding.json.ObjectIndex]
 std/rt.memory/impl[T] Buffer[T].at#0 [std.encoding.json.Json]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].invalid_flatten#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.cycle/push#0
@@ -70,6 +71,7 @@ std/rt.alloc/move_table#0
 std/encoding.json/impl TextLayout for CompactLayout.spaced#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectIndex]
 std/encoding.json/impl Serializer for JsonWriter.invalid_flatten#0
 std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/fs/impl OpenOptions.read#0
@@ -166,6 +168,7 @@ std/rt.bytes/impl TextBuffer.new#0
 std/collections.list/impl[T] List[T].reserve#0 [u8]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
+std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIndex]
 std/rt.cycle/mark#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].is_empty#0 [string, usize]
 std/rt.bytes/string_from_buffer#0
@@ -205,10 +208,13 @@ std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectIndex]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, usize]]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
+std/rt.alloc/release_value#0 [std.encoding.json.ObjectIndex]
+std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectIndex]]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry]]
@@ -285,6 +291,7 @@ rt:release_ref#1
 rt:release_spilled#0
 rt:release_spilled#1
 rt:release_spilled#2
+rt:release_spilled#3
 rt:drop#0
 rt:drop#1
 rt:drop#2

@@ -116,8 +116,8 @@ app/main/replaced
   %100 = Drop [%96] : ()
   %101 = Drop [%94] : ()
   %102 = Drop [$4] : ()
-  %103 = Drop [$1] : ()
-  %104 = Drop [$2] : ()
+  %103 = Drop [$2] : ()
+  %104 = Drop [$1] : ()
   %105 = Prim Add [%90 %98] : usize
   %106 = Ref local frame [$6] : &string
   %107 = Call std/text/impl string.len[] (%106) : usize

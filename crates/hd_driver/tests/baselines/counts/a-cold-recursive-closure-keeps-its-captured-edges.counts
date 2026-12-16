@@ -64,6 +64,7 @@ pub fn main!() -> void $ Console:
 >   release counted reference (last use)
 >   release fn!(usize) -> string (cancelled)
 >   release Suspend[string] (cancelled)
+>   release fn!() -> i32 (last use)
 >   release Suspend[string] (last use)
 >   release fn!(usize) -> string (last use)
 >   release string (last use)

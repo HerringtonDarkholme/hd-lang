@@ -11,7 +11,7 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "impl Regex.groups_of" (func $"impl Regex.groups_of" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "impl Regex.groups_of" (func $"impl Regex.groups_of" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "release_value[std.regex.Captures]" (func $"release_value[std.regex.Captures]" (param i32)))
   (import "fixture" "impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (func $"impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -26,20 +26,20 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
-  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t11 i32) (local $t12 i32) (local $t10 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t18 i32)
+  (import "fixture" "table0" (table $table0 26 funcref))
+  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t11 i32) (local $t12 i32) (local $t10 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t17 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 104
+    i32.const 88
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 104
+    i32.const 88
     i32.sub
     local.tee $t0
     global.set $stack
@@ -72,7 +72,8 @@
         else
           i32.const 2
           local.get $t2
-          i32.load $heap offset=64
+          i32.load $heap offset=56
+          i32.load $heap offset=8
           i32.mul
           local.set $t7
         end
@@ -176,7 +177,7 @@
               i32.const 19
               i32.const 2027 ;; &"list index out of bounds"
               i32.const 24
-              i32.const 16 ;; &""
+              i32.const 17
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
@@ -197,7 +198,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 17
+              i32.const 18
               call_indirect $table0 
               unreachable
             end
@@ -236,7 +237,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 18
+              i32.const 19
               call_indirect $table0 
               unreachable
             end
@@ -349,10 +350,9 @@
               local.set $t14
               local.set $t15
               local.set $t16
-              local.set $t17
-              local.get $t18
+              local.get $t17
               if
-                local.get $t18
+                local.get $t17
                 call $"release_value[std.regex.Captures]"
               end
               local.get $t0
@@ -361,70 +361,58 @@
               local.get $t0
               i32.const 24
               i32.add
-              local.tee $t18
-              local.get $t17
-              i32.store $heap
-              local.get $t18
+              local.tee $t17
               local.get $t16
-              i32.store $heap offset=4
-              local.get $t18
+              i32.store $heap
+              local.get $t17
               local.get $t15
-              i32.store $heap offset=8
-              local.get $t18
+              i32.store $heap offset=4
+              local.get $t17
               local.get $t14
-              i32.store $heap offset=12
-              local.get $t18
-              local.get $t13
               i32.store $heap offset=16
-              local.get $t18
-              local.get $t11
+              local.get $t17
+              local.get $t13
               i32.store $heap offset=20
-              local.get $t18
-              local.get $t9
+              local.get $t17
+              local.get $t11
               i32.store $heap offset=24
-              local.get $t18
+              local.get $t17
+              local.get $t9
+              i32.store $heap offset=8
+              local.get $t17
               local.get $t10
+              i32.store $heap offset=12
+              local.get $t17
+              i32.const 1
               i32.store $heap offset=28
-              local.get $t18
+              local.get $t17
               i32.const 1
               i32.store $heap offset=32
-              local.get $t18
+              local.get $t17
               i32.const 1
               i32.store $heap offset=36
-              local.get $t18
+              local.get $t17
               i32.const 1
               i32.store $heap offset=40
-              local.get $t18
+              local.get $t17
               i32.const 1
               i32.store $heap offset=44
-              local.get $t18
+              local.get $t17
               i32.const 1
               i32.store $heap offset=48
-              local.get $t18
+              local.get $t17
               i32.const 1
               i32.store $heap offset=52
-              local.get $t18
+              local.get $t17
               i32.const 1
               i32.store $heap offset=56
-              local.get $t18
+              local.get $t17
               i32.const 1
               i32.store $heap offset=60
-              local.get $t18
-              i32.const 1
-              i32.store $heap offset=64
-              local.get $t18
-              i32.const 1
-              i32.store $heap offset=68
-              local.get $t18
-              i32.const 1
-              i32.store $heap offset=72
-              local.get $t18
-              i32.const 1
-              i32.store $heap offset=76
               local.get $t0
               i32.const 8
               i32.add
-              local.get $t18
+              local.get $t17
               local.get $t12
               call $"impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]"
             end
@@ -437,7 +425,7 @@
               i32.const 19
               i32.const 2027 ;; &"list index out of bounds"
               i32.const 24
-              i32.const 16 ;; &""
+              i32.const 17
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
@@ -461,9 +449,9 @@
           local.get $t6
           call $rt:release_ref'1
         end
-        local.get $t18
+        local.get $t17
         if
-          local.get $t18
+          local.get $t17
           call $"release_value[std.regex.Captures]"
         end
         local.get $t7
@@ -535,7 +523,7 @@
             i32.eqz
             br_if 1
           end
-          i32.const 17
+          i32.const 18
           call_indirect $table0 
           unreachable
         end
@@ -574,7 +562,7 @@
             i32.eqz
             br_if 1
           end
-          i32.const 18
+          i32.const 19
           call_indirect $table0 
           unreachable
         end
@@ -706,23 +694,23 @@
     local.get $t3
     local.get $t4
     local.get $t0
-    i32.const 104
+    i32.const 88
     i32.add
     global.set $stack
   )
-  (func $"impl Regex.replacing[string]" (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t1 i32) (param $t2 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t6 i64) (local $t7 i32) (local $t9 i32) (local $t11 i32) (local $t12 i32) (local $t10 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32)
+  (func $"impl Regex.replacing[string]" (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t1 i32) (param $t2 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t6 i64) (local $t7 i32) (local $t9 i32) (local $t11 i32) (local $t12 i32) (local $t10 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 104
+    i32.const 88
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 104
+    i32.const 88
     i32.sub
     local.tee $t0
     global.set $stack
@@ -759,7 +747,8 @@
           else
             i32.const 2
             local.get $t3
-            i32.load $heap offset=64
+            i32.load $heap offset=56
+            i32.load $heap offset=8
             i32.mul
             local.set $t7
           end
@@ -863,7 +852,7 @@
                 i32.const 19
                 i32.const 2027 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 16 ;; &""
+                i32.const 17
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -884,7 +873,7 @@
                   i32.eqz
                   br_if 1
                 end
-                i32.const 17
+                i32.const 18
                 call_indirect $table0 
                 unreachable
               end
@@ -923,7 +912,7 @@
                   i32.eqz
                   br_if 1
                 end
-                i32.const 18
+                i32.const 19
                 call_indirect $table0 
                 unreachable
               end
@@ -1036,33 +1025,32 @@
                 local.set $t14
                 local.set $t15
                 local.set $t16
-                local.set $t17
                 local.get $t0
                 i64.const 0
                 i64.store $heap offset=16
                 local.get $t0
-                local.get $t17
+                local.get $t16
                 i32.store $heap offset=24
                 local.get $t0
-                local.get $t16
+                local.get $t15
                 i32.store $heap offset=28
                 local.get $t0
-                local.get $t15
-                i32.store $heap offset=32
-                local.get $t0
                 local.get $t14
-                i32.store $heap offset=36
-                local.get $t0
-                local.get $t13
                 i32.store $heap offset=40
                 local.get $t0
-                local.get $t11
+                local.get $t13
                 i32.store $heap offset=44
                 local.get $t0
-                local.get $t9
+                local.get $t11
                 i32.store $heap offset=48
                 local.get $t0
+                local.get $t9
+                i32.store $heap offset=32
+                local.get $t0
                 local.get $t10
+                i32.store $heap offset=36
+                local.get $t0
+                i32.const 1
                 i32.store $heap offset=52
                 local.get $t0
                 i32.const 1
@@ -1089,18 +1077,6 @@
                 i32.const 1
                 i32.store $heap offset=84
                 local.get $t0
-                i32.const 1
-                i32.store $heap offset=88
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=92
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=96
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=100
-                local.get $t0
                 i32.const 8
                 i32.add
                 local.get $t0
@@ -1122,7 +1098,7 @@
                 i32.const 19
                 i32.const 2027 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 16 ;; &""
+                i32.const 17
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -1224,7 +1200,7 @@
               i32.eqz
               br_if 1
             end
-            i32.const 17
+            i32.const 18
             call_indirect $table0 
             unreachable
           end
@@ -1263,7 +1239,7 @@
               i32.eqz
               br_if 1
             end
-            i32.const 18
+            i32.const 19
             call_indirect $table0 
             unreachable
           end
@@ -1405,7 +1381,7 @@
     local.get $t4
     local.get $t5
     local.get $t0
-    i32.const 104
+    i32.const 88
     i32.add
     global.set $stack
   )
@@ -1414,7 +1390,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 20
+    i32.const 21
     i32.const 0
     return_call $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]"
   )
@@ -1446,7 +1422,7 @@
       end
       i32.const 2833 ;; &"whole"
       i32.const 5
-      i32.const 19
+      i32.const 20
       call_indirect $table0 (param i32 i32)
       unreachable
     end

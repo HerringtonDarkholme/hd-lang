@@ -374,32 +374,32 @@
       end
       i32.const 0
       local.set $t1
-      local.get $p
-      if
-        local.get $p
-        i32.load $heap
-        local.set $at
-        local.get $p
-        i32.load $heap offset=4
-        local.set $p
-        local.get $at
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $p
       local.get $q
       if
         local.get $q
         i32.load $heap
-        local.set $p
+        local.set $at
         local.get $q
         i32.load $heap offset=4
         local.set $q
-        local.get $p
+        local.get $at
         call $rt:release_ref
       end
       i32.const 0
       local.set $q
+      local.get $p
+      if
+        local.get $p
+        i32.load $heap
+        local.set $q
+        local.get $p
+        i32.load $heap offset=4
+        local.set $p
+        local.get $q
+        call $rt:release_ref
+      end
+      i32.const 0
+      local.set $p
       local.get $d
       i64.extend_i32_u
       local.set $t3

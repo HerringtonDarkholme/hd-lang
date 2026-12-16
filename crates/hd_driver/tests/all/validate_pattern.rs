@@ -40,7 +40,7 @@ fn lazy_regex_prefixes_search_two_matches_at_both_haystack_sizes() -> Result<(),
             "    lazy_searches += 1\n",
         ),
         (
-            "    fn groups(&self, names: &List[string]) -> Captures:\n",
+            "    fn groups(&self, names: *List[string]) -> Captures:\n",
             "        lazy_groups += 1\n",
         ),
     ];
@@ -68,7 +68,6 @@ fn lazy_regex_prefixes_search_two_matches_at_both_haystack_sizes() -> Result<(),
 /// Counted by the checked allocator (`std.rt.checked.allocated`), so the
 /// regex source needs no counter of its own.
 #[test]
-#[ignore = "#3125: anchored captures allocate instead of reusing slots"]
 fn regex_calls_allocate_the_same_at_both_text_sizes() -> Result<(), String> {
     run_instrumented(
         "regex.hd",

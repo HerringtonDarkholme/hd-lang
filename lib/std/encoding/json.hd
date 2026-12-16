@@ -64,31 +64,39 @@ pub enum Json:
     Object(fields: JsonObject)
 
 # Stable member slots for indexed objects; deletion leaves a vacant slot
-# until at least half the slots are vacant. A trailing metadata slot is
-# present only after deletion or when serialization needs duplicate links. Keeping
-# it in the existing COW buffer does not widen JsonObject or every Json.
+# until at least half the slots are vacant. An object of more than eight
+# members, or one a deletion left holes in, ends in a metadata slot that
+# holds the live count and the index. The index lives in the entries'
+# buffer, behind a one-item list, so neither JsonObject nor a member slot
+# widens every Json: an object is its entry list, as serde_json's Value
+# keeps its Map inline in 32 bytes.
 enum ObjectEntry:
     Member(key: string, value: Json)
     Removed
-    Metadata(live: usize, next: Map[usize, usize])
+    Metadata(live: usize, index: List[ObjectIndex])
+
+# Each key's first member slot, and each duplicate slot's successor with
+# the same key. A deletion updates only that key's head.
+struct ObjectIndex:
+    heads: Map[string, usize]
+    next: Map[usize, usize]
 
 ## The members of a JSON object, in insertion order.
 ## See [std-json.object.decl-struct](../../../spec/std/json.md#r-std-json.object.decl-struct).
 pub struct JsonObject:
     entries: List[ObjectEntry]
-    index: Map[string, usize]
 
 impl JsonObject:
     ## Returns an object with no members.
     ## See [std-json.object.new-value](../../../spec/std/json.md#r-std-json.object.new-value).
     pub fn new() -> JsonObject:
-        JsonObject { entries: [], index: {} }
+        JsonObject { entries: [] }
 
     ## Returns the number of members.
     ## See [std-json.object.len](../../../spec/std/json.md#r-std-json.object.len).
     pub fn len(&self) -> usize:
-        if self.index.is_empty():
-            return self.entries.len()
+        if self.entries.is_empty():
+            return 0
         match self.entries[self.entries.len() - 1]:
             .Metadata(live, _) => live
             _ => self.entries.len()
@@ -116,22 +124,25 @@ impl JsonObject:
         match self.position(key):
             .Some(at) => self.entries[at] = ObjectEntry.Member(key, value)
             .None =>
-                let at = self.entries.len()
                 if self.has_metadata():
                     metadata := self.take_metadata()
-                    at = self.entries.len()
+                    let mut index = metadata._1
+                    at := self.entries.len()
+                    index[0].heads[key] = at
                     self.entries.push(.Member(key, value))
-                    self.entries.push(.Metadata(metadata._0 + 1, metadata._1))
+                    self.entries.push(.Metadata(metadata._0 + 1, index))
                 else:
+                    at := self.entries.len()
                     self.entries.push(.Member(key, value))
-                if !self.index.is_empty(): self.index[key] = at else if at >= 8: self.index_dense()
+                    if at >= 8:
+                        self.index_dense()
 
     ## Removes `key` and returns its value, or `.None` when the object has no such key. The other members keep their order.
     ## See [std-json.object.remove-ref](../../../spec/std/json.md#r-std-json.object.remove-ref).
     pub fn remove(&mut self, key: string) -> Json?:
         # A duplicate-preserving tree writer can construct a dense, large
         # object without an index. Pay for that index once before deletion.
-        if self.index.is_empty() && self.entries.len() > 8:
+        if !self.has_metadata() && self.entries.len() > 8:
             self.index_dense()
         match self.position(key):
             .None => .None
@@ -139,21 +150,20 @@ impl JsonObject:
                 # The existing unindexed representation has at most eight
                 # members. Its bounded shift retains the reusable buffer,
                 # avoiding metadata and allocations for small-object churn.
-                if self.index.is_empty():
+                if !self.has_metadata():
                     return match self.entries.remove(at):
                         .Member(_, value) => .Some(value)
                         _ => .None
                 removed := self.value_at(at)
                 metadata := self.take_metadata()
                 live := metadata._0 - 1
-                let mut next = metadata._1
+                let mut index = metadata._1
                 self.entries[at] = ObjectEntry.Removed
-                if !self.index.is_empty():
-                    match next.remove(&(at)):
-                        .Some(following) => self.index[key] = following
-                        .None => _ := self.index.remove(&(key))
+                match index[0].next.remove(&(at)):
+                    .Some(following) => index[0].heads[key] = following
+                    .None => _ := index[0].heads.remove(&(key))
                 slots := self.entries.len()
-                self.entries.push(.Metadata(live, next))
+                self.entries.push(.Metadata(live, index))
                 if slots - live > live:
                     self.compact()
                 removed
@@ -174,14 +184,14 @@ impl JsonObject:
             .Metadata(_, _) => true
             _ => false
 
-    # Move the successor map out before editing it, preserving its uniqueness.
-    fn take_metadata(&mut self) -> (usize, Map[usize, usize]):
+    # Move the index out before editing it, preserving its uniqueness.
+    fn take_metadata(&mut self) -> (usize, List[ObjectIndex]):
         match self.entries.pop():
-            .Some(.Metadata(live, next)) => (live, next)
+            .Some(.Metadata(live, index)) => (live, index)
             .Some(entry) =>
                 self.entries.push(entry)
-                (self.entries.len(), {})
-            .None => (0, {})
+                (self.entries.len(), [])
+            .None => (0, [])
 
     fn value_at(&self, at: usize) -> Json?:
         match &self.entries[at]:
@@ -197,8 +207,10 @@ impl JsonObject:
     # A tree writer may also supply a larger dense object; remove indexes it
     # before mutation, while read-only traversal retains its original cost.
     fn position(&self, key: string) -> usize?:
-        if !self.index.is_empty():
-            return self.index.get(&(key)).copied()
+        if !self.entries.is_empty():
+            match &self.entries[self.entries.len() - 1]:
+                .Metadata(_, index) => return index[0].heads.get(&(key)).copied()
+                _ => pass
         let at: usize = 0
         while at < self.entries.len():
             match self.entries[at]:
@@ -214,7 +226,7 @@ impl JsonObject:
     # first slot and each duplicate its successor. A deletion updates only
     # that key's head.
     fn index_dense(&mut self) -> void:
-        let mut index: Map[string, usize] = {}
+        let mut heads: Map[string, usize] = {}
         let mut next: Map[usize, usize] = {}
         let live: usize = 0
         let at = self.entries.len()
@@ -222,18 +234,16 @@ impl JsonObject:
             at -= 1
             match self.entries[at]:
                 .Member(key, _) =>
-                    match index.get(&(key)).copied():
+                    match heads.get(&(key)).copied():
                         .Some(following) => next[at] = following
                         .None => pass
-                    index[key] = at
+                    heads[key] = at
                     live += 1
                 _ => pass
-        if !next.is_empty():
-            self.entries.push(.Metadata(live, next))
-        self.index = index
+        self.entries.push(.Metadata(live, [ObjectIndex { heads: heads, next: next }]))
 
     fn from_entries(entries: List[ObjectEntry]) -> JsonObject:
-        JsonObject { entries: entries, index: {} }
+        JsonObject { entries: entries }
 
     # The dead slots pay for this scan and index rebuild. The replacement
     # drops the old buffer, so retained storage follows live member count.
@@ -1839,11 +1849,15 @@ impl Serializer for JsonWriter:
         self.commit_value(.Object(outer))
 
 fn object_of(keys: List[string], values: List[Json], index: Map[string, usize]) -> JsonObject:
-    # cost: one entry per key; the validated frame already built the index.
+    # cost: one entry per key; the validated frame already built the index,
+    # which an object past eight members keeps. Its keys are unique.
     let mut entries: List[ObjectEntry] = []
     for (at, value) in values.into_iter().enumerate():
         entries.push(.Member(keys[at], value))
-    JsonObject { entries: entries, index: index }
+    if entries.len() > 8:
+        live := entries.len()
+        entries.push(.Metadata(live, [ObjectIndex { heads: index, next: {} }]))
+    JsonObject { entries: entries }
 
 fn tagged_json(
     frame: OpenFrame,
