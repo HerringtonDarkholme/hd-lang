@@ -50,7 +50,6 @@ pub fn main!() -> void:
 > app/main/main
 >   retain string (stored)
 >   retain string (stored)
->   release counted reference (last use)
 >   retain *mut Map[string, string] (stored)
 >   release counted reference (last use)
 >   release Suspend[usize] (last use)

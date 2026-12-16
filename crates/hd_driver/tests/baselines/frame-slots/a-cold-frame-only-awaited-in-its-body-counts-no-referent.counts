@@ -83,13 +83,15 @@ fn first!(n: usize) -> usize $ Clock:
 > app/main/first
 >   release string (last use)
 > app/main/first
+>   release counted reference (last use)
+>   release counted reference (last use)
+> app/main/first
 >   retain counted reference (stored)
 > app/main/first
 >   retain counted reference (stored)
     let b = "b".repeat(n)
 >   release string (last use)
     race!(size(&a), size(&b))
->   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)

@@ -1,6 +1,9 @@
 # @dump: own counts wat
 # @build: v8 program
 # expected: main is an entry root with no suspension point, so `sink` lies in a frame slot; the framed helper keeps `sink` in a cell, and neither reference takes a count.
+# The helper's `text_of(&sink)` returns a value that could point into
+# `sink`, so its `sink` keeps the cell rather than a frame object slot.
+use std.meta.inline
 use std.ops.Update
 
 struct Sink:
@@ -14,6 +17,10 @@ fn helper!() -> string:
     pause!()
     let mut sink = Sink { text: "" }
     sink() = "helper"
+    text_of(&sink)
+
+@inline(.Never)
+fn text_of(sink: &Sink) -> string:
     sink.text
 
 pub fn main!() -> void $ Console:

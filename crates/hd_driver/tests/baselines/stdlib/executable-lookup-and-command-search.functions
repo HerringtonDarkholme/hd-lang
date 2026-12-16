@@ -646,6 +646,7 @@ rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
+rt:free_frame
 rt:str
 rt:release_ref#0
 rt:release_drain
@@ -671,9 +672,6 @@ rt:drop#1
 rt:drop#2
 rt:drop#3
 rt:drop#4
-rt:drop#5
-rt:drop#6
-rt:drop#7
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
@@ -1158,6 +1156,7 @@ rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
+rt:free_frame
 rt:str
 rt:release_ref#0
 rt:release_drain
@@ -1178,9 +1177,6 @@ rt:drop#0
 rt:drop#1
 rt:drop#2
 rt:drop#3
-rt:drop#4
-rt:drop#5
-rt:drop#6
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:str_append

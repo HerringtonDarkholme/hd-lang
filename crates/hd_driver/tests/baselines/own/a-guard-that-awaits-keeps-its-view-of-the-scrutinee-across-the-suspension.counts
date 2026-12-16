@@ -16,8 +16,6 @@ fn fetch!(n: i64) -> Result[i64, E]:
         .Ok(n)
     else:
         .Err(.Bad([2, 3, n]))
-> std/rt_tests.stage_case/fetch
->   release counted reference (last use)
 
 fn retryable!(error: &E) -> bool:
     match error:
@@ -70,8 +68,6 @@ fn fetch!(n: i64) -> Result[i64, E]:
         .Ok(n)
     else:
         .Err(.Bad([2, 3, n]))
-> std/rt_tests.stage_case/fetch
->   release counted reference (last use)
 
 fn retryable!(error: &E) -> bool:
     match error:
@@ -86,9 +82,6 @@ fn retryable!(error: &E) -> bool:
 fn get!(n: i64) -> i64:
     match fetch!(n):
 > std/rt_tests.stage_case/get
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
 >   release List[i64] (last use)
         .Ok(s) => s
         .Err(error) if retryable!(&error) =>

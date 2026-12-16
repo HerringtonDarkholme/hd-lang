@@ -209,7 +209,6 @@ std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[std.net.Sc
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [List[List[u8]]]
-std/rt.alloc/release_value#0 [List[List[u8]]]
 std/rt.alloc/release_value#0 [Map[string, List[string]]]
 std/rt.alloc/release_value#0 [std.net.NetError]
 std/rt.alloc/retain_value#0 [std.net.NetError]
@@ -527,7 +526,6 @@ std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[std.net.Sc
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [List[List[u8]]]
-std/rt.alloc/release_value#0 [List[List[u8]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[List[u8]]]
 std/rt.alloc/release_value#0 [Map[string, List[string]]]
 std/rt.alloc/release_value#0 [std.net.NetError]
@@ -687,7 +685,6 @@ std/rt.alloc/release_value#0 [List[std.net.ScriptedConnection?]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[*std.net.ScriptedUdp]]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[*std.net.ScriptedUdp]]
 std/rt.alloc/release_value#0 [List[*std.net.ScriptedUdp?]]
-std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [(usize, std.collections.deque.Deque[std.net.ScriptedConnection]?)]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[std.net.ScriptedConnection]?]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
@@ -697,9 +694,8 @@ std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, List[string]]]
 std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
+std/rt.alloc/release_value#0 [List[List[u8]]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
-std/rt.alloc/release_value#0 [List[List[u8]]]
-std/rt.alloc/release_value#0 [List[List[u8]]]
 std/rt.alloc/release_value#0 [std.net.NetError]
 std/rt.alloc/retain_value#0 [std.net.NetError]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection?]
@@ -727,10 +723,8 @@ rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
-rt:new/class-3
 rt:new/class-11
 rt:new/class-12
-rt:alloc_class/3
 rt:alloc_class/11
 rt:alloc_class/12
 rt:free_class
@@ -876,7 +870,6 @@ std/rt.alloc/release_value#0 [List[std.net.ScriptedConnection?]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[*std.net.ScriptedUdp]]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[*std.net.ScriptedUdp]]
 std/rt.alloc/release_value#0 [List[*std.net.ScriptedUdp?]]
-std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [(usize, std.collections.deque.Deque[std.net.ScriptedConnection]?)]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[std.net.ScriptedConnection]?]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
@@ -885,9 +878,8 @@ std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, List[string]]]
 std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
+std/rt.alloc/release_value#0 [List[List[u8]]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
-std/rt.alloc/release_value#0 [List[List[u8]]]
-std/rt.alloc/release_value#0 [List[List[u8]]]
 std/rt.alloc/release_value#0 [std.net.NetError]
 std/rt.alloc/retain_value#0 [std.net.NetError]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection?]

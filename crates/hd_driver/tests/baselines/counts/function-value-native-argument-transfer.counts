@@ -260,7 +260,6 @@ pub fn main!() -> void $ Clock:
 >   release counted reference (last use)
     for literal in [false, true]:
 >   release counted reference (last use)
->   release counted reference (last use)
         before := *seen
         started := cold_starts
         pending := prepared_native(literal, seen)

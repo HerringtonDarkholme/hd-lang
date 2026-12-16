@@ -5,8 +5,8 @@
 //! git history at 7ccbb4ea8, `docs/future-work/OWNERSHIP_ARCHITECTURE.md`.
 //! Written right after `frame::run`, whose
 //! `ref_word::FRAME` marks the slot rule reads. In a root that runs over
-//! a suspension frame, a slot is a slot of that frame (#1707,
-//! [`awaited_slots`]).
+//! a suspension frame, a slot is a slot of that frame (#1707, #3144,
+//! [`framed_slots`]).
 //!
 //! Collection's choices then reach each instance body's rows before
 //! emission ([`settle`], `docs/future-work/INSTANCE_TIR.md` at 421bcec83 step 7a): a
@@ -175,20 +175,34 @@ fn slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
 /// The locals of `roots` that live in a slot of a suspending root's
 /// frame object (#1707): locals of the root, not parameters, that no
 /// closure captures, and whose every `Ref` of their storage is a local
-/// reference in the root that one `Await` takes as an argument and that
-/// is otherwise only dropped. The await calls its callee's body directly,
-/// which keeps the reference uncounted in its own frame, and the caller's
-/// frame, which holds the slot, outlives that frame: the caller tears the
-/// child down before its own locals' ends, on cancellation too. One scan
-/// of the body after a scan of its locals, and none when no local is a
-/// candidate.
-fn awaited_slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
+/// reference in the root with one use, through same-value coercions:
+///
+/// - an argument of an `Await`, which calls its callee's body directly
+///   and keeps the reference uncounted in its own frame. The caller's
+///   frame, which holds the slot, outlives that frame: the caller tears
+///   the child down before its own locals' ends, on cancellation too.
+/// - an argument of a `Call` whose result is `void` or `bool` (#3144). A
+///   local reference parameter outlives nothing the call returns
+///   (`ref.local`), a synchronous call never suspends its caller, and a
+///   result that narrow holds no address, so nothing points into the
+///   slot once the call returns. This is LLVM's coroutine frame
+///   (`CoroFrame`), which keeps every non-escaping alloca in the one
+///   frame allocation rather than a heap object each. A root with no
+///   frame yet makes it at the slot's first store, and a Ready exit
+///   frees it with no count, so any number of such locals cost one
+///   allocation per run where each cell cost one.
+///
+/// One scan of the body after a scan of its locals, and none when no
+/// local is a candidate.
+fn framed_slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
     use crate::ir::local_flags;
-    // Each `Ref` of a candidate's storage: unseen, then awaited once, or
-    // used otherwise (any other use or a second one).
+    // Each `Ref` of a candidate's storage, or a same-value coercion of
+    // one: unseen, then passed once (to an await, a narrow call or a
+    // coercion that is passed in turn), or used otherwise (any other use
+    // or a second one).
     const UNTRACKED: u8 = 0;
     const UNSEEN: u8 = 1;
-    const AWAITED: u8 = 2;
+    const PASSED: u8 = 2;
     const OTHER: u8 = 3;
     let mut out: Vec<bool> = (0..b.local_ty.len())
         .map(|l| roots[l] && b.local_flags[l] & local_flags::PARAM == 0)
@@ -215,27 +229,38 @@ fn awaited_slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
     }
     // Insertion calls this before emitting ownership statements (invariant 22).
     let mut ops = Vec::new();
+    // The `Ref` each tracked value starts from: a coercion's is its
+    // operand's. Operands precede their users, so one forward scan.
+    let mut origin: Vec<usize> = (0..b.len()).collect();
     for j in 0..b.len() {
         super::operands(b, j, &mut ops);
         for op in &ops {
-            let st = &mut state[op.value as usize];
-            if *st == UNTRACKED {
+            let v = op.value as usize;
+            if state[v] == UNTRACKED {
                 continue;
             }
-            let awaits = b.tags[j] == Tag::Await
-                && topo.sub[j] == 0
-                && matches!(op.role, crate::ir::Role::Arg(_));
-            *st = if awaits && *st == UNSEEN {
-                AWAITED
+            let arg = topo.sub[j] == 0 && matches!(op.role, crate::ir::Role::Arg(_));
+            let passes = match b.tags[j] {
+                Tag::Await => arg,
+                Tag::Call => arg && (b.ty[j] == Ty::VOID || b.ty[j] == Ty::BOOL),
+                _ => b.same_value_coercion(j),
+            };
+            state[v] = if passes && state[v] == UNSEEN {
+                PASSED
             } else {
                 OTHER
             };
+            if b.tags[j] == Tag::Coerce && state[v] == PASSED {
+                state[j] = UNSEEN;
+                origin[j] = origin[v];
+            }
         }
     }
     for (i, &st) in state.iter().enumerate() {
-        if matches!(st, UNSEEN | OTHER)
-            && let Some(l) = b.local_in_place(b.data[i][0]).map(LocalId::idx)
-        {
+        if !matches!(st, UNSEEN | OTHER) {
+            continue;
+        }
+        if let Some(l) = b.local_in_place(b.data[origin[i]][0]).map(LocalId::idx) {
             out[l] = false;
         }
     }
@@ -367,7 +392,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
         .any(|(&root, &shared)| root || shared)
     {
         let slot = if framed {
-            awaited_slots(b, topo, &roots)
+            framed_slots(b, topo, &roots)
         } else {
             slots(b, topo, &roots)
         };

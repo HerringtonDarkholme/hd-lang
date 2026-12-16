@@ -30,7 +30,7 @@ fn run!(go: bool) -> void:
 >   local $1 c: Counter [read assigned captured captured-assigned]
 >   %0 = Release %13 FrameDrop child #2 : ()
 >   %1 = NewStruct [0:i32 "a"] : Counter
->   %2 = Box #1 #1 : ()
+>   %2 = Box #1 #0 : ()
 >   %3 = Store [$1] %1 : ()
 >   %13 = Block - : ()
     if go:
@@ -48,5 +48,5 @@ fn run!(go: bool) -> void:
 >   %11 = LoanEnd [%9] : ()
 >   %12 = Drop [$1] : ()
 >   exit sub 0 drops [$1]
->   storage sub 0: $1 cell
+>   storage sub 0: $1 slot
 >   cancel %5 releases [%2147483649 %4294967295]
