@@ -27,6 +27,18 @@ impl Origins {
         }
     }
 
+    /// The set of `bits`, given in increasing order.
+    pub(super) fn of_bits(bits: &[usize]) -> Self {
+        let mut words: Vec<(usize, u64)> = Vec::new();
+        for &k in bits {
+            match words.last_mut() {
+                Some((key, word)) if *key == k / 64 => *word |= 1 << (k % 64),
+                _ => words.push((k / 64, 1 << (k % 64))),
+            }
+        }
+        Self::packed(words)
+    }
+
     /// The bits `0..n`: every candidate of `n`.
     pub(super) fn below(n: usize) -> Self {
         let full = n / 64;
@@ -46,6 +58,36 @@ impl Origins {
 
     pub(super) fn is_empty(&self) -> bool {
         matches!(self, Self::Small(0))
+    }
+
+    /// Whether candidate `k` is in the set, without building a set for it.
+    pub(super) fn contains(&self, k: usize) -> bool {
+        let (key, word) = (k / 64, 1u64 << (k % 64));
+        match self {
+            Self::Small(w) => key == 0 && w & word != 0,
+            Self::Wide(words) => words
+                .binary_search_by_key(&key, |&(k, _)| k)
+                .is_ok_and(|at| words[at].1 & word != 0),
+        }
+    }
+
+    /// Whether every bit of `self` is in `rhs`: a sparse walk of both word
+    /// lists that allocates nothing.
+    pub(super) fn is_subset(&self, rhs: &Self) -> bool {
+        if self.same(rhs) || self.is_empty() {
+            return true;
+        }
+        let mut b = rhs.words().peekable();
+        for (k, word) in self.words() {
+            while b.peek().is_some_and(|&(other, _)| other < k) {
+                b.next();
+            }
+            match b.peek() {
+                Some(&(other, w)) if other == k && word & !w == 0 => {}
+                _ => return false,
+            }
+        }
+        true
     }
 
     fn words(&self) -> impl Iterator<Item = (usize, u64)> + '_ {
@@ -92,6 +134,14 @@ impl Origins {
         if rhs.is_empty() {
             return if union { self.clone() } else { Self::default() };
         }
+        // A union that adds nothing, or an intersection that keeps all of
+        // one side, is that side, shared: no word list is built.
+        if rhs.is_subset(self) {
+            return if union { self.clone() } else { rhs.clone() };
+        }
+        if self.is_subset(rhs) {
+            return if union { rhs.clone() } else { self.clone() };
+        }
         let (mut a, mut b) = (self.words().peekable(), rhs.words().peekable());
         let mut out = Vec::new();
         while let (Some(&(ka, wa)), Some(&(kb, wb))) = (a.peek(), b.peek()) {
@@ -122,14 +172,7 @@ impl Origins {
             out.extend(a);
             out.extend(b);
         }
-        let merged = Self::packed(out);
-        if merged == *self {
-            self.clone()
-        } else if merged == *rhs {
-            rhs.clone()
-        } else {
-            merged
-        }
+        Self::packed(out)
     }
 
     pub(super) fn without(&self, rhs: &Self) -> Self {

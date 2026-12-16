@@ -15,7 +15,8 @@
 //!    points where its place lies, a read of a reference holds what its
 //!    place holds, a `Store` adds to what its place's locals hold (an
 //!    element's is whatever holds its list, as for a `ListPush` or
-//!    `MapSet`), a
+//!    `MapSet`; through a pointer, only the locals whose type may hold a
+//!    reference, [`note_inert`]), a
 //!    `Break` to its target, and any other value that may hold a reference
 //!    ([`OwnCx::holds_ref`]) or a suspension, which holds what its call's
 //!    arguments held (`ref.dep.suspension`, [`OwnCx::holds_suspension`]),
@@ -177,6 +178,10 @@ pub(crate) struct Tables {
     loans: Vec<(u32, u32, u32)>,
     /// The candidates a use lets escape.
     out: Origins,
+    /// The candidates whose local's type holds no reference and none of
+    /// whose places may become an address ([`note_inert`]): no slot in them
+    /// holds what a store through a pointer writes.
+    inert: Origins,
     /// The candidates the last run found frame locals.
     frame: Origins,
     /// Projected places for a field-liveness query; empty for frame planning.
@@ -681,6 +686,7 @@ fn analyze(
     }
     index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
+    note_inert(b, cx, t);
     let mut changed = true;
     while changed {
         changed = false;
@@ -699,12 +705,7 @@ fn analyze(
         let (m, raw) = used_at(b, cx, t, i, &mut ops);
         for k in (m & tracked.clone()).bits() {
             let kind = use_kind(&raw, k);
-            uses(
-                u32_of(i),
-                t.cands[k],
-                frame.clone() & Origins::bit(k) != 0,
-                kind,
-            );
+            uses(u32_of(i), t.cands[k], frame.contains(k), kind);
         }
         if b.tags[i] == Tag::Ref
             && let Some(l) = b.local_in_place(a)
@@ -930,6 +931,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
     addresses(b, cx, t);
     index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
+    note_inert(b, cx, t);
     t.work = Some(std::cell::RefCell::new(Worklist::new(n, locals)));
     loop {
         let next = t.work.as_mut().and_then(|work| work.get_mut().next());
@@ -1618,6 +1620,7 @@ fn origin_uses(
     addresses(b, cx, t);
     index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
+    note_inert(b, cx, t);
     t.work = Some(std::cell::RefCell::new(Worklist::new(n, locals)));
     loop {
         let next = t.work.as_mut().and_then(|work| work.get_mut().next());
@@ -1688,7 +1691,7 @@ fn used_at(
 /// How a use reaches candidate `k`, given the candidates `raw` it reaches
 /// through raw addresses alone ([`used_at`]).
 fn use_kind(raw: &Origins, k: usize) -> UseKind {
-    if raw.clone() & Origins::bit(k) != 0 {
+    if raw.contains(k) {
         UseKind::DropOnly
     } else {
         UseKind::Access
@@ -1703,13 +1706,37 @@ fn escape_exits(b: &Body, t: &mut Tables) {
     }
 }
 
-/// Adds `m` to `set`: whether it grew.
+/// Sets [`Tables::inert`] for the numbered candidates: a store through a
+/// pointer that may point into one of them writes a slot that holds a
+/// value of the stored type, and no part of such a candidate's type can
+/// hold a reference or an address. This is the declared-type filter of
+/// points-to sets (Lhotak and Hendren, Spark, CC 2003): without it, every
+/// candidate a list's elements point into would hold every other
+/// element's origins, a clique of candidates squared.
+///
+/// Cost: one type query per candidate.
+fn note_inert(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
+    let mut inert = Vec::new();
+    for (k, &l) in t.cands.iter().enumerate() {
+        let l = l as usize;
+        if l < b.local_ty.len()
+            && !holds(cx, b.local_ty[l])
+            && t.laddr.get(l).is_none_or(Vec::is_empty)
+        {
+            inert.push(k);
+        }
+    }
+    t.inert = Origins::of_bits(&inert);
+}
+
+/// Adds `m` to `set`: whether it grew. A fact that already holds `m`,
+/// the common case once a fixed point nears, is tested without building
+/// a set.
 fn grow(set: &mut Origins, m: Origins) -> bool {
-    let next = set.clone() | m;
-    if *set == next {
+    if m.is_subset(set) {
         return false;
     }
-    *set = next;
+    *set = set.clone() | m;
     true
 }
 
@@ -2227,8 +2254,17 @@ fn step_val(
         }
         Tag::Store if t.of(w) != 0 => {
             let m = t.of(w);
-            let holders = t.slot_holders(b, a);
-            return t.stored(holders, m);
+            let (direct, holders) = t.slot_holders(b, a);
+            // Only a candidate whose value may hold a reference can hold
+            // what is stored ([`Tables::inert`]). When none of them can,
+            // the slot is elsewhere, and the store keeps its old holders.
+            let typed = holders.without(&t.inert);
+            let holders = if direct.is_some() || !typed.is_empty() {
+                typed
+            } else {
+                holders
+            };
+            return t.stored((direct, holders), m);
         }
         Tag::Store => return false,
         // A capture of a reference is a checker error; one that held it
