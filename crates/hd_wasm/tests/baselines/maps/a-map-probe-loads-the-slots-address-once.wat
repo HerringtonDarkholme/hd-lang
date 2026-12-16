@@ -38,7 +38,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.find_index[u32, u32]" (param $t0 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64) (local $t10 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t11 i32)
+  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.find_index[u32, u32]" (param $t0 i32) (param $t3 i32) (result i32 i32) (local $t14 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64) (local $t10 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32)
     block
     ;; (no span)
       local.get $t0

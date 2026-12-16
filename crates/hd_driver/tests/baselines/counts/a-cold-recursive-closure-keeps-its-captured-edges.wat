@@ -293,6 +293,21 @@
                 local.get $t1
                 i32.const 0
                 i32.store $heap offset=12
+                local.get $t1
+                i32.load $heap offset=16
+                local.tee $t5
+                if
+                  local.get $t5
+                  i32.const 8
+                  i32.sub
+                  i32.load $heap
+                  global.get $tracing
+                  i32.or
+                  if
+                    local.get $t5
+                    call $rt:release_ref'2
+                  end
+                end
                 i32.const 1
                 local.set $t6
                 br 3
