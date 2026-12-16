@@ -402,19 +402,6 @@
       end
       i32.const 0
       local.set $ps
-      local.get $p
-      if
-        local.get $p
-        i32.load $heap
-        local.set $ps
-        local.get $p
-        i32.load $heap offset=4
-        local.set $p
-        local.get $ps
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $p
       local.get $q
       if
         local.get $q
@@ -428,6 +415,19 @@
       end
       i32.const 0
       local.set $q
+      local.get $p
+      if
+        local.get $p
+        i32.load $heap
+        local.set $ps
+        local.get $p
+        i32.load $heap offset=4
+        local.set $p
+        local.get $ps
+        call $rt:release_ref
+      end
+      i32.const 0
+      local.set $p
       local.get $t1
       i64.extend_i32_u
       local.set $t3
