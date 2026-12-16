@@ -1,0 +1,51 @@
+# @dump: counts wat
+# @build: wasmtime release | v8 release
+# Only sibling can lend the original string across the store. Replacing
+# its field or a prefix, another pointer and a writing call keep counts.
+use std.meta.inline
+
+struct Entry:
+    text: string
+    cursor: usize
+
+struct State:
+    entry: Entry
+
+fn sibling(p: &mut State) -> usize:
+    saved := p.entry.text
+    p.entry.cursor += 1
+    saved.len()
+
+fn same(p: &mut State) -> usize:
+    saved := p.entry.text
+    p.entry.text = "new"
+    saved.len()
+
+fn parent(p: &mut State) -> usize:
+    saved := p.entry.text
+    p.entry = Entry { text: "new", cursor: 0 }
+    saved.len()
+
+fn alias(p: *mut State, q: *mut State) -> usize:
+    saved := p.entry.text
+    q.entry.text = "new"
+    saved.len()
+
+@inline(.Never)
+fn replace(p: &mut State) -> void:
+    p.entry.text = "new"
+
+fn across_call(p: &mut State) -> usize:
+    saved := p.entry.text
+    replace(p)
+    saved.len()
+
+struct Links:
+    left: *mut State
+    right: *mut State
+
+# The two fields can point at the same State.
+fn through_pointers(links: &mut Links) -> usize:
+    saved := links.left.entry.text
+    links.right.entry.text = "new"
+    saved.len()

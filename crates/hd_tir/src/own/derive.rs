@@ -55,6 +55,8 @@ struct Link {
     own: u32,
     len: u32,
     behind: bool,
+    /// A direct read through one local reference, followed only by fields.
+    referent: bool,
 }
 
 /// What a read's source is ([`Tables::source`]).
@@ -410,6 +412,7 @@ impl Tables {
                 own,
                 len: own + below,
                 behind: d > 0,
+                referent: !through_value && first && d == 1 && matches!(p.root, Root::Local(_)),
             };
             (below_start, below) = (start, own + below);
             match p.root {
@@ -609,6 +612,7 @@ impl Tables {
             return;
         }
         let i = x as usize;
+        self.mask.fill(!0);
         let capture_drop = self.capture_drops.at(i);
         for k in self.write_start[i]..self.write_start[i + 1] {
             let w = self.writes[k as usize];
@@ -630,6 +634,14 @@ impl Tables {
                     && self.kid_start[bit as usize] < self.kid_start[bit as usize + 1];
                 let hit = direct || (reaches && (w.cut == NONE || link.len > w.cut));
                 if !hit && !kids {
+                    // As in rustc places_conflict, (*p).a and (*p).b
+                    // are disjoint. Only spare this read from this store's
+                    // heap effect. A further dereference can alias, and a
+                    // different root still needs the ordinary reach check.
+                    // Cost: reuse the same-key comparison above.
+                    if tag == Tag::Store && !reaches && link.referent && w.direct && w.cut == 0 {
+                        self.mask[bit as usize / 64] &= !(1u64 << (bit % 64));
+                    }
                     continue;
                 }
                 let note = match w.dropped {
@@ -653,7 +665,6 @@ impl Tables {
         let row = s.row(live);
         // What lives across each of these, which changes a source the
         // solve finds `heap`, exposed or no frame slot's ([`effective`]).
-        self.mask.fill(!0);
         if e.reach {
             // Exclusive mode: a write through one reference parameter's
             // referent reaches no other's. The caller's loans keep a `&mut`
@@ -1672,6 +1683,24 @@ fn crossed_ok(b: &Body, t: &Tables, bit: u32) -> bool {
         })
 }
 
+/// LLVM `FunctionSpecialization` compares savings to body size. Price
+/// a retain/release pair as two operations and require conditional
+/// exits alone to save at least 1% of the body's TIR rows.
+const ROWS_PER_EXIT_PAIR: usize = 2 * 100;
+
+/// Approximate infrequent exits by explicit returns in nested blocks
+/// outside loops. Keep the normal fallthrough and loop paths hot.
+/// Cost: constant work per candidate in the existing dependency scan.
+fn conditional_exit(b: &Body, topo: &Topology, read: usize) -> bool {
+    let block = topo.blk[read];
+    if topo.loop_of[read] != NONE || block == NONE || topo.is_root[block as usize] {
+        return false;
+    }
+    b.record(b.data[block as usize][0])
+        .last()
+        .is_some_and(|&i| b.tags[i as usize] == Tag::Return)
+}
+
 /// Solves what depends on another decision, from everything that may borrow
 /// down to what holds: a read's source crossed the `Drop` of a place that
 /// must own nothing, a binding stays one only if no read takes a count from
@@ -1819,10 +1848,28 @@ fn solve(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
             settled = true;
         }
     }
+    // Price only the request for a copy. A copy built for any reason,
+    // including forwarding another call, must keep every dependency.
+    let mut exits = 0usize;
+    let mut relies = 0;
+    let mut profitable = !t.probe;
     for bit in 0..u32_of(t.bits.len()) {
-        if !source_changed(t, bit) && t.eff[bit as usize].source.excl.is_some() {
-            t.relies |= t.bits[bit as usize].relied;
+        let k = bit as usize;
+        let gain = t.bits[k];
+        if gain.relied == 0 || source_changed(t, bit) || t.eff[k].source.excl.is_none() {
+            continue;
         }
+        relies |= gain.relied;
+        if !profitable {
+            if conditional_exit(b, topo, gain.read as usize) {
+                exits += 1;
+            } else {
+                profitable = true;
+            }
+        }
+    }
+    if profitable || exits.saturating_mul(ROWS_PER_EXIT_PAIR) >= b.len() {
+        t.relies |= relies;
     }
     // The trait value a `&dyn` is made of, read through a reference, is
     // that reference's referent, which the checker keeps unchanged while
