@@ -3,7 +3,7 @@
   ;; @helper std/collections.set/impl[T, 'a] Iterator[&'a T] for Difference[T, 'a].next: inlined or removed by this build
   ;; @helper std/collections.set/impl[T, 'a] Iterator[&'a T] for Intersection[T, 'a].next: inlined or removed by this build
   (import "fixture" "impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (param i32) (result i32)))
-  (import "fixture" "impl[T < Eq & Hash] Set[T].contains[i32]" (func $"impl[T < Eq & Hash] Set[T].contains[i32]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]" (param i32 i32) (result i32)))
   (import "fixture" "Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (func $"Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].is_subset[i32]" (func $"impl[T < Eq & Hash] Set[T].is_subset[i32]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].is_disjoint[i32]" (func $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]" (param i32 i32) (result i32)))
@@ -32,7 +32,7 @@
               local.get $t0
               i32.load $heap offset=12
               local.get $t1
-              call $"impl[T < Eq & Hash] Set[T].contains[i32]"
+              call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
               i32.eqz
               if
                 local.get $t1
@@ -72,7 +72,7 @@
             local.get $t0
             i32.load $heap offset=28
             local.get $t2
-            call $"impl[T < Eq & Hash] Set[T].contains[i32]"
+            call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
             i32.eqz
             if
               local.get $t2
@@ -166,7 +166,7 @@
             local.get $t0
             i32.load $heap offset=24
             local.get $t1
-            call $"impl[T < Eq & Hash] Set[T].contains[i32]"
+            call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[i32, ()]"
             i32.eqz
             if
               local.get $t1

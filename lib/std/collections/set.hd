@@ -129,7 +129,7 @@ impl[T < Eq & Hash] Set[T]:
     ## True exactly when the set has an element equal to `value`.
     ## See [std-collections.set.contains-borrowed](../../../spec/std/collections.md#r-std-collections.set.contains-borrowed).
     pub fn contains(&self, value: &T) -> bool:
-        self.entries.get(value).is_some()
+        self.entries.contains_key(value)
 
     # Adds `value`, and is true when it was not already there.
     ## Adds `value` and returns `true` when the set has no element equal to it. Otherwise it changes nothing and returns `false`.

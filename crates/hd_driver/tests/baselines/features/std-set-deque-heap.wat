@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Eq & Hash] Set[T].insert[string]" (func $"impl[T < Eq & Hash] Set[T].insert[string]" (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T < Eq & Hash] Set[T].contains[string]" (func $"impl[T < Eq & Hash] Set[T].contains[string]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, ()]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] Deque[T].push_back[string]" (func $"impl[T] Deque[T].push_back[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T] Deque[T].pop_front[string]" (func $"impl[T] Deque[T].pop_front[string]" (param i32) (result i32 i32)))
@@ -47,7 +47,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Eq & Hash] Set[T].contains[string]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, ()]"
     local.set $s
     ;; 12 |     _ := s.insert(a)
     local.get $t0
