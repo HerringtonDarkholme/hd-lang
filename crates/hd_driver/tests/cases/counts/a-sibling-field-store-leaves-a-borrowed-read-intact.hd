@@ -1,4 +1,4 @@
-# @dump: counts
+# @dump: counts wat
 # @build: wasmtime release | v8 release
 # Only sibling can lend the original string across the store. Replacing
 # its field or a prefix, another pointer and a writing call keep counts.

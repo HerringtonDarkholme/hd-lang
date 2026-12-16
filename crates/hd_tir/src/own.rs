@@ -3430,6 +3430,75 @@ pub(crate) mod tests {
         assert!(!verify_owned(&body, &Cx).is_empty(), "{text}");
     }
 
+    #[test]
+    fn exclusive_copy_prices_only_conditional_exit_savings() -> Result<(), String> {
+        struct Probe;
+        crate::own::test_cx::own_cx!(
+            Probe,
+            [
+                temporary_owner_name,
+                counted,
+                pass,
+                pass_value,
+                may_write,
+                parts,
+                received,
+                holds_coll
+            ],
+            {
+                fn suspending(&self, _: DefId) -> bool {
+                    false
+                }
+                fn summarizes(&self) -> bool {
+                    true
+                }
+                fn local_ref_param(&self, _: DefId, _: usize, _: usize) -> bool {
+                    true
+                }
+            }
+        );
+        let n = NodeIdx::from_raw(1);
+        // The same pair on a conditional exit, or on the normal path.
+        for (padding, early, exclusive, expected) in [
+            (0, true, false, 1),
+            (300, true, false, 0),
+            (300, false, false, 1),
+            (300, true, true, 1),
+        ] {
+            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+            let root = b.open_block();
+            let p = local(&mut b, local_flags::PARAM);
+            for _ in 0..padding {
+                call(&mut b, 8, &[], Ty::VOID);
+            }
+            let cond = call(&mut b, 6, &[], Ty::BOOL);
+            let arm = b.open_block();
+            let word = b.place(&"[*$0 .0]".parse().map_err(|e| format!("{e:?}"))?);
+            let read = b.emit(Tag::Read, word, ReadMode::Use as u32, Ty::STRING, n);
+            call(&mut b, 8, &[], Ty::VOID);
+            call(&mut b, 8, &[read], Ty::VOID);
+            if early {
+                b.emit(Tag::Return, NONE, NONE, Ty::NEVER, n);
+            }
+            let yes = b.close_block(arm, None, Ty::VOID, n);
+            let no = b.open_block();
+            let no = b.close_block(no, None, Ty::VOID, n);
+            let arms = b.refs_record(&[yes, no]);
+            b.emit(Tag::If, cond.0, arms, Ty::VOID, n);
+            let whole = b.get(p, ReadMode::Copy, Ty::STRING, n);
+            call(&mut b, 8, &[whole], Ty::VOID);
+            let root = b.close_block(root, None, Ty::VOID, n);
+            let mut body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            if exclusive {
+                body.sub_flags[0] |= crate::ir::sub_flags::EXCLUSIVE;
+            }
+            let mut scratch = OwnScratch::default();
+            crate::own::test_cx::run(&mut body, &Probe, &mut scratch)?;
+            assert_eq!(scratch.relies(), expected, "{padding} {early} {exclusive}");
+        }
+        Ok(())
+    }
+
     /// Exclusive mode (#2943): a read through one `&T` parameter borrows
     /// across a store through another parameter's reference, which the
     /// caller's loans keep apart, but not across a store through its own.
