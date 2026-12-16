@@ -1,0 +1,24 @@
+# test: a closure whose result borrows a temporary still escapes
+# Spec 07 Function Types: fn.closure.lifetime.return,
+# fn.type.lifetime.result.param.position.shared. The result of `map`'s
+# closure may borrow from its input, but `&(v.name + "!")` refers to a
+# temporary of the closure's body.
+struct Node:
+    name: string
+    kids: List[Node]
+
+impl Node:
+    fn child(&self, name: string) -> (&Node)?:
+        for kid in &self.kids:
+            if kid.name == name:
+                return .Some(kid)
+        .None
+
+    fn first_child(&self) -> (&Node)?:
+        self.kids.first_ref()
+
+fn tree() -> Node:
+    Node { name: "r", kids: [Node { name: "a", kids: [Node { name: "b", kids: [] }] }] }
+
+fn shout(root: &Node) -> (&string)?:
+    root.child("a").map(fn(v): &(v.name + "!")) # diagnostic: local-reference-escapes

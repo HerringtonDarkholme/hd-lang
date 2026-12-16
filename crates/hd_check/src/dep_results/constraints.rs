@@ -1174,6 +1174,12 @@ impl Gen<'_, '_> {
                     self.sites.insert((f, self.stat, v), at);
                     false
                 }
+                // At a slot whose lifetime the closure's map shares with
+                // an input (`fn.type.lifetime.result.param.position.shared`),
+                // what it returns from its parameter the call's result
+                // holds through the arguments (`ref.generic.call.function`),
+                // and what it captured through the closure's value.
+                Some((_, ScopedSlot::Param)) if !ids.is_empty() => true,
                 Some((into, ScopedSlot::Param)) => {
                     for &c in into {
                         self.c.outlives(f, c, v, Category::Flow);

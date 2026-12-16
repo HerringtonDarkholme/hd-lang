@@ -2689,6 +2689,24 @@ impl Ck<'_, '_> {
         else {
             return false;
         };
+        // An open expected map: a result slot a type hole adds later may
+        // depend on the inputs it marks, and on no other
+        // (`fn.type.lifetime.result.param`).
+        if want_outs.is_empty() {
+            return got_ins.len() == want_ins.len()
+                && got_outs.iter().all(|&o| {
+                    o == 0 || (got_ins.iter().zip(want_ins)).all(|(&i, &w)| i != o || w == 1)
+                });
+        }
+        // An open found map whose result has slots, as an instance whose
+        // inputs still hold a hole has: each result slot depends on the
+        // inputs it marks.
+        if got_outs.is_empty() {
+            return got_ins.len() == want_ins.len()
+                && want_outs.iter().all(|&w_out| {
+                    (got_ins.iter().zip(want_ins)).all(|(&g, &w)| g != 1 || w == w_out)
+                });
+        }
         got_ins.len() == want_ins.len()
             && got_outs.len() == want_outs.len()
             && got_outs.iter().zip(want_outs).all(|(&got_out, &want_out)| {
@@ -3397,9 +3415,35 @@ impl Ck<'_, '_> {
                 scoped.push((a, slots));
             }
         }
+        // A type parameter in the result of a function type in a
+        // parameter, or of an `Fn` bound, may hold what another in its
+        // inputs holds where the function value passed returns it, so
+        // `opt.and_then(fn(v): v.child("b"))` returns what `opt` holds
+        // (`ref.generic.call.function`). The callee gets such an input
+        // only from its caller.
+        let param_flows = (sig.as_ref()).map_or_else(Vec::new, |sig| {
+            // A function value's own type, before a coercion to the
+            // parameter's type took on that type's map.
+            let arg_ty = |p: usize| {
+                let mut a = source_arg(b, i, p)?;
+                while let Some(x) = hd_tir::ir::Ref(a).as_inst()
+                    && b.tags.get(x.0 as usize) == Some(&Tag::Coerce)
+                {
+                    a = b.data[x.0 as usize][0];
+                }
+                b.value_ty(a)
+            };
+            fn_param_flows(pool, names.known, (def, sig), &arg_ty)
+        });
         // And an argument position of such a parameter, as the place
         // behind `out: &mut R`, may take what the closure returned.
         let mut flows: Vec<(Var, Var)> = Vec::new();
+        for &(q, p) in &param_flows {
+            let into = from(&|x| matches!(x, Key::Param(r, _) if r == q));
+            for v in from(&|x| matches!(x, Key::Param(r, _) if r == p)) {
+                flows.extend(into.iter().filter(|&&r| r != v).map(|&r| (v, r)));
+            }
+        }
         for &(q, f) in &fn_results {
             let into = from(&|x| matches!(x, Key::Param(p, _) if p == q));
             for v in from(&|x| matches!(x, Key::Param(p, _) if p == f)) {
@@ -3446,6 +3490,13 @@ impl Ck<'_, '_> {
                 .collect();
             for &(_, f) in fn_results.iter().filter(|x| x.0 == q) {
                 for v in from(&|x| matches!(x, Key::Param(p, _) if p == f)) {
+                    if !vs.contains(&v) {
+                        vs.push(v);
+                    }
+                }
+            }
+            for &(_, p) in param_flows.iter().filter(|x| x.0 == q) {
+                for v in from(&|x| matches!(x, Key::Param(r, _) if r == p)) {
                     if !vs.contains(&v) {
                         vs.push(v);
                     }
@@ -6367,6 +6418,132 @@ fn bound_output(
         known.fn_trait_name(tr)?;
         pool.list_items(args).get(1).copied()
     })
+}
+
+/// Each (result, input) pair of type parameters, the callee's or its
+/// impl's, where a function type in one of its parameters' types, or a
+/// type parameter's `Fn` bound, puts the first in its result and the
+/// second in its inputs, and a result position of the first may hold what
+/// the second holds at the call (`ref.generic.call.function`). Where the
+/// argument for a parameter of a function type or a bound type parameter
+/// is a function value whose type lines up with it, its map says which:
+/// a result slot that depends on an input slot of another (type
+/// parameter, position) (`fn.type.lifetime.result.param.position.shared`).
+/// Elsewhere, as a function type nested in a parameter's type, any type
+/// parameter of the inputs may, where they hold another than the
+/// result's or write a lifetime, which a nested one does where they
+/// hold a reference of their own. Cost: one walk of each parameter type,
+/// entering each distinct type once, the bounds, and per argument
+/// function value one walk of its type.
+fn fn_param_flows(
+    pool: Types<'_>,
+    known: &hd_resolve::KnownItems,
+    (def, sig): (Option<DefId>, &hd_resolve::FnSig),
+    arg_ty: &dyn Fn(usize) -> Option<Ty>,
+) -> Vec<(ParamRef, ParamRef)> {
+    let mut out: Vec<(ParamRef, ParamRef)> = Vec::new();
+    let mut push = |q: ParamRef, p: ParamRef| {
+        if !out.contains(&(q, p)) {
+            out.push((q, p));
+        }
+    };
+    // The pairs a function value's map gives, `false` when it gives none
+    // that line up.
+    let by_value =
+        |inputs: &[Ty], result: Ty, arg: Option<Ty>, push: &mut dyn FnMut(ParamRef, ParamRef)| {
+            let Some(flows) = arg.and_then(|a| pool.fn_hole_flows((inputs, result), a)) else {
+                return false;
+            };
+            // A projection's slot holds what its parameters hold, which
+            // the structural pairs take.
+            let params: Option<Vec<(ParamRef, ParamRef)>> = (flows.iter())
+                .map(|&(q, p)| match (pool.get(q), pool.get(p)) {
+                    (TyData::Param(q), TyData::Param(p)) => Some((q, p)),
+                    _ => None,
+                })
+                .collect();
+            let Some(params) = params else {
+                return false;
+            };
+            for (q, p) in params {
+                push(q, p);
+            }
+            true
+        };
+    let structural =
+        |inputs: &[Ty], result: Ty, written: bool, push: &mut dyn FnMut(ParamRef, ParamRef)| {
+            let qs = bare_parts(pool, result).0;
+            if qs.is_empty() {
+                return;
+            }
+            let mut ps: Vec<ParamRef> = Vec::new();
+            for &t in inputs {
+                for p in bare_parts(pool, t).0 {
+                    if !ps.contains(&p) {
+                        ps.push(p);
+                    }
+                }
+            }
+            for &q in &qs {
+                if written || ps.iter().any(|&p| p != q) {
+                    for &p in &ps {
+                        push(q, p);
+                    }
+                }
+            }
+        };
+    let mut seen: HashSet<Ty> = HashSet::default();
+    for (p, &(_, pt)) in sig.params.iter().enumerate() {
+        let top = pool.fn_view(pt);
+        let mut stack = vec![top];
+        while let Some(t) = stack.pop() {
+            if !pool.has_param(t) || (t != top && !seen.insert(t)) {
+                continue;
+            }
+            crate::work::slot_count_step();
+            if let TyData::Fn { params, result, .. } = pool.get(t) {
+                let inputs = pool.list_items(params);
+                if t == top {
+                    if !by_value(inputs, result, arg_ty(p), &mut push) {
+                        let lts = sig.fn_lifetimes.get(p).map_or(&[][..], |l| &l[..]);
+                        let written = own_inputs(pool, pt, lts).iter().any(|&l| l != 0);
+                        structural(inputs, result, written, &mut push);
+                    }
+                } else {
+                    let written = inputs.iter().any(|&a| pool.ref_slots(a) > 0);
+                    structural(inputs, result, written, &mut push);
+                }
+            }
+            pool.children(t, &mut stack);
+        }
+    }
+    for (index, g) in (0u16..).zip(&sig.generics) {
+        // The parameter a bare `F` with this bound types, whose argument's
+        // map gives the pairs.
+        let arg = (sig.params.iter())
+            .position(|&(_, t)| {
+                matches!(pool.get(t), TyData::Param(f) if Some(f.owner) == def && f.index == index)
+            })
+            .and_then(arg_ty);
+        for &b in &g.bounds {
+            if let Some((tr, args)) = pool.trait_value(b)
+                && known.fn_trait_name(tr).is_some()
+                && let [inputs, output, ..] = pool.list_items(args)
+            {
+                let items = match pool.get(*inputs) {
+                    TyData::Adt(AdtId::Product { rest: false }, items) => pool.list_items(items),
+                    _ => std::slice::from_ref(inputs),
+                };
+                if !by_value(items, *output, arg, &mut push) {
+                    let written = bound_inputs(pool, known, sig, index)
+                        .iter()
+                        .any(|&l| l != 0);
+                    structural(&[*inputs], *output, written, &mut push);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn own_inputs<'r>(pool: Types<'_>, t: Ty, rec: &'r [u16]) -> &'r [u16] {

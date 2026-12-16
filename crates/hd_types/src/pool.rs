@@ -1450,26 +1450,45 @@ impl<'a> Types<'a> {
     /// The map of a function type rebuilt from one with `before`'s
     /// parameters, result and map by replacing type holes (a type
     /// parameter, an inference variable, a projection) in it
-    /// (`fn.type.lifetime.result.param`): a reference slot a hole's
-    /// replacement adds carries that hole's lifetime at that position of
-    /// the replacement, which each occurrence of the hole shares, so a
-    /// result slot depends on the input slots at the same position of the
-    /// same hole, as `fn(T) -> T` at `&Point` depends on its input. A slot
-    /// that `before` had keeps its lifetime, and with an open map a result
-    /// slot a hole adds may also depend on the inputs that write a
-    /// lifetime, when only one hole adds result slots. `before`'s map when
-    /// nothing was added, or when the two do not line up or the map cannot
-    /// say it (a union's members rebuilt). Cost: nothing for a result
-    /// with no reference; else one walk of each type, which, as
-    /// [`Self::ref_slots`], does not enter the function types inside it.
+    /// (`fn.type.lifetime.result.param.position`). A reference slot a
+    /// hole's replacement adds carries the caller's lifetime at that
+    /// position of the replacement, as Rust instantiates a type parameter
+    /// with a type and its lifetimes, so each (hole, position) has its own
+    /// and `fn(T) -> T` at a pair depends position by position. Where the
+    /// result holds a hole and the inputs another one, or write a lifetime
+    /// under an open map, every slot the holes add and each such input
+    /// share one lifetime, the call's (`.shared`), so a result slot a hole
+    /// adds depends on all of them, as `fn(T) -> U?` at `&Node` for both
+    /// depends on its input: what Rust's region inference finds for a
+    /// function value that relates them. Holes are read from `before`, so
+    /// a hole replaced before another, as an inference variable solved
+    /// first, still counts: while the inputs hold a hole, or the result
+    /// holds one but no slot yet, the map stays open and marks the inputs
+    /// that share the lifetime, which [`Self::fn_ty_deps`] reads as its
+    /// instance. A slot that `before` had keeps its lifetime. `before`'s
+    /// map when nothing was added, or when the two do not line up or the
+    /// map cannot say it (a union's members rebuilt). Cost: one walk of
+    /// each type, which, as [`Self::ref_slots`], does not enter the
+    /// function types inside it.
     fn instance_deps(self, (gp, gr, gd): (&[Ty], Ty, FnDeps), (ip, ir): (&[Ty], Ty)) -> FnDeps {
-        // No result slot: the map stays `NONE` or open.
-        if !self.has_ref(ir) {
-            return gd;
-        }
         let slots = |ps: &[Ty]| ps.iter().map(|&p| self.ref_slots(p)).sum::<usize>();
         let (g_in, g_out) = (slots(gp), self.ref_slots(gr));
-        if slots(ip) == g_in && self.ref_slots(ir) == g_out {
+        let result_slots = self.has_ref(ir);
+        let open: Vec<u32> = match self.deps_of(gd) {
+            Some((i, [])) if i.len() == g_in => i.to_vec(),
+            _ => Vec::new(),
+        };
+        let g_open = !open.is_empty();
+        // No slot added, or a result with no slot that no replacement can
+        // give one: the map stays as it is, but for an open map whose
+        // result has its slots, which closes.
+        if (slots(ip) == g_in || !result_slots && !self.has_param(ir) && !self.has_infer(ir))
+            && (!result_slots || self.ref_slots(ir) == g_out)
+            && !(g_open && result_slots && !self.holds_hole(ip))
+        {
+            return gd;
+        }
+        if gp.len() != ip.len() {
             return gd;
         }
         let mut ins = Vec::new();
@@ -1479,62 +1498,154 @@ impl<'a> Types<'a> {
                 return gd;
             }
         }
+        let (g_ins, g_outs) = match self.deps_of(gd) {
+            Some((i, o)) if i.len() == g_in && o.len() == g_out && !o.is_empty() => {
+                (i.to_vec(), o.to_vec())
+            }
+            _ => (Vec::new(), Vec::new()),
+        };
+        // Whether the slots the holes add share one lifetime: an open map,
+        // or a hole of `before`'s result beside another of its inputs.
+        let joined = g_open || {
+            let (mut outs_h, mut ins_h) = (Vec::new(), Vec::new());
+            self.holes(&[gr], &mut outs_h);
+            self.holes(gp, &mut ins_h);
+            outs_h.iter().any(|h| ins_h.iter().any(|g| g != h))
+        };
+        let shared = |o: &Origin| match *o {
+            Origin::Slot(k) => open.get(k) == Some(&1),
+            Origin::Hole(..) => joined,
+        };
+        let marks: Vec<bool> = ins.iter().map(shared).collect();
+        if !result_slots {
+            return if marks.contains(&true) {
+                self.fn_deps_open(&marks)
+            } else {
+                gd
+            };
+        }
         let mut outs = Vec::new();
         let mut at_out = 0;
-        if gp.len() != ip.len() || !self.slot_origins(gr, ir, &mut at_out, &mut outs) {
+        if !self.slot_origins(gr, ir, &mut at_out, &mut outs) {
             return gd;
         }
-        let (g_ins, g_outs, open) = match self.deps_of(gd) {
-            Some((i, o)) if i.len() == g_in && o.len() == g_out && !o.is_empty() => {
-                (i.to_vec(), o.to_vec(), Vec::new())
-            }
-            Some((i, [])) if i.len() == g_in => (Vec::new(), Vec::new(), i.to_vec()),
-            _ => (Vec::new(), Vec::new(), Vec::new()),
-        };
-        // A slot with no written lifetime, and each (hole, position),
-        // takes the next fresh word, past any a map writes.
+        // An instance whose inputs still hold a hole keeps the map open,
+        // so the slots a later replacement adds share the lifetime too.
+        if joined && g_outs.is_empty() && marks.contains(&true) && self.holds_hole(ip) {
+            return self.fn_deps_open(&marks);
+        }
+        let hole: u32 = 1 << 30;
         let mut holes: HashMap<(Ty, u32), u32> = HashMap::default();
-        let mut fresh: u32 = 1 << 30;
-        let mut word = |o: Origin| {
-            let next = || {
-                fresh = fresh.saturating_add(1);
-                fresh
-            };
-            match o {
-                Origin::Slot(k) => g_ins.get(k).copied().unwrap_or_else(next),
-                Origin::Hole(h, m) => *holes.entry((h, m)).or_insert_with(next),
-            }
+        let mut fresh: u32 = hole;
+        let mut next = || {
+            fresh = fresh.saturating_add(1);
+            fresh
         };
-        let mut in_words: Vec<u32> = ins.iter().map(|&o| word(o)).collect();
+        let in_words: Vec<u32> = (ins.iter().zip(&marks))
+            .map(|(o, &m)| match *o {
+                _ if m => hole,
+                Origin::Slot(k) => g_ins.get(k).copied().unwrap_or_else(&mut next),
+                Origin::Hole(h, m) => *holes.entry((h, m)).or_insert_with(&mut next),
+            })
+            .collect();
         let out_words: Vec<u32> = outs
             .iter()
             .map(|&o| match o {
+                Origin::Slot(_) if g_open => hole,
                 Origin::Slot(j) => g_outs.get(j).copied().unwrap_or(0),
+                Origin::Hole(..) if joined => hole,
                 Origin::Hole(h, m) => holes.get(&(h, m)).copied().unwrap_or(0),
             })
             .collect();
-        // An open map: the inputs that write a lifetime may also be the
-        // source of a slot a hole adds to the result, which one word says
-        // only when one (hole, position) adds result slots.
-        if open.contains(&1) {
-            let added: hd_base::HashSet<u32> =
-                out_words.iter().copied().filter(|&w| w != 0).collect();
-            let mut one = added.iter().copied();
-            let (Some(target), None) = (one.next(), one.next()) else {
-                return gd;
-            };
-            for (w, o) in in_words.iter_mut().zip(&ins) {
-                if let Origin::Slot(k) = o
-                    && open.get(*k) == Some(&1)
-                {
-                    *w = target;
-                }
-            }
-            if out_words.contains(&0) {
-                return gd;
+        self.fn_deps(&in_words, &out_words)
+    }
+
+    /// The (result hole, input hole) pairs of a function value of type
+    /// `inst`, an instance of a function type with parameters `gp` and
+    /// result `gr`: a result slot a hole of `gr` adds depends, by `inst`'s
+    /// map, on an input slot a hole of `gp` adds at another (hole,
+    /// position). This is what a call passing the value for that type may
+    /// make its result hold, as Rust's region inference relates the
+    /// lifetimes from the value it is given
+    /// (`ref.generic.call.function`). `None` when the two do not line up
+    /// or `inst` has no map that lines up with its slots. Cost: one walk
+    /// of each type and one probe per slot.
+    #[must_use]
+    pub fn fn_hole_flows(self, (gp, gr): (&[Ty], Ty), inst: Ty) -> Option<Vec<(Ty, Ty)>> {
+        let f = self.fn_view(inst);
+        let TyData::Fn { params, result, .. } = self.get(f) else {
+            return None;
+        };
+        let ip = self.list_items(params);
+        if gp.len() != ip.len() {
+            return None;
+        }
+        let (mut ins, mut outs) = (Vec::new(), Vec::new());
+        let mut at = 0;
+        for (&g, &i) in gp.iter().zip(ip) {
+            if !self.slot_origins(g, i, &mut at, &mut ins) {
+                return None;
             }
         }
-        self.fn_deps(&in_words, &out_words)
+        let mut at_out = 0;
+        if !self.slot_origins(gr, result, &mut at_out, &mut outs) {
+            return None;
+        }
+        let mut pairs: Vec<(Ty, Ty)> = Vec::new();
+        if outs.is_empty() {
+            return Some(pairs);
+        }
+        let (in_words, out_words) = self.fn_ty_deps(f)?;
+        if in_words.len() != ins.len() || out_words.len() != outs.len() {
+            return None;
+        }
+        let mut by_word: HashMap<u32, Vec<(Ty, u32)>> = HashMap::default();
+        for (&w, o) in in_words.iter().zip(&ins) {
+            if let Origin::Hole(h, m) = *o {
+                by_word.entry(w).or_default().push((h, m));
+            }
+        }
+        for (&w, o) in out_words.iter().zip(&outs) {
+            let (Origin::Hole(q, n), Some(from)) = (*o, by_word.get(&w)) else {
+                continue;
+            };
+            for &(p, m) in from {
+                if (p, m) != (q, n) && !pairs.contains(&(q, p)) {
+                    pairs.push((q, p));
+                }
+            }
+        }
+        Some(pairs)
+    }
+
+    /// Whether one of `ts` holds a type hole outside a function type.
+    fn holds_hole(self, ts: &[Ty]) -> bool {
+        let mut found = Vec::new();
+        self.holes(ts, &mut found);
+        !found.is_empty()
+    }
+
+    /// Appends the distinct type holes (a type parameter, an inference
+    /// variable, a projection) `ts` hold outside a function type, where
+    /// [`Self::ref_slots`] counts slots. Cost: one visit of each distinct
+    /// part, skipping parts that hold no hole.
+    fn holes(self, ts: &[Ty], out: &mut Vec<Ty>) {
+        let mut stack: Vec<Ty> = ts.to_vec();
+        let mut seen: HashSet<Ty> = HashSet::default();
+        while let Some(t) = stack.pop() {
+            if !self.has_param(t) && !self.has_infer(t) || !seen.insert(t) {
+                continue;
+            }
+            match self.get(t) {
+                TyData::Param(_) | TyData::Infer(_) | TyData::Assoc { .. } => {
+                    if !out.contains(&t) {
+                        out.push(t);
+                    }
+                }
+                TyData::Fn { .. } => {}
+                _ => self.children(t, &mut stack),
+            }
+        }
     }
 
     /// Appends the origin of each reference slot of `i`, an instance of
@@ -1565,11 +1676,7 @@ impl<'a> Types<'a> {
                 (TyData::Param(_) | TyData::Infer(_) | TyData::Assoc { .. }, _)
                     if self.ref_slots(g) == 0 =>
                 {
-                    let mut m: u32 = 0;
-                    for _ in 0..self.ref_slots(i) {
-                        out.push(Origin::Hole(g, m));
-                        m = m.saturating_add(1);
-                    }
+                    out.extend((0..self.ref_slots(i)).map(|m| Origin::Hole(g, crate::word(m))));
                     true
                 }
                 (
@@ -1624,7 +1731,10 @@ impl<'a> Types<'a> {
     }
 
     /// The dependency map of the function type `t`, under any `mut`,
-    /// when it lines up with the type's reference slots.
+    /// when it lines up with the type's reference slots. An open map whose
+    /// result has slots, as an instance a hole of its inputs still leaves
+    /// open has ([`Self::instance_deps`]), reads as its instance: each
+    /// result slot depends on the inputs it marks.
     #[must_use]
     pub fn fn_ty_deps(self, t: Ty) -> Option<(&'a [u32], &'a [u32])> {
         match self.get(t) {
@@ -1640,7 +1750,11 @@ impl<'a> Types<'a> {
                     .iter()
                     .map(|&p| self.ref_slots(p))
                     .sum();
-                (ins.len() == n_in && outs.len() == self.ref_slots(result)).then_some((ins, outs))
+                let n_out = self.ref_slots(result);
+                if outs.is_empty() && n_out > 0 && ins.len() == n_in {
+                    return self.deps_of(self.fn_deps_instance(ins, n_in, n_out));
+                }
+                (ins.len() == n_in && outs.len() == n_out).then_some((ins, outs))
             }
             _ => None,
         }
@@ -1695,7 +1809,9 @@ impl<'a> Types<'a> {
             });
         }
         // An open map whose result an instance gave reference slots
-        // (`fn.type.lifetime.result.param`).
+        // (`fn.type.lifetime.result.param`), once its inputs hold no hole
+        // a later replacement adds shared slots to
+        // (`fn.type.lifetime.result.param.position.shared`).
         if let TyData::Fn {
             params,
             result,
@@ -1706,6 +1822,7 @@ impl<'a> Types<'a> {
         } = t
             && let Some((ins, [])) = self.deps_of(*deps)
             && self.ref_slots(*result) > 0
+            && !self.holds_hole(self.list_items(*params))
         {
             let n_in = self
                 .list_items(*params)
@@ -3874,15 +3991,47 @@ mod tests {
         let deps = |t| types.fn_ty_deps(t).map(|(i, o)| (i.to_vec(), o.to_vec()));
         let ident = types.subst(f(&[t], t), &at(r, r));
         assert_eq!(deps(ident), Some((vec![1], vec![1])));
-        let first = types.subst(f(&[t, u], t), &at(r, r));
-        assert_eq!(deps(first), Some((vec![1, 2], vec![1])));
-        // A pair: each result position shares its own input position.
+        // A result that a type parameter fills alone depends position by
+        // position; with another type parameter's input, every slot they
+        // add shares the call's one lifetime: `fn(T, U) -> T` may return
+        // its second input, and `fn(T) -> U` what its input refers to.
         let pair = pool.product(pool.list(&[r, r]), None);
         let both = types.subst(f(&[t], t), &at(pair, pair));
         assert_eq!(deps(both), Some((vec![1, 2], vec![1, 2])));
-        // `U` only in the result has no source.
+        let first = types.subst(f(&[t, u], t), &at(r, r));
+        assert_eq!(deps(first), Some((vec![1, 1], vec![1])));
         let other = types.subst(f(&[t], u), &at(r, r));
-        assert_eq!(deps(other), Some((vec![1], vec![0])));
+        assert_eq!(deps(other), Some((vec![1], vec![1])));
+        let pairs = types.subst(f(&[t, u], t), &at(pair, r));
+        assert_eq!(deps(pairs), Some((vec![1, 1, 1], vec![1, 1])));
+        // A result slot a type parameter adds with no input slot one adds
+        // has no source.
+        let none = types.subst(f(&[Ty::I32], u), &at(r, r));
+        assert_eq!(deps(none), Some((vec![], vec![0])));
+        // `fn(T) -> U?` at `T = &i32` before `U` is known: an open map
+        // marks the input `T` added, which a later `U = &i32` depends on.
+        let later = pool.intern_ty(&TyData::Param(ParamRef {
+            owner: DefId::from_raw(2),
+            index: 0,
+        }));
+        let half = types.subst(f(&[t], u), &at(r, later));
+        assert_eq!(deps(half), Some((vec![1], vec![])));
+        let whole = types.subst(half, &|p: ParamRef| {
+            (p.owner == DefId::from_raw(2)).then_some(r)
+        });
+        assert_eq!(deps(whole), Some((vec![1], vec![1])));
+        // `fn(T, U) -> T` with `T` replaced before `U`: the map stays open
+        // while `U` is a hole, so `U`'s slot shares the lifetime once
+        // replaced too.
+        let staged = types.subst(f(&[t, u], t), &at(r, later));
+        assert_eq!(deps(staged), Some((vec![1], vec![1])));
+        let solved = types.subst(staged, &|p: ParamRef| {
+            (p.owner == DefId::from_raw(2)).then_some(r)
+        });
+        assert_eq!(deps(solved), Some((vec![1, 1], vec![1])));
+        // A result that no replacement can give a slot keeps its map.
+        let scalar = types.subst(f(&[t], u), &at(r, Ty::I32));
+        assert_eq!(deps(scalar), None);
     }
 
     /// [`Types::instance_deps`] over each shape a type parameter may sit
@@ -3932,7 +4081,7 @@ mod tests {
             ))
         };
         let rest = types.subst(plain(&[tuple(&[t], Some(list(u)))], t), &at(r, r));
-        assert_eq!(deps(rest), Some((vec![1, 2], vec![1])));
+        assert_eq!(deps(rest), Some((vec![1, 1], vec![1])));
         let inst = types.subst(plain(&[list(t)], t), &at(r, r));
         assert_eq!(deps(inst), Some((vec![1], vec![1])));
         let trait_value = pool.intern_ty(&TyData::TraitValue {
@@ -3946,8 +4095,7 @@ mod tests {
         let beside = types.subst(plain(&[u, t], t), &at(r, Ty::I32));
         assert_eq!(deps(beside), Some((vec![1], vec![1])));
         // An open map, `fn(&'a i32, T) -> T`: the written input joins the
-        // one hole the result takes. With `U` in the result too, which no
-        // input fills, the map stays open.
+        // lifetime the holes share, and so with `U` in the result too.
         let open = types.fn_deps_written(&[r, t], t, &[1, 0]);
         let joined = types.subst(f(&[r, t], t, open), &at(r, r));
         assert_eq!(deps(joined), Some((vec![1, 1], vec![1])));
@@ -3955,7 +4103,7 @@ mod tests {
         let open2 = types.fn_deps_written(&[r, t], pair_out, &[1, 0]);
         let unjoined =
             types.instance_deps((&[r, t], pair_out, open2), (&[r, r], tuple(&[r, r], None)));
-        assert_eq!(unjoined, open2);
+        assert_eq!(types.deps_of(unjoined), Some((&[1, 1][..], &[1, 1][..])));
         // A union in the inputs, or in the result, keeps the map.
         let union = pool.intern_ty(&TyData::sum(pool.list(&[t, rf(Ty::BOOL, false)])));
         let in_union = types.subst(plain(&[union], t), &at(r, r));

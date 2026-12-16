@@ -1,0 +1,29 @@
+# test: a method value whose result borrows from its receiver fits a result another type parameter fills
+# Spec 07 Function Types: fn.type.lifetime.result.param.position.shared,
+# fn.ref.unbound. `Node::first_child` is `fn(&Node) -> (&Node)?`, whose
+# result borrows from its input, and fits `and_then`'s `fn(T) -> U?` at
+# `&Node` for both, as Rust's `opt.and_then(Node::first_child)` does.
+# expect-stdout: b
+struct Node:
+    name: string
+    kids: List[Node]
+
+impl Node:
+    fn child(&self, name: string) -> (&Node)?:
+        for kid in &self.kids:
+            if kid.name == name:
+                return .Some(kid)
+        .None
+
+    fn first_child(&self) -> (&Node)?:
+        self.kids.first_ref()
+
+fn tree() -> Node:
+    Node { name: "r", kids: [Node { name: "a", kids: [Node { name: "b", kids: [] }] }] }
+
+fn first_grandchild(root: &Node) -> (&Node)?:
+    root.child("a").and_then(Node::first_child)
+
+pub fn main() -> void $ Console:
+    root := tree()
+    println(first_grandchild(&root).unwrap().name)

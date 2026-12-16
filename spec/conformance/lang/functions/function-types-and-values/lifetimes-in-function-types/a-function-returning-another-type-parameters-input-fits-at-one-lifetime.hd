@@ -1,0 +1,22 @@
+# test: a function returning the input another type parameter fills fits, and the call's result depends on both
+# Spec 07 Function Types: fn.type.lifetime.result.param.position.shared;
+# spec 13 ref.generic.call.function. In `fn(T, U) -> T` at `&Point`, the
+# slots `T` and `U` add share the call's lifetime, so `right` fits, and
+# `first`'s result depends on `p` and `q`.
+# expect-stdout: 2
+struct Point:
+    x: i32
+
+fn first[T, U](f: fn(T, U) -> T, x: T, y: U) -> T:
+    f(x, y)
+
+fn right['a, 'b](a: &'a Point, b: &'b Point) -> &'b Point:
+    b
+
+fn both['p](p: &'p Point, q: &'p Point) -> &'p Point:
+    first(right, p, q)
+
+pub fn main() -> void $ Console:
+    p := Point { x: 1 }
+    q := Point { x: 2 }
+    println(both(&p, &q).x)

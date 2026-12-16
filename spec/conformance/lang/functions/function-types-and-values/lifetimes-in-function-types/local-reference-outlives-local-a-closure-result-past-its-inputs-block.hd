@@ -1,0 +1,27 @@
+# test: a call's result that a closure borrowed from its input may not outlive the input
+# Spec 13 Generic Locality: ref.generic.call.function. `and_then`'s result
+# holds what the option held, which points into `root`, so a use of it
+# after `root`'s block has ended is an error.
+struct Node:
+    name: string
+    kids: List[Node]
+
+impl Node:
+    fn child(&self, name: string) -> (&Node)?:
+        for kid in &self.kids:
+            if kid.name == name:
+                return .Some(kid)
+        .None
+
+    fn first_child(&self) -> (&Node)?:
+        self.kids.first_ref()
+
+fn tree() -> Node:
+    Node { name: "r", kids: [Node { name: "a", kids: [Node { name: "b", kids: [] }] }] }
+
+fn found(fresh: bool, keep: (&Node)?) -> bool:
+    let mut r = keep
+    if fresh:
+        root := tree()
+        r = root.child("a").and_then(fn(v): v.first_child())
+    r.is_some() # diagnostic: local-reference-outlives-local
