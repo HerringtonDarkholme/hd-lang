@@ -5,6 +5,9 @@
 # is a match over all 40 variants of `Tag` whose arms are constants: a
 # mask of a set, a line, and 2-bit values no 64-bit map holds, which
 # keep their table.
+use std.cli.{Args, args}
+use std.meta.inline
+
 pub enum Tag:
     V0
     V1
@@ -187,5 +190,10 @@ fn all_{{COPY}}(t: Tag) -> i32:
     n
 
 # end of each copy
-pub fn main() -> void $ Console:
-    println(all_{{LAST}}(Tag.V3))
+# The tag comes from the arguments, so no copy's match folds to one arm.
+@inline(.Never)
+fn pick() -> Tag $ Args:
+    if args().len() > 1: .V3 else: .V7
+
+pub fn main() -> void $ Console + Args:
+    println(all_{{LAST}}(pick()))

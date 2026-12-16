@@ -1436,7 +1436,6 @@ mod instantiation_chain_tests {
     }
 
     #[test]
-    #[ignore = "#3125: std initialization exceeds the original inliner work bound"]
     fn pathological_optimized_chains_have_linear_callee_preparation_work() {
         let mut measured = Vec::new();
         for count in [1000, 10000] {

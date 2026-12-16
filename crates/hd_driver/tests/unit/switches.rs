@@ -132,7 +132,6 @@ fn switch_values(copies: u32) -> String {
 /// each case of its switch and each of at most 64 tags once, so the
 /// counted work is linear in the matches.
 #[test]
-#[ignore = "#3125: constant-arm switch work exceeds the original bound"]
 fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
     let mut measured = Vec::new();
     for copies in [100, 1000] {
@@ -141,20 +140,25 @@ fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
         sources.insert("main.hd", &text);
         let store = warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
-        let (out, work) = hd_wasm::work::count_switches(|| {
-            build_packages(
-                &host,
-                "switch_values",
-                &Packages {
-                    level: OptLevel::Optimized,
-                    build_profile: BuildProfile::Release,
-                    ..Packages::default()
-                },
-                &Goal::Program {
-                    entry: "main".into(),
-                },
-            )
+        // The optimizer plans each match (`hd_opt::tag_map`), and the
+        // emitter writes a plan's table.
+        let ((out, emitted), planned) = hd_opt::tag_map::count_plans(|| {
+            hd_wasm::work::count_switches(|| {
+                build_packages(
+                    &host,
+                    "switch_values",
+                    &Packages {
+                        level: OptLevel::Optimized,
+                        build_profile: BuildProfile::Release,
+                        ..Packages::default()
+                    },
+                    &Goal::Program {
+                        entry: "main".into(),
+                    },
+                )
+            })
         });
+        let work = planned + emitted;
         assert!(!out.diags.has_errors(), "{}", out.render());
         // Three matches of 40 arms per copy.
         let arms = u64::from(copies * 3 * 40);

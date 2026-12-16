@@ -1,7 +1,12 @@
 # Template sections are assembled by the Rust cost test after numeric fills.
+# Each link adds after its call, so no link is a forwarder whose callers
+# would call the chain's end directly; `main` passes the argument count,
+# so no copy folds the chain to a constant.
 # @section: function
-fn g_{{INDEX}}(x: i32) -> i32: g_{{NEXT}}(x)
+fn g_{{INDEX}}(x: i32) -> i32: g_{{NEXT}}(x) + 1
 # @section: last
 fn g_{{INDEX}}(x: i32) -> i32: x
 # @section: main
-pub fn main() -> void $ Console: println(g_0(7))
+use std.cli.{Args, args}
+
+pub fn main() -> void $ Console + Args: println(g_0(i32(args().len())))
