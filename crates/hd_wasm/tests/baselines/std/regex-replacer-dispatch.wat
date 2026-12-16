@@ -28,7 +28,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 28 funcref))
   (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t11 i32) (local $t12 i32) (local $t10 i32) (local $t16 i32) (local $t15 i32) (local $t17 i32) (local $t13 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
@@ -77,7 +77,7 @@
         else
           i32.const 2
           local.get $t2
-          i32.load $heap offset=56
+          i32.load $heap offset=64
           i32.load $heap offset=8
           i32.mul
           local.set $t7
@@ -110,9 +110,9 @@
         if
           local.get $t7
           i32.const 0
-          i32.store8 $heap offset=280
+          i32.store8 $heap offset=292
           local.get $t7
-          i32.const 72
+          i32.const 80
           i32.add
           local.tee $t10
           i32.load $heap
@@ -175,19 +175,19 @@
             br_if 1
             i32.const 0
             local.get $t7
-            i32.load $heap offset=248
+            i32.load $heap offset=260
             i32.ge_u
             if
-              i32.const 2008 ;; &"index-out-of-bounds"
+              i32.const 2245 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 2027 ;; &"list index out of bounds"
+              i32.const 2264 ;; &"list index out of bounds"
               i32.const 24
-              i32.const 17
+              i32.const 19
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
             local.get $t7
-            i32.load $heap offset=240
+            i32.load $heap offset=252
             i64.load $heap
             i32.wrap_i64
             local.set $t9
@@ -203,7 +203,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 18
+              i32.const 20
               call_indirect $table0 
               unreachable
             end
@@ -242,7 +242,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 19
+              i32.const 21
               call_indirect $table0 
               unreachable
             end
@@ -346,12 +346,12 @@
                 br 1
               end
               local.get $t7
-              i32.load $heap offset=84
+              i32.load $heap offset=92
               i32.const 2
               i32.gt_u
               if (result i32)
                 local.get $t2
-                i32.load $heap offset=56
+                i32.load $heap offset=64
                 local.tee $t10
                 local.set $t11
                 block
@@ -415,11 +415,11 @@
                   i32.sub
                   i32.gt_u
                   if
-                    i32.const 2077 ;; &"heap-exhausted"
+                    i32.const 2314 ;; &"heap-exhausted"
                     i32.const 14
-                    i32.const 2121 ;; &"collection capacity does not fit the address space"
+                    i32.const 2358 ;; &"collection capacity does not fit the address space"
                     i32.const 50
-                    i32.const 17
+                    i32.const 19
                     call_indirect $table0 (param i32 i32 i32 i32)
                     unreachable
                   end
@@ -565,19 +565,19 @@
             end
             i32.const 1
             local.get $t7
-            i32.load $heap offset=248
+            i32.load $heap offset=260
             i32.ge_u
             if
-              i32.const 2008 ;; &"index-out-of-bounds"
+              i32.const 2245 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 2027 ;; &"list index out of bounds"
+              i32.const 2264 ;; &"list index out of bounds"
               i32.const 24
-              i32.const 17
+              i32.const 19
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
             local.get $t7
-            i32.load $heap offset=240
+            i32.load $heap offset=252
             i64.load $heap offset=8
             i32.wrap_i64
             local.set $t10
@@ -603,9 +603,9 @@
         end
         local.get $t7
         i32.const 0
-        i32.store8 $heap offset=280
+        i32.store8 $heap offset=292
         local.get $t7
-        i32.const 72
+        i32.const 80
         i32.add
         local.tee $t11
         i32.load $heap
@@ -672,7 +672,7 @@
             i32.eqz
             br_if 1
           end
-          i32.const 18
+          i32.const 20
           call_indirect $table0 
           unreachable
         end
@@ -711,7 +711,7 @@
             i32.eqz
             br_if 1
           end
-          i32.const 19
+          i32.const 21
           call_indirect $table0 
           unreachable
         end
@@ -901,7 +901,7 @@
           else
             i32.const 2
             local.get $t3
-            i32.load $heap offset=56
+            i32.load $heap offset=64
             i32.load $heap offset=8
             i32.mul
             local.set $t7
@@ -934,9 +934,9 @@
           if
             local.get $t7
             i32.const 0
-            i32.store8 $heap offset=280
+            i32.store8 $heap offset=292
             local.get $t7
-            i32.const 72
+            i32.const 80
             i32.add
             local.tee $t10
             i32.load $heap
@@ -999,19 +999,19 @@
               br_if 1
               i32.const 0
               local.get $t7
-              i32.load $heap offset=248
+              i32.load $heap offset=260
               i32.ge_u
               if
-                i32.const 2008 ;; &"index-out-of-bounds"
+                i32.const 2245 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 2027 ;; &"list index out of bounds"
+                i32.const 2264 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 17
+                i32.const 19
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
               local.get $t7
-              i32.load $heap offset=240
+              i32.load $heap offset=252
               i64.load $heap
               i32.wrap_i64
               local.set $t9
@@ -1027,7 +1027,7 @@
                   i32.eqz
                   br_if 1
                 end
-                i32.const 18
+                i32.const 20
                 call_indirect $table0 
                 unreachable
               end
@@ -1066,7 +1066,7 @@
                   i32.eqz
                   br_if 1
                 end
-                i32.const 19
+                i32.const 21
                 call_indirect $table0 
                 unreachable
               end
@@ -1170,12 +1170,12 @@
                   br 1
                 end
                 local.get $t7
-                i32.load $heap offset=84
+                i32.load $heap offset=92
                 i32.const 2
                 i32.gt_u
                 if (result i32)
                   local.get $t3
-                  i32.load $heap offset=56
+                  i32.load $heap offset=64
                   local.tee $t10
                   local.set $t11
                   block
@@ -1239,11 +1239,11 @@
                     i32.sub
                     i32.gt_u
                     if
-                      i32.const 2077 ;; &"heap-exhausted"
+                      i32.const 2314 ;; &"heap-exhausted"
                       i32.const 14
-                      i32.const 2121 ;; &"collection capacity does not fit the address space"
+                      i32.const 2358 ;; &"collection capacity does not fit the address space"
                       i32.const 50
-                      i32.const 17
+                      i32.const 19
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
                     end
@@ -1387,19 +1387,19 @@
               end
               i32.const 1
               local.get $t7
-              i32.load $heap offset=248
+              i32.load $heap offset=260
               i32.ge_u
               if
-                i32.const 2008 ;; &"index-out-of-bounds"
+                i32.const 2245 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 2027 ;; &"list index out of bounds"
+                i32.const 2264 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 17
+                i32.const 19
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
               local.get $t7
-              i32.load $heap offset=240
+              i32.load $heap offset=252
               i64.load $heap offset=8
               i32.wrap_i64
               local.set $t10
@@ -1429,9 +1429,9 @@
           end
           local.get $t7
           i32.const 0
-          i32.store8 $heap offset=280
+          i32.store8 $heap offset=292
           local.get $t7
-          i32.const 72
+          i32.const 80
           i32.add
           local.tee $t11
           i32.load $heap
@@ -1498,7 +1498,7 @@
               i32.eqz
               br_if 1
             end
-            i32.const 18
+            i32.const 20
             call_indirect $table0 
             unreachable
           end
@@ -1537,7 +1537,7 @@
               i32.eqz
               br_if 1
             end
-            i32.const 19
+            i32.const 21
             call_indirect $table0 
             unreachable
           end
@@ -1690,7 +1690,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 21
+    i32.const 23
     i32.const 0
     return_call $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]"
   )
@@ -1699,7 +1699,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 2448 ;; &"x"
+    i32.const 2685 ;; &"x"
     i32.const 1
     i32.const 0
     return_call $"impl Regex.replacing[string]"
@@ -1720,9 +1720,9 @@
         br_if 0
         br 1
       end
-      i32.const 2833 ;; &"whole"
+      i32.const 3070 ;; &"whole"
       i32.const 5
-      i32.const 20
+      i32.const 22
       call_indirect $table0 (param i32 i32)
       unreachable
     end
