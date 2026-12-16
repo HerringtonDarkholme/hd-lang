@@ -19,6 +19,10 @@ import { projectFromHash, projectHash } from "./share.ts";
 import { WatPanel } from "./wat-view.ts";
 
 const STORAGE_KEY = "hd-playground-project";
+// The bundled example the editor was loaded with. While the project still
+// equals it, storage keeps only its id, so a later visit opens the example as
+// the site bundles it now, not a copy saved under an older compiler.
+let loadedExample: string | undefined;
 
 const byId = <Element extends HTMLElement>(id: string): Element =>
   document.getElementById(id) as Element;
@@ -126,16 +130,34 @@ function changed(): void {
 
 function save(): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(project()));
+    const now = project();
+    const example = EXAMPLES.find(({ id }) => id === loadedExample);
+    const unedited = example !== undefined && sameProject(now, example.project);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(unedited ? { example: example.id } : now));
   } catch {
     // Storage is a convenience; the page works without it.
   }
 }
 
+function sameProject(a: Project, b: Project): boolean {
+  const paths = Object.keys(a.files);
+  return (
+    a.main === b.main &&
+    paths.length === Object.keys(b.files).length &&
+    paths.every((path) => a.files[path] === b.files[path])
+  );
+}
+
 function stored(): Project | undefined {
   try {
     const text = localStorage.getItem(STORAGE_KEY);
-    return text ? asProject(JSON.parse(text)) : undefined;
+    const value: unknown = text ? JSON.parse(text) : undefined;
+    if (typeof value === "object" && value !== null && "example" in value) {
+      const example = EXAMPLES.find(({ id }) => id === value.example);
+      loadedExample = example?.id;
+      return example?.project;
+    }
+    return value === undefined ? undefined : asProject(value);
   } catch {
     return undefined;
   }
@@ -530,6 +552,7 @@ function loadFromHash(): boolean {
     return false;
   }
   load(shared);
+  loadedExample = undefined;
   hashShown = location.hash;
   setStatus("Loaded the shared project");
   return true;
@@ -548,6 +571,7 @@ examplesSelect.addEventListener("change", () => {
     return;
   }
   load(example.project);
+  loadedExample = example.id;
   if (location.hash) {
     history.replaceState(null, "", location.pathname + location.search);
   }
@@ -600,7 +624,11 @@ if (framed()) {
 }
 
 if (!loadFromHash()) {
-  load(stored() ?? DEFAULT_EXAMPLE.project);
+  const restored = stored();
+  if (restored === undefined) {
+    loadedExample = DEFAULT_EXAMPLE.id;
+  }
+  load(restored ?? DEFAULT_EXAMPLE.project);
 }
 setStatus("Loading the compiler…");
 // A #repl= link opens the REPL view on the sender's session.
