@@ -3,7 +3,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $drift (param $bodies i32) (param $dt f64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $value i32) (local $t3 f64)
-    ;; 11 |     for i in 0..bodies.len():
+    ;; 12 |     for i in 0..bodies.len():
     i32.const 0
     local.get $bodies
     i32.load $heap offset=8
@@ -31,7 +31,7 @@
             i32.const 1
             i32.add
             local.set $t1
-    ;; 12 |         bodies[i].x = bodies[i].x + dt * bodies[i].v
+    ;; 13 |         bodies[i].x = bodies[i].x + dt * bodies[i].v
             local.get $bodies
             local.get $value
             i32.const 16
@@ -55,7 +55,7 @@
             i32.add
             local.get $t3
             f64.store $heap
-    ;; 11 |     for i in 0..bodies.len():
+    ;; 12 |     for i in 0..bodies.len():
             br 1
           end
           block
@@ -77,7 +77,7 @@
             i32.const 1
             i32.add
             local.set $t1
-    ;; 12 |         bodies[i].x = bodies[i].x + dt * bodies[i].v
+    ;; 13 |         bodies[i].x = bodies[i].x + dt * bodies[i].v
             local.get $value
             local.get $t2
             i32.ge_u
@@ -113,7 +113,7 @@
             i32.add
             local.get $t3
             f64.store $heap
-    ;; 11 |     for i in 0..bodies.len():
+    ;; 12 |     for i in 0..bodies.len():
             br 1
           end
           block
