@@ -1,0 +1,29 @@
+# test: a binding a cursor's value reaches on only some paths after the cursor's reassignment still holds the cursor's reference
+# Spec 13 Writes While Borrowed: ref.excl.live.
+# Walks a chain of one-input shaders through an `(&Node)?` cursor that is
+# reassigned inside the arm that matched it, then reads the cursor again.
+enum Extent:
+    FromInputs(f64)
+    Fixed
+
+struct Shader:
+    inputs: List[Node]
+    extent: Extent
+
+enum Node:
+    Leaf(i64)
+    Shaded(Shader)
+
+fn last_leaf(shader: &Shader) -> i64:
+    let mut first = shader.inputs.first_ref()
+    let mut last = first.unwrap()
+    while first.is_some():
+        match first:
+            .Some(.Shaded(inner)) =>
+                first = inner.inputs.first_ref() # diagnostic: conflicting-access
+                if first.is_some():
+                    last = first.unwrap()
+            _ => break
+    match last:
+        .Leaf(v) => v
+        _ => 0

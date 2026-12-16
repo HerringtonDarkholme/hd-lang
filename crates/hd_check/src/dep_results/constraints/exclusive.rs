@@ -1332,18 +1332,29 @@ impl Order<'_, '_, '_> {
     }
 
     /// Whether one of the stores `sets` of a binding runs on every path
-    /// from `x` forward to `y`: a statement between theirs in a block that
-    /// holds both. What the binding holds after it, it read after `x`.
+    /// from `x` forward to `y` (`ref.excl.live`): a statement before `y`'s
+    /// in a block that holds `y`, and after `x`'s when that block holds
+    /// `x` earlier than `y`. A path enters a block at its first statement,
+    /// so one from outside it, or one that reaches `y` in a later
+    /// iteration of a loop around it, runs the store first. What the
+    /// binding holds after it, it read after `x`, as an assignment kills
+    /// the loans of the local it overwrites in Rust's NLL. Cost: the two
+    /// chains, then each store once.
     fn kills(&self, sets: &[u32], x: u32, y: u32) -> bool {
         let (cx, cy) = (self.chain(x), self.chain(y));
         let at = |c: &[u32], blk: u32| {
             let k = c.iter().position(|&a| a == blk)?;
             k.checked_sub(1).map(|j| self.t.pos[c[j] as usize])
         };
-        x < y && sets.iter().any(|&s| {
+        sets.iter().any(|&s| {
             let (blk, pos) = (self.t.blk[s as usize], self.t.pos[s as usize]);
             blk != NONE
-                && matches!((at(&cx, blk), at(&cy, blk)), (Some(a), Some(b)) if a < pos && pos < b)
+                && match (at(&cx, blk), at(&cy, blk)) {
+                    (Some(a), Some(b)) if a < b => a < pos && pos < b,
+                    (Some(a), Some(b)) => a > b && pos < b,
+                    (None, Some(b)) => !cx.contains(&blk) && pos < b,
+                    _ => false,
+                }
         })
     }
 

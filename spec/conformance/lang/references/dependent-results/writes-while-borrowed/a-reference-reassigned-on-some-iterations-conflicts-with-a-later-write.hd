@@ -1,0 +1,12 @@
+# test: a reference binding reassigned only on some iterations still holds the earlier reference a write in the loop changes
+# Spec 13 Writes While Borrowed: ref.excl.live.
+struct User:
+    name: string
+
+fn reread(u: &mut User, again: bool) -> void $ Console:
+    let mut r = &u.name
+    for i in 0..3:
+        if again:
+            r = &u.name
+        println(*r)
+        u.name = "x" # diagnostic: conflicting-access
