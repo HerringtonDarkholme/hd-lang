@@ -40,6 +40,7 @@ std/encoding.json/impl Serializer for JsonWriter.int#0
 std/encoding.serde/member_name_nonempty#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
+std/encoding.json/write_quoted#0
 std/rt.hash/hash_key#0 [&usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, usize]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[usize, bool]]
@@ -61,11 +62,11 @@ std/rt.alloc/grown#0
 std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [std.encoding.json.ObjectEntry]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.encoding.json.Json, bool]
 std/collections.list/impl[T] List[T].reserve_for#0 [(usize, usize)]
-std/encoding.json/push_quoted#0
 std/encoding.json/impl JsonWriter.key_path#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Member]
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
+std/encoding.json/push_escaped_from#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.encoding.json.ObjectIndex, Map[string, usize]]
 std/rt.alloc/release_known#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.encoding.json.Json, List[std.encoding.json.Json]]

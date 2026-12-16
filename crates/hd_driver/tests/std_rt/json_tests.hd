@@ -2,8 +2,12 @@
 # names each key's member in text order, skips unknown values once, and
 # lets a syntax error anywhere in the text win over a typed error.
 # The conformance runner adds this file to std as `std.rt_tests.json_tests`.
-use std.encoding.json.{decode, parse, Json, JsonError}
+use std.encoding.json.{decode, encode, encode_pretty, parse, Json, JsonError}
 use std.encoding.{Deserialize, Deserializer, Serialize}
+
+@derive(Serialize)
+enum Envelope:
+    Named(label: string, other: string)
 
 @derive(Deserialize, Debug, Eq)
 struct Prefix:
@@ -92,6 +96,33 @@ fn depth_of(node: &Node) -> i32:
 
 tests:
     use std.testing.{assert, it}
+
+    it("writes the exact bytes of plain and escaped keys and values"):
+        for (text, escaped) in [
+            ("", ""),
+            ("雪λ", "雪λ"),
+            ("\nend", "\\nend"),
+            ("a\"b", "a\\\"b"),
+            ("last\\", "last\\\\"),
+            ("\u{1f}", "\\u001f"),
+        ]:
+            let object: Map[string, string] = { text: text }
+            assert(
+                encode(object.clone()).expect("object") == "{\"$escaped\":\"$escaped\"}",
+                "compact key and value",
+            )
+            assert(
+                encode_pretty(object).expect("object") == "{\n  \"$escaped\": \"$escaped\"\n}",
+                "pretty key and value",
+            )
+
+    it("grows the room for a complete quoted run inside a tagged variant"):
+        long := "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        assert(
+            encode(Envelope.Named(long, "")).expect("variant")
+            == "{\"Named\":{\"label\":\"$long\",\"other\":\"\"}}",
+            "the tag, comma, colons and closing quotes survive growth",
+        )
 
     it("matches complete field names and falls back without consuming the key"):
         for text in [

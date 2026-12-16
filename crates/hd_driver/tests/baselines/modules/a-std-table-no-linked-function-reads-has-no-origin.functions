@@ -30,6 +30,7 @@ std/rt.alloc/grown#0
 std/encoding.json/impl Parser.hex4#0
 std/rt.memory/impl[T] Buffer[T].at#0 [string]
 std/encoding.json/push_quoted#0
+std/encoding.json/push_escaped_from#0
 std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/text/read_float64#0
 std/text/impl StringBuilder.value_at#0
@@ -47,7 +48,6 @@ std/rt.alloc/release_acyclic#0
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.ObjectIndex]
 std/encoding.json/impl Parser.escaped#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
-std/encoding.json/push_escaped#0
 std/float_text_internal/shortest#0
 std/rt.alloc/block_of#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, usize]]
@@ -78,6 +78,7 @@ std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
 std/float_text_internal/scan#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectIndex]
+std/encoding.json/write_quoted#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].group_mask#0 [usize, usize]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/encoding.json/hex_value#0
@@ -311,12 +312,13 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [str
 std/encoding.serde/init.init#0
 std/console/println#0 [std.encoding.json.Json]
 std/rt.alloc/init_classes#0
+std/encoding.json/write_quoted#0
 std/rt.hash/hash_key#0 [&usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, usize]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.alloc/grown#0
 std/encoding.json/impl Parser.hex4#0
-std/encoding.json/push_quoted#0
+std/encoding.json/push_escaped_from#0
 std/text/read_float64#0
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [usize, usize]
 std/float_text_internal/div_wide#0
@@ -326,7 +328,6 @@ std/rt.alloc/release_acyclic#0
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.ObjectIndex]
 std/encoding.json/impl Parser.escaped#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
-std/encoding.json/push_escaped#0
 std/float_text_internal/shortest#0
 std/rt.alloc/block_of#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, usize]]

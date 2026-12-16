@@ -25,7 +25,7 @@ use std.encoding.{
     Skip,
 }
 use std.meta.{VariantInfo, Member, Facts, Inspectable}
-use std.rt.{string_bytes}
+use std.rt.{collection_capacity_sum, copy_bytes, store_u8, string_bytes}
 use std.rt.{
     panic_with,
     bytes_len,
@@ -594,9 +594,33 @@ fn line_break[L < TextLayout](
     L::line_break(out, depth, indent)
 
 fn push_quoted(out: &mut TextRoom, text: string) -> void:
-    TextSink::append_text(out, "\"")
-    push_escaped(out, text)
-    TextSink::append_text(out, "\"")
+    write_quoted(out, &text, false, false)
+
+# Like Jackson's UTF8JsonGenerator, reserve the complete plain run and
+# delimiters together. A compact key can include the comma and colon.
+# Borrow the input for the whole call. Its raw address carries no owner.
+fn write_quoted(out: &mut TextRoom, text: &string, comma: bool, colon: bool) -> void:
+    size := bytes_len(*text)
+    first := bytes_index_set(*text, 0, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
+    if first < size:
+        TextSink::append_text(out, if comma: ",\"" else: "\"")
+        push_escaped_from(out, *text, first)
+        TextSink::append_text(out, if colon: "\":" else: "\"")
+        return
+    prefix := if comma: usize(2) else: usize(1)
+    suffix := if colon: usize(2) else: usize(1)
+    total := collection_capacity_sum(size, prefix + suffix)
+    # Reserve before taking the address. No operation can grow the room
+    # until the whole suffix is initialized and the length is committed.
+    start := out.spare(total).address
+    if comma:
+        store_u8(start, 44)
+    store_u8(start + prefix - 1, 34)
+    copy_bytes(start + prefix, string_bytes(*text).address, size)
+    store_u8(start + prefix + size, 34)
+    if colon:
+        store_u8(start + (total - 1), 58)
+    out.len += total
 
 # Each `bytes_index_set(text, from, 0x0000_0004_FFFF_FFFF, 0x1000_0000,
 # 0, 0)` below finds the next byte a JSON string escapes: a control byte
@@ -609,9 +633,14 @@ fn push_quoted(out: &mut TextRoom, text: string) -> void:
 # whole, as a slice that shares the string's bytes; an escaped byte is
 # ASCII, so every run starts and ends on a scalar boundary.
 fn push_escaped(out: &mut TextRoom, text: string) -> void:
+    first := bytes_index_set(text, 0, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
+    push_escaped_from(out, text, first)
+
+# Cost: resume at the first escape so each byte is scanned once.
+fn push_escaped_from(out: &mut TextRoom, text: string, first: usize) -> void:
     size := bytes_len(text)
     let plain: usize = 0
-    let index = bytes_index_set(text, 0, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
+    let index = first
     while index < size:
         if index > plain:
             TextSink::append_text(out, bytes_slice(text, plain, index))
@@ -2039,21 +2068,15 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
         if L::spaced():
             self.spaced_key(kind, count, self.names[last], key)
             return .Ok(())
-        if count > 0:
-            TextSink::append_text(&mut self.out, ",\"")
-        else:
-            match kind:
-                .Tagged =>
-                    TextSink::append_text(&mut self.out, "{\"")
-                    push_escaped(&mut self.out, self.names[last])
-                    TextSink::append_text(&mut self.out, "\":{\"")
-                .Named =>
-                    TextSink::append_text(&mut self.out, "{\"")
-                    push_escaped(&mut self.out, self.names[last])
-                    TextSink::append_text(&mut self.out, "\":{\"")
-                _ => TextSink::append_text(&mut self.out, "\"")
-        push_escaped(&mut self.out, key)
-        TextSink::append_text(&mut self.out, "\":")
+        wrapped := match kind:
+            .Tagged => true
+            .Named => true
+            _ => false
+        if count == 0 && wrapped:
+            TextSink::append_text(&mut self.out, "{\"")
+            push_escaped(&mut self.out, self.names[last])
+            TextSink::append_text(&mut self.out, "\":{")
+        write_quoted(&mut self.out, &key, count > 0, true)
         .Ok(())
 
     # The pretty text before a value of an object: a comma after an earlier

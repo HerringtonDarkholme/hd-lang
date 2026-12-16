@@ -41,6 +41,7 @@ std/collections.list/list_extend_run#0 [u8]
 std/rt.scan/utf8_vector_start#5
 std/encoding.json/push_quoted#0
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
+std/encoding.json/push_escaped_from#0
 std/text/impl StringBuilder.value_at#0
 std/rt.alloc/release_known#0
 std/rt.memory/run_of_room#0 [u8]
@@ -88,6 +89,7 @@ std/io/Read.read_to_end#0.poll
 std/io/Read.read_to_end#0.cancel
 std/io/Read.read_to_end#0
 std/rt.scan/utf8_vector_start#4
+std/encoding.json/write_quoted#0
 std/encoding.json/impl Serializer for JsonWriter.invalid_flatten#0
 std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/encoding.json/enum_tagging#0
@@ -467,6 +469,7 @@ std/rt.scan/utf8_vector_start#5
 std/encoding.json/push_quoted#0
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
 std/rt.checked/zero_count#0
+std/encoding.json/push_escaped_from#0
 std/text/impl StringBuilder.value_at#0
 std/rt.memory/run_of_room#0 [u8]
 std/io/read_exact#0 [std.fs.File]
@@ -517,6 +520,7 @@ std/io/Read.read_to_end#0.poll
 std/io/Read.read_to_end#0.cancel
 std/io/Read.read_to_end#0
 std/rt.scan/utf8_vector_start#4
+std/encoding.json/write_quoted#0
 std/encoding.json/impl Serializer for JsonWriter.invalid_flatten#0
 std/rt.checked/quarantine_budget#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.VariantRecord[std.encoding.json.ObjectEntry]]
