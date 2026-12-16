@@ -642,8 +642,11 @@ jobs:
   # release 6). Local gates stay in the dev profile, where debug
   # assertions and overflow checks are on.
   #
-  # Keep CLI/host isolated; balance the measured driver all/conformance
-  # binaries against the workspace remainder (including driver stages).
+  # CLI and host run in separate shards (2026-12-16: together they took
+  # 12 min, over the 10-minute job budget; hd_run_wasmtime's unit binary
+  # alone is about 5 min and hd_command's all binary 3.5). Balance the
+  # measured driver all/conformance binaries against the workspace
+  # remainder (including driver stages).
   # The inverted remainder also covers future workspace test targets.
   # Conformance's suite runs in its own jobs below.
   test:
@@ -656,9 +659,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: cli and host
+          - shard: cli
             invert: ""
-            pattern: "^crates/(hd_command|hd_run_wasmtime)/"
+            pattern: "^crates/hd_command/"
+          - shard: host
+            invert: ""
+            pattern: "^crates/hd_run_wasmtime/"
           - shard: driver workloads
             invert: ""
             pattern: "^crates/hd_driver/(all|conformance)$"
@@ -687,7 +693,7 @@ jobs:
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
       - name: Set up CLI signal-sender tracing
-        if: matrix.shard == 'cli and host'
+        if: matrix.shard == 'cli' || matrix.shard == 'host'
         run: |
           if ! command -v strace >/dev/null; then
             timeout 120 sudo apt-get update
@@ -701,7 +707,7 @@ jobs:
         run: scripts/ci-tests.sh ${{ matrix.invert }} '${{ matrix.pattern }}' --skip specification_conformance_passes_except_known_failures
 
       - name: Keep CLI resource diagnostics
-        if: always() && matrix.shard == 'cli and host'
+        if: always() && matrix.shard == 'cli'
         uses: actions/upload-artifact@v7
         with:
           name: cli-resource-diagnostics-${{ github.run_attempt }}
