@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $top (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $best i32) (local $min_tags i32)
+  (func $top (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $best i32) (local $min_tags i32)
     ;; 12 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
@@ -27,7 +27,7 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=40
     block
       block
         local.get $t1
@@ -101,15 +101,6 @@
       i32.add
       local.set $alignment
     end
-    local.get $t0
-    local.get $alignment
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $capacity'1
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     block
       loop
         local.get $t1
@@ -120,17 +111,13 @@
         i32.const 1
         i32.add
         local.set $t1
-        local.get $t0
-        i32.load $heap offset=16
-        local.set $capacity'1
-        local.get $t0
-        i32.load $heap offset=12
         local.get $capacity'1
+        local.get $t2
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $capacity'1
+          local.get $t2
           i32.sub
           i32.gt_u
           if
@@ -142,67 +129,73 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $capacity'1
+          local.get $t2
           i32.const 1
           i32.add
+          local.set $capacity'2
+          local.get $t0
+          local.get $alignment
+          i32.store $heap offset=48
+          local.get $t0
+          local.get $capacity'1
+          i32.store $heap offset=52
+          local.get $t0
+          local.get $t2
+          i32.store $heap offset=56
+          local.get $t0
+          i32.const 48
+          i32.add
+          local.get $capacity'2
           call $"impl[T] List[T].reserve_for[u8]"
+          local.get $t0
+          i32.load $heap offset=48
+          local.get $t0
+          i32.load $heap offset=52
+          local.set $capacity'1
+          local.set $alignment
         end
-        local.get $t0
-        i32.load $heap offset=8
-        local.get $capacity'1
+        local.get $alignment
+        local.get $t2
         i32.add
         i32.const 0
         i32.store8 $heap
-        local.get $t0
-        local.get $capacity'1
+        local.get $t2
         i32.const 1
         i32.add
-        i32.store $heap offset=16
+        local.set $t2
         br 0
       end
     end
     local.get $t0
-    i32.load $heap offset=8
-    local.set $capacity'1
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $capacity'2
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=24
+    i64.store $heap
+    local.get $t0
+    local.get $alignment
+    i32.store $heap offset=8
     local.get $t0
     local.get $capacity'1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    i32.const 1
     i32.store $heap offset=36
-    local.get $t0
-    local.get $capacity'2
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
     ;; 13 |     counts.fill(0)
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     i32.const 0
     call $"impl[T < Clone] List[T] #2.fill[u8]"
@@ -220,7 +213,7 @@
       if
         local.get $n
         local.get $t0
-        i32.load $heap offset=40
+        i32.load $heap offset=16
         i32.le_u
         if
           block
@@ -232,14 +225,14 @@
                   i32.ge_u
                   br_if 3
                   local.get $capacity'1
-                  local.tee $t1
+                  local.tee $t2
                   i32.const 1
                   i32.add
                   local.set $capacity'1
     ;; 17 |         if counts[x] > min_tags:
                   local.get $t0
-                  i32.load $heap offset=32
-                  local.get $t1
+                  i32.load $heap offset=8
+                  local.get $t2
                   i32.add
                   i32.load8_u $heap
                   local.get $min_tags
@@ -247,13 +240,13 @@
                   if
     ;; 18 |             min_tags = counts[x]
                     local.get $t0
-                    i32.load $heap offset=32
-                    local.get $t1
+                    i32.load $heap offset=8
+                    local.get $t2
                     i32.add
                     i32.load8_u $heap
                     local.set $min_tags
     ;; 19 |             best = x
-                    local.get $t1
+                    local.get $t2
                     local.set $best
     ;; 17 |         if counts[x] > min_tags:
                   end
@@ -276,14 +269,14 @@
               i32.ge_u
               br_if 3
               local.get $capacity'1
-              local.tee $t1
+              local.tee $t2
               i32.const 1
               i32.add
               local.set $capacity'1
     ;; 17 |         if counts[x] > min_tags:
-              local.get $t1
+              local.get $t2
               local.get $t0
-              i32.load $heap offset=40
+              i32.load $heap offset=16
               i32.ge_u
               if
                 i32.const 391 ;; &"index-out-of-bounds"
@@ -295,8 +288,8 @@
                 unreachable
               end
               local.get $t0
-              i32.load $heap offset=32
-              local.get $t1
+              i32.load $heap offset=8
+              local.get $t2
               i32.add
               i32.load8_u $heap
               local.get $min_tags
@@ -304,13 +297,13 @@
               if
     ;; 18 |             min_tags = counts[x]
                 local.get $t0
-                i32.load $heap offset=32
-                local.get $t1
+                i32.load $heap offset=8
+                local.get $t2
                 i32.add
                 i32.load8_u $heap
                 local.set $min_tags
     ;; 19 |             best = x
-                local.get $t1
+                local.get $t2
                 local.set $best
     ;; 17 |         if counts[x] > min_tags:
               end
@@ -323,7 +316,7 @@
       end
     end
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"release_value[List[u8]]"
     ;; 20 |     best

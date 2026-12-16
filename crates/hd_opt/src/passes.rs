@@ -15,6 +15,7 @@ use hd_mono::ProgramEnv;
 use hd_mono::plan::{BodyPlan, Planner, Source};
 use hd_tir::ir::{Body, Callee, Tag};
 
+use crate::sroa::ColdSpill;
 use crate::value_flow::ValueFlow;
 
 /// What a pipeline runs besides suspension lowering, which every
@@ -95,7 +96,7 @@ pub struct Knobs {
     pub max_depth: u32,
     /// Whether `sroa` spills a local around a cold call that takes its
     /// address.
-    pub cold_spill: bool,
+    pub cold_spill: ColdSpill,
 }
 
 /// A pipeline (§6.3): what it runs and its knobs.
@@ -128,13 +129,7 @@ impl Pipeline {
             max_depth,
             cold_spill,
         } = self.knobs;
-        for word in [
-            VERSION,
-            self.flags,
-            max_insts,
-            max_depth,
-            u32::from(cold_spill),
-        ] {
+        for word in [VERSION, self.flags, max_insts, max_depth, cold_spill as u32] {
             h.u32(word);
         }
         h.finish()
@@ -162,7 +157,7 @@ impl Planner for Pipeline {
 const NO_KNOBS: Knobs = Knobs {
     max_insts: 0,
     max_depth: 0,
-    cold_spill: false,
+    cold_spill: ColdSpill::Off,
 };
 
 pub static DEV: Pipeline = Pipeline {
@@ -190,7 +185,7 @@ pub static OPTIMIZED: Pipeline = Pipeline {
     knobs: Knobs {
         max_insts: 64,
         max_depth: 2,
-        cold_spill: true,
+        cold_spill: ColdSpill::On,
     },
 };
 
@@ -201,17 +196,12 @@ pub static DEV_WASMTIME: Pipeline = Pipeline {
     flags: DEV.flags | flags::INLINE_COUNTS,
     knobs: DEV.knobs,
 };
-/// [`OPTIMIZED`] for wasmtime, with `inline_counts` as [`DEV_WASMTIME`],
-/// and no `sroa` spill around a cold call (#2365, lane 276). Wasmtime's
-/// epoch check puts a call on every loop's back edge, so every value a
-/// loop carries is live across a call and needs one of the callee-saved
-/// registers (ten on aarch64, five on x86-64). A spill keeps the struct's
-/// fields in the loop as well as the frame of its copy: lane 274's
-/// `List.push` loop then carries 14 values, and Cranelift keeps
-/// `len`, `buffer.ptr` and `buffer.capacity` on its stack with a load
-/// and a store each per element (200 to 319 ms), where the struct in its
-/// slot costs three loads and one store. On V8 the same spill takes the
-/// loop from 352 to 120 ms.
+/// [`OPTIMIZED`] for wasmtime, with `inline_counts` as [`DEV_WASMTIME`].
+/// Cold calls can spill on both engines now that a temporary with no
+/// cleanup reader needs no drop slots or move-out stores (#3159).
+/// On Wasmtime the epoch check already competes for registers at
+/// the back edge. Keep the aggregate in memory if the hot path also
+/// carries its fields across a call.
 pub static OPTIMIZED_WASMTIME: Pipeline = Pipeline {
     name: "optimized",
     flags: OPTIMIZED.flags
@@ -221,7 +211,7 @@ pub static OPTIMIZED_WASMTIME: Pipeline = Pipeline {
         | flags::DERIVED_INLINE
         | flags::DOUBLE_ADD,
     knobs: Knobs {
-        cold_spill: false,
+        cold_spill: ColdSpill::LowPressure,
         ..OPTIMIZED.knobs
     },
 };
@@ -231,8 +221,7 @@ pub static OPTIMIZED_WASMTIME: Pipeline = Pipeline {
 /// so a new target or level does not compile until it has a row. Every
 /// target has the same passes: job (e) of #162 measured `closure_spec`'s
 /// knobs on V8 and wasmtime and found one best value for both.
-/// Wasmtime's link also inlines the count fast paths (#644), and its
-/// `sroa` spills nothing around a cold call ([`OPTIMIZED_WASMTIME`]).
+/// Wasmtime's link also inlines the count fast paths (#644).
 #[must_use]
 pub const fn pipeline(target: EngineTarget, level: OptLevel) -> &'static Pipeline {
     match (target, level) {
@@ -443,6 +432,11 @@ mod tests {
             knobs: OPTIMIZED.knobs,
         };
         assert_eq!(renamed.key(), OPTIMIZED.key());
+        let scoped = Pipeline {
+            knobs: super::OPTIMIZED_WASMTIME.knobs,
+            ..renamed
+        };
+        assert_ne!(scoped.key(), OPTIMIZED.key());
         let wider = Pipeline {
             knobs: Knobs {
                 max_insts: 128,
@@ -460,8 +454,7 @@ mod tests {
     }
 
     /// `V8` and `Browser` share keys while their content is equal.
-    /// `Wasmtime`'s link inlines the count fast paths (#644) and its
-    /// `sroa` spills nothing around a cold call, which split its key.
+    /// `Wasmtime`'s link inlines the count fast paths (#644), splitting its key.
     #[test]
     fn equal_content_shares_a_key() {
         for level in OptLevel::ALL {

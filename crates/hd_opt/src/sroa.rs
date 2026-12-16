@@ -39,11 +39,9 @@
 //!    address must stay, copies would only add work. A view (a match
 //!    guard's binding, `flow.match.guard.borrow`) is never spilled: it
 //!    holds a part of the scrutinee in place, which nothing may take out
-//!    of, so its copy would duplicate a value that may not copy. The pipeline's
-//!    `cold_spill` knob turns spills off where the loop's back edge
-//!    already holds a call (wasmtime's epoch check): there the spilled
-//!    fields and the copy's frame are all live across that call, past
-//!    the callee-saved registers (`hd_opt::passes::OPTIMIZED_WASMTIME`).
+//!    of, so its copy would duplicate a value that may not copy.
+//!    The temporary's cleanup follows ordinary drop elaboration, which
+//!    omits flags when no drop can observe the move back (#3159).
 //! 3. **Cleanup.** A binding no read uses any more is deleted with the
 //!    `Ref`s and reads that fed only it, so the local has no address.
 //!
@@ -53,7 +51,7 @@
 //! worklist that deletes each instruction at most once; the splice is
 //! one renumbering ([`hd_tir::own::edit_batch`]).
 
-use hd_base::LocalId;
+use hd_base::{DefId, LocalId};
 use hd_tir::ir::{
     Body, Loc, NONE, Op, Place, PlaceRoot, Proj, ReadMode, Ref, Role, Tag, Topology, Word,
     local_flags, place, ref_word, slots, u32_of,
@@ -125,6 +123,14 @@ fn value(word: u32, n: usize) -> Option<usize> {
 /// `Call`, as (call, `extra` word).
 type ArgUse = (u32, u32);
 
+/// Which loops may trade a persistent address for scalar locals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColdSpill {
+    Off,
+    On,
+    LowPressure,
+}
+
 /// Runs the pass over `b`; whether it changed anything. `spill` allows
 /// step 2's spills (the pipeline's `cold_spill` knob).
 ///
@@ -134,7 +140,8 @@ pub fn run(
     b: &mut Body,
     pool: &InternPool,
     copies: &dyn Fn(Ty) -> bool,
-    spill: bool,
+    spill: ColdSpill,
+    intrinsic: &dyn Fn(DefId) -> bool,
 ) -> Result<bool, String> {
     let n = b.len();
     let locals = b.local_ty.len();
@@ -288,7 +295,9 @@ pub fn run(
         });
     }
     // 3. Spills.
-    let spills = if spill {
+    let spills = if spill == ColdSpill::Off {
+        Vec::new()
+    } else {
         spills(
             b,
             pool,
@@ -296,10 +305,8 @@ pub fn run(
             (&alias, &store_at),
             &base,
             &direct,
-            &arg_use,
+            (&arg_use, spill, intrinsic),
         )
-    } else {
-        Vec::new()
     };
     let mut inserts = Vec::new();
     let mut values: Vec<u32> = Vec::new();
@@ -422,7 +429,7 @@ fn spills(
     (alias, store_at): (&[Binding], &[u32]),
     base: &[usize],
     uses: &[u32],
-    arg_use: &[ArgUse],
+    (arg_use, spill, intrinsic): (&[ArgUse], ColdSpill, &dyn Fn(DefId) -> bool),
 ) -> Vec<Spill> {
     let n = b.len();
     // Per referent local: whether some address of it must stay.
@@ -509,6 +516,9 @@ fn spills(
             None => kept[f.local.idx()] = true,
         }
     }
+    if spill == ColdSpill::LowPressure && !out.is_empty() {
+        cold.limit_pressure(&out, &mut kept, intrinsic);
+    }
     out.retain(|s| !kept[s.at.local.idx()]);
     out
 }
@@ -556,6 +566,80 @@ impl<'a> Cold<'a> {
             topo,
             memo: vec![None; b.len()],
             exits: vec![None; b.len()],
+        }
+    }
+
+    /// Like LLVM `MachineLICM`, avoid extra loop-carried copies under
+    /// register pressure. Before allocation, treat sibling loops as a
+    /// shared live range: one loop's result can survive the next loop.
+    /// A region (the enclosing loop or sub-body) must have a single
+    /// candidate root. A loop using it must have no other returning call.
+    /// cost: two linear scans of the instructions and the spill list.
+    fn limit_pressure(
+        &mut self,
+        out: &[Spill],
+        kept: &mut [bool],
+        intrinsic: &dyn Fn(DefId) -> bool,
+    ) {
+        let mut calls = vec![false; self.b.len()];
+        let mut first = vec![NONE; self.b.len()];
+        for s in out {
+            charge(1);
+            let l = s.at.local.idx();
+            if kept[l] {
+                continue;
+            }
+            // Don't pay the frame setup on entry for a conditional loop.
+            let lp = self.topo.loop_of[s.call];
+            if lp == NONE || self.is_cold(lp as usize) {
+                kept[l] = true;
+                continue;
+            }
+            calls[s.call] = true;
+            let outer = self.topo.loop_of[lp as usize];
+            let region = if outer == NONE {
+                self.b.sub_root[self.topo.sub[s.call] as usize]
+            } else {
+                outer
+            };
+            let prev = &mut first[region as usize];
+            if *prev != NONE && *prev != s.at.local.raw() {
+                kept[*prev as usize] = true;
+                kept[l] = true;
+            }
+            *prev = s.at.local.raw();
+        }
+        let mut busy = vec![false; self.b.len()];
+        for (i, &tag) in self.b.tags.iter().enumerate() {
+            charge(1);
+            let lp = self.topo.loop_of[i];
+            if lp != NONE
+                && tag.takes_call_loans()
+                && !calls[i]
+                && self.b.ty[i] != Ty::NEVER
+                && !(tag.is_call()
+                    && matches!(self.b.callee(i), Some(hd_tir::ir::Callee::Item { def, .. }) if intrinsic(def)))
+            {
+                busy[lp as usize] = true;
+            }
+        }
+        for (i, &tag) in self.b.tags.iter().enumerate() {
+            charge(1);
+            let lp = self.topo.loop_of[i];
+            if lp != NONE
+                && busy[lp as usize]
+                && matches!(tag, Tag::Read | Tag::Store | Tag::Ref)
+                && let Some(l) = self.b.view(self.b.data[i][0]).local()
+            {
+                kept[l as usize] = true;
+            }
+        }
+        for s in out {
+            charge(1);
+            let lp = self.topo.loop_of[s.call];
+            if lp != NONE && busy[lp as usize] {
+                kept[s.at.local.idx()] = true;
+            }
         }
     }
 

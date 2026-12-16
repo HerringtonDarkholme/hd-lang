@@ -3023,7 +3023,13 @@ impl InlineEnv for Env<'_> {
         // A copy the pass refuses stays as it was: it is only priced.
         if self.run.sroa {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            let _ = hd_opt::sroa::run(copy, &self.run.pool, &copies, false);
+            let _ = hd_opt::sroa::run(
+                copy,
+                &self.run.pool,
+                &copies,
+                hd_opt::sroa::ColdSpill::Off,
+                &|_| false,
+            );
         }
     }
 
@@ -4154,8 +4160,13 @@ impl Env<'_> {
         };
         if self.run.sroa && inlined && instance {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            hd_opt::sroa::run(body, &self.run.pool, &copies, self.run.sroa_spill)
-                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+            hd_opt::sroa::run(body, &self.run.pool, &copies, self.run.sroa_spill, &|def| {
+                self.p
+                    .items
+                    .get(def)
+                    .is_some_and(|item| item.intrinsic().is_some())
+            })
+            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // A match on an inlined body's constructors jumps to its arms.
         if self.run.known_ctor && inlined {
