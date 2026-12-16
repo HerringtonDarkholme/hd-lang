@@ -7,8 +7,8 @@
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "host_provider[Vault]" (func $"host_provider[Vault]" (param i32 i32) (result i32 i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 14 |     _ := $.use(Vault).root().next()
     block
@@ -90,7 +90,7 @@
     local.get $t1
     i32.store $heap
     local.get $t2
-    i32.const 484 ;; &vtable[rt:handle_slot]
+    i32.const 328 ;; &vtable[rt:handle_slot]
     local.get $t2
     call $retain
     call $"host_provider[Vault]"

@@ -280,8 +280,8 @@ const MEMORY_COPY: usize = 4;
 const SUSPEND: usize = 24;
 
 impl hd_tir::inline::RowCost for Lowered<'_> {
-    fn row(&self, b: &Body, i: usize) -> usize {
-        self.own(b, i) + constants(b, i)
+    fn row(&self, b: &Body, i: usize, labelled: bool) -> usize {
+        self.own(b, i, labelled) + constants(b, i)
     }
 
     /// A call of a body or a closure, or an intrinsic whose lowering is
@@ -309,7 +309,7 @@ impl hd_tir::inline::RowCost for Lowered<'_> {
         let own = match b.tags[i] {
             Tag::Read if derefs == 1 => self.moved(b.ty[i]),
             Tag::Store if derefs == 1 => self.moved(b.value_ty(b.data[i][1]).unwrap_or(Ty::VOID)),
-            _ => self.own(b, i).saturating_sub(1),
+            _ => self.own(b, i, false).saturating_sub(1),
         };
         own + constants(b, i)
     }
@@ -317,7 +317,7 @@ impl hd_tir::inline::RowCost for Lowered<'_> {
 
 impl Lowered<'_> {
     /// What row `i` of `b` writes itself, its constant operands aside.
-    fn own(&self, b: &Body, i: usize) -> usize {
+    fn own(&self, b: &Body, i: usize, labelled: bool) -> usize {
         let [a, w] = b.data[i];
         match b.tags[i] {
             // A link-time constant or a table slot.
@@ -394,9 +394,7 @@ impl Lowered<'_> {
             // `br 0` before `end`, then the block no other branch names
             // (`opt::branch_shapes`), which a copy's result leaves at
             // every return. Its other breaks pay for the block.
-            Tag::Block => {
-                2 * usize::from(b.label_inst.contains(&u32_of(i)) && !ends_in_break(b, i))
-            }
+            Tag::Block => 2 * usize::from(labelled && !ends_in_break(b, i)),
             // A cleanup suite's scope is a block its exits branch through.
             Tag::Scope => 2 * usize::from(!b.record(w).is_empty()),
             // `if ... else ... end`.

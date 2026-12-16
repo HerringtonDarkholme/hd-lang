@@ -1995,6 +1995,15 @@ fn judge_tests(case: &Case, run: &TestRun) -> Verdict {
     }
 }
 
+/// A fixture can share its package with unrelated modules, including
+/// the entire standard library. `test FILE` selects only its own module.
+fn fixture_test_goal(fixture: &Fixture) -> Goal {
+    Goal::Tests {
+        module: Some(hd_project::module_path(fixture.package, &fixture.primary)),
+        filter: None,
+    }
+}
+
 /// `test FILE`: each case of the fixture's `tests:` block in its own
 /// instance (spec/conformance/README.md, Runtime Execution steps 2 and 3).
 fn tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize) -> Verdict {
@@ -2002,10 +2011,7 @@ fn tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize) -> V
         fixture,
         &fixture.sources,
         store,
-        &Goal::Tests {
-            module: None,
-            filter: None,
-        },
+        &fixture_test_goal(fixture),
     );
     let mut run = TestRun::default();
     match run_tests(case, &built, "tests", serial, &mut run) {
@@ -2030,10 +2036,7 @@ fn tree_tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize)
             fixture,
             &fixture.sources,
             store,
-            &Goal::Tests {
-                module: Some(hd_project::module_path("fixture", &fixture.primary)),
-                filter: None,
-            },
+            &fixture_test_goal(fixture),
         );
         if let Err(verdict) = run_tests(case, &built, "tests", serial, &mut run) {
             return verdict;
@@ -3197,10 +3200,7 @@ fn detail(case: &Case, store: &Store) -> String {
     let mut output = check_fixture(&fixture, store);
     if case.phase == Phase::Runtime && check_errors(&output).is_empty() {
         let goal = if plain_tests(&fixture.text) || tree_tests_harness(&fixture) {
-            Goal::Tests {
-                module: None,
-                filter: None,
-            }
+            fixture_test_goal(&fixture)
         } else {
             Goal::Program {
                 entry: "main".to_owned(),

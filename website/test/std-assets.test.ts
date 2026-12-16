@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { STD_METADATA, stdBundleFile } from "../src/std-assets.ts";
+import { STD_METADATA, stdAssets } from "../src/std-assets.ts";
 import { initializeStd } from "../playground/src/compiler-host.ts";
 
 test("browser std metadata validates content-addressed filenames", () => {
@@ -11,10 +11,17 @@ test("browser std metadata validates content-addressed filenames", () => {
   try {
     const valid = `hd-std-${"a".repeat(64)}.bundle`;
     writeFileSync(join(root, STD_METADATA), JSON.stringify({ file: valid }));
-    assert.equal(stdBundleFile(root), valid);
+    assert.equal(stdAssets(root).file, valid);
+    const engine = `hd-engine-${"b".repeat(64)}.wasm`;
+    writeFileSync(join(root, STD_METADATA), JSON.stringify({ file: valid, engine }));
+    assert.deepEqual(stdAssets(root), { file: valid, engine });
+    for (const invalid of [`../${engine}`, "hd-engine.wasm", valid, null]) {
+      writeFileSync(join(root, STD_METADATA), JSON.stringify({ file: valid, engine: invalid }));
+      assert.throws(() => stdAssets(root), /metadata/);
+    }
     for (const file of ["../std.bundle", "hd-std.bundle", "", null]) {
       writeFileSync(join(root, STD_METADATA), JSON.stringify({ file }));
-      assert.throws(() => stdBundleFile(root), /metadata/);
+      assert.throws(() => stdAssets(root), /metadata/);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

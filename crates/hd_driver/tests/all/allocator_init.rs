@@ -1,8 +1,11 @@
 //! A runtime init whose bindings no reached code writes does nothing once
 //! link folds its constant stores, so `hd.init` leaves it out and the
-//! module drops it (#1423). A program that allocates keeps the allocator's
-//! init, called from `hd.init`. Leaving out a quiet init is the optimized
-//! link's rewrite, so these programs build optimized.
+//! module drops it (#1423). The allocator's bindings are all
+//! constant-initialized (`module.init.constant`): each has its value
+//! before any statement runs, so `std.rt.alloc` has no init at all, and a
+//! program that allocates keeps the bindings' globals without calling
+//! one. Leaving out a quiet init is the optimized link's rewrite, so
+//! these programs build optimized.
 
 use hd_driver::{Goal, Packages, build_packages};
 use hd_project::MemorySources;
@@ -52,7 +55,6 @@ fn linked(main: &str, checked: bool) -> (Vec<String>, u32) {
 const INIT: &str = "std/rt.alloc/init.init#0";
 
 #[test]
-#[ignore = "#3125: unrelated std global allocation keeps runtime initialization"]
 fn a_program_that_never_allocates_runs_no_allocator_init() {
     let (names, globals) = linked(include_str!("programs/allocator_init/helper.hd"), false);
     assert!(!names.iter().any(|n| n == INIT), "{names:?}");
@@ -62,19 +64,28 @@ fn a_program_that_never_allocates_runs_no_allocator_init() {
     assert_eq!(globals, 0, "{names:?}");
 }
 
+/// `module.init.constant`: the allocator's bindings start with their
+/// values, so a program that allocates has their globals and no
+/// allocator init to call.
 #[test]
-#[ignore = "#3125: allocator init symbol contract regressed"]
-fn a_program_that_allocates_in_a_std_call_runs_the_allocator_init() {
+fn a_program_that_allocates_in_a_std_call_has_the_allocator_bindings_without_an_init() {
     let (names, globals) = linked(include_str!("programs/allocator_init/repeat.hd"), false);
-    assert!(names.iter().any(|n| n == INIT), "{names:?}");
+    assert!(!names.iter().any(|n| n == INIT), "{names:?}");
+    assert!(
+        names.iter().any(|n| n.starts_with("std/rt.alloc/")),
+        "{names:?}"
+    );
     assert!(globals > 0, "{names:?}");
 }
 
+/// `module.init.constant`: a checked program's audit reads the
+/// allocator's bindings, which start with their values, so no allocator
+/// init runs for it either.
 #[test]
-#[ignore = "#3125: checked allocator init symbol contract regressed"]
-fn a_checked_program_keeps_the_allocator_init_its_audit_needs() {
-    let (names, _) = linked(include_str!("programs/allocator_init/helper.hd"), true);
-    assert!(names.iter().any(|n| n == INIT), "{names:?}");
+fn a_checked_program_audits_without_an_allocator_init() {
+    let (names, globals) = linked(include_str!("programs/allocator_init/helper.hd"), true);
+    assert!(!names.iter().any(|n| n == INIT), "{names:?}");
+    assert!(globals > 0, "{names:?}");
 }
 
 /// Instrument the production scan in the supplied std source, so the

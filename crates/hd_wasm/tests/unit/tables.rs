@@ -309,6 +309,58 @@ for(let i=0; i<129; i++) {{
     }
 }
 
+#[test]
+fn indexed_block_prices_preserve_targets_and_fallthrough() {
+    use hd_base::{DefId, NodeIdx};
+    use hd_tir::{
+        BodyKind,
+        inline::{RowCost, lowered_size},
+        ir::{Body, NONE, Tag, TirBuilder},
+    };
+    use hd_types::Ty;
+    use hd_wasm::cost::{Lowered, Shape};
+    use std::cell::Cell;
+
+    struct Count<'a>(Lowered<'a>, Cell<usize>);
+    impl RowCost for Count<'_> {
+        fn row(&self, b: &Body, i: usize, labelled: bool) -> usize {
+            self.1.set(self.1.get() + 1);
+            self.0.row(b, i, labelled)
+        }
+    }
+
+    let cost = Count(
+        Lowered {
+            intrinsic: &|_| None,
+            shape: &|_| Shape::ONE,
+            closure_image: &|_| 0,
+        },
+        Cell::new(0),
+    );
+    let at = NodeIdx::NONE;
+    let mut b = TirBuilder::new(DefId::from_raw(3039), BodyKind::Fn);
+    let root = b.open_block();
+    for label in 0..1000 {
+        let scope = b.open_scope();
+        let block = b.open_block();
+        let nested = (label % 2 == 0).then(|| (b.open_scope(), b.open_block()));
+        b.emit(Tag::Break, label, NONE, Ty::NEVER, at);
+        if let Some((inner, arm)) = nested {
+            let arm = b.close_block(arm, None, Ty::VOID, at);
+            b.close_scope(inner, arm, Ty::VOID, at);
+        }
+        let block = b.close_block(block, None, Ty::VOID, at);
+        b.body_mut().label_inst.push(block.0);
+        b.close_scope(scope, block, Ty::VOID, at);
+    }
+    b.close_block(root, None, Ty::VOID, at);
+    // Each nested exit pays for block, branch and end. Direct exits
+    // fall through for free, as do the unlabelled wrapping blocks.
+    assert_eq!(lowered_size(b.body(), 1500, &cost), Some(1500));
+    assert_eq!(cost.1.get(), b.body().len());
+    assert_eq!(lowered_size(b.body(), 1499, &cost), None);
+}
+
 mod tag_map_prices {
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_tir::{
@@ -344,7 +396,7 @@ mod tag_map_prices {
                 hd_wasm::testing::emit::refs::part_use(b.body(), value.0 as usize),
                 Some(source.0)
             );
-            cost.row(b.body(), value.0 as usize)
+            cost.row(b.body(), value.0 as usize, false)
         };
         assert_eq!(
             price(TagMap::Table(vec![7; 129])),

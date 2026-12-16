@@ -3,9 +3,9 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 20 |     n := sum(nine(), also_nine())
-    i32.const 436 ;; &bytes[4]
+    i32.const 356 ;; &bytes[4]
     i32.load $heap
-    i32.const 436 ;; &bytes[4]
+    i32.const 356 ;; &bytes[4]
     i32.load $heap
     i32.add
     ;; ...

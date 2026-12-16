@@ -1,0 +1,4 @@
+fn half(x: f64) -> string:
+    "${x / 2.0}"
+
+println(half(0.5))

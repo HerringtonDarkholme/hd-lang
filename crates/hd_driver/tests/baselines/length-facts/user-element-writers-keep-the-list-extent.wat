@@ -955,9 +955,9 @@
           local.get $t0
           i32.ge_u
           if
-            i32.const 286 ;; &"index-out-of-bounds"
+            i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 570 ;; &"list index out of bounds"
+            i32.const 520 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -977,9 +977,9 @@
           local.get $t1
           i32.ge_u
           if
-            i32.const 286 ;; &"index-out-of-bounds"
+            i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 570 ;; &"list index out of bounds"
+            i32.const 520 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -999,9 +999,9 @@
           local.get $t2
           i32.ge_u
           if
-            i32.const 286 ;; &"index-out-of-bounds"
+            i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 570 ;; &"list index out of bounds"
+            i32.const 520 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1021,9 +1021,9 @@
           local.get $t3
           i32.ge_u
           if
-            i32.const 286 ;; &"index-out-of-bounds"
+            i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 570 ;; &"list index out of bounds"
+            i32.const 520 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1044,9 +1044,9 @@
           i32.load $heap offset=16
           i32.ge_u
           if
-            i32.const 286 ;; &"index-out-of-bounds"
+            i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 570 ;; &"list index out of bounds"
+            i32.const 520 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)

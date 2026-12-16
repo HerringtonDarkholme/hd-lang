@@ -132,7 +132,7 @@
   )
   (func $byte_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     text.split(",")
-    i32.const 891 ;; &","
+    i32.const 811 ;; &","
     i32.load8_u $heap
     local.tee $t0
     local.get $t0
@@ -154,7 +154,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"impl Iterator[string] for Split.next" (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t7 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t6 i32) (local $t5 i32)
+  (func $"impl Iterator[string] for Split.next" (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t7 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t6 i32) (local $t5 i32) (local $t12 i32)
     ;; (no span)
     local.get $t0
     i32.load8_u $heap offset=44
@@ -177,12 +177,16 @@
         block
           block
             block
-              block
-                local.get $t2
-                i32.const 2
-                i32.sub
-                br_table 2 3 0
-              end
+              local.get $t2
+              i32.const 2
+              i32.sub
+              local.tee $t2
+              i32.eqz
+              br_if 1
+              local.get $t2
+              i32.const 1
+              i32.eq
+              br_if 2
               local.get $t3
               local.set $t4
               br 3
@@ -359,7 +363,14 @@
                   local.get $t2
                   i32.const 2
                   i32.sub
-                  br_table 3 0 1
+                  local.tee $t12
+                  i32.eqz
+                  br_if 3
+                  local.get $t12
+                  i32.const 1
+                  i32.eq
+                  br_if 0
+                  br 1
                 end
                 br 3
               end
@@ -509,7 +520,7 @@
   )
   (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 14 |     text.lines()
-    i32.const 668 ;; &"\n"
+    i32.const 588 ;; &"\n"
     i32.load8_u $heap
     local.tee $t0
     local.get $t0

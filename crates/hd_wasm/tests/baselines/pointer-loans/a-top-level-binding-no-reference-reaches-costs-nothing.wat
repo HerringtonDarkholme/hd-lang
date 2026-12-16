@@ -5,20 +5,6 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "COUNT" (global $COUNT (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $init.init (local $t0 i32)
-    ;; 11 | let mut TOTAL: Sum = Sum { value: +0 }
-    i32.const 20
-    i32.load $heap
-    i32.const 4128768
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    i32.const 24 ;; &TOTAL
-    local.get $t0
-    i32.store $heap
-  )
   (func $held (result i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $r i32)
     ;; 20 |     r := &mut TOTAL.value
     block
@@ -37,7 +23,7 @@
       i32.and
       i32.ne
       if
-        call $rt:panic'2
+        call $rt:panic'1
         unreachable
       end
       i32.const 24 ;; &TOTAL
@@ -56,7 +42,7 @@
       local.get $t1
       i32.ne
       if
-        call $rt:panic'1
+        call $rt:panic'2
         unreachable
       end
       i32.const 24 ;; &TOTAL
@@ -126,7 +112,7 @@
     i32.const 2097152
     i32.and
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     i32.const 24 ;; &TOTAL
@@ -156,7 +142,7 @@
     i32.const 4128768
     i32.and
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     i32.const 24 ;; &TOTAL

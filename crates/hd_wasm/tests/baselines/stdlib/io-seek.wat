@@ -13,7 +13,13 @@
                   block
     ;; (no span)
                     local.get $t0
-                    br_table 0 1 2
+                    i32.eqz
+                    br_if 0
+                    local.get $t0
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   br 3
                 end
@@ -181,7 +187,7 @@
       end
     end
     i32.const 3
-    i32.const 189 ;; &"seek position is outside u64"
+    i32.const 109 ;; &"seek position is outside u64"
     local.set $t4
     local.set $t5
     block
@@ -243,7 +249,13 @@
                   block
     ;; (no span)
                     local.get $t0
-                    br_table 0 1 2
+                    i32.eqz
+                    br_if 0
+                    local.get $t0
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   br 3
                 end
@@ -411,7 +423,7 @@
       end
     end
     i32.const 3
-    i32.const 189 ;; &"seek position is outside u64"
+    i32.const 109 ;; &"seek position is outside u64"
     local.set $t4
     local.set $t5
     block

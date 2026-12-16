@@ -846,6 +846,8 @@ columns! {
         held_args: Col<(u32, u32)>,
         loan_slots: LoanSlots,
         const_inits: Col<(DefId, Ty, [u32; 2])>,
+        const_values: Col<(DefId, Ty, Range32)>,
+        const_words: Col<u32>,
     }
     locations {
         syn: Col<NodeIdx>,
@@ -1490,6 +1492,12 @@ mod tests {
         body.strings = vec!["piece".into()];
         body.label = "label".into();
         body.const_inits = vec![(g, Ty::prim(hd_types::Prim::I64), [7, 0])];
+        body.const_values = vec![(
+            g,
+            Ty::prim(hd_types::Prim::I64),
+            hd_base::Range32::new(0, 3),
+        )];
+        body.const_words = vec![crate::ir::const_value::SCALAR, 7, 0];
         body.cap_local = vec![LocalId::from_raw(0)];
         body.cap_mode = vec![CaptureMode::Shared];
         body.held_args = vec![(1, 0)];
@@ -1520,10 +1528,10 @@ mod tests {
         assert_eq!(
             (checked.len(), hex(&checked), owned.len(), hex(&owned)),
             (
-                317,
-                "2d6052b8db3c44f731cd2e034aea0e05".to_owned(),
-                535,
-                "0512fad5bfcd29821c57abb82fdeb1b9".to_owned()
+                325,
+                "f8014a97bc9242fbcbe802f63f27ff17".to_owned(),
+                571,
+                "263179e19f819eaaca70f6fccf0ec1ec".to_owned()
             )
         );
     }

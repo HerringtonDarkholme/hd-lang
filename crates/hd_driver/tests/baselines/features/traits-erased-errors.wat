@@ -81,7 +81,7 @@
         i32.store $heap offset=4
         i32.const 1
         local.get $t0
-        i32.const 416 ;; &vtable[]
+        i32.const 336 ;; &vtable[]
         return
       end
     end

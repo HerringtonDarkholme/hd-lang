@@ -76,7 +76,7 @@ fn over_ref(xs: &List[string]) -> usize:
 >   %4 = Read copy [$10] : &List[string]
 >   %5 = Retain %4 Value #0 : ()
 >   %6 = NewStruct [%4 0:usize %3] : ListIter[string]
->   %7 = Break L4 %6 : never
+>   %7 = Break L3 %6 : never
 >   %8 = Block - : ListIter[string]
 >   %9 = Scope %8 [] : ListIter[string]
 >   %10 = Store [$2] %9 : ()
@@ -87,7 +87,7 @@ fn over_ref(xs: &List[string]) -> usize:
 >   %15 = Read copy [$7] : usize
 >   %16 = Read copy [$2 .end] : usize
 >   %17 = Prim Ge [%15 %16] : bool
->   %18 = Break L6 - : never
+>   %18 = Break L5 - : never
 >   %19 = Block - : never
 >   %20 = If %17 [%19 -] : ()
 >   %21 = Read copy [$7] : usize
@@ -107,7 +107,7 @@ fn over_ref(xs: &List[string]) -> usize:
 >   %35 = LoanEnd [%24] : ()
 >   %36 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%33) : &string
 >   %37 = Store [$4] %36 : ()
->   %38 = Break L5 - : never
+>   %38 = Break L4 - : never
 >   %39 = Block - : never
 >   %40 = Scope %39 [] : never
 >   %41 = Block - : ()
@@ -115,7 +115,7 @@ fn over_ref(xs: &List[string]) -> usize:
 >   %52 = Block - : ()
 >   %53 = Scope %52 [] : ()
 >   %54 = LoanEnd [$4] : ()
->   %55 = Break L7 - : never
+>   %55 = Break L6 - : never
 >   %56 = Block - : ()
 >   %57 = Scope %56 [] : ()
 >   %58 = Break L0 - : never
@@ -158,7 +158,7 @@ fn over_mut(xs: &mut List[string]) -> void:
 >   %5 = Intrinsic Empty [] : ()
 >   %6 = Read copy [$9] : usize
 >   %7 = NewStruct [%4 0:usize %6] : ListIterMut[string]
->   %8 = Break L3 %7 : never
+>   %8 = Break L2 %7 : never
 >   %9 = Block - : ListIterMut[string]
 >   %10 = Scope %9 [] : ListIterMut[string]
 >   %11 = Store [$1] %10 : ()
@@ -167,7 +167,7 @@ fn over_mut(xs: &mut List[string]) -> void:
 >   %14 = Read copy [$5] : usize
 >   %15 = Read copy [$1 .end] : usize
 >   %16 = Prim Ge [%14 %15] : bool
->   %17 = Break L5 - : never
+>   %17 = Break L4 - : never
 >   %18 = Block - : never
 >   %19 = If %16 [%18 -] : ()
 >   %20 = Read copy [$5] : usize
@@ -187,7 +187,7 @@ fn over_mut(xs: &mut List[string]) -> void:
 >   %34 = LoanEnd [%23] : ()
 >   %35 = Call std/rt.memory/impl[T] Ptr[T].as_mut[string] (%32) : &mut string
 >   %36 = Store [$3] %35 : ()
->   %37 = Break L4 - : never
+>   %37 = Break L3 - : never
 >   %38 = Block - : never
 >   %39 = Scope %38 [] : never
 >   %40 = Block - : ()
@@ -195,7 +195,7 @@ fn over_mut(xs: &mut List[string]) -> void:
 >   %46 = Block - : ()
 >   %47 = Scope %46 [] : ()
 >   %48 = LoanEnd [$3] : ()
->   %49 = Break L6 - : never
+>   %49 = Break L5 - : never
 >   %50 = Block - : ()
 >   %51 = Scope %50 [] : ()
 >   %52 = Break L0 - : never

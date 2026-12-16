@@ -7,14 +7,14 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]" (param i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl Display for bool.to_string" (func $"impl Display for bool.to_string" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].len[u32]" (func $"impl[T] List[T].len[u32]" (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].len[u8]" (func $"impl[T] List[T].len[u8]" (param i32) (result i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -40,7 +40,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 22 funcref))
+  (import "fixture" "table0" (table $table0 21 funcref))
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t8 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t9 i64) (local $t10 i64) (local $t11 i64) (local $t12 i32) (local $t13 i64) (local $t14 i32) (local $t15 i64) (local $t16 i64) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32) (local $t25 i32) (local $t24 i32) (local $t26 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 18 |     disk := $.use(Disk)
     global.get $stack
@@ -154,7 +154,7 @@
             local.set $t4
     ;; 18 |     disk := $.use(Disk)
             i32.const 32
-            i32.const 2
+            i32.const 1
             call $rt:new/class-3
             local.set $t5
     ;; 20 |     let data: List[u8] = [1, 2]
@@ -244,7 +244,7 @@
             local.set $t5
     ;; 18 |     disk := $.use(Disk)
             i32.const 32
-            i32.const 2
+            i32.const 1
             call $rt:new/class-3
             local.set $t5
     ;; 20 |     let data: List[u8] = [1, 2]
@@ -286,7 +286,7 @@
             local.set $t4
     ;; 18 |     disk := $.use(Disk)
             i32.const 32
-            i32.const 3
+            i32.const 2
             call $rt:new/class-3
             local.set $t6
     ;; 21 |     let mut into: List[i32] = [3]
@@ -324,7 +324,7 @@
             local.set $provider1
             local.get $provider1
             i32.const 3
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]"
+            call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
             i32.const 0
             local.set $provider1
             local.get $t6
@@ -369,7 +369,7 @@
             local.set $t6
     ;; 18 |     disk := $.use(Disk)
             i32.const 32
-            i32.const 3
+            i32.const 2
             call $rt:new/class-3
             local.set $provider1
             local.get $t1
@@ -661,7 +661,7 @@
           local.set $provider0
     ;; 18 |     disk := $.use(Disk)
           i32.const 32
-          i32.const 2
+          i32.const 1
           call $rt:new/class-3
           local.set $provider1
           local.get $provider1
@@ -798,7 +798,7 @@
               local.get $provider1
               local.set $t5
               local.get $t5
-              call $"impl[T] List[T].len[u32]"
+              call $"impl[T] List[T].len[u8]"
               local.set $t6
               i32.const 0
               local.set $t5
@@ -1485,7 +1485,7 @@
     local.get $t0
     call $"impl[T] AsSpan[T] for List[T].span_base[i32]"
     local.get $t0
-    call $"impl[T] List[T].len[u32]"
+    call $"impl[T] List[T].len[u8]"
     call $hd:pkg:4a5136287679f55232773dc2d414152a/fill
   )
   (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/write (param $t5 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 f32) (result i32)
@@ -1495,7 +1495,7 @@
     local.get $t2
     call $"impl[T] AsSpan[T] for List[T].span_base[u8]"
     local.get $t2
-    call $"impl[T] List[T].len[u32]"
+    call $"impl[T] List[T].len[u8]"
     local.get $t3
     local.get $t4
     call $hd:pkg:4a5136287679f55232773dc2d414152a/write

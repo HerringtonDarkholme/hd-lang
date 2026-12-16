@@ -43,7 +43,13 @@
               block
                 block
                   local.get $s.0
-                  br_table 3 0 1
+                  i32.eqz
+                  br_if 3
+                  local.get $s.0
+                  i32.const 1
+                  i32.eq
+                  br_if 0
+                  br 1
                 end
                 br 3
               end

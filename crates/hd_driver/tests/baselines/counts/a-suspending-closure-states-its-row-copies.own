@@ -34,7 +34,7 @@ fn make() -> (fn!() -> void $ Clock):
 >   %53 = Block - : i64
 >   %54 = Scope %53 [] : i64
 >   %55 = NewStruct [%54] : Duration
->   %56 = Break L3 %55 : never
+>   %56 = Break L1 %55 : never
 >   %57 = Block - : Duration
 >   %58 = Scope %57 [] : Duration
 >   %59 = Await std/time/sleep[] (%58) : ()

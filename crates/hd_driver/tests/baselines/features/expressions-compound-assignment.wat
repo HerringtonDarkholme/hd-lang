@@ -64,9 +64,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 202 ;; &"index-out-of-bounds"
+      i32.const 122 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 594 ;; &"list index out of bounds"
+      i32.const 514 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -89,7 +89,7 @@
     local.get $i
     i32.const 0
     i32.store $heap offset=4
-    i32.const 618 ;; &"!"
+    i32.const 538 ;; &"!"
     i32.const 1
     call $rt:str_append
     local.set $i

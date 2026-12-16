@@ -674,7 +674,10 @@ lowers their instructions.
   counted address is a whole value.
 - **Matches on enums.** A decision's chain of
   `SwitchTag`s on one value branches once on the tag: two targets that
-  only go to arms are one `br_if`, more are one `br_table`
+  only go to arms are one `br_if`. A normalized index with entries 0
+  and 1 plus a default uses two direct comparisons (#3158), including
+  when entry 2 repeats the default. The index is evaluated once.
+  Larger decisions keep the `br_table`
   (`Em::switch_to_arms`). A match through `&` on a whole enum read only
   to decide and bind parts loads the tag once and each arm's fields where
   the arm binds them (`Em::lazy_borrow`), not every value first. Which

@@ -57,9 +57,9 @@
           local.set $previous.1
           local.get $previous.1
           if
-            i32.const 145 ;; &"index-out-of-bounds"
+            i32.const 65 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 164 ;; &"list index out of bounds"
+            i32.const 84 ;; &"list index out of bounds"
             i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -126,9 +126,9 @@
           local.set $i
           local.get $i
           if
-            i32.const 145 ;; &"index-out-of-bounds"
+            i32.const 65 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 164 ;; &"list index out of bounds"
+            i32.const 84 ;; &"list index out of bounds"
             i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -333,9 +333,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 362 ;; &"index-out-of-bounds"
+      i32.const 282 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 381 ;; &"list index out of bounds"
+      i32.const 301 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -364,9 +364,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 362 ;; &"index-out-of-bounds"
+      i32.const 282 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 381 ;; &"list index out of bounds"
+      i32.const 301 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -423,9 +423,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 362 ;; &"index-out-of-bounds"
+      i32.const 282 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 381 ;; &"list index out of bounds"
+      i32.const 301 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)

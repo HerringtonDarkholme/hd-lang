@@ -4,8 +4,8 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $"impl Node for Branch.walk" (param $self i32) (local $t4 i32) (local $t6 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32)
     ;; 24 |         self.left.walk()
     local.get $self

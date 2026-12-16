@@ -33,7 +33,7 @@
         local.set $items
         br 1
       end
-      i32.const 513 ;; &"map inserted key is absent"
+      i32.const 463 ;; &"map inserted key is absent"
       i32.const 26
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -76,7 +76,7 @@
         local.set $items
         br 1
       end
-      i32.const 513 ;; &"map inserted key is absent"
+      i32.const 463 ;; &"map inserted key is absent"
       i32.const 26
       i32.const 1
       call_indirect $table0 (param i32 i32)

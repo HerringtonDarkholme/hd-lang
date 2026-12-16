@@ -166,9 +166,9 @@
   (func $two (result i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 17 |     .Both("a", "b")
     block
-      i32.const 432 ;; &"a"
+      i32.const 352 ;; &"a"
       i32.const 1
-      i32.const 433 ;; &"b"
+      i32.const 353 ;; &"b"
       i32.const 1
       local.set $t0
       local.set $t1
@@ -268,7 +268,7 @@
   (func $speaker (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 47 |     .Talks(box(User { name: "a" }), 1)
     block
-      i32.const 432 ;; &"a"
+      i32.const 352 ;; &"a"
       i32.const 1
       local.set $t0
       local.set $t1
@@ -291,7 +291,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 392 ;; &vtable[rt:dyn_slot]
+      i32.const 312 ;; &vtable[rt:dyn_slot]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -325,7 +325,7 @@
               local.set $t3
               i32.const 0
               local.set $t2
-              i32.const 408
+              i32.const 328
               local.set $t3
               br 1
             else

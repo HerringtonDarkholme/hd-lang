@@ -140,7 +140,7 @@ fn total(f: Field, times: i64) -> i64:
 >   %11 = Read copy [$9 .end] : i64
 >   %12 = Read copy [$9 .inclusive] : bool
 >   %13 = NewStruct [%10 %11 %12 %9] : RangeIter[i64]
->   %14 = Break L3 %13 : never
+>   %14 = Break L2 %13 : never
 >   %15 = Block - : RangeIter[i64]
 >   %16 = Scope %15 [] : RangeIter[i64]
 >   %17 = Store [$3] %16 : ()
@@ -149,7 +149,7 @@ fn total(f: Field, times: i64) -> i64:
 >   %20 = Read copy [$3 .at] : i64
 >   %21 = Read copy [$3 .end] : i64
 >   %22 = Prim Ge [%20 %21] : bool
->   %23 = Break L5 - : never
+>   %23 = Break L4 - : never
 >   %24 = Block - : never
 >   %25 = If %22 [%24 -] : ()
 >   %26 = Read copy [$3 .at] : i64
@@ -157,7 +157,7 @@ fn total(f: Field, times: i64) -> i64:
 >   %28 = Prim Add [%26 %27] : i64
 >   %29 = Store [$3 .at] %28 : ()
 >   %30 = Block - : ()
->   %31 = Break L4 - : never
+>   %31 = Break L3 - : never
 >   %32 = Block - : never
 >   %33 = Scope %32 [] : never
 >   %34 = Block - : ()
@@ -184,7 +184,7 @@ fn total(f: Field, times: i64) -> i64:
 >   %58 = Scope %57 [] : ()
 >   %82 = Block - : ()
 >   %83 = Scope %82 [] : ()
->   %84 = Break L6 - : never
+>   %84 = Break L5 - : never
 >   %85 = Block - : ()
 >   %86 = Scope %85 [] : ()
 >   %87 = Break L0 - : never

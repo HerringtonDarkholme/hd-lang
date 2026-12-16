@@ -36,6 +36,8 @@ pub(crate) struct BodyFacts {
     pub(super) cell_stores: Arc<[u32]>,
     pub(super) closures: Vec<Option<usize>>,
     pub(super) transfers: Arc<HashMap<(u32, u32), u32>>,
+    /// Each local some `Store` writes (`Em::released_locals`).
+    pub(super) stored_locals: Arc<[bool]>,
 }
 
 /// One census per final body, rather than one per emitted closure.
@@ -65,6 +67,7 @@ impl BodyFacts {
         let mut closures = vec![None; b.sub_root.len()];
         let mut break_counts = vec![0; b.label_inst.len()];
         let mut has_guards = false;
+        let mut stored_locals = vec![false; b.local_ty.len()];
         // Cost: the same census, retaining TIR's existing u32 ordinals.
         // The inclusive range covers the full ID domain, without overflow.
         for id in (0..=u32::MAX).take(b.len()) {
@@ -84,6 +87,11 @@ impl BodyFacts {
             }
             if b.tags[i] == hd_tir::ir::Tag::Break {
                 break_counts[b.data[i][0] as usize] += 1;
+            }
+            if b.tags[i] == hd_tir::ir::Tag::Store
+                && let hd_tir::ir::Root::Local(l) = b.view(b.data[i][0]).root
+            {
+                stored_locals[l as usize] = true;
             }
             if b.tags[i] == hd_tir::ir::Tag::Closure {
                 closures[b.data[i][0] as usize].get_or_insert(i);
@@ -113,6 +121,7 @@ impl BodyFacts {
             storage,
             cell_stores,
             transfers: Arc::new(transfers),
+            stored_locals: stored_locals.into(),
             recursive,
             uses: Arc::new(UseFacts::new(
                 b,

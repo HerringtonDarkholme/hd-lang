@@ -2075,11 +2075,16 @@ pub fn price_of(sku: string) -> i32:
 4. r[module.init.constant] A top-level binding is **constant-initialized** when all of these hold. A failed evaluation of its `e`, such as an overflow or a division by zero, is an error. Error: `const-evaluation-failed`.
    - Its statement binds one name with `x := e` or `let [mut] x[: T] = e`, and is not the inner binding of a chain `a := b := e`.
    - It is not in a REPL input.
-   - Its type is an integer type, `bool` or `char`.
-   - `e` is a constant expression: literals, parentheses, the unary operators `-`, `+`, `~` and `!`, the arithmetic, bitwise, shift, comparison and logical operators, and names of the module's `:=` bindings. It is evaluated as [`types.generic.const.evaluate`](04-type-system.md#r-types.generic.const.evaluate) evaluates a const argument.
+   - `e` is a constant value of the binding's type. A **constant value** is one of these:
+     - a constant expression of an integer type, `bool` or `char`: literals, parentheses, the unary operators `-`, `+`, `~` and `!`, the arithmetic, bitwise, shift, comparison and logical operators, and names of the module's `:=` bindings. It is evaluated as [`types.generic.const.evaluate`](04-type-system.md#r-types.generic.const.evaluate) evaluates a const argument;
+     - a list literal of type `List[T]` with no spread, whose items are constant expressions of such a `T`, or none;
+     - `box(v)` of a constant value `v`, of a shared counted reference type `*T`;
+     - a struct literal that names every field, with no spread, whose fields are constant values.
    - Such a binding has its value before any statement of any module runs, and its statement does nothing when it runs. No statement of a cycle waits for it.
    - A test's re-initialization gives a written one its value back before the statements run again.
-   - A binding of a float, a string or another type stays an ordinary statement, as does one whose initializer is not a constant expression.
+   - A binding of a float, a string or another type stays an ordinary statement, as does one whose initializer is not a constant value.
+   - A constant list's items, and a boxed constant, are in static memory, made once for the program. No count changes a boxed constant, and it is never freed. A list grows off its static items as it grows off any other room. A write to an item changes the item in place.
+   - A constant-initialized binding of a list, a box or a struct gets its value when the initialization of its module's cycle starts, as one in a static slot does.
    - A constant-initialized binding in a static slot gets its value when the initialization of its module's cycle starts, before any statement of the cycle runs, and not before every module's. A binding has a static slot when a reference refers to it, in a threaded program, or in a session.
 5. r[module.init.cycle.stuck] When statements remain and none of them is ready, they form an initialization cycle, which is an error. Error: `top-level-read-before-initialization`.
 

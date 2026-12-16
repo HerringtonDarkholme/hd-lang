@@ -305,6 +305,8 @@ pub fn init_segment(body: &Body, item: DefId, insts: std::ops::Range<u32>) -> Bo
     // The driver starts only a module's first run at 0.
     if insts.start != 0 {
         b.const_inits.clear();
+        b.const_values.clear();
+        b.const_words.clear();
     }
     let kids: Vec<u32> = b
         .record(b.data[root][0])
@@ -1173,50 +1175,168 @@ impl Ck<'_, '_> {
     /// Whether binding `def` of type `t` is constant-initialized
     /// (`module.init.constant`): `rhs` is a constant expression of a
     /// scalar type other than a float or a string, as a const generic
-    /// argument is (`types.generic.const.evaluate`). The body then gives
+    /// argument is (`types.generic.const.evaluate`), or a constant value
+    /// of a type made of several ([`Ck::const_tree`]). The body then gives
     /// the binding that value before any statement runs, and stores none.
     /// An evaluation that fails, as an overflow does, is an error; a
     /// literal out of its type's range already has its own. Only the
     /// statement's own binding asks, so its literals take their types now
     /// as the statement's end would.
     fn const_init(&mut self, def: DefId, t: Ty, rhs: NodeRef<'_>) -> bool {
-        use hd_resolve::const_eval::{ConstName, const_initializer};
         if !self.init_vars.1 {
             return false;
         }
         self.close_literals(self.init_vars.0);
         let pool = self.pool();
-        let hd_types::TyData::Prim(want) = pool.get(self.infer.resolve(pool, t)) else {
+        let t = self.infer.resolve(pool, t);
+        if !matches!(pool.get(t), hd_types::TyData::Prim(_)) {
+            let mut words = Vec::new();
+            if self.const_tree(rhs, t, &mut words).is_none() {
+                return false;
+            }
+            let b = self.b.body_mut();
+            let start = u32::try_from(b.const_words.len()).unwrap_or(u32::MAX);
+            let len = u32::try_from(words.len()).unwrap_or(u32::MAX);
+            b.const_words.extend(words);
+            b.const_values
+                .push((def, t, hd_base::Range32::new(start, len)));
+            self.cx.init.borrow_mut().constant.insert(def);
+            return true;
+        }
+        let mut words = Vec::new();
+        if self.const_tree(rhs, t, &mut words).is_none() {
+            return false;
+        }
+        let [_, lo, hi] = words[..] else {
             return false;
         };
+        self.b.body_mut().const_inits.push((def, t, [lo, hi]));
+        self.cx.init.borrow_mut().constant.insert(def);
+        true
+    }
+
+    /// Appends the words of the constant value of `n` of type `t`
+    /// (`module.init.constant`, [`hd_tir::ir::const_value`]), or `None`
+    /// when `n` is not one: a constant expression of an integer type,
+    /// `bool` or `char`; a list literal of such values, or an empty one,
+    /// of type `List[T]`, without spreads; a `box` of a constant value of
+    /// a shared counted reference type `*T`; or a struct literal of
+    /// constant values that names each field, without a spread. Cost: one
+    /// visit of each node of `n`.
+    fn const_tree(&mut self, n: NodeRef<'_>, t: Ty, out: &mut Vec<u32>) -> Option<()> {
+        use hd_tir::ir::const_value::{BOX, FIELDS, LIST, SCALAR};
+        use hd_types::TyData;
+        let mut n = n;
+        while n.kind() == SyntaxKind::ParenExpr {
+            n = n.children().next()?;
+        }
+        let pool = self.pool();
+        let t = self.infer.resolve(pool, t);
+        match pool.get(t) {
+            TyData::Prim(want) => {
+                let bits = self.const_scalar(n, want)?;
+                #[expect(clippy::cast_possible_truncation, reason = "the value's two words")]
+                out.extend([SCALAR, bits as u32, (bits >> 32) as u32]);
+            }
+            TyData::Adt(AdtId::Declared(def), args)
+                if def == self.cx.names.known.list && n.kind() == SyntaxKind::ListExpr =>
+            {
+                let elem = self.infer.resolve(pool, *pool.list_items(args).first()?);
+                let items: Vec<NodeRef<'_>> = n.children().collect();
+                if items.iter().any(|i| i.kind() == SyntaxKind::SpreadExpr) {
+                    return None;
+                }
+                out.extend([LIST, u32::try_from(items.len()).ok()?]);
+                if items.is_empty() {
+                    return Some(());
+                }
+                let TyData::Prim(want) = pool.get(elem) else {
+                    return None;
+                };
+                for item in items {
+                    let bits = self.const_scalar(item, want)?;
+                    #[expect(clippy::cast_possible_truncation, reason = "the value's two words")]
+                    out.extend([bits as u32, (bits >> 32) as u32]);
+                }
+            }
+            TyData::Ref {
+                inner,
+                mutable: false,
+                counted: true,
+            } if n.kind() == SyntaxKind::CallExpr => {
+                let [callee, args] = n.parts();
+                let name = match callee.kind() {
+                    SyntaxKind::TypeArgsExpr => callee.children().next()?,
+                    _ => callee,
+                };
+                let core = DefId::from_raw(self.cx.names.known.core_module.raw());
+                let boxed = self.cx.names.member(core, hd_intern::PathKind::Item, "box");
+                if name.kind() != SyntaxKind::NameExpr
+                    || self.cx.src.text(self.cx.src.first(name)) != "box"
+                    || !self.standard_name("box", boxed, self.cx.src.span(name).lo)
+                {
+                    return None;
+                }
+                let [arg] = args.children().collect::<Vec<_>>()[..] else {
+                    return None;
+                };
+                if arg.kind() != SyntaxKind::Argument {
+                    return None;
+                }
+                out.push(BOX);
+                self.const_tree(arg.children().next()?, inner, out)?;
+            }
+            TyData::Adt(AdtId::Declared(def), args) if n.kind() == SyntaxKind::DataExpr => {
+                let Some(ItemData::Struct(fields, _)) =
+                    self.cx.lookup.item(def).map(|i| i.data.clone())
+                else {
+                    return None;
+                };
+                let inits: Vec<NodeRef<'_>> = n.children().skip(1).collect();
+                if inits.len() != fields.len()
+                    || inits.iter().any(|f| f.kind() != SyntaxKind::DataFieldInit)
+                {
+                    return None;
+                }
+                let targs = pool.list_items(args).to_vec();
+                out.extend([FIELDS, u32::try_from(fields.len()).ok()?]);
+                for f in &fields {
+                    let init = inits.iter().find(|i| self.sym_of(**i) == f.name)?;
+                    let value = init.children().next()?;
+                    let ft = pool.subst_owner(f.ty, def, &targs);
+                    self.const_tree(value, ft, out)?;
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// The bits of constant expression `n` of scalar type `want`, as
+    /// [`Ck::const_tree`] takes them: `None` for a float, a string or an
+    /// expression that is not constant. A failed evaluation is an error.
+    fn const_scalar(&mut self, n: NodeRef<'_>, want: hd_types::Prim) -> Option<u64> {
+        use hd_resolve::const_eval::{ConstName, const_initializer};
         if want.is_float() || want == hd_types::Prim::String {
-            return false;
+            return None;
         }
         let src = self.cx.src;
         let tops = self.cx.init.borrow_mut().top_bindings(&src);
         let mut lookup = |name: &str, _: bool| tops.get(&src, name).unwrap_or(ConstName::Runtime);
-        match const_initializer(&src, rhs, want, &mut lookup) {
-            Ok(Some(v)) => {
-                let bits = v.bits();
-                #[expect(clippy::cast_possible_truncation, reason = "the value's two words")]
-                let words = [bits as u32, (bits >> 32) as u32];
-                let t = pool.intern_ty(&hd_types::TyData::Prim(want));
-                self.b.body_mut().const_inits.push((def, t, words));
-                self.cx.init.borrow_mut().constant.insert(def);
-                true
-            }
-            Ok(None) => false,
+        match const_initializer(&src, n, want, &mut lookup) {
+            Ok(Some(v)) => Some(v.bits()),
+            Ok(None) => None,
             Err(e) => {
-                let mut n = rhs;
+                let mut at = n;
                 while let (SyntaxKind::ParenExpr | SyntaxKind::UnaryExpr, Some(k)) =
-                    (n.kind(), n.children().next())
+                    (at.kind(), at.children().next())
                 {
-                    n = k;
+                    at = k;
                 }
-                if n.kind() != SyntaxKind::LiteralExpr {
-                    self.err(e.code, rhs, &e.message);
+                if at.kind() != SyntaxKind::LiteralExpr {
+                    self.err(e.code, n, &e.message);
                 }
-                false
+                None
             }
         }
     }

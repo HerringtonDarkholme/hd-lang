@@ -48,9 +48,9 @@
         local.get $points.len
         i32.ge_u
         if
-          i32.const 784 ;; &"index-out-of-bounds"
+          i32.const 704 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 803 ;; &"list index out of bounds"
+          i32.const 723 ;; &"list index out of bounds"
           i32.const 24
           i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -85,7 +85,14 @@
                 block
                   local.get $t0
                   i32.load8_u $heap offset=8
-                  br_table 0 1 2 2
+                  local.tee $value
+                  i32.eqz
+                  br_if 0
+                  local.get $value
+                  i32.const 1
+                  i32.eq
+                  br_if 1
+                  br 2
                 end
                 block
                   block
@@ -198,9 +205,9 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 784 ;; &"index-out-of-bounds"
+            i32.const 704 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 803 ;; &"list index out of bounds"
+            i32.const 723 ;; &"list index out of bounds"
             i32.const 24
             i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -235,7 +242,14 @@
                   block
                     local.get $t0
                     i32.load8_u $heap offset=8
-                    br_table 0 1 2 2
+                    local.tee $key
+                    i32.eqz
+                    br_if 0
+                    local.get $key
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   block
                     block
@@ -311,7 +325,14 @@
                   block
                     local.get $t0
                     i32.load8_u $heap offset=24
-                    br_table 0 1 2 2
+                    local.tee $value
+                    i32.eqz
+                    br_if 0
+                    local.get $value
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   block
                     block
@@ -385,9 +406,9 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 784 ;; &"index-out-of-bounds"
+            i32.const 704 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 803 ;; &"list index out of bounds"
+            i32.const 723 ;; &"list index out of bounds"
             i32.const 24
             i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -403,9 +424,9 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 784 ;; &"index-out-of-bounds"
+            i32.const 704 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 803 ;; &"list index out of bounds"
+            i32.const 723 ;; &"list index out of bounds"
             i32.const 24
             i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -436,7 +457,14 @@
                   block
                     local.get $t0
                     i32.load8_u $heap offset=8
-                    br_table 0 1 2 2
+                    local.tee $key
+                    i32.eqz
+                    br_if 0
+                    local.get $key
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   block
                     block
@@ -497,9 +525,9 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 784 ;; &"index-out-of-bounds"
+            i32.const 704 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 803 ;; &"list index out of bounds"
+            i32.const 723 ;; &"list index out of bounds"
             i32.const 24
             i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -526,7 +554,14 @@
                   block
                     local.get $t0
                     i32.load8_u $heap offset=24
-                    br_table 0 1 2 2
+                    local.tee $value
+                    i32.eqz
+                    br_if 0
+                    local.get $value
+                    i32.const 1
+                    i32.eq
+                    br_if 1
+                    br 2
                   end
                   block
                     block
@@ -632,9 +667,9 @@
         local.get $entries.len
         i32.ge_u
         if
-          i32.const 784 ;; &"index-out-of-bounds"
+          i32.const 704 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 803 ;; &"list index out of bounds"
+          i32.const 723 ;; &"list index out of bounds"
           i32.const 24
           i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -669,7 +704,14 @@
                 block
                   local.get $t0
                   i32.load8_u $heap offset=8
-                  br_table 0 1 2 2
+                  local.tee $value
+                  i32.eqz
+                  br_if 0
+                  local.get $value
+                  i32.const 1
+                  i32.eq
+                  br_if 1
+                  br 2
                 end
                 block
                   block
@@ -787,9 +829,9 @@
         local.get $points.len
         i32.ge_u
         if
-          i32.const 784 ;; &"index-out-of-bounds"
+          i32.const 704 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 803 ;; &"list index out of bounds"
+          i32.const 723 ;; &"list index out of bounds"
           i32.const 24
           i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -900,9 +942,9 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 784 ;; &"index-out-of-bounds"
+            i32.const 704 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 803 ;; &"list index out of bounds"
+            i32.const 723 ;; &"list index out of bounds"
             i32.const 24
             i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1010,9 +1052,9 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 784 ;; &"index-out-of-bounds"
+            i32.const 704 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 803 ;; &"list index out of bounds"
+            i32.const 723 ;; &"list index out of bounds"
             i32.const 24
             i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1028,9 +1070,9 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 784 ;; &"index-out-of-bounds"
+            i32.const 704 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 803 ;; &"list index out of bounds"
+            i32.const 723 ;; &"list index out of bounds"
             i32.const 24
             i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1085,9 +1127,9 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 784 ;; &"index-out-of-bounds"
+            i32.const 704 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 803 ;; &"list index out of bounds"
+            i32.const 723 ;; &"list index out of bounds"
             i32.const 24
             i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1183,9 +1225,9 @@
         local.get $entries.len
         i32.ge_u
         if
-          i32.const 784 ;; &"index-out-of-bounds"
+          i32.const 704 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 803 ;; &"list index out of bounds"
+          i32.const 723 ;; &"list index out of bounds"
           i32.const 24
           i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)

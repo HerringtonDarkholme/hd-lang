@@ -3,4 +3,4 @@ exit: 3
 -- stdout
 within the budget: true
 -- stderr
-panic: count-audit: retain of the freed block at 9371728
+panic: count-audit: retain of the freed block at 8912976

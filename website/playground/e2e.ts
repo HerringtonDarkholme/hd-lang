@@ -128,6 +128,13 @@ async function wholeWat(page: Page, preview: string, id: string): Promise<string
   return whole;
 }
 
+/** A first visit opens the reminders example from the shared catalogue. */
+async function checkDefaultExample(page: Page): Promise<void> {
+  const source = join(import.meta.dirname, "../../examples/effects-in-signature.hd");
+  const firstLine = readFileSync(source, "utf8").split("\n")[0];
+  assert.equal(await page.locator(".cm-line").first().textContent(), firstLine);
+}
+
 // A UI reporting fixture, independent from the public task catalogue.
 const RUNTIME_PANIC_SOURCE = [
   "fn average(total: i32, count: i32) -> i32: total / count",
@@ -323,6 +330,10 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     await page.context().close();
   });
 
+  await step("an unedited example is stored by id; an edit stores the text", () =>
+    exampleStorage(openPage),
+  );
+
   await step("the WAT view shows the module, copies, downloads, and reports errors", async () => {
     const source =
       'pub fn main() -> void $ Console:\n    println("WAT fixture")\n    println(42)\n';
@@ -335,12 +346,12 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     await module.waitFor();
     const text = (await module.textContent()) ?? "";
     assert.ok(text.startsWith("(module"), text.slice(0, 40));
-    assert.match(text, /\(func \$playground\/main\/main#0 /);
+
     for (const kind of ["keyword", "instruction", "type", "name", "string", "number"]) {
       assert.ok((await page.locator(`.wat-code .wat-${kind}`).count()) > 0, kind);
     }
-    const main = page.locator(".wat-line", { hasText: "(func $playground/main/main#0 " }).first();
-    assert.equal(await main.locator(".wat-keyword").first().textContent(), "func");
+    const definition = page.locator(".wat-line", { hasText: /^\s*\(func / }).first();
+    assert.equal(await definition.locator(".wat-keyword").first().textContent(), "func");
     if (screenshots) {
       await page.screenshot({ path: join(screenshots, "desktop-wat.png") });
     }
@@ -348,6 +359,7 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     await page.getByText("WAT copied").waitFor();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.ok(copied.startsWith("(module"));
+    assert.match(copied, /\(func \$playground\/main\/main#0 /);
     // The view shows at most the first 10,000 lines; the copy has them all.
     const copiedLines = copied.replace(/\n$/, "").split("\n").length;
     assert.equal(await page.locator(".wat-line").count(), Math.min(copiedLines, 10_000));
@@ -357,6 +369,7 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
       page.click("#wat-download"),
     ]);
     assert.equal(download.suggestedFilename(), "main.wat");
+    assert.equal(await readStreamText(await download.createReadStream()), copied);
     // A type error replaces the module with its diagnostics.
     const broken = code('pub fn main() -> void:\n    let x: i32 = "no"\n');
     await page.evaluate((hash) => (location.hash = hash), broken);
@@ -417,11 +430,7 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
 
   await step("dark mode and a phone-width layout", async () => {
     const page = await openPage("", "dark");
-    // A first visit opens the home page's welcome example.
-    assert.equal(
-      await page.locator(".cm-line").first().textContent(),
-      "# Effects you can review. Tests without mocks.",
-    );
+    await checkDefaultExample(page);
     await assertBackgroundToken(page.locator("body"), "--editor-bg", "dark");
     await page.setViewportSize({ width: 375, height: 740 });
     const overflow = await page.evaluate(
@@ -465,6 +474,23 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
  * The default profile's traits a browser provides, `Clock` and `Random`,
  * run; a `main` that needs another stops before it runs.
  */
+/** An unedited example is stored by its id, so a later visit opens today's version; an edit stores the text. */
+async function exampleStorage(openPage: () => Promise<Page>): Promise<void> {
+  const page = await openPage();
+  const saved = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("hd-playground-project") ?? "null"));
+  await page.selectOption("#examples", "contracts");
+  assert.deepEqual(await saved(), { example: "contracts" });
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" # edited");
+  await page.waitForFunction(() =>
+    (localStorage.getItem("hd-playground-project") ?? "").includes("# edited"),
+  );
+  assert.equal(typeof (await saved()).files, "object");
+  await page.context().close();
+}
+
 async function hostCapabilities(
   openPage: (hash?: string) => Promise<Page>,
   code: (source: string) => string,

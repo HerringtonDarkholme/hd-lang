@@ -34,10 +34,17 @@ fn voids(b: &mut Body) -> bool {
         || !b.exit_tree.is_empty()
         || !b.exits.is_empty()
         || !b.exit_empty.is_empty()
-        || !b.tags.contains(&Tag::Break)
+        || b.label_inst.is_empty()
     {
         return false;
     }
+    let mut used = vec![false; b.label_inst.len()];
+    let redirected = b.tags.contains(&Tag::Break) && redirect(b, &mut used);
+    used.fill(false);
+    clear_unused(b, &mut used) || redirected
+}
+
+fn redirect(b: &mut Body, used: &mut [bool]) -> bool {
     let n = b.len();
     let topo = Topology::new(b);
     let nest = Nest::new(b, &topo);
@@ -76,7 +83,6 @@ fn voids(b: &mut Body) -> bool {
     // protect a decision with two arms that can leave their arm, including
     // nested explicit transfers; no payload-join layout is reordered.
     // Reuse this label bitmap for surviving uses after threading.
-    let mut used = vec![false; b.label_inst.len()];
     let mut escape = vec![NONE; n];
     for &r in nest.preorder().iter().rev() {
         charge(1);
@@ -214,11 +220,15 @@ fn voids(b: &mut Body) -> bool {
             }
         }
     }
-    if !changed {
-        return false;
-    }
-    used.fill(false);
-    for i in 0..n {
+    changed
+}
+
+// Folding or DCE can remove the last edge even without a redirect.
+// Loop labels also name implicit backedges. Keep those and every scope.
+// cost: one census of both operand slots per row, one label scan and
+// at most one linear compaction, reusing the forwarding bitmap.
+fn clear_unused(b: &mut Body, used: &mut [bool]) -> bool {
+    for i in 0..b.len() {
         charge(1);
         let (a, z) = b.tags[i].operands();
         for (op, word) in [a, z].into_iter().zip(b.data[i]) {
@@ -227,14 +237,18 @@ fn voids(b: &mut Body) -> bool {
             }
         }
     }
+    let mut removed = false;
     for (l, target) in b.label_inst.iter_mut().enumerate() {
         charge(1);
-        if route[l] != u32_of(l) && !used[l] {
+        if !used[l] && *target != NONE && b.tags[*target as usize] == Tag::Block {
+            removed = true;
             *target = NONE;
         }
     }
-    hd_tir::own::compact_labels(b);
-    true
+    if removed {
+        hd_tir::own::compact_labels(b);
+    }
+    removed
 }
 
 fn find(parent: &mut [u32], mut at: u32) -> u32 {
@@ -406,6 +420,56 @@ mod tests {
             b.finish(root, &[]).expect("checked void forwarding chain"),
             outer_block,
         )
+    }
+
+    #[test]
+    fn abandoned_labels_compact_linearly_without_redirects() -> Result<(), String> {
+        for size in [100, 1000] {
+            for live in [false, true] {
+                let mut b = TirBuilder::new(DefId::from_raw(92), BodyKind::Fn);
+                let root = b.open_block();
+                for _ in 0..size {
+                    let scope = b.open_scope();
+                    let block = b.open_block();
+                    let block = b.close_block(block, None, Ty::VOID, AT);
+                    b.body_mut().label_inst.push(block.0);
+                    b.close_scope(scope, block, Ty::VOID, AT);
+                }
+                let mut kept = Vec::new();
+                if live {
+                    let scope = b.open_scope();
+                    let block = b.open_block();
+                    b.emit(Tag::Break, u32_of(size), NONE, Ty::NEVER, AT);
+                    let block = b.close_block(block, None, Ty::VOID, AT);
+                    b.body_mut().label_inst.push(block.0);
+                    kept.push(block.0);
+                    b.close_scope(scope, block, Ty::VOID, AT);
+                }
+                let mark = b.open_loop();
+                let block = b.open_block();
+                let block = b.close_block(block, None, Ty::VOID, AT);
+                kept.push(b.close_loop(mark, block, Ty::VOID, AT).0);
+                let root = b.close_block(root, None, Ty::VOID, AT);
+                let mut body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+                let tags = body.tags.clone();
+                WORK.with(|w| w.set(0));
+                assert!(run(&mut body)?);
+                let work = WORK.with(std::cell::Cell::get);
+                assert!((body.len() + size..128 * body.len()).contains(&work));
+                assert_eq!(body.tags, tags);
+                assert_eq!(body.label_inst, kept);
+                if live {
+                    let row = body
+                        .tags
+                        .iter()
+                        .position(|&t| t == Tag::Break)
+                        .ok_or("lost break")?;
+                    assert_eq!(body.data[row][0], 0);
+                }
+                assert!(!run(&mut body)?);
+            }
+        }
+        Ok(())
     }
 
     #[test]

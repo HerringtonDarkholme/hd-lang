@@ -44,6 +44,7 @@ pub(crate) use borrow::lent_receiver_reads;
 pub(crate) use hd_tir::own::pointer::LoanSite;
 pub(crate) use hd_tir::own::pointer::global_root;
 mod closure;
+mod const_value;
 pub(crate) mod control;
 mod count;
 mod ctx;
@@ -1300,6 +1301,9 @@ struct Em<'i, 'a, 'm> {
     short_holders: hd_base::HashSet<u32>,
     /// Each TIR local's locals.
     locals: HashMap<usize, Vec<u32>>,
+    /// The TIR locals some `Store` writes. Only such a local can hold a
+    /// count at a release emitted before its first store, in a loop.
+    stored_locals: std::sync::Arc<[bool]>,
     /// The providers in scope: each key's data and vtable locals.
     providers: Vec<(Ty, [u32; 2])>,
     /// Checked whole-key provider operand index, built once per call.
@@ -1618,6 +1622,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             short_origins: hd_base::HashSet::default(),
             short_holders: hd_base::HashSet::default(),
             locals: HashMap::default(),
+            stored_locals: std::sync::Arc::clone(&facts.stored_locals),
             providers: Vec::new(),
             call_provider_pairs: HashMap::default(),
             provider_owners: HashMap::default(),
@@ -2232,7 +2237,8 @@ impl Em<'_, '_, '_> {
     /// A switch on enum value `a` (#1422 step 11): `SwitchTag` `i` and
     /// the ones its `else` chains to on the same value branch once on the
     /// tag. In a match's decision, two targets that only go to arms are
-    /// one `br_if`; three or more are one `br_table` on the tag less the
+    /// one `br_if`; a pair of tests plus a default uses direct branches
+    /// where possible. Larger decisions use a `br_table` on the tag less the
     /// smallest case (one per window of a span wider than V8 allows,
     /// [`Em::br_tables`]), each target's block after it, its default the
     /// last `else`, or the last case where that `else` is `unreachable`

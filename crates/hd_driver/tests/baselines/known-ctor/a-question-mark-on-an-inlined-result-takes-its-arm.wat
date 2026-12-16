@@ -694,7 +694,7 @@
     if
     ;; 34 |         return .Err("big")
       i32.const 1
-      i32.const 438 ;; &"big"
+      i32.const 358 ;; &"big"
       i32.const 3
       i64.const 3
       return
@@ -926,7 +926,7 @@
       local.get $t0
       return
     end
-    i32.const 441 ;; &"none"
+    i32.const 361 ;; &"none"
     local.set $r.0
     local.get $r.0
     i32.const 4

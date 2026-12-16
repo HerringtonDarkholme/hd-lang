@@ -35,7 +35,7 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   local $40 self: Range[usize] [read]
 >   %0 = Block - : ()
 >   %1 = Read copy [*$2 .len] : usize
->   %2 = Break L18 %1 : never
+>   %2 = Break L17 %1 : never
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
 >   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
@@ -47,7 +47,7 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   %14 = Read copy [$40 .end] : usize
 >   %15 = Read copy [$40 .inclusive] : bool
 >   %16 = NewStruct [%13 %14 %15 %12] : RangeIter[usize]
->   %17 = Break L17 %16 : never
+>   %17 = Break L16 %16 : never
 >   %18 = Block - : RangeIter[usize]
 >   %19 = Scope %18 [] : RangeIter[usize]
 >   %20 = Store [$4] %19 : ()
@@ -56,7 +56,7 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   %23 = Read copy [$4 .at] : usize
 >   %24 = Read copy [$4 .end] : usize
 >   %25 = Prim Ge [%23 %24] : bool
->   %26 = Break L20 - : never
+>   %26 = Break L19 - : never
 >   %27 = Block - : never
 >   %28 = If %25 [%27 -] : ()
 >   %29 = Read copy [$4 .at] : usize
@@ -67,7 +67,7 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   %34 = Store [$4 .at] %33 : ()
 >   %35 = Read copy [$38] : usize
 >   %36 = Store [$6] %35 : ()
->   %37 = Break L19 - : never
+>   %37 = Break L18 - : never
 >   %38 = Block - : never
 >   %39 = Scope %38 [] : never
 >   %40 = Block - : ()
@@ -95,7 +95,7 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   %65 = Scope %64 [] : ()
 >   %214 = Block - : ()
 >   %215 = Scope %214 [] : ()
->   %216 = Break L21 - : never
+>   %216 = Break L20 - : never
 >   %217 = Block - : ()
 >   %218 = Scope %217 [] : ()
 >   %219 = Break L0 - : never

@@ -2742,8 +2742,8 @@ impl Env<'_> {
 }
 
 impl hd_tir::inline::RowCost for Env<'_> {
-    fn row(&self, body: &Body, i: usize) -> usize {
-        self.with_lowered(|l| hd_tir::inline::RowCost::row(l, body, i))
+    fn row(&self, body: &Body, i: usize, labelled: bool) -> usize {
+        self.with_lowered(|l| hd_tir::inline::RowCost::row(l, body, i, labelled))
     }
 
     fn slot_access(&self, body: &Body, i: usize) -> usize {

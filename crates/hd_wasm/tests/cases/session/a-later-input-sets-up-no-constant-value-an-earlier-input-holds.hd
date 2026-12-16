@@ -1,0 +1,11 @@
+# @dump: wat
+# @repl: 3
+# module.init.constant: std's constant tables (CRC-32, float text,
+# serde's `no_facts`) take their values in Wasm globals once an input
+# holds them. Input 3 holds what an earlier input stored, so its init
+# sets up none of them and places none of their data again.
+3 + 4
+# @input: 1
+1 + 2
+# @input: 2
+2 + 3

@@ -48,7 +48,7 @@ fn size!(text: &string) -> usize $ Clock:
 >   %58 = Block - : i64
 >   %59 = Scope %58 [] : i64
 >   %60 = NewStruct [%59] : Duration
->   %61 = Break L4 %60 : never
+>   %61 = Break L2 %60 : never
 >   %62 = Block - : Duration
 >   %63 = Scope %62 [] : Duration
 >   %64 = Await std/time/sleep[] (%63) : ()

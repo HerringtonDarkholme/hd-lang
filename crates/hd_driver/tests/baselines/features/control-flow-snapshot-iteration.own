@@ -159,7 +159,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %13 = Intrinsic Empty [] : ()
 >   %14 = Read copy [$3 .len] : usize
 >   %15 = NewStruct [%12 0:usize %14] : ListIter[string]
->   %16 = Break L16 %15 : never
+>   %16 = Break L15 %15 : never
 >   %17 = Block - : ListIter[string]
 >   %18 = Scope %17 [] : ListIter[string]
 >   %19 = Store [$4] %18 : ()
@@ -168,7 +168,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %22 = Read copy [$29] : usize
 >   %23 = Read copy [$4 .end] : usize
 >   %24 = Prim Ge [%22 %23] : bool
->   %25 = Break L18 - : never
+>   %25 = Break L17 - : never
 >   %26 = Block - : never
 >   %27 = If %24 [%26 -] : ()
 >   %28 = Read copy [$29] : usize
@@ -188,7 +188,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %42 = LoanEnd [%31] : ()
 >   %43 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%40) : &string
 >   %44 = Store [$6] %43 : ()
->   %45 = Break L17 - : never
+>   %45 = Break L16 - : never
 >   %46 = Block - : never
 >   %47 = Scope %46 [] : never
 >   %48 = Block - : ()
@@ -196,7 +196,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %123 = Block - : ()
 >   %124 = Scope %123 [] : ()
 >   %125 = LoanEnd [$6] : ()
->   %126 = Break L19 - : never
+>   %126 = Break L18 - : never
 >   %127 = Block - : ()
 >   %128 = Scope %127 [] : ()
 >   %129 = Break L0 - : never

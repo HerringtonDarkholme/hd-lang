@@ -4,7 +4,7 @@
 # @helpers: entry_poll
 # Each suspending lifted literal has its own number, counted from 0 apart
 # from the literals that do not suspend, so `step_pick` picks its arm with
-# one `br_table`. Each arm decodes its captures and starts its code cold
+# two direct tests. Each arm decodes its captures and starts its code cold
 # under the open context. `hd.step`'s poll fills the root's context with
 # the providers of `main`'s row (`Console`, `Clock`). On this host a step
 # runs in place, so `main` prints 21 and 7.

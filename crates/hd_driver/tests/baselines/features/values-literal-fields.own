@@ -7,83 +7,6 @@
 # and `shelf` clones the top-level `START`, whose literal is static data.
 # Both `add` and `put` keep their check.
 let START: List[i64] = [7, 8]
-> app/main/init.init
->   local $0 $ref: List[i64] [read assigned captured captured-assigned]
->   local $2 capacity: usize [read]
->   local $3 capacity: usize [read]
->   local $5 size: usize [read]
->   local $6 alignment: usize [read]
->   local $7 bytes: u64 [:= read assigned]
->   local $8 block: usize [:= read assigned]
->   %0 = Block - : ()
->   %1 = Block - : ()
->   %2 = Store [$2] 2:usize : ()
->   %3 = Read copy [$2] : usize
->   %4 = Store [$3] %3 : ()
->   %5 = Block - : ()
->   %6 = Call std/rt.memory/size_of[i64] () : usize
->   %7 = Call std/rt.memory/align_of[i64] () : usize
->   %8 = Block - : ()
->   %9 = Store [$5] %6 : ()
->   %10 = Store [$6] %7 : ()
->   %11 = Block - : ()
->   %12 = Coerce 2:u64 [Identity -] : u64
->   %13 = Read copy [$5] : usize
->   %14 = Prim Conv [%13] : u64
->   %15 = Prim Mul [%12 %14] : u64
->   %16 = Store [$7] %15 : ()
->   %17 = Read copy [$7] : u64
->   %18 = Prim Eq [%17 0:u64] : bool
->   %19 = Read copy [$6] : usize
->   %20 = Break L0 %19 : never
->   %21 = Block - : never
->   %22 = If %18 [%21 -] : ()
->   %23 = Read copy [$7] : u64
->   %24 = Prim Gt [%23 4294836224:u64] : bool
->   %25 = Call std/rt.memory/panic_with[] ("heap-exhausted", "a buffer does not fit the heap") : never
->   %26 = Block - : never
->   %27 = If %24 [%26 -] : ()
->   %28 = Read copy [$7] : u64
->   %29 = Prim Conv [%28] : usize
->   %30 = Prim Add [%29 8:usize] : usize
->   %31 = Call std/rt.alloc/alloc[] (%30) : usize
->   %32 = Store [$8] %31 : ()
->   %33 = Read copy [$8] : usize
->   %34 = Call std/rt.memory/store_u32[] (%33, 1:u32) : ()
->   %35 = Read copy [$8] : usize
->   %36 = Prim Add [%35 4:usize] : usize
->   %37 = Call std/rt.memory/store_u32[] (%36, 0:u32) : ()
->   %38 = Read copy [$8] : usize
->   %39 = Prim Add [%38 8:usize] : usize
->   %40 = Break L0 %39 : never
->   %41 = Block - : usize
->   %42 = Scope %41 [] : usize
->   %43 = NewStruct [%42] : Ptr[i64]
->   %44 = Read copy [$3] : usize
->   %45 = NewStruct [%43 %44] : Buffer[i64]
->   %46 = Break L1 %45 : never
->   %47 = Block - : Buffer[i64]
->   %48 = Scope %47 [] : Buffer[i64]
->   %49 = NewStruct [%48 0:usize] : List[i64]
->   %50 = Break L2 %49 : never
->   %51 = Block - : List[i64]
->   %52 = Scope %51 [] : List[i64]
->   %53 = Break L3 %52 : never
->   %54 = Block - : List[i64]
->   %55 = Scope %54 [] : List[i64]
->   %57 = Store [$0] %55 : ()
->   %58 = FlagSet [$0] #9 : ()
->   %59 = Ref mut local frame [$0] : &mut List[i64]
->   %60 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%59, 7:i64) : ()
->   %61 = LoanEnd [%59] : ()
->   %62 = Ref mut local frame [$0] : &mut List[i64]
->   %63 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%62, 8:i64) : ()
->   %64 = LoanEnd [%62] : ()
->   %65 = FlagClear [$0] #9 : ()
->   %66 = Read move [$0] : List[i64]
->   %67 = Intrinsic Empty [] : ()
->   %68 = Store [@app/main/START] %66 : ()
->   storage sub 0: $0 slot
 
 struct Histogram:
     buckets: List[i64]
@@ -249,14 +172,14 @@ impl Histogram:
 >   %4 = Read copy [$14] : usize
 >   %5 = Store [$19] %4 : ()
 >   %6 = Read copy [$19] : usize
->   %7 = Break L7 %6 : never
+>   %7 = Break L6 %6 : never
 >   %8 = Block - : usize
 >   %9 = Scope %8 [] : usize
 >   %10 = Store [$15] %9 : ()
 >   %11 = Read copy [$15] : usize
 >   %12 = Block - : ()
 >   %13 = Read copy [*$0 .buckets .len] : usize
->   %14 = Break L6 %13 : never
+>   %14 = Break L5 %13 : never
 >   %15 = Block - : usize
 >   %16 = Scope %15 [] : usize
 >   %17 = Prim Ge [%11 %16] : bool
@@ -269,11 +192,11 @@ impl Histogram:
 >   %24 = Read copy [*$0 .buckets .buffer .ptr] : Ptr[i64]
 >   %25 = Read copy [$17] : usize
 >   %26 = Call std/rt.memory/impl[T] Ptr[T].offset[i64] (%24, %25) : Ptr[i64]
->   %27 = Break L5 %26 : never
+>   %27 = Break L4 %26 : never
 >   %28 = Block - : Ptr[i64]
 >   %29 = Scope %28 [] : Ptr[i64]
 >   %30 = Call std/rt.memory/impl[T] Ptr[T].as_ref[i64] (%29) : &i64
->   %31 = Break L8 %30 : never
+>   %31 = Break L7 %30 : never
 >   %32 = Block - : &i64
 >   %33 = Scope %32 [] : &i64
 >   %34 = Read copy [*%33] : i64
@@ -285,7 +208,7 @@ impl Histogram:
 >   %40 = Read copy [$3] : usize
 >   %41 = Store [$12] %40 : ()
 >   %42 = Read copy [$12] : usize
->   %43 = Break L3 %42 : never
+>   %43 = Break L2 %42 : never
 >   %44 = Block - : usize
 >   %45 = Scope %44 [] : usize
 >   %46 = Store [$5] %45 : ()
@@ -321,7 +244,7 @@ impl Histogram:
 >   %78 = Read copy [$4] : i64
 >   %79 = Store [ptr %77] %78 : ()
 >   %80 = Block - : ()
->   %81 = Break L4 - : never
+>   %81 = Break L3 - : never
 >   %82 = Block - : ()
 >   %83 = Scope %82 [] : ()
 >   %84 = Block - : ()
@@ -491,7 +414,7 @@ pub fn main() -> void $ Console:
 >   %11 = Read copy [$114 .end] : usize
 >   %12 = Read copy [$114 .inclusive] : bool
 >   %13 = NewStruct [%10 %11 %12 %9] : RangeIter[usize]
->   %14 = Break L55 %13 : never
+>   %14 = Break L54 %13 : never
 >   %15 = Block - : RangeIter[usize]
 >   %16 = Scope %15 [] : RangeIter[usize]
 >   %17 = Store [$1] %16 : ()
@@ -500,7 +423,7 @@ pub fn main() -> void $ Console:
 >   %20 = Read copy [$1 .at] : usize
 >   %21 = Read copy [$1 .end] : usize
 >   %22 = Prim Ge [%20 %21] : bool
->   %23 = Break L57 - : never
+>   %23 = Break L56 - : never
 >   %24 = Block - : never
 >   %25 = If %22 [%24 -] : ()
 >   %26 = Read copy [$1 .at] : usize
@@ -511,7 +434,7 @@ pub fn main() -> void $ Console:
 >   %31 = Store [$1 .at] %30 : ()
 >   %32 = Read copy [$112] : usize
 >   %33 = Store [$3] %32 : ()
->   %34 = Break L56 - : never
+>   %34 = Break L55 - : never
 >   %35 = Block - : never
 >   %36 = Scope %35 [] : never
 >   %37 = Block - : ()
@@ -539,7 +462,7 @@ pub fn main() -> void $ Console:
 >   %62 = Scope %61 [] : ()
 >   %153 = Block - : ()
 >   %154 = Scope %153 [] : ()
->   %155 = Break L58 - : never
+>   %155 = Break L57 - : never
 >   %156 = Block - : ()
 >   %157 = Scope %156 [] : ()
 >   %158 = Break L0 - : never

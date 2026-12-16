@@ -775,7 +775,12 @@ pub(crate) fn observe_prices<'b>(
         .map(|(name, body)| Price {
             name,
             price: hd_tir::inline::lowered_size(body, usize::MAX, rows).unwrap_or(usize::MAX),
-            full: (0..body.len()).map(|i| rows.row(body, i)).sum(),
+            full: {
+                let topo = hd_tir::ir::Topology::new(body);
+                (0..body.len())
+                    .map(|i| rows.row(body, i, topo.label_of[i] != hd_tir::ir::NONE))
+                    .sum()
+            },
         })
         .collect();
     lock(&env.run.armed.priced).extend(prices);

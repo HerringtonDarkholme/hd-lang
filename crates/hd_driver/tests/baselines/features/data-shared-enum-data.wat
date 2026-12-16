@@ -6,21 +6,21 @@
   (func $init.init
     ;; 8 |     Ok -> HttpStatus(200, phrase="OK")
     i32.const 16 ;; &HttpStatus.Ok.phrase
-    i32.const 339 ;; &"OK"
+    i32.const 259 ;; &"OK"
     i32.store $heap
     i32.const 16 ;; &HttpStatus.Ok.phrase
     i32.const 2
     i32.store $heap offset=4
     ;; 9 |     NotFound -> HttpStatus(404, phrase="Not Found")
     i32.const 24 ;; &HttpStatus.NotFound.phrase
-    i32.const 341 ;; &"Not Found"
+    i32.const 261 ;; &"Not Found"
     i32.store $heap
     i32.const 24 ;; &HttpStatus.NotFound.phrase
     i32.const 9
     i32.store $heap offset=4
     ;; 10 |     Busy -> HttpStatus(503, phrase="Busy", retryable=true)
     i32.const 32 ;; &HttpStatus.Busy.phrase
-    i32.const 350 ;; &"Busy"
+    i32.const 270 ;; &"Busy"
     i32.store $heap
     i32.const 32 ;; &HttpStatus.Busy.phrase
     i32.const 4
@@ -32,7 +32,13 @@
       block
         block
           local.get $s
-          br_table 0 1 2
+          i32.eqz
+          br_if 0
+          local.get $s
+          i32.const 1
+          i32.eq
+          br_if 1
+          br 2
         end
         i32.const 16 ;; &HttpStatus.Ok.phrase
         i32.load $heap
@@ -88,7 +94,13 @@
         block
           block
             local.get $s
-            br_table 0 1 2
+            i32.eqz
+            br_if 0
+            local.get $s
+            i32.const 1
+            i32.eq
+            br_if 1
+            br 2
           end
           i32.const 16 ;; &HttpStatus.Ok.phrase
           local.set $s

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 export const STD_ASSETS = resolve(import.meta.dirname, "../playground/assets");
 export const STD_METADATA = "hd-std.json";
 
-export function stdBundleFile(assets: string = STD_ASSETS): string {
+export function stdAssets(assets: string = STD_ASSETS) {
   const metadata: unknown = JSON.parse(readFileSync(join(assets, STD_METADATA), "utf8"));
   if (
     typeof metadata !== "object" ||
@@ -16,9 +16,16 @@ export function stdBundleFile(assets: string = STD_ASSETS): string {
   ) {
     throw new Error("invalid browser std asset metadata; rebuild the web compiler");
   }
-  return metadata.file;
+  const engine = "engine" in metadata ? metadata.engine : undefined;
+  if (
+    engine !== undefined &&
+    (typeof engine !== "string" || !/^hd-engine-[0-9a-f]{64}\.wasm$/.test(engine))
+  ) {
+    throw new Error("invalid property engine metadata; rebuild the web compiler");
+  }
+  return { file: metadata.file, engine };
 }
 
 export function readCompilerStd() {
-  return readFileSync(join(STD_ASSETS, stdBundleFile()));
+  return readFileSync(join(STD_ASSETS, stdAssets().file));
 }

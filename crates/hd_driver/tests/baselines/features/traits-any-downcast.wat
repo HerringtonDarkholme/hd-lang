@@ -50,7 +50,7 @@
       local.get $value.0
       return
     end
-    i32.const 400 ;; &"not a user"
+    i32.const 320 ;; &"not a user"
     local.set $value.0
     local.get $value.0
     i32.const 10
@@ -67,6 +67,6 @@
     local.get $u.name.1
     i32.store $heap offset=4
     local.get $t0
-    i32.const 360 ;; &vtable[rt:type_id]
+    i32.const 280 ;; &vtable[rt:type_id]
   )
 )

@@ -53,7 +53,7 @@ impl Measure for Reader:
 >   %61 = Block - : i64
 >   %62 = Scope %61 [] : i64
 >   %63 = NewStruct [%62] : Duration
->   %64 = Break L4 %63 : never
+>   %64 = Break L2 %63 : never
 >   %65 = Block - : Duration
 >   %66 = Scope %65 [] : Duration
 >   %67 = Await std/time/sleep[] (%66) : ()

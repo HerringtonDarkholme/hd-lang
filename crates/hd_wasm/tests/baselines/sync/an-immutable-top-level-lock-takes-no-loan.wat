@@ -18,7 +18,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64) (local $t0 i64)
     ;; 20 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: add(2)).join())
     block
@@ -45,7 +45,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 10
+      i32.const 6
       local.set $total
       local.get $total
       call $"scope[u64, main#closure1]"
@@ -129,7 +129,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t10
       local.get $t4
-      i32.const 792 ;; &" "
+      i32.const 756 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t10
@@ -193,7 +193,7 @@
       i32.add
       local.set $body
       local.get $body
-      i32.const 11
+      i32.const 7
       i32.store $heap
       local.get $body
       local.get $n
@@ -228,7 +228,7 @@
             local.get $t2
             if
               local.get $at
-              i32.const 12
+              i32.const 8
               call_indirect $table0 (param i32)
             end
             global.get $held_locks

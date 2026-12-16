@@ -41,14 +41,14 @@ fn element(items: &mut List[Item], i: usize) -> void:
 >   %4 = Read copy [$15] : usize
 >   %5 = Store [$20] %4 : ()
 >   %6 = Read copy [$20] : usize
->   %7 = Break L7 %6 : never
+>   %7 = Break L6 %6 : never
 >   %8 = Block - : usize
 >   %9 = Scope %8 [] : usize
 >   %10 = Store [$16] %9 : ()
 >   %11 = Read copy [$16] : usize
 >   %12 = Block - : ()
 >   %13 = Read copy [*$0 .len] : usize
->   %14 = Break L6 %13 : never
+>   %14 = Break L5 %13 : never
 >   %15 = Block - : usize
 >   %16 = Scope %15 [] : usize
 >   %17 = Prim Ge [%11 %16] : bool
@@ -61,11 +61,11 @@ fn element(items: &mut List[Item], i: usize) -> void:
 >   %24 = Read copy [*$0 .buffer .ptr] : Ptr[Item]
 >   %25 = Read copy [$18] : usize
 >   %26 = Call std/rt.memory/impl[T] Ptr[T].offset[Item] (%24, %25) : Ptr[Item]
->   %27 = Break L5 %26 : never
+>   %27 = Break L4 %26 : never
 >   %28 = Block - : Ptr[Item]
 >   %29 = Scope %28 [] : Ptr[Item]
 >   %30 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Item] (%29) : &Item
->   %31 = Break L8 %30 : never
+>   %31 = Break L7 %30 : never
 >   %32 = Block - : &Item
 >   %33 = Scope %32 [] : &Item
 >   %34 = Read copy [*%33] : Item
@@ -89,7 +89,7 @@ fn element(items: &mut List[Item], i: usize) -> void:
 >   %50 = Read copy [$4] : usize
 >   %51 = Store [$13] %50 : ()
 >   %52 = Read copy [$13] : usize
->   %53 = Break L3 %52 : never
+>   %53 = Break L2 %52 : never
 >   %54 = Block - : usize
 >   %55 = Scope %54 [] : usize
 >   %56 = Store [$6] %55 : ()
@@ -128,7 +128,7 @@ fn element(items: &mut List[Item], i: usize) -> void:
 >   %91 = Store [ptr %88] %89 : ()
 >   %92 = Release %91 Operation #3 : ()
 >   %93 = Block - : ()
->   %94 = Break L4 - : never
+>   %94 = Break L3 - : never
 >   %95 = Block - : ()
 >   %96 = Scope %95 [] : ()
 >   summary kept [] writes
@@ -430,14 +430,14 @@ fn used_after(items: &mut List[Item], i: usize) -> usize:
 >   %4 = Read copy [$15] : usize
 >   %5 = Store [$20] %4 : ()
 >   %6 = Read copy [$20] : usize
->   %7 = Break L7 %6 : never
+>   %7 = Break L6 %6 : never
 >   %8 = Block - : usize
 >   %9 = Scope %8 [] : usize
 >   %10 = Store [$16] %9 : ()
 >   %11 = Read copy [$16] : usize
 >   %12 = Block - : ()
 >   %13 = Read copy [*$0 .len] : usize
->   %14 = Break L6 %13 : never
+>   %14 = Break L5 %13 : never
 >   %15 = Block - : usize
 >   %16 = Scope %15 [] : usize
 >   %17 = Prim Ge [%11 %16] : bool
@@ -450,11 +450,11 @@ fn used_after(items: &mut List[Item], i: usize) -> usize:
 >   %24 = Read copy [*$0 .buffer .ptr] : Ptr[Item]
 >   %25 = Read copy [$18] : usize
 >   %26 = Call std/rt.memory/impl[T] Ptr[T].offset[Item] (%24, %25) : Ptr[Item]
->   %27 = Break L5 %26 : never
+>   %27 = Break L4 %26 : never
 >   %28 = Block - : Ptr[Item]
 >   %29 = Scope %28 [] : Ptr[Item]
 >   %30 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Item] (%29) : &Item
->   %31 = Break L8 %30 : never
+>   %31 = Break L7 %30 : never
 >   %32 = Block - : &Item
 >   %33 = Scope %32 [] : &Item
 >   %34 = Read copy [*%33] : Item
@@ -476,7 +476,7 @@ fn used_after(items: &mut List[Item], i: usize) -> usize:
 >   %48 = Read copy [$4] : usize
 >   %49 = Store [$13] %48 : ()
 >   %50 = Read copy [$13] : usize
->   %51 = Break L3 %50 : never
+>   %51 = Break L2 %50 : never
 >   %52 = Block - : usize
 >   %53 = Scope %52 [] : usize
 >   %54 = Store [$6] %53 : ()
@@ -515,7 +515,7 @@ fn used_after(items: &mut List[Item], i: usize) -> usize:
 >   %89 = Store [ptr %86] %87 : ()
 >   %90 = Release %89 Operation #3 : ()
 >   %91 = Block - : ()
->   %92 = Break L4 - : never
+>   %92 = Break L3 - : never
 >   %93 = Block - : ()
 >   %94 = Scope %93 [] : ()
     previous.r

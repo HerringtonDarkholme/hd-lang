@@ -1,0 +1,30 @@
+# test: a top-level list literal of constants, and a box and a struct of constants, are static data their readers see
+# Spec 10 Module Initialization: module.init.constant. `squares`, `flags`, `empty` and `origin`
+# are constant-initialized: their values are static data, which `sum`'s statement reads.
+let squares: List[u32] = [1, 4, 9, 16]
+let flags = [true, false, true]
+let empty: List[u64] = []
+let origin: Point = Point { x: -3, label: box::[List[char]](['a', 'b']) }
+let sum = total()
+
+struct Point:
+    x: i64
+    label: *List[char]
+
+fn total() -> u64:
+    let mut sum: u64 = 0
+    for s in &squares:
+        sum += u64(*s)
+    sum + u64(flags.len()) + u64(empty.len())
+
+tests:
+    use std.testing.assert_equal
+
+    it("reads each constant"):
+        assert_equal(sum, 33, reason="30 from squares and 3 flags")
+        assert_equal(squares[3], 16, reason="the last square")
+        assert_equal(flags[1], false, reason="the second flag")
+        assert_equal(empty.len(), 0, reason="the empty list")
+        assert_equal(origin.x, -3, reason="a negative field")
+        assert_equal(origin.label.len(), 2, reason="the boxed list")
+        assert_equal(origin.label[1], 'b', reason="its second item")

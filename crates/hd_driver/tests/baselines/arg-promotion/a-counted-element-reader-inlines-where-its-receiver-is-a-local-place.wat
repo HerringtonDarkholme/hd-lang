@@ -83,7 +83,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 95 ;; &"collection capacity does not fit the address space"
+        i32.const 342 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -106,7 +106,7 @@
     i32.mul
     i32.add
     local.tee $tape.names.buffer.capacity
-    i32.const 391 ;; &"a"
+    i32.const 341 ;; &"a"
     i32.store $heap
     local.get $tape.names.buffer.capacity
     i32.const 1
@@ -132,7 +132,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 95 ;; &"collection capacity does not fit the address space"
+        i32.const 342 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -484,7 +484,7 @@
     i32.add
     local.tee $block
     local.tee $tape.names.buffer.ptr
-    i32.const 391 ;; &"a"
+    i32.const 341 ;; &"a"
     i32.store $heap
     local.get $tape.names.buffer.ptr
     i32.const 1

@@ -150,7 +150,13 @@
               block
                 block
                   local.get $text.1
-                  br_table 0 3 4
+                  i32.eqz
+                  br_if 0
+                  local.get $text.1
+                  i32.const 1
+                  i32.eq
+                  br_if 3
+                  br 4
                 end
                 br 1
               end

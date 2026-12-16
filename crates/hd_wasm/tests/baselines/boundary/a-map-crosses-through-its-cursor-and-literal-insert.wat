@@ -20,7 +20,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $m.used i32) (local $m.size i32) (local $m.entry_capacity i32) (local $m.slots.capacity i32) (local $t1 i32) (local $m.seed i64) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i64)
     ;; 17 |     let m: Map[string, i32] = {"a": +1}
     global.get $stack
@@ -100,7 +100,7 @@
       local.get $t2
       local.set $t1
       local.get $t1
-      i32.const 804 ;; &"a"
+      i32.const 720 ;; &"a"
       i32.const 1
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"

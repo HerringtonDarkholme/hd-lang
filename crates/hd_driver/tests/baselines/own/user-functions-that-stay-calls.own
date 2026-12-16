@@ -10,7 +10,7 @@ app/main/calls
   %21 = Block - : ()
   %22 = Block - : ()
   %23 = Coerce 408:i64 [Identity -] : i64
-  %24 = Break L8 %23 : never
+  %24 = Break L7 %23 : never
   %25 = Block - : i64
   %26 = Scope %25 [] : i64
   %27 = Block - : ()
@@ -81,7 +81,7 @@ app/main/calls
   %92 = Block - : ()
   %93 = Block - : ()
   %94 = Coerce 1:i64 [Identity -] : i64
-  %95 = Break L9 %94 : never
+  %95 = Break L8 %94 : never
   %96 = Block - : i64
   %97 = Scope %96 [] : i64
   %98 = Break L0 %97 : never

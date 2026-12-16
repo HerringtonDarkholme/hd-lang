@@ -1513,6 +1513,15 @@
               local.get $t1
               i32.const 0
               i32.store $heap offset=20
+              local.get $t1
+              i32.load $heap offset=52
+              local.tee $t3
+              global.get $heap_floor
+              i32.ge_u
+              if
+                local.get $t3
+                call $rt:release_ref'1
+              end
               i32.const 0
               local.tee $left.1
               local.set $left.0
