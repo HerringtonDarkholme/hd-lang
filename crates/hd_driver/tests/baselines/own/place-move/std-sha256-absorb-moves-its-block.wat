@@ -494,23 +494,18 @@
         local.set $t8
         local.set $t9
         block
-          block
-            block
-              loop
-                local.get $t0
-                i32.load $heap offset=16
-                i32.eqz
-                br_if 1
-                local.get $t0
-                local.get $t0
-                i32.load $heap offset=16
-                i32.const 1
-                i32.sub
-                i32.store $heap offset=16
-                br 0
-              end
-            end
-            br 1
+          loop
+            local.get $t0
+            i32.load $heap offset=16
+            i32.eqz
+            br_if 1
+            local.get $t0
+            local.get $t0
+            i32.load $heap offset=16
+            i32.const 1
+            i32.sub
+            i32.store $heap offset=16
+            br 0
           end
         end
       end

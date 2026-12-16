@@ -435,6 +435,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe (param $p i32) (param $alias i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
@@ -593,6 +594,8 @@
             end
     ;; 26 |     for round in 0..2:
             local.get $t1
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t1
               call $rt:release_ref'1

@@ -3,6 +3,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $lexical (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
@@ -22,12 +23,16 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $s.0
     local.tee $s.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.1
       call $rt:release_ref
     end
     ;; 38 |     $.with(Tag=Named { label: s }):
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -42,6 +47,8 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $provider0
     local.tee $provider0.vtable
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0.vtable
       call $rt:release_ref
@@ -65,12 +72,16 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $s.0
     local.tee $s.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.1
       call $rt:release_ref
     end
     ;; 25 |     $.with(Tag=Named { label: s }):
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -85,6 +96,8 @@
     i32.load $heap offset=4
     local.set $self
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain
@@ -95,6 +108,8 @@
   (func $unrelated_provider (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 45 |     $.with(Tag=Named { label: s }):
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain
@@ -114,6 +129,8 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $s.0
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -125,6 +142,8 @@
     ;; (no span)
     local.set $s.0
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -148,6 +167,8 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $a.0
     local.tee $a.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.1
       call $rt:release_ref
@@ -168,6 +189,8 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $b.0
     local.tee $b.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $b.1
       call $rt:release_ref
@@ -179,11 +202,15 @@
     local.set $a.0
     ;; 29 |     $.with(Tag=Named { label: a }):
     local.get $a.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.1
       call $rt:release_ref
     end
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref

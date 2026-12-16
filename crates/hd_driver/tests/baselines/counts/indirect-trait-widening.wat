@@ -3,6 +3,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $widened (param $dog.0 i32) (param $dog.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
@@ -24,6 +25,8 @@
     i32.load $heap offset=4
     local.set $dog.1
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain

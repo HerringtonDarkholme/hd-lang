@@ -625,92 +625,84 @@
     local.set $xs.buffer.ptr
     block
       loop
-        block
-          block
-            local.get $xs.buffer.ptr
-            local.get $n
-            i32.ge_u
-            br_if 3
-            local.get $xs.buffer.ptr
-            i32.const 1
-            i32.add
-            local.set $xs.buffer.ptr
+        local.get $xs.buffer.ptr
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $xs.buffer.ptr
+        i32.const 1
+        i32.add
+        local.set $xs.buffer.ptr
     ;; 60 |         s += ys[j]
-            local.get $j
-            local.get $t0
-            i32.load $heap offset=16
-            i32.ge_u
-            if
-              i32.const 233 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 501 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $s
-            local.get $t0
-            i32.load $heap offset=8
-            local.get $j
-            i32.const 8
-            i32.mul
-            i32.add
-            i64.load $heap
-            i64.add
-            local.tee $s
-    ;; 61 |         ys.push(s)
-            local.set $value
-            block
-              local.get $t0
-              i32.load $heap offset=16
-              local.set $xs.buffer.capacity
-              local.get $t0
-              i32.load $heap offset=12
-              local.get $xs.buffer.capacity
-              i32.le_u
-              if
-                i32.const 1
-                i32.const -1
-                local.get $xs.buffer.capacity
-                i32.sub
-                i32.gt_u
-                if
-                  i32.const 16 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 95 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 0
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $t0
-                i32.const 8
-                i32.add
-                local.get $xs.buffer.capacity
-                i32.const 1
-                i32.add
-                call $"impl[T] List[T].reserve_for[i64]"
-              end
-              local.get $t0
-              i32.load $heap offset=8
-              local.get $xs.buffer.capacity
-              i32.const 8
-              i32.mul
-              i32.add
-              local.get $value
-              i64.store $heap
-              local.get $t0
-              local.get $xs.buffer.capacity
-              i32.const 1
-              i32.add
-              i32.store $heap offset=16
-              br 2
-            end
-    ;; 59 |     for _ in 0..n:
-            br 1
-          end
+        local.get $j
+        local.get $t0
+        i32.load $heap offset=16
+        i32.ge_u
+        if
+          i32.const 233 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 501 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $s
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $j
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        i64.add
+        local.tee $s
+    ;; 61 |         ys.push(s)
+        local.set $value
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $xs.buffer.capacity
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $xs.buffer.capacity
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $xs.buffer.capacity
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $xs.buffer.capacity
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[i64]"
+        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $xs.buffer.capacity
+        i32.const 8
+        i32.mul
+        i32.add
+        local.get $value
+        i64.store $heap
+        local.get $t0
+        local.get $xs.buffer.capacity
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 59 |     for _ in 0..n:
         br 0
       end
     end

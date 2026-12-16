@@ -2,6 +2,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $retaining#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
@@ -13,6 +14,8 @@
     i32.load $heap offset=8
     local.set $env
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain

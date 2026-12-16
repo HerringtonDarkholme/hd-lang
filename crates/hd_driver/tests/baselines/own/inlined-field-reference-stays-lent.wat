@@ -34,18 +34,6 @@
     ;; 27 |     identity(&point.x)
     local.get $point
   )
-  (func $exercise (param $point i32)
-    ;; 19 |     forward(point)
-    block
-      local.get $point
-      local.get $point
-      i32.load $heap
-      i32.const 1
-      i32.add
-      i32.store $heap
-      return
-    end
-  )
   (func $recursive_borrowed (param $point i32) (param $depth i32) (result i32)
     ;; 41 |     below := if depth == 0: 0 else: recursive_borrowed(point, depth - 1)
     local.get $depth

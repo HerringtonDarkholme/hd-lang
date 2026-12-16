@@ -232,23 +232,18 @@
         select
       end
     end
-    local.set $t3
-    block
-      local.get $t3
+    local.tee $t3
+    local.tee $t2
+    local.get $t1
+    i32.load $heap offset=4
+    local.get $t1
+    i32.load $heap offset=8
+    i32.sub
+    i32.gt_u
+    if
       local.get $t1
-      i32.load $heap offset=4
-      local.get $t1
-      i32.load $heap offset=8
-      i32.sub
-      i32.gt_u
-      if
-        local.get $t1
-        local.get $t3
-        call $"impl TextBuffer #2.grow_bytes"
-      end
-      block
-        br 1
-      end
+      local.get $t2
+      call $"impl TextBuffer #2.grow_bytes"
     end
     local.get $t1
     i32.load $heap
@@ -350,7 +345,39 @@
       local.set $t2
     end
     block
+      local.get $length
+      local.get $builder
+      i32.const 4
+      i32.sub
+      i32.load $heap
+      i32.const 2097152
+      i32.and
+      local.get $t1
+      i32.const 2097152
+      i32.and
+      i32.ne
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $builder
+      i32.load $heap offset=8
+      local.tee $t3
+      i32.ge_u
+      br_if 0
       block
+        local.get $length
+        local.get $t3
+        i32.eq
+        if
+          i32.const 1
+          local.set $byte
+          br 1
+        end
+        local.get $length
+        local.get $t3
+        i32.gt_u
+        br_if 0
         local.get $builder
         i32.const 4
         i32.sub
@@ -365,85 +392,50 @@
           call $rt:panic'1
           unreachable
         end
-        local.get $length
         local.get $builder
-        i32.load $heap offset=8
-        local.tee $t3
-        i32.ge_u
-        br_if 1
-        block
-          local.get $length
-          local.get $t3
-          i32.eq
-          if
-            i32.const 1
-            local.set $byte
-            br 1
-          end
-          local.get $length
-          local.get $t3
-          i32.gt_u
-          br_if 0
-          local.get $builder
-          i32.const 4
-          i32.sub
-          i32.load $heap
-          i32.const 2097152
-          i32.and
-          local.get $t1
-          i32.const 2097152
-          i32.and
-          i32.ne
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $builder
-          i32.load $heap
-          local.get $length
-          i32.add
-          i32.load8_u $heap
-          local.tee $byte
-          i32.const 128
-          i32.lt_u
-          i32.eqz
-          if (result i32)
-            local.get $byte
-            i32.const 192
-            i32.ge_u
-          else
-            i32.const 1
-          end
-          local.set $byte
-        end
-        local.get $byte
-        i32.eqz
-        if
-          i32.const 125 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 778 ;; &"StringBuilder.truncate requires a scalar boundary"
-          i32.const 49
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $builder
-        i32.const 4
-        i32.sub
         i32.load $heap
-        i32.const 4128768
-        i32.and
-        local.get $t1
-        i32.ne
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $builder
         local.get $length
-        i32.store $heap offset=8
-        br 1
+        i32.add
+        i32.load8_u $heap
+        local.tee $byte
+        i32.const 128
+        i32.lt_u
+        i32.eqz
+        if (result i32)
+          local.get $byte
+          i32.const 192
+          i32.ge_u
+        else
+          i32.const 1
+        end
+        local.set $byte
       end
+      local.get $byte
+      i32.eqz
+      if
+        i32.const 125 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 778 ;; &"StringBuilder.truncate requires a scalar boundary"
+        i32.const 49
+        i32.const 1
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $builder
+      i32.const 4
+      i32.sub
+      i32.load $heap
+      i32.const 4128768
+      i32.and
+      local.get $t1
+      i32.ne
+      if
+        call $rt:panic'3
+        unreachable
+      end
+      local.get $builder
+      local.get $length
+      i32.store $heap offset=8
     end
     local.get $t0
     if

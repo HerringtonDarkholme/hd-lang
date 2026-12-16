@@ -4,6 +4,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $wildcard (param $n i32) (result i32) (local $text.1 i32)
     ;; 17 |     match make(n):
@@ -31,7 +32,7 @@
     end
     i32.const 0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value'1 i32) (local $text.1 i32) (local $t1 i32) (local $value'2 i64) (local $t2 i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value i32) (local $text.1 i32) (local $t1 i32) (local $remaining i64) (local $t2 i32)
     ;; 22 |     for n in 0..3:
     loop
       block
@@ -41,7 +42,7 @@
           i32.ge_u
           br_if 0
           local.get $t0
-          local.tee $value'1
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t0
@@ -49,14 +50,14 @@
           block
             block
               block
-                local.get $value'1
+                local.get $value
                 i32.eqz
                 if
                   i32.const 5
                   local.set $text.1
                   br 1
                 else
-                  local.get $value'1
+                  local.get $value
                   i32.const 1
                   i32.eq
                   i32.eqz
@@ -71,9 +72,9 @@
           end
           local.get $text.1
           i64.extend_i32_u
-          local.tee $value'2
+          local.tee $remaining
           call $unsigned_width
-          local.tee $value'1
+          local.tee $value
           local.tee $text.1
           i32.const 16
           local.set $t2
@@ -83,39 +84,32 @@
             local.set $t2
           end
           local.get $t2
-          local.set $at
+          local.get $value
+          i32.add
+          local.set $value
           block
-            block
-              local.get $at
-              local.get $value'1
+            loop
+              local.get $value
+              i32.const 1
+              i32.sub
+              local.tee $value
+              local.get $remaining
+              i64.const 10
+              i64.rem_u
+              i32.wrap_i64
+              i32.const 255
+              i32.and
+              i32.const 48
               i32.add
-              local.set $value'1
-              block
-                loop
-                  local.get $value'1
-                  i32.const 1
-                  i32.sub
-                  local.tee $value'1
-                  local.get $value'2
-                  i64.const 10
-                  i64.rem_u
-                  i32.wrap_i64
-                  i32.const 255
-                  i32.and
-                  i32.const 48
-                  i32.add
-                  i32.store8 $heap
-                  local.get $value'2
-                  i64.const 10
-                  i64.div_u
-                  local.tee $value'2
-                  i64.const 0
-                  i64.eq
-                  br_if 1
-                  br 0
-                end
-              end
-              br 1
+              i32.store8 $heap
+              local.get $remaining
+              i64.const 10
+              i64.div_u
+              local.tee $remaining
+              i64.const 0
+              i64.eq
+              br_if 1
+              br 0
             end
           end
           local.get $t2
@@ -125,6 +119,8 @@
           call $"println[string]"
     ;; 22 |     for n in 0..3:
           local.get $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref

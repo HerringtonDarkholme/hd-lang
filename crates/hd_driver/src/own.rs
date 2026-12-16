@@ -3701,14 +3701,14 @@ impl Env<'_> {
         args: TyList,
         slot: Option<usize>,
         by_value: bool,
-    ) -> StageResult<Option<std::sync::Arc<Body>>> {
+    ) -> StageResult<Option<hd_mono::facts::Folded>> {
         let Some(mut body) = self.fact_find_tir(def, args, slot, by_value)? else {
             return Ok(None);
         };
         self.mark_instance(&mut body, args);
         let (body, _, _) = self.own_passes(body, false)?;
         lock(&self.run.counters).uncached_owned += 1;
-        Ok(Some(std::sync::Arc::new(body)))
+        Ok(Some(self.folded_lookup_body(body, None)))
     }
 
     /// The lookup `def[args]` with its fact at `slot` proven. `by_value`
@@ -3732,7 +3732,7 @@ impl Env<'_> {
         }
         // `find` reads the fact out; `find_ref` returns the reference.
         let reads = def == known.fact_find;
-        let Some((raw, _)) = self.checked_body(def) else {
+        let Some((raw, hash)) = self.checked_body(def) else {
             return Ok(None);
         };
         let pool = &self.run.pool;
@@ -3784,6 +3784,14 @@ impl Env<'_> {
             let Some((callee, downcast_ty, recv_ty, field_ty, elem_ty)) = shape() else {
                 return Ok(None);
             };
+            // The slot proof names the lookup argument. Only synthesize
+            // a cast to that exact type, even if the template changes.
+            let Callee::Item { targs, .. } = &callee else {
+                return Ok(None);
+            };
+            if pool.list_items(*targs).first() != pool.list_items(args).last() {
+                return Ok(None);
+            }
             // `Index::index(&self.items, slot)`: the context proves the
             // literal list complete and the fact in this slot; the index
             // keeps its one bounds check.
@@ -3845,6 +3853,11 @@ impl Env<'_> {
             .finish(root, &[])
             .map_err(|e| NotImplemented::bug(Stage::Collect, format!("fact slot body: {e:?}")))?;
         hd_tir::inline::rechoose(&mut body, &pick);
+        // Collection supplies this instance after learning the literal fact
+        // slot. It still needs the same passes as any instantiated body.
+        let (body, _) = hd_layout::cached_for_run(self.run.layout_key, || {
+            self.finish_instance(body, args, *hash)
+        })?;
         Ok(Some(body))
     }
 
@@ -3853,7 +3866,7 @@ impl Env<'_> {
         def: DefId,
         args: TyList,
         context: &mut hd_mono::facts::Context<'_>,
-    ) -> StageResult<Option<std::sync::Arc<Body>>> {
+    ) -> StageResult<Option<hd_mono::facts::Folded>> {
         use hd_mono::facts::SourceEnv;
         let Some((mut body, _)) = self.inlined_instance((def, args))? else {
             return Ok(None);
@@ -3921,6 +3934,7 @@ impl Env<'_> {
         if sites.is_empty() {
             return Ok(None);
         }
+        let first_frame = body.inlined.frames.len();
         sites.reverse();
         hd_tir::inline::inline_calls(&mut body, sites)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
@@ -3950,7 +3964,51 @@ impl Env<'_> {
         } else {
             body
         };
-        Ok(Some(std::sync::Arc::new(body)))
+        Ok(Some(self.folded_lookup_body(body, Some(first_frame))))
+    }
+
+    /// Each synthesized lookup has exactly one direct downcast, of the
+    /// element whose concrete type selected its slot. Record the final
+    /// receiver after ownership and promotion have renumbered the rows.
+    /// In a caller, only the newly inserted lookup frames have this proof.
+    /// Older frames, nested callees and unrelated casts keep their checks.
+    fn folded_lookup_body(&self, body: Body, first_frame: Option<usize>) -> hd_mono::facts::Folded {
+        use hd_tir::ir::{INLINED, NONE, u32_of};
+        // Copies append dense ranges. Direct copies name an older call
+        // anchor. A nested copy's call belongs to a newly appended range.
+        let frames = first_frame.map_or(&[][..], |start| &body.inlined.frames[start..]);
+        let first = frames.first().map_or(NONE, |frame| INLINED | frame[0]);
+        let mut generated = Vec::new();
+        for &[_, len, callee, call] in frames {
+            let lookup = call < first && self.run.known.is_fact_lookup(DefId::from_raw(callee));
+            generated.resize(generated.len() + len as usize, lookup);
+        }
+        let mut concrete = Vec::new();
+        for i in 0..body.len() {
+            if body.tags[i] != Tag::Call {
+                continue;
+            }
+            let anchor = body.anchor(u32_of(i));
+            let proven = match first_frame {
+                None => anchor & INLINED == 0,
+                Some(_) => anchor
+                    .checked_sub(first)
+                    .is_some_and(|at| generated.get(at as usize) == Some(&true)),
+            };
+            if proven
+                && let Some(Callee::Item { def, targs }) = body.callee(i)
+                && ProgramEnv::intrinsic(self, def).as_deref() == Some("downcast_ref")
+                && let Some(&ty) = self.run.pool.list_items(targs).first()
+                && let Some(&receiver) = body.call_args(i).first()
+                && (receiver as usize) < body.len()
+            {
+                concrete.push((receiver, ty));
+            }
+        }
+        hd_mono::facts::Folded {
+            body: std::sync::Arc::new(body),
+            concrete,
+        }
     }
 
     /// The folds and inlining a body takes before the ownership passes,
@@ -4569,13 +4627,24 @@ impl Env<'_> {
         } else {
             hash
         };
+        self.finish_instance(body, args, hash).map(Some)
+    }
+
+    /// Process one concrete body, whether instantiated from a template or
+    /// synthesized during collection. The caller supplies the layout cache.
+    fn finish_instance(
+        &self,
+        mut body: Body,
+        args: TyList,
+        hash: Hash128,
+    ) -> StageResult<(Body, Hash128)> {
         // The instance's own capture modes, before the inliner records
         // the shared ones (`hd_tir::own::copy_captures`).
         if args != TyList::EMPTY {
             hd_tir::own::copy_captures(&mut body, self);
         }
         let hash = self.fold_and_inline(&mut body, args, hash)?;
-        Ok(Some((body, hash)))
+        Ok((body, hash))
     }
 
     /// Generic instance `node`'s body after the passes

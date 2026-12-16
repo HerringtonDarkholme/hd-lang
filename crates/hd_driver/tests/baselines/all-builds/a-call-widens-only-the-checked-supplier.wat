@@ -128,10 +128,13 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 30 |     needs_base()
     local.get $provider0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0
       call $retain
@@ -144,6 +147,8 @@
     local.get $provider0
     call $needs_base
     local.get $provider0.vtable
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0.vtable
       call $rt:release_ref
@@ -156,10 +161,13 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 30 |     needs_base()
     local.get $provider0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0
       call $retain
@@ -174,6 +182,8 @@
     local.get $provider0
     call $needs_base
     local.get $provider0.vtable
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0.vtable
       call $rt:release_ref

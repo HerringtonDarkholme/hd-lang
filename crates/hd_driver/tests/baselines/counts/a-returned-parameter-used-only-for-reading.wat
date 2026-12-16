@@ -7,6 +7,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $generic_reads (param $s.0 i32) (param $s.1 i32) (result i32)
@@ -50,6 +51,8 @@
     i32.load $heap offset=4
     local.set $index
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain
@@ -59,16 +62,22 @@
     call $ident
     local.set $index
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
     end
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref'1
     end
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref'1
@@ -113,6 +122,8 @@
     call $ident
     local.set $s.0
     local.tee $s.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.1
       call $retain
@@ -167,6 +178,8 @@
     call $ident
     local.set $value
     local.tee $result.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $result.0
       call $retain
@@ -179,6 +192,8 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32)
     ;; 64 |     result := ident(value.name)
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $result.0
       call $rt:release_ref'1
@@ -204,14 +219,14 @@
     drop
     local.get $value
   )
-  (func $takes_temporary (result i32 i32) (local $value i64) (local $width i32) (local $t0 i32) (local $t1 i32) (local $at i32) (local $t2 i32)
+  (func $takes_temporary (result i32 i32) (local $remaining i64) (local $at i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 47 |     ident("a longer heap string ${41 + 1}")
     i64.const 42
-    local.tee $value
+    local.tee $remaining
     call $unsigned_width
-    local.set $width
+    local.set $at
     i32.const 21
-    local.get $width
+    local.get $at
     i32.add
     local.tee $t0
     i32.const 16
@@ -222,55 +237,48 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $at
     local.tee $t2
+    local.tee $t3
     i64.const 2334956330985747232
     i64.store $heap offset=13 align=1
-    local.get $t2
+    local.get $t3
     i64.const 8097865102884234599
     i64.store $heap offset=5 align=1
-    local.get $t2
+    local.get $t3
     i64.const 8391086197763827744
     i64.store $heap offset=8 align=1
-    local.get $t2
+    local.get $t3
     i64.const 8243108416984981601
     i64.store $heap align=1
+    local.get $t2
+    i32.const 21
+    i32.add
+    local.get $at
+    i32.add
+    local.set $at
     block
-      local.get $at
-      i32.const 21
-      i32.add
-      local.set $at
-      block
+      loop
         local.get $at
-        local.get $width
+        i32.const 1
+        i32.sub
+        local.tee $at
+        local.get $remaining
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $width
-        block
-          loop
-            local.get $width
-            i32.const 1
-            i32.sub
-            local.tee $width
-            local.get $value
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value
-            i64.const 10
-            i64.div_u
-            local.tee $value
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining
+        i64.const 10
+        i64.div_u
+        local.tee $remaining
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
     local.get $t1

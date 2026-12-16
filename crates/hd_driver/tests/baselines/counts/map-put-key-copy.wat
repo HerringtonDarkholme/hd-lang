@@ -6,6 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $put (param $items i32) (param $key.0 i32) (param $key.1 i32) (param $value i32)
     ;; 5 |     items[key] = value
@@ -49,6 +50,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

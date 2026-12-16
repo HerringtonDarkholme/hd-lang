@@ -152,6 +152,13 @@ pub struct Shapes {
     pub builder: Option<Builder>,
 }
 
+/// A specialized body and the exact dynamic types proven for its SSA values.
+/// Row numbers refer to the final owned body, after any argument promotion.
+pub struct Folded {
+    pub body: std::sync::Arc<Body>,
+    pub concrete: Vec<(u32, Ty)>,
+}
+
 pub struct Context<'a> {
     pub defaults: &'a [(u32, crate::defaults::Value)],
     pub params: &'a [Origin],
@@ -360,7 +367,7 @@ impl Origins {
         }
     }
 
-    fn dynamic(&mut self, type_hash: &dyn Fn(Ty) -> Hash128, ty: Ty) -> Origin {
+    pub(crate) fn dynamic(&mut self, type_hash: &dyn Fn(Ty) -> Hash128, ty: Ty) -> Origin {
         let identity = self.type_identity(type_hash, ty);
         self.intern(Node::Dynamic(identity), self.type_hashes[identity as usize])
     }

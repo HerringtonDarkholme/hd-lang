@@ -17,6 +17,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 27 funcref))
@@ -85,6 +86,8 @@
     call_indirect $table0 (param i32 i32) (result i32 i32)
     local.set $t1
     local.tee $items.buffer.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $items.buffer.ptr
       call $retain
@@ -95,6 +98,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $items.buffer.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $items.buffer.ptr
       call $rt:release_ref'1
@@ -108,6 +113,8 @@
     call $"println[i32]"
     ;; 41 |     println(keep(original)())
     local.get $original.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $original.0
       call $retain
@@ -141,6 +148,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1
@@ -176,6 +185,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1
@@ -190,6 +201,8 @@
     call $"println[usize]"
     ;; 45 |     shared := box(Named { text: original })
     local.get $original.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $original.0
       call $retain
@@ -217,6 +230,8 @@
     i32.load $heap offset=4
     local.set $items.buffer.ptr
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -227,6 +242,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1
@@ -271,6 +288,8 @@
     i32.load $heap offset=4
     local.set $items.buffer.ptr
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $retain
@@ -294,6 +313,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref'1
@@ -330,6 +351,8 @@
     i32.load $heap offset=4
     local.set $items.buffer.ptr
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -341,6 +364,8 @@
     call $"println[string]"
     ;; 50 |     let mut items = List::[i32].new()
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1
@@ -437,6 +462,8 @@
     call $"println[string]"
     local.get $original.0
     ;; 38 |     original := word(7)
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $original.0
       call $rt:release_ref'1
@@ -533,6 +560,8 @@
     i32.load $heap offset=8
     local.set $env
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain
@@ -543,6 +572,8 @@
   (func $make#1 (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32)
     ;; 27 |     fn(value: string) -> string: value
     local.get $value.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $retain

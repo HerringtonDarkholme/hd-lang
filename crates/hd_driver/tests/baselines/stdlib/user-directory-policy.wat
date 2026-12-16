@@ -1858,6 +1858,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -2004,6 +2005,8 @@
                     br 6
                   end
                   local.get $provider0
+                  global.get $heap_floor
+                  i32.ge_u
                   if
                     local.get $provider0
                     call $rt:release_ref
@@ -2074,6 +2077,8 @@
                   end
                 end
                 local.get $provider0
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $provider0
                   call $rt:release_ref
@@ -2149,6 +2154,8 @@
                   br 5
                 end
                 local.get $provider0
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $provider0
                   call $rt:release_ref
@@ -2223,6 +2230,8 @@
               local.set $t6
               local.set $t7
               local.get $provider0
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $provider0
                 call $rt:release_ref
@@ -2233,6 +2242,8 @@
               local.set $t3
             end
             local.get $t1
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t1
               call $rt:release_ref
@@ -2252,6 +2263,8 @@
       end
     end
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -2673,6 +2686,8 @@
     call $"println[std.path.Path]"
     ;; 10 |         println(config_dir().expect("config").expect("available config"))
     local.get $value.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $rt:release_ref
@@ -2779,6 +2794,8 @@
     call $"println[std.path.Path]"
     ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
     local.get $value.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $rt:release_ref
@@ -2885,6 +2902,8 @@
     call $"println[std.path.Path]"
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     local.get $value.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $rt:release_ref
@@ -2892,6 +2911,8 @@
       call $skipped_test
     end
     local.get $t6
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t6
       call $rt:release_ref
@@ -2899,6 +2920,8 @@
       call $skipped_test
     end
     local.get $t5
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t5
       call $rt:release_ref
@@ -2976,6 +2999,8 @@
         i32.eqz
         if
           local.get $provider0.vtable
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $provider0.vtable
             call $rt:release_ref
@@ -2990,6 +3015,8 @@
           return
         end
         local.get $t3
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t3
           call $retain
@@ -3004,6 +3031,8 @@
       local.set $t0
     end
     local.get $provider0.vtable
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0.vtable
       call $rt:release_ref

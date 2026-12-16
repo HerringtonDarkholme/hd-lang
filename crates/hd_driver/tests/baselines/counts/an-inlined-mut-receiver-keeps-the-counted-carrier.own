@@ -12,7 +12,7 @@ app/main/reject_once
   %7 = Break L0 - : never
   %8 = Block - : ()
   %9 = Scope %8 [] : ()
-  %10 = Break L0 - : never
+  %10 = Break L1 - : never
   %11 = Block - : ()
   %12 = Scope %11 [] : ()
   %13 = LoanClose %1 : ()

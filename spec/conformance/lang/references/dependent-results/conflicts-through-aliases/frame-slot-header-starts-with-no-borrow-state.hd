@@ -125,8 +125,8 @@ impl Deserializer for Feed:
             Tok.Key(name) => .Ok(.Some(name))
             _ => .Ok(.None)
 
-    fn begin_data(&mut self, facts: Facts, choices: List[VariantInfo]) -> Result[usize, string]:
-        self.add("data:${choices[0].name}")
+    fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[usize, string]:
+        self.add("data:${v.name}")
         match self.take():
             Tok.Pick(index) => .Ok(index)
             _ => .Err("no data")

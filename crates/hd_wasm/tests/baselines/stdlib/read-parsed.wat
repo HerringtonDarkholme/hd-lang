@@ -389,6 +389,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl JsonReader.new" (func $"impl JsonReader.new" (param i32 i32 i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "release_value[std.encoding.json.JsonReader]" (func $"release_value[std.encoding.json.JsonReader]" (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -438,6 +439,8 @@
       local.set $t4
     end
     local.get $t6
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t6
       call $rt:release_ref

@@ -8,6 +8,7 @@
   (import "fixture" "release_value[std.collections.map.MapIntoIter[string, string]]" (func $"release_value[std.collections.map.MapIntoIter[string, string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32)
@@ -181,6 +182,8 @@
         i32.add
         local.set $m.used
         local.get $m.size
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $m.size
           call $retain

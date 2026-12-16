@@ -5,7 +5,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].push[List[*Cell]]" (func $"impl[T] List[T].push[List[*Cell]]" (param i32 i32 i32 i32)))
@@ -13,11 +13,10 @@
   (import "fixture" "release_value[List[List[*mut Cell]]]" (func $"release_value[List[List[*mut Cell]]]" (param i32)))
   (import "fixture" "impl[T] List[T].push[Cell]" (func $"impl[T] List[T].push[Cell]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[List[List[Cell]]]" (func $"release_value[List[List[Cell]]]" (param i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $block i32) (local $t0 i32)
@@ -82,6 +81,8 @@
     i32.load $heap offset=4
     local.set $block
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $retain
@@ -92,9 +93,11 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 34 |     cells := [[a, b]]
     i32.const 20
@@ -563,17 +566,6 @@
     i32.add
     i32.load $heap
     local.tee $cells
-    if
-      local.get $cells
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $cells
-        call $retain_known
-      end
-    end
-    local.get $cells
     i32.const 4
     i32.sub
     i32.load $heap
@@ -585,17 +577,6 @@
     end
     local.get $cells
     i32.load8_u $heap offset=8
-    local.get $cells
-    if
-      local.get $cells
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $cells
-        call $rt:release_ref'2
-      end
-    end
   )
   (func $lend (param $c i32) (param $other i32) (local $t0 i32)
     ;; 17 |     held := &mut c.name
@@ -636,9 +617,11 @@
     i32.const 1
     i32.store $heap offset=4
     local.tee $other
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $other
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 17 |     held := &mut c.name
     local.get $c
@@ -651,9 +634,11 @@
     i32.const 1
     i32.store $heap offset=4
     local.tee $c
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $c
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     if

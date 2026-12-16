@@ -11,11 +11,12 @@
   (import "fixture" "block_of" (func $block_of (param i32) (result i32)))
   (import "fixture" "suspect" (func $suspect (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 9 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i64) (local $at i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $t4 i32)
     ;; 15 |     let value = box(Link { next: .None })
     i32.const 4
     i32.const -2147450879
@@ -72,7 +73,7 @@
     end
     ;; 17 |     println(copied("owned ${7}"))
     i64.const 7
-    local.tee $value
+    local.tee $remaining
     call $unsigned_width
     local.set $t0
     i32.const 6
@@ -87,49 +88,42 @@
       local.set $t2
     end
     local.get $t2
-    local.tee $at
     local.tee $t3
+    local.tee $t4
     i32.const 8292
     i32.store16 $heap offset=4 align=1
-    local.get $t3
+    local.get $t4
     i32.const 1701738351
     i32.store $heap align=1
+    local.get $t3
+    i32.const 6
+    i32.add
+    local.get $t0
+    i32.add
+    local.set $t0
     block
-      local.get $at
-      i32.const 6
-      i32.add
-      local.set $at
-      block
-        local.get $at
+      loop
         local.get $t0
+        i32.const 1
+        i32.sub
+        local.tee $t0
+        local.get $remaining
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $t0
-        block
-          loop
-            local.get $t0
-            i32.const 1
-            i32.sub
-            local.tee $t0
-            local.get $value
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value
-            i64.const 10
-            i64.div_u
-            local.tee $value
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining
+        i64.const 10
+        i64.div_u
+        local.tee $remaining
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
     local.get $t2
@@ -143,6 +137,8 @@
     call $"println[string]"
     ;; 15 |     let value = box(Link { next: .None })
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref'2
@@ -215,11 +211,12 @@
   (import "fixture" "block_of" (func $block_of (param i32) (result i32)))
   (import "fixture" "suspect" (func $suspect (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 9 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i64) (local $at i32) (local $t3 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 15 |     let value = box(Link { next: .None })
     i32.const 4
     i32.const -2147450879
@@ -238,13 +235,13 @@
       local.get $t2
       i32.const 8
       i32.sub
-      local.tee $at
-      i32.load $heap
       local.tee $t3
+      i32.load $heap
+      local.tee $t4
       i32.eqz
       br_if 0
-      local.get $at
       local.get $t3
+      local.get $t4
       i32.const 1
       i32.add
       i32.store $heap
@@ -263,27 +260,27 @@
         local.get $t2
         i32.const 8
         i32.sub
-        local.tee $at
-        i32.load $heap
         local.tee $t3
+        i32.load $heap
+        local.tee $t4
         i32.const 1
         i32.gt_u
         global.get $tracing
         i32.eqz
         i32.and
-        local.get $at
+        local.get $t3
         i32.load $heap offset=4
         i32.const -1073741824
         i32.ge_s
         i32.and
         if
-          local.get $at
           local.get $t3
+          local.get $t4
           i32.const 1
           i32.sub
           i32.store $heap
         else
-          local.get $t3
+          local.get $t4
           global.get $tracing
           i32.or
           if
@@ -302,27 +299,27 @@
       local.get $t2
       i32.const 8
       i32.sub
-      local.tee $at
-      i32.load $heap
       local.tee $t3
+      i32.load $heap
+      local.tee $t4
       i32.const 1
       i32.gt_u
       global.get $tracing
       i32.eqz
       i32.and
-      local.get $at
+      local.get $t3
       i32.load $heap offset=4
       i32.const -1073741824
       i32.ge_s
       i32.and
       if
-        local.get $at
         local.get $t3
+        local.get $t4
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t3
+        local.get $t4
         global.get $tracing
         i32.or
         if
@@ -333,7 +330,7 @@
     end
     ;; 17 |     println(copied("owned ${7}"))
     i64.const 7
-    local.tee $value
+    local.tee $remaining
     call $unsigned_width
     local.set $t0
     i32.const 6
@@ -348,49 +345,42 @@
       local.set $t2
     end
     local.get $t2
-    local.tee $at
-    local.tee $t4
+    local.tee $t3
+    local.tee $t5
     i32.const 8292
     i32.store16 $heap offset=4 align=1
-    local.get $t4
+    local.get $t5
     i32.const 1701738351
     i32.store $heap align=1
+    local.get $t3
+    i32.const 6
+    i32.add
+    local.get $t0
+    i32.add
+    local.set $t0
     block
-      local.get $at
-      i32.const 6
-      i32.add
-      local.set $at
-      block
-        local.get $at
+      loop
         local.get $t0
+        i32.const 1
+        i32.sub
+        local.tee $t0
+        local.get $remaining
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $t0
-        block
-          loop
-            local.get $t0
-            i32.const 1
-            i32.sub
-            local.tee $t0
-            local.get $value
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value
-            i64.const 10
-            i64.div_u
-            local.tee $value
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining
+        i64.const 10
+        i64.div_u
+        local.tee $remaining
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
     local.get $t2
@@ -404,6 +394,8 @@
     call $"println[string]"
     ;; 15 |     let value = box(Link { next: .None })
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref'2

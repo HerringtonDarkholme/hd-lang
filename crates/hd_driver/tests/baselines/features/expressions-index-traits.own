@@ -267,7 +267,7 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   %51 = Break L4 - : never
 >   %52 = Block - : ()
 >   %53 = Scope %52 [] : ()
->   %54 = Break L4 - : never
+>   %54 = Break L5 - : never
 >   %55 = Block - : ()
 >   %56 = Scope %55 [] : ()
 >   %57 = Block - : ()

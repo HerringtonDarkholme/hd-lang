@@ -34,51 +34,43 @@
         local.set $t2
         block
           loop
-            block
-              block
-                local.get $t2
-                local.get $t1
-                i32.ge_u
-                br_if 3
-                local.get $t2
-                local.tee $value'2
-                i32.const 1
-                i32.add
-                local.set $t2
+            local.get $t2
+            local.get $t1
+            i32.ge_u
+            br_if 1
+            local.get $t2
+            local.tee $value'2
+            i32.const 1
+            i32.add
+            local.set $t2
     ;; 11 |             if i == 128:
-                local.get $value'2
-                i32.const 128
-                i32.eq
-                br_if 3
+            local.get $value'2
+            i32.const 128
+            i32.eq
+            br_if 1
     ;; 13 |             xs[i] = i32(round)
-                block
-                  local.get $value'2
-                  local.get $xs
-                  i32.load $heap offset=8
-                  i32.ge_u
-                  if
-                    i32.const 239 ;; &"index-out-of-bounds"
-                    i32.const 19
-                    i32.const 258 ;; &"list index out of bounds"
-                    i32.const 24
-                    i32.const 0
-                    call_indirect $table0 (param i32 i32 i32 i32)
-                    unreachable
-                  end
-                  local.get $xs
-                  i32.load $heap
-                  local.get $value'2
-                  i32.const 4
-                  i32.mul
-                  i32.add
-                  local.get $value'1
-                  i32.store $heap
-                  br 2
-                end
-    ;; 10 |         for i in 0..xs.len():
-                br 1
-              end
+            local.get $value'2
+            local.get $xs
+            i32.load $heap offset=8
+            i32.ge_u
+            if
+              i32.const 239 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 258 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
             end
+            local.get $xs
+            i32.load $heap
+            local.get $value'2
+            i32.const 4
+            i32.mul
+            i32.add
+            local.get $value'1
+            i32.store $heap
+    ;; 10 |         for i in 0..xs.len():
             br 0
           end
         end

@@ -12,8 +12,9 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $destination i32)
     ;; 20 |     println("${total([1, 2, 3], 10)}")
     global.get $stack
     global.get $stack_limit
@@ -132,63 +133,58 @@
       local.set $t2
     end
     local.get $t2
-    local.set $at
+    local.set $destination
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'1
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'1
+    end
+    local.set $value'2
+    local.get $destination
+    local.get $block
+    i32.add
+    local.set $block
     block
-      block
-        local.get $value'1
-        i64.const 0
-        i64.lt_s
-        if (result i64)
-          i64.const 0
-          local.get $value'1
-          i64.const 1
-          i64.add
-          i64.sub
-          i64.const 1
-          i64.add
-        else
-          local.get $value'1
-        end
-        local.set $value'2
-        local.get $at
+      loop
         local.get $block
+        i32.const 1
+        i32.sub
+        local.tee $block
+        local.get $value'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $block
-        block
-          loop
-            local.get $block
-            i32.const 1
-            i32.sub
-            local.tee $block
-            local.get $value'2
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value'2
-            i64.const 10
-            i64.div_u
-            local.tee $value'2
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        local.get $value'1
+        i32.store8 $heap
+        local.get $value'2
+        i64.const 10
+        i64.div_u
+        local.tee $value'2
         i64.const 0
-        i64.lt_s
-        if
-          local.get $at
-          i32.const 45
-          i32.store8 $heap
-        end
-        br 1
+        i64.eq
+        br_if 1
+        br 0
       end
+    end
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if
+      local.get $destination
+      i32.const 45
+      i32.store8 $heap
     end
     local.get $t2
     local.get $t1
@@ -196,6 +192,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1

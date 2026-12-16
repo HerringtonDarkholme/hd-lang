@@ -2,6 +2,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 0 funcref))
   (func $direct (param $value.0 i32) (param $value.1 i32) (result i32 i32)
@@ -21,6 +22,8 @@
     i32.load $heap offset=4
     local.set $value
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -31,6 +34,8 @@
     i32.load $heap
     call_indirect $table0 (param i32) (result i32 i32)
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref

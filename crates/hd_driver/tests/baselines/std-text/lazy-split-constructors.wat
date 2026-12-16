@@ -3,6 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "searcher" (func $searcher (param i32 i32) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $split_cursor (param $text.0 i32) (param $text.1 i32) (param $separator.0 i32) (param $separator.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t1 i32) (local $t0 i32)
     ;; 13 |     text.split(separator)
@@ -77,6 +78,8 @@
       local.set $t5
     end
     local.get $separator.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $separator.0
       call $rt:release_ref

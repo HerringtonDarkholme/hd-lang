@@ -2,13 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $local (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 29 |     bump(r)
-    block
-      block
-        br 1
-      end
-    end
-    ;; 30 |     view(&origin)
+    ;; 26 |     let mut origin = Point { name: s, n: 0 }
     local.get $s.1
   )
   (func $view (param $p i32) (result i32)

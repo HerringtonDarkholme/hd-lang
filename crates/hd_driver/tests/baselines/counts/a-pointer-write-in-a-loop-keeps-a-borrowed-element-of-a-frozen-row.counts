@@ -69,10 +69,7 @@ impl Grid:
     fn touch(&self) -> void:
         for y in 0..self.cells.len():
             for x in 0..self.width:
-> app/main/impl Grid.touch
->   release *mut app.main.Cell (last use)
                 cell := self.cells[y][x]
->   retain *mut app.main.Cell (stored)
                 for d in 0..2:
                     other := cell
                     other.n += d
@@ -119,10 +116,7 @@ impl Grid:
     fn touch(&self) -> void:
         for y in 0..self.cells.len():
             for x in 0..self.width:
-> app/main/impl Grid.touch
->   release *mut app.main.Cell (last use)
                 cell := self.cells[y][x]
->   retain *mut app.main.Cell (stored)
                 for d in 0..2:
                     other := cell
                     other.n += d

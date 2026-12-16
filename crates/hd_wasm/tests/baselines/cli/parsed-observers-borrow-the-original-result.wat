@@ -11,6 +11,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, bool]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, bool]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $value (param $parsed i32) (param $name.0 i32) (param $name.1 i32) (result i32 i32)
     ;; 12 |     parsed.value(name)
@@ -116,6 +117,8 @@
         local.get $t0
         i32.load $heap offset=8
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref
@@ -131,6 +134,8 @@
             i32.load $heap offset=4
             local.set $t5
             local.tee $t4
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t4
               call $retain
@@ -143,6 +148,8 @@
       local.get $t0
       i32.load $heap offset=8
       local.tee $t3
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t3
         call $rt:release_ref

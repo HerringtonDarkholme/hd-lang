@@ -3,6 +3,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $share (param $p i32) (result i32 i32)
     ;; 21 |     (p, p)
@@ -36,6 +37,8 @@
     local.get $n.1
     i32.store $heap offset=4
     local.tee $p
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $p
       call $rt:release_ref

@@ -132,10 +132,13 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "read" (func $read (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32)
     ;; 30 |     read()
     local.get $provider1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider1
       call $retain
@@ -150,6 +153,8 @@
     local.get $provider0.vtable
     call $read
     local.get $provider1.vtable
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider1.vtable
       call $rt:release_ref
@@ -162,10 +167,13 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "read" (func $read (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32)
     ;; 30 |     read()
     local.get $provider1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider1
       call $retain
@@ -182,6 +190,8 @@
     local.get $provider0.vtable
     call $read
     local.get $provider1.vtable
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider1.vtable
       call $rt:release_ref

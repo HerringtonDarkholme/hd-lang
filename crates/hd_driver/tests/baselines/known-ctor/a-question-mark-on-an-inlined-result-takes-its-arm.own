@@ -53,7 +53,7 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %16 = Prim Conv [%15] : u64
 >   %17 = Block %16 : u64
 >   %18 = If %8 [%14 %17] : u64
->   %19 = Break L6 %18 : never
+>   %19 = Break L7 %18 : never
 >   %20 = Block - : u64
 >   %21 = Scope %20 [] : u64
 >   %22 = Call std/rt.bytes/unsigned_width[] (%21) : usize
@@ -61,7 +61,7 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %24 = Prim Lt [%23 0:i64] : bool
 >   %25 = Prim Select [%24 1:usize 0:usize] : usize
 >   %26 = Prim Add [%22 %25] : usize
->   %27 = Break L7 %26 : never
+>   %27 = Break L8 %26 : never
 >   %28 = Block - : usize
 >   %29 = Scope %28 [] : usize
 >   %30 = Coerce 9:usize [Identity -] : usize
@@ -72,7 +72,7 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %35 = Read borrow [$17] : string
 >   %36 = Call std/rt.memory/string_bytes[] (%35) : Ptr[u8]
 >   %37 = Read copy [%36 .address] : usize
->   %38 = Break L5 %37 : never
+>   %38 = Break L6 %37 : never
 >   %39 = Block - : usize
 >   %40 = Scope %39 [] : usize
 >   %41 = Store [$14] %40 : ()
@@ -87,7 +87,7 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %50 = Read borrow [$16] : string
 >   %51 = Call std/core/bytes_len[] (%50) : usize
 >   %52 = Call std/rt.memory/copy[] (%46, %49, %51) : ()
->   %53 = Break L4 - : never
+>   %53 = Break L5 - : never
 >   %54 = Block - : ()
 >   %55 = Scope %54 [] : ()
 >   %56 = Drop [$16] : ()
@@ -167,7 +167,7 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %130 = Break L3 - : never
 >   %131 = Block - : ()
 >   %132 = Scope %131 [] : ()
->   %133 = Break L3 - : never
+>   %133 = Break L4 - : never
 >   %134 = Block - : ()
 >   %135 = Scope %134 [] : ()
 >   %136 = Read move [%32] : string
@@ -375,7 +375,7 @@ fn shown(r: Result[i64, string]) -> string:
 >   %15 = Prim Conv [%14] : u64
 >   %16 = Block %15 : u64
 >   %17 = If %7 [%13 %16] : u64
->   %18 = Break L6 %17 : never
+>   %18 = Break L7 %17 : never
 >   %19 = Block - : u64
 >   %20 = Scope %19 [] : u64
 >   %21 = Call std/rt.bytes/unsigned_width[] (%20) : usize
@@ -383,7 +383,7 @@ fn shown(r: Result[i64, string]) -> string:
 >   %23 = Prim Lt [%22 0:i64] : bool
 >   %24 = Prim Select [%23 1:usize 0:usize] : usize
 >   %25 = Prim Add [%21 %24] : usize
->   %26 = Break L7 %25 : never
+>   %26 = Break L8 %25 : never
 >   %27 = Block - : usize
 >   %28 = Scope %27 [] : usize
 >   %29 = Coerce 3:usize [Identity -] : usize
@@ -394,7 +394,7 @@ fn shown(r: Result[i64, string]) -> string:
 >   %34 = Read borrow [$19] : string
 >   %35 = Call std/rt.memory/string_bytes[] (%34) : Ptr[u8]
 >   %36 = Read copy [%35 .address] : usize
->   %37 = Break L5 %36 : never
+>   %37 = Break L6 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
 >   %40 = Store [$16] %39 : ()
@@ -409,7 +409,7 @@ fn shown(r: Result[i64, string]) -> string:
 >   %49 = Read borrow [$18] : string
 >   %50 = Call std/core/bytes_len[] (%49) : usize
 >   %51 = Call std/rt.memory/copy[] (%45, %48, %50) : ()
->   %52 = Break L4 - : never
+>   %52 = Break L5 - : never
 >   %53 = Block - : ()
 >   %54 = Scope %53 [] : ()
 >   %55 = Drop [$18] : ()
@@ -489,7 +489,7 @@ fn shown(r: Result[i64, string]) -> string:
 >   %129 = Break L3 - : never
 >   %130 = Block - : ()
 >   %131 = Scope %130 [] : ()
->   %132 = Break L3 - : never
+>   %132 = Break L4 - : never
 >   %133 = Block - : ()
 >   %134 = Scope %133 [] : ()
 >   %135 = Read move [%31] : string
@@ -549,7 +549,7 @@ fn optional(r: i64?) -> string:
 >   %15 = Prim Conv [%14] : u64
 >   %16 = Block %15 : u64
 >   %17 = If %7 [%13 %16] : u64
->   %18 = Break L5 %17 : never
+>   %18 = Break L6 %17 : never
 >   %19 = Block - : u64
 >   %20 = Scope %19 [] : u64
 >   %21 = Call std/rt.bytes/unsigned_width[] (%20) : usize
@@ -557,7 +557,7 @@ fn optional(r: i64?) -> string:
 >   %23 = Prim Lt [%22 0:i64] : bool
 >   %24 = Prim Select [%23 1:usize 0:usize] : usize
 >   %25 = Prim Add [%21 %24] : usize
->   %26 = Break L6 %25 : never
+>   %26 = Break L7 %25 : never
 >   %27 = Block - : usize
 >   %28 = Scope %27 [] : usize
 >   %29 = Prim Add [0:usize %28] : usize
@@ -567,7 +567,7 @@ fn optional(r: i64?) -> string:
 >   %33 = Read borrow [$15] : string
 >   %34 = Call std/rt.memory/string_bytes[] (%33) : Ptr[u8]
 >   %35 = Read copy [%34 .address] : usize
->   %36 = Break L4 %35 : never
+>   %36 = Break L5 %35 : never
 >   %37 = Block - : usize
 >   %38 = Scope %37 [] : usize
 >   %39 = Store [$2] %38 : ()
@@ -646,7 +646,7 @@ fn optional(r: i64?) -> string:
 >   %112 = Break L3 - : never
 >   %113 = Block - : ()
 >   %114 = Scope %113 [] : ()
->   %115 = Break L3 - : never
+>   %115 = Break L4 - : never
 >   %116 = Block - : ()
 >   %117 = Scope %116 [] : ()
 >   %118 = Read move [%30] : string

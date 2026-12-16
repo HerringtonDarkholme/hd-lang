@@ -1979,11 +1979,12 @@
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $decoded.buffer.ptr i32) (local $decoded.buffer.capacity i32) (local $decoded.len i32) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $at'1 i32) (local $at'2 i32) (local $at'3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $decoded.buffer.ptr i32) (local $decoded.buffer.capacity i32) (local $decoded.len i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 33 |     escaped := "ab%01"
     i32.const 501 ;; &"ab%01"
     ;; 36 |     decoded := decode(&escaped)
@@ -1995,9 +1996,9 @@
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
     local.get $decoded.len
     i64.extend_i32_u
-    local.tee $value'1
+    local.tee $remaining'1
     call $unsigned_width
-    local.set $width
+    local.set $t0
     i32.const 2
     local.get $decoded.len
     i32.ge_u
@@ -2013,14 +2014,14 @@
     local.get $decoded.buffer.ptr
     i32.load8_u $heap offset=2
     i64.extend_i32_u
-    local.tee $value'2
+    local.tee $remaining'2
     local.get $decoded.buffer.ptr
     local.get $decoded.buffer.capacity
     local.get $decoded.len
     call $rt:release_spilled
     call $unsigned_width
     local.set $decoded.len
-    local.get $width
+    local.get $t0
     i32.const 1
     i32.add
     local.tee $decoded.buffer.capacity
@@ -2028,100 +2029,88 @@
     i32.add
     local.tee $decoded.buffer.ptr
     i32.const 16
-    local.set $t0
+    local.set $t1
     if
       local.get $decoded.buffer.ptr
       call $rt:str
-      local.set $t0
+      local.set $t1
     end
+    local.get $t1
+    local.tee $t2
     local.get $t0
-    local.tee $at'1
-    local.set $at'2
+    i32.add
+    local.set $at'1
     block
-      block
-        local.get $at'2
-        local.get $width
+      loop
+        local.get $at'1
+        i32.const 1
+        i32.sub
+        local.tee $at'1
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $at'2
-        block
-          loop
-            local.get $at'2
-            i32.const 1
-            i32.sub
-            local.tee $at'2
-            local.get $value'1
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value'1
-            i64.const 10
-            i64.div_u
-            local.tee $value'1
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
-    local.get $at'1
-    local.get $width
+    local.get $t2
+    local.get $t0
     i32.add
     i32.const 32
     i32.store8 $heap
+    local.get $t2
+    local.get $decoded.buffer.capacity
+    i32.add
+    local.get $decoded.len
+    i32.add
+    local.set $decoded.len
     block
-      local.get $at'1
-      local.get $decoded.buffer.capacity
-      i32.add
-      local.set $decoded.buffer.capacity
-      block
-        local.get $decoded.buffer.capacity
+      loop
         local.get $decoded.len
+        i32.const 1
+        i32.sub
+        local.tee $decoded.len
+        local.get $remaining'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $decoded.len
-        block
-          loop
-            local.get $decoded.len
-            i32.const 1
-            i32.sub
-            local.tee $decoded.len
-            local.get $value'2
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value'2
-            i64.const 10
-            i64.div_u
-            local.tee $value'2
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining'2
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'2
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
-    local.get $t0
+    local.get $t1
     local.get $decoded.buffer.ptr
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t0
+    local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
-      local.get $t0
+      local.get $t1
       call $rt:release_ref
     end
     ;; 38 |     println("${decode(&short)[1]}")
@@ -2146,7 +2135,7 @@
     local.get $decoded.buffer.ptr
     i32.load8_u $heap offset=1
     i64.extend_i32_u
-    local.tee $value'1
+    local.tee $remaining'1
     local.get $decoded.buffer.ptr
     local.get $decoded.buffer.capacity
     local.get $decoded.len
@@ -2162,39 +2151,32 @@
       local.set $decoded.buffer.ptr
     end
     local.get $decoded.buffer.ptr
-    local.set $width
+    local.get $decoded.len
+    i32.add
+    local.set $decoded.len
     block
-      block
-        local.get $width
+      loop
         local.get $decoded.len
+        i32.const 1
+        i32.sub
+        local.tee $decoded.len
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $decoded.len
-        block
-          loop
-            local.get $decoded.len
-            i32.const 1
-            i32.sub
-            local.tee $decoded.len
-            local.get $value'1
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value'1
-            i64.const 10
-            i64.div_u
-            local.tee $value'1
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
     local.get $decoded.buffer.ptr
@@ -2204,6 +2186,8 @@
     call $"println[string]"
     ;; 39 |     println("${past(&plain)}")
     local.get $decoded.buffer.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.ptr
       call $rt:release_ref
@@ -2216,19 +2200,19 @@
     local.set $decoded.buffer.ptr
     block
       loop
-        local.get $at'3
+        local.get $at'2
         local.get $decoded.len
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $at'3
+        local.get $at'2
         i32.const 1
         i32.add
-        local.set $at'3
+        local.set $at'2
         br 0
       end
     end
-    local.get $at'3
+    local.get $at'2
     local.get $decoded.len
     i32.ge_u
     if
@@ -2241,7 +2225,7 @@
       unreachable
     end
     local.get $decoded.buffer.ptr
-    local.get $at'3
+    local.get $at'2
     i32.add
     i32.load8_u $heap
     local.get $decoded.buffer.ptr
@@ -2249,9 +2233,9 @@
     local.get $decoded.len
     call $rt:release_spilled
     i64.extend_i32_u
-    local.tee $value'1
+    local.tee $remaining'1
     call $unsigned_width
-    local.tee $at'3
+    local.tee $at'2
     local.tee $decoded.len
     i32.const 16
     local.set $decoded.buffer.capacity
@@ -2261,39 +2245,32 @@
       local.set $decoded.buffer.capacity
     end
     local.get $decoded.buffer.capacity
-    local.set $decoded.buffer.ptr
+    local.get $at'2
+    i32.add
+    local.set $at'2
     block
-      block
-        local.get $decoded.buffer.ptr
-        local.get $at'3
+      loop
+        local.get $at'2
+        i32.const 1
+        i32.sub
+        local.tee $at'2
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $at'3
-        block
-          loop
-            local.get $at'3
-            i32.const 1
-            i32.sub
-            local.tee $at'3
-            local.get $value'1
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value'1
-            i64.const 10
-            i64.div_u
-            local.tee $value'1
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
     local.get $decoded.buffer.capacity
@@ -2303,6 +2280,8 @@
     call $"println[string]"
     ;; 33 |     escaped := "ab%01"
     local.get $decoded.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.capacity
       call $rt:release_ref
@@ -2964,6 +2943,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
@@ -3258,7 +3238,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $decoded.buffer.ptr i32) (local $decoded.buffer.capacity i32) (local $decoded.len i32) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $at'1 i32) (local $at'2 i32) (local $at'3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $decoded.buffer.ptr i32) (local $decoded.buffer.capacity i32) (local $decoded.len i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 33 |     escaped := "ab%01"
     i32.const 978 ;; &"ab%01"
     ;; 36 |     decoded := decode(&escaped)
@@ -3270,9 +3250,9 @@
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
     local.get $decoded.len
     i64.extend_i32_u
-    local.tee $value'1
+    local.tee $remaining'1
     call $unsigned_width
-    local.set $width
+    local.set $t0
     i32.const 2
     local.get $decoded.len
     i32.ge_u
@@ -3288,14 +3268,14 @@
     local.get $decoded.buffer.ptr
     i32.load8_u $heap offset=2
     i64.extend_i32_u
-    local.tee $value'2
+    local.tee $remaining'2
     local.get $decoded.buffer.ptr
     local.get $decoded.buffer.capacity
     local.get $decoded.len
     call $rt:release_spilled
     call $unsigned_width
     local.set $decoded.len
-    local.get $width
+    local.get $t0
     i32.const 1
     i32.add
     local.tee $decoded.buffer.capacity
@@ -3303,100 +3283,88 @@
     i32.add
     local.tee $decoded.buffer.ptr
     i32.const 16
-    local.set $t0
+    local.set $t1
     if
       local.get $decoded.buffer.ptr
       call $rt:str
-      local.set $t0
+      local.set $t1
     end
+    local.get $t1
+    local.tee $t2
     local.get $t0
-    local.tee $at'1
-    local.set $at'2
+    i32.add
+    local.set $at'1
     block
-      block
-        local.get $at'2
-        local.get $width
+      loop
+        local.get $at'1
+        i32.const 1
+        i32.sub
+        local.tee $at'1
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $at'2
-        block
-          loop
-            local.get $at'2
-            i32.const 1
-            i32.sub
-            local.tee $at'2
-            local.get $value'1
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value'1
-            i64.const 10
-            i64.div_u
-            local.tee $value'1
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
-    local.get $at'1
-    local.get $width
+    local.get $t2
+    local.get $t0
     i32.add
     i32.const 32
     i32.store8 $heap
+    local.get $t2
+    local.get $decoded.buffer.capacity
+    i32.add
+    local.get $decoded.len
+    i32.add
+    local.set $decoded.len
     block
-      local.get $at'1
-      local.get $decoded.buffer.capacity
-      i32.add
-      local.set $decoded.buffer.capacity
-      block
-        local.get $decoded.buffer.capacity
+      loop
         local.get $decoded.len
+        i32.const 1
+        i32.sub
+        local.tee $decoded.len
+        local.get $remaining'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $decoded.len
-        block
-          loop
-            local.get $decoded.len
-            i32.const 1
-            i32.sub
-            local.tee $decoded.len
-            local.get $value'2
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value'2
-            i64.const 10
-            i64.div_u
-            local.tee $value'2
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining'2
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'2
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
-    local.get $t0
+    local.get $t1
     local.get $decoded.buffer.ptr
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t0
+    local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
-      local.get $t0
+      local.get $t1
       call $rt:release_ref
     else
       call $skipped_test
@@ -3423,7 +3391,7 @@
     local.get $decoded.buffer.ptr
     i32.load8_u $heap offset=1
     i64.extend_i32_u
-    local.tee $value'1
+    local.tee $remaining'1
     local.get $decoded.buffer.ptr
     local.get $decoded.buffer.capacity
     local.get $decoded.len
@@ -3439,39 +3407,32 @@
       local.set $decoded.buffer.ptr
     end
     local.get $decoded.buffer.ptr
-    local.set $width
+    local.get $decoded.len
+    i32.add
+    local.set $decoded.len
     block
-      block
-        local.get $width
+      loop
         local.get $decoded.len
+        i32.const 1
+        i32.sub
+        local.tee $decoded.len
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $decoded.len
-        block
-          loop
-            local.get $decoded.len
-            i32.const 1
-            i32.sub
-            local.tee $decoded.len
-            local.get $value'1
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value'1
-            i64.const 10
-            i64.div_u
-            local.tee $value'1
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
     local.get $decoded.buffer.ptr
@@ -3481,6 +3442,8 @@
     call $"println[string]"
     ;; 39 |     println("${past(&plain)}")
     local.get $decoded.buffer.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.ptr
       call $rt:release_ref
@@ -3495,19 +3458,19 @@
     local.set $decoded.buffer.ptr
     block
       loop
-        local.get $at'3
+        local.get $at'2
         local.get $decoded.len
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $at'3
+        local.get $at'2
         i32.const 1
         i32.add
-        local.set $at'3
+        local.set $at'2
         br 0
       end
     end
-    local.get $at'3
+    local.get $at'2
     local.get $decoded.len
     i32.ge_u
     if
@@ -3520,7 +3483,7 @@
       unreachable
     end
     local.get $decoded.buffer.ptr
-    local.get $at'3
+    local.get $at'2
     i32.add
     i32.load8_u $heap
     local.get $decoded.buffer.ptr
@@ -3528,9 +3491,9 @@
     local.get $decoded.len
     call $rt:release_spilled
     i64.extend_i32_u
-    local.tee $value'1
+    local.tee $remaining'1
     call $unsigned_width
-    local.tee $at'3
+    local.tee $at'2
     local.tee $decoded.len
     i32.const 16
     local.set $decoded.buffer.capacity
@@ -3540,39 +3503,32 @@
       local.set $decoded.buffer.capacity
     end
     local.get $decoded.buffer.capacity
-    local.set $decoded.buffer.ptr
+    local.get $at'2
+    i32.add
+    local.set $at'2
     block
-      block
-        local.get $decoded.buffer.ptr
-        local.get $at'3
+      loop
+        local.get $at'2
+        i32.const 1
+        i32.sub
+        local.tee $at'2
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $at'3
-        block
-          loop
-            local.get $at'3
-            i32.const 1
-            i32.sub
-            local.tee $at'3
-            local.get $value'1
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value'1
-            i64.const 10
-            i64.div_u
-            local.tee $value'1
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
     local.get $decoded.buffer.capacity
@@ -3582,6 +3538,8 @@
     call $"println[string]"
     ;; 33 |     escaped := "ab%01"
     local.get $decoded.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $decoded.buffer.capacity
       call $rt:release_ref
@@ -3597,6 +3555,8 @@
     i32.load $heap offset=4
     local.set $text
     local.tee $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $retain
@@ -3607,6 +3567,8 @@
     local.get $text
     call $string_to_bytes
     local.get $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $rt:release_ref
@@ -3678,6 +3640,8 @@
     i32.load $heap offset=4
     local.set $text
     local.tee $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $retain
@@ -3688,6 +3652,8 @@
     local.get $text
     call $string_to_bytes
     local.get $bytes.buffer.capacity
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $bytes.buffer.capacity
       call $rt:release_ref

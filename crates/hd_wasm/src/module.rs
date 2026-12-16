@@ -866,6 +866,8 @@ pub enum Global {
     /// The running root's table of its own providers (`rt::Roots`), 0
     /// before a root runs: only a program that runs steps writes it.
     StepRoots,
+    /// Immutable lower bound of allocations, shared by all instances.
+    HeapFloor,
 }
 
 impl Global {
@@ -876,6 +878,7 @@ impl Global {
             | Global::PathDialect
             | Global::HeldLocks
             | Global::StepRoots
+            | Global::HeapFloor
             | Global::HeapTop
             | Global::HeapEnd
             | Global::Aband
@@ -3565,6 +3568,9 @@ impl Module {
             memo.callees(self, memo::Seg::Quiet);
             self.reach();
         }
+        // Reserve the floor before workers or replay can race to intern
+        // it with Tracing. Only a guard that uses it links the global.
+        let _ = self.symbols.intern_global(Global::HeapFloor);
         memo.enter(self, &p, memo::Seg::Tests);
         memo.run(self, &p, memo::Seg::Tests);
         memo.callees(self, memo::Seg::Tests);
@@ -4252,7 +4258,7 @@ impl Module {
                     (
                         format!("hd:session:{}", export.module),
                         export.name.clone(),
-                        true,
+                        *g != Global::HeapFloor,
                     )
                 };
                 import_sec.import(
@@ -4663,6 +4669,17 @@ impl Module {
                 {
                     const_value(v, bits)
                 }
+                // Round the exclusion bound down, never the heap itself.
+                // AArch64 can compare a 12-bit immediate shifted by 12.
+                // The last partial 4 KiB of static data or stack may reach
+                // the helper, which checks ownership independently.
+                // An extension without an imported floor may see earlier
+                // allocations, so only null can be excluded there.
+                (Global::HeapFloor, _) => ConstExpr::i32_const(if previous.is_some() {
+                    1
+                } else {
+                    (heap_base & !0xfff).max(1).cast_signed()
+                }),
                 (Global::HeapTop, _) => ConstExpr::i32_const(heap_base.cast_signed()),
                 (Global::HeapEnd, _) => ConstExpr::i32_const((heap_pages << 16).cast_signed()),
                 (Global::Stack, _) => ConstExpr::i32_const(heap_base.cast_signed()),
@@ -4676,7 +4693,7 @@ impl Module {
             global_sec.global(
                 GlobalType {
                     val_type: v.wasm(),
-                    mutable: true,
+                    mutable: *g != Global::HeapFloor,
                     shared: false,
                 },
                 &init,

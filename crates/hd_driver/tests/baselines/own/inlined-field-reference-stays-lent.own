@@ -46,7 +46,7 @@ fn exercise(point: &mut Point) -> void:
 >   %5 = Break L0 - : never
 >   %6 = Block - : ()
 >   %7 = Scope %6 [] : ()
->   %8 = Break L0 - : never
+>   %8 = Break L1 - : never
 >   %9 = Block - : ()
 >   %10 = Scope %9 [] : ()
 >   %11 = Block - : ()

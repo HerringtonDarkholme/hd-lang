@@ -405,13 +405,13 @@ pub fn main() -> void $ Console:
 >   %63 = Block - : ()
 >   %64 = Block - : ()
 >   %65 = Read copy [$0 .len] : usize
->   %66 = Break L26 %65 : never
+>   %66 = Break L27 %65 : never
 >   %67 = Block - : usize
 >   %68 = Scope %67 [] : usize
 >   %69 = Store [$57] %68 : ()
 >   %70 = Block - : ()
 >   %71 = Read copy [$0 .buffer .capacity] : usize
->   %72 = Break L25 %71 : never
+>   %72 = Break L26 %71 : never
 >   %73 = Block - : usize
 >   %74 = Scope %73 [] : usize
 >   %75 = Read copy [$57] : usize
@@ -430,7 +430,7 @@ pub fn main() -> void $ Console:
 >   %88 = Read copy [$60] : usize
 >   %89 = Block - : ()
 >   %90 = Prim Add [%88 1:usize] : usize
->   %91 = Break L24 %90 : never
+>   %91 = Break L25 %90 : never
 >   %92 = Block - : usize
 >   %93 = Scope %92 [] : usize
 >   %94 = Read move [$0] : List[Row]
@@ -453,7 +453,7 @@ pub fn main() -> void $ Console:
 >   %111 = Read copy [$0 .buffer .ptr] : Ptr[Row]
 >   %112 = Read copy [$59] : usize
 >   %113 = Call std/rt.memory/impl[T] Ptr[T].offset[Row] (%111, %112) : Ptr[Row]
->   %114 = Break L23 %113 : never
+>   %114 = Break L24 %113 : never
 >   %115 = Block - : Ptr[Row]
 >   %116 = Scope %115 [] : Ptr[Row]
 >   %117 = Read move [$37] : Row
@@ -463,7 +463,7 @@ pub fn main() -> void $ Console:
 >   %121 = Read copy [$57] : usize
 >   %122 = Prim Add [%121 1:usize] : usize
 >   %123 = Store [$0 .len] %122 : ()
->   %124 = Break L14 - : never
+>   %124 = Break L28 - : never
 >   %125 = Block - : ()
 >   %126 = Scope %125 [] : ()
 >   %127 = Break L14 - : never
@@ -531,7 +531,7 @@ pub fn main() -> void $ Console:
 >   %189 = Read copy [$48] : usize
 >   %190 = Prim Add [%189 1:usize] : usize
 >   %191 = Store [$0 .len] %190 : ()
->   %192 = Break L13 - : never
+>   %192 = Break L23 - : never
 >   %193 = Block - : ()
 >   %194 = Scope %193 [] : ()
 >   %195 = Break L13 - : never

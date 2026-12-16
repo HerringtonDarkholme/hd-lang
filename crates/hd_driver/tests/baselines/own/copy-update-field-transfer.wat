@@ -6,6 +6,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $still_live (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $name.0 i32) (param $name.1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32)
     ;; 14 |     next := Rec { ...r.clone(), name }
@@ -92,6 +93,8 @@
     local.set $t3
     drop
     local.tee $t4
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t4
       call $rt:release_ref
@@ -137,6 +140,8 @@
     ;; 11 |     Rec { ...r, name }
     i32.const 0
     local.get $r.name.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $r.name.0
       call $rt:release_ref

@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $read_len (param $n.items.buffer.ptr i32) (param $n.items.buffer.capacity i32) (param $n.items.len i32) (param $i i32) (result i32)
@@ -33,46 +34,45 @@
   )
   (func $write (param $n i32) (param $i i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32)
     ;; 24 |     n[i] = s
-    block
-      local.get $i
-      local.get $n
-      i32.load $heap offset=8
-      i32.ge_u
-      if
-        i32.const 391 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 410 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $n
-      i32.load $heap
-      local.get $i
-      i32.const 8
-      i32.mul
-      i32.add
-      i32.load $heap
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-      local.get $n
-      i32.load $heap
-      local.get $i
-      i32.const 8
-      i32.mul
-      i32.add
-      local.tee $n
-      local.get $s.0
-      i32.store $heap
-      local.get $n
-      local.get $s.1
-      i32.store $heap offset=4
-      return
+    local.get $i
+    local.get $n
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 410 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
     end
+    local.get $n
+    i32.load $heap
+    local.get $i
+    i32.const 8
+    i32.mul
+    i32.add
+    i32.load $heap
+    local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $rt:release_ref
+    end
+    local.get $n
+    i32.load $heap
+    local.get $i
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $n
+    local.get $s.0
+    i32.store $heap
+    local.get $n
+    local.get $s.1
+    i32.store $heap offset=4
   )
   (func $"impl Index[usize] for Names.index" (param $self i32) (param $key i32) (result i32)
     ;; 14 |         &self.items[key]
@@ -119,6 +119,8 @@
     i32.add
     i32.load $heap
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -156,11 +158,15 @@
     i32.load $heap offset=4
     local.set $t0
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
     end
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

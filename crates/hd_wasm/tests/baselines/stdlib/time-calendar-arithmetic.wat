@@ -4,6 +4,7 @@
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $"impl DateTime.add_months" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t16 i64) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t12 i32) (local $t14 i32) (local $t13 i32) (local $t11 i32) (local $t10 i32) (local $t15 i64) (local $t18 i32) (local $t17 i64) (local $t21 i32) (local $t20 i64) (local $t19 i32) (local $t22 i32)
     block
     ;; (no span)
@@ -266,6 +267,8 @@
       return
     end
     local.get $t8
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t8
       call $rt:release_ref
@@ -783,6 +786,8 @@
       return
     end
     local.get $t8
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t8
       call $rt:release_ref
@@ -805,6 +810,7 @@
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $"impl DateTime.add_months" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t16 i64) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t12 i32) (local $t14 i32) (local $t13 i32) (local $t11 i32) (local $t10 i32) (local $t15 i64) (local $t18 i32) (local $t17 i64) (local $t21 i32) (local $t20 i64) (local $t19 i32) (local $t22 i32)
     block
     ;; (no span)
@@ -1067,6 +1073,8 @@
       return
     end
     local.get $t8
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t8
       call $rt:release_ref
@@ -1584,6 +1592,8 @@
       return
     end
     local.get $t8
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t8
       call $rt:release_ref

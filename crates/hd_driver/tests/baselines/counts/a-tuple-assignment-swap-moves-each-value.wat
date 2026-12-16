@@ -323,6 +323,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $index i32)
@@ -352,6 +353,8 @@
     i32.load $heap offset=4
     local.set $value.1'1
     local.tee $value.0'1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0'1
       call $retain
@@ -381,6 +384,8 @@
     i32.load $heap offset=4
     local.set $value.1'2
     local.tee $value.0'2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0'2
       call $retain
@@ -395,6 +400,8 @@
     i32.add
     i32.load $heap
     local.tee $index
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $index
       call $rt:release_ref
@@ -432,6 +439,8 @@
     i32.add
     i32.load $heap
     local.tee $i
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $i
       call $rt:release_ref
@@ -505,11 +514,15 @@
     call $rt:memory_copy/0/0
     ;; 12 |     let mut x = a
     local.get $b.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $b.0
       call $rt:release_ref
     end
     local.get $a.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $rt:release_ref

@@ -14,6 +14,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $update_after_reads (param $values i32) (param $value'1 i32) (param $t1 i32) (result i64) (local $t0 i32) (local $t3 i32) (local $t2 i64) (local $value'2 i64) (local $t5 i32) (local $t4 i64) (local $value'3 i64)
     ;; 32 |     first := values.get(&key).copied().unwrap_or(0)
@@ -387,6 +388,8 @@
     local.get $second_key.1
     i32.store $heap offset=12
     local.tee $first_key.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $first_key.0
       call $rt:release_ref
@@ -401,6 +404,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $first_key.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $first_key.0
       call $rt:release_ref
@@ -778,6 +783,8 @@
     i32.load $heap offset=12
     local.set $value'1
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -800,6 +807,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $value'1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value'1
       call $rt:release_ref
@@ -897,6 +906,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $update_after_reads (param $values i32) (param $value'1 i32) (param $t1 i32) (result i64) (local $t0 i32) (local $t3 i32) (local $t2 i64) (local $value'2 i64) (local $t5 i32) (local $t4 i64) (local $value'3 i64)
     ;; 32 |     first := values.get(&key).copied().unwrap_or(0)
@@ -1270,6 +1280,8 @@
     local.get $second_key.1
     i32.store $heap offset=12
     local.tee $first_key.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $first_key.0
       call $rt:release_ref
@@ -1284,6 +1296,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $first_key.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $first_key.0
       call $rt:release_ref
@@ -1679,6 +1693,8 @@
     i32.load $heap offset=12
     local.set $value'1
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -1701,6 +1717,8 @@
     local.get $t0
     i32.load $heap offset=8
     local.tee $value'1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value'1
       call $rt:release_ref

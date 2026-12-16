@@ -184,7 +184,7 @@ fn wrap_all(errors: List[FsError]) -> List[SyncError]:
 >   %147 = Read copy [$22] : usize
 >   %148 = Prim Add [%147 1:usize] : usize
 >   %149 = Store [$1 .len] %148 : ()
->   %150 = Break L1 - : never
+>   %150 = Break L13 - : never
 >   %151 = Block - : ()
 >   %152 = Scope %151 [] : ()
 >   %153 = Break L1 - : never
@@ -383,7 +383,7 @@ fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[Sync
 >   %148 = Read copy [$23] : usize
 >   %149 = Prim Add [%148 1:usize] : usize
 >   %150 = Store [$2 .len] %149 : ()
->   %151 = Break L1 - : never
+>   %151 = Break L13 - : never
 >   %152 = Block - : ()
 >   %153 = Scope %152 [] : ()
 >   %154 = Break L1 - : never

@@ -27,7 +27,7 @@ app/main/main
   %88 = Prim Add [%86 %87] : usize
   %89 = NewStruct [%88] : Ptr[Flat]
   %90 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Flat] (%89) : &Flat
-  %91 = Break L22 %90 : never
+  %91 = Break L23 %90 : never
   %92 = Block - : &Flat
   %93 = Scope %92 [] : &Flat
   %94 = Call app/main/run[] (%93) : ()

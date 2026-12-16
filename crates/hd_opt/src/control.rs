@@ -193,6 +193,13 @@ fn voids(b: &mut Body) -> bool {
         charge(1);
         if b.tags[i] == Tag::Break && b.data[i][1] == NONE && !blocked[i] {
             let from = b.data[i][0];
+            // The last transfer to its own block ends exactly where
+            // fallthrough does. Redirecting it creates a jump across
+            // the next transfer and keeps both joins alive in Wasm.
+            // Other predecessors can still bypass the entire chain.
+            if following[i] == NONE && topo.blk[i] == b.label_inst[from as usize] {
+                continue;
+            }
             let to = find(&mut route, from);
             if from != to {
                 b.data[i][0] = to;
@@ -395,6 +402,16 @@ mod tests {
     }
 
     #[test]
+    fn direct_scope_exits_keep_their_fallthrough() {
+        let (mut body, _) = chain(3, 1, Barrier::None);
+        let data = body.data.clone();
+        let labels = body.label_inst.clone();
+        assert!(!run(&mut body).unwrap());
+        assert_eq!(body.data, data);
+        assert_eq!(body.label_inst, labels);
+    }
+
+    #[test]
     fn forwarding_chain_and_fan_in_have_linear_counted_work() {
         let mut previous = None;
         for size in [100, 1000] {
@@ -411,11 +428,22 @@ mod tests {
             previous = Some(work);
             assert_eq!(body.tags, original_tags, "scope/drop boundaries remain");
             assert_eq!(body.len(), original_len);
+            let topo = Topology::new(&body);
+            let mut forwarded = 0;
+            let mut direct = 0;
             for (i, tag) in body.tags.iter().enumerate() {
                 if *tag == Tag::Break {
-                    assert_eq!(body.label_inst[body.data[i][0] as usize], outer);
+                    let target = body.label_inst[body.data[i][0] as usize];
+                    if target == topo.blk[i] {
+                        direct += 1;
+                    } else {
+                        assert_eq!(target, outer);
+                        forwarded += 1;
+                    }
                 }
             }
+            assert_eq!(direct, size + 1);
+            assert_eq!(forwarded, size - 1);
             assert_eq!((0..body.len()).filter(|&i| body.tags[i] == Tag::Call && matches!(body.callee(i), Some(Callee::Item { def, .. }) if def == DefId::from_raw(9001))).count(), 1);
             assert!(
                 !run(&mut body).unwrap(),

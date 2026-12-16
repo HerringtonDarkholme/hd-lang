@@ -17,6 +17,7 @@
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (func $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (param i32) (result i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $self.0 i64) (param $size i32) (local $t0 i32) (local $left i32) (local $larger i32) (local $t1 i32) (local $t2 i32)
@@ -783,6 +784,8 @@
         i32.load $heap offset=4
         local.set $left
         local.tee $t0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t0
           call $retain
@@ -808,6 +811,8 @@
         i32.add
         i32.load $heap
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref
@@ -853,6 +858,8 @@
     i32.add
     i32.load $heap
     local.tee $size
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $size
       call $rt:release_ref

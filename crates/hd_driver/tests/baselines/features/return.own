@@ -70,7 +70,7 @@ fn ret_new(n: i64) -> string:
 >   %14 = Prim Conv [%13] : u64
 >   %15 = Block %14 : u64
 >   %16 = If %6 [%12 %15] : u64
->   %17 = Break L6 %16 : never
+>   %17 = Break L7 %16 : never
 >   %18 = Block - : u64
 >   %19 = Scope %18 [] : u64
 >   %20 = Call std/rt.bytes/unsigned_width[] (%19) : usize
@@ -78,7 +78,7 @@ fn ret_new(n: i64) -> string:
 >   %22 = Prim Lt [%21 0:i64] : bool
 >   %23 = Prim Select [%22 1:usize 0:usize] : usize
 >   %24 = Prim Add [%20 %23] : usize
->   %25 = Break L7 %24 : never
+>   %25 = Break L8 %24 : never
 >   %26 = Block - : usize
 >   %27 = Scope %26 [] : usize
 >   %28 = Coerce 2:usize [Identity -] : usize
@@ -89,7 +89,7 @@ fn ret_new(n: i64) -> string:
 >   %33 = Read borrow [$17] : string
 >   %34 = Call std/rt.memory/string_bytes[] (%33) : Ptr[u8]
 >   %35 = Read copy [%34 .address] : usize
->   %36 = Break L5 %35 : never
+>   %36 = Break L6 %35 : never
 >   %37 = Block - : usize
 >   %38 = Scope %37 [] : usize
 >   %39 = Store [$14] %38 : ()
@@ -104,7 +104,7 @@ fn ret_new(n: i64) -> string:
 >   %48 = Read borrow [$16] : string
 >   %49 = Call std/core/bytes_len[] (%48) : usize
 >   %50 = Call std/rt.memory/copy[] (%44, %47, %49) : ()
->   %51 = Break L4 - : never
+>   %51 = Break L5 - : never
 >   %52 = Block - : ()
 >   %53 = Scope %52 [] : ()
 >   %54 = Drop [$16] : ()
@@ -184,7 +184,7 @@ fn ret_new(n: i64) -> string:
 >   %128 = Break L3 - : never
 >   %129 = Block - : ()
 >   %130 = Scope %129 [] : ()
->   %131 = Break L3 - : never
+>   %131 = Break L4 - : never
 >   %132 = Block - : ()
 >   %133 = Scope %132 [] : ()
 >   %134 = Read move [%30] : string

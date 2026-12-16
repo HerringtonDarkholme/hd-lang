@@ -74,68 +74,60 @@
     local.set $m
     block
       loop
-        block
-          block
-            local.get $m
-            local.get $n
-            i32.ge_u
-            br_if 3
-            local.get $m
-            local.tee $alignment
-            i32.const 1
-            i32.add
-            local.set $m
+        local.get $m
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $m
+        local.tee $alignment
+        i32.const 1
+        i32.add
+        local.set $m
     ;; 15 |         out.push(i)
-            block
-              local.get $t0
-              i32.load $heap offset=16
-              local.set $size
-              local.get $t0
-              i32.load $heap offset=12
-              local.get $size
-              i32.le_u
-              if
-                i32.const 1
-                i32.const -1
-                local.get $size
-                i32.sub
-                i32.gt_u
-                if
-                  i32.const 16 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 95 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 0
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $t0
-                i32.const 8
-                i32.add
-                local.get $size
-                i32.const 1
-                i32.add
-                call $"impl[T] List[T].reserve_for[usize]"
-              end
-              local.get $t0
-              i32.load $heap offset=8
-              local.get $size
-              i32.const 4
-              i32.mul
-              i32.add
-              local.get $alignment
-              i32.store $heap
-              local.get $t0
-              local.get $size
-              i32.const 1
-              i32.add
-              i32.store $heap offset=16
-              br 2
-            end
-    ;; 14 |     for i in 0..n:
-            br 1
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $size
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $size
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
           end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $size
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
         end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $alignment
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 14 |     for i in 0..n:
         br 0
       end
     end
@@ -266,68 +258,60 @@
     local.set $alignment
     block
       loop
-        block
-          block
-            local.get $alignment
-            local.get $n
-            i32.ge_u
-            br_if 3
-            local.get $alignment
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $alignment
+        local.get $alignment
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $alignment
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $alignment
     ;; 23 |         out.push(i)
-            block
-              local.get $t0
-              i32.load $heap offset=16
-              local.set $size
-              local.get $t0
-              i32.load $heap offset=12
-              local.get $size
-              i32.le_u
-              if
-                i32.const 1
-                i32.const -1
-                local.get $size
-                i32.sub
-                i32.gt_u
-                if
-                  i32.const 16 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 95 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 0
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $t0
-                i32.const 8
-                i32.add
-                local.get $size
-                i32.const 1
-                i32.add
-                call $"impl[T] List[T].reserve_for[usize]"
-              end
-              local.get $t0
-              i32.load $heap offset=8
-              local.get $size
-              i32.const 4
-              i32.mul
-              i32.add
-              local.get $value
-              i32.store $heap
-              local.get $t0
-              local.get $size
-              i32.const 1
-              i32.add
-              i32.store $heap offset=16
-              br 2
-            end
-    ;; 22 |     for i in 0..n:
-            br 1
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $size
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $size
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
           end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $size
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
         end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $value
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 22 |     for i in 0..n:
         br 0
       end
     end
@@ -422,72 +406,64 @@
     local.set $t1
     block
       loop
-        block
-          block
-            local.get $t1
-            local.get $n
-            i32.ge_u
-            br_if 3
-            local.get $t1
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $t1
+        local.get $t1
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t1
     ;; 31 |         out.push(i + snap.len())
-            local.get $value
-            local.get $alignment
-            i32.add
-            local.set $value
-            block
-              local.get $t0
-              i32.load $heap offset=16
-              local.set $size
-              local.get $t0
-              i32.load $heap offset=12
-              local.get $size
-              i32.le_u
-              if
-                i32.const 1
-                i32.const -1
-                local.get $size
-                i32.sub
-                i32.gt_u
-                if
-                  i32.const 16 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 95 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 0
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $t0
-                i32.const 8
-                i32.add
-                local.get $size
-                i32.const 1
-                i32.add
-                call $"impl[T] List[T].reserve_for[usize]"
-              end
-              local.get $t0
-              i32.load $heap offset=8
-              local.get $size
-              i32.const 4
-              i32.mul
-              i32.add
-              local.get $value
-              i32.store $heap
-              local.get $t0
-              local.get $size
-              i32.const 1
-              i32.add
-              i32.store $heap offset=16
-              br 2
-            end
-    ;; 30 |     for i in 0..n:
-            br 1
+        local.get $value
+        local.get $alignment
+        i32.add
+        local.set $value
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $size
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $size
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
           end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $size
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
         end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $value
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 30 |     for i in 0..n:
         br 0
       end
     end
@@ -1112,69 +1088,58 @@
     i32.store $heap offset=36
     block
       loop
-        block
-          block
-            local.get $a
-            local.get $n
-            i64.ge_s
-            br_if 3
-            local.get $a
-            local.tee $jumps
-            i64.const 1
-            i64.add
-            local.set $a
-            block
-              block
-                local.get $t0
-                i32.load $heap offset=16
-                local.set $capacity'1
-                local.get $t0
-                i32.load $heap offset=12
-                local.get $capacity'1
-                i32.le_u
-                if
-                  i32.const 1
-                  i32.const -1
-                  local.get $capacity'1
-                  i32.sub
-                  i32.gt_u
-                  if
-                    i32.const 16 ;; &"heap-exhausted"
-                    i32.const 14
-                    i32.const 95 ;; &"collection capacity does not fit the address space"
-                    i32.const 50
-                    i32.const 0
-                    call_indirect $table0 (param i32 i32 i32 i32)
-                    unreachable
-                  end
-                  local.get $t0
-                  i32.const 8
-                  i32.add
-                  local.get $capacity'1
-                  i32.const 1
-                  i32.add
-                  call $"impl[T] List[T].reserve_for[i64]"
-                end
-                local.get $t0
-                i32.load $heap offset=8
-                local.get $capacity'1
-                i32.const 8
-                i32.mul
-                i32.add
-                local.get $jumps
-                i64.store $heap
-                local.get $t0
-                local.get $capacity'1
-                i32.const 1
-                i32.add
-                i32.store $heap offset=16
-                br 3
-              end
-              br 2
-            end
-            br 1
+        local.get $a
+        local.get $n
+        i64.ge_s
+        br_if 1
+        local.get $a
+        local.tee $jumps
+        i64.const 1
+        i64.add
+        local.set $a
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $capacity'1
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $capacity'1
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $capacity'1
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
           end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $capacity'1
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[i64]"
         end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $capacity'1
+        i32.const 8
+        i32.mul
+        i32.add
+        local.get $jumps
+        i64.store $heap
+        local.get $t0
+        local.get $capacity'1
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
         br 0
       end
     end
@@ -1259,112 +1224,104 @@
     local.set $alignment
     block
       loop
-        block
-          block
-            local.get $alignment
-            local.get $n
-            i32.ge_u
-            br_if 3
-            local.get $alignment
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $alignment
+        local.get $alignment
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $alignment
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $alignment
     ;; 38 |         out.push(i)
-            local.get $t0
-            i32.load $heap offset=16
-            local.set $size
-            local.get $t0
-            i32.load $heap offset=12
-            local.get $size
-            i32.le_u
-            if
-              i32.const 1
-              i32.const -1
-              local.get $size
-              i32.sub
-              i32.gt_u
-              if
-                i32.const 16 ;; &"heap-exhausted"
-                i32.const 14
-                i32.const 95 ;; &"collection capacity does not fit the address space"
-                i32.const 50
-                i32.const 0
-                call_indirect $table0 (param i32 i32 i32 i32)
-                unreachable
-              end
-              local.get $t0
-              i32.const 8
-              i32.add
-              local.get $size
-              i32.const 1
-              i32.add
-              call $"impl[T] List[T].reserve_for[usize]"
-            end
-            local.get $t0
-            i32.load $heap offset=8
-            local.get $size
-            i32.const 4
-            i32.mul
-            i32.add
-            local.get $value
-            i32.store $heap
-            local.get $t0
-            local.get $size
-            i32.const 1
-            i32.add
-            i32.store $heap offset=16
-    ;; 39 |         out.push(i)
-            block
-              local.get $t0
-              i32.load $heap offset=16
-              local.set $size
-              local.get $t0
-              i32.load $heap offset=12
-              local.get $size
-              i32.le_u
-              if
-                i32.const 1
-                i32.const -1
-                local.get $size
-                i32.sub
-                i32.gt_u
-                if
-                  i32.const 16 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 95 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 0
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $t0
-                i32.const 8
-                i32.add
-                local.get $size
-                i32.const 1
-                i32.add
-                call $"impl[T] List[T].reserve_for[usize]"
-              end
-              local.get $t0
-              i32.load $heap offset=8
-              local.get $size
-              i32.const 4
-              i32.mul
-              i32.add
-              local.get $value
-              i32.store $heap
-              local.get $t0
-              local.get $size
-              i32.const 1
-              i32.add
-              i32.store $heap offset=16
-              br 2
-            end
-    ;; 37 |     for i in 0..n:
-            br 1
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $size
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $size
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
           end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $size
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
         end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $value
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 39 |         out.push(i)
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $size
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $size
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 95 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $size
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[usize]"
+        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $value
+        i32.store $heap
+        local.get $t0
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 37 |     for i in 0..n:
         br 0
       end
     end

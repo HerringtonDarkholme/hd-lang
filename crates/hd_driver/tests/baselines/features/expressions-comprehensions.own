@@ -108,7 +108,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %70 = Read copy [$19] : usize
 >   %71 = Read copy [$3 .end] : usize
 >   %72 = Prim Ge [%70 %71] : bool
->   %73 = Break L23 - : never
+>   %73 = Break L24 - : never
 >   %74 = Block - : never
 >   %75 = If %72 [%74 -] : ()
 >   %76 = Read copy [$19] : usize
@@ -128,7 +128,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %90 = LoanEnd [%79] : ()
 >   %91 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%88) : &string
 >   %92 = Store [$5] %91 : ()
->   %93 = Break L22 - : never
+>   %93 = Break L23 - : never
 >   %94 = Block - : never
 >   %95 = Scope %94 [] : never
 >   %96 = Block - : ()
@@ -148,7 +148,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %110 = Read copy [$14] : usize
 >   %111 = Read copy [$6 .end] : usize
 >   %112 = Prim Ge [%110 %111] : bool
->   %113 = Break L20 - : never
+>   %113 = Break L21 - : never
 >   %114 = Block - : never
 >   %115 = If %112 [%114 -] : ()
 >   %116 = Read copy [$14] : usize
@@ -168,7 +168,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %130 = LoanEnd [%119] : ()
 >   %131 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%128) : &string
 >   %132 = Store [$8] %131 : ()
->   %133 = Break L19 - : never
+>   %133 = Break L20 - : never
 >   %134 = Block - : never
 >   %135 = Scope %134 [] : never
 >   %136 = Block - : ()
@@ -253,7 +253,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %215 = Read copy [$33] : usize
 >   %216 = Prim Add [%215 1:usize] : usize
 >   %217 = Store [$2 .len] %216 : ()
->   %218 = Break L2 - : never
+>   %218 = Break L19 - : never
 >   %219 = Block - : ()
 >   %220 = Scope %219 [] : ()
 >   %221 = Break L2 - : never
@@ -264,7 +264,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %226 = Block - : ()
 >   %227 = Scope %226 [] : ()
 >   %228 = LoanEnd [$8] : ()
->   %229 = Break L21 - : never
+>   %229 = Break L22 - : never
 >   %230 = Block - : ()
 >   %231 = Scope %230 [] : ()
 >   %232 = Break L1 - : never
@@ -278,7 +278,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %240 = Block - : ()
 >   %241 = Scope %240 [] : ()
 >   %242 = LoanEnd [$5] : ()
->   %243 = Break L24 - : never
+>   %243 = Break L25 - : never
 >   %244 = Block - : ()
 >   %245 = Scope %244 [] : ()
 >   %246 = Break L0 - : never
@@ -448,7 +448,7 @@ fn names(users: List[User]) -> List[string]:
 >   %131 = Read copy [$19] : usize
 >   %132 = Prim Add [%131 1:usize] : usize
 >   %133 = Store [$1 .len] %132 : ()
->   %134 = Break L1 - : never
+>   %134 = Break L11 - : never
 >   %135 = Block - : ()
 >   %136 = Scope %135 [] : ()
 >   %137 = Break L1 - : never
@@ -711,7 +711,7 @@ fn sizes(users: List[User]) -> List[usize]:
 >   %140 = Read copy [$21] : usize
 >   %141 = Prim Add [%140 1:usize] : usize
 >   %142 = Store [$1 .len] %141 : ()
->   %143 = Break L1 - : never
+>   %143 = Break L12 - : never
 >   %144 = Block - : ()
 >   %145 = Scope %144 [] : ()
 >   %146 = Break L1 - : never

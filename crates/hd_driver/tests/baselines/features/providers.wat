@@ -3,6 +3,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $ask (param $provider0 i32) (param $provider0.vtable i32) (result i32)
@@ -13,6 +14,8 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $provider0
     local.tee $provider0.vtable
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0.vtable
       call $rt:release_ref
@@ -36,12 +39,16 @@
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $s.0
     local.tee $s.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.1
       call $rt:release_ref
     end
     ;; 21 |     f := box(Fixed { n: s })
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -56,6 +63,8 @@
     i32.load $heap offset=4
     local.set $self
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain

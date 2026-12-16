@@ -8,6 +8,7 @@
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $spread (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32)
     ;; 18 |     total(xs...)
@@ -74,6 +75,8 @@
         i32.add
         local.set $n
         local.get $xs.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref
@@ -231,6 +234,8 @@
         i32.add
         local.set $n
         local.get $a.1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $a.1
           call $rt:release_ref
@@ -387,6 +392,8 @@
         i32.add
         local.set $n
         local.get $a.1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $a.1
           call $rt:release_ref
@@ -475,6 +482,8 @@
         local.set $n
     ;; 10 |     for p in parts:
         local.get $parts.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $parts.buffer.capacity
           call $rt:release_ref
@@ -566,6 +575,8 @@
         i32.add
         local.set $n
         local.get $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref

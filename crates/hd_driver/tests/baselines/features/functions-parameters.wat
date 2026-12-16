@@ -9,6 +9,7 @@
   (import "fixture" "release_value[Tagged]" (func $"release_value[Tagged]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 8 funcref))
   (func $bumped (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
@@ -242,6 +243,8 @@
       call $rt:release_spilled'1
     else
       local.get $t.name.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t.name.0
         call $rt:release_ref

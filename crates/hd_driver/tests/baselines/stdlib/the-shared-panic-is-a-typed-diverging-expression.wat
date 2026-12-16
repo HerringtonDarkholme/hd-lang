@@ -1353,6 +1353,7 @@
   (import "fixture" "retain_value[std.rt_tests.stage_case.Choice]" (func $"retain_value[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (local $t1 i64) (local $t2 i32) (local $value i32) (local $t3 i32) (local $t0 i32)
@@ -1573,6 +1574,8 @@
         i32.eqz
         br_if 0
         local.get $value.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $value.0
           call $retain

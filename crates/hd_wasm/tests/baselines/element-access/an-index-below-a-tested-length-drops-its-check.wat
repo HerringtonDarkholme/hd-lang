@@ -104,20 +104,15 @@
     if
     ;; 25 |         xs.clear()
       block
-        block
-          block
-            loop
-              local.get $xs.len
-              i32.eqz
-              br_if 1
-              local.get $xs.len
-              i32.const 1
-              i32.sub
-              local.set $xs.len
-              br 0
-            end
-          end
-          br 1
+        loop
+          local.get $xs.len
+          i32.eqz
+          br_if 1
+          local.get $xs.len
+          i32.const 1
+          i32.sub
+          local.set $xs.len
+          br 0
         end
       end
     ;; 26 |         return xs[i]

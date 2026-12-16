@@ -3332,6 +3332,7 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 22 funcref))
   (func $main (local $t1 f64) (local $start.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $text.0 i32) (local $t0 i32)
@@ -3527,6 +3528,8 @@
       local.get $t0
       call $rt:memory_copy/0/0
       local.get $text.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $text.0
         call $rt:release_ref
@@ -3636,6 +3639,8 @@
       local.get $t0
       call $rt:memory_copy/0/0
       local.get $text.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $text.0
         call $rt:release_ref
@@ -3789,6 +3794,8 @@
         local.get $t4
         call $rt:memory_copy/0/0
         local.get $t5
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t5
           call $rt:release_ref
@@ -3919,6 +3926,8 @@
         local.get $t4
         call $rt:memory_copy/0/0
         local.get $t5
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t5
           call $rt:release_ref
@@ -4146,6 +4155,8 @@
       local.get $t4
       call $rt:memory_copy/0/0
       local.get $t5
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t5
         call $rt:release_ref

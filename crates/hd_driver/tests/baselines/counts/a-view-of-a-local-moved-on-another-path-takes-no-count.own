@@ -43,7 +43,7 @@ fn make_text(n: usize) -> string:
 >   %9 = Read borrow [$16] : string
 >   %10 = Call std/rt.memory/string_bytes[] (%9) : Ptr[u8]
 >   %11 = Read copy [%10 .address] : usize
->   %12 = Break L4 %11 : never
+>   %12 = Break L5 %11 : never
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = Store [$13] %14 : ()
@@ -58,7 +58,7 @@ fn make_text(n: usize) -> string:
 >   %24 = Read borrow [$15] : string
 >   %25 = Call std/core/bytes_len[] (%24) : usize
 >   %26 = Call std/rt.memory/copy[] (%20, %23, %25) : ()
->   %27 = Break L3 - : never
+>   %27 = Break L4 - : never
 >   %28 = Block - : ()
 >   %29 = Scope %28 [] : ()
 >   %30 = Drop [$15] : ()
@@ -107,7 +107,7 @@ fn make_text(n: usize) -> string:
 >   %73 = Break L2 - : never
 >   %74 = Block - : ()
 >   %75 = Scope %74 [] : ()
->   %76 = Break L2 - : never
+>   %76 = Break L3 - : never
 >   %77 = Block - : ()
 >   %78 = Scope %77 [] : ()
 >   %79 = Store [$1] %14 : ()

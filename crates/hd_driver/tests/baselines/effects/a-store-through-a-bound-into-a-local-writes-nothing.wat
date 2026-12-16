@@ -4,7 +4,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $local_store (result i32) (local $t0 i32) (local $k i32)
+  (func $local_store (result i32) (local $t0 i32)
     ;; 21 |     p := Point { x: 3 }
     global.get $stack
     global.get $stack_limit
@@ -36,12 +36,7 @@
     i32.store $heap offset=24
     ;; 24 |     fill(&mut k, &q)
     local.get $t0
-    i32.const 24
-    i32.add
-    local.set $k
-    ;; 25 |     k.last.x
-    local.get $k
-    i32.load $heap
+    i32.load $heap offset=24
     ;; 21 |     p := Point { x: 3 }
     local.get $t0
     i32.const 32

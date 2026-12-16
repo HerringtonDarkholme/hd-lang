@@ -391,8 +391,8 @@ fn captured() -> usize:
 >   local $8 n: *mut usize [read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
->   %47 = Drop [$0] : ()
->   %48 = Block %45 : usize
+>   %44 = Drop [$0] : ()
+>   %45 = Block %42 : usize
     let mut inc = fn() -> void: n += 1
 >   %2 = Retain %9 Entry captures #0 : ()
 >   %3 = Read copy [$0] : usize
@@ -418,7 +418,7 @@ fn captured() -> usize:
 >   %19 = Read copy [*$8] : usize
 >   %20 = Prim Add [%19 1:usize] : usize
 >   %21 = Store [*$8] %20 : ()
->   %22 = Break L1 - : never
+>   %22 = Break L2 - : never
 >   %23 = Block - : ()
 >   %24 = Scope %23 [] : ()
 >   %25 = Read borrow [$1] : closure fn() -> ()
@@ -428,22 +428,19 @@ fn captured() -> usize:
 >   %29 = Read copy [*$5] : usize
 >   %30 = Prim Add [%29 1:usize] : usize
 >   %31 = Store [*$5] %30 : ()
->   %32 = Block - : ()
+>   %32 = Break L1 - : never
 >   %33 = Block - : ()
 >   %34 = Scope %33 [] : ()
->   %35 = Break L0 - : never
+>   %35 = Block - : ()
 >   %36 = Block - : ()
 >   %37 = Scope %36 [] : ()
->   %38 = Block - : ()
+>   %38 = Break L0 - : never
 >   %39 = Block - : ()
 >   %40 = Scope %39 [] : ()
->   %41 = Break L0 - : never
->   %42 = Block - : ()
->   %43 = Scope %42 [] : ()
->   %44 = Drop [$1] : ()
+>   %41 = Drop [$1] : ()
     n
->   %45 = Read copy [$0] : usize
->   %46 = Drop [$0] : ()
+>   %42 = Read copy [$0] : usize
+>   %43 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   storage sub 0: $0 slot

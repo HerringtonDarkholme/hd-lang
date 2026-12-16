@@ -2,9 +2,12 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $reuse (param $n.0 i32) (param $n.1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $alignment'1 i32) (local $alignment'2 i32)
     ;; 28 |     (Rec { name: n, tags: [] }, Rec { name: n, tags: [] })
     local.get $n.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $n.0
       call $retain
@@ -46,6 +49,8 @@
     ;; 25 |     Rec { ...r, name: n }
     i32.const 0
     local.get $r.name.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $r.name.0
       call $rt:release_ref

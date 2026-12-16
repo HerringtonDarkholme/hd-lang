@@ -111,6 +111,7 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     );
     let reference_values = reference_values(b);
     let reference_sources = reference_sources(b, &reference_values, &places);
+    let rooms = crate::own::derive::element_room_reads(b, cx);
     let own = cx;
     let cx = Cx {
         b,
@@ -120,6 +121,7 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
         reference_calls: &reference_uses.calls,
         reference_values: &reference_values,
         reference_sources: &reference_sources,
+        rooms: &rooms,
         reference_roots: &reference_roots,
         frame_lends: &frame_lends,
         neutral_stores: &neutral_stores,
@@ -424,6 +426,9 @@ struct Cx<'a> {
     reference_calls: &'a [u32],
     reference_values: &'a [u32],
     reference_sources: &'a [u32],
+    /// Per value, the room pointer read a reference into a `Buffer`'s
+    /// room was made from ([`crate::own::derive::element_room_reads`]).
+    rooms: &'a [u32],
     reference_roots: &'a [u32],
     frame_lends: &'a [bool],
     neutral_stores: &'a [bool],
@@ -1658,6 +1663,38 @@ fn behind_param_chain(cx: &Cx<'_>, p: &Place) -> Option<u32> {
     let b = cx.b;
     let mut at = p;
     loop {
+        // An element of a `Buffer`'s room lies in the storage holding the
+        // buffer (`module.rt.buffer.not-copyable`): `[*%e steps]`, `%e` a
+        // reference into the room, or a local that one store fills with a
+        // reference to such an element, is behind the room pointer's place.
+        if at.proj.first() == Some(&Proj::Deref) && !at.proj[1..].contains(&Proj::Deref) {
+            let room = match at.root {
+                PlaceRoot::Value(v) => cx.rooms.get(v.0 as usize).copied(),
+                PlaceRoot::Local(l) if b.local_flags[l.idx()] & local_flags::PARAM == 0 => {
+                    Ref(cx.reference_values[l.idx()])
+                        .as_inst()
+                        .map(|v| v.0 as usize)
+                        .filter(|&v| b.tags.get(v) == Some(&Tag::Ref))
+                        .and_then(|v| match cx.places[v].as_ref()? {
+                            Place {
+                                root: PlaceRoot::Value(e),
+                                proj,
+                            } if proj.first() == Some(&Proj::Deref)
+                                && !proj[1..].contains(&Proj::Deref) =>
+                            {
+                                cx.rooms.get(e.0 as usize).copied()
+                            }
+                            _ => None,
+                        })
+                }
+                _ => None,
+            };
+            if let Some(room) = room.filter(|&r| r != NONE) {
+                // The verifier has already decoded every read's place.
+                at = cx.places[room as usize].as_ref()?;
+                continue;
+            }
+        }
         // A local stored once, whole, and never addressed holds the value
         // of that store: a loop's hoisted row (`$load`, #2944) holds its
         // borrow.
@@ -3128,6 +3165,7 @@ mod sub_body_metadata_tests {
             addressed: &[],
             reference_calls: &[],
             reference_values: &[],
+            rooms: &[],
             reference_sources: &[],
             reference_roots: &roots,
             frame_lends: &[],

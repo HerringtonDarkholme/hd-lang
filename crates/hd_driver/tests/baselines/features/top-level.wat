@@ -8,8 +8,9 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $init.init (local $value i64) (local $width i32) (local $t1 i32) (local $t2 i32) (local $at i32) (local $t0 i32) (local $t3 i32)
+  (func $init.init (local $remaining i64) (local $at i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -27,11 +28,11 @@
     global.set $stack
     ;; 6 | greeting := "hello ${1}"
     i64.const 1
-    local.tee $value
+    local.tee $remaining
     call $unsigned_width
-    local.set $width
+    local.set $at
     i32.const 6
-    local.get $width
+    local.get $at
     i32.add
     local.tee $t1
     i32.const 16 ;; &greeting
@@ -42,51 +43,44 @@
       local.set $t2
     end
     local.get $t2
-    local.tee $at
     local.tee $t3
+    local.tee $t4
     i32.const 8303
     i32.store16 $heap offset=4 align=1
-    local.get $t3
+    local.get $t4
     i32.const 1819043176
     i32.store $heap align=1
+    local.get $t3
+    i32.const 6
+    i32.add
+    local.get $at
+    i32.add
+    local.set $at
     block
-      local.get $at
-      i32.const 6
-      i32.add
-      local.set $at
-      block
+      loop
+        i32.const 0
+        br_if 1
         local.get $at
-        local.get $width
+        i32.const 1
+        i32.sub
+        local.tee $at
+        local.get $remaining
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $width
-        block
-          loop
-            i32.const 0
-            br_if 1
-            local.get $width
-            i32.const 1
-            i32.sub
-            local.tee $width
-            local.get $value
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value
-            i64.const 10
-            i64.div_u
-            local.tee $value
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining
+        i64.const 10
+        i64.div_u
+        local.tee $remaining
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
     i32.const 16 ;; &greeting
@@ -98,23 +92,23 @@
     ;; 8 | names := ["a${1}", "b"]
     i32.const 24 ;; &names
     call $alloc
-    local.tee $width
+    local.tee $at
     i32.const 1
     i32.store $heap
-    local.get $width
+    local.get $at
     i32.const 0
     i32.store $heap offset=4
-    local.get $width
+    local.get $at
     i32.const 8
     i32.add
-    local.set $width
+    local.set $at
     ;; (no span)
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
     ;; 8 | names := ["a${1}", "b"]
-    local.get $width
+    local.get $at
     ;; (no span)
     i32.store $heap offset=8
     ;; 8 | names := ["a${1}", "b"]
@@ -140,11 +134,11 @@
     i32.const 1
     i32.store $heap offset=36
     i64.const 1
-    local.tee $value
+    local.tee $remaining
     call $unsigned_width
-    local.set $width
+    local.set $at
     i32.const 1
-    local.get $width
+    local.get $at
     i32.add
     local.tee $t1
     i32.const 16 ;; &greeting
@@ -155,47 +149,40 @@
       local.set $t2
     end
     local.get $t2
-    local.tee $at
+    local.tee $t3
     i32.const 97
     i32.store8 $heap
+    local.get $t3
+    i32.const 1
+    i32.add
+    local.get $at
+    i32.add
+    local.set $at
     block
-      local.get $at
-      i32.const 1
-      i32.add
-      local.set $at
-      block
+      loop
+        i32.const 0
+        br_if 1
         local.get $at
-        local.get $width
+        i32.const 1
+        i32.sub
+        local.tee $at
+        local.get $remaining
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
         i32.add
-        local.set $width
-        block
-          loop
-            i32.const 0
-            br_if 1
-            local.get $width
-            i32.const 1
-            i32.sub
-            local.tee $width
-            local.get $value
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $value
-            i64.const 10
-            i64.div_u
-            local.tee $value
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        br 1
+        i32.store8 $heap
+        local.get $remaining
+        i64.const 10
+        i64.div_u
+        local.tee $remaining
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
       end
     end
     local.get $t0
@@ -212,7 +199,7 @@
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
     local.get $t0
     i32.load $heap offset=8
-    local.set $width
+    local.set $at
     local.get $t0
     i32.load $heap offset=12
     local.set $t1
@@ -229,7 +216,7 @@
     i32.const 0
     i32.store $heap offset=16
     i32.const 24 ;; &names
-    local.get $width
+    local.get $at
     i32.store $heap
     i32.const 24 ;; &names
     local.get $t1
@@ -251,6 +238,8 @@
     i32.load $heap offset=4
     local.set $t0
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain

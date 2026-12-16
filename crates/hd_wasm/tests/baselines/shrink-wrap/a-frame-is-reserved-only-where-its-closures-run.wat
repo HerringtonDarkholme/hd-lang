@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
   (func $on_both_arms#2 (param $env i32) (param $x i64) (param $ctx i32) (result i64) (local $k i64)
@@ -73,6 +74,8 @@
         i64.gt_s
         if
           local.get $label.0
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $label.0
             call $rt:release_ref
@@ -111,6 +114,8 @@
     ;; 33 |     if k > 0:
       end
       local.get $label.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $label.0
         call $rt:release_ref
@@ -217,6 +222,8 @@
     ;; 16 |     if n > 0:
     end
     local.get $label.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $label.0
       call $rt:release_ref
@@ -284,6 +291,8 @@
       i64.lt_s
       if
         local.get $label.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $label.0
           call $rt:release_ref
@@ -365,6 +374,8 @@
       i32.add
       global.set $stack
       local.get $label.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $label.0
         call $rt:release_ref

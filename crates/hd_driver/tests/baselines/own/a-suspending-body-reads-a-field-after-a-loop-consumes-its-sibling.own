@@ -352,7 +352,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %18 = Block - : ()
 >   %19 = Block - : ()
 >   %20 = Read copy [$66] : usize
->   %21 = Break L27 %20 : never
+>   %21 = Break L29 %20 : never
 >   %22 = Block - : never
 >   %23 = Scope %22 [] : never
 >   %24 = Block - : ()
@@ -377,24 +377,24 @@ fn check!(scan: Scan) -> List[string]:
 >   %43 = NewStruct [%42] : Ptr[string]
 >   %44 = Read copy [$63] : usize
 >   %45 = NewStruct [%43 %44] : Buffer[string]
->   %46 = Break L28 %45 : never
+>   %46 = Break L30 %45 : never
 >   %47 = Block - : Buffer[string]
 >   %48 = Scope %47 [] : Buffer[string]
 >   %49 = NewStruct [%48 0:usize] : List[string]
->   %50 = Break L29 %49 : never
+>   %50 = Break L31 %49 : never
 >   %51 = Block - : List[string]
 >   %52 = Scope %51 [] : List[string]
->   %53 = Break L30 %52 : never
+>   %53 = Break L32 %52 : never
 >   %54 = Block - : List[string]
 >   %55 = Scope %54 [] : List[string]
 >   %56 = Store [$2] %55 : ()
 >   %68 = Box #3 #1 : ()
->   %451 = Block %449 : List[string]
->   %452 = Intrinsic ParamOwned [0:i32] : bool
->   %453 = Drop [$0] : ()
+>   %449 = Block %447 : List[string]
+>   %450 = Intrinsic ParamOwned [0:i32] : bool
+>   %451 = Drop [$0] : ()
+>   %452 = Block - : ()
+>   %453 = If %450 [%452 -] : ()
 >   %454 = Block - : ()
->   %455 = If %452 [%454 -] : ()
->   %456 = Block - : ()
     for problem in scan.problems:
 >   %57 = FlagClear [$0 .problems] #74 : ()
 >   %58 = Read move [$0 .problems] : List[string]
@@ -404,7 +404,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %62 = Read move [$59 .buffer] : Buffer[string]
 >   %63 = Intrinsic Empty [] : ()
 >   %64 = NewStruct [%62 0:usize %61] : ListIntoIter[string]
->   %65 = Break L26 %64 : never
+>   %65 = Break L28 %64 : never
 >   %66 = Block - : ListIntoIter[string]
 >   %67 = Scope %66 [] : ListIntoIter[string]
 >   %69 = Store [$3] %67 : ()
@@ -430,13 +430,13 @@ fn check!(scan: Scan) -> List[string]:
 >   %76 = Block - : ()
 >   %77 = Block - : ()
 >   %78 = Read copy [$2 .len] : usize
->   %79 = Break L24 %78 : never
+>   %79 = Break L26 %78 : never
 >   %80 = Block - : usize
 >   %81 = Scope %80 [] : usize
 >   %82 = Store [$52] %81 : ()
 >   %83 = Block - : ()
 >   %84 = Read copy [$2 .buffer .capacity] : usize
->   %85 = Break L23 %84 : never
+>   %85 = Break L25 %84 : never
 >   %86 = Block - : usize
 >   %87 = Scope %86 [] : usize
 >   %88 = Read copy [$52] : usize
@@ -455,7 +455,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %101 = Read copy [$55] : usize
 >   %102 = Block - : ()
 >   %103 = Prim Add [%101 1:usize] : usize
->   %104 = Break L22 %103 : never
+>   %104 = Break L24 %103 : never
 >   %105 = Block - : usize
 >   %106 = Scope %105 [] : usize
 >   %107 = Read move [$2] : List[string]
@@ -479,7 +479,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %125 = Read copy [$2 .buffer .ptr] : Ptr[string]
 >   %126 = Read copy [$54] : usize
 >   %127 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%125, %126) : Ptr[string]
->   %128 = Break L21 %127 : never
+>   %128 = Break L23 %127 : never
 >   %129 = Block - : Ptr[string]
 >   %130 = Scope %129 [] : Ptr[string]
 >   %131 = Read copy [$51] : string
@@ -489,7 +489,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %135 = Read copy [$52] : usize
 >   %136 = Prim Add [%135 1:usize] : usize
 >   %137 = Store [$2 .len] %136 : ()
->   %138 = Break L25 - : never
+>   %138 = Break L27 - : never
 >   %139 = Block - : ()
 >   %140 = Scope %139 [] : ()
     failures.push(scan.markers[0])
@@ -504,7 +504,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %166 = Read copy [$45] : usize
 >   %167 = Block - : ()
 >   %168 = Read copy [$0 .markers .len] : usize
->   %169 = Break L19 %168 : never
+>   %169 = Break L21 %168 : never
 >   %170 = Block - : usize
 >   %171 = Scope %170 [] : usize
 >   %172 = Prim Ge [%166 %171] : bool
@@ -517,11 +517,11 @@ fn check!(scan: Scan) -> List[string]:
 >   %179 = Read copy [$0 .markers .buffer .ptr] : Ptr[string]
 >   %180 = Read copy [$47] : usize
 >   %181 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%179, %180) : Ptr[string]
->   %182 = Break L18 %181 : never
+>   %182 = Break L20 %181 : never
 >   %183 = Block - : Ptr[string]
 >   %184 = Scope %183 [] : Ptr[string]
 >   %185 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%184) : &string
->   %186 = Break L20 %185 : never
+>   %186 = Break L22 %185 : never
 >   %187 = Block - : &string
 >   %188 = Scope %187 [] : &string
 >   %189 = Read copy [*%188] : string
@@ -531,13 +531,13 @@ fn check!(scan: Scan) -> List[string]:
 >   %193 = Block - : ()
 >   %194 = Block - : ()
 >   %195 = Read copy [$2 .len] : usize
->   %196 = Break L16 %195 : never
+>   %196 = Break L18 %195 : never
 >   %197 = Block - : usize
 >   %198 = Scope %197 [] : usize
 >   %199 = Store [$36] %198 : ()
 >   %200 = Block - : ()
 >   %201 = Read copy [$2 .buffer .capacity] : usize
->   %202 = Break L15 %201 : never
+>   %202 = Break L17 %201 : never
 >   %203 = Block - : usize
 >   %204 = Scope %203 [] : usize
 >   %205 = Read copy [$36] : usize
@@ -556,7 +556,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %218 = Read copy [$39] : usize
 >   %219 = Block - : ()
 >   %220 = Prim Add [%218 1:usize] : usize
->   %221 = Break L14 %220 : never
+>   %221 = Break L16 %220 : never
 >   %222 = Block - : usize
 >   %223 = Scope %222 [] : usize
 >   %224 = Read move [$2] : List[string]
@@ -580,7 +580,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %242 = Read copy [$2 .buffer .ptr] : Ptr[string]
 >   %243 = Read copy [$38] : usize
 >   %244 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%242, %243) : Ptr[string]
->   %245 = Break L13 %244 : never
+>   %245 = Break L15 %244 : never
 >   %246 = Block - : Ptr[string]
 >   %247 = Scope %246 [] : Ptr[string]
 >   %248 = Read move [$35] : string
@@ -590,7 +590,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %252 = Read copy [$36] : usize
 >   %253 = Prim Add [%252 1:usize] : usize
 >   %254 = Store [$2 .len] %253 : ()
->   %255 = Break L17 - : never
+>   %255 = Break L19 - : never
 >   %256 = Block - : ()
 >   %257 = Scope %256 [] : ()
     for marker in &scan.markers:
@@ -600,7 +600,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %261 = Intrinsic Empty [] : ()
 >   %262 = Read copy [$0 .markers .len] : usize
 >   %263 = NewStruct [%260 0:usize %262] : ListIter[string]
->   %264 = Break L12 %263 : never
+>   %264 = Break L14 %263 : never
 >   %265 = Block - : ListIter[string]
 >   %266 = Scope %265 [] : ListIter[string]
 >   %267 = Store [$6] %266 : ()
@@ -609,7 +609,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %270 = Read copy [$30] : usize
 >   %271 = Read copy [$6 .end] : usize
 >   %272 = Prim Ge [%270 %271] : bool
->   %273 = Break L32 - : never
+>   %273 = Break L34 - : never
 >   %274 = Block - : never
 >   %275 = If %272 [%274 -] : ()
 >   %276 = Read copy [$30] : usize
@@ -622,38 +622,38 @@ fn check!(scan: Scan) -> List[string]:
 >   %283 = Read copy [*%279 .ptr] : Ptr[string]
 >   %284 = Read copy [$32] : usize
 >   %285 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%283, %284) : Ptr[string]
->   %286 = Break L10 %285 : never
+>   %286 = Break L12 %285 : never
 >   %287 = Block - : Ptr[string]
 >   %288 = Scope %287 [] : Ptr[string]
 >   %289 = LoanClose %280 : ()
 >   %290 = LoanEnd [%279] : ()
 >   %291 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%288) : &string
 >   %292 = Store [$8] %291 : ()
->   %293 = Break L31 - : never
+>   %293 = Break L33 - : never
 >   %294 = Block - : never
 >   %295 = Scope %294 [] : never
 >   %296 = Block - : ()
 >   %297 = Scope %296 [] : ()
->   %434 = Block - : ()
->   %435 = Scope %434 [] : ()
->   %436 = LoanEnd [$8] : ()
->   %437 = Break L33 - : never
->   %438 = Block - : ()
->   %439 = Scope %438 [] : ()
->   %440 = Break L1 - : never
+>   %432 = Block - : ()
+>   %433 = Scope %432 [] : ()
+>   %434 = LoanEnd [$8] : ()
+>   %435 = Break L35 - : never
+>   %436 = Block - : ()
+>   %437 = Scope %436 [] : ()
+>   %438 = Break L1 - : never
+>   %439 = Block - : ()
+>   %440 = Scope %439 [] : ()
 >   %441 = Block - : ()
 >   %442 = Scope %441 [] : ()
 >   %443 = Block - : ()
->   %444 = Scope %443 [] : ()
->   %445 = Block - : ()
->   %446 = Loop %445 - : ()
->   %447 = Drop [$6] : ()
->   %448 = Drop [$0] : ()
+>   %444 = Loop %443 - : ()
+>   %445 = Drop [$6] : ()
+>   %446 = Drop [$0] : ()
         failures.push("${marker.len()}")
 >   %298 = Read borrow [$8] : &string
 >   %299 = Read borrow [*%298] : string
 >   %300 = Call std/core/bytes_len[] (%299) : usize
->   %301 = Break L9 %300 : never
+>   %301 = Break L11 %300 : never
 >   %302 = Block - : usize
 >   %303 = Scope %302 [] : usize
 >   %304 = Prim Conv [%303] : u64
@@ -665,7 +665,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %310 = Read borrow [$27] : string
 >   %311 = Call std/rt.memory/string_bytes[] (%310) : Ptr[u8]
 >   %312 = Read copy [%311 .address] : usize
->   %313 = Break L8 %312 : never
+>   %313 = Break L10 %312 : never
 >   %314 = Block - : usize
 >   %315 = Scope %314 [] : usize
 >   %316 = Store [$18] %315 : ()
@@ -701,19 +701,19 @@ fn check!(scan: Scan) -> List[string]:
 >   %346 = Store [$25] %345 : ()
 >   %347 = Read copy [$25] : u64
 >   %348 = Prim Eq [%347 0:u64] : bool
->   %349 = Break L6 - : never
+>   %349 = Break L7 - : never
 >   %350 = Block - : never
 >   %351 = If %348 [%350 -] : ()
 >   %352 = Block - : ()
->   %353 = Break L6 - : never
+>   %353 = Break L7 - : never
 >   %354 = Block - : ()
 >   %355 = If 1:bool [%352 %354] : ()
 >   %356 = Block - : ()
 >   %357 = Loop %356 - : ()
->   %358 = Break L7 - : never
+>   %358 = Break L8 - : never
 >   %359 = Block - : ()
 >   %360 = Scope %359 [] : ()
->   %361 = Break L7 - : never
+>   %361 = Break L9 - : never
 >   %362 = Block - : ()
 >   %363 = Scope %362 [] : ()
 >   %364 = Read move [%307] : string
@@ -781,18 +781,16 @@ fn check!(scan: Scan) -> List[string]:
 >   %426 = Read copy [$11] : usize
 >   %427 = Prim Add [%426 1:usize] : usize
 >   %428 = Store [$2 .len] %427 : ()
->   %429 = LoanEnd [$8] : ()
->   %430 = Break L33 - : never
->   %431 = Block - : ()
->   %432 = Scope %431 [] : ()
->   %433 = Drop [$10] : ()
+>   %429 = Break L6 - : never
+>   %430 = Block - : ()
+>   %431 = Scope %430 [] : ()
     failures
->   %449 = Read move [$2] : List[string]
->   %450 = Intrinsic Empty [] : ()
+>   %447 = Read move [$2] : List[string]
+>   %448 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 cell, $3 cell, $69 cell, $70 cell, $71 cell
 >   summary none
->   cancel %451 releases [%4 %452]
+>   cancel %449 releases [%4 %450]
 
 pub fn main!() -> void $ Console:
     found := check!(Scan { markers: ["r[a.b]"], problems: ["x", "y"] })

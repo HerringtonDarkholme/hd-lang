@@ -129,12 +129,12 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %5 = Read move [$0] : Span[string]
 >   %6 = Intrinsic Empty [] : ()
 >   %8 = Store [$13] %5 : ()
->   %9 = Read copy [$13] : Span[string]
->   %10 = Retain %9 Value #0 : ()
->   %11 = Ref local frame [$13] : &Span[string]
->   %12 = Call std/collections.span/impl[T, 'a] Span[T, 'a].len[string] (%11) : usize
->   %13 = LoanEnd [%11] : ()
->   %14 = NewStruct [%9 0:usize %12] : SpanIter[string]
+>   %9 = Ref local frame [$13] : &Span[string]
+>   %10 = Call std/collections.span/impl[T, 'a] Span[T, 'a].len[string] (%9) : usize
+>   %11 = LoanEnd [%9] : ()
+>   %12 = Read copy [$13] : Span[string]
+>   %13 = Retain %12 Value #0 : ()
+>   %14 = NewStruct [%12 0:usize %10] : SpanIter[string]
 >   %15 = Break L4 %14 : never
 >   %16 = Block - : SpanIter[string]
 >   %17 = Scope %16 [] : SpanIter[string]
@@ -500,12 +500,12 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %5 = Read move [$0] : Span[string]
 >   %6 = Intrinsic Empty [] : ()
 >   %8 = Store [$13] %5 : ()
->   %9 = Read copy [$13] : Span[string]
->   %10 = Retain %9 Value #0 : ()
->   %11 = Ref local frame [$13] : &Span[string]
->   %12 = Call std/collections.span/impl[T, 'a] Span[T, 'a].len[string] (%11) : usize
->   %13 = LoanEnd [%11] : ()
->   %14 = NewStruct [%9 0:usize %12] : SpanIter[string]
+>   %9 = Ref local frame [$13] : &Span[string]
+>   %10 = Call std/collections.span/impl[T, 'a] Span[T, 'a].len[string] (%9) : usize
+>   %11 = LoanEnd [%9] : ()
+>   %12 = Read copy [$13] : Span[string]
+>   %13 = Retain %12 Value #0 : ()
+>   %14 = NewStruct [%12 0:usize %10] : SpanIter[string]
 >   %15 = Break L4 %14 : never
 >   %16 = Block - : SpanIter[string]
 >   %17 = Scope %16 [] : SpanIter[string]
@@ -946,7 +946,7 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   local $33 size: usize [read]
 >   local $34 alignment: usize [read]
 >   local $37 out: List[string] [read assigned mutated]
->   %0 = Retain %240 Entry local $0 #0 : ()
+>   %0 = Retain %238 Entry local $0 #0 : ()
     let mut out: List[string] = []
 >   %1 = Block - : ()
 >   %2 = Block - : ()
@@ -968,7 +968,7 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %18 = Block - : ()
 >   %19 = Block - : ()
 >   %20 = Read copy [$34] : usize
->   %21 = Break L14 %20 : never
+>   %21 = Break L15 %20 : never
 >   %22 = Block - : never
 >   %23 = Scope %22 [] : never
 >   %24 = Block - : ()
@@ -993,18 +993,18 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %43 = NewStruct [%42] : Ptr[string]
 >   %44 = Read copy [$31] : usize
 >   %45 = NewStruct [%43 %44] : Buffer[string]
->   %46 = Break L15 %45 : never
+>   %46 = Break L16 %45 : never
 >   %47 = Block - : Buffer[string]
 >   %48 = Scope %47 [] : Buffer[string]
 >   %49 = NewStruct [%48 0:usize] : List[string]
->   %50 = Break L16 %49 : never
+>   %50 = Break L17 %49 : never
 >   %51 = Block - : List[string]
 >   %52 = Scope %51 [] : List[string]
->   %53 = Break L17 %52 : never
+>   %53 = Break L18 %52 : never
 >   %54 = Block - : List[string]
 >   %55 = Scope %54 [] : List[string]
 >   %56 = Store [$2] %55 : ()
->   %240 = Block %238 : List[string]
+>   %238 = Block %236 : List[string]
     for item in part.iter():
 >   %57 = Read move [$0] : Span[string]
 >   %58 = Intrinsic Empty [] : ()
@@ -1015,20 +1015,20 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %63 = Read copy [$28 .end] : usize
 >   %64 = Read copy [$28 .start] : usize
 >   %65 = Prim Sub [%63 %64] : usize
->   %66 = Break L12 %65 : never
+>   %66 = Break L13 %65 : never
 >   %67 = Block - : usize
 >   %68 = Scope %67 [] : usize
 >   %69 = Read move [$27] : Span[string]
 >   %70 = Intrinsic Empty [] : ()
 >   %71 = NewStruct [%69 0:usize %68] : SpanIter[string]
->   %72 = Break L13 %71 : never
+>   %72 = Break L14 %71 : never
 >   %73 = Block - : SpanIter[string]
 >   %74 = Scope %73 [] : SpanIter[string]
 >   %75 = Store [$3] %74 : ()
 >   %76 = Read copy [$3 .at] : usize
 >   %77 = Read copy [$3 .end] : usize
 >   %78 = Prim Ge [%76 %77] : bool
->   %79 = Break L19 - : never
+>   %79 = Break L20 - : never
 >   %80 = Block - : never
 >   %81 = If %78 [%80 -] : ()
 >   %82 = Read copy [$3 .at] : usize
@@ -1046,12 +1046,12 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %94 = Read copy [$26 .end] : usize
 >   %95 = Read copy [$26 .start] : usize
 >   %96 = Prim Sub [%94 %95] : usize
->   %97 = Break L9 %96 : never
+>   %97 = Break L10 %96 : never
 >   %98 = Block - : usize
 >   %99 = Scope %98 [] : usize
 >   %100 = Prim Ge [%91 %99] : bool
 >   %101 = LoanClose %141 : ()
->   %102 = Break L19 - : never
+>   %102 = Break L20 - : never
 >   %103 = Block - : never
 >   %104 = Read borrow [$17 .items] : &List[string]
 >   %105 = Read copy [$17 .start] : usize
@@ -1062,14 +1062,14 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %110 = Read copy [$20] : usize
 >   %111 = Store [$25] %110 : ()
 >   %112 = Read copy [$25] : usize
->   %113 = Break L7 %112 : never
+>   %113 = Break L8 %112 : never
 >   %114 = Block - : usize
 >   %115 = Scope %114 [] : usize
 >   %116 = Store [$21] %115 : ()
 >   %117 = Read copy [$21] : usize
 >   %118 = Block - : ()
 >   %119 = Read copy [*$19 .len] : usize
->   %120 = Break L6 %119 : never
+>   %120 = Break L7 %119 : never
 >   %121 = Block - : usize
 >   %122 = Scope %121 [] : usize
 >   %123 = Prim Ge [%117 %122] : bool
@@ -1082,11 +1082,11 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %130 = Read copy [*$19 .buffer .ptr] : Ptr[string]
 >   %131 = Read copy [$23] : usize
 >   %132 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%130, %131) : Ptr[string]
->   %133 = Break L5 %132 : never
+>   %133 = Break L6 %132 : never
 >   %134 = Block - : Ptr[string]
 >   %135 = Scope %134 [] : Ptr[string]
 >   %136 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%135) : &string
->   %137 = Break L8 %136 : never
+>   %137 = Break L9 %136 : never
 >   %138 = Block - : &string
 >   %139 = Scope %138 [] : &string
 >   %140 = Ref local [*%139] : &string
@@ -1094,7 +1094,7 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %142 = LoanClose %141 : ()
 >   %143 = Store [$5] %140 : ()
 >   %144 = LoanEnd [%139] : ()
->   %145 = Break L18 - : never
+>   %145 = Break L19 - : never
 >   %146 = Block - : never
 >   %147 = If %100 [%103 %146] : never
 >   %148 = Block - : never
@@ -1103,21 +1103,21 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %151 = Scope %150 [] : never
 >   %152 = Block - : ()
 >   %153 = Scope %152 [] : ()
->   %223 = Block - : ()
->   %224 = Scope %223 [] : ()
->   %225 = Drop [$5] : ()
->   %226 = Break L20 - : never
->   %227 = Block - : ()
->   %228 = Scope %227 [] : ()
->   %229 = Break L0 - : never
+>   %221 = Block - : ()
+>   %222 = Scope %221 [] : ()
+>   %223 = Drop [$5] : ()
+>   %224 = Break L21 - : never
+>   %225 = Block - : ()
+>   %226 = Scope %225 [] : ()
+>   %227 = Break L0 - : never
+>   %228 = Block - : ()
+>   %229 = Scope %228 [] : ()
 >   %230 = Block - : ()
 >   %231 = Scope %230 [] : ()
 >   %232 = Block - : ()
->   %233 = Scope %232 [] : ()
->   %234 = Block - : ()
->   %235 = Loop %234 - : ()
->   %236 = Drop [$3] : ()
->   %237 = Drop [$28] : ()
+>   %233 = Loop %232 - : ()
+>   %234 = Drop [$3] : ()
+>   %235 = Drop [$28] : ()
         out.push(*item)
 >   %154 = Read copy [*$5] : string
 >   %155 = Retain %154 Value #0 : ()
@@ -1183,14 +1183,12 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %215 = Read copy [$8] : usize
 >   %216 = Prim Add [%215 1:usize] : usize
 >   %217 = Store [$2 .len] %216 : ()
->   %218 = Drop [$5] : ()
->   %219 = Break L20 - : never
->   %220 = Block - : ()
->   %221 = Scope %220 [] : ()
->   %222 = Drop [$7] : ()
+>   %218 = Break L5 - : never
+>   %219 = Block - : ()
+>   %220 = Scope %219 [] : ()
     out
->   %238 = Read move [$2] : List[string]
->   %239 = Intrinsic Empty [] : ()
+>   %236 = Read move [$2] : List[string]
+>   %237 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $37 slot
 >   summary kept [$0]

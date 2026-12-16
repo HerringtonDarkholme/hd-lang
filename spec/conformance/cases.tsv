@@ -8521,6 +8521,8 @@ std/testing/property-tests/property-draw-buffer-above-two-gib.hd	runtime	accept	
 std/num/widening-multiplication/unsigned-full-product.hd	runtime	accept	std/num.md#r-std-num.widening.product
 std/num/widening-multiplication/pcg64-draws.hd	runtime	accept	std/num.md#r-std-num.widening.product
 std/num/widening-multiplication/signed-types-have-no-widening-method.hd	type	reject:unknown-method	std/num.md#r-std-num.widening.widths
+std/serde/data-model/deserializer-data-metadata-does-not-take-a-list.hd	type	reject:trait-method-signature	std/serde.md#r-std-serde.read.data-args.local-ref
+std/serde/data-model/deserializer-data-metadata-is-borrowed.hd	runtime	accept	std/serde.md#r-std-serde.read.data-retained
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

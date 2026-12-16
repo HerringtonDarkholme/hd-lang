@@ -1064,6 +1064,7 @@ pub fn round_trip_records() {
     check(&Part::Indirect);
     check(&Global::Forbid);
     check(&Global::HeapTop);
+    check(&Global::HeapFloor);
     check(&Global::HeapEnd);
     check(&Global::HashSeed);
     check(&Global::HashSeedReady);

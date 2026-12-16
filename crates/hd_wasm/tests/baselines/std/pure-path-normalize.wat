@@ -27,6 +27,7 @@
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
@@ -95,6 +96,8 @@
       i32.const 1
       i32.store $heap offset=76
       local.get $t1
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t1
         call $retain
@@ -213,11 +216,15 @@
       i32.sub
       local.set $t2
       local.tee $t8
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t8
         call $retain
       end
       local.get $t1
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t1
         call $rt:release_ref
@@ -270,6 +277,8 @@
       local.get $t9
       call $rt:memory_copy/0/0
       local.get $t8
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t8
         call $rt:release_ref
@@ -282,6 +291,8 @@
           i32.eqz
           if
             local.get $t7
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t7
               call $rt:release_ref
@@ -317,11 +328,15 @@
       local.get $t3
       call $rt:memory_copy/0/0
       local.get $t7
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t7
         call $rt:release_ref
       end
       local.get $t10
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t10
         call $rt:release_ref
@@ -355,6 +370,8 @@
           i32.const 1
           call $"impl string.contains"
           local.get $t3
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t3
             call $rt:release_ref
@@ -385,6 +402,8 @@
           end
           local.set $t2
           local.get $t9
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t9
             call $rt:release_ref
@@ -433,6 +452,8 @@
             local.get $t9
             call $rt:memory_copy/0/0
             local.get $t2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t2
               call $rt:release_ref
@@ -525,6 +546,8 @@
         i32.and
         if
           local.get $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref
@@ -585,16 +608,22 @@
                   call $"impl[T] List[T].pop[string]"
                   drop
                   local.tee $t1
+                  global.get $heap_floor
+                  i32.ge_u
                   if
                     local.get $t1
                     call $rt:release_ref
                   end
                   local.get $t5
+                  global.get $heap_floor
+                  i32.ge_u
                   if
                     local.get $t5
                     call $rt:release_ref
                   end
                   local.get $t2
+                  global.get $heap_floor
+                  i32.ge_u
                   if
                     local.get $t2
                     call $rt:release_ref
@@ -606,6 +635,8 @@
             end
           end
           local.get $t5
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t5
             call $rt:release_ref
@@ -613,6 +644,8 @@
           local.get $t7
           if
             local.get $t2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t2
               call $rt:release_ref
@@ -830,6 +863,8 @@
             br_if 1
           end
           local.get $t1
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t1
             call $rt:release_ref
@@ -880,16 +915,22 @@
                 call $"impl[T] List[T].pop[string]"
                 drop
                 local.tee $t2
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t2
                   call $rt:release_ref
                 end
                 local.get $t5
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t5
                   call $rt:release_ref
                 end
                 local.get $t1
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t1
                   call $rt:release_ref
@@ -900,6 +941,8 @@
             end
           end
           local.get $t5
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t5
             call $rt:release_ref
@@ -907,6 +950,8 @@
           local.get $t3
           if
             local.get $t1
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t1
               call $rt:release_ref
@@ -1035,6 +1080,8 @@
       local.set $t4
     end
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -1081,6 +1128,7 @@
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
@@ -1149,6 +1197,8 @@
       i32.const 1
       i32.store $heap offset=76
       local.get $t1
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t1
         call $retain
@@ -1267,11 +1317,15 @@
       i32.sub
       local.set $t2
       local.tee $t8
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t8
         call $retain
       end
       local.get $t1
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t1
         call $rt:release_ref
@@ -1324,6 +1378,8 @@
       local.get $t9
       call $rt:memory_copy/0/0
       local.get $t8
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t8
         call $rt:release_ref
@@ -1336,6 +1392,8 @@
           i32.eqz
           if
             local.get $t7
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t7
               call $rt:release_ref
@@ -1371,11 +1429,15 @@
       local.get $t3
       call $rt:memory_copy/0/0
       local.get $t7
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t7
         call $rt:release_ref
       end
       local.get $t10
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t10
         call $rt:release_ref
@@ -1409,6 +1471,8 @@
           i32.const 1
           call $"impl string.contains"
           local.get $t3
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t3
             call $rt:release_ref
@@ -1439,6 +1503,8 @@
           end
           local.set $t2
           local.get $t9
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t9
             call $rt:release_ref
@@ -1487,6 +1553,8 @@
             local.get $t9
             call $rt:memory_copy/0/0
             local.get $t2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t2
               call $rt:release_ref
@@ -1579,6 +1647,8 @@
         i32.and
         if
           local.get $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref
@@ -1639,16 +1709,22 @@
                   call $"impl[T] List[T].pop[string]"
                   drop
                   local.tee $t1
+                  global.get $heap_floor
+                  i32.ge_u
                   if
                     local.get $t1
                     call $rt:release_ref
                   end
                   local.get $t5
+                  global.get $heap_floor
+                  i32.ge_u
                   if
                     local.get $t5
                     call $rt:release_ref
                   end
                   local.get $t2
+                  global.get $heap_floor
+                  i32.ge_u
                   if
                     local.get $t2
                     call $rt:release_ref
@@ -1660,6 +1736,8 @@
             end
           end
           local.get $t5
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t5
             call $rt:release_ref
@@ -1667,6 +1745,8 @@
           local.get $t7
           if
             local.get $t2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t2
               call $rt:release_ref
@@ -1884,6 +1964,8 @@
             br_if 1
           end
           local.get $t1
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t1
             call $rt:release_ref
@@ -1934,16 +2016,22 @@
                 call $"impl[T] List[T].pop[string]"
                 drop
                 local.tee $t2
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t2
                   call $rt:release_ref
                 end
                 local.get $t5
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t5
                   call $rt:release_ref
                 end
                 local.get $t1
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t1
                   call $rt:release_ref
@@ -1954,6 +2042,8 @@
             end
           end
           local.get $t5
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t5
             call $rt:release_ref
@@ -1961,6 +2051,8 @@
           local.get $t3
           if
             local.get $t1
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t1
               call $rt:release_ref
@@ -2089,6 +2181,8 @@
       local.set $t4
     end
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

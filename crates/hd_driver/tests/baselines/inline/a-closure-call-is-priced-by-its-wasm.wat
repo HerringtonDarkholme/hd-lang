@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $apply (param $values i32) (param $factor i64) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
+  (func $apply (param $values i32) (param $factor i64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i64)
     ;; 10 |     for i in 0..values.len():
     i32.const 0
     local.get $values
@@ -20,11 +20,11 @@
           i32.ge_u
           br_if 0
           local.get $t1
-          local.tee $value'1
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t1
-          local.get $value'1
+          local.get $value
           local.get $values
           i32.load $heap offset=8
           i32.ge_u
@@ -39,26 +39,23 @@
           end
           local.get $values
           i32.load $heap
-          local.get $value'1
+          local.get $value
           i32.const 8
           i32.mul
           i32.add
           i64.load $heap
           local.get $factor
           i64.mul
+          local.set $t2
     ;; 10 |     for i in 0..values.len():
-          local.set $value'2
-          block
-            local.get $values
-            i32.load $heap
-            local.get $value'1
-            i32.const 8
-            i32.mul
-            i32.add
-            local.get $value'2
-            i64.store $heap
-            br 2
-          end
+          local.get $values
+          i32.load $heap
+          local.get $value
+          i32.const 8
+          i32.mul
+          i32.add
+          local.get $t2
+          i64.store $heap
           br 1
         end
         block

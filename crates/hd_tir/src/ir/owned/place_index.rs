@@ -121,6 +121,7 @@ mod tests {
             reference_calls: &[],
             reference_values: &[],
             reference_sources: &[],
+            rooms: &[],
             reference_roots: &[],
             frame_lends: &[],
             neutral_stores: &[],

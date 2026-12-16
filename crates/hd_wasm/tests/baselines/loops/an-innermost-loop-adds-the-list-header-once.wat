@@ -169,50 +169,47 @@
           i32.add
           local.set $t0
     ;; 30 |         xs.push(i)
-          block
-            local.get $xs
-            i32.load $heap offset=8
-            local.set $size
-            local.get $xs
-            i32.load $heap offset=4
+          local.get $xs
+          i32.load $heap offset=8
+          local.set $size
+          local.get $xs
+          i32.load $heap offset=4
+          local.get $size
+          i32.le_u
+          if
+            i32.const 1
+            i32.const -1
             local.get $size
-            i32.le_u
+            i32.sub
+            i32.gt_u
             if
-              i32.const 1
-              i32.const -1
-              local.get $size
-              i32.sub
-              i32.gt_u
-              if
-                i32.const 16 ;; &"heap-exhausted"
-                i32.const 14
-                i32.const 95 ;; &"collection capacity does not fit the address space"
-                i32.const 50
-                i32.const 0
-                call_indirect $table0 (param i32 i32 i32 i32)
-                unreachable
-              end
-              local.get $xs
-              local.get $size
-              i32.const 1
-              i32.add
-              call $"impl[T] List[T].reserve_for[u32]"
+              i32.const 16 ;; &"heap-exhausted"
+              i32.const 14
+              i32.const 95 ;; &"collection capacity does not fit the address space"
+              i32.const 50
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
             end
-            local.get $xs
-            i32.load $heap
-            local.get $size
-            i32.const 4
-            i32.mul
-            i32.add
-            local.get $value
-            i32.store $heap
             local.get $xs
             local.get $size
             i32.const 1
             i32.add
-            i32.store $heap offset=8
-            br 2
+            call $"impl[T] List[T].reserve_for[u32]"
           end
+          local.get $xs
+          i32.load $heap
+          local.get $size
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $value
+          i32.store $heap
+          local.get $xs
+          local.get $size
+          i32.const 1
+          i32.add
+          i32.store $heap offset=8
     ;; 29 |     for i in 0..n:
           br 1
         end

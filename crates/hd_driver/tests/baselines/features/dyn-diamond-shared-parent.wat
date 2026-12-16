@@ -863,6 +863,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
@@ -923,6 +924,8 @@
     i32.const 516 ;; &vtable[]
     call $read
     local.get $mutable.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $mutable.0
       call $rt:release_ref
@@ -944,6 +947,8 @@
     call $read
     local.set $mutable.0
     local.get $boxed.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $boxed.0
       call $rt:release_ref
@@ -1009,6 +1014,7 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
@@ -1069,6 +1075,8 @@
     i32.const 948 ;; &vtable[]
     call $read
     local.get $mutable.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $mutable.0
       call $rt:release_ref
@@ -1092,6 +1100,8 @@
     call $read
     local.set $mutable.0
     local.get $boxed.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $boxed.0
       call $rt:release_ref

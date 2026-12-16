@@ -13,6 +13,7 @@ pub struct FactWork {
     pub clones: u64,
     pub forwarding_clones: u64,
     pub proof_rows: u64,
+    pub proven_receivers: u64,
     pub candidate_rows: u64,
     pub candidate_edges: u64,
     pub productivity_edges: u64,

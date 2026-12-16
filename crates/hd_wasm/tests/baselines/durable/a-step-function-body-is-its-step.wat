@@ -1694,6 +1694,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 31 funcref))
   (func $charge#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i64) (local $t1 i64) (local $t4 i32) (local $t3 i32)
@@ -1876,6 +1877,8 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $provider0
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $provider0
                   call $rt:release_ref'2
@@ -1899,6 +1902,8 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $provider0.vtable
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $provider0.vtable
                 call $rt:release_ref'2
@@ -1941,65 +1946,60 @@
             call $rt:str
             local.set $provider0
           end
+          local.get $value'1
+          i64.const 0
+          i64.lt_s
+          if
+            local.get $value'1
+            i64.const 1
+            i64.add
+            local.set $value'2
+            i64.const 0
+            local.get $value'2
+            i64.sub
+            i64.const 1
+            i64.add
+            local.set $value'2
+          else
+            local.get $value'1
+            local.set $value'2
+          end
+          local.get $provider0
+          local.get $width
+          i32.add
+          local.set $width
           block
-            block
-              local.get $value'1
-              i64.const 0
-              i64.lt_s
-              if
-                local.get $value'1
-                i64.const 1
-                i64.add
-                local.set $value'2
-                i64.const 0
-                local.get $value'2
-                i64.sub
-                i64.const 1
-                i64.add
-                local.set $value'2
-              else
-                local.get $value'1
-                local.set $value'2
-              end
-              local.get $provider0
+            loop
               local.get $width
+              i32.const 1
+              i32.sub
+              local.tee $width
+              local.get $value'2
+              i64.const 10
+              i64.rem_u
+              i32.wrap_i64
+              i32.const 255
+              i32.and
+              i32.const 48
               i32.add
-              local.set $width
-              block
-                loop
-                  local.get $width
-                  i32.const 1
-                  i32.sub
-                  local.tee $width
-                  local.get $value'2
-                  i64.const 10
-                  i64.rem_u
-                  i32.wrap_i64
-                  i32.const 255
-                  i32.and
-                  i32.const 48
-                  i32.add
-                  i32.store8 $heap
-                  local.get $value'2
-                  i64.const 10
-                  i64.div_u
-                  local.tee $value'2
-                  i64.const 0
-                  i64.eq
-                  br_if 1
-                  br 0
-                end
-              end
-              local.get $value'1
+              i32.store8 $heap
+              local.get $value'2
+              i64.const 10
+              i64.div_u
+              local.tee $value'2
               i64.const 0
-              i64.lt_s
-              if
-                local.get $provider0
-                i32.const 45
-                i32.store8 $heap
-              end
-              br 1
+              i64.eq
+              br_if 1
+              br 0
             end
+          end
+          local.get $value'1
+          i64.const 0
+          i64.lt_s
+          if
+            local.get $provider0
+            i32.const 45
+            i32.store8 $heap
           end
           local.get $provider0
           local.get $provider0.vtable
@@ -2009,6 +2009,8 @@
           i32.load $heap offset=4
           call $"println[string]"
           local.get $provider0
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $provider0
             call $rt:release_ref'2
@@ -2192,6 +2194,8 @@
     local.get $t0
     i32.load $heap offset=24
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref'2
@@ -2202,6 +2206,8 @@
       local.get $t0
       i32.load $heap offset=16
       local.tee $t0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t0
         call $rt:release_ref'2
@@ -2218,6 +2224,8 @@
     local.get $t2
     i32.store $heap offset=28
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -2394,6 +2402,8 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $t7
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t7
                   call $rt:release_ref'2
@@ -2417,6 +2427,8 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $t4
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t4
                 call $rt:release_ref'2
@@ -2673,6 +2685,8 @@
       local.get $t0
       i32.load $heap offset=16
       local.tee $t0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t0
         call $rt:release_ref'2
@@ -2825,6 +2839,8 @@
     local.get $t0
     i32.load $heap offset=40
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref'2
@@ -2843,6 +2859,8 @@
     local.get $t3
     i32.store $heap offset=40
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $retain
@@ -2955,6 +2973,8 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $t3
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t3
                 call $rt:release_ref'2
@@ -2978,6 +2998,8 @@
             i32.const 0
             i32.store $heap offset=16
             local.get $t2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t2
               call $rt:release_ref'2
@@ -3151,6 +3173,8 @@
       local.get $t0
       i32.load $heap offset=16
       local.tee $t0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t0
         call $rt:release_ref'2
