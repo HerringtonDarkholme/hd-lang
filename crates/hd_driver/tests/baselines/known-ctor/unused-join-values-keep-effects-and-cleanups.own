@@ -1487,17 +1487,17 @@ pub fn main() -> void $ Console:
 >   %564 = Box #28 #1 : ()
 >   %565 = Store [$28] %563 : ()
 >   %566 = Ref take mut [$28] : *mut Guard
->   %567 = Drop [%566] : ()
->   %568 = Break L7 - : never
->   %569 = Block - : never
->   %570 = Scope %569 [] : never
+>   %567 = Break L7 %566 : never
+>   %568 = Block - : never
+>   %569 = Scope %568 [] : never
+>   %570 = Block - : ()
 >   %571 = Block - : ()
 >   %572 = Block - : ()
 >   %573 = Block - : ()
 >   %574 = Block - : ()
->   %575 = Block - : ()
->   %576 = Block - : ()
->   %577 = Scope %576 [] : ()
+>   %575 = Block - : *mut Guard
+>   %576 = Scope %575 [] : *mut Guard
+>   %577 = Drop [%576] : ()
     println("${trace.digits}")
 >   %578 = Ref local [*$1 .digits] : &usize
 >   %579 = LoanBegin %578 #0 : ()
@@ -1588,10 +1588,10 @@ pub fn main() -> void $ Console:
 >   %666 = Box #15 #1 : ()
 >   %667 = Store [$15] %665 : ()
 >   %668 = Ref take mut [$15] : *mut Guard
->   %669 = Drop [%668] : ()
->   %670 = Break L3 - : never
->   %671 = Block - : ()
->   %672 = Scope %671 [] : ()
+>   %669 = Break L3 %668 : never
+>   %670 = Block - : *mut Guard
+>   %671 = Scope %670 [] : *mut Guard
+>   %672 = Drop [%671] : ()
     println("${trace.digits}")
 >   %673 = Ref local [*$1 .digits] : &usize
 >   %674 = LoanBegin %673 #0 : ()
@@ -2578,17 +2578,17 @@ pub fn main() -> void $ Console:
 >   %564 = Box #28 #1 : ()
 >   %565 = Store [$28] %563 : ()
 >   %566 = Ref take mut [$28] : *mut Guard
->   %567 = Drop [%566] : ()
->   %568 = Break L7 - : never
->   %569 = Block - : never
->   %570 = Scope %569 [] : never
+>   %567 = Break L7 %566 : never
+>   %568 = Block - : never
+>   %569 = Scope %568 [] : never
+>   %570 = Block - : ()
 >   %571 = Block - : ()
 >   %572 = Block - : ()
 >   %573 = Block - : ()
 >   %574 = Block - : ()
->   %575 = Block - : ()
->   %576 = Block - : ()
->   %577 = Scope %576 [] : ()
+>   %575 = Block - : *mut Guard
+>   %576 = Scope %575 [] : *mut Guard
+>   %577 = Drop [%576] : ()
     println("${trace.digits}")
 >   %578 = Ref local [*$1 .digits] : &usize
 >   %579 = LoanBegin %578 #0 : ()
@@ -2679,10 +2679,10 @@ pub fn main() -> void $ Console:
 >   %666 = Box #15 #1 : ()
 >   %667 = Store [$15] %665 : ()
 >   %668 = Ref take mut [$15] : *mut Guard
->   %669 = Drop [%668] : ()
->   %670 = Break L3 - : never
->   %671 = Block - : ()
->   %672 = Scope %671 [] : ()
+>   %669 = Break L3 %668 : never
+>   %670 = Block - : *mut Guard
+>   %671 = Scope %670 [] : *mut Guard
+>   %672 = Drop [%671] : ()
     println("${trace.digits}")
 >   %673 = Ref local [*$1 .digits] : &usize
 >   %674 = LoanBegin %673 #0 : ()
