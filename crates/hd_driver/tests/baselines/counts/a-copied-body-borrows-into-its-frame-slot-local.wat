@@ -14,7 +14,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t1 i32) (local $value.0 i32) (local $value.1 i32) (local $t3 i32) (local $value i64) (local $t2 i64) (local $total i64) (local $t0 i32) (local $length i32) (local $t5 i32) (local $t6 i32) (local $destination i32) (local $remaining i64) (local $at i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t1 i32) (local $value.0 i32) (local $value.1 i32) (local $t3 i32) (local $value i64) (local $t2 i64) (local $total i64) (local $length i32) (local $t5 i32) (local $t6 i32) (local $destination i32) (local $remaining i64) (local $at i32) (local $t4 i32)
     ;; 39 |     rounds := args().get(0).and_then(fn(value): value.parse::[i64]().ok()).unwrap_or(10)
     global.get $stack
     global.get $stack_limit
@@ -30,6 +30,9 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     local.get $provider1
     local.get $provider1.vtable
     i32.load $heap
@@ -127,9 +130,6 @@
         i64.add
         local.set $t2
     ;; 43 |         total += copied(text)
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=24
         local.get $t0
         local.get $provider1
         i32.store $heap offset=32

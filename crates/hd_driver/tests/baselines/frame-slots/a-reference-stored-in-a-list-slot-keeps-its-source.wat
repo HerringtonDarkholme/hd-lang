@@ -21,22 +21,25 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $replaced (param $t1 i32) (result i32) (local $k i32) (local $t0 i32) (local $value i32) (local $p i32) (local $q i32) (local $previous i32) (local $t2 i32) (local $ps i32) (local $self i32) (local $at i32) (local $t3 i64) (local $t4 i64) (local $t5 i64)
+  (func $replaced (param $d i32) (result i32) (local $t0 i32) (local $k i32) (local $self i32) (local $p i32) (local $q i32) (local $at i32) (local $t1 i32) (local $value i32) (local $previous i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i64)
     ;; 14 |     p := make(k)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 144
+    i32.const 128
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 144
+    i32.const 128
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -45,16 +48,16 @@
     i32.add
     local.set $k
     local.get $k
-    local.get $t1
+    local.get $d
     i32.store $heap
     block
       local.get $k
       i32.load $heap
-      local.set $t1
-      local.get $t1
+      local.set $d
+      local.get $d
       call $make
-      local.set $t1
-      local.set $value
+      local.set $d
+      local.set $self
       local.get $t0
       i64.const 0
       i64.store $heap offset=16
@@ -63,30 +66,30 @@
       i32.add
       local.set $p
       local.get $p
-      local.get $value
+      local.get $self
       i32.store $heap
       local.get $p
-      local.get $t1
+      local.get $d
       i32.store $heap offset=4
     ;; 15 |     q := make(k + 1)
       local.get $k
       i32.load $heap
-      local.set $t1
-      local.get $t1
+      local.set $d
+      local.get $d
       i32.const 2147483646
       i32.gt_s
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $t1
+      local.get $d
       i32.const 1
       i32.add
-      local.set $t1
-      local.get $t1
+      local.set $d
+      local.get $d
       call $make
-      local.set $t1
-      local.set $value
+      local.set $d
+      local.set $self
     ;; 14 |     p := make(k)
       local.get $t0
       i64.const 0
@@ -97,132 +100,101 @@
       local.set $q
     ;; 15 |     q := make(k + 1)
       local.get $q
-      local.get $value
+      local.get $self
       i32.store $heap
       local.get $q
-      local.get $t1
+      local.get $d
       i32.store $heap offset=4
     ;; 16 |     let mut ps = [&p]
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[&P]"
-      local.set $t1
-      local.set $value
-      local.set $previous
+      local.set $d
+      local.set $self
+      local.set $at
     ;; 14 |     p := make(k)
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=48
       local.get $t0
       i32.const 56
       i32.add
-      local.set $t2
+      local.set $t1
     ;; 16 |     let mut ps = [&p]
-      local.get $t2
-      local.get $previous
-      i32.store $heap
-      local.get $t2
-      local.get $value
-      i32.store $heap offset=4
-      local.get $t2
       local.get $t1
-      i32.store $heap offset=8
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=28
-      i32.const 1
-      local.set $t1
-      local.get $p
-      local.set $t1
-      local.get $t2
-      local.set $value
-      local.get $value
-      local.get $t1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[&P]"
-      i32.const 0
-      local.set $value
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t1
-      local.get $t2
-      i32.load $heap
-      local.set $t1
-      local.get $t2
-      i32.load $heap offset=4
-      local.set $value
-      local.get $t2
-      i32.load $heap offset=8
-      local.set $previous
-      local.get $t2
-      local.get $ps
+      local.get $at
       i32.store $heap
-      local.get $t2
+      local.get $t1
       local.get $self
       i32.store $heap offset=4
-      local.get $t2
-      local.get $at
+      local.get $t1
+      local.get $d
       i32.store $heap offset=8
+      local.get $p
+      local.set $d
+      local.get $t1
+      local.set $self
+      local.get $self
+      local.get $d
+      call $"impl[T] FromListLiteral[T] for List[T].literal_push[&P]"
+      i32.const 0
+      local.set $self
+      i32.const 0
+      local.set $d
+      local.get $t1
+      i32.load $heap
+      local.set $d
+      local.get $t1
+      i32.load $heap offset=4
+      local.set $self
+      local.get $t1
+      i32.load $heap offset=8
+      local.set $at
     ;; 14 |     p := make(k)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=88
+      i64.store $heap offset=72
       local.get $t0
-      i32.const 96
+      i32.const 80
       i32.add
-      local.set $ps
+      local.set $t1
     ;; 16 |     let mut ps = [&p]
-      local.get $ps
       local.get $t1
+      local.get $d
       i32.store $heap
-      local.get $ps
-      local.get $value
+      local.get $t1
+      local.get $self
       i32.store $heap offset=4
-      local.get $ps
-      local.get $previous
+      local.get $t1
+      local.get $at
       i32.store $heap offset=8
-      local.get $ps
+      local.get $t1
       i32.const 1
       i32.store $heap offset=12
-      local.get $ps
+      local.get $t1
       i32.const 1
       i32.store $heap offset=16
-      local.get $ps
+      local.get $t1
       i32.const 1
       i32.store $heap offset=20
-      local.get $ps
+      local.get $t1
       i32.const 1
       i32.store $heap offset=24
-      local.get $ps
+      local.get $t1
       i32.const 1
       i32.store $heap offset=28
     ;; 17 |     d := &ps[0].name
-      local.get $ps
-      local.set $t1
       local.get $t1
+      local.set $d
+      local.get $d
       i32.const 0
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[&P, usize]"
       local.set $self
       i32.const 0
-      local.set $t1
+      local.set $d
       local.get $self
       i32.load $heap
-      local.set $t1
+      local.set $d
       i32.const 0
       local.set $self
     ;; 18 |     ps[0] = &q
-      local.get $ps
+      local.get $t1
       local.set $self
       i32.const 0
       local.set $at
@@ -298,24 +270,24 @@
       local.set $k
       local.get $t3
       call $"impl StringBuilder.signed_width"
-      local.set $self
+      local.set $k
       i32.const 0
-      local.set $at
-      local.get $at
+      local.set $self
+      local.get $self
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $at
+      local.get $self
       i32.const 1
       i32.add
-      local.set $at
-      local.get $at
+      local.set $self
+      local.get $self
       i64.extend_i32_u
       local.set $t4
-      local.get $self
+      local.get $k
       i64.extend_i32_u
       local.set $t5
       local.get $t4
@@ -331,15 +303,15 @@
       end
       local.get $t4
       i32.wrap_i64
-      local.set $k
-      local.get $k
+      local.set $at
+      local.get $at
       call $"impl StringBuilder.value_new"
-      local.set $k
+      local.set $at
       local.set $value
       local.get $value
       call $retain
       local.get $value
-      local.get $k
+      local.get $at
       call $"impl StringBuilder.value_at"
       local.set $previous
       local.get $previous
@@ -348,69 +320,69 @@
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $previous
-      local.get $at
-      local.get $t3
       local.get $self
+      local.get $t3
+      local.get $k
       call $"impl StringBuilder.room_signed"
     ;; 14 |     p := make(k)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=128
+      i64.store $heap offset=112
       local.get $t0
-      i32.const 136
+      i32.const 120
       i32.add
-      local.set $self
+      local.set $k
     ;; 19 |     junk := "j${k}"
-      local.get $self
+      local.get $k
       local.get $value
       i32.store $heap
-      local.get $self
       local.get $k
+      local.get $at
       i32.store $heap offset=4
     ;; 20 |     d.len() + ps[0].name.len() + junk.len()
-      local.get $t1
-      local.set $at
+      local.get $d
+      local.set $self
       i32.const 0
-      local.set $t1
-      local.get $at
+      local.set $d
+      local.get $self
       call $"impl string.len"
-      local.set $t1
+      local.set $d
       i32.const 0
-      local.set $at
-      local.get $ps
-      local.set $at
-      local.get $at
+      local.set $self
+      local.get $t1
+      local.set $self
+      local.get $self
       i32.const 0
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[&P, usize]"
-      local.set $k
-      i32.const 0
       local.set $at
-      local.get $k
+      i32.const 0
+      local.set $self
+      local.get $at
       i32.load $heap
-      local.set $k
-      local.get $k
+      local.set $at
+      local.get $at
       call $"impl string.len"
+      local.set $self
+      i32.const 0
       local.set $at
       i32.const 0
-      local.set $k
-      i32.const 0
-      local.set $k
-      local.get $ps
+      local.set $at
+      local.get $t1
       if
-        local.get $ps
+        local.get $t1
         call $"release_value[List[&P]]"
       end
       i32.const 0
-      local.set $ps
+      local.set $t1
       local.get $p
       if
         local.get $p
         i32.load $heap
-        local.set $ps
+        local.set $at
         local.get $p
         i32.load $heap offset=4
         local.set $p
-        local.get $ps
+        local.get $at
         call $rt:release_ref
       end
       i32.const 0
@@ -419,19 +391,19 @@
       if
         local.get $q
         i32.load $heap
-        local.set $ps
+        local.set $p
         local.get $q
         i32.load $heap offset=4
         local.set $q
-        local.get $ps
+        local.get $p
         call $rt:release_ref
       end
       i32.const 0
       local.set $q
-      local.get $t1
+      local.get $d
       i64.extend_i32_u
       local.set $t3
-      local.get $at
+      local.get $self
       i64.extend_i32_u
       local.set $t4
       local.get $t3
@@ -447,31 +419,31 @@
       end
       local.get $t3
       i32.wrap_i64
-      local.set $t1
+      local.set $d
+      local.get $k
+      local.set $self
       local.get $self
-      local.set $ps
-      local.get $ps
       call $"impl string.len"
-      local.set $at
+      local.set $p
       i32.const 0
-      local.set $ps
-      local.get $self
+      local.set $self
+      local.get $k
       if
-        local.get $self
+        local.get $k
         i32.load $heap
-        local.set $ps
-        local.get $self
-        i32.load $heap offset=4
         local.set $self
-        local.get $ps
+        local.get $k
+        i32.load $heap offset=4
+        local.set $k
+        local.get $self
         call $rt:release_ref
       end
       i32.const 0
-      local.set $self
-      local.get $t1
+      local.set $k
+      local.get $d
       i64.extend_i32_u
       local.set $t3
-      local.get $at
+      local.get $p
       i64.extend_i32_u
       local.set $t4
       local.get $t3
@@ -487,12 +459,12 @@
       end
       local.get $t3
       i32.wrap_i64
-      local.set $t1
+      local.set $d
     ;; 14 |     p := make(k)
     end
-    local.get $t1
+    local.get $d
     local.get $t0
-    i32.const 144
+    i32.const 128
     i32.add
     global.set $stack
   )

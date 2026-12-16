@@ -150,6 +150,9 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     local.get $s.0'1
     global.get $heap_floor
     i32.ge_u
@@ -157,9 +160,6 @@
       local.get $s.0'1
       call $retain
     end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t0
     local.get $s.0'1
     i32.store $heap offset=8
@@ -241,12 +241,6 @@
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
     local.set $s.1
     local.tee $s.0'2
     local.get $s.1

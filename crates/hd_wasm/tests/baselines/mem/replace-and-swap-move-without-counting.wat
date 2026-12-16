@@ -53,22 +53,31 @@
     local.get $held.len
     i32.store $heap offset=8
   )
-  (func $main (local $block'1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $block'2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (local $t0 i32) (local $block'1 i32) (local $t2 i32) (local $t1 i32) (local $block'2 i32) (local $t3 i32) (local $t4 i32)
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 200
+    i32.const 152
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 200
+    i32.const 152
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=128
     i32.const 12
     call $alloc
     local.tee $block'1
@@ -77,15 +86,10 @@
     local.get $block'1
     i32.const 0
     i32.store $heap offset=4
+    local.get $t0
     local.get $block'1
     i32.const 8
     i32.add
-    local.set $block'1
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $block'1
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -93,21 +97,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.const 8
     i32.add
@@ -122,15 +111,6 @@
     local.set $block'1
     local.set $t1
     local.set $t2
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     i32.const 12
     call $alloc
     local.tee $block'2
@@ -139,80 +119,75 @@
     local.get $block'2
     i32.const 0
     i32.store $heap offset=4
+    local.get $t0
     local.get $block'2
     i32.const 8
     i32.add
-    local.set $block'2
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    local.get $block'2
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     local.get $t0
     i32.const 1
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     i32.const 0
-    i32.store $heap offset=56
+    i32.store $heap offset=40
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     i32.const 2
     call $"impl[T] List[T].push[i32]"
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=32
     local.set $block'2
     local.get $t0
-    i32.load $heap offset=52
+    i32.load $heap offset=36
     local.set $t3
     local.get $t0
-    i32.load $heap offset=56
+    i32.load $heap offset=40
     local.set $t4
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=56
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=80
+    i64.store $heap offset=48
     local.get $t0
     local.get $t2
-    i32.store $heap offset=88
+    i32.store $heap offset=56
     local.get $t0
     local.get $t1
-    i32.store $heap offset=92
+    i32.store $heap offset=60
     local.get $t0
     local.get $block'1
-    i32.store $heap offset=96
+    i32.store $heap offset=64
     local.get $t0
     local.get $block'2
-    i32.store $heap offset=100
+    i32.store $heap offset=68
     local.get $t0
     local.get $t3
-    i32.store $heap offset=104
+    i32.store $heap offset=72
     local.get $t0
     local.get $t4
+    i32.store $heap offset=76
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=80
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=84
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=88
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=92
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=96
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=100
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=104
+    local.get $t0
+    i32.const 1
     i32.store $heap offset=108
     local.get $t0
     i32.const 1
@@ -223,33 +198,9 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=120
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=124
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=128
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=132
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=136
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=140
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=144
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=148
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=152
     ;; 23 |     rotate(&mut table)
     local.get $t0
-    i32.const 88
+    i32.const 56
     i32.add
     call $rotate
     ;; 24 |     old := rebuild(&mut table, [3])
@@ -261,66 +212,37 @@
     local.get $block'1
     i32.const 0
     i32.store $heap offset=4
+    ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
+    local.get $t0
+    ;; 24 |     old := rebuild(&mut table, [3])
     local.get $block'1
     i32.const 8
     i32.add
-    local.set $block'1
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=160
-    local.get $t0
-    ;; 24 |     old := rebuild(&mut table, [3])
-    local.get $block'1
-    ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
-    i32.store $heap offset=168
+    i32.store $heap offset=136
     ;; 24 |     old := rebuild(&mut table, [3])
     local.get $t0
     i32.const 1
-    i32.store $heap offset=172
+    i32.store $heap offset=140
     local.get $t0
     i32.const 0
-    i32.store $heap offset=176
+    i32.store $heap offset=144
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=180
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=184
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=188
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=192
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=196
-    local.get $t0
-    i32.const 168
+    i32.const 136
     i32.add
     i32.const 3
     call $"impl[T] List[T].push[i32]"
     local.get $t0
-    i32.load $heap offset=168
+    i32.load $heap offset=136
     local.set $block'1
     local.get $t0
-    i32.load $heap offset=172
+    i32.load $heap offset=140
     local.set $t1
     local.get $t0
-    i32.load $heap offset=176
+    i32.load $heap offset=144
     local.set $t2
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=168
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=172
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=176
-    local.get $t0
-    i32.const 88
+    i32.const 56
     i32.add
     local.get $block'1
     local.get $t1
@@ -331,12 +253,12 @@
     call $rt:release_spilled
     local.get $block'1
     local.get $t0
-    i32.load $heap offset=96
+    i32.load $heap offset=64
     i32.add
     local.get $t0
-    i32.load $heap offset=108
+    i32.load $heap offset=76
     local.get $t0
-    i32.const 88
+    i32.const 56
     i32.add
     call $"release_value[Table]"
     i32.add
@@ -353,7 +275,7 @@
     end
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
     local.get $t0
-    i32.const 200
+    i32.const 152
     i32.add
     global.set $stack
   )

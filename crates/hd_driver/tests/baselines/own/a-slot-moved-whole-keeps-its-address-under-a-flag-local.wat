@@ -164,22 +164,25 @@
     i32.add
     global.set $stack
   )
-  (func $counted (param $n i32) (result i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $counted (param $n i32) (result i32) (local $t0 i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; 58 |     let mut total = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 104
+    i32.const 88
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 104
+    i32.const 88
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     block
       i32.const 0
       local.set $total
@@ -383,9 +386,6 @@
               local.set $t1
     ;; 59 |     for i in 0..n:
               local.get $t0
-              i64.const 0
-              i64.store $heap offset=24
-              local.get $t0
               i32.const 32
               i32.add
               local.set $t5
@@ -400,30 +400,11 @@
               local.get $self.end
               i32.store $heap offset=8
               local.get $t5
-              i32.const 1
-              i32.store $heap offset=12
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=16
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=20
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=24
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=28
-              i32.const 1
-              local.set $self.end
-              local.get $t5
               local.set $self.end
               local.get $self.end
               i32.const 348 ;; &"a"
               i32.const 1
               call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
-              i32.const 0
-              local.set $self.end
               i32.const 0
               local.set $self.end
               local.get $t5
@@ -435,21 +416,12 @@
               local.get $t5
               i32.load $heap offset=8
               local.set $t1
-              local.get $t5
-              local.get $t6
-              i32.store $heap
-              local.get $t5
-              local.get $t7
-              i32.store $heap offset=4
-              local.get $t5
-              local.get $t8
-              i32.store $heap offset=8
     ;; 59 |     for i in 0..n:
               local.get $t0
               i64.const 0
-              i64.store $heap offset=64
+              i64.store $heap offset=48
               local.get $t0
-              i32.const 72
+              i32.const 56
               i32.add
               local.set $t5
     ;; 60 |         let mut xs: List[string] = ["a"]
@@ -510,13 +482,13 @@
                 i32.load $heap offset=8
                 local.set $t1
                 local.get $t5
-                local.get $t9
+                local.get $t6
                 i32.store $heap
                 local.get $t5
-                local.get $t10
+                local.get $t7
                 i32.store $heap offset=4
                 local.get $t5
-                local.get $t11
+                local.get $t8
                 i32.store $heap offset=8
                 local.get $n
                 local.get $self.start
@@ -572,7 +544,7 @@
     end
     local.get $total
     local.get $t0
-    i32.const 104
+    i32.const 88
     i32.add
     global.set $stack
   )

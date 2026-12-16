@@ -96,7 +96,7 @@ fn keep[T](x: T) -> List[T]:
 >   local $5 capacity: usize [read]
 >   local $7 size: usize [read]
 >   local $8 alignment: usize [read]
->   %0 = Retain %68 Entry local $0 #0 : ()
+>   %0 = Retain %66 Entry local $0 #0 : ()
     let mut out: List[T] = []
 >   %1 = Block - : ()
 >   %2 = Block - : ()
@@ -155,18 +155,16 @@ fn keep[T](x: T) -> List[T]:
 >   %56 = Scope %55 [] : List[T]
 >   %57 = Box #2 #0 : ()
 >   %58 = Store [$2] %56 : ()
->   %59 = FlagSet [$2] #11 : ()
->   %68 = Block %66 : List[T]
+>   %66 = Block %64 : List[T]
     out.push(x)
->   %60 = Ref mut local frame [$2] : &mut List[T]
->   %61 = Read move [$0] : T
->   %62 = Intrinsic Empty [] : ()
->   %63 = Call std/collections.list/impl[T] List[T].push[T] (%60, %61) : ()
->   %64 = Drop [%60] : ()
+>   %59 = Ref mut local frame [$2] : &mut List[T]
+>   %60 = Read move [$0] : T
+>   %61 = Intrinsic Empty [] : ()
+>   %62 = Call std/collections.list/impl[T] List[T].push[T] (%59, %60) : ()
+>   %63 = Drop [%59] : ()
     out
->   %65 = FlagClear [$2] #11 : ()
->   %66 = Read move [$2] : List[T]
->   %67 = Intrinsic Empty [] : ()
+>   %64 = Read move [$2] : List[T]
+>   %65 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot
 >   summary kept [$0] writes

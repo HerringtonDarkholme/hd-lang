@@ -18,17 +18,20 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 616
+    i32.const 600
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 616
+    i32.const 600
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=576
     i32.const 685 ;; &"abcabcabcabd abcabcabcabd"
     i32.const 25
     i32.const 0
@@ -303,6 +306,7 @@
     i32.const 1
     i32.store $heap offset=568
     local.get $t0
+    local.get $t0
     i32.const 8
     i32.add
     local.get $text.buffer.ptr
@@ -311,12 +315,6 @@
     call $"impl Compressor.compress"
     local.set $text.len
     local.set $text.buffer.capacity
-    local.set $text.buffer.ptr
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=576
-    local.get $t0
-    local.get $text.buffer.ptr
     i32.store $heap offset=584
     local.get $t0
     local.get $text.buffer.capacity
@@ -324,21 +322,6 @@
     local.get $t0
     local.get $text.len
     i32.store $heap offset=592
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=596
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=600
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=604
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=608
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=612
     local.get $t0
     i32.const 8
     i32.add
@@ -363,22 +346,13 @@
     i32.load $heap offset=588
     local.get $t0
     i32.load $heap offset=592
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=584
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=588
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=592
     local.tee $text.len
     call $rt:release_spilled
     local.get $text.len
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 616
+    i32.const 600
     i32.add
     global.set $stack
     return_call $"println[usize]"

@@ -76,12 +76,12 @@ fn uniq(xs: List[string], s: string) -> List[string]:
 >   local $7 index: usize [read]
 >   local $8 left: usize [read]
 >   local $12 ys: List[string] [read assigned mutated]
->   %0 = Retain %70 Entry local $1 #0 : ()
+>   %0 = Retain %68 Entry local $1 #0 : ()
     let mut ys = xs
 >   %1 = Read move [$0] : List[string]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$2] %1 : ()
->   %70 = Block %68 : List[string]
+>   %68 = Block %66 : List[string]
     ys.push(s)
 >   %4 = Block - : ()
 >   %5 = Block - : ()
@@ -118,38 +118,36 @@ fn uniq(xs: List[string], s: string) -> List[string]:
 >   %36 = Intrinsic Empty [] : ()
 >   %37 = Box #12 #0 : ()
 >   %38 = Store [$12] %35 : ()
->   %39 = FlagSet [$12] #15 : ()
->   %40 = Ref mut local frame [$12] : &mut List[string]
->   %41 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%40, %34) : ()
->   %42 = LoanEnd [%40] : ()
->   %43 = FlagClear [$12] #15 : ()
->   %44 = Read move [$12] : List[string]
->   %45 = Intrinsic Empty [] : ()
->   %46 = Store [$2] %44 : ()
+>   %39 = Ref mut local frame [$12] : &mut List[string]
+>   %40 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%39, %34) : ()
+>   %41 = LoanEnd [%39] : ()
+>   %42 = Read move [$12] : List[string]
+>   %43 = Intrinsic Empty [] : ()
+>   %44 = Store [$2] %42 : ()
+>   %45 = Block - : ()
+>   %46 = If %17 [%45 -] : ()
 >   %47 = Block - : ()
->   %48 = If %17 [%47 -] : ()
->   %49 = Block - : ()
->   %50 = Read copy [$5] : usize
->   %51 = Store [$7] %50 : ()
->   %52 = Read copy [$2 .buffer .ptr] : Ptr[string]
->   %53 = Read copy [$7] : usize
->   %54 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%52, %53) : Ptr[string]
->   %55 = Break L0 %54 : never
->   %56 = Block - : Ptr[string]
->   %57 = Scope %56 [] : Ptr[string]
->   %58 = Read move [$1] : string
->   %59 = Intrinsic Empty [] : ()
->   %60 = Store [ptr %57] %58 : ()
->   %61 = Release %60 Operation #3 : ()
->   %62 = Read copy [$5] : usize
->   %63 = Prim Add [%62 1:usize] : usize
->   %64 = Store [$2 .len] %63 : ()
->   %65 = Break L4 - : never
->   %66 = Block - : ()
->   %67 = Scope %66 [] : ()
+>   %48 = Read copy [$5] : usize
+>   %49 = Store [$7] %48 : ()
+>   %50 = Read copy [$2 .buffer .ptr] : Ptr[string]
+>   %51 = Read copy [$7] : usize
+>   %52 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%50, %51) : Ptr[string]
+>   %53 = Break L0 %52 : never
+>   %54 = Block - : Ptr[string]
+>   %55 = Scope %54 [] : Ptr[string]
+>   %56 = Read move [$1] : string
+>   %57 = Intrinsic Empty [] : ()
+>   %58 = Store [ptr %55] %56 : ()
+>   %59 = Release %58 Operation #3 : ()
+>   %60 = Read copy [$5] : usize
+>   %61 = Prim Add [%60 1:usize] : usize
+>   %62 = Store [$2 .len] %61 : ()
+>   %63 = Break L4 - : never
+>   %64 = Block - : ()
+>   %65 = Scope %64 [] : ()
     ys
->   %68 = Read move [$2] : List[string]
->   %69 = Intrinsic Empty [] : ()
+>   %66 = Read move [$2] : List[string]
+>   %67 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $12 slot
 >   summary kept [$0 $1]

@@ -9,35 +9,35 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_range_sort (param $n i32) (result i32) (local $self.start i32) (local $self.end'2 i32) (local $self.inclusive i32) (local $count i32) (local $t1 i32) (local $t0 i32) (local $distance i64) (local $t2 i64) (local $xs i32) (local $sum i32) (local $self.end'1 i32)
+  (func $probe_range_sort (param $n i32) (result i32) (local $t0 i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $count i32) (local $t1 i32) (local $distance i64) (local $t3 i64) (local $t2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 128
+    i32.const 112
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 128
+    i32.const 112
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       ;; ...
       local.get $t0
       i64.const 0
-      i64.store $heap offset=40
+      i64.store $heap offset=24
       local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
       local.set $t1
       ;; ...
-      local.get $t0
-      i64.const 0
-      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -45,39 +45,39 @@
       ;; ...
       local.get $t0
       i64.const 0
-      i64.store $heap offset=64
+      i64.store $heap offset=48
       local.get $t0
-      i32.const 72
+      i32.const 56
       i32.add
-      local.set $xs
+      local.set $count
       ;; ...
     ;; 29 |     for i in 0..n:
-      local.get $sum
+      local.get $self.inclusive
       i32.const 0
       local.get $n
-      local.get $self.end'1
+      local.get $self.end
       call $"arrange[probe_range_sort#closure1]"
       i32.const 0
-      local.set $sum
+      local.set $self.inclusive
       i32.const 0
-      local.set $sum
+      local.set $self.inclusive
       i32.const 0
       local.get $n
       i32.const 0
       local.set $n
-      local.set $self.end'1
-      local.set $self.inclusive
+      local.set $self.end
+      local.set $self.start
       block
         block
           local.get $n
           if
-            local.get $self.inclusive
-            local.get $self.end'1
+            local.get $self.start
+            local.get $self.end
             i32.gt_u
-            local.set $self.end'2
+            local.set $t1
           else
             i32.const 0
-            local.set $self.end'2
+            local.set $t1
           end
           br 0
         end
@@ -85,30 +85,30 @@
     ;; (no span)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=104
+      i64.store $heap offset=88
       local.get $t0
-      i32.const 112
+      i32.const 96
       i32.add
-      local.set $self.start
+      local.set $t2
     ;; 29 |     for i in 0..n:
+      local.get $t2
       local.get $self.start
-      local.get $self.inclusive
       i32.store $heap
-      local.get $self.start
-      local.get $self.end'1
+      local.get $t2
+      local.get $self.end
       i32.store $heap offset=4
-      local.get $self.start
+      local.get $t2
       local.get $n
       i32.store8 $heap offset=8
-      local.get $self.start
-      local.get $self.end'2
+      local.get $t2
+      local.get $t1
       i32.store8 $heap offset=9
       block
         loop
     ;; 30 |         sum += xs[i]
           block
             block
-              local.get $self.start
+              local.get $t2
               i32.load8_u $heap offset=8
               local.set $n
               local.get $n
@@ -116,14 +116,14 @@
               local.set $n
               local.get $n
               if
-                local.get $self.start
+                local.get $t2
                 i32.load $heap
                 local.set $n
-                local.get $self.start
+                local.get $t2
                 i32.load $heap offset=4
-                local.set $self.end'1
+                local.set $self.end
                 local.get $n
-                local.get $self.end'1
+                local.get $self.end
                 i32.ge_u
                 local.set $n
                 local.get $n
@@ -131,22 +131,22 @@
                   i32.const 0
                   i32.const 0
                   local.set $n
-                  local.set $self.end'1
+                  local.set $self.end
                   br 2
                 end
-                local.get $self.start
+                local.get $t2
                 i32.load $heap
                 local.set $n
                 i32.const 1
-                local.set $self.end'1
+                local.set $self.end
                 local.get $n
                 i64.extend_i32_u
                 local.set $distance
-                local.get $self.end'1
+                local.get $self.end
                 i64.extend_i32_u
-                local.set $t2
+                local.set $t3
                 local.get $distance
-                local.get $t2
+                local.get $t3
                 i64.add
                 local.set $distance
                 local.get $distance
@@ -158,18 +158,18 @@
                 end
                 local.get $distance
                 i32.wrap_i64
-                local.set $self.end'1
-                local.get $self.start
+                local.set $self.end
+                local.get $t2
                 i32.load $heap
-                local.set $self.inclusive
-                local.get $self.start
-                local.get $self.end'1
+                local.set $self.start
+                local.get $t2
+                local.get $self.end
                 i32.store $heap
                 i32.const 1
-                local.set $self.end'1
+                local.set $self.end
                 br 1
               end
-              local.get $self.start
+              local.get $t2
               i32.load8_u $heap offset=9
               local.set $n
               local.get $n
@@ -177,48 +177,48 @@
                 i32.const 0
                 i32.const 0
                 local.set $n
-                local.set $self.end'1
+                local.set $self.end
                 br 1
               end
-              local.get $self.start
+              local.get $t2
               i32.load $heap
               local.set $n
-              local.get $self.start
+              local.get $t2
               i32.load $heap offset=4
-              local.set $self.end'1
+              local.set $self.end
               local.get $n
-              local.get $self.end'1
+              local.get $self.end
               i32.eq
-              local.set $self.end'1
-              local.get $self.start
+              local.set $self.end
+              local.get $t2
               i32.const 9
               i32.add
-              local.set $self.inclusive
-              local.get $self.inclusive
-              i32.load8_u $heap
-              local.set $self.end'2
-              local.get $self.inclusive
-              local.get $self.end'1
-              i32.store8 $heap
+              local.set $self.start
               local.get $self.start
+              i32.load8_u $heap
+              local.set $t1
+              local.get $self.start
+              local.get $self.end
+              i32.store8 $heap
+              local.get $t2
               i32.load8_u $heap offset=9
-              local.set $self.end'1
-              local.get $self.end'1
+              local.set $self.end
+              local.get $self.end
               if
                 i32.const 0
-                local.set $self.end'1
+                local.set $self.end
               else
                 i32.const 1
-                local.set $self.end'1
+                local.set $self.end
               end
               local.get $n
               i64.extend_i32_u
               local.set $distance
-              local.get $self.end'1
+              local.get $self.end
               i64.extend_i32_u
-              local.set $t2
+              local.set $t3
               local.get $distance
-              local.get $t2
+              local.get $t3
               i64.add
               local.set $distance
               local.get $distance
@@ -230,15 +230,15 @@
               end
               local.get $distance
               i32.wrap_i64
-              local.set $self.end'1
-              local.get $self.start
+              local.set $self.end
+              local.get $t2
               i32.load $heap
-              local.set $self.inclusive
-              local.get $self.start
-              local.get $self.end'1
+              local.set $self.start
+              local.get $t2
+              local.get $self.end
               i32.store $heap
               i32.const 1
-              local.set $self.end'1
+              local.set $self.end
               br 0
             end
           end
@@ -246,7 +246,7 @@
           block
             block
               block
-                local.get $self.end'1
+                local.get $self.end
                 if
                   br 1
                 else
@@ -255,28 +255,28 @@
                 unreachable
               end
     ;; 30 |         sum += xs[i]
-              local.get $xs
-              local.set $self.end'1
-              local.get $self.end'1
+              local.get $count
+              local.set $self.end
+              local.get $self.end
               local.get $n
               call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
               local.set $n
               i32.const 0
-              local.set $self.end'1
+              local.set $self.end
               local.get $n
               i32.load $heap
-              local.set $self.end'1
+              local.set $self.end
               i32.const 0
               local.set $n
     ;; 29 |     for i in 0..n:
-              local.get $sum
+              local.get $self.inclusive
               i64.extend_i32_u
               local.set $distance
-              local.get $self.end'1
+              local.get $self.end
               i64.extend_i32_u
-              local.set $t2
+              local.set $t3
               local.get $distance
-              local.get $t2
+              local.get $t3
               i64.add
               local.set $distance
               local.get $distance
@@ -288,7 +288,7 @@
               end
               local.get $distance
               i32.wrap_i64
-              local.set $sum
+              local.set $self.inclusive
               br 1
             end
             br 2
@@ -298,21 +298,21 @@
         end
       end
       i32.const 0
-      local.set $self.start
+      local.set $t2
       i32.const 0
-      local.set $self.start
-      local.get $xs
+      local.set $t2
+      local.get $count
       if
-        local.get $xs
+        local.get $count
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $xs
+      local.set $count
     end
     ;; (no span)
-    local.get $sum
+    local.get $self.inclusive
     local.get $t0
-    i32.const 128
+    i32.const 112
     i32.add
     global.set $stack
   )
@@ -327,35 +327,35 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_range_sort (param $n i32) (result i32) (local $self.start i32) (local $self.end'2 i32) (local $self.inclusive i32) (local $count i32) (local $t1 i32) (local $t0 i32) (local $distance i64) (local $t2 i64) (local $xs i32) (local $sum i32) (local $self.end'1 i32)
+  (func $probe_range_sort (param $n i32) (result i32) (local $t0 i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $count i32) (local $t1 i32) (local $distance i64) (local $t3 i64) (local $t2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 128
+    i32.const 112
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 128
+    i32.const 112
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       ;; ...
       local.get $t0
       i64.const 0
-      i64.store $heap offset=40
+      i64.store $heap offset=24
       local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
       local.set $t1
       ;; ...
-      local.get $t0
-      i64.const 0
-      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -363,39 +363,39 @@
       ;; ...
       local.get $t0
       i64.const 0
-      i64.store $heap offset=64
+      i64.store $heap offset=48
       local.get $t0
-      i32.const 72
+      i32.const 56
       i32.add
-      local.set $xs
+      local.set $count
       ;; ...
     ;; 29 |     for i in 0..n:
-      local.get $sum
+      local.get $self.inclusive
       i32.const 0
       local.get $n
-      local.get $self.end'1
+      local.get $self.end
       call $"arrange[probe_range_sort#closure1]"
       i32.const 0
-      local.set $sum
+      local.set $self.inclusive
       i32.const 0
-      local.set $sum
+      local.set $self.inclusive
       i32.const 0
       local.get $n
       i32.const 0
       local.set $n
-      local.set $self.end'1
-      local.set $self.inclusive
+      local.set $self.end
+      local.set $self.start
       block
         block
           local.get $n
           if
-            local.get $self.inclusive
-            local.get $self.end'1
+            local.get $self.start
+            local.get $self.end
             i32.gt_u
-            local.set $self.end'2
+            local.set $t1
           else
             i32.const 0
-            local.set $self.end'2
+            local.set $t1
           end
           br 0
         end
@@ -403,30 +403,30 @@
     ;; (no span)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=104
+      i64.store $heap offset=88
       local.get $t0
-      i32.const 112
+      i32.const 96
       i32.add
-      local.set $self.start
+      local.set $t2
     ;; 29 |     for i in 0..n:
+      local.get $t2
       local.get $self.start
-      local.get $self.inclusive
       i32.store $heap
-      local.get $self.start
-      local.get $self.end'1
+      local.get $t2
+      local.get $self.end
       i32.store $heap offset=4
-      local.get $self.start
+      local.get $t2
       local.get $n
       i32.store8 $heap offset=8
-      local.get $self.start
-      local.get $self.end'2
+      local.get $t2
+      local.get $t1
       i32.store8 $heap offset=9
       block
         loop
     ;; 30 |         sum += xs[i]
           block
             block
-              local.get $self.start
+              local.get $t2
               i32.load8_u $heap offset=8
               local.set $n
               local.get $n
@@ -434,14 +434,14 @@
               local.set $n
               local.get $n
               if
-                local.get $self.start
+                local.get $t2
                 i32.load $heap
                 local.set $n
-                local.get $self.start
+                local.get $t2
                 i32.load $heap offset=4
-                local.set $self.end'1
+                local.set $self.end
                 local.get $n
-                local.get $self.end'1
+                local.get $self.end
                 i32.ge_u
                 local.set $n
                 local.get $n
@@ -449,22 +449,22 @@
                   i32.const 0
                   i32.const 0
                   local.set $n
-                  local.set $self.end'1
+                  local.set $self.end
                   br 2
                 end
-                local.get $self.start
+                local.get $t2
                 i32.load $heap
                 local.set $n
                 i32.const 1
-                local.set $self.end'1
+                local.set $self.end
                 local.get $n
                 i64.extend_i32_u
                 local.set $distance
-                local.get $self.end'1
+                local.get $self.end
                 i64.extend_i32_u
-                local.set $t2
+                local.set $t3
                 local.get $distance
-                local.get $t2
+                local.get $t3
                 i64.add
                 local.set $distance
                 local.get $distance
@@ -476,18 +476,18 @@
                 end
                 local.get $distance
                 i32.wrap_i64
-                local.set $self.end'1
-                local.get $self.start
+                local.set $self.end
+                local.get $t2
                 i32.load $heap
-                local.set $self.inclusive
-                local.get $self.start
-                local.get $self.end'1
+                local.set $self.start
+                local.get $t2
+                local.get $self.end
                 i32.store $heap
                 i32.const 1
-                local.set $self.end'1
+                local.set $self.end
                 br 1
               end
-              local.get $self.start
+              local.get $t2
               i32.load8_u $heap offset=9
               local.set $n
               local.get $n
@@ -495,48 +495,48 @@
                 i32.const 0
                 i32.const 0
                 local.set $n
-                local.set $self.end'1
+                local.set $self.end
                 br 1
               end
-              local.get $self.start
+              local.get $t2
               i32.load $heap
               local.set $n
-              local.get $self.start
+              local.get $t2
               i32.load $heap offset=4
-              local.set $self.end'1
+              local.set $self.end
               local.get $n
-              local.get $self.end'1
+              local.get $self.end
               i32.eq
-              local.set $self.end'1
-              local.get $self.start
+              local.set $self.end
+              local.get $t2
               i32.const 9
               i32.add
-              local.set $self.inclusive
-              local.get $self.inclusive
-              i32.load8_u $heap
-              local.set $self.end'2
-              local.get $self.inclusive
-              local.get $self.end'1
-              i32.store8 $heap
+              local.set $self.start
               local.get $self.start
+              i32.load8_u $heap
+              local.set $t1
+              local.get $self.start
+              local.get $self.end
+              i32.store8 $heap
+              local.get $t2
               i32.load8_u $heap offset=9
-              local.set $self.end'1
-              local.get $self.end'1
+              local.set $self.end
+              local.get $self.end
               if
                 i32.const 0
-                local.set $self.end'1
+                local.set $self.end
               else
                 i32.const 1
-                local.set $self.end'1
+                local.set $self.end
               end
               local.get $n
               i64.extend_i32_u
               local.set $distance
-              local.get $self.end'1
+              local.get $self.end
               i64.extend_i32_u
-              local.set $t2
+              local.set $t3
               local.get $distance
-              local.get $t2
+              local.get $t3
               i64.add
               local.set $distance
               local.get $distance
@@ -548,15 +548,15 @@
               end
               local.get $distance
               i32.wrap_i64
-              local.set $self.end'1
-              local.get $self.start
+              local.set $self.end
+              local.get $t2
               i32.load $heap
-              local.set $self.inclusive
-              local.get $self.start
-              local.get $self.end'1
+              local.set $self.start
+              local.get $t2
+              local.get $self.end
               i32.store $heap
               i32.const 1
-              local.set $self.end'1
+              local.set $self.end
               br 0
             end
           end
@@ -564,7 +564,7 @@
           block
             block
               block
-                local.get $self.end'1
+                local.get $self.end
                 if
                   br 1
                 else
@@ -573,28 +573,28 @@
                 unreachable
               end
     ;; 30 |         sum += xs[i]
-              local.get $xs
-              local.set $self.end'1
-              local.get $self.end'1
+              local.get $count
+              local.set $self.end
+              local.get $self.end
               local.get $n
               call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
               local.set $n
               i32.const 0
-              local.set $self.end'1
+              local.set $self.end
               local.get $n
               i32.load $heap
-              local.set $self.end'1
+              local.set $self.end
               i32.const 0
               local.set $n
     ;; 29 |     for i in 0..n:
-              local.get $sum
+              local.get $self.inclusive
               i64.extend_i32_u
               local.set $distance
-              local.get $self.end'1
+              local.get $self.end
               i64.extend_i32_u
-              local.set $t2
+              local.set $t3
               local.get $distance
-              local.get $t2
+              local.get $t3
               i64.add
               local.set $distance
               local.get $distance
@@ -606,7 +606,7 @@
               end
               local.get $distance
               i32.wrap_i64
-              local.set $sum
+              local.set $self.inclusive
               br 1
             end
             br 2
@@ -616,21 +616,21 @@
         end
       end
       i32.const 0
-      local.set $self.start
+      local.set $t2
       i32.const 0
-      local.set $self.start
-      local.get $xs
+      local.set $t2
+      local.get $count
       if
-        local.get $xs
+        local.get $count
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $xs
+      local.set $count
     end
     ;; (no span)
-    local.get $sum
+    local.get $self.inclusive
     local.get $t0
-    i32.const 128
+    i32.const 112
     i32.add
     global.set $stack
   )
@@ -644,22 +644,25 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $probe_range_sort (param $n i32) (result i32) (local $capacity i32) (local $t1 i32) (local $t0 i32) (local $sum i32)
+  (func $probe_range_sort (param $n i32) (result i32) (local $t0 i32) (local $capacity i32) (local $t1 i32) (local $sum i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
     ;; ...
     local.get $t0
     i64.const 0
@@ -761,7 +764,7 @@
     ;; (no span)
     local.get $sum
     local.get $t0
-    i32.const 80
+    i32.const 64
     i32.add
     global.set $stack
   )

@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $nested_length (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (result i32) (local $text i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $nested_length (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $text i32)
     ;; 10 |     match value:
     global.get $stack
     global.get $stack_limit
@@ -23,6 +23,9 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       block
         block
@@ -40,18 +43,9 @@
           end
     ;; 12 |             match inner:
           local.get $t0
-          i64.const 0
-          i64.store $heap
-          local.get $t0
           i32.const 8
           i32.add
           local.set $text
-          local.get $text
-          local.get $t1
-          i32.store $heap
-          local.get $text
-          local.get $t2
-          i32.store $heap offset=4
           block
             block
               block

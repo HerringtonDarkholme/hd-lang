@@ -14,17 +14,20 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -34,9 +37,6 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=12
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     local.get $t0
     local.get $m.slots.ptr
     i32.store $heap offset=24
@@ -55,30 +55,6 @@
     local.get $t0
     local.get $m.seed
     i64.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
     ;; 24 |     reward(&mut out[&k], 10)
     local.get $t0
     i32.const 24
@@ -118,25 +94,7 @@
     i64.load $heap offset=32
     ;; 23 |     let mut out = m
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=48
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=32
-    local.get $t0
-    i32.const 88
+    i32.const 56
     i32.add
     global.set $stack
   )
@@ -149,22 +107,25 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $rewarded (param $players.buffer.ptr i32) (param $players.buffer.capacity i32) (param $players.len i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $player i32) (local $t1 i32) (local $t0 i32)
+  (func $rewarded (param $players.buffer.ptr i32) (param $players.buffer.capacity i32) (param $players.len i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32) (local $player i32) (local $t1 i32)
     ;; 16 |     let mut out = players
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     ;; 17 |     reward(&mut out[best], 10)
     local.get $best
     local.get $players.len
@@ -229,9 +190,6 @@
       i32.add
       local.set $best
       local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
       local.get $players.buffer.ptr
       i32.store $heap offset=8
       local.get $t0
@@ -241,21 +199,6 @@
       local.get $players.len
       i32.store $heap offset=16
       local.get $t0
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=36
-      local.get $t0
       i32.const 8
       i32.add
       local.get $best
@@ -264,15 +207,6 @@
       i32.load $heap offset=8
       local.get $t0
       i32.load $heap offset=12
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=8
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=16
       local.set $players.buffer.capacity
       local.set $players.buffer.ptr
     end
@@ -300,7 +234,7 @@
     local.get $players.len
     ;; 16 |     let mut out = players
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

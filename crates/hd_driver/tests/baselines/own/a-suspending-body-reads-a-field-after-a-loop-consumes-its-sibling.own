@@ -396,7 +396,7 @@ fn check!(scan: Scan) -> List[string]:
 >   %453 = If %450 [%452 -] : ()
 >   %454 = Block - : ()
     for problem in scan.problems:
->   %57 = FlagClear [$0 .problems] #74 : ()
+>   %57 = FlagClear [$0 .problems] #73 : ()
 >   %58 = Read move [$0 .problems] : List[string]
 >   %59 = Intrinsic Empty [] : ()
 >   %60 = Store [$59] %58 : ()
@@ -462,11 +462,11 @@ fn check!(scan: Scan) -> List[string]:
 >   %108 = Intrinsic Empty [] : ()
 >   %109 = Box #69 #1 : ()
 >   %110 = Store [$69] %107 : ()
->   %111 = FlagSet [$69] #77 : ()
+>   %111 = FlagSet [$69] #74 : ()
 >   %112 = Ref mut local [$69] : &mut List[string]
 >   %113 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%112, %106) : ()
 >   %114 = LoanEnd [%112] : ()
->   %115 = FlagClear [$69] #77 : ()
+>   %115 = FlagClear [$69] #74 : ()
 >   %116 = Read move [$69] : List[string]
 >   %117 = Intrinsic Empty [] : ()
 >   %118 = Drop [$69] : ()
@@ -563,11 +563,11 @@ fn check!(scan: Scan) -> List[string]:
 >   %225 = Intrinsic Empty [] : ()
 >   %226 = Box #70 #1 : ()
 >   %227 = Store [$70] %224 : ()
->   %228 = FlagSet [$70] #78 : ()
+>   %228 = FlagSet [$70] #75 : ()
 >   %229 = Ref mut local [$70] : &mut List[string]
 >   %230 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%229, %223) : ()
 >   %231 = LoanEnd [%229] : ()
->   %232 = FlagClear [$70] #78 : ()
+>   %232 = FlagClear [$70] #75 : ()
 >   %233 = Read move [$70] : List[string]
 >   %234 = Intrinsic Empty [] : ()
 >   %235 = Drop [$70] : ()
@@ -754,11 +754,11 @@ fn check!(scan: Scan) -> List[string]:
 >   %399 = Intrinsic Empty [] : ()
 >   %400 = Box #71 #1 : ()
 >   %401 = Store [$71] %398 : ()
->   %402 = FlagSet [$71] #79 : ()
+>   %402 = FlagSet [$71] #76 : ()
 >   %403 = Ref mut local [$71] : &mut List[string]
 >   %404 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%403, %397) : ()
 >   %405 = LoanEnd [%403] : ()
->   %406 = FlagClear [$71] #79 : ()
+>   %406 = FlagClear [$71] #76 : ()
 >   %407 = Read move [$71] : List[string]
 >   %408 = Intrinsic Empty [] : ()
 >   %409 = Drop [$71] : ()

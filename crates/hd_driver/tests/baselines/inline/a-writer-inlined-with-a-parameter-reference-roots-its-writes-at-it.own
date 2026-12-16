@@ -74,23 +74,21 @@ fn generic[T < Bump & Copy](xs: &mut List[T], i: usize) -> void:
 >   %37 = Drop [%34] : ()
 >   %38 = Box #2 #0 : ()
 >   %39 = Store [$2] %35 : ()
->   %40 = FlagSet [$2] #10 : ()
->   %54 = Block - : ()
+>   %52 = Block - : ()
     c.bump()
->   %41 = Ref mut local frame [$2] : &mut T
->   %42 = Call app/main/Bump.bump for T [] via Bound (%41) : ()
->   %43 = Retain %42 Operation dynamic receiver #1 : ()
->   %44 = Release %42 Operation dynamic receiver #2 : ()
->   %45 = Drop [%41] : ()
+>   %40 = Ref mut local frame [$2] : &mut T
+>   %41 = Call app/main/Bump.bump for T [] via Bound (%40) : ()
+>   %42 = Retain %41 Operation dynamic receiver #1 : ()
+>   %43 = Release %41 Operation dynamic receiver #2 : ()
+>   %44 = Drop [%40] : ()
     xs[i] = c
->   %46 = Read copy [$1] : usize
->   %47 = FlagClear [$2] #10 : ()
->   %48 = Read move [$2] : T
->   %49 = Intrinsic Empty [] : ()
->   %50 = Read borrow [$0] : &mut List[T]
->   %51 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%50, %46, %48) : ()
->   %52 = Retain %51 Operation dynamic receiver #1 : ()
->   %53 = Release %51 Operation dynamic receiver #2 : ()
+>   %45 = Read copy [$1] : usize
+>   %46 = Read move [$2] : T
+>   %47 = Intrinsic Empty [] : ()
+>   %48 = Read borrow [$0] : &mut List[T]
+>   %49 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%48, %45, %46) : ()
+>   %50 = Retain %49 Operation dynamic receiver #1 : ()
+>   %51 = Release %49 Operation dynamic receiver #2 : ()
 >   storage sub 0: $2 slot
 >   summary kept [] writes
 
@@ -144,17 +142,15 @@ fn via_value(xs: List[Big], i: usize) -> List[Big]:
 >   %1 = Intrinsic Empty [] : ()
 >   %2 = Box #2 #0 : ()
 >   %3 = Store [$2] %0 : ()
->   %4 = FlagSet [$2] #4 : ()
->   %12 = Block %10 : List[Big]
+>   %10 = Block %8 : List[Big]
     generic(&mut v, i)
->   %5 = Ref mut local frame [$2] : &mut List[Big]
->   %6 = Read copy [$1] : usize
->   %7 = Call app/main/generic[Big] (%5, %6) : ()
->   %8 = LoanEnd [%5] : ()
+>   %4 = Ref mut local frame [$2] : &mut List[Big]
+>   %5 = Read copy [$1] : usize
+>   %6 = Call app/main/generic[Big] (%4, %5) : ()
+>   %7 = LoanEnd [%4] : ()
     v
->   %9 = FlagClear [$2] #4 : ()
->   %10 = Read move [$2] : List[Big]
->   %11 = Intrinsic Empty [] : ()
+>   %8 = Read move [$2] : List[Big]
+>   %9 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot
 >   summary kept [$0] writes

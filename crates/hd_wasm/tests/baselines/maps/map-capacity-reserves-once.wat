@@ -119,22 +119,25 @@
       call $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]"
     end
   )
-  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.rehash[string, usize]" (param $t13 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i64) (local $t0 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i64)
+  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.rehash[string, usize]" (param $t13 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (local $t0 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       local.get $t1
       local.get $t2
@@ -161,9 +164,6 @@
       i64.const 0
       local.set $t6
       local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
       i32.const 8
       i32.add
       local.set $t1
@@ -185,32 +185,6 @@
       local.get $t1
       local.get $t7
       i64.store $heap offset=8
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=36
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=40
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=44
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=48
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=52
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=56
-      local.get $t1
-      i32.const 1
-      i32.store $heap offset=60
-      i32.const 1
-      local.set $t2
       i32.const 0
       local.set $t2
       block
@@ -399,8 +373,6 @@
       local.get $t3
       local.get $t2
       i32.store $heap
-      i32.const 0
-      local.set $t2
       local.get $t1
       i32.load $heap
       local.set $t2
@@ -419,42 +391,24 @@
       local.get $t1
       i64.load $heap offset=8
       local.set $t6
-      local.get $t1
-      local.get $t14
-      i32.store $heap
-      local.get $t1
-      local.get $t15
-      i32.store $heap offset=4
-      local.get $t1
-      local.get $t16
-      i32.store $heap offset=16
-      local.get $t1
-      local.get $t17
-      i32.store $heap offset=20
-      local.get $t1
-      local.get $t18
-      i32.store $heap offset=24
-      local.get $t1
-      local.get $t19
-      i64.store $heap offset=8
       local.get $t13
       i32.load $heap
       local.set $t1
       local.get $t13
       i32.load $heap offset=4
-      local.set $t14
+      local.set $t9
       local.get $t13
       i32.load $heap offset=16
-      local.set $t15
+      local.set $t10
       local.get $t13
       i32.load $heap offset=20
-      local.set $t16
+      local.set $t11
       local.get $t13
       i32.load $heap offset=24
-      local.set $t17
+      local.set $t12
       local.get $t13
       i64.load $heap offset=8
-      local.set $t19
+      local.set $t7
       local.get $t13
       local.get $t2
       i32.store $heap
@@ -474,15 +428,15 @@
       local.get $t6
       i64.store $heap offset=8
       local.get $t1
-      local.get $t14
-      local.get $t15
-      local.get $t16
-      local.get $t17
-      local.get $t19
+      local.get $t9
+      local.get $t10
+      local.get $t11
+      local.get $t12
+      local.get $t7
       call $rt:release_spilled
     end
     local.get $t0
-    i32.const 72
+    i32.const 40
     i32.add
     global.set $stack
   )

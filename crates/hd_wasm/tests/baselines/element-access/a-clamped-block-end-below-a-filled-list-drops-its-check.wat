@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $scan (param $n i32) (result i32) (local $t2 i32) (local $capacity i32) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $found i32)
+  (func $scan (param $n i32) (result i32) (local $t1 i32) (local $t2 i32) (local $capacity i32) (local $alignment i32) (local $t0 i32) (local $found i32)
     ;; ...
     block
       loop

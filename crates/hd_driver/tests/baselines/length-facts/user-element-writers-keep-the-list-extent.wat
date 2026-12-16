@@ -5,7 +5,7 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $distance i64) (local $t2 i64) (local $user i32) (local $self.inclusive i32) (local $self.end'2 i32) (local $standard i32) (local $self.start'2 i32) (local $count'1 i32) (local $count'2 i32) (local $t4 i32) (local $t3 i32) (local $e i32) (local $self.end'1 i32) (local $self.start'1 i32) (local $t0 i32) (local $t1 i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $self.start'2 i32) (local $self.end'2 i32) (local $self.inclusive i32) (local $count i32) (local $t3 i32) (local $distance i64) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $e i32) (local $self.start'1 i32) (local $self.end'1 i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     block
       ;; ...
@@ -194,7 +194,7 @@
                 unreachable
               end
     ;; 57 |         a += user[i]
-              local.get $user
+              local.get $count
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -228,7 +228,7 @@
               i32.wrap_i64
               local.set $self.inclusive
     ;; 58 |         b += standard[i]
-              local.get $standard
+              local.get $t3
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -262,7 +262,7 @@
               i32.wrap_i64
               local.set $self.end'2
     ;; 59 |         c += wrapper[i]
-              local.get $count'1
+              local.get $t4
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -296,7 +296,7 @@
               i32.wrap_i64
               local.set $self.start'2
     ;; 60 |         d += recursive[i]
-              local.get $count'2
+              local.get $t5
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -309,7 +309,7 @@
               local.set $self.end'1
               i32.const 0
               local.set $self.start'1
-              local.get $t3
+              local.get $t6
               i64.extend_i32_u
               local.set $distance
               local.get $self.end'1
@@ -328,9 +328,9 @@
               end
               local.get $distance
               i32.wrap_i64
-              local.set $t3
+              local.set $t6
     ;; 61 |         e += growing[i]
-              local.get $t4
+              local.get $t7
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -376,6 +376,20 @@
       local.set $t1
       i32.const 0
       local.set $t1
+      local.get $t7
+      if
+        local.get $t7
+        call $"release_value[List[usize]]"
+      end
+      i32.const 0
+      local.set $t7
+      local.get $t5
+      if
+        local.get $t5
+        call $"release_value[List[usize]]"
+      end
+      i32.const 0
+      local.set $t5
       local.get $t4
       if
         local.get $t4
@@ -383,34 +397,20 @@
       end
       i32.const 0
       local.set $t4
-      local.get $count'2
+      local.get $t3
       if
-        local.get $count'2
+        local.get $t3
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $count'2
-      local.get $count'1
+      local.set $t3
+      local.get $count
       if
-        local.get $count'1
+        local.get $count
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $count'1
-      local.get $standard
-      if
-        local.get $standard
-        call $"release_value[List[usize]]"
-      end
-      i32.const 0
-      local.set $standard
-      local.get $user
-      if
-        local.get $user
-        call $"release_value[List[usize]]"
-      end
-      i32.const 0
-      local.set $user
+      local.set $count
     end
     ;; ...
   )
@@ -421,7 +421,7 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $distance i64) (local $t2 i64) (local $user i32) (local $self.inclusive i32) (local $self.end'2 i32) (local $standard i32) (local $self.start'2 i32) (local $count'1 i32) (local $count'2 i32) (local $t4 i32) (local $t3 i32) (local $e i32) (local $self.end'1 i32) (local $self.start'1 i32) (local $t0 i32) (local $t1 i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $self.start'2 i32) (local $self.end'2 i32) (local $self.inclusive i32) (local $count i32) (local $t3 i32) (local $distance i64) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $e i32) (local $self.start'1 i32) (local $self.end'1 i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     block
       ;; ...
@@ -610,7 +610,7 @@
                 unreachable
               end
     ;; 57 |         a += user[i]
-              local.get $user
+              local.get $count
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -644,7 +644,7 @@
               i32.wrap_i64
               local.set $self.inclusive
     ;; 58 |         b += standard[i]
-              local.get $standard
+              local.get $t3
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -678,7 +678,7 @@
               i32.wrap_i64
               local.set $self.end'2
     ;; 59 |         c += wrapper[i]
-              local.get $count'1
+              local.get $t4
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -712,7 +712,7 @@
               i32.wrap_i64
               local.set $self.start'2
     ;; 60 |         d += recursive[i]
-              local.get $count'2
+              local.get $t5
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -725,7 +725,7 @@
               local.set $self.end'1
               i32.const 0
               local.set $self.start'1
-              local.get $t3
+              local.get $t6
               i64.extend_i32_u
               local.set $distance
               local.get $self.end'1
@@ -744,9 +744,9 @@
               end
               local.get $distance
               i32.wrap_i64
-              local.set $t3
+              local.set $t6
     ;; 61 |         e += growing[i]
-              local.get $t4
+              local.get $t7
               local.set $self.end'1
               local.get $self.end'1
               local.get $n
@@ -792,6 +792,20 @@
       local.set $t1
       i32.const 0
       local.set $t1
+      local.get $t7
+      if
+        local.get $t7
+        call $"release_value[List[usize]]"
+      end
+      i32.const 0
+      local.set $t7
+      local.get $t5
+      if
+        local.get $t5
+        call $"release_value[List[usize]]"
+      end
+      i32.const 0
+      local.set $t5
       local.get $t4
       if
         local.get $t4
@@ -799,34 +813,20 @@
       end
       i32.const 0
       local.set $t4
-      local.get $count'2
+      local.get $t3
       if
-        local.get $count'2
+        local.get $t3
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $count'2
-      local.get $count'1
+      local.set $t3
+      local.get $count
       if
-        local.get $count'1
+        local.get $count
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $count'1
-      local.get $standard
-      if
-        local.get $standard
-        call $"release_value[List[usize]]"
-      end
-      i32.const 0
-      local.set $standard
-      local.get $user
-      if
-        local.get $user
-        call $"release_value[List[usize]]"
-      end
-      i32.const 0
-      local.set $user
+      local.set $count
     end
     ;; ...
   )
@@ -836,7 +836,7 @@
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $alignment'1 i32) (local $t0 i32) (local $t4 i32) (local $alignment'2 i32) (local $t1 i32) (local $alignment'3 i32) (local $t2 i32) (local $alignment'4 i32) (local $t3 i32) (local $capacity i32) (local $t5 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $t4 i32) (local $alignment'1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t1 i32) (local $alignment'3 i32) (local $t2 i32) (local $alignment'4 i32) (local $t3 i32) (local $capacity i32) (local $t5 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32)
     ;; ...
     ;; 56 |     for i in 0..n:
     local.set $capacity

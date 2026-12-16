@@ -16,22 +16,28 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 14 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $text.0 i32) (local $t1 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t0 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $text.0 i32) (local $block i32) (local $t1 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t0 i64)
     ;; 16 |     let stream: List[u8] = [
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $text.0
     global.set $stack
+    local.get $text.0
+    i64.const 0
+    i64.store $heap
+    local.get $text.0
+    i64.const 0
+    i64.store $heap offset=24
     i32.const 29
     call $alloc
     local.tee $block
@@ -40,15 +46,10 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
+    local.get $text.0
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
-    local.get $text.0
-    i64.const 0
-    i64.store $heap
-    local.get $text.0
-    local.get $block
     i32.store $heap offset=8
     local.get $text.0
     i32.const 21
@@ -56,21 +57,6 @@
     local.get $text.0
     i32.const 0
     i32.store $heap offset=16
-    local.get $text.0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $text.0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $text.0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $text.0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $text.0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 17 |         0x0c,
     local.get $text.0
     i32.const 8
@@ -204,15 +190,6 @@
     i32.load $heap offset=12
     local.get $text.0
     i32.load $heap offset=16
-    local.get $text.0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $text.0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $text.0
-    i32.const 0
-    i32.store $heap offset=16
     ;; 39 |     println(decompress(stream, .Deflate, 100).unwrap().len())
     i32.const 0
     i32.const 100
@@ -222,24 +199,6 @@
     local.set $value.buffer.capacity
     local.set $value.buffer.ptr
     local.set $t1
-    local.get $text.0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $text.0
-    i32.const 0
-    i32.store $heap offset=48
-    local.get $text.0
-    i32.const 0
-    i32.store $heap offset=52
-    local.get $text.0
-    i32.const 0
-    i32.store $heap offset=56
-    local.get $text.0
-    i64.const 0
-    i64.store $heap offset=56
-    local.get $text.0
-    i32.const 0
-    i32.store $heap offset=60
     block
       block
         block
@@ -251,19 +210,19 @@
           else
             local.get $text.0
             local.get $t1
-            i32.store $heap offset=48
+            i32.store $heap offset=32
             local.get $text.0
             local.get $value.buffer.ptr
-            i32.store $heap offset=52
+            i32.store $heap offset=36
             local.get $text.0
             local.get $value.buffer.capacity
-            i32.store $heap offset=56
+            i32.store $heap offset=40
             local.get $text.0
             local.get $t0
-            i64.store $heap offset=56
+            i64.store $heap offset=40
             local.get $text.0
             local.get $block
-            i32.store $heap offset=60
+            i32.store $heap offset=44
             br 2
           end
           unreachable
@@ -271,7 +230,7 @@
         br 1
       end
       local.get $text.0
-      i32.const 48
+      i32.const 32
       i32.add
       call $"debug[&std.compress.CompressError]"
       local.set $block
@@ -319,7 +278,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $text.0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
     return_call $"println[usize]"

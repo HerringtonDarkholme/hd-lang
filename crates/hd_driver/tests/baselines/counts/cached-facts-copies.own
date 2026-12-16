@@ -111,8 +111,8 @@ struct Record:
 >   local $9 alignment: usize [read]
 >   local $10 bytes: u64 [:= read assigned]
 >   local $11 block: usize [:= read assigned]
->   %0 = Retain %82 CacheRead #0 : ()
->   %1 = Retain %82 CacheWrite #0 : ()
+>   %0 = Retain %80 CacheRead #0 : ()
+>   %1 = Retain %80 CacheWrite #0 : ()
 >   %3 = Box #0 #1 : ()
 >   %13 = Block - : ()
 >   %14 = Block - : ()
@@ -172,18 +172,16 @@ struct Record:
 >   %68 = Scope %67 [] : List[*dyn Inspectable]
 >   %69 = Box #2 #0 : ()
 >   %70 = Store [$2] %68 : ()
->   %71 = FlagSet [$2] #12 : ()
->   %72 = Ref mut local frame [$2] : &mut List[*dyn Inspectable]
->   %73 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%72, %12) : ()
->   %74 = LoanEnd [%72] : ()
->   %75 = FlagClear [$2] #12 : ()
->   %76 = Read move [$2] : List[*dyn Inspectable]
->   %77 = Intrinsic Empty [] : ()
->   %78 = Box #3 #1 : ()
->   %79 = Store [$3] %76 : ()
->   %80 = Ref take [$3] : *List[*dyn Inspectable]
->   %81 = NewStruct [%80] : Facts
->   %82 = Block %81 : Facts
+>   %71 = Ref mut local frame [$2] : &mut List[*dyn Inspectable]
+>   %72 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%71, %12) : ()
+>   %73 = LoanEnd [%71] : ()
+>   %74 = Read move [$2] : List[*dyn Inspectable]
+>   %75 = Intrinsic Empty [] : ()
+>   %76 = Box #3 #1 : ()
+>   %77 = Store [$3] %74 : ()
+>   %78 = Ref take [$3] : *List[*dyn Inspectable]
+>   %79 = NewStruct [%78] : Facts
+>   %80 = Block %79 : Facts
     name: string
 
 impl HasFacts for Record by Structure:

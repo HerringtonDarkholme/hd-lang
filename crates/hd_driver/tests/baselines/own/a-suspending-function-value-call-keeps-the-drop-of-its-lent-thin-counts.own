@@ -53,7 +53,7 @@ pub fn main!() -> void $ Console:
 >   local $1 $ref: List[u8] [read assigned captured captured-assigned]
 >   local $2 $ref: BS [read assigned captured captured-assigned]
 >   local $3 x: R [:= read assigned]
->   local $6 $temporary_owner: bool [read assigned]
+>   local $5 $temporary_owner: bool [read assigned]
 >   %0 = Retain %57 Cold row #0 : ()
 >   %1 = Retain %57 Materialize row #0 : ()
 >   %2 = Release %57 FrameDrop row #2 : ()
@@ -90,18 +90,18 @@ pub fn main!() -> void $ Console:
 >   %30 = Intrinsic Empty [] : ()
 >   %31 = Read move [$3] : R
 >   %32 = Intrinsic Empty [] : ()
->   %33 = FlagSet [%31] #6 : ()
+>   %33 = FlagSet [%31] #5 : ()
 >   %34 = CallValue %29 [%31] : Suspend[i32]
 >   %35 = Release %34 Operation arguments #2 : ()
 >   %36 = AwaitValue %34 : i32
 >   %37 = Release %36 Operation child #2 : ()
 >   %38 = Retain %36 Operation child #0 : ()
 >   %39 = Drop [%34] : ()
->   %40 = Read copy [$6] : bool
+>   %40 = Read copy [$5] : bool
 >   %41 = Drop [%31] : ()
 >   %42 = Block - : ()
 >   %43 = If %40 [%42 -] : ()
->   %44 = FlagClear [%31] #6 : ()
+>   %44 = FlagClear [%31] #5 : ()
 >   %45 = Drop [%29] : ()
 >   %46 = Prim Conv [%36] : i64
 >   %47 = Call std/text/impl StringBuilder.signed_width[] (%46) : usize
@@ -116,7 +116,7 @@ pub fn main!() -> void $ Console:
 >   %56 = Call std/console/println[string] (%54) : ()
 >   %64 = Return - #2 : never
 >   storage sub 0: $1 cell, $2 cell
->   cancel %36 releases [%29 %2147483654 %59 %34 %4294967295]
+>   cancel %36 releases [%29 %2147483653 %59 %34 %4294967295]
 == @build: release checked std
 # @dump: own stdout
 # @build: dev checked std | release checked std
@@ -228,7 +228,7 @@ pub fn main!() -> void $ Console:
 >   local $41 left: usize [read]
 >   local $45 $ref: List[u8] [read assigned mutated]
 >   local $46 $ref: List[u8] [read assigned mutated]
->   local $51 $temporary_owner: bool [read assigned]
+>   local $49 $temporary_owner: bool [read assigned]
 >   %0 = Retain %314 Cold row #0 : ()
 >   %1 = Retain %314 Materialize row #0 : ()
 >   %2 = Release %314 FrameDrop row #2 : ()
@@ -299,11 +299,11 @@ pub fn main!() -> void $ Console:
 >   %64 = Intrinsic Empty [] : ()
 >   %65 = Box #45 #1 : ()
 >   %66 = Store [$45] %63 : ()
->   %67 = FlagSet [$45] #48 : ()
+>   %67 = FlagSet [$45] #47 : ()
 >   %68 = Ref mut local [$45] : &mut List[u8]
 >   %69 = Call std/collections.list/impl[T] List[T].reserve_for[u8] (%68, %62) : ()
 >   %70 = LoanEnd [%68] : ()
->   %71 = FlagClear [$45] #48 : ()
+>   %71 = FlagClear [$45] #47 : ()
 >   %72 = Read move [$45] : List[u8]
 >   %73 = Intrinsic Empty [] : ()
 >   %74 = Drop [$45] : ()
@@ -368,11 +368,11 @@ pub fn main!() -> void $ Console:
 >   %133 = Intrinsic Empty [] : ()
 >   %134 = Box #46 #1 : ()
 >   %135 = Store [$46] %132 : ()
->   %136 = FlagSet [$46] #49 : ()
+>   %136 = FlagSet [$46] #48 : ()
 >   %137 = Ref mut local [$46] : &mut List[u8]
 >   %138 = Call std/collections.list/impl[T] List[T].reserve_for[u8] (%137, %131) : ()
 >   %139 = LoanEnd [%137] : ()
->   %140 = FlagClear [$46] #49 : ()
+>   %140 = FlagClear [$46] #48 : ()
 >   %141 = Read move [$46] : List[u8]
 >   %142 = Intrinsic Empty [] : ()
 >   %143 = Drop [$46] : ()
@@ -414,18 +414,18 @@ pub fn main!() -> void $ Console:
 >   %179 = Intrinsic Empty [] : ()
 >   %180 = Read move [$3] : R
 >   %181 = Intrinsic Empty [] : ()
->   %182 = FlagSet [%180] #51 : ()
+>   %182 = FlagSet [%180] #49 : ()
 >   %183 = CallValue %178 [%180] : Suspend[i32]
 >   %184 = Release %183 Operation arguments #2 : ()
 >   %185 = AwaitValue %183 : i32
 >   %186 = Release %185 Operation child #2 : ()
 >   %187 = Retain %185 Operation child #0 : ()
 >   %188 = Drop [%183] : ()
->   %189 = Read copy [$51] : bool
+>   %189 = Read copy [$49] : bool
 >   %190 = Drop [%180] : ()
 >   %191 = Block - : ()
 >   %192 = If %189 [%191 -] : ()
->   %193 = FlagClear [%180] #51 : ()
+>   %193 = FlagClear [%180] #49 : ()
 >   %194 = Drop [%178] : ()
 >   %195 = Prim Conv [%185] : i64
 >   %196 = Store [$18] %195 : ()
@@ -549,4 +549,4 @@ pub fn main!() -> void $ Console:
 >   %321 = Return - #2 : never
 >   storage sub 0: $2 cell, $45 cell, $46 cell
 >   summary none
->   cancel %185 releases [%178 %2147483699 %316 %183 %4294967295]
+>   cancel %185 releases [%178 %2147483697 %316 %183 %4294967295]

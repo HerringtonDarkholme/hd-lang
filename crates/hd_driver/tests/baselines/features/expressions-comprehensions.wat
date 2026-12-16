@@ -18,22 +18,25 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $names (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t1 i64) (local $t4 i32)
+  (func $names (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t1 i64) (local $t4 i32)
     ;; 16 |     [for u in users if u.active => u.name]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.const 4
     local.set $alignment
     block
@@ -116,9 +119,6 @@
                 i32.add
                 local.set $t4
                 local.get $t0
-                i64.const 0
-                i64.store $heap offset=48
-                local.get $t0
                 local.get $alignment
                 i32.store $heap offset=56
                 local.get $t0
@@ -128,21 +128,6 @@
                 local.get $t3
                 i32.store $heap offset=64
                 local.get $t0
-                i32.const 1
-                i32.store $heap offset=68
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=72
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=76
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=80
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=84
-                local.get $t0
                 i32.const 56
                 i32.add
                 local.get $t4
@@ -151,15 +136,6 @@
                 i32.load $heap offset=56
                 local.get $t0
                 i32.load $heap offset=60
-                local.get $t0
-                i32.const 0
-                i32.store $heap offset=56
-                local.get $t0
-                i32.const 0
-                i32.store $heap offset=60
-                local.get $t0
-                i32.const 0
-                i32.store $heap offset=64
                 local.set $t2
                 local.set $alignment
               end
@@ -211,26 +187,29 @@
     local.get $t2
     local.get $t3
     local.get $t0
-    i32.const 88
+    i32.const 72
     i32.add
     global.set $stack
   )
-  (func $by_name (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32 i32 i32 i64) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $u.id i64)
+  (func $by_name (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32 i32 i32 i64) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $u.id i64)
     ;; 19 |     {for u in users if u.active => u.name: u.id}
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 88
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 88
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.const 0
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
@@ -297,9 +276,6 @@
               i32.const 0
               local.set $users.len
               local.get $t0
-              i64.const 0
-              i64.store $heap offset=48
-              local.get $t0
               local.get $t6
               i32.store $heap offset=56
               local.get $t0
@@ -317,30 +293,6 @@
               local.get $t0
               local.get $t1
               i64.store $heap offset=64
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=88
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=92
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=96
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=100
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=104
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=108
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=112
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=116
               local.get $t0
               i32.const 56
               i32.add
@@ -360,24 +312,6 @@
               i32.load $heap offset=80
               local.get $t0
               i64.load $heap offset=64
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=56
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=60
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=72
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=76
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=80
-              local.get $t0
-              i64.const 0
-              i64.store $heap offset=64
               local.set $t1
               local.set $t2
               local.set $t3
@@ -409,26 +343,29 @@
     local.get $t2
     local.get $t1
     local.get $t0
-    i32.const 120
+    i32.const 88
     i32.add
     global.set $stack
   )
-  (func $sizes (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t1 i64) (local $t4 i32)
+  (func $sizes (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t1 i64) (local $t4 i32)
     ;; 22 |     [for u in users if (n := u.name.len()) > 0 => n]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.const 4
     local.set $alignment
     block
@@ -511,9 +448,6 @@
                 i32.add
                 local.set $t4
                 local.get $t0
-                i64.const 0
-                i64.store $heap offset=48
-                local.get $t0
                 local.get $alignment
                 i32.store $heap offset=56
                 local.get $t0
@@ -523,21 +457,6 @@
                 local.get $t3
                 i32.store $heap offset=64
                 local.get $t0
-                i32.const 1
-                i32.store $heap offset=68
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=72
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=76
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=80
-                local.get $t0
-                i32.const 1
-                i32.store $heap offset=84
-                local.get $t0
                 i32.const 56
                 i32.add
                 local.get $t4
@@ -546,15 +465,6 @@
                 i32.load $heap offset=56
                 local.get $t0
                 i32.load $heap offset=60
-                local.get $t0
-                i32.const 0
-                i32.store $heap offset=56
-                local.get $t0
-                i32.const 0
-                i32.store $heap offset=60
-                local.get $t0
-                i32.const 0
-                i32.store $heap offset=64
                 local.set $t2
                 local.set $alignment
               end
@@ -594,7 +504,7 @@
     local.get $t2
     local.get $t3
     local.get $t0
-    i32.const 88
+    i32.const 72
     i32.add
     global.set $stack
   )
@@ -603,17 +513,20 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 104
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 104
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=80
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -786,9 +699,6 @@
                         i32.add
                         local.set $t9
                         local.get $t0
-                        i64.const 0
-                        i64.store $heap offset=80
-                        local.get $t0
                         local.get $alignment
                         i32.store $heap offset=88
                         local.get $t0
@@ -798,21 +708,6 @@
                         local.get $t8
                         i32.store $heap offset=96
                         local.get $t0
-                        i32.const 1
-                        i32.store $heap offset=100
-                        local.get $t0
-                        i32.const 1
-                        i32.store $heap offset=104
-                        local.get $t0
-                        i32.const 1
-                        i32.store $heap offset=108
-                        local.get $t0
-                        i32.const 1
-                        i32.store $heap offset=112
-                        local.get $t0
-                        i32.const 1
-                        i32.store $heap offset=116
-                        local.get $t0
                         i32.const 88
                         i32.add
                         local.get $t9
@@ -821,15 +716,6 @@
                         i32.load $heap offset=88
                         local.get $t0
                         i32.load $heap offset=92
-                        local.get $t0
-                        i32.const 0
-                        i32.store $heap offset=88
-                        local.get $t0
-                        i32.const 0
-                        i32.store $heap offset=92
-                        local.get $t0
-                        i32.const 0
-                        i32.store $heap offset=96
                         local.set $t7
                         local.set $alignment
                       end
@@ -879,7 +765,7 @@
     local.get $t7
     local.get $t8
     local.get $t0
-    i32.const 120
+    i32.const 104
     i32.add
     global.set $stack
   )

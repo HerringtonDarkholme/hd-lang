@@ -235,22 +235,25 @@
     i32.add
     global.set $stack
   )
-  (func $filtered (param $n i32) (result i32) (local $alignment i32) (local $t0 i32) (local $value'1 i32) (local $size i32) (local $s i32) (local $t1 i32) (local $value'2 i32)
+  (func $filtered (param $n i32) (result i32) (local $t0 i32) (local $alignment i32) (local $value'1 i32) (local $size i32) (local $s i32) (local $t1 i32) (local $value'2 i32)
     ;; 9 |     xs := [for k in 0..n if k % 2 == 0 => k]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.const 4
     local.set $alignment
     block
@@ -258,9 +261,6 @@
         br 1
       end
     end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t0
     local.get $alignment
     i32.store $heap offset=8
@@ -270,21 +270,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     i32.const 0
     local.set $alignment
     block
@@ -361,15 +346,6 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     local.set $alignment
     local.set $value'1
     local.set $size
@@ -450,7 +426,7 @@
     local.get $s
     ;; 9 |     xs := [for k in 0..n if k % 2 == 0 => k]
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -669,22 +645,25 @@
     i32.add
     global.set $stack
   )
-  (func $truncated (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t0 i32) (local $s i32) (local $value i32)
+  (func $truncated (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $s i32) (local $value i32)
     ;; 16 |     let mut xs = [for k in 0..n => k]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       block
         local.get $t1
@@ -759,9 +738,6 @@
       local.set $alignment
     end
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
     local.get $alignment
     i32.store $heap offset=8
     local.get $t0
@@ -770,21 +746,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     block
       loop
         local.get $t1
@@ -848,15 +809,6 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     local.set $capacity'1
     local.set $t1
     local.set $capacity'2
@@ -954,26 +906,29 @@
     local.get $s
     ;; 16 |     let mut xs = [for k in 0..n => k]
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
-  (func $popped (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t0 i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i32)
+  (func $popped (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i32)
     ;; 24 |     let mut xs = [for k in 0..n => k]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       block
         local.get $t1
@@ -1048,9 +1003,6 @@
       local.set $alignment
     end
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
     local.get $alignment
     i32.store $heap offset=8
     local.get $t0
@@ -1059,21 +1011,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     block
       loop
         local.get $t1
@@ -1137,15 +1074,6 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     local.set $capacity'1
     local.set $t1
     local.set $capacity'2
@@ -1259,26 +1187,29 @@
     local.get $value'2
     ;; 24 |     let mut xs = [for k in 0..n => k]
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
-  (func $other_bound (param $n i32) (param $m i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t0 i32) (local $s i32)
+  (func $other_bound (param $n i32) (param $m i32) (result i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $s i32)
     ;; 54 |     xs := [for k in 0..m => k]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       block
         local.get $t1
@@ -1353,9 +1284,6 @@
       local.set $alignment
     end
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
     local.get $alignment
     i32.store $heap offset=8
     local.get $t0
@@ -1364,21 +1292,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     block
       loop
         local.get $t1
@@ -1442,15 +1355,6 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     local.set $m
     local.set $capacity'1
     local.set $t1
@@ -1533,7 +1437,7 @@
     local.get $s
     ;; 54 |     xs := [for k in 0..m => k]
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

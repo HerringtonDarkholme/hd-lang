@@ -2366,7 +2366,7 @@ fn ready_poll(
             if transferred(em, l.idx()) {
                 // The fresh body took the value; its old cell keeps no count.
                 em.empty_place(hd_tir::ir::place::BARE_LOCAL | l.raw())?;
-                em.init_cell_drop(cell, ty, Some(false));
+                em.init_cell_drop(cell, l, Some(false));
             }
             em.because(Reason::ByDesign, |em| em.release_cell_of(l.idx(), cell))?;
             if let Some(old) = old {

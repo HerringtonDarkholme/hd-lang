@@ -1191,6 +1191,8 @@ pub mod local_flags {
     /// instance whose type copies captures it by copy
     /// ([`crate::own::copy_captures`]).
     pub const COPY_CAPTURE: u16 = 512;
+    /// Ownership found no cleanup or capture that reads this slot's state.
+    pub const UNREAD_SLOT: u16 = 1024;
 }
 
 /// Sub-body flags (u8).

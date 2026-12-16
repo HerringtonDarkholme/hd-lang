@@ -23,153 +23,125 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t.1.len i32) (local $t.1.buffer.capacity i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t.0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t.1.len i32) (local $t.1.buffer.capacity i32) (local $t.1.buffer.ptr i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t4 i32)
     ;; 13 |     let t: (i32, List[string]...) = (+1, "a", "b")
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
-      local.set $t1
+      local.set $t.1.buffer.ptr
       local.set $t.1.buffer.capacity
       local.set $t.1.len
       local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
       i32.const 8
       i32.add
-      local.set $t2
-      local.get $t2
+      local.set $t1
+      local.get $t1
       local.get $t.1.len
       i32.store $heap
-      local.get $t2
+      local.get $t1
       local.get $t.1.buffer.capacity
       i32.store $heap offset=4
-      local.get $t2
       local.get $t1
+      local.get $t.1.buffer.ptr
       i32.store $heap offset=8
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=28
-      i32.const 1
-      local.set $t1
-      local.get $t2
-      local.set $t1
       local.get $t1
+      local.set $t.1.buffer.ptr
+      local.get $t.1.buffer.ptr
       i32.const 532 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
-      local.set $t1
-      local.get $t2
-      local.set $t1
+      local.set $t.1.buffer.ptr
       local.get $t1
+      local.set $t.1.buffer.ptr
+      local.get $t.1.buffer.ptr
       i32.const 533 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t1
-      local.get $t2
+      local.set $t.1.buffer.ptr
+      local.get $t1
       i32.load $heap
-      local.set $t1
-      local.get $t2
+      local.set $t.1.buffer.ptr
+      local.get $t1
       i32.load $heap offset=4
       local.set $t.1.buffer.capacity
-      local.get $t2
+      local.get $t1
       i32.load $heap offset=8
       local.set $t.1.len
-      local.get $t2
-      local.get $t.0
-      i32.store $heap
-      local.get $t2
-      local.get $t3
-      i32.store $heap offset=4
-      local.get $t2
-      local.get $t4
-      i32.store $heap offset=8
       i32.const 1
-      local.set $t.0
+      local.set $t1
     ;; 14 |     _ := $.use(Vault).keep(t)
       local.get $provider0
       local.get $provider0.vtable
+      local.set $t2
       local.set $t3
-      local.set $t4
       i32.const 0
       local.set $provider0
       i32.const 0
       local.set $provider0.vtable
-      local.get $t.0
       local.get $t1
+      local.get $t.1.buffer.ptr
       local.get $t.1.buffer.capacity
       local.get $t.1.len
       local.set $provider0
       local.set $provider0.vtable
-      local.set $t2
+      local.set $t4
       local.set $t5
       i32.const 0
-      local.set $t.0
-      i32.const 0
       local.set $t1
+      i32.const 0
+      local.set $t.1.buffer.ptr
       i32.const 0
       local.set $t.1.buffer.capacity
       i32.const 0
       local.set $t.1.len
-      local.get $t4
+      local.get $t3
       local.get $t5
-      local.get $t2
+      local.get $t4
       local.get $provider0.vtable
       local.get $provider0
-      local.get $t3
+      local.get $t2
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32)
-      local.set $t.0
-      local.set $t3
-      local.set $t4
       local.set $provider0
+      local.set $provider0.vtable
+      local.set $t.1.buffer.ptr
+      local.set $t.1.buffer.capacity
     ;; 13 |     let t: (i32, List[string]...) = (+1, "a", "b")
+      local.get $t.1.buffer.capacity
+      local.get $t.1.buffer.ptr
+      local.get $provider0.vtable
       local.get $provider0
-      local.get $t4
-      local.get $t3
-      local.get $t.0
       call $rt:release_spilled
       i32.const 0
+      local.set $t.1.buffer.capacity
+      i32.const 0
+      local.set $t.1.buffer.ptr
+      i32.const 0
+      local.set $provider0.vtable
+      i32.const 0
       local.set $provider0
-      i32.const 0
-      local.set $t4
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t.0
     end
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

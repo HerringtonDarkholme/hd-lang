@@ -204,11 +204,11 @@ fn all!(keys: List[string]) -> usize:
 >   %134 = Intrinsic Empty [] : ()
 >   %135 = Box #41 #1 : ()
 >   %136 = Store [$41] %133 : ()
->   %137 = FlagSet [$41] #46 : ()
+>   %137 = FlagSet [$41] #43 : ()
 >   %138 = Ref mut local [$41] : &mut List[Suspend[string]]
 >   %139 = Call std/collections.list/impl[T] List[T].reserve_for[Suspend[string]] (%138, %132) : ()
 >   %140 = LoanEnd [%138] : ()
->   %141 = FlagClear [$41] #46 : ()
+>   %141 = FlagClear [$41] #43 : ()
 >   %142 = Read move [$41] : List[Suspend[string]]
 >   %143 = Intrinsic Empty [] : ()
 >   %144 = Drop [$41] : ()

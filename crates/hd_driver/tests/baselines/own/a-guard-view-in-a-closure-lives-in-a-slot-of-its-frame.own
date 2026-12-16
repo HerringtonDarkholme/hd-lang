@@ -179,14 +179,14 @@ pub fn main!() -> void $ Console:
 >   %104 = Read borrow [$2] : closure fn(Result[i64, E]) -> i64
 >   %105 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (2:usize) : List[i64]
 >   %107 = Store [$13] %105 : ()
->   %108 = FlagSet [$13] #22 : ()
+>   %108 = FlagSet [$13] #16 : ()
 >   %109 = Ref mut local [$13] : &mut List[i64]
 >   %110 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%109, 2:i64) : ()
 >   %111 = LoanEnd [%109] : ()
 >   %112 = Ref mut local [$13] : &mut List[i64]
 >   %113 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%112, 3:i64) : ()
 >   %114 = LoanEnd [%112] : ()
->   %115 = FlagClear [$13] #22 : ()
+>   %115 = FlagClear [$13] #16 : ()
 >   %116 = Read move [$13] : List[i64]
 >   %117 = Intrinsic Empty [] : ()
 >   %118 = Drop [$13] : ()

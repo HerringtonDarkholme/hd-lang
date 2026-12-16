@@ -143,7 +143,7 @@ fn make_text(n: usize) -> string:
 >   local $11 alignment: usize [read]
 >   local $12 bytes: u64 [:= read assigned]
 >   local $13 block: usize [:= read assigned]
->   %0 = Retain %83 Entry local $0 #0 : ()
+>   %0 = Retain %81 Entry local $0 #0 : ()
 fn keep(text: string) -> usize:
     kept := [text]
 >   %1 = Block - : ()
@@ -204,32 +204,30 @@ fn keep(text: string) -> usize:
 >   %56 = Scope %55 [] : List[string]
 >   %57 = Box #1 #0 : ()
 >   %58 = Store [$1] %56 : ()
->   %59 = FlagSet [$1] #14 : ()
->   %60 = Read move [$0] : string
->   %61 = Intrinsic Empty [] : ()
->   %62 = Coerce %60 [Identity -] : string
->   %63 = Ref mut local frame [$1] : &mut List[string]
->   %64 = Store [$5] %62 : ()
->   %65 = Read borrow [%63] : &mut List[string]
->   %66 = Coerce %65 [Identity -] : &mut List[string]
->   %67 = Read move [$5] : string
->   %68 = Intrinsic Empty [] : ()
->   %69 = Call std/collections.list/impl[T] List[T].push[string] (%66, %67) : ()
->   %70 = Break L1 - : never
->   %71 = Block - : ()
->   %72 = Scope %71 [] : ()
->   %73 = LoanEnd [%63] : ()
->   %74 = FlagClear [$1] #14 : ()
->   %75 = Read move [$1] : List[string]
->   %76 = Intrinsic Empty [] : ()
->   %77 = Store [$2] %75 : ()
->   %83 = Block %81 : usize
+>   %59 = Read move [$0] : string
+>   %60 = Intrinsic Empty [] : ()
+>   %61 = Coerce %59 [Identity -] : string
+>   %62 = Ref mut local frame [$1] : &mut List[string]
+>   %63 = Store [$5] %61 : ()
+>   %64 = Read borrow [%62] : &mut List[string]
+>   %65 = Coerce %64 [Identity -] : &mut List[string]
+>   %66 = Read move [$5] : string
+>   %67 = Intrinsic Empty [] : ()
+>   %68 = Call std/collections.list/impl[T] List[T].push[string] (%65, %66) : ()
+>   %69 = Break L1 - : never
+>   %70 = Block - : ()
+>   %71 = Scope %70 [] : ()
+>   %72 = LoanEnd [%62] : ()
+>   %73 = Read move [$1] : List[string]
+>   %74 = Intrinsic Empty [] : ()
+>   %75 = Store [$2] %73 : ()
+>   %81 = Block %79 : usize
     kept.len()
->   %78 = Read copy [$2 .len] : usize
->   %79 = Break L0 %78 : never
->   %80 = Block - : usize
->   %81 = Scope %80 [] : usize
->   %82 = Drop [$2] : ()
+>   %76 = Read copy [$2 .len] : usize
+>   %77 = Break L0 %76 : never
+>   %78 = Block - : usize
+>   %79 = Scope %78 [] : usize
+>   %80 = Drop [$2] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 slot
 >   summary kept [$0] writes
