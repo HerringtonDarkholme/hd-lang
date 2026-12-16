@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $digest (param $value'2 i32) (result i64) (local $value'1 i32) (local $t0 i32) (local $h.low i64) (local $h.accumulator i64) (local $value'3 i64) (local $hasher i32) (local $h.high i64) (local $h.bits i32) (local $lx i64) (local $ll i64) (local $t1 i32) (local $lh i64)
+  (func $digest (param $value'2 i32) (result i64) (local $t0 i32) (local $value'1 i32) (local $h.low i64) (local $h.accumulator i64) (local $value'3 i64) (local $hasher i32) (local $h.high i64) (local $h.bits i32) (local $lx i64) (local $ll i64) (local $t1 i32) (local $lh i64)
     ;; 9 |     hash_of(value)
     global.get $stack
     global.get $stack_limit
@@ -23,6 +23,9 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
     block
       local.get $t0
       i64.const 0
@@ -41,9 +44,6 @@
           local.set $value'3
           local.set $h.accumulator
           local.set $h.low
-          local.get $t0
-          i64.const 0
-          i64.store $heap offset=16
           local.get $t0
           i32.const 24
           i32.add

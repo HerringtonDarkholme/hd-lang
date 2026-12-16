@@ -37,22 +37,25 @@
     end
     local.get $t1
   )
-  (func $"impl[T] List[T] #2.shrink_to_fit[string]" (param $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32)
+  (func $"impl[T] List[T] #2.shrink_to_fit[string]" (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       local.get $t1
       i32.load $heap offset=8
@@ -74,9 +77,6 @@
         local.set $t2
         local.set $t3
         local.get $t0
-        i64.const 0
-        i64.store $heap
-        local.get $t0
         i32.const 8
         i32.add
         local.set $t4
@@ -86,17 +86,6 @@
         local.get $t4
         local.get $t2
         i32.store $heap offset=4
-        local.get $t4
-        i32.const 1
-        i32.store $heap offset=8
-        local.get $t4
-        i32.const 1
-        i32.store $heap offset=12
-        local.get $t4
-        i32.const 1
-        i32.store $heap offset=16
-        i32.const 1
-        local.set $t2
         local.get $t4
         local.set $t2
         local.get $t2
@@ -142,39 +131,31 @@
         local.get $t5
         local.get $t2
         call $copy_bytes
-        i32.const 0
-        local.set $t2
         local.get $t4
         i32.load $heap
         local.set $t2
         local.get $t4
         i32.load $heap offset=4
         local.set $t3
-        local.get $t4
-        local.get $t9
-        i32.store $heap
-        local.get $t4
-        local.get $t10
-        i32.store $heap offset=4
         local.get $t1
         i32.load $heap
-        local.set $t9
+        local.set $t4
         local.get $t1
         i32.load $heap offset=4
-        local.set $t10
+        local.set $t5
         local.get $t1
         local.get $t2
         i32.store $heap
         local.get $t1
         local.get $t3
         i32.store $heap offset=4
-        local.get $t9
-        local.get $t10
+        local.get $t4
+        local.get $t5
         call $rt:release_spilled
       end
     end
     local.get $t0
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )

@@ -14,7 +14,7 @@
   (import "fixture" "release_value[(string, (string, (string, string)))?]" (func $"release_value[(string, (string, (string, string)))?]" (param i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[(string, (string, (string, string)))]]" (func $"release_value[std.collections.list.ListIntoIter[(string, (string, (string, string)))]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $a2.0 i32) (local $t1 i32) (local $t0 i32) (local $out i32) (local $a0.0 i32) (local $a0.1 i32) (local $a1.0 i32) (local $a1.1 i32) (local $value.1 i32) (local $value.0 i32) (local $self i32) (local $size i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $a2.0 i32) (local $t0 i32) (local $a2.1 i32) (local $out i32) (local $a0.0 i32) (local $a0.1 i32) (local $a1.0 i32) (local $a1.1 i32) (local $value.1 i32) (local $value.0 i32) (local $self i32) (local $size i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; ...
     block
       ;; ...
@@ -22,8 +22,8 @@
       local.get $xs.buffer.ptr
       local.get $xs.buffer.capacity
       local.get $xs.len
+      local.set $a2.1
       local.set $t0
-      local.set $t1
       local.set $a2.0
       i32.const 0
       local.set $xs.buffer.ptr
@@ -32,53 +32,53 @@
       i32.const 0
       local.set $xs.len
       local.get $a2.0
-      local.get $t1
       local.get $t0
+      local.get $a2.1
       call $"impl[T] Iterable[T] for List[T].into_iter[(string, (string, (string, string)))]"
-      local.set $t0
       local.set $xs.buffer.ptr
       local.set $xs.buffer.capacity
       local.set $xs.len
+      local.set $a2.1
       ;; ...
-      local.get $t1
-      local.get $xs.len
-      i32.store $heap
-      local.get $t1
-      local.get $xs.buffer.capacity
-      i32.store $heap offset=4
-      local.get $t1
-      local.get $xs.buffer.ptr
-      i32.store $heap offset=8
-      local.get $t1
       local.get $t0
+      local.get $a2.1
+      i32.store $heap
+      local.get $t0
+      local.get $xs.len
+      i32.store $heap offset=4
+      local.get $t0
+      local.get $xs.buffer.capacity
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $xs.buffer.ptr
       i32.store $heap offset=12
-      local.get $t1
+      local.get $t0
       i32.const 1
       i32.store $heap offset=16
-      local.get $t1
+      local.get $t0
       i32.const 1
       i32.store $heap offset=20
-      local.get $t1
+      local.get $t0
       i32.const 1
       i32.store $heap offset=24
-      local.get $t1
+      local.get $t0
       i32.const 1
       i32.store $heap offset=28
-      local.get $t1
+      local.get $t0
       i32.const 1
       i32.store $heap offset=32
-      local.get $t1
+      local.get $t0
       i32.const 1
       i32.store $heap offset=36
-      local.get $t1
-      local.set $t0
+      local.get $t0
+      local.set $xs.buffer.ptr
       block
         loop
-          local.get $t0
+          local.get $xs.buffer.ptr
           call $"impl[T] Iterator[T] for ListIntoIter[T].next[(string, (string, (string, string)))]"
-          local.set $xs.buffer.ptr
           local.set $xs.buffer.capacity
           local.set $xs.len
+          local.set $a2.1
           local.set $a2.0
           local.set $a1.1
           local.set $a1.0
@@ -132,7 +132,7 @@
               i32.const 0
               local.get $value.1
               i32.add
-              local.get $xs.len
+              local.get $a2.1
               i32.add
               local.set $self
               local.get $self
@@ -145,23 +145,23 @@
               end
               local.set $size
               local.get $size
-              local.set $t2
-              local.get $t2
+              local.set $t1
+              local.get $t1
               local.get $value.0
               local.get $value.1
               call $rt:memory_copy/0/0
-              local.get $t2
+              local.get $t1
               local.get $value.1
               i32.add
-              local.set $t2
-              local.get $t2
+              local.set $t1
+              local.get $t1
               local.get $a2.0
-              local.get $xs.len
+              local.get $a2.1
               call $rt:memory_copy/0/0
-              local.get $t2
-              local.get $xs.len
+              local.get $t1
+              local.get $a2.1
               i32.add
-              local.set $t2
+              local.set $t1
               local.get $value.0
               call $rt:release_ref
               i32.const 0
@@ -171,7 +171,7 @@
               i32.const 0
               local.get $self
               i32.add
-              local.get $xs.buffer.ptr
+              local.get $xs.buffer.capacity
               i32.add
               local.set $value.1
               local.get $value.1
@@ -184,23 +184,23 @@
               end
               local.set $value.0
               local.get $value.0
-              local.set $t2
-              local.get $t2
+              local.set $t1
+              local.get $t1
               local.get $size
               local.get $self
               call $rt:memory_copy/0/0
-              local.get $t2
+              local.get $t1
               local.get $self
               i32.add
-              local.set $t2
-              local.get $t2
+              local.set $t1
+              local.get $t1
+              local.get $xs.len
               local.get $xs.buffer.capacity
-              local.get $xs.buffer.ptr
               call $rt:memory_copy/0/0
-              local.get $t2
-              local.get $xs.buffer.ptr
+              local.get $t1
+              local.get $xs.buffer.capacity
               i32.add
-              local.set $t2
+              local.set $t1
               local.get $size
               call $rt:release_ref
               i32.const 0
@@ -215,47 +215,47 @@
                   call $"impl[T] List[T].len[string]"
                   local.set $size
                   local.get $self
-                  local.set $t2
-                  local.get $t2
+                  local.set $t1
+                  local.get $t1
                   call $"impl[T] Buffer[T].capacity[string]"
-                  local.set $t3
-                  i32.const 0
                   local.set $t2
-                  local.get $t3
+                  i32.const 0
+                  local.set $t1
+                  local.get $t2
                   local.get $size
                   i32.le_u
-                  local.set $t2
-                  local.get $t2
+                  local.set $t1
+                  local.get $t1
                   if
                     local.get $size
                     i32.const 1
                     call $collection_capacity_sum
-                    local.set $t2
+                    local.set $t1
                     local.get $self
-                    local.get $t2
+                    local.get $t1
                     call $"impl[T] List[T].reserve_for[string]"
                   end
                   local.get $self
-                  local.set $t2
-                  local.get $t2
+                  local.set $t1
+                  local.get $t1
                   local.get $size
                   call $"impl[T] Buffer[T].at[string]"
-                  local.set $t3
-                  i32.const 0
                   local.set $t2
+                  i32.const 0
+                  local.set $t1
                   local.get $value.0
                   local.get $value.1
-                  local.set $t2
-                  local.set $t4
+                  local.set $t1
+                  local.set $t3
                   i32.const 0
                   local.set $value.0
                   i32.const 0
                   local.set $value.1
-                  local.get $t3
-                  local.get $t4
-                  i32.store $heap
-                  local.get $t3
                   local.get $t2
+                  local.get $t3
+                  i32.store $heap
+                  local.get $t2
+                  local.get $t1
                   i32.store $heap offset=4
                   local.get $size
                   i32.const -2
@@ -294,9 +294,9 @@
           local.get $a1.0
           local.get $a1.1
           local.get $a2.0
+          local.get $a2.1
           local.get $xs.len
           local.get $xs.buffer.capacity
-          local.get $xs.buffer.ptr
           call $"release_value[(string, (string, (string, string)))?]"
           i32.const 0
           local.set $a0.0
@@ -309,23 +309,23 @@
           i32.const 0
           local.set $a2.0
           i32.const 0
+          local.set $a2.1
+          i32.const 0
           local.set $xs.len
           i32.const 0
           local.set $xs.buffer.capacity
-          i32.const 0
-          local.set $xs.buffer.ptr
           br 0
         end
       end
       i32.const 0
-      local.set $t0
-      local.get $t1
+      local.set $xs.buffer.ptr
+      local.get $t0
       if
-        local.get $t1
+        local.get $t0
         call $"release_value[std.collections.list.ListIntoIter[(string, (string, (string, string)))]]"
       end
       i32.const 0
-      local.set $t1
+      local.set $t0
       ;; ...
     end
     ;; ...

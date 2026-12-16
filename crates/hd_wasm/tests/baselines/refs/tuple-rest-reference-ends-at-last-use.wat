@@ -3,30 +3,30 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $held i32) (local $before.1 i32) (local $before.0 i32)
+  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $before.0 i32) (local $before.1 i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     block
       ;; ...
     ;; 14 |     alias.value = "changed"
       i32.const 554 ;; &"changed"
       i32.const 7
-      local.set $held
       local.set $before.1
-      local.get $before.1
+      local.set $before.0
+      local.get $before.0
       call $retain
       local.get $alias
       i32.load $heap
-      local.set $before.0
-      local.get $alias
-      i32.load $heap offset=4
       local.set $t0
       local.get $alias
-      local.get $before.1
+      i32.load $heap offset=4
+      local.set $t1
+      local.get $alias
+      local.get $before.0
       i32.store $heap
       local.get $alias
-      local.get $held
+      local.get $before.1
       i32.store $heap offset=4
-      local.get $before.0
+      local.get $t0
       call $rt:release_ref
       ;; ...
     end

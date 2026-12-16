@@ -16,14 +16,12 @@ struct Tape:
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32] [i32] via Impl (1:usize) : List[i32]
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
->   %3 = FlagSet [$0] #1 : ()
->   %4 = Ref mut local frame [$0] : &mut List[i32]
->   %5 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%4, 0:i32) : ()
->   %6 = LoanEnd [%4] : ()
->   %7 = FlagClear [$0] #1 : ()
->   %8 = Read move [$0] : List[i32]
->   %9 = Intrinsic Empty [] : ()
->   %10 = Block %8 : List[i32]
+>   %3 = Ref mut local frame [$0] : &mut List[i32]
+>   %4 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%3, 0:i32) : ()
+>   %5 = LoanEnd [%3] : ()
+>   %6 = Read move [$0] : List[i32]
+>   %7 = Intrinsic Empty [] : ()
+>   %8 = Block %6 : List[i32]
 >   storage sub 0: $0 slot
 
 fn add(tape: &mut Tape, amount: i32) -> void:
@@ -145,21 +143,19 @@ struct Tape:
 >   %55 = Scope %54 [] : List[i32]
 >   %56 = Box #0 #0 : ()
 >   %57 = Store [$0] %55 : ()
->   %58 = FlagSet [$0] #11 : ()
->   %59 = Ref mut local frame [$0] : &mut List[i32]
->   %60 = Store [$2] 0:i32 : ()
->   %61 = Read borrow [%59] : &mut List[i32]
->   %62 = Coerce %61 [Identity -] : &mut List[i32]
->   %63 = Read copy [$2] : i32
->   %64 = Call std/collections.list/impl[T] List[T].push[i32] (%62, 0:i32) : ()
->   %65 = Break L0 - : never
->   %66 = Block - : ()
->   %67 = Scope %66 [] : ()
->   %68 = LoanEnd [%59] : ()
->   %69 = FlagClear [$0] #11 : ()
->   %70 = Read move [$0] : List[i32]
->   %71 = Intrinsic Empty [] : ()
->   %72 = Block %70 : List[i32]
+>   %58 = Ref mut local frame [$0] : &mut List[i32]
+>   %59 = Store [$2] 0:i32 : ()
+>   %60 = Read borrow [%58] : &mut List[i32]
+>   %61 = Coerce %60 [Identity -] : &mut List[i32]
+>   %62 = Read copy [$2] : i32
+>   %63 = Call std/collections.list/impl[T] List[T].push[i32] (%61, 0:i32) : ()
+>   %64 = Break L0 - : never
+>   %65 = Block - : ()
+>   %66 = Scope %65 [] : ()
+>   %67 = LoanEnd [%58] : ()
+>   %68 = Read move [$0] : List[i32]
+>   %69 = Intrinsic Empty [] : ()
+>   %70 = Block %68 : List[i32]
 >   storage sub 0: $0 slot
 >   summary kept []
 

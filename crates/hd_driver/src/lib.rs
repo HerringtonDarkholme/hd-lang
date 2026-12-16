@@ -1869,8 +1869,8 @@ struct Run<'a> {
     /// by the storage (`sroa`, `hd_opt::sroa`).
     sroa: bool,
     /// Whether `sroa` spills a local around a cold call that takes its
-    /// address (its `cold_spill` knob; not on wasmtime).
-    sroa_spill: bool,
+    /// address (its `cold_spill` knob).
+    sroa_spill: hd_opt::sroa::ColdSpill,
     /// Whether the pipeline sends an inlined body's known constructors to
     /// the arms of the match on them (`known_ctor`, `hd_opt::known_ctor`).
     known_ctor: bool,

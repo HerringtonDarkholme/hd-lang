@@ -5,20 +5,18 @@ app/main/both
   %1 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (2:usize) : List[string]
   %2 = Box #1 #0 : ()
   %3 = Store [$1] %1 : ()
-  %4 = FlagSet [$1] #2 : ()
-  %5 = Read move [$0 .left] : string
-  %6 = Intrinsic Empty [] : ()
-  %7 = Read move [$0 .right] : string
-  %8 = Intrinsic Empty [] : ()
-  %9 = Ref mut local frame [$1] : &mut List[string]
-  %10 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%9, %5) : ()
-  %11 = LoanEnd [%9] : ()
-  %12 = Ref mut local frame [$1] : &mut List[string]
-  %13 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%12, %7) : ()
-  %14 = LoanEnd [%12] : ()
-  %15 = FlagClear [$1] #2 : ()
-  %16 = Read move [$1] : List[string]
-  %17 = Intrinsic Empty [] : ()
-  %18 = Block %16 : List[string]
+  %4 = Read move [$0 .left] : string
+  %5 = Intrinsic Empty [] : ()
+  %6 = Read move [$0 .right] : string
+  %7 = Intrinsic Empty [] : ()
+  %8 = Ref mut local frame [$1] : &mut List[string]
+  %9 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%8, %4) : ()
+  %10 = LoanEnd [%8] : ()
+  %11 = Ref mut local frame [$1] : &mut List[string]
+  %12 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%11, %6) : ()
+  %13 = LoanEnd [%11] : ()
+  %14 = Read move [$1] : List[string]
+  %15 = Intrinsic Empty [] : ()
+  %16 = Block %14 : List[string]
   exit sub 0 drops [$0]
   storage sub 0: $1 slot

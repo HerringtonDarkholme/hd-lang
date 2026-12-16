@@ -17,31 +17,31 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $Row.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
+  (func $Row.cells (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
     ;; 8 |     cells: List[i32] = [0, 0]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
       local.set $t1
       local.set $t2
       local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -56,23 +56,6 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=28
-      i32.const 1
-      local.set $t1
-      local.get $t4
       local.set $t1
       local.get $t1
       i32.const 0
@@ -84,8 +67,6 @@
       local.get $t1
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
-      i32.const 0
-      local.set $t1
       i32.const 0
       local.set $t1
       local.get $t4
@@ -97,49 +78,40 @@
       local.get $t4
       i32.load $heap offset=8
       local.set $t3
-      local.get $t4
-      local.get $t5
-      i32.store $heap
-      local.get $t4
-      local.get $t6
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t7
-      i32.store $heap offset=8
     end
     local.get $t1
     local.get $t2
     local.get $t3
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t8 i32) (local $rows i32) (local $t9 i32) (local $t10 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t8 i32)
     ;; 14 |     let mut rows = [Row {}, Row {}]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Row]"
       local.set $t1
       local.set $t2
       local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -153,23 +125,6 @@
       local.get $t4
       local.get $t1
       i32.store $heap offset=8
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=28
-      i32.const 1
-      local.set $t1
       global.get $forbid
       i32.const 1
       i32.add
@@ -212,8 +167,6 @@
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[Row]"
       i32.const 0
       local.set $t1
-      i32.const 0
-      local.set $t1
       local.get $t4
       i32.load $heap
       local.set $t1
@@ -223,93 +176,84 @@
       local.get $t4
       i32.load $heap offset=8
       local.set $t3
-      local.get $t4
-      local.get $rows
-      i32.store $heap
-      local.get $t4
-      local.get $t9
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t10
-      i32.store $heap offset=8
       local.get $t0
       i64.const 0
-      i64.store $heap offset=40
+      i64.store $heap offset=24
       local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
-      local.set $rows
-      local.get $rows
+      local.set $t4
+      local.get $t4
       local.get $t1
       i32.store $heap
-      local.get $rows
+      local.get $t4
       local.get $t2
       i32.store $heap offset=4
-      local.get $rows
+      local.get $t4
       local.get $t3
       i32.store $heap offset=8
-      local.get $rows
+      local.get $t4
       i32.const 1
       i32.store $heap offset=12
-      local.get $rows
+      local.get $t4
       i32.const 1
       i32.store $heap offset=16
-      local.get $rows
+      local.get $t4
       i32.const 1
       i32.store $heap offset=20
-      local.get $rows
+      local.get $t4
       i32.const 1
       i32.store $heap offset=24
-      local.get $rows
+      local.get $t4
       i32.const 1
       i32.store $heap offset=28
     ;; 15 |     add(&mut rows, 1, 1, 3)
-      local.get $rows
-      local.set $t9
-      local.get $t9
+      local.get $t4
+      local.set $t1
+      local.get $t1
       i32.const 1
       i32.const 1
       i32.const 3
       call $add
       i32.const 0
-      local.set $t9
+      local.set $t1
     ;; 16 |     println(rows[1].cells[1])
-      local.get $rows
-      local.set $t9
-      local.get $t9
+      local.get $t4
+      local.set $t1
+      local.get $t1
       i32.const 1
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[Row, usize]"
-      local.set $t10
+      local.set $t2
       i32.const 0
-      local.set $t9
-      local.get $t10
+      local.set $t1
+      local.get $t2
       i32.const 1
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-      local.set $t9
+      local.set $t1
       i32.const 0
-      local.set $t10
+      local.set $t2
       i32.const 0
-      local.set $t10
-      local.get $t9
+      local.set $t2
+      local.get $t1
       i32.load $heap
-      local.set $t10
+      local.set $t2
       i32.const 0
-      local.set $t9
-      local.get $t10
+      local.set $t1
+      local.get $t2
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 14 |     let mut rows = [Row {}, Row {}]
-      local.get $rows
+      local.get $t4
       if
-        local.get $rows
+        local.get $t4
         call $"release_value[List[Row]]"
       end
       i32.const 0
-      local.set $rows
+      local.set $t4
     end
     local.get $t0
-    i32.const 80
+    i32.const 64
     i32.add
     global.set $stack
   )
@@ -378,22 +322,25 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $Row.cells (result i32 i32 i32) (local $block i32) (local $t0 i32)
+  (func $Row.cells (result i32 i32 i32) (local $t0 i32) (local $block i32)
     ;; 8 |     cells: List[i32] = [0, 0]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
     local.tee $block
@@ -402,15 +349,10 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
+    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -418,21 +360,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.const 8
     i32.add
@@ -450,35 +377,32 @@
     local.get $t0
     i32.load $heap offset=16
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t1 i32) (local $self i32) (local $rows.buffer.ptr i32) (local $item.cells.buffer.ptr i32) (local $item.cells.buffer.capacity i32) (local $item.cells.len i32) (local $t0 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $self i32) (local $rows.buffer.ptr i32) (local $item.cells.buffer.ptr i32) (local $item.cells.buffer.capacity i32) (local $item.cells.len i32) (local $t2 i32)
     ;; 14 |     let mut rows = [Row {}, Row {}]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.const 32
     call $alloc
     local.tee $block
@@ -597,7 +521,7 @@
     i32.const 2
     call $rt:release_spilled
     local.get $t0
-    i32.const 80
+    i32.const 48
     i32.add
     global.set $stack
   )

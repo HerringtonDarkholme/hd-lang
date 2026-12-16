@@ -15,14 +15,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
@@ -38,21 +38,6 @@
     local.get $t0
     local.get $values.len
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 9 |     for v in out.clone():
     local.get $t0
     i32.const 8
@@ -64,21 +49,33 @@
     ;; 8 |     let mut out = values
     local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     ;; 9 |     for v in out.clone():
     local.get $values.len
     ;; 8 |     let mut out = values
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     ;; 9 |     for v in out.clone():
     local.get $t0
     local.get $values.buffer.capacity
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     i32.const 0
-    i32.store $heap offset=56
+    i32.store $heap offset=40
     local.get $t0
     local.get $values.buffer.ptr
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
     i32.store $heap offset=60
     local.get $t0
     i32.const 1
@@ -86,22 +83,10 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
     block
       loop
         local.get $t0
-        i32.const 48
+        i32.const 32
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $values.buffer.ptr
@@ -162,7 +147,7 @@
       end
     end
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $"release_value[std.collections.list.ListIntoIter[string]]"
     ;; 11 |     out
@@ -174,16 +159,7 @@
     i32.load $heap offset=16
     ;; 8 |     let mut out = values
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 88
+    i32.const 72
     i32.add
     global.set $stack
   )

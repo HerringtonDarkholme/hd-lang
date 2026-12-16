@@ -92,22 +92,25 @@
     end
     local.get $t6
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
     ;; 28 |     items := [1, 2, 3, 4, 5, 6]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.const 32
     call $alloc
     local.tee $block
@@ -116,15 +119,10 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
+    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 6
@@ -132,21 +130,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.const 8
     i32.add
@@ -187,49 +170,40 @@
     i32.load $heap offset=16
     local.set $t2
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     local.get $block
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     local.get $t0
     local.get $t1
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     local.get $t2
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
     i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
     ;; 29 |     println(kept(&items, 1))
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     i32.const 1
     call $kept
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $"release_value[List[i32]]"
     local.get $provider0
@@ -242,7 +216,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 80
+    i32.const 64
     i32.add
     global.set $stack
     return_call $"println[i32]"

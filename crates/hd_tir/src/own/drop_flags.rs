@@ -7,7 +7,8 @@
 //! `ElaborateDrops`, which runs on generic MIR before monomorphization:
 //! one path per place a move, a store or a drop of the body names,
 //! interned by (parent, step), not one per node of the root's type. A
-//! path needs a flag only when a move empties it or a path under it; any
+//! path needs a flag only if cleanup can read its root and a move empties
+//! it or a path under it; any
 //! other hooked node reads the flag of its nearest path above it. A hook
 //! at node P runs when that flag and the flags of every flagged path
 //! under P hold, so a store sets only the paths at and under its place
@@ -32,7 +33,7 @@
 //! steps, one hash probe per step; then one statement per flagged path
 //! under each init, move or drop, which is the output's size.
 
-use hd_base::HashMap;
+use hd_base::{HashMap, HashSet};
 use hd_types::Ty;
 
 use super::reason::OVERWRITTEN;
@@ -364,6 +365,71 @@ pub fn emptied(b: &Body, topo: &Topology, i: usize) -> bool {
     })
 }
 
+/// Like rustc's `ElaborateDrops`, start from surviving cleanup sites.
+/// Known-null has already removed drops it can prove empty. A capture
+/// can read in another body, and heap cells have their own drop glue.
+/// cost: one visit per instruction, capture, exit key and path, two per local,
+/// plus the place steps.
+/// Exit and cancellation rows have already been indexed in `dropped`.
+fn prune(
+    b: &mut Body,
+    cells: &[bool],
+    slots: &[bool],
+    dropped: &HashMap<Key, u32>,
+    paths: &mut MovePaths,
+) {
+    let mut roots = HashSet::default();
+    for &key in dropped.keys() {
+        crate::ir::flow::charge(1);
+        roots.insert(key);
+    }
+    for l in &b.cap_local {
+        crate::ir::flow::charge(1);
+        roots.insert(Key::Local(l.raw()));
+    }
+    for (l, &cell) in cells.iter().enumerate() {
+        crate::ir::flow::charge(1);
+        if cell && !slots[l] {
+            roots.insert(Key::Local(u32_of(l)));
+        }
+    }
+    for (i, &tag) in b.tags.iter().enumerate() {
+        crate::ir::flow::charge(1);
+        let a = b.data[i][0];
+        let key = match tag {
+            Tag::Drop => key_of(b, a),
+            Tag::Release => match Info::read(b, i) {
+                Some(Info {
+                    part: Part::Local(l),
+                    ..
+                }) => Some(Key::Local(l)),
+                Some(Info {
+                    at: At::Operation,
+                    part: Part::Result,
+                    reason: OVERWRITTEN,
+                }) => key_of(b, b.data[a as usize][0]),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(key) = key {
+            roots.insert(key);
+        }
+    }
+    for (l, &slot) in slots.iter().enumerate() {
+        crate::ir::flow::charge(1);
+        if slot && !roots.contains(&Key::Local(u32_of(l))) {
+            b.local_flags[l] |= local_flags::UNREAD_SLOT;
+        }
+    }
+    // Filter before walking up to the ancestors. Every path under a
+    // root has the same readers, including a move of a single field.
+    for (moved, key) in paths.moved.iter_mut().zip(&paths.key) {
+        crate::ir::flow::charge(1);
+        *moved = *moved && roots.contains(key);
+    }
+}
+
 /// Writes the drop flags of `b`'s locals and values (module doc) as edits.
 pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, topo: &Topology, edits: &mut splice::Tables) {
     let (cells, slots) = cells(b);
@@ -467,6 +533,10 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, topo: &Topology, edits: &mut spl
             }
         }
     }
+    if !slots.contains(&true) && !paths.moved.contains(&true) {
+        return;
+    }
+    prune(b, &cells, &slots, &dropped, &mut paths);
     let flagged = paths.flagged();
     if !flagged.contains(&true) {
         return;
@@ -644,6 +714,29 @@ mod tests {
         assert_eq!(paths.parent, [NONE, 0, 1, NONE]);
         assert_eq!(paths.moved, [false, false, true, false]);
         assert_eq!(paths.flagged(), [true, true, true, false]);
+    }
+
+    #[test]
+    fn reader_work_is_linear_and_a_field_move_needs_a_surviving_drop() {
+        for n in [100, 1000] {
+            let mut b = body(n);
+            // Known-null has removed every other drop.
+            for i in (2..b.len() - 1).step_by(6) {
+                b.tags[i] = Tag::Read;
+                b.data[i][1] = ReadMode::Copy as u32;
+            }
+            let mut paths = MovePaths::build(&b, |_| true, |_| true, &HashMap::default());
+            let slots = vec![true; b.local_ty.len()];
+            let ((), work) = crate::ir::flow::work::measure(|| {
+                prune(&mut b, &slots, &slots, &HashMap::default(), &mut paths);
+            });
+            assert_eq!(work, b.len() + 2 * slots.len() + paths.key.len());
+            let flags = paths.flagged();
+            for l in 0..n as usize {
+                assert_eq!(&flags[3 * l..3 * l + 3], &[l % 2 == 1; 3]);
+                assert_eq!(b.local_flags[l] & local_flags::UNREAD_SLOT != 0, l % 2 == 0);
+            }
+        }
     }
 
     #[test]

@@ -13,17 +13,20 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $provider1
     global.set $stack
+    local.get $provider1
+    i64.const 0
+    i64.store $heap
     i32.const 20
     call $alloc
     local.tee $provider1.vtable
@@ -32,15 +35,10 @@
     local.get $provider1.vtable
     i32.const 0
     i32.store $heap offset=4
+    local.get $provider1
     local.get $provider1.vtable
     i32.const 8
     i32.add
-    local.set $provider1.vtable
-    local.get $provider1
-    i64.const 0
-    i64.store $heap
-    local.get $provider1
-    local.get $provider1.vtable
     i32.store $heap offset=8
     local.get $provider1
     i32.const 3
@@ -48,21 +46,6 @@
     local.get $provider1
     i32.const 0
     i32.store $heap offset=16
-    local.get $provider1
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $provider1
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $provider1
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $provider1
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $provider1
-    i32.const 1
-    i32.store $heap offset=36
     local.get $provider1
     i32.const 8
     i32.add
@@ -84,15 +67,6 @@
     i32.load $heap offset=12
     local.get $provider1
     i32.load $heap offset=16
-    local.get $provider1
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $provider1
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $provider1
-    i32.const 0
-    i32.store $heap offset=16
     local.set $provider1.vtable
     local.set $xs.buffer.capacity
     local.set $xs.buffer.ptr
@@ -134,7 +108,7 @@
     call $"println[string]"
     ;; 9 |     xs := [1, 2, 3]
     local.get $provider1
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

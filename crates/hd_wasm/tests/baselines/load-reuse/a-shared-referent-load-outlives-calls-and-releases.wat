@@ -474,22 +474,25 @@
     local.get $t0
     i64.add
   )
-  (func $grow (param $n i64) (result i64) (local $alignment i32) (local $xs.buffer.ptr i32) (local $t0 i32)
+  (func $grow (param $n i64) (result i64) (local $t0 i32) (local $alignment i32) (local $xs.buffer.ptr i32)
     ;; 30 |     let mut xs: List[i64] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.const 8
     local.set $alignment
     block
@@ -498,9 +501,6 @@
       end
     end
     ;; 31 |     xs.push(n)
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t0
     ;; 30 |     let mut xs: List[i64] = []
     local.get $alignment
@@ -513,21 +513,6 @@
     i32.const 0
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
     i32.const 8
     i32.add
     i32.const 1
@@ -536,15 +521,6 @@
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     local.set $alignment
     local.tee $xs.buffer.ptr
     local.get $n
@@ -558,7 +534,7 @@
     i64.const 1
     ;; 30 |     let mut xs: List[i64] = []
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

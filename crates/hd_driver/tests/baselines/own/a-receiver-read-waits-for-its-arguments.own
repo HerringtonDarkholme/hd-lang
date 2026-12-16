@@ -119,16 +119,14 @@ fn changed_by_argument(items: List[Info]) -> usize:
 >   %2 = NewStruct [%0] : Members
 >   %3 = Box #1 #0 : ()
 >   %4 = Store [$1] %2 : ()
->   %5 = FlagSet [$1] #4 : ()
->   %13 = Block %12 : usize
+>   %11 = Block %10 : usize
     position := m.pop()
->   %6 = Ref mut local frame [$1] : &mut Members
->   %7 = Call app/main/impl Members.pop[] (%6) : usize
->   %8 = LoanEnd [%6] : ()
+>   %5 = Ref mut local frame [$1] : &mut Members
+>   %6 = Call app/main/impl Members.pop[] (%5) : usize
+>   %7 = LoanEnd [%5] : ()
     m.at(position)
->   %9 = FlagClear [$1] #4 : ()
->   %10 = Read move [$1] : Members
->   %11 = Intrinsic Empty [] : ()
->   %12 = Call app/main/impl Members.at[] (%10, %7) : usize
+>   %8 = Read move [$1] : Members
+>   %9 = Intrinsic Empty [] : ()
+>   %10 = Call app/main/impl Members.at[] (%8, %6) : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 slot

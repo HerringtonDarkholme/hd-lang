@@ -48,22 +48,28 @@
     ;; 17 |     s
     local.get $s
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
     ;; 20 |     let xs = [1.5, -2.5]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 160
+    i32.const 128
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 160
+    i32.const 128
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=64
     i32.const 24
     call $alloc
     local.tee $block
@@ -72,15 +78,10 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
+    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -88,21 +89,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.const 8
     i32.add
@@ -123,48 +109,39 @@
     i32.load $heap offset=16
     local.set $t2
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     local.get $block
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     local.get $t0
     local.get $t1
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     local.get $t2
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
     i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
     ;; 21 |     println(total(&xs))
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $total
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $"release_value[List[usize]]"
     local.get $provider0
@@ -179,31 +156,55 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
+    ;; 20 |     let xs = [1.5, -2.5]
+    local.get $t0
+    ;; 22 |     let ys: List[usize] = [1, 2]
     local.get $block
     i32.const 8
     i32.add
+    ;; 20 |     let xs = [1.5, -2.5]
+    i32.store $heap offset=72
+    ;; 22 |     let ys: List[usize] = [1, 2]
+    local.get $t0
+    i32.const 2
+    i32.store $heap offset=76
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=80
+    local.get $t0
+    i32.const 72
+    i32.add
+    i32.const 1
+    call $"impl[T] List[T].push[usize]"
+    local.get $t0
+    i32.const 72
+    i32.add
+    i32.const 2
+    call $"impl[T] List[T].push[usize]"
+    local.get $t0
+    i32.load $heap offset=72
     local.set $block
+    local.get $t0
+    i32.load $heap offset=76
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=80
+    local.set $t2
     ;; 20 |     let xs = [1.5, -2.5]
     local.get $t0
     i64.const 0
-    i64.store $heap offset=80
+    i64.store $heap offset=88
     local.get $t0
     ;; 22 |     let ys: List[usize] = [1, 2]
     local.get $block
     ;; 20 |     let xs = [1.5, -2.5]
-    i32.store $heap offset=88
+    i32.store $heap offset=96
     ;; 22 |     let ys: List[usize] = [1, 2]
     local.get $t0
-    i32.const 2
-    i32.store $heap offset=92
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=96
-    local.get $t0
-    i32.const 1
+    local.get $t1
     i32.store $heap offset=100
     local.get $t0
-    i32.const 1
+    local.get $t2
     i32.store $heap offset=104
     local.get $t0
     i32.const 1
@@ -215,77 +216,24 @@
     i32.const 1
     i32.store $heap offset=116
     local.get $t0
-    i32.const 88
-    i32.add
     i32.const 1
-    call $"impl[T] List[T].push[usize]"
-    local.get $t0
-    i32.const 88
-    i32.add
-    i32.const 2
-    call $"impl[T] List[T].push[usize]"
-    local.get $t0
-    i32.load $heap offset=88
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=92
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=96
-    local.set $t2
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=88
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=92
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=96
-    ;; 20 |     let xs = [1.5, -2.5]
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=120
-    local.get $t0
-    ;; 22 |     let ys: List[usize] = [1, 2]
-    local.get $block
-    ;; 20 |     let xs = [1.5, -2.5]
-    i32.store $heap offset=128
-    ;; 22 |     let ys: List[usize] = [1, 2]
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=132
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=136
+    i32.store $heap offset=120
     local.get $t0
     i32.const 1
-    i32.store $heap offset=140
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=144
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=148
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=152
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=156
+    i32.store $heap offset=124
     ;; 23 |     println(wrap(&ys))
     local.get $t0
-    i32.const 128
+    i32.const 96
     i32.add
     call $wrap
     local.get $t0
-    i32.const 128
+    i32.const 96
     i32.add
     call $"release_value[List[usize]]"
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 160
+    i32.const 128
     i32.add
     global.set $stack
     return_call $"println[usize]"

@@ -19,17 +19,23 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     local.get $provider1
     local.get $provider1.vtable
     i32.load $heap
@@ -45,17 +51,12 @@
     local.get $provider1.vtable
     i32.const 0
     i32.store $heap offset=4
-    local.get $provider1.vtable
-    i32.const 8
-    i32.add
-    local.set $provider1.vtable
     ;; 22 |     x := args().len()
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t0
     ;; 24 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
     local.get $provider1.vtable
+    i32.const 8
+    i32.add
     ;; 22 |     x := args().len()
     i32.store $heap offset=8
     ;; 24 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
@@ -65,21 +66,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 22 |     x := args().len()
     i32.const 0
     i32.const 0
@@ -101,15 +87,6 @@
     local.get $t0
     i32.load $heap offset=16
     local.set $t1
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     ;; 22 |     x := args().len()
     i32.const 32
     i32.const -2147483647
@@ -165,41 +142,21 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
+    ;; 22 |     x := args().len()
+    local.get $t0
+    ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
     ;; 22 |     x := args().len()
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
-    local.get $block
-    ;; 22 |     x := args().len()
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     local.get $t0
     i32.const 1
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     i32.const 0
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
+    i32.store $heap offset=40
     ;; 22 |     x := args().len()
     i32.const 0
     i32.const 0
@@ -207,29 +164,20 @@
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     local.set $block
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     local.get $block
     i32.const 640 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=32
     local.set $block
     local.get $t0
-    i32.load $heap offset=52
+    i32.load $heap offset=36
     local.set $t1
     local.get $t0
-    i32.load $heap offset=56
+    i32.load $heap offset=40
     local.set $t2
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=56
     ;; 22 |     x := args().len()
     i32.const 32
     i32.const -2147483647
@@ -283,7 +231,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 80
+    i32.const 48
     i32.add
     global.set $stack
     return_call $"println[usize]"

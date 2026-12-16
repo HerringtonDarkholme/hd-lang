@@ -3,9 +3,11 @@
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $grow (param $n i32) (result i64) (local $alignment i32) (local $xs.buffer.ptr i32) (local $xs.len i32) (local $t1 i32) (local $t2 i32) (local $sum i64) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
+  (func $grow (param $n i32) (result i64) (local $t2 i32) (local $alignment i32) (local $xs.buffer.ptr i32) (local $xs.len i32) (local $t1 i32) (local $sum i64) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
     ;; ...
     ;; 12 |     for i in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
@@ -64,50 +66,23 @@
           i32.add
           local.set $t1
           local.get $t2
-          i64.const 0
-          i64.store $heap offset=40
-          local.get $t2
           local.get $xs.buffer.ptr
-          i32.store $heap offset=48
+          i32.store $heap offset=32
           local.get $t2
           local.get $alignment
-          i32.store $heap offset=52
+          i32.store $heap offset=36
           local.get $t2
           local.get $xs.len
-          i32.store $heap offset=56
+          i32.store $heap offset=40
           local.get $t2
-          i32.const 1
-          i32.store $heap offset=60
-          local.get $t2
-          i32.const 1
-          i32.store $heap offset=64
-          local.get $t2
-          i32.const 1
-          i32.store $heap offset=68
-          local.get $t2
-          i32.const 1
-          i32.store $heap offset=72
-          local.get $t2
-          i32.const 1
-          i32.store $heap offset=76
-          local.get $t2
-          i32.const 48
+          i32.const 32
           i32.add
           local.get $t1
           call $"impl[T] List[T].reserve_for[i64]"
           local.get $t2
-          i32.load $heap offset=48
+          i32.load $heap offset=32
           local.get $t2
-          i32.load $heap offset=52
-          local.get $t2
-          i32.const 0
-          i32.store $heap offset=48
-          local.get $t2
-          i32.const 0
-          i32.store $heap offset=52
-          local.get $t2
-          i32.const 0
-          i32.store $heap offset=56
+          i32.load $heap offset=36
           local.set $alignment
           local.set $xs.buffer.ptr
           i32.const 1

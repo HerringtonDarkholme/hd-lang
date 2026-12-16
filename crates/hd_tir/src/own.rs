@@ -3854,6 +3854,31 @@ pub(crate) mod tests {
         b.finish(root, &[]).expect("verifies")
     }
 
+    /// Unlike the conditional move above, this move leaves the local
+    /// empty on every exit. No flag local or flag writes should survive.
+    #[test]
+    fn a_hooked_local_moved_unconditionally_needs_no_flag() -> Result<(), String> {
+        let mut b = flagged_after_counts(0);
+        crate::own::test_cx::run(&mut b, &Cx, &mut OwnScratch::default())?;
+        let names_local = |i: usize| b.view(b.data[i][0]).local() == Some(0);
+        assert!(
+            (0..b.len()).any(|i| b.tags[i] == Tag::Read
+                && b.data[i][1] == crate::ir::ReadMode::Move as u32
+                && names_local(i)),
+            "{}",
+            show(&b)
+        );
+        assert!(
+            !(0..b.len()).any(
+                |i| matches!(b.tags[i], Tag::FlagSet | Tag::FlagClear | Tag::Drop)
+                    && names_local(i)
+            ),
+            "{}",
+            show(&b)
+        );
+        Ok(())
+    }
+
     #[test]
     fn the_flag_pass_works_linearly_past_a_run_of_drops() {
         let work = |n| {

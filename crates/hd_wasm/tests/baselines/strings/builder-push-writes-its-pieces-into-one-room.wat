@@ -100,22 +100,28 @@
       end
     end
   )
-  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $t4 i32) (local $text.0'1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t9 i32) (local $at i32)
+  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $t0 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $t4 i32) (local $text.0'1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t9 i32) (local $at i32)
     ;; 12 |     let mut names: List[string] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.const 4
     local.set $alignment'1
     block
@@ -124,9 +130,6 @@
       end
     end
     ;; 13 |     names.push("north")
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t0
     ;; 12 |     let mut names: List[string] = []
     local.get $alignment'1
@@ -139,21 +142,6 @@
     i32.const 0
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
     i32.const 8
     i32.add
     i32.const 1
@@ -162,15 +150,6 @@
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     local.set $alignment'1
     local.tee $names.buffer.ptr
     i32.const 1
@@ -187,50 +166,23 @@
     i32.le_u
     if
       local.get $t0
-      i64.const 0
-      i64.store $heap offset=40
-      local.get $t0
       local.get $names.buffer.ptr
-      i32.store $heap offset=48
+      i32.store $heap offset=32
       local.get $t0
       local.get $alignment'1
-      i32.store $heap offset=52
+      i32.store $heap offset=36
       local.get $t0
       i32.const 1
-      i32.store $heap offset=56
+      i32.store $heap offset=40
       local.get $t0
-      i32.const 1
-      i32.store $heap offset=60
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=64
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=68
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=72
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=76
-      local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
       i32.const 2
       call $"impl[T] List[T].reserve_for[string]"
       local.get $t0
-      i32.load $heap offset=48
+      i32.load $heap offset=32
       local.get $t0
-      i32.load $heap offset=52
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=48
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=52
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=56
+      i32.load $heap offset=36
       local.set $alignment'1
       local.set $names.buffer.ptr
       i32.const 1
@@ -498,7 +450,7 @@
       end
     end
     local.get $t0
-    i32.const 80
+    i32.const 48
     i32.add
     global.set $stack
   )

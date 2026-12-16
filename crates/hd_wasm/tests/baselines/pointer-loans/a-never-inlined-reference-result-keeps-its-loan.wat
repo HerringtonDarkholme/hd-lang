@@ -384,189 +384,161 @@
     end
     local.get $value
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $p i32) (local $t9 i32) (local $t7 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $p i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 36 |     p := box(Slots { items: ["original-" + "z".repeat(40)] })
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
+      local.set $p
       local.set $t1
       local.set $t2
-      local.set $t3
-      local.get $t0
-      i64.const 0
-      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.set $t3
       local.get $t3
-      i32.store $heap
-      local.get $t4
       local.get $t2
-      i32.store $heap offset=4
-      local.get $t4
+      i32.store $heap
+      local.get $t3
       local.get $t1
+      i32.store $heap offset=4
+      local.get $t3
+      local.get $p
       i32.store $heap offset=8
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=28
-      i32.const 1
-      local.set $t1
       i32.const 732 ;; &"z"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
+      local.set $p
       local.set $t1
-      local.set $t2
       i32.const 0
       i32.const 9
       i32.add
-      local.get $t1
+      local.get $p
       i32.add
-      local.set $t3
-      local.get $t3
+      local.set $t2
+      local.get $t2
       call $rt:str
+      local.set $t4
+      local.get $t4
       local.set $t5
       local.get $t5
-      local.set $t6
-      local.get $t6
-      local.tee $t7
+      local.tee $t6
       i32.const 45
       i32.store8 $heap offset=8
-      local.get $t7
+      local.get $t6
       i64.const 7809644627822735983
       i64.store $heap align=1
-      local.get $t6
+      local.get $t5
       i32.const 9
       i32.add
-      local.set $t6
-      local.get $t6
-      local.get $t2
+      local.set $t5
+      local.get $t5
       local.get $t1
+      local.get $p
       call $rt:memory_copy/0/0
-      local.get $t6
-      local.get $t1
+      local.get $t5
+      local.get $p
       i32.add
-      local.set $t6
-      local.get $t2
+      local.set $t5
+      local.get $t1
       call $rt:release_ref'1
       i32.const 0
-      local.set $t2
+      local.set $t1
       i32.const 0
-      local.set $t1
-      local.get $t4
-      local.set $t1
-      local.get $t1
-      local.get $t5
+      local.set $p
       local.get $t3
+      local.set $p
+      local.get $p
+      local.get $t4
+      local.get $t2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t1
-      local.get $t4
+      local.set $p
+      local.get $t3
       i32.load $heap
-      local.set $t1
-      local.get $t4
+      local.set $p
+      local.get $t3
       i32.load $heap offset=4
-      local.set $t2
-      local.get $t4
+      local.set $t1
+      local.get $t3
       i32.load $heap offset=8
-      local.set $t3
-      local.get $t4
-      local.get $t8
-      i32.store $heap
-      local.get $t4
-      local.get $p
-      i32.store $heap offset=4
-      local.get $t4
-      local.get $t9
-      i32.store $heap offset=8
+      local.set $t2
       i32.const 36
       i32.const 1
       call $rt:new/class-3
-      local.set $t8
-      local.get $t8
-      local.get $t1
-      i32.store $heap
-      local.get $t8
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $t8
+      local.set $t3
       local.get $t3
+      local.get $p
+      i32.store $heap
+      local.get $t3
+      local.get $t1
+      i32.store $heap offset=4
+      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
-      local.get $t8
+      local.get $t3
       i32.const 1
       i32.store $heap offset=12
-      local.get $t8
+      local.get $t3
       i32.const 1
       i32.store $heap offset=16
-      local.get $t8
+      local.get $t3
       i32.const 1
       i32.store $heap offset=20
-      local.get $t8
+      local.get $t3
       i32.const 1
       i32.store $heap offset=24
-      local.get $t8
+      local.get $t3
       i32.const 1
       i32.store $heap offset=28
-      local.get $t8
+      local.get $t3
       i32.const 1
       i32.store $heap offset=32
-      local.get $t8
+      local.get $t3
       local.set $p
       i32.const 0
-      local.set $t8
+      local.set $t3
     ;; 37 |     println(through_call(p, p))
       local.get $p
-      local.set $t8
-      local.get $t8
+      local.set $t1
+      local.get $t1
       call $retain_known
       local.get $p
-      local.set $t9
+      local.set $t2
       i32.const 0
       local.set $p
-      local.get $t9
-      local.get $t8
+      local.get $t2
+      local.get $t1
       call $through_call
-      local.set $t8
       local.set $p
+      local.set $t1
+      local.get $t1
       local.get $p
-      local.get $t8
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     ;; 36 |     p := box(Slots { items: ["original-" + "z".repeat(40)] })
     end
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

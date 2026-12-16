@@ -17,22 +17,31 @@
     i32.const 1
     i32.add
   )
-  (func $moved (param $size i32) (result i32) (local $block i32) (local $t0 i32)
+  (func $moved (param $size i32) (result i32) (local $t0 i32) (local $block i32)
     ;; 23 |     items := [size, size]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
     local.tee $block
@@ -51,9 +60,6 @@
     local.get $size
     i32.store $heap offset=4
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
     local.get $block
     i32.store $heap offset=8
     ;; 24 |     run(fn() -> usize: items.len())
@@ -68,21 +74,6 @@
     ;; 24 |     run(fn() -> usize: items.len())
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
     i32.const 8
     i32.add
     call $"unique[List[i32]]"
@@ -92,15 +83,6 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     local.tee $size
     ;; 23 |     items := [size, size]
     call $rt:release_spilled
@@ -108,7 +90,7 @@
     local.get $size
     ;; 23 |     items := [size, size]
     local.get $t0
-    i32.const 120
+    i32.const 72
     i32.add
     global.set $stack
   )
@@ -117,17 +99,20 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -199,6 +184,8 @@
     i32.const 1
     i32.add
     i32.store $heap offset=16
+    ;; 16 |     let mut kept = items
+    local.get $t0
     ;; 18 |     copy := kept.clone()
     local.get $t0
     i32.const 8
@@ -206,14 +193,6 @@
     call $"impl[T < Clone] Clone for List[T].clone[i32]"
     local.set $items.buffer.ptr
     local.set $items.buffer.capacity
-    local.set $items.len
-    ;; 16 |     let mut kept = items
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    ;; 19 |     n := run(fn() -> usize: copy.len())
-    local.get $items.len
     ;; 16 |     let mut kept = items
     i32.store $heap offset=48
     ;; 19 |     n := run(fn() -> usize: copy.len())
@@ -224,21 +203,6 @@
     local.get $items.buffer.ptr
     i32.store $heap offset=56
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
     i32.const 48
     i32.add
     call $"unique[List[i32]]"
@@ -248,15 +212,6 @@
     i32.load $heap offset=52
     local.get $t0
     i32.load $heap offset=56
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=56
     local.tee $items.buffer.ptr
     local.set $items.buffer.capacity
     ;; 20 |     n + kept.len()
@@ -274,7 +229,7 @@
     i32.add
     ;; 16 |     let mut kept = items
     local.get $t0
-    i32.const 80
+    i32.const 64
     i32.add
     global.set $stack
   )

@@ -16,17 +16,20 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -70,17 +73,12 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
-    i32.const 8
-    i32.add
-    local.set $block
     ;; 12 |     let mut held = xs.clone()
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     local.get $t0
     ;; 13 |     held = [xs[0]]
     local.get $block
+    i32.const 8
+    i32.add
     ;; 12 |     let mut held = xs.clone()
     i32.store $heap offset=48
     ;; 13 |     held = [xs[0]]
@@ -90,21 +88,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
     i32.const 0
     local.get $t0
     i32.load $heap offset=16
@@ -156,22 +139,13 @@
     i32.load $heap offset=52
     local.get $t0
     i32.load $heap offset=56
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=56
     ;; 12 |     let mut held = xs.clone()
     local.get $held.buffer.ptr
     local.get $held.buffer.capacity
     local.get $held.len
     call $rt:release_spilled
     local.get $t0
-    i32.const 80
+    i32.const 64
     i32.add
     global.set $stack
   )

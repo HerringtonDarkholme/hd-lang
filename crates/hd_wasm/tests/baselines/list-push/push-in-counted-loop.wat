@@ -3,10 +3,67 @@
   (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $fill (param $n i32) (result i32 i32 i32) (local $alignment i32) (local $flags.buffer.capacity i32) (local $flags.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $fill (param $n i32) (result i32 i32 i32) (local $t2 i32) (local $alignment i32) (local $flags.buffer.capacity i32) (local $flags.len i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     ;; 6 |     for _ in 0..n:
+    i32.const 0
+    local.set $t0
     block
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      local.get $flags.len
+      i64.extend_i32_u
+      local.get $n
+      local.get $t0
+      i32.sub
+      i64.extend_i32_u
+      i64.add
+      local.get $flags.buffer.capacity
+      i64.extend_i32_u
+      i64.le_u
+      i32.and
+      local.get $flags.len
+      i64.extend_i32_u
+      local.get $n
+      local.get $t0
+      i32.sub
+      i64.extend_i32_u
+      i64.add
+      i64.const 1
+      i64.mul
+      local.get $alignment
+      i64.extend_i32_u
+      i64.add
+      memory.size $heap
+      i64.extend_i32_u
+      i64.const 16
+      i64.shl
+      i64.lt_u
+      i32.and
+      if
+        local.get $alignment
+        local.get $flags.len
+        i32.const 1
+        i32.mul
+        i32.add
+        i32.const 1
+        local.get $n
+        local.get $t0
+        i32.sub
+        i32.const 1
+        i32.mul
+        memory.fill $heap
+        local.get $flags.len
+        local.get $n
+        local.get $t0
+        i32.sub
+        i32.add
+        local.set $flags.len
+        local.get $n
+        local.set $t0
+        br 1
+      end
       loop
         local.get $t0
         local.get $n
@@ -40,9 +97,6 @@
           i32.add
           local.set $t1
           local.get $t2
-          i64.const 0
-          i64.store $heap
-          local.get $t2
           local.get $alignment
           i32.store $heap offset=8
           local.get $t2
@@ -52,21 +106,6 @@
           local.get $flags.len
           i32.store $heap offset=16
           local.get $t2
-          i32.const 1
-          i32.store $heap offset=20
-          local.get $t2
-          i32.const 1
-          i32.store $heap offset=24
-          local.get $t2
-          i32.const 1
-          i32.store $heap offset=28
-          local.get $t2
-          i32.const 1
-          i32.store $heap offset=32
-          local.get $t2
-          i32.const 1
-          i32.store $heap offset=36
-          local.get $t2
           i32.const 8
           i32.add
           local.get $t1
@@ -75,15 +114,6 @@
           i32.load $heap offset=8
           local.get $t2
           i32.load $heap offset=12
-          local.get $t2
-          i32.const 0
-          i32.store $heap offset=8
-          local.get $t2
-          i32.const 0
-          i32.store $heap offset=12
-          local.get $t2
-          i32.const 0
-          i32.store $heap offset=16
           local.set $flags.buffer.capacity
           local.set $alignment
         end

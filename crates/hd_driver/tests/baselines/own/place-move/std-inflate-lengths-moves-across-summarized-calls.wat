@@ -17,22 +17,31 @@
   (import "fixture" "std/compress.inflate/NEED_INPUT" (global $std/compress.inflate/NEED_INPUT (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $main (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
     ;; 14 |     packed := compress.compress([1u8, 2u8, 3u8], .Deflate)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.const 11
     call $alloc
     local.tee $block
@@ -75,26 +84,32 @@
     ;; 14 |     packed := compress.compress([1u8, 2u8, 3u8], .Deflate)
     call $rt:release_spilled'1
     local.get $t0
-    i32.const 120
+    i32.const 72
     i32.add
     global.set $stack
   )
-  (func $"impl Inflater.dynamic_tables" (param $t1 i32) (result i32 i32 i64) (local $t8 i32) (local $t7 i32) (local $t6 i64) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t0 i32) (local $t12 i32) (local $t13 i32) (local $t15 i64) (local $t14 i32)
+  (func $"impl Inflater.dynamic_tables" (param $t1 i32) (result i32 i32 i64) (local $t0 i32) (local $t8 i32) (local $t7 i32) (local $t6 i64) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t15 i64) (local $t14 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     block
       block
         block
@@ -242,6 +257,7 @@
           br 1
         end
       end
+      local.get $t0
       local.get $t1
       i32.const 84
       i32.add
@@ -263,12 +279,6 @@
       i32.store $heap offset=8
       local.set $t9
       local.set $t10
-      local.set $t11
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      local.get $t11
       i32.store $heap offset=8
       local.get $t0
       local.get $t10
@@ -276,21 +286,6 @@
       local.get $t0
       local.get $t9
       i32.store $heap offset=16
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=36
       block
         loop
           local.get $t0
@@ -387,15 +382,6 @@
             local.get $t0
             i32.load $heap offset=16
             local.set $t14
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=8
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=12
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=16
             local.get $t1
             i32.const 84
             i32.add
@@ -480,15 +466,6 @@
         local.get $t0
         i32.load $heap offset=16
         local.set $t4
-        local.get $t0
-        i32.const 0
-        i32.store $heap offset=8
-        local.get $t0
-        i32.const 0
-        i32.store $heap offset=12
-        local.get $t0
-        i32.const 0
-        i32.store $heap offset=16
         local.get $t1
         i32.const 84
         i32.add
@@ -552,6 +529,7 @@
           br 1
         end
       end
+      local.get $t0
       local.get $t1
       i32.const 60
       i32.add
@@ -573,34 +551,13 @@
       i32.store $heap offset=8
       local.set $t9
       local.set $t10
-      local.set $t11
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=40
-      local.get $t0
-      local.get $t11
-      i32.store $heap offset=48
+      i32.store $heap offset=32
       local.get $t0
       local.get $t10
-      i32.store $heap offset=52
+      i32.store $heap offset=36
       local.get $t0
       local.get $t9
-      i32.store $heap offset=56
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=60
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=64
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=68
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=72
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=76
+      i32.store $heap offset=40
       block
         loop
           local.get $t0
@@ -611,7 +568,7 @@
           br_if 1
           local.get $t1
           local.get $t0
-          i32.const 48
+          i32.const 32
           i32.add
           call $"impl Inflater.symbol"
           local.tee $t9
@@ -627,15 +584,6 @@
             local.get $t0
             i32.load $heap offset=16
             local.set $t14
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=8
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=12
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=16
             local.get $t1
             i32.const 84
             i32.add
@@ -656,23 +604,14 @@
             i32.store $heap offset=8
             call $rt:release_spilled'2
             local.get $t0
-            i32.load $heap offset=48
+            i32.load $heap offset=32
             local.set $t4
             local.get $t0
-            i32.load $heap offset=52
+            i32.load $heap offset=36
             local.set $t13
             local.get $t0
-            i32.load $heap offset=56
+            i32.load $heap offset=40
             local.set $t14
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=48
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=52
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=56
             local.get $t1
             i32.const 60
             i32.add
@@ -710,15 +649,6 @@
             local.get $t0
             i32.load $heap offset=16
             local.set $t4
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=8
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=12
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=16
             local.get $t1
             i32.const 84
             i32.add
@@ -739,23 +669,14 @@
             i32.store $heap offset=8
             call $rt:release_spilled'2
             local.get $t0
-            i32.load $heap offset=48
+            i32.load $heap offset=32
             local.set $t7
             local.get $t0
-            i32.load $heap offset=52
+            i32.load $heap offset=36
             local.set $t8
             local.get $t0
-            i32.load $heap offset=56
+            i32.load $heap offset=40
             local.set $t4
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=48
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=52
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=56
             local.get $t1
             i32.const 60
             i32.add
@@ -883,15 +804,6 @@
               local.get $t0
               i32.load $heap offset=16
               local.set $t4
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=8
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=12
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=16
               local.get $t1
               i32.const 84
               i32.add
@@ -912,23 +824,14 @@
               i32.store $heap offset=8
               call $rt:release_spilled'2
               local.get $t0
-              i32.load $heap offset=48
+              i32.load $heap offset=32
               local.set $t7
               local.get $t0
-              i32.load $heap offset=52
+              i32.load $heap offset=36
               local.set $t8
               local.get $t0
-              i32.load $heap offset=56
+              i32.load $heap offset=40
               local.set $t4
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=48
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=52
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=56
               local.get $t1
               i32.const 60
               i32.add
@@ -1065,15 +968,6 @@
             local.get $t0
             i32.load $heap offset=16
             local.set $t14
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=8
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=12
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=16
             local.get $t1
             i32.const 84
             i32.add
@@ -1094,23 +988,14 @@
             i32.store $heap offset=8
             call $rt:release_spilled'2
             local.get $t0
-            i32.load $heap offset=48
+            i32.load $heap offset=32
             local.set $t4
             local.get $t0
-            i32.load $heap offset=52
+            i32.load $heap offset=36
             local.set $t13
             local.get $t0
-            i32.load $heap offset=56
+            i32.load $heap offset=40
             local.set $t14
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=48
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=52
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=56
             local.get $t1
             i32.const 60
             i32.add
@@ -1172,15 +1057,6 @@
             local.get $t0
             i32.load $heap offset=16
             local.set $t4
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=8
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=12
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=16
             local.get $t1
             i32.const 84
             i32.add
@@ -1201,23 +1077,14 @@
             i32.store $heap offset=8
             call $rt:release_spilled'2
             local.get $t0
-            i32.load $heap offset=48
+            i32.load $heap offset=32
             local.set $t7
             local.get $t0
-            i32.load $heap offset=52
+            i32.load $heap offset=36
             local.set $t8
             local.get $t0
-            i32.load $heap offset=56
+            i32.load $heap offset=40
             local.set $t4
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=48
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=52
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=56
             local.get $t1
             i32.const 60
             i32.add
@@ -1315,23 +1182,14 @@
         end
       end
       local.get $t0
-      i32.load $heap offset=48
+      i32.load $heap offset=32
       local.set $t7
       local.get $t0
-      i32.load $heap offset=52
+      i32.load $heap offset=36
       local.set $t8
       local.get $t0
-      i32.load $heap offset=56
+      i32.load $heap offset=40
       local.set $t13
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=48
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=52
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=56
       local.get $t1
       i32.const 60
       i32.add
@@ -1383,15 +1241,6 @@
       local.get $t0
       i32.load $heap offset=16
       local.set $t4
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=8
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=16
       local.get $t1
       i32.const 84
       i32.add
@@ -1441,7 +1290,7 @@
     local.get $t7
     local.get $t6
     local.get $t0
-    i32.const 80
+    i32.const 48
     i32.add
     global.set $stack
   )

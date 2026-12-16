@@ -305,7 +305,7 @@ impl Em<'_, '_, '_> {
         }
         if let (PlaceRoot::Local(id), true) = (p.root, p.proj.is_empty()) {
             let (l, t) = (id.idx(), self.b.local_ty[id.idx()]);
-            if self.is_cell(l) && self.counted(t) {
+            if self.is_cell(l) && self.counted(t) && !self.unread_slot(l) {
                 let (m, c) = (self.cell_mem(l)?, self.cell_of(id)?);
                 let all = Part {
                     first: 0,

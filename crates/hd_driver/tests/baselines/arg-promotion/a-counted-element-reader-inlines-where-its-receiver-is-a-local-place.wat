@@ -12,22 +12,25 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $local (param $n i32) (result i32) (local $block i32) (local $t0 i32) (local $tape.names.buffer.capacity i32) (local $tape.names.len i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
+  (func $local (param $n i32) (result i32) (local $t0 i32) (local $block i32) (local $tape.names.buffer.capacity i32) (local $tape.names.len i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
     ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.const 24
     call $alloc
     local.tee $block
@@ -36,15 +39,10 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
+    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -52,21 +50,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.load $heap offset=16
     local.set $block
@@ -174,15 +157,6 @@
     local.get $t0
     i32.load $heap offset=16
     local.set $tape.names.len
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     i32.const 0
     local.set $tape.at
     ;; 26 |     for i in 0..n:
@@ -258,7 +232,7 @@
     local.get $total
     ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -455,22 +429,28 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $local (param $n i32) (result i32) (local $block i32) (local $t0 i32) (local $tape.names.buffer.ptr i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
+  (func $local (param $n i32) (result i32) (local $t0 i32) (local $block i32) (local $tape.names.buffer.ptr i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
     ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.const 24
     call $alloc
     local.tee $block
@@ -577,7 +557,7 @@
     local.get $total
     ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     local.get $t0
-    i32.const 80
+    i32.const 48
     i32.add
     global.set $stack
   )

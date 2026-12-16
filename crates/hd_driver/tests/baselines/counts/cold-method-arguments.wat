@@ -637,20 +637,26 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 96
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 96
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
@@ -663,17 +669,12 @@
     local.get $block'1
     i32.const 0
     i32.store $heap offset=4
-    local.get $block'1
-    i32.const 8
-    i32.add
-    local.set $block'1
     ;; 25 |     reader := Reader { padding: 0 }
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     local.get $t0
     ;; 26 |     _ := block_on(known(&reader, ["known"]))
     local.get $block'1
+    i32.const 8
+    i32.add
     ;; 25 |     reader := Reader { padding: 0 }
     i32.store $heap offset=24
     ;; 26 |     _ := block_on(known(&reader, ["known"]))
@@ -683,21 +684,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
     local.get $t0
     i32.const 24
     i32.add
@@ -713,15 +699,6 @@
     local.get $t0
     i32.load $heap offset=32
     local.set $t2
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=32
     call $rt:forbid_check
     i32.const 0
     local.get $t0
@@ -799,65 +776,36 @@
     local.get $block'2
     i32.const 0
     i32.store $heap offset=4
+    ;; 25 |     reader := Reader { padding: 0 }
+    local.get $t0
+    ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
     local.get $block'2
     i32.const 8
     i32.add
-    local.set $block'2
     ;; 25 |     reader := Reader { padding: 0 }
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=56
-    local.get $t0
-    ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
-    local.get $block'2
-    ;; 25 |     reader := Reader { padding: 0 }
-    i32.store $heap offset=64
+    i32.store $heap offset=48
     ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
     local.get $t0
     i32.const 1
-    i32.store $heap offset=68
+    i32.store $heap offset=52
     local.get $t0
     i32.const 0
-    i32.store $heap offset=72
+    i32.store $heap offset=56
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=88
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=92
-    local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     i32.const 729 ;; &"dynamic"
     i32.const 7
     call $"impl[T] List[T].push[string]"
     local.get $t0
-    i32.load $heap offset=64
+    i32.load $heap offset=48
     local.set $block'2
     local.get $t0
-    i32.load $heap offset=68
+    i32.load $heap offset=52
     local.set $t1
     local.get $t0
-    i32.load $heap offset=72
+    i32.load $heap offset=56
     local.set $t2
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=72
     call $rt:forbid_check
     i32.const 0
     local.get $block'1
@@ -916,7 +864,7 @@
       end
     end
     local.get $t0
-    i32.const 96
+    i32.const 64
     i32.add
     global.set $stack
   )

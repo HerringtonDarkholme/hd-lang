@@ -95,44 +95,42 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   %1 = Intrinsic Empty [] : ()
 >   %2 = Box #2 #0 : ()
 >   %3 = Store [$2] %0 : ()
->   %4 = FlagSet [$2] #10 : ()
->   %21 = Box #8 #1 : ()
->   %27 = Block %26 : Owner
+>   %19 = Box #8 #1 : ()
+>   %25 = Block %24 : Owner
     s.at = 0
->   %5 = Store [$2 .at] 0:usize : ()
+>   %4 = Store [$2 .at] 0:usize : ()
     s.mutate()
->   %6 = Ref mut local frame [$2] : &mut Record
->   %7 = Call std/rt_tests.stage_case/impl Record.mutate[] (%6) : ()
->   %8 = LoanEnd [%6] : ()
+>   %5 = Ref mut local frame [$2] : &mut Record
+>   %6 = Call std/rt_tests.stage_case/impl Record.mutate[] (%5) : ()
+>   %7 = LoanEnd [%5] : ()
     start := s.at
->   %9 = Read copy [$2 .at] : usize
+>   %8 = Read copy [$2 .at] : usize
     Owner {
->   %26 = NewStruct [%11 %9 %13 1:bool 0:usize %14 %15 0:usize %16 %25] : Owner
+>   %24 = NewStruct [%9 %8 %11 1:bool 0:usize %12 %13 0:usize %14 %23] : Owner
         inner: s,
->   %10 = FlagClear [$2] #10 : ()
->   %11 = Read move [$2] : Record
->   %12 = Intrinsic Empty [] : ()
+>   %9 = Read move [$2] : Record
+>   %10 = Intrinsic Empty [] : ()
         at: start,
         entry: root,
->   %13 = Read copy [$1] : usize
+>   %11 = Read copy [$1] : usize
         present: true,
         depth: 0,
         steps: [],
->   %14 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
+>   %12 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
         names: [],
->   %15 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
+>   %13 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
         open: 0,
         frames: [],
->   %16 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %14 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
         facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
->   %17 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (0:usize) : List[*dyn Inspectable]
->   %18 = Store [$7] %17 : ()
->   %19 = Read move [$7] : List[*dyn Inspectable]
->   %20 = Intrinsic Empty [] : ()
->   %22 = Store [$8] %19 : ()
->   %23 = Ref take mut [$8] : *mut List[*dyn Inspectable]
->   %24 = Coerce %23 [Weaken -] : *List[*dyn Inspectable]
->   %25 = NewStruct [%24] : Facts
+>   %15 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (0:usize) : List[*dyn Inspectable]
+>   %16 = Store [$7] %15 : ()
+>   %17 = Read move [$7] : List[*dyn Inspectable]
+>   %18 = Intrinsic Empty [] : ()
+>   %20 = Store [$8] %17 : ()
+>   %21 = Ref take mut [$8] : *mut List[*dyn Inspectable]
+>   %22 = Coerce %21 [Weaken -] : *List[*dyn Inspectable]
+>   %23 = NewStruct [%22] : Facts
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot, $8 cell
     }
@@ -252,44 +250,42 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   %1 = Intrinsic Empty [] : ()
 >   %2 = Box #2 #0 : ()
 >   %3 = Store [$2] %0 : ()
->   %4 = FlagSet [$2] #10 : ()
->   %21 = Box #8 #1 : ()
->   %27 = Block %26 : Owner
+>   %19 = Box #8 #1 : ()
+>   %25 = Block %24 : Owner
     s.at = 0
->   %5 = Store [$2 .at] 0:usize : ()
+>   %4 = Store [$2 .at] 0:usize : ()
     s.mutate()
->   %6 = Ref mut local frame [$2] : &mut Record
->   %7 = Call std/rt_tests.stage_case/impl Record.mutate[] (%6) : ()
->   %8 = LoanEnd [%6] : ()
+>   %5 = Ref mut local frame [$2] : &mut Record
+>   %6 = Call std/rt_tests.stage_case/impl Record.mutate[] (%5) : ()
+>   %7 = LoanEnd [%5] : ()
     start := s.at
->   %9 = Read copy [$2 .at] : usize
+>   %8 = Read copy [$2 .at] : usize
     Owner {
->   %26 = NewStruct [%11 %9 %13 1:bool 0:usize %14 %15 0:usize %16 %25] : Owner
+>   %24 = NewStruct [%9 %8 %11 1:bool 0:usize %12 %13 0:usize %14 %23] : Owner
         inner: s,
->   %10 = FlagClear [$2] #10 : ()
->   %11 = Read move [$2] : Record
->   %12 = Intrinsic Empty [] : ()
+>   %9 = Read move [$2] : Record
+>   %10 = Intrinsic Empty [] : ()
         at: start,
         entry: root,
->   %13 = Read copy [$1] : usize
+>   %11 = Read copy [$1] : usize
         present: true,
         depth: 0,
         steps: [],
->   %14 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
+>   %12 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
         names: [],
->   %15 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
+>   %13 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
         open: 0,
         frames: [],
->   %16 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %14 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
         facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
->   %17 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (0:usize) : List[*dyn Inspectable]
->   %18 = Store [$7] %17 : ()
->   %19 = Read move [$7] : List[*dyn Inspectable]
->   %20 = Intrinsic Empty [] : ()
->   %22 = Store [$8] %19 : ()
->   %23 = Ref take mut [$8] : *mut List[*dyn Inspectable]
->   %24 = Coerce %23 [Weaken -] : *List[*dyn Inspectable]
->   %25 = NewStruct [%24] : Facts
+>   %15 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (0:usize) : List[*dyn Inspectable]
+>   %16 = Store [$7] %15 : ()
+>   %17 = Read move [$7] : List[*dyn Inspectable]
+>   %18 = Intrinsic Empty [] : ()
+>   %20 = Store [$8] %17 : ()
+>   %21 = Ref take mut [$8] : *mut List[*dyn Inspectable]
+>   %22 = Coerce %21 [Weaken -] : *List[*dyn Inspectable]
+>   %23 = NewStruct [%22] : Facts
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot, $8 cell
     }

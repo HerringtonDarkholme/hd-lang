@@ -15,20 +15,18 @@ fn size(p: Ptr[List[i32]]) -> usize:
 >   %1 = Read move [ptr %0] : List[i32]
 >   %2 = Box #1 #0 : ()
 >   %3 = Store [$1] %1 : ()
->   %4 = FlagSet [$1] #3 : ()
->   %16 = Block %15 : usize
+>   %14 = Block %13 : usize
     n := xs.len()
->   %5 = Ref local frame [$1] : &List[i32]
->   %6 = Call std/collections.list/impl[T] List[T].len[i32] (%5) : usize
->   %7 = LoanEnd [%5] : ()
->   %8 = Store [$2] %6 : ()
+>   %4 = Ref local frame [$1] : &List[i32]
+>   %5 = Call std/collections.list/impl[T] List[T].len[i32] (%4) : usize
+>   %6 = LoanEnd [%4] : ()
+>   %7 = Store [$2] %5 : ()
     p.write(xs)
->   %9 = Read copy [$0] : Ptr[List[i32]]
->   %10 = FlagClear [$1] #3 : ()
->   %11 = Read move [$1] : List[i32]
->   %12 = Intrinsic Empty [] : ()
->   %13 = Store [ptr %9] %11 : ()
->   %14 = Release %13 Operation #3 : ()
+>   %8 = Read copy [$0] : Ptr[List[i32]]
+>   %9 = Read move [$1] : List[i32]
+>   %10 = Intrinsic Empty [] : ()
+>   %11 = Store [ptr %8] %9 : ()
+>   %12 = Release %11 Operation #3 : ()
     n
->   %15 = Read copy [$2] : usize
+>   %13 = Read copy [$2] : usize
 >   storage sub 0: $1 slot

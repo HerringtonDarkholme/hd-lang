@@ -390,10 +390,10 @@ fn counted(n: usize) -> usize:
 >   local $8 value: usize [:= read assigned]
 >   local $9 value: usize [:= read assigned]
 >   local $10 self: Range[usize] [read]
->   local $13 $temporary_owner: bool [read assigned]
+>   local $12 $temporary_owner: bool [read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %17 = Box #2 #0 : ()
->   %117 = Block %116 : usize
+>   %115 = Block %114 : usize
     for i in 0..n:
 >   %1 = Read copy [$0] : usize
 >   %2 = NewStruct [0:usize %1 0:bool] : Range[usize]
@@ -462,54 +462,52 @@ fn counted(n: usize) -> usize:
 >   %66 = Block - : usize?
 >   %67 = Scope %66 [] : usize?
 >   %69 = Box #5 #0 : ()
->   %78 = Box #6 #0 : ()
+>   %76 = Box #6 #0 : ()
+>   %98 = Block - : ()
+>   %99 = Break L0 - : never
 >   %100 = Block - : ()
->   %101 = Break L0 - : never
->   %102 = Block - : ()
->   %103 = Read copy [%67 as #1 .0] : usize
->   %104 = Store [$4] %103 : ()
->   %110 = Block - : never
->   %111 = Match %67 [%110 %100 %102] : ()
->   %112 = Block - : ()
->   %113 = Loop %112 - : ()
->   %114 = LoanEnd [$3] : ()
->   %115 = Drop [$2] : ()
+>   %101 = Read copy [%67 as #1 .0] : usize
+>   %102 = Store [$4] %101 : ()
+>   %108 = Block - : never
+>   %109 = Match %67 [%108 %98 %100] : ()
+>   %110 = Block - : ()
+>   %111 = Loop %110 - : ()
+>   %112 = LoanEnd [$3] : ()
+>   %113 = Drop [$2] : ()
         let mut xs: List[string] = ["a"]
 >   %68 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (1:usize) : List[string]
 >   %70 = Store [$5] %68 : ()
->   %71 = FlagSet [$5] #12 : ()
->   %72 = Ref mut local frame [$5] : &mut List[string]
->   %73 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%72, "a") : ()
->   %74 = LoanEnd [%72] : ()
->   %75 = FlagClear [$5] #12 : ()
->   %76 = Read move [$5] : List[string]
->   %77 = Intrinsic Empty [] : ()
->   %79 = Store [$6] %76 : ()
->   %80 = FlagSet [$6] #13 : ()
+>   %71 = Ref mut local frame [$5] : &mut List[string]
+>   %72 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%71, "a") : ()
+>   %73 = LoanEnd [%71] : ()
+>   %74 = Read move [$5] : List[string]
+>   %75 = Intrinsic Empty [] : ()
+>   %77 = Store [$6] %74 : ()
+>   %78 = FlagSet [$6] #12 : ()
         grow(&mut xs)
->   %81 = Ref mut local frame [$6] : &mut List[string]
->   %82 = Call std/rt_tests.stage_case/grow[] (%81) : ()
->   %83 = LoanEnd [%81] : ()
+>   %79 = Ref mut local frame [$6] : &mut List[string]
+>   %80 = Call std/rt_tests.stage_case/grow[] (%79) : ()
+>   %81 = LoanEnd [%79] : ()
         if i % 2 == 0:
->   %84 = Read copy [$4] : usize
->   %85 = Prim Rem [%84 2:usize] : usize
->   %86 = Prim Eq [%85 0:usize] : bool
->   %95 = If %86 [%94 -] : ()
->   %96 = Read copy [$13] : bool
->   %97 = Drop [$6] : ()
->   %98 = Block - : ()
->   %99 = If %96 [%98 -] : ()
+>   %82 = Read copy [$4] : usize
+>   %83 = Prim Rem [%82 2:usize] : usize
+>   %84 = Prim Eq [%83 0:usize] : bool
+>   %93 = If %84 [%92 -] : ()
+>   %94 = Read copy [$12] : bool
+>   %95 = Drop [$6] : ()
+>   %96 = Block - : ()
+>   %97 = If %94 [%96 -] : ()
             total = total + eat(xs)
->   %87 = Read copy [$1] : usize
->   %88 = FlagClear [$6] #13 : ()
->   %89 = Read move [$6] : List[string]
->   %90 = Intrinsic Empty [] : ()
->   %91 = Call std/rt_tests.stage_case/eat[] (%89) : usize
->   %92 = Prim Add [%87 %91] : usize
->   %93 = Store [$1] %92 : ()
->   %94 = Block - : ()
+>   %85 = Read copy [$1] : usize
+>   %86 = FlagClear [$6] #12 : ()
+>   %87 = Read move [$6] : List[string]
+>   %88 = Intrinsic Empty [] : ()
+>   %89 = Call std/rt_tests.stage_case/eat[] (%87) : usize
+>   %90 = Prim Add [%85 %89] : usize
+>   %91 = Store [$1] %90 : ()
+>   %92 = Block - : ()
     total
->   %116 = Read copy [$1] : usize
+>   %114 = Read copy [$1] : usize
 >   storage sub 0: $2 slot, $5 slot, $6 slot
 
 fn parameter(mut held: Held, early: bool) -> usize:

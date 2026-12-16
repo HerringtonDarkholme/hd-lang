@@ -84,11 +84,20 @@ impl Em<'_, '_, '_> {
         self.cells.contains_key(&l)
     }
 
+    /// Only a final frame slot qualifies. Storage settlement can turn
+    /// a provisional slot into a heap cell with independent drop glue.
+    pub(super) fn unread_slot(&self, l: usize) -> bool {
+        self.b.local_flags[l] & local_flags::UNREAD_SLOT != 0 && self.slots.contains_key(&l)
+    }
+
     /// The layout of the value in local `l`'s cell, and its counted
     /// references.
     pub(super) fn cell_mem(&self, l: usize) -> StageResult<Mem> {
         let t = self.b.local_ty[l];
         let mut m = mem_of(self.pool(), self.env(), t)?;
+        if self.unread_slot(l) {
+            return Ok(m);
+        }
         let flags = self.cell_layout(t).map_or(0, |cell| cell.paths.len());
         if flags != 0 {
             m.align = m.align.max(4);
@@ -181,7 +190,7 @@ impl Em<'_, '_, '_> {
         self.f.reason = was;
         let at = self.make_cell(LocalId::from_raw(local), kind)?;
         // A payload nothing releases needs no clearing.
-        if w & box_word::ZERO != 0 && self.needs_drop(self.b.local_ty[l]) {
+        if w & box_word::ZERO != 0 && !self.unread_slot(l) && self.needs_drop(self.b.local_ty[l]) {
             ledger!("cell/made-at-entry-unused");
             let zero = self.zero_src(l)?;
             self.fill_cell(LocalId::from_raw(local), at, &zero, Some(false))?;
@@ -218,10 +227,10 @@ impl Em<'_, '_, '_> {
         ls.sort_stable();
         let mut size = if framed { crate::task::F_SAVED } else { 0 };
         for l in ls {
-            let m = self.cell_mem(l)?;
             let at = size + crate::module::HEADER;
-            size = (at + m.size).next_multiple_of(8);
             self.slots.insert(l, at);
+            let m = self.cell_mem(l)?;
+            size = (at + m.size).next_multiple_of(8);
         }
         if framed {
             self.susp_slots = size;
@@ -286,6 +295,33 @@ impl Em<'_, '_, '_> {
         Ok(())
     }
 
+    /// A stack slot has the same address and balanced borrows each
+    /// time around a loop. Initialize its header once at frame entry.
+    /// cost: one walk in the storage table's local order.
+    pub(super) fn init_slot_headers(&mut self, slots: &[usize]) {
+        if self.susp_slots == 0 {
+            for &l in slots {
+                if self.unread_slot(l)
+                    && let Some(base) = self.frame_base()
+                {
+                    self.slot_header(base, self.slots[&l]);
+                }
+            }
+        }
+    }
+
+    fn slot_header(&mut self, base: u32, off: u32) {
+        // A zero count word and a zero descriptor word: a `*T` that
+        // reaches the slot reads its borrow state there (§23.4).
+        self.f.get(base);
+        self.f.op(I::I64Const(0));
+        self.f.op(I::I64Store(crate::module::mem(
+            crate::module::HEAP,
+            u64::from(off - crate::module::HEADER),
+            3,
+        )));
+    }
+
     /// A new cell of kind `kind` for local `l`, in a fresh local: a heap
     /// cell, its frame slot, or its static data. Its payload is unwritten.
     fn make_cell(&mut self, l: LocalId, kind: Storage) -> StageResult<u32> {
@@ -295,15 +331,9 @@ impl Em<'_, '_, '_> {
             && let Some(base) = self.frame_base()
         {
             ledger!(if self.susp_slots != 0 => "cell-made/susp-frame-slot" else "cell-made/stack-slot");
-            // A zero count word and a zero descriptor word: a `*T` that
-            // reaches the slot reads its borrow state there (§23.4).
-            self.f.get(base);
-            self.f.op(I::I64Const(0));
-            self.f.op(I::I64Store(crate::module::mem(
-                crate::module::HEAP,
-                u64::from(off - crate::module::HEADER),
-                3,
-            )));
+            if self.susp_slots != 0 || !self.unread_slot(l.idx()) {
+                self.slot_header(base, off);
+            }
             self.f.get(base);
             self.f.u32(off);
             self.f.op(I::I32Add);
@@ -342,7 +372,7 @@ impl Em<'_, '_, '_> {
             offset: 0,
         };
         self.store_part(at, &m, part, src)?;
-        self.init_cell_drop(at, self.b.local_ty[l.idx()], init);
+        self.init_cell_drop(at, l, init);
         Ok(())
     }
 
@@ -396,7 +426,7 @@ impl Em<'_, '_, '_> {
         if self.placed.contains_key(&v) && self.written.contains(&v) {
             let at = self.cell_of(l)?;
             let init = (!self.flagged(l.idx())).then_some(true);
-            self.init_cell_drop(at, self.b.local_ty[l.idx()], init);
+            self.init_cell_drop(at, l, init);
             return Ok(());
         }
         // The value in the cell's layout, with the count the cell takes.

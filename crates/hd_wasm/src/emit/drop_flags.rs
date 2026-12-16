@@ -314,9 +314,10 @@ impl Em<'_, '_, '_> {
 
     /// Sets every slot of a new cell at `at`: whole when `init` is
     /// true, empty when false, and none for `None`.
-    pub(super) fn init_cell_drop(&mut self, at: u32, ty: Ty, init: Option<bool>) {
+    pub(super) fn init_cell_drop(&mut self, at: u32, l: LocalId, init: Option<bool>) {
         if let Some(live) = init
-            && let Some(cell) = self.cell_layout(ty)
+            && !self.unread_slot(l.idx())
+            && let Some(cell) = self.cell_layout(self.b.local_ty[l.idx()])
         {
             self.cell_statement(at, &cell, &[], live);
         }

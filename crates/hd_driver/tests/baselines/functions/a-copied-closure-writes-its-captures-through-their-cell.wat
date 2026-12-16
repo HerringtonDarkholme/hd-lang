@@ -90,22 +90,28 @@
       call $skipped_test
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $width'4 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination'1 i32) (local $at'1 i32) (local $t0 i32) (local $t6 i32) (local $destination'2 i32) (local $at'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $width'4 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination'1 i32) (local $at'1 i32) (local $t6 i32) (local $destination'2 i32) (local $at'2 i32)
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     call $written_then_read
     local.tee $value'1
     local.tee $value'2
@@ -386,19 +392,12 @@
     else
       call $skipped_test
     end
+    local.get $t0
     ;; 82 |     let (total, seen) = sum_counted([3, 4, 5])
     i32.const 3
     i32.const 8
     i32.const 8
     call $room
-    local.set $width'1
-    ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    ;; 82 |     let (total, seen) = sum_counted([3, 4, 5])
-    local.get $width'1
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
     i32.store $heap offset=8
     ;; 82 |     let (total, seen) = sum_counted([3, 4, 5])
@@ -408,21 +407,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.const 8
     i32.add
@@ -444,84 +428,45 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     call $sum_counted
     local.set $width'1
+    ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
+    local.get $t0
     ;; 83 |     let (bumped, calls) = sum_bumped([3, 4, 5])
     i32.const 3
     i32.const 8
     i32.const 8
     call $room
-    local.set $width'2
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    ;; 83 |     let (bumped, calls) = sum_bumped([3, 4, 5])
-    local.get $width'2
-    ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     ;; 83 |     let (bumped, calls) = sum_bumped([3, 4, 5])
     local.get $t0
     i32.const 3
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     i32.const 0
-    i32.store $heap offset=56
+    i32.store $heap offset=40
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     i64.const 3
     call $"impl[T] List[T].push[i64]"
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     i64.const 4
     call $"impl[T] List[T].push[i64]"
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     i64.const 5
     call $"impl[T] List[T].push[i64]"
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=32
     local.get $t0
-    i32.load $heap offset=52
+    i32.load $heap offset=36
     local.get $t0
-    i32.load $heap offset=56
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=56
+    i32.load $heap offset=40
     call $sum_bumped
     local.set $width'2
     local.set $value'1
@@ -810,7 +755,7 @@
       call $skipped_test
     end
     local.get $t0
-    i32.const 80
+    i32.const 48
     i32.add
     global.set $stack
   )

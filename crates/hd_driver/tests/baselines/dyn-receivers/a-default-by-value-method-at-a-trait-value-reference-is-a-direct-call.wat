@@ -106,22 +106,25 @@
     ;; 25 |         if self.left == 0:
     i32.const 1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $remaining i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $remaining i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 35 |     let mut down = Down { left: 3, items: ["d${1}"] }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 96
+    i32.const 80
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 96
+    i32.const 80
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
     local.tee $block
@@ -130,15 +133,10 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
+    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -146,21 +144,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     i64.const 1
     local.tee $remaining
     call $unsigned_width
@@ -227,28 +210,31 @@
     i32.load $heap offset=16
     local.set $t2
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     i32.const 3
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     local.get $t0
     local.get $block
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     local.get $t1
-    i32.store $heap offset=56
+    i32.store $heap offset=40
     local.get $t0
     local.get $t2
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
     i32.store $heap offset=60
     local.get $t0
     i32.const 1
@@ -259,35 +245,23 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=88
     ;; 36 |     println(counted(&mut down) + down.items.len())
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     i32.const 504 ;; &vtable[rt:dyn_slot]
     call $counted
     local.get $t0
-    i32.load $heap offset=60
+    i32.load $heap offset=44
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $"release_value[Down]"
     i32.add
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 96
+    i32.const 80
     i32.add
     global.set $stack
     return_call $"println[usize]"

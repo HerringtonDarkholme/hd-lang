@@ -452,6 +452,7 @@ fn body_func<'i>(
             em.f.name_local(c, "ctx");
         }
     }
+    em.init_slot_headers(&slots);
     let key = own.key;
     let once = match (sub, own.sub, b.kind) {
         (0, Sub::Body(_), BodyKind::Fact) => Some(Some(b.label.as_ref())),

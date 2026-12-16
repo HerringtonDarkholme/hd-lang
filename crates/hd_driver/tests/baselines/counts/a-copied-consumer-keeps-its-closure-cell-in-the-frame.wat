@@ -799,22 +799,25 @@
     ;; 43 |     stepper.step = fn(value: i64) -> i64: value
     local.get $value
   )
-  (func $summed (param $rounds i64) (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $self.start i32) (local $cursor.source.end i32) (local $total'2 i64) (local $t1 i64) (local $value i64) (local $cursor.source.span.items i32) (local $cursor.source.span.start i32) (local $cursor.source.span.end i32) (local $cursor.source.at i32) (local $total'1 i64) (local $index i32) (local $item i64)
+  (func $summed (param $rounds i64) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $self.start i32) (local $cursor.source.end i32) (local $total'2 i64) (local $t1 i64) (local $value i64) (local $cursor.source.span.items i32) (local $cursor.source.span.start i32) (local $cursor.source.span.end i32) (local $cursor.source.at i32) (local $total'1 i64) (local $index i32) (local $item i64)
     ;; 25 |     readings := [1i64, 2, 3, 4]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 96
+    i32.const 80
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 96
+    i32.const 80
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.const 40
     call $alloc
     local.tee $block
@@ -823,15 +826,10 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
+    local.get $t0
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 4
@@ -839,21 +837,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.const 8
     i32.add
@@ -884,49 +867,40 @@
     i32.load $heap offset=16
     local.set $cursor.source.end
     local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     local.get $block
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     local.get $t0
     local.get $self.start
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     local.get $cursor.source.end
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
     i32.store $heap offset=60
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=80
+    i64.store $heap offset=64
     local.get $t0
     ;; 27 |     let seen: usize = 0
     i32.const 0
     ;; 25 |     readings := [1i64, 2, 3, 4]
-    i32.store $heap offset=88
+    i32.store $heap offset=72
     ;; 28 |     for round in 0..rounds:
     block
       loop
@@ -941,10 +915,10 @@
         local.set $t1
     ;; 29 |         mapped := readings.span()
         local.get $t0
-        i32.load $heap offset=56
+        i32.load $heap offset=40
         local.set $block
         local.get $t0
-        i32.const 48
+        i32.const 32
         i32.add
         i32.const 0
         local.set $self.start
@@ -957,7 +931,7 @@
         i32.const 0
         local.get $cursor.source.end
         local.get $t0
-        i32.const 88
+        i32.const 72
         i32.add
     ;; 35 |         total += sum(mapped)
         local.set $block
@@ -1046,7 +1020,7 @@
       end
     end
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $"release_value[List[i64]]"
     ;; 36 |     println("$total $seen")
@@ -1073,7 +1047,7 @@
     i32.add
     local.tee $block
     local.get $t0
-    i32.load $heap offset=88
+    i32.load $heap offset=72
     i64.extend_i32_u
     local.tee $rounds
     call $unsigned_width
@@ -1197,7 +1171,7 @@
       call $rt:release_ref'2
     end
     local.get $t0
-    i32.const 96
+    i32.const 80
     i32.add
     global.set $stack
   )

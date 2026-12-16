@@ -1123,6 +1123,12 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   may run between the `Box` and the declaration (a match binding's other
   arms, `box_word::ZERO`), a payload a release reads starts clear, so
   that exit releases nothing (ledger `cell/made-at-entry-unused`).
+  After known-null removes empty drops, `own::drop_flags` marks a slot
+  with no remaining drop, exit, overwrite or capture as `UNREAD_SLOT`.
+  If it stays a slot through storage settlement, only the value follows
+  its header. No cleanup can observe the empty payload after a move.
+  A stack slot initializes its count and borrow words once on entry.
+  A suspension frame initializes them when the slot is made.
 - **A reference at its local's last access**. `&x`, the
   address of cell local `x`'s cell with no field path, takes the local's
   count of the cell where move's rule 4 marks it (`Ref take`,

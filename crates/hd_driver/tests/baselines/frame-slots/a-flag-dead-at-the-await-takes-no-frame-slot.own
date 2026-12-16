@@ -12,9 +12,9 @@ std/rt_tests.stage_case/wait
   local $9 value: Item [read]
   local $10 size: usize [:= read assigned]
   local $11 $temporary_owner: bool [read assigned]
-  local $13 $temporary_owner: bool [read assigned]
+  local $12 $temporary_owner: bool [read assigned]
   %0 = Intrinsic ParamOwned [0:i32] : bool
-  %1 = Store [$13] %0 : ()
+  %1 = Store [$12] %0 : ()
   %2 = Retain %110 Cold local $1 #0 : ()
   %3 = Retain %110 Entry local $1 #0 : ()
   %4 = Retain %110 Cold row #0 : ()
@@ -81,7 +81,7 @@ std/rt_tests.stage_case/wait
   %65 = LoanBegin %64 #0 : ()
   %66 = Read move [$0] : Item
   %67 = Intrinsic Empty [] : ()
-  %68 = FlagClear [$0] #13 : ()
+  %68 = FlagClear [$0] #12 : ()
   %69 = LoanBegin %64 #2 : ()
   %70 = Store [$5] %64 : ()
   %71 = Store [$6] %66 : ()
@@ -117,15 +117,15 @@ std/rt_tests.stage_case/wait
   %101 = LoanClose %65 : ()
   %102 = Block - : ()
   %103 = If %63 [%102 -] : ()
-  %104 = Read copy [$13] : bool
+  %104 = Read copy [$12] : bool
   %105 = Drop [$0] : ()
   %106 = Block - : ()
   %107 = If %104 [%106 -] : ()
-  %108 = FlagClear [$0] #13 : ()
+  %108 = FlagClear [$0] #12 : ()
   %109 = Drop [$1] : ()
   %110 = Block - : ()
   %118 = Intrinsic ParamOwned [0:i32] : bool
-  %119 = Read copy [$13] : bool
+  %119 = Read copy [$12] : bool
   %120 = Drop [$0] : ()
   %121 = Block - : ()
   %122 = If %119 [%121 -] : ()
@@ -137,5 +137,5 @@ std/rt_tests.stage_case/wait
   %128 = If %125 [%127 -] : ()
   %129 = Block - : ()
   exit sub 0 drops [$0 $1]
-  cancel %61 releases [%2147483661 %111 %2147483649 %4294967295]
+  cancel %61 releases [%2147483660 %111 %2147483649 %4294967295]
   cancel %110 releases [%4 %118 %4 %125]
