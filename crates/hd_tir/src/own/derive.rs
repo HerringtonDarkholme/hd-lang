@@ -55,6 +55,8 @@ struct Link {
     own: u32,
     len: u32,
     behind: bool,
+    /// A direct read through one local reference, followed only by fields.
+    referent: bool,
 }
 
 /// What a read's source is ([`Tables::source`]).
@@ -410,6 +412,7 @@ impl Tables {
                 own,
                 len: own + below,
                 behind: d > 0,
+                referent: !through_value && first && d == 1 && matches!(p.root, Root::Local(_)),
             };
             (below_start, below) = (start, own + below);
             match p.root {
@@ -609,6 +612,7 @@ impl Tables {
             return;
         }
         let i = x as usize;
+        self.mask.fill(!0);
         let capture_drop = self.capture_drops.at(i);
         for k in self.write_start[i]..self.write_start[i + 1] {
             let w = self.writes[k as usize];
@@ -630,6 +634,14 @@ impl Tables {
                     && self.kid_start[bit as usize] < self.kid_start[bit as usize + 1];
                 let hit = direct || (reaches && (w.cut == NONE || link.len > w.cut));
                 if !hit && !kids {
+                    // As in rustc places_conflict, (*p).a and (*p).b
+                    // are disjoint. Only spare this read from this store's
+                    // heap effect. A further dereference can alias, and a
+                    // different root still needs the ordinary reach check.
+                    // Cost: reuse the same-key comparison above.
+                    if tag == Tag::Store && !reaches && link.referent && w.direct && w.cut == 0 {
+                        self.mask[bit as usize / 64] &= !(1u64 << (bit % 64));
+                    }
                     continue;
                 }
                 let note = match w.dropped {
@@ -653,7 +665,6 @@ impl Tables {
         let row = s.row(live);
         // What lives across each of these, which changes a source the
         // solve finds `heap`, exposed or no frame slot's ([`effective`]).
-        self.mask.fill(!0);
         if e.reach {
             // Exclusive mode: a write through one reference parameter's
             // referent reaches no other's. The caller's loans keep a `&mut`
