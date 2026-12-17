@@ -9,6 +9,8 @@ use super::{DocFile, Module, Named, Package, lookup, page_stem, render, summary}
 const LIB: &str = "\
 ## Tools for the shop.
 
+pub use pkg.{text}
+
 ## A cart's line.
 @derive(Eq)
 pub struct Line:
@@ -235,7 +237,7 @@ fn items_signatures_members_impls_and_examples() {
             .unwrap_or_else(|| panic!("{w:?} after {at} in\n{pkg}"));
         at += found + w.len();
     }
-    assert!(!pkg.contains("helper") && !pkg.contains("secret") && !pkg.contains("sum + price"));
+    assert!(!pkg.contains("fn helper") && !pkg.contains("secret") && !pkg.contains("sum + price"));
     let html = file(&files, "pkg.html");
     assert!(
         html.contains(
@@ -395,6 +397,7 @@ fn name_prints_a_std_module_page() {
 const LINK_LIB: &str = "\
 ## The shop. See [`total`], [`Cart`], [`Cart.add`], [`std.text.split`], [`nothing`].
 
+pub use pkg.{cart}
 use pkg.cart.{Cart}
 
 ## Sums a [`helper`] result, not `[`plain`]` or [`a link`](x.md).
@@ -512,7 +515,7 @@ fn a_name_from_a_use_links_to_the_page_of_its_module() {
 
 #[test]
 fn links_from_a_nested_module_page_climb_out() {
-    let out = link_files(false);
+    let out = link_files(true);
     let deep = file(&out.files, "shop/deep.md");
     assert!(
         deep.contains(
@@ -790,18 +793,17 @@ fn links_and_pages_follow_reexports() {
         documentation: None,
     });
     let pkg = file(&out.files, "pkg.md");
+    assert_eq!(pkg.matches("## `Thing`").count(), 1);
+    assert!(!out.files.iter().any(|f| f.path == "inner.html"));
     assert!(
-        pkg.contains("[`Thing`](inner.md#Thing), [`pkg.Renamed`](inner.md#Thing)"),
+        pkg.contains("[`Thing`](#Thing), [`pkg.Renamed`](#Thing)"),
         "{pkg}"
     );
     assert!(
         pkg.contains("[`std.url.UrlComponent`](spec/std/url.md)"),
         "{pkg}"
     );
-    assert!(
-        pkg.contains("- [`Renamed`](inner.md#Thing): A thing.\n"),
-        "{pkg}"
-    );
+    assert!(pkg.contains("- [`Renamed`](#Thing): A thing.\n"), "{pkg}");
     assert!(out.broken.is_empty(), "{:?}", out.broken);
 }
 
@@ -860,7 +862,12 @@ fn type_offsets_follow_members_and_skip_shadowed_parameters() {
 fn methods_are_single_headings_and_impls_follow_members() {
     let files = site(false);
     let html = file(&files, "pkg.html");
-    assert!(!html.contains("<ul class=\"entries\">"), "{html}");
+    assert_eq!(
+        html.matches("<ul class=\"entries\">").count(),
+        1,
+        "only the Modules list"
+    );
+    assert!(html.contains("href=\"#module-list\">Modules</a>"));
     assert_eq!(html.matches("id=\"Line.new\"").count(), 1);
     let mut rest = html;
     for part in [

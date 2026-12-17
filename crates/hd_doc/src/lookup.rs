@@ -42,11 +42,15 @@ pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>>
         let prefix = parts[..k].join(".");
         p.modules
             .iter()
-            .find(|m| shown_name(m.path) == prefix)
+            .find(|m| shown_name(m.path) == prefix && ex.published(&module_path(p, m.path)))
             .map(|m| (k, m))
     });
     let Some((k, module)) = found else {
-        let modules = p.modules.iter().map(|m| shown_name(m.path).to_owned());
+        let modules = p
+            .modules
+            .iter()
+            .filter(|m| ex.published(&module_path(p, m.path)))
+            .map(|m| shown_name(m.path).to_owned());
         return Err(rank(modules.collect(), name));
     };
     let lines = impls::impl_lines(p.root, p.ifaces);

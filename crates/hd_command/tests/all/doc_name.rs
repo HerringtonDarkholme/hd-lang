@@ -73,7 +73,7 @@ fn a_dependency_name_finds_only_its_pub_items() {
         text(&out.stderr)
     );
     // A private item is not found, even with `--private`, which applies to
-    // the package only (`cli.doc.private`).
+    // the package only (`cli.doc.private-modules`).
     for args in [
         &["doc", "dep.money.helper"][..],
         &["doc", "--private", "dep.money.helper"][..],

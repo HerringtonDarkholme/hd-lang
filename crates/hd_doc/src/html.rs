@@ -298,6 +298,11 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
         }
         outline.push_str("</ul>\n");
     }
+    if shell.toc.iter().any(|(kind, _)| *kind == "module") {
+        outline.push_str(
+            "<ul class=\"outline-list\"><li><a href=\"#module-list\">Modules</a></li></ul>\n",
+        );
+    }
     let aside = if outline.is_empty() {
         String::new()
     } else {

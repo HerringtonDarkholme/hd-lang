@@ -8,6 +8,7 @@ use hd_syntax::{Decl, NodeRef, Parse, SyntaxKind, TokenBuf, TokenKind, doc_text}
 use std::ops::Range;
 
 /// One heading of a module page: an item (level 2) or a member (level 3).
+#[derive(Clone)]
 pub(crate) struct Section {
     /// The anchor, as `cli.test.doc.name` forms `<item>`: `slugify`,
     /// `Slug.new`.
@@ -20,6 +21,7 @@ pub(crate) struct Section {
 }
 
 /// An item with its member sections.
+#[derive(Clone)]
 pub(crate) struct Item {
     pub section: Section,
     /// The type name inherent `impl` blocks attach methods to.
@@ -34,7 +36,7 @@ pub(crate) enum TraitMember {
     Provided,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Signature {
     pub text: String,
     /// Named types in the displayed text, excluding locally bound parameters.
@@ -203,8 +205,8 @@ fn members(node: NodeRef<'_>) -> Vec<NodeRef<'_>> {
 
 /// The items of a module source, in source order, with the members of
 /// each and the methods of its inherent `impl` blocks. Private items and
-/// members are kept only when `private` (`cli.doc.items`,
-/// `cli.doc.private`). With `foreign`, the methods of an inherent `impl` on
+/// members are kept only when `private` (`cli.doc.public-modules`,
+/// `cli.doc.private-modules`). With `foreign`, the methods of an inherent `impl` on
 /// a type the module does not declare, as `impl string:` in std has for a
 /// built-in type, get a section for that type to stand under.
 pub(crate) fn items(text: &str, parse: &Parse, private: bool, foreign: bool) -> Vec<Item> {

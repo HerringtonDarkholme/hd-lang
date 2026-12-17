@@ -5,7 +5,14 @@
 # declared name is no name of the re-exporting module.
 run: hd doc --out site
 same-text: site/pkg.md want/pkg.md.txt
-same-text: site/mid.md want/mid.md.txt
+file: site/inner.html
+no-file: site/mid.md
+no-file: site/deep.html
+run: hd doc --private --out all
+same-text: all/mid.md want/mid.md.txt
+file: all/deep.html
+run: hd doc deep
+exit: 101
 run: hd doc pkg.build
 stdout: ## `make`
 stdout:
@@ -13,7 +20,7 @@ stdout: <pre><code class="language-hd">pub fn make() -&gt; <a href="#Thing">Thin
 stdout:
 stdout: Makes a thing called `thing`.
 run: hd doc pkg.Chained
-stdout: ## `Deep`
+stdout: ## `Chained`
 stdout:
 stdout: ```hd
 stdout: pub struct Deep:

@@ -9,8 +9,13 @@ file: site/index.html
 file: site/index.md
 file: site/time.html
 file: site/time.md
-file: site/collections/list.html
-file: site/collections/list.md
+file: site/collections.html
+file: site/collections.md
+no-file: site/collections/list.html
+no-file: site/collections/list.md
+file: site/archive/tar.html
+file: site/archive/zip.html
+no-file: site/archive/names.html
 file: site/llms.txt
 file: site/llms-full.txt
 no-file: site/pkg.html

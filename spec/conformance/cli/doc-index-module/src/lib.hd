@@ -3,3 +3,5 @@
 ## Adds one to a price.
 pub fn bump(price: i32) -> i32:
     price + 1
+
+pub use pkg.{index}

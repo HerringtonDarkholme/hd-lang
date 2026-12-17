@@ -1260,10 +1260,11 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 11. r[cli.doc.include.nested] An included file's own `@include` lines remain text and are not expanded.
 12. r[cli.doc.include.metadata] The `doc` string of `Member` or `VariantInfo` keeps each include line as written, by [Documentation Comments](../lang/01-lexical-structure.md#r-lex.doc.field).
 13. r[cli.doc.include.update] `hd test --update` rewrites included snapshots at their Markdown lines and indentation, leaving the include directive unchanged.
-14. r[cli.doc.items] `hd doc` documents each `pub` item of every module under the source root, with the `pub` members of each, as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
-15. r[cli.doc.private] `--private` also documents the private items and members. It applies to the package only, and to `hd doc NAME` as to the pages.
+14. r[cli.doc.public-modules] A package's public pages cover the library root and the modules visible outside the package under [module visibility](../lang/10-modules.md#r-module.vis.parent). Each parent must publicly re-export the next child on the path. The pages document each `pub` item and its `pub` members as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
+15. r[cli.doc.private-modules] `--private` also documents the package's hidden modules, private items and private members. It applies to the package only, and to `hd doc NAME` as to the pages.
 16. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
-17. r[cli.doc.reexport.summary] A module lists each item it re-exports once under the declaring item's kind, with its public name, a link to the declaration and the declaration's [summary](#r-cli.doc.summary). The signature and full documentation stay with the [declaration](../lang/10-modules.md#r-module.pub-use.identity). A publicly exposed child module appears under Modules with its summary and a link to its page. A target without source appears under Re-exports as code with its path.
+17. r[cli.doc.reexport.link] A module lists each re-export whose declaration has a page under the item's kind, with its public name, a link and the declaration's [summary](#r-cli.doc.summary). A target without source appears under Re-exports as code with its path.
+18. r[cli.doc.reexport.inline] An item re-exported from a module of the package without a page has one full entry under its public name on the re-exporting page. It has the declaration's signature, documentation, members and implementations. Links to the item and its members use that page's anchors. When several public paths reach the same [declaration](../lang/10-modules.md#r-module.pub-use.identity), the first re-export in breadth-first order from the root, in source order at each module, holds the entry. The others link to it.
 
 For example, `## @include("docs/cart-guide.md")` includes a package's cart guide.
 `## @include("../outside.md")` is invalid. Error: `doc-include`.
@@ -1295,7 +1296,7 @@ hd doc --private     # the private items and members too
 6. r[cli.doc.root-page] The root module's pages are named `pkg`, as [`module.path.reserved-pkg`](../lang/10-modules.md#r-module.path.reserved-pkg) reserves the name, so no user module's page takes their file names.
 7. r[cli.doc.index-module] A top-level module named `index` has its pages at `index/index.html` and `index/index.md`, so the entry page keeps the names `index.html` and `index.md`.
 8. r[cli.doc.relative] A link between the output's files is a relative path, so the output works from any base path.
-9. r[cli.doc.html.content] A module's HTML page holds everything its Markdown page holds, under the same anchors. Apart from the [page outline](#r-cli.doc.outline), its styling and navigation are not specified.
+9. r[cli.doc.html.content] A module's HTML page holds everything its Markdown page holds, under the same anchors. Apart from the [page outline](#r-cli.doc.outline.modules), its styling and navigation are not specified.
 
 | Files | Hold |
 | --- | --- |
@@ -1314,7 +1315,7 @@ build/doc/llms.txt        # the index for agents
 
 ### Pages
 
-1. r[cli.doc.page.content] A module's Markdown page starts with the heading `` # Module `PATH` ``, which reads `` # Module `pkg` `` for the root module. The module's documentation leads directly into the item sections, in the [outline](#r-cli.doc.outline)'s kind order. Items of the same kind keep their source order. [Re-export and child module summaries](#r-cli.doc.reexport.summary) follow the items.
+1. r[cli.doc.page.exports] A module's Markdown page starts with the heading `` # Module `PATH` ``, which reads `` # Module `pkg` `` for the root module. The module's documentation leads directly into the item sections, in the [outline](#r-cli.doc.outline.modules)'s kind order. Each kind lists declarations in source order, then [inlined items](#r-cli.doc.reexport.inline) in export order. A Modules section lists each publicly re-exported child module with its summary and a link to its page. [Re-export summaries](#r-cli.doc.reexport.link) follow. Empty sections are omitted.
 2. r[cli.doc.summary] An item's **summary** is the first sentence of its documentation, or empty when it has none. The sentence ends at the first `.`, `!` or `?` followed by whitespace or the end of the first paragraph, outside any code span. A backtick run that no later run of the same length closes is plain text, as in CommonMark.
 3. r[cli.doc.item.headings] Each item has a second-level heading with its name in code, and each member has a third-level heading. A method's heading is its signature in code, with the [anchor](#r-cli.doc.anchor) on the heading itself. Other members have `Type.member` in code as the heading. Except for methods, the signature follows the heading. Documentation and examples follow the signature.
 4. r[cli.doc.anchor] An item's anchor is its item name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms `<item>`, such as `slugify` or `Slug.new`.
@@ -1324,7 +1325,7 @@ build/doc/llms.txt        # the index for agents
 8. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block. The word `Example` and the doc test's name in code, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, come before the block.
 9. r[cli.doc.example.compile-fail] A compile-fail doc test is labelled `Does not compile (CODE)`, with its error code, and its block keeps the `# error: CODE` line.
 10. r[cli.doc.trait.methods] In HTML, a trait declaration shows its associated types and a toggle for its method signatures when it has methods. The methods start hidden when the trait declares more than five methods and associated types in total. Required methods come first, then provided methods (those with a body), each group in source order. Empty groups are omitted.
-11. r[cli.doc.outline] The HTML sidebar links to the module's item sections under **On this page**. The groups appear in the order Structs, Enums, Traits, Type Aliases, Functions and Constants (`pub let`), skipping empty groups.
+11. r[cli.doc.outline.modules] The HTML sidebar links to the module's item sections under **On this page**. The groups appear in the order Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`) and Modules, skipping empty groups.
 
 Here `Cart` comes from a dependency.
 
@@ -1376,7 +1377,7 @@ Here `Cart` comes from a dependency.
 ### Standard Library Documentation
 
 1. r[cli.doc.std] `hd doc --std` checks the installed standard library as the root package and writes its documentation. It runs in any directory and ignores the current package or workspace.
-2. r[cli.doc.std.public-modules] The [output](#output) covers every standard library module except the root, the internal runtime (`std.rt` and its children), and modules whose path contains a segment ending in `_internal`. Paths omit the `std.` prefix. Signatures and documentation link to documented standard library items within this output.
+2. r[cli.doc.std.visible] The [output](#output) covers the [public modules](#r-cli.doc.public-modules) of the standard library except the root. Paths omit the `std.` prefix. Signatures and documentation link to documented standard library items within this output.
 3. r[cli.doc.std.cache] By default the first run generates the files under the [cache directory](#r-cli.cache.directory). Later runs with the same hd version and standard library reuse them. `--out DIR` generates the files in DIR instead.
 4. r[cli.doc.std.options] [`--open`](#r-cli.doc.open) opens the generated or cached index. With `--std`, a NAME, `-p` or `--private` is an error.
 5. r[cli.doc.std.json] With `--format json`, a successful `hd doc --std` prints a JSON object before the summary. Its `kind` is `"doc"` and its `path` is the output directory.

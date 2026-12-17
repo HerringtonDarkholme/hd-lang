@@ -1,11 +1,11 @@
-//! The re-export index (`cli.doc.reexport.summary`, `module.pub-use.identity`):
+//! The re-export index (`cli.doc.reexport.link`, `module.pub-use.identity`):
 //! each module's `pub use` names, read once per command through
 //! `hd_resolve::use_decls`, and the declaration a public name reaches.
 //! Item lookup, links and module pages all follow it, so a module's names
 //! are its own declarations and its re-exports, never its child modules'
 //! items. Precedent: rustdoc inlines a `pub use` of a private item and
-//! lists the others under "Re-exports"; hd inlines none, and lists every
-//! re-export under the kind of its target, with its summary.
+//! links to the others. hd chooses one public home per hidden declaration
+//! so additional aliases can link to it too.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -31,6 +31,9 @@ type Export = (String, String, String);
 /// The modules of one command by full path (`shop.text`, `std.url`), and
 /// the facts read from each so far.
 pub(crate) struct Exports<'a> {
+    pages: HashSet<String>,
+    homes: HashMap<Target, Target>,
+    inline: RefCell<HashMap<String, HashMap<String, items::Item>>>,
     texts: HashMap<String, &'a str>,
     descriptions: RefCell<HashMap<String, Descriptions>>,
     expand: Option<&'a dyn Fn(&str) -> String>,
@@ -53,7 +56,10 @@ impl<'a> Exports<'a> {
     pub(crate) fn new(p: &'a Package<'a>) -> Self {
         let package = p.modules.iter().map(|m| (module_path(p, m.path), m.text));
         let std = p.std.iter().map(|m| (std_path(m.path), m.text));
-        Self {
+        let mut index = Self {
+            pages: HashSet::default(),
+            homes: HashMap::default(),
+            inline: RefCell::default(),
             texts: package.chain(std).collect(),
             root: p.root,
             expand: p.documentation,
@@ -61,7 +67,91 @@ impl<'a> Exports<'a> {
             deps: p.deps,
             read: RefCell::default(),
             resolved: RefCell::default(),
+        };
+        index.publish(p);
+        index
+    }
+
+    /// Follow public child edges from the root (module.vis.parent). The
+    /// std root supplies edges but has no page. A package with no library
+    /// root can still document its executable modules with --private.
+    /// Cost: one visit per public module and export, plus path bytes.
+    fn publish(&mut self, p: &Package<'_>) {
+        if p.private {
+            self.pages
+                .extend(p.modules.iter().map(|m| module_path(p, m.path)));
+            return;
         }
+        let mut pending = vec![p.root.to_owned()];
+        let mut at = 0;
+        while at < pending.len() {
+            let parent = pending[at].clone();
+            at += 1;
+            if !self.pages.insert(parent.clone()) {
+                continue;
+            }
+            let Some(facts) = self.facts(&parent) else {
+                continue;
+            };
+            for (_, from, name) in &facts.1 {
+                if from == &parent {
+                    let child = format!("{from}.{name}");
+                    if self.texts.contains_key(&child) {
+                        pending.push(child);
+                    }
+                }
+            }
+        }
+        if p.root == "std" {
+            self.pages.remove(p.root);
+        }
+        // Breadth first, then source order. A shorter public path wins.
+        let prefix = format!("{}.", p.root);
+        for module in pending {
+            if !self.published(&module) {
+                continue;
+            }
+            for (public, source, name, found) in self.items(&module) {
+                if found && source.starts_with(&prefix) && !self.published(&source) {
+                    self.homes
+                        .entry((source, name))
+                        .or_insert_with(|| (module.clone(), public));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn published(&self, module: &str) -> bool {
+        self.pages.contains(module)
+    }
+
+    pub(crate) fn home(&self, module: &str, name: &str) -> Option<&Target> {
+        self.homes.get(&(module.to_owned(), name.to_owned()))
+    }
+
+    /// Parse each hidden source once, copying only the items a page
+    /// publishes. Signatures and documentation retain their source scope.
+    pub(crate) fn inline_item(
+        &self,
+        module: &str,
+        name: &str,
+        linked: bool,
+    ) -> Option<items::Item> {
+        let text = *self.texts.get(module)?;
+        let mut cache = self.inline.borrow_mut();
+        let items = cache.entry(module.to_owned()).or_insert_with(|| {
+            let parse = hd_syntax::parse(text.as_bytes());
+            let collect = if linked {
+                items::linked_items
+            } else {
+                items::items
+            };
+            collect(text, &parse, false, self.root == "std")
+                .into_iter()
+                .map(|it| (it.section.anchor.clone(), it))
+                .collect()
+        });
+        items.get(name).cloned()
     }
 
     /// Cost: one parse and linear indexing per target module per command.
@@ -223,10 +313,6 @@ impl<'a> Exports<'a> {
         let Some(facts) = self.facts(module) else {
             return Vec::new();
         };
-        if module.split('.').next() == Some("std") {
-            // The std reference lists items, with no package pages for children.
-            return Vec::new();
-        }
         let mut modules = Vec::new();
         for (public, parent, name) in &facts.1 {
             if parent != module {

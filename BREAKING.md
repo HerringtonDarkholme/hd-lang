@@ -29,8 +29,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
-- `hd doc --std` omits modules with a path segment ending in `_internal`
-  (#3205). Link to the public module that re-exports the item. The new
+- `hd doc` and `hd doc --std` follow public module re-exports (#3205).
+  For example, link to `collections.html#List` in place of
+  `collections/list.html#List`. Use `--private` for a package's hidden
+  modules. Re-exported items from them appear in full on public pages. The new
   cache directory leaves older output untouched. In HTML, trait method
   signatures now appear in a disclosure under the declaration. Use its
   Required and Provided groups or read the complete Markdown signature.

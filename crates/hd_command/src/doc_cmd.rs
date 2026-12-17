@@ -174,7 +174,7 @@ fn standard(
     let cache = crate::cache_root();
     let parent = cache.join("doc").join(env!("CARGO_PKG_VERSION"));
     // Keep caches built before helper modules were hidden out of the public index.
-    let dir = parent.join(format!("v2-{:032x}", hd_driver::NATIVE_STD_HASH.0));
+    let dir = parent.join(format!("v3-{:032x}", hd_driver::NATIVE_STD_HASH.0));
     let index = dir.join("index.html");
     if !index.is_file() {
         let scratch = hd_deps::Cache::new(cache)
@@ -213,10 +213,12 @@ fn render_std(rep: &mut Reporter) -> Result<hd_doc::Rendered, ExitCode> {
     let texts = std_names().map_err(|e| rep.fail(&e))?;
     let modules: Vec<_> = texts
         .iter()
-        .filter(|(path, _)| hd_doc::documented_std_module(path))
-        .map(|(path, text)| hd_doc::Module { path, text })
+        .map(|(path, text)| hd_doc::Module {
+            path: if path == "mod" { "" } else { path },
+            text,
+        })
         .collect();
-    Ok(hd_doc::render(&hd_doc::Package {
+    let pages = hd_doc::render(&hd_doc::Package {
         name: "std",
         root: "std",
         modules: &modules,
@@ -226,7 +228,11 @@ fn render_std(rep: &mut Reporter) -> Result<hd_doc::Rendered, ExitCode> {
         deps: &[],
         std: &[],
         documentation: None,
-    }))
+    });
+    if !pages.export_errors.is_empty() {
+        return Err(rep.fail(&pages.export_errors.join("\n")));
+    }
+    Ok(pages)
 }
 
 fn finish(
@@ -380,7 +386,7 @@ fn broken_link_source(program: &disk::Program, b: &hd_doc::BrokenLink) -> Option
 }
 
 /// The (module path, text) of each module `hd doc` documents in `sources`
-/// (`cli.doc.items`): the library modules, and with `main` also the
+/// (`cli.doc.public-modules`): the library modules, and with `main` also the
 /// executables' (`cli.doc.main`).
 fn module_texts(
     sources: &disk::DiskSources,

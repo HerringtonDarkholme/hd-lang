@@ -36,24 +36,33 @@ after(async () => {
 
 async function checkStdPages() {
   const dir = join(scratch, "pages");
-  const reference = await readdir(join(REPO_DIR, ".agents/skills/hd-lang/reference/std"));
-  const expected = reference
-    .filter(
-      (name) =>
-        name.endsWith(".md") &&
-        name !== "README.md" &&
-        !name
-          .slice(0, -3)
-          .split(".")
-          .some((part) => part.endsWith("_internal")),
-    )
-    .map((name) => name.slice(0, -3).replaceAll(".", "/") + ".html")
+  const index = await readFile(join(dir, "std/index.html"), "utf8");
+  const expected = [...index.matchAll(/<li><a href="\/hd-lang\/std\/([^"]+\.html)"><code>/g)]
+    .map((match) => match[1])
     .sort();
   const actual = (await readdir(join(dir, "std"), { recursive: true }))
     .filter((name) => name.endsWith(".html") && name !== "index.html")
     .map((name) => name.replaceAll("\\", "/"))
     .sort();
   assert.deepEqual(actual, expected);
+  assert.ok(!actual.some((name) => name.includes("_internal") || name.startsWith("rt/")));
+  assert.ok(!actual.includes("archive/names.html"));
+  assert.ok(!actual.includes("collections/list.html"));
+  const archive = await readFile(join(dir, "std/archive.html"), "utf8");
+  assert.match(archive, /href="#module-list">Modules<\/a>/);
+  for (const child of ["tar", "zip"]) {
+    assert.ok(archive.includes(`href="/hd-lang/std/archive/${child}.html"><code>${child}</code>`));
+  }
+  for (const [page, item] of [
+    ["path", "Component"],
+    ["http", "FormError"],
+    ["url", "UrlComponent"],
+    ["meta", "InlineHint"],
+    ["collections", "List"],
+  ]) {
+    const html = await readFile(join(dir, `std/${page}.html`), "utf8");
+    assert.equal(html.split(`id="${item}"`).length, 2);
+  }
   const tar = await readFile(join(dir, "std/archive/tar.html"), "utf8");
   assert.ok(
     tar.includes(
@@ -61,11 +70,7 @@ async function checkStdPages() {
     ),
   );
   assert.ok(tar.includes('<a href="/hd-lang/std/archive/tar.html" aria-current="page">tar</a>'));
-  assert.ok(
-    tar.includes(
-      '<details class="nav-module"><summary><a href="/hd-lang/std/collections.html">collections</a>',
-    ),
-  );
+  assert.ok(tar.includes('<a href="/hd-lang/std/collections.html">collections</a>'));
   assert.doesNotMatch(tar, /_internal\.html/);
   const time = await readFile(join(dir, "std/time.html"), "utf8");
   assert.match(time, /<details class="nav-section" open><summary>Std<\/summary>/);
