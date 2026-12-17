@@ -228,9 +228,9 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   local $10 key: usize [:= read assigned]
 >   local $12 index: usize [read]
 >   local $14 self: usize [read]
->   %0 = Retain %86 Entry local $1 #0 : ()
->   %1 = Retain %86 Entry local $2 #0 : ()
->   %2 = Retain %86 Entry local $3 #0 : ()
+>   %0 = Retain %84 Entry local $1 #0 : ()
+>   %1 = Retain %84 Entry local $2 #0 : ()
+>   %2 = Retain %84 Entry local $3 #0 : ()
     x := if c: a else: b
 >   %3 = Read copy [$0] : bool
 >   %4 = Read move [$1] : string
@@ -243,7 +243,7 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   %11 = Block %8 : string
 >   %12 = If %3 [%7 %11] : string
 >   %13 = Store [$4] %12 : ()
->   %86 = Block %85 : usize
+>   %84 = Block %83 : usize
     y := if c: b else: d
 >   %14 = Read copy [$0] : bool
 >   %15 = Read move [$2] : string
@@ -307,18 +307,16 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   %71 = Block - : &string
 >   %72 = Scope %71 [] : &string
 >   %73 = Ref local [*%72] : &string
->   %74 = LoanBegin %73 #0 : ()
->   %75 = Store [$7] %73 : ()
->   %76 = LoanEnd [%72] : ()
->   %77 = Read borrow [*$7] : string
->   %78 = Call std/core/bytes_len[] (%77) : usize
->   %79 = Break L0 %78 : never
->   %80 = Block - : usize
->   %81 = Scope %80 [] : usize
->   %82 = LoanClose %74 : ()
->   %83 = Drop [$7] : ()
->   %84 = Drop [$6] : ()
->   %85 = Prim Add [%41 %81] : usize
+>   %74 = Store [$7] %73 : ()
+>   %75 = LoanEnd [%72] : ()
+>   %76 = Read borrow [*$7] : string
+>   %77 = Call std/core/bytes_len[] (%76) : usize
+>   %78 = Break L0 %77 : never
+>   %79 = Block - : usize
+>   %80 = Scope %79 [] : usize
+>   %81 = Drop [$7] : ()
+>   %82 = Drop [$6] : ()
+>   %83 = Prim Add [%41 %80] : usize
 >   exit sub 0 drops [$1 $2 $3]
 >   summary kept [$1 $2 $3] writes
 

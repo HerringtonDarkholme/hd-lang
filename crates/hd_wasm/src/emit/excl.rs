@@ -73,6 +73,7 @@ pub(super) fn call_info(
 pub(crate) fn collect_loans(input: &Input<'_>, m: &mut Module, layouts: u64) {
     let decisions = super::loan_facts::decide(input, m, layouts);
     let facts = m.facts_mut();
+    facts.returned_loans = decisions.returned;
     facts.kept_sites = decisions
         .kept
         .iter()

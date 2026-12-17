@@ -29,29 +29,31 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   local $3 out: List[Player] [read assigned captured captured-assigned]
 >   %0 = Read move [$0] : List[Player]
 >   %1 = Store [$3] %0 : ()
->   %20 = Block %19 : List[Player]
+>   %22 = Block %21 : List[Player]
     reward(&mut out[best], 10)
 >   %2 = Ref mut local [$3] : &mut List[Player]
 >   %3 = Read copy [$1] : usize
 >   %4 = Call std/ops/IndexMut.index_mut for List[Player] [usize] via Impl (%2, %3) : &mut Player
->   %5 = Ref mut local [*%4] : &mut Player
->   %6 = LoanBegin %5 #1 : ()
->   %7 = Call app/main/reward[] (%5, 10:i32) : ()
->   %8 = LoanClose %6 : ()
+>   %5 = LoanBegin %4 result : ()
+>   %6 = Ref mut local [*%4] : &mut Player
+>   %7 = Call app/main/reward[] (%6, 10:i32) : ()
+>   %8 = LoanClose %5 : ()
     out[best].score += 1
 >   %9 = Read copy [$1] : usize
 >   %10 = Ref mut local [$3] : &mut List[Player]
 >   %11 = Call std/ops/IndexMut.index_mut for List[Player] [usize] via Impl (%10, %9) : &mut Player
->   %12 = Read copy [*%11 .score] : i32
->   %13 = Prim Add [%12 1:i32] : i32
->   %14 = Store [*%11 .score] %13 : ()
+>   %12 = LoanBegin %11 result : ()
+>   %13 = Read copy [*%11 .score] : i32
+>   %14 = Prim Add [%13 1:i32] : i32
+>   %15 = Store [*%11 .score] %14 : ()
+>   %16 = LoanClose %12 : ()
     out.push(Player { name: s, score: 0 })
->   %15 = Ref mut local [$3] : &mut List[Player]
->   %16 = Read copy [$2] : string
->   %17 = NewStruct [%16 0:i32] : Player
->   %18 = Call std/collections.list/impl[T] List[T].push[Player] (%15, %17) : ()
+>   %17 = Ref mut local [$3] : &mut List[Player]
+>   %18 = Read copy [$2] : string
+>   %19 = NewStruct [%18 0:i32] : Player
+>   %20 = Call std/collections.list/impl[T] List[T].push[Player] (%17, %19) : ()
     out
->   %19 = Read move [$3] : List[Player]
+>   %21 = Read move [$3] : List[Player]
 
 fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
     let mut out = m
@@ -66,9 +68,9 @@ fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
 >   %2 = Ref mut local [$2] : &mut Map[string, Player]
 >   %3 = Ref local [$1] : &string
 >   %4 = Call std/ops/IndexMut.index_mut for Map[string, Player] [&string] via Impl (%2, %3) : &mut Player
->   %5 = Ref mut local [*%4] : &mut Player
->   %6 = LoanBegin %5 #1 : ()
->   %7 = Call app/main/reward[] (%5, 10:i32) : ()
->   %8 = LoanClose %6 : ()
+>   %5 = LoanBegin %4 result : ()
+>   %6 = Ref mut local [*%4] : &mut Player
+>   %7 = Call app/main/reward[] (%6, 10:i32) : ()
+>   %8 = LoanClose %5 : ()
     out
 >   %9 = Read move [$2] : Map[string, Player]

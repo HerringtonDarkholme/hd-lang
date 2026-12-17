@@ -4260,6 +4260,90 @@ impl Env<'_> {
         self.simplify_inlined(body, cleanup, hash)
     }
 
+    /// Discard the guard channel of a known callee with no transferring
+    /// exit before simplifying inlined constructors. Like LLVM function attributes this is
+    /// a one-sided proof: unknown bodies keep the conservative convention.
+    /// One pass per caller and one per distinct callee, no descent through
+    /// recursive calls. `lazy_body` records each body dependency for reuse.
+    fn prune_result_guards(&self, body: &mut Body, hash: Hash128) -> StageResult<Hash128> {
+        use hd_tir::ir::{Topology, loan_word, u32_of};
+        let mut removed = Vec::new();
+        let mut empty = hd_base::HashSet::default();
+        let mut topo = None;
+        let mut last_transfer = None;
+        for (i, &tag) in body.tags.iter().enumerate() {
+            let [site, word] = body.data[i];
+            if tag == Tag::LoanClose {
+                if empty.contains(&site) {
+                    removed.push(u32_of(i));
+                } else if word == loan_word::TRANSFER {
+                    last_transfer = Some(u32_of(i));
+                }
+                continue;
+            }
+            if tag != Tag::LoanBegin || word & loan_word::RESULT == 0 {
+                continue;
+            }
+            let call = site as usize;
+            if body.tags[call] == Tag::Scope {
+                // An inlined call is a contiguous scope. Its surviving
+                // transfers precede its result begin, so the most recent
+                // one suffices even for nested scopes.
+                let first = topo.get_or_insert_with(|| Topology::new(body)).first[call];
+                if last_transfer.is_none_or(|t| t < first) {
+                    empty.insert(u32_of(i));
+                    removed.push(u32_of(i));
+                }
+                continue;
+            }
+            if !matches!(body.tags[call], Tag::Call | Tag::Await) {
+                continue;
+            }
+            let Some(callee) = body.callee(call) else {
+                continue;
+            };
+            let def = match callee {
+                Callee::Item { def, .. } => def,
+                Callee::TraitMethod { .. } => match self.impl_target(&callee) {
+                    Some((def, _)) => def,
+                    None => continue,
+                },
+            };
+            let Some(lazy) = self.run.lazy_body(self.p, def) else {
+                continue;
+            };
+            let transfers = lazy.returns_guard.get_or_init(|| {
+                self.run.decode(lazy).is_none_or(|(b, _)| {
+                    b.tags
+                        .iter()
+                        .zip(&b.data)
+                        .any(|(&t, d)| t == Tag::LoanClose && d[1] == loan_word::TRANSFER)
+                })
+            });
+            if !transfers {
+                empty.insert(u32_of(i));
+                removed.push(u32_of(i));
+            }
+        }
+        if removed.is_empty() {
+            return Ok(hash);
+        }
+        let mut key = hd_base::StableHasher::new("empty-result-guards-v1");
+        key.hash(hash);
+        for &i in &removed {
+            key.u32(i);
+        }
+        // The position table still addresses the checked instructions.
+        // Preserve those indices before the first renumbering.
+        if body.anchors.is_empty() {
+            body.anchors = (0..u32_of(body.len())).collect();
+        }
+        let topo = topo.unwrap_or_else(|| Topology::new(body));
+        hd_tir::own::edit_batch(body, &topo, &[], &removed)
+            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        Ok(key.finish())
+    }
+
     /// Lowering identifies only the producer. Prove the consumer and
     /// each writer from its resolved body. Two calls in one body may
     /// gain or lose the proof independently, so key the transformed body
@@ -4347,6 +4431,7 @@ impl Env<'_> {
             } => (inlined, decided, true, clone_read),
             Cleanup::Copy { inlined } => (inlined, false, false, false),
         };
+        let hash = self.prune_result_guards(body, hash)?;
         if self.run.sroa && inlined && instance {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             hd_opt::sroa::run(body, &self.run.pool, &copies, self.run.sroa_spill, &|def| {

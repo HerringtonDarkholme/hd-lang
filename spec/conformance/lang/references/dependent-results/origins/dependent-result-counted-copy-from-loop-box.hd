@@ -1,5 +1,5 @@
 # test: a counted reference copied from a loop's box into an outer binding carries its own count, so a lend of the outer binding after the loop is lent from that binding, not from the loop's ended block
-# Spec 13 Origins: ref.dep.origin.lend, ref.dep.origin.binding,
+# Spec 13 Origins: ref.dep.origin.lent-root, ref.dep.origin.binding,
 # ref.dep.origin.temporary. The shape of the regex engines' `current = next`.
 fn fill(list: &mut List[i32], n: i32) -> void:
     list.push(n)

@@ -39,19 +39,21 @@ fn with_defer(log: *mut List[string], s: string) -> usize:
 >   %6 = Block - : ()
 >   %7 = Closure #1 : closure fn() -> ()
 >   %8 = Call std/ops/defer[closure fn() -> (), $()] (%7) : DeferGuard[closure fn() -> (), $()]
->   %9 = Store [$2] %8 : ()
->   %10 = Ref mut local [$2] : &mut DeferGuard[closure fn() -> (), $()]
->   %11 = Call std/ops/Disposable.dispose for DeferGuard[closure fn() -> (), $()] [$()] via Impl (%10) : ()
->   %12 = Block - : ()
->   %13 = Defer #12 : ()
->   %18 = Block %16 : usize
->   %19 = Scope %18 [%12] : usize
->   %20 = Block %19 : usize
+>   %9 = LoanBegin %8 result : ()
+>   %10 = Store [$2] %8 : ()
+>   %11 = LoanClose %9 : ()
+>   %12 = Ref mut local [$2] : &mut DeferGuard[closure fn() -> (), $()]
+>   %13 = Call std/ops/Disposable.dispose for DeferGuard[closure fn() -> (), $()] [$()] via Impl (%12) : ()
+>   %14 = Block - : ()
+>   %15 = Defer #14 : ()
+>   %20 = Block %18 : usize
+>   %21 = Scope %20 [%14] : usize
+>   %22 = Block %21 : usize
     s.len()
->   %14 = Ref local [$1] : &string
->   %15 = LoanBegin %14 #0 : ()
->   %16 = Call std/text/impl string.len[] (%14) : usize
->   %17 = LoanClose %15 : ()
+>   %16 = Ref local [$1] : &string
+>   %17 = LoanBegin %16 #0 : ()
+>   %18 = Call std/text/impl string.len[] (%16) : usize
+>   %19 = LoanClose %17 : ()
 
 fn with_using(log: *mut List[string], s: string) -> usize:
     using r = box(Res { name: s, log: log })

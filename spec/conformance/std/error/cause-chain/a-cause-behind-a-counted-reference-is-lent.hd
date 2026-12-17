@@ -1,0 +1,29 @@
+# test: a cause kept behind `*dyn Error` can be lent from `source`
+# Spec 09 Error Trait: trait.error.reference-source.pointer.
+use std.error.Error
+
+struct Wrapper:
+    inner: *dyn Error
+
+impl Display for Wrapper:
+    fn to_string(&self) -> string:
+        "wrapper"
+
+impl Error for Wrapper:
+    fn source(&self) -> (&dyn Error)?:
+        .Some(&*self.inner)
+
+@error("disk full")
+struct DiskError:
+    free: i64
+
+pub fn main() -> void $ Console:
+    let cause: *dyn Error = box(DiskError { free: 0 })
+    w := Wrapper { inner: cause }
+    match w.source():
+        .Some(e) => println(e.to_string())
+        .None => println("missing")
+    let outer: &dyn Error = &w
+    println(outer.chain()[1].to_string())
+# expect-stdout: disk full
+# expect-stdout: disk full

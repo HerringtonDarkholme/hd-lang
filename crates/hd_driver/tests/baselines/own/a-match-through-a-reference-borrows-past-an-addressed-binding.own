@@ -14,20 +14,18 @@ app/main/holds
   %8 = Read borrow [$2] : &K
   %9 = Ref local frame [$1] : &K
   %10 = Call std/core/Eq.eq for K [] via Bound (%8, %9) : bool
-  %11 = LoanClose %19 : ()
-  %12 = Drop [%9] : ()
-  %13 = Drop [$2] : ()
-  %14 = Block %10 : bool
-  %15 = Read borrow [*$3] : Slot[K, V]
-  %17 = Block - : never
-  %18 = Ref local [*$3 as #1 .0] : &K
-  %19 = LoanBegin %18 #0 : ()
-  %20 = Store [$2] %18 : ()
-  %23 = SwitchTag %15 [#0 %17 %22] : never
-  %24 = Block - : never
-  %25 = Match %4 [%24 %7 %14] : bool
-  %26 = Drop [%4] : ()
-  %27 = Drop [$1] : ()
-  %28 = Block %25 : bool
+  %11 = Drop [%9] : ()
+  %12 = Drop [$2] : ()
+  %13 = Block %10 : bool
+  %14 = Read borrow [*$3] : Slot[K, V]
+  %16 = Block - : never
+  %17 = Ref local [*$3 as #1 .0] : &K
+  %18 = Store [$2] %17 : ()
+  %21 = SwitchTag %14 [#0 %16 %20] : never
+  %22 = Block - : never
+  %23 = Match %4 [%22 %7 %13] : bool
+  %24 = Drop [%4] : ()
+  %25 = Drop [$1] : ()
+  %26 = Block %23 : bool
   exit sub 0 drops [$1]
   storage sub 0: $1 slot

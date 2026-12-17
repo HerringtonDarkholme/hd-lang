@@ -62,6 +62,8 @@ fn use_rets(r: Rec) -> usize:
 >   %10 = Prim Add [%4 %9] : usize
 >   %11 = Ref local [$0] : &Rec
 >   %12 = Call app/main/ret_ref_field[] (%11) : &string
->   %13 = Call std/text/impl string.len[] (%12) : usize
->   %14 = Prim Add [%10 %13] : usize
->   %15 = Block %14 : usize
+>   %13 = LoanBegin %12 result : ()
+>   %14 = Call std/text/impl string.len[] (%12) : usize
+>   %15 = LoanClose %13 : ()
+>   %16 = Prim Add [%10 %14] : usize
+>   %17 = Block %16 : usize

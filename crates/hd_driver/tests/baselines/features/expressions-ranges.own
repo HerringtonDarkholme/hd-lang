@@ -40,12 +40,12 @@ fn lens(xs: List[string]) -> usize:
 >   local $14 value: usize [:= read assigned]
 >   local $16 self: Range[usize] [read]
 >   %0 = Store [$1] 0:usize : ()
->   %125 = Intrinsic ParamOwned [0:i32] : bool
->   %126 = Drop [$0] : ()
->   %127 = Block - : ()
->   %128 = If %125 [%127 -] : ()
->   %129 = Release %130 Exit local $0 #2 : ()
->   %130 = Block %124 : usize
+>   %123 = Intrinsic ParamOwned [0:i32] : bool
+>   %124 = Drop [$0] : ()
+>   %125 = Block - : ()
+>   %126 = If %123 [%125 -] : ()
+>   %127 = Release %128 Exit local $0 #2 : ()
+>   %128 = Block %122 : usize
     for i in 0..xs.len():
 >   %1 = Read copy [$0 .len] : usize
 >   %2 = Break L7 %1 : never
@@ -106,18 +106,18 @@ fn lens(xs: List[string]) -> usize:
 >   %63 = Scope %62 [] : never
 >   %64 = Block - : ()
 >   %65 = Scope %64 [] : ()
->   %112 = Block - : ()
->   %113 = Scope %112 [] : ()
->   %114 = Break L10 - : never
->   %115 = Block - : ()
->   %116 = Scope %115 [] : ()
->   %117 = Break L0 - : never
+>   %110 = Block - : ()
+>   %111 = Scope %110 [] : ()
+>   %112 = Break L10 - : never
+>   %113 = Block - : ()
+>   %114 = Scope %113 [] : ()
+>   %115 = Break L0 - : never
+>   %116 = Block - : ()
+>   %117 = Scope %116 [] : ()
 >   %118 = Block - : ()
 >   %119 = Scope %118 [] : ()
 >   %120 = Block - : ()
->   %121 = Scope %120 [] : ()
->   %122 = Block - : ()
->   %123 = Loop %122 - : ()
+>   %121 = Loop %120 - : ()
         n += xs[i].len()
 >   %66 = Read copy [$1] : usize
 >   %67 = Read copy [$4] : usize
@@ -153,18 +153,16 @@ fn lens(xs: List[string]) -> usize:
 >   %97 = Block - : &string
 >   %98 = Scope %97 [] : &string
 >   %99 = Ref local [*%98] : &string
->   %100 = LoanBegin %99 #0 : ()
->   %101 = Store [$5] %99 : ()
->   %102 = LoanEnd [%98] : ()
->   %103 = Read borrow [*$5] : string
->   %104 = Call std/core/bytes_len[] (%103) : usize
->   %105 = Break L1 %104 : never
->   %106 = Block - : usize
->   %107 = Scope %106 [] : usize
->   %108 = LoanClose %100 : ()
->   %109 = Drop [$5] : ()
->   %110 = Prim Add [%66 %107] : usize
->   %111 = Store [$1] %110 : ()
+>   %100 = Store [$5] %99 : ()
+>   %101 = LoanEnd [%98] : ()
+>   %102 = Read borrow [*$5] : string
+>   %103 = Call std/core/bytes_len[] (%102) : usize
+>   %104 = Break L1 %103 : never
+>   %105 = Block - : usize
+>   %106 = Scope %105 [] : usize
+>   %107 = Drop [$5] : ()
+>   %108 = Prim Add [%66 %106] : usize
+>   %109 = Store [$1] %108 : ()
     n
->   %124 = Read copy [$1] : usize
+>   %122 = Read copy [$1] : usize
 >   summary kept [$0]

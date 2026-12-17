@@ -1,5 +1,5 @@
 # test: two holders hand out one object; a `&mut` the caller takes through the first holds its loan, so a write through the second while it lives panics
-# Spec 13 Local References: ref.local.pointer; Spec 13 Conflicts Through Aliases: ref.excl.alias.loan, ref.excl.alias.conflict.
+# Spec 13 Local References: ref.local.pointer-root; Spec 13 Conflicts Through Aliases: ref.excl.alias.loan, ref.excl.alias.conflict.
 struct Node:
     v: i32
 

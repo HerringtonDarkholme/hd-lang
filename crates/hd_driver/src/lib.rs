@@ -1223,6 +1223,8 @@ struct LazyBody {
 /// A body once decoded, and with the ownership passes on, the body after them.
 #[derive(Default)]
 struct BodyForms {
+    /// Whether a checked exit transfers a pointer guard, before inlining.
+    returns_guard: OnceLock<bool>,
     body: OnceLock<Option<(Body, Hash128)>>,
     owned: OnceLock<Option<(Body, Hash128)>>,
     /// Set once a rendering build has offered the body to its view.

@@ -24,10 +24,8 @@ impl Bag:
 >   %2 = Call std/ops/IndexMut.index_mut for List[Item] [usize] via Impl (%0, %1) : &mut Item
 >   %3 = LoanEnd [%0] : ()
 >   %4 = Ref mut local [*%2] : &mut Item
->   %5 = LoanBegin %4 #1 : ()
->   %6 = LoanClose %5 : ()
->   %7 = Drop [%2] : ()
->   %8 = Block %4 : &mut Item
+>   %5 = Drop [%2] : ()
+>   %6 = Block %4 : &mut Item
 
 fn change_then_read(name: string) -> usize:
 > std/rt_tests.stage_case/change_then_read
@@ -35,7 +33,7 @@ fn change_then_read(name: string) -> usize:
 >   local $1 $ref: List[Item] [read assigned captured captured-assigned]
 >   local $2 b: Bag [read assigned captured captured-assigned]
 >   local $3 kept: string [:= read assigned captured]
->   %0 = Retain %32 Entry local $0 #0 : ()
+>   %0 = Retain %34 Entry local $0 #0 : ()
     let mut b = Bag { label: name, items: [Item { qty: +1 }] }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -51,26 +49,28 @@ fn change_then_read(name: string) -> usize:
 >   %12 = NewStruct [%1 %10] : Bag
 >   %13 = Box #2 #0 : ()
 >   %14 = Store [$2] %12 : ()
->   %22 = Box #3 #0 : ()
->   %32 = Block %31 : usize
+>   %24 = Box #3 #0 : ()
+>   %34 = Block %33 : usize
     b.item_mut(0).qty = +7
 >   %15 = Ref mut local frame [$2] : &mut Bag
 >   %16 = Call std/rt_tests.stage_case/impl Bag.item_mut[] (%15, 0:usize) : &mut Item
 >   %17 = LoanEnd [%15] : ()
->   %18 = Coerce 7:i32 [Weaken -] : i32
->   %19 = Store [*%16 .qty] %18 : ()
->   %20 = Drop [%16] : ()
+>   %18 = LoanBegin %16 result : ()
+>   %19 = Coerce 7:i32 [Weaken -] : i32
+>   %20 = Store [*%16 .qty] %19 : ()
+>   %21 = LoanClose %18 : ()
+>   %22 = Drop [%16] : ()
     kept := b.label
->   %21 = Read borrow [$2 .label] : string
->   %23 = Store [$3] %21 : ()
+>   %23 = Read borrow [$2 .label] : string
+>   %25 = Store [$3] %23 : ()
     kept.len() + b.items.len()
->   %24 = Ref local frame [$3] : &string
->   %25 = Call std/text/impl string.len[] (%24) : usize
->   %26 = LoanEnd [%24] : ()
->   %27 = Ref local frame [$2 .items] : &List[Item]
->   %28 = Call std/collections.list/impl[T] List[T].len[Item] (%27) : usize
->   %29 = LoanEnd [%27] : ()
->   %30 = Drop [$2] : ()
->   %31 = Prim Add [%25 %28] : usize
+>   %26 = Ref local frame [$3] : &string
+>   %27 = Call std/text/impl string.len[] (%26) : usize
+>   %28 = LoanEnd [%26] : ()
+>   %29 = Ref local frame [$2 .items] : &List[Item]
+>   %30 = Call std/collections.list/impl[T] List[T].len[Item] (%29) : usize
+>   %31 = LoanEnd [%29] : ()
+>   %32 = Drop [$2] : ()
+>   %33 = Prim Add [%27 %30] : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 slot, $2 slot, $3 slot

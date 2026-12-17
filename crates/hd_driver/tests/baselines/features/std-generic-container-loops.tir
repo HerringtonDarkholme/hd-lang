@@ -41,7 +41,7 @@ impl[T < Copy & Ord] Queue[T]:
 >   %0 = Ref local [*$0 .items] : &List[T]
 >   %1 = Call std/collections.list/impl[T] List[T].len[T] (%0) : usize
 >   %2 = Store [$3] %1 : ()
->   %84 = Block - : ()
+>   %86 = Block - : ()
         let parent = start
 >   %3 = Read copy [$1] : usize
 >   %4 = Store [$4] %3 : ()
@@ -50,17 +50,17 @@ impl[T < Copy & Ord] Queue[T]:
 >   %6 = Read copy [$3] : usize
 >   %7 = Prim Div [%6 2:usize] : usize
 >   %8 = Prim Lt [%5 %7] : bool
->   %75 = Break L0 - : never
->   %76 = Block - : ()
->   %77 = If %8 [%74 %76] : ()
+>   %77 = Break L0 - : never
 >   %78 = Block - : ()
->   %79 = Loop %78 - : ()
+>   %79 = If %8 [%76 %78] : ()
+>   %80 = Block - : ()
+>   %81 = Loop %80 - : ()
             left := 2 * parent + 1
 >   %9 = Read copy [$4] : usize
 >   %10 = Prim Mul [2:usize %9] : usize
 >   %11 = Prim Add [%10 1:usize] : usize
 >   %12 = Store [$5] %11 : ()
->   %74 = Block - : ()
+>   %76 = Block - : ()
             let larger = left
 >   %13 = Read copy [$5] : usize
 >   %14 = Store [$6] %13 : ()
@@ -74,17 +74,17 @@ impl[T < Copy & Ord] Queue[T]:
 >   %19 = Ref local [*$0 .items] : &List[T]
 >   %20 = Read copy [$5] : usize
 >   %21 = Call std/ops/Index.index for List[T] [usize] via Impl (%19, %20) : &T
->   %22 = Ref local [*%21] : &T
->   %23 = LoanBegin %22 #0 : ()
+>   %22 = LoanBegin %21 result : ()
+>   %23 = Ref local [*%21] : &T
 >   %24 = Ref local [*$0 .items] : &List[T]
 >   %25 = Read copy [$5] : usize
 >   %26 = Prim Add [%25 1:usize] : usize
 >   %27 = Call std/ops/Index.index for List[T] [usize] via Impl (%24, %26) : &T
->   %28 = Ref local [*%27] : &T
->   %29 = LoanBegin %28 #0 : ()
->   %30 = Call std/cmp/Ord.cmp for T [] via Bound (%22, %28) : Ordering
->   %31 = LoanClose %23 : ()
->   %32 = LoanClose %29 : ()
+>   %28 = LoanBegin %27 result : ()
+>   %29 = Ref local [*%27] : &T
+>   %30 = Call std/cmp/Ord.cmp for T [] via Bound (%23, %29) : Ordering
+>   %31 = LoanClose %22 : ()
+>   %32 = LoanClose %28 : ()
 >   %43 = Block - : never
 >   %44 = Match %30 [%43 %36 %37] : ()
 >   %45 = Block - : ()
@@ -102,10 +102,10 @@ impl[T < Copy & Ord] Queue[T]:
 >   %48 = Ref local [*$0 .items] : &List[T]
 >   %49 = Read copy [$6] : usize
 >   %50 = Call std/ops/Index.index for List[T] [usize] via Impl (%48, %49) : &T
->   %51 = Ref local [*%50] : &T
->   %52 = LoanBegin %51 #0 : ()
->   %53 = Call std/cmp/Ord.cmp for T [] via Bound (%47, %51) : Ordering
->   %54 = LoanClose %52 : ()
+>   %51 = LoanBegin %50 result : ()
+>   %52 = Ref local [*%50] : &T
+>   %53 = Call std/cmp/Ord.cmp for T [] via Bound (%47, %52) : Ordering
+>   %54 = LoanClose %51 : ()
 >   %63 = Block - : never
 >   %64 = Match %53 [%63 %55 %57] : ()
                 .Less => pass
@@ -120,17 +120,19 @@ impl[T < Copy & Ord] Queue[T]:
 >   %66 = Ref local [*$0 .items] : &List[T]
 >   %67 = Read copy [$6] : usize
 >   %68 = Call std/ops/Index.index for List[T] [usize] via Impl (%66, %67) : &T
->   %69 = Read copy [*%68] : T
->   %70 = Ref mut local [*$0 .items] : &mut List[T]
->   %71 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%70, %65, %69) : ()
+>   %69 = LoanBegin %68 result : ()
+>   %70 = Read copy [*%68] : T
+>   %71 = LoanClose %69 : ()
+>   %72 = Ref mut local [*$0 .items] : &mut List[T]
+>   %73 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%72, %65, %70) : ()
             parent = larger
->   %72 = Read copy [$6] : usize
->   %73 = Store [$4] %72 : ()
+>   %74 = Read copy [$6] : usize
+>   %75 = Store [$4] %74 : ()
         self.items[parent] = value
->   %80 = Read copy [$4] : usize
->   %81 = Read copy [$2] : T
->   %82 = Ref mut local [*$0 .items] : &mut List[T]
->   %83 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%82, %80, %81) : ()
+>   %82 = Read copy [$4] : usize
+>   %83 = Read copy [$2] : T
+>   %84 = Ref mut local [*$0 .items] : &mut List[T]
+>   %85 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%84, %82, %83) : ()
 
 pub fn numbers(a: i64, b: i64, c: i64) -> i64:
     let mut q = Queue::[i64].new()
@@ -142,7 +144,7 @@ pub fn numbers(a: i64, b: i64, c: i64) -> i64:
 >   local $4 saved: List[i64] [:= read assigned captured]
 >   %0 = Call app/main/impl[T < Copy & Ord] Queue[T].new[i64] () : Queue[i64]
 >   %1 = Store [$3] %0 : ()
->   %24 = Block %23 : i64
+>   %28 = Block %27 : i64
     q.add(a)
 >   %2 = Ref mut local [$3] : &mut Queue[i64]
 >   %3 = Read copy [$0] : i64
@@ -166,11 +168,15 @@ pub fn numbers(a: i64, b: i64, c: i64) -> i64:
     q.items[0] + saved[0]
 >   %17 = Ref local [$3 .items] : &List[i64]
 >   %18 = Call std/ops/Index.index for List[i64] [usize] via Impl (%17, 0:usize) : &i64
->   %19 = Read copy [*%18] : i64
->   %20 = Ref local [$4] : &List[i64]
->   %21 = Call std/ops/Index.index for List[i64] [usize] via Impl (%20, 0:usize) : &i64
->   %22 = Read copy [*%21] : i64
->   %23 = Prim Add [%19 %22] : i64
+>   %19 = LoanBegin %18 result : ()
+>   %20 = Read copy [*%18] : i64
+>   %21 = LoanClose %19 : ()
+>   %22 = Ref local [$4] : &List[i64]
+>   %23 = Call std/ops/Index.index for List[i64] [usize] via Impl (%22, 0:usize) : &i64
+>   %24 = LoanBegin %23 result : ()
+>   %25 = Read copy [*%23] : i64
+>   %26 = LoanClose %24 : ()
+>   %27 = Prim Add [%20 %25] : i64
 
 pub fn names(a: string, b: string) -> usize:
     let mut q = Queue::[string].new()
@@ -200,16 +206,16 @@ pub fn names(a: string, b: string) -> usize:
     q.items[0].len() + saved[0].len()
 >   %13 = Ref local [$2 .items] : &List[string]
 >   %14 = Call std/ops/Index.index for List[string] [usize] via Impl (%13, 0:usize) : &string
->   %15 = Ref local [*%14] : &string
->   %16 = LoanBegin %15 #0 : ()
->   %17 = Call std/text/impl string.len[] (%15) : usize
->   %18 = LoanClose %16 : ()
+>   %15 = LoanBegin %14 result : ()
+>   %16 = Ref local [*%14] : &string
+>   %17 = Call std/text/impl string.len[] (%16) : usize
+>   %18 = LoanClose %15 : ()
 >   %19 = Ref local [$3] : &List[string]
 >   %20 = Call std/ops/Index.index for List[string] [usize] via Impl (%19, 0:usize) : &string
->   %21 = Ref local [*%20] : &string
->   %22 = LoanBegin %21 #0 : ()
->   %23 = Call std/text/impl string.len[] (%21) : usize
->   %24 = LoanClose %22 : ()
+>   %21 = LoanBegin %20 result : ()
+>   %22 = Ref local [*%20] : &string
+>   %23 = Call std/text/impl string.len[] (%22) : usize
+>   %24 = LoanClose %21 : ()
 >   %25 = Prim Add [%17 %23] : usize
 
 pub fn pairs(a: i64, b: i64) -> i64:
@@ -221,7 +227,7 @@ pub fn pairs(a: i64, b: i64) -> i64:
 >   local $3 saved: List[(i64, usize)] [:= read assigned captured]
 >   %0 = Call app/main/impl[T < Copy & Ord] Queue[T].new[(i64, usize)] () : Queue[(i64, usize)]
 >   %1 = Store [$2] %0 : ()
->   %24 = Block %23 : i64
+>   %28 = Block %27 : i64
     q.add((a, 0))
 >   %2 = Ref mut local [$2] : &mut Queue[(i64, usize)]
 >   %3 = Read copy [$0] : i64
@@ -244,11 +250,15 @@ pub fn pairs(a: i64, b: i64) -> i64:
     q.items[0]._0 + saved[0]._0
 >   %17 = Ref local [$2 .items] : &List[(i64, usize)]
 >   %18 = Call std/ops/Index.index for List[(i64, usize)] [usize] via Impl (%17, 0:usize) : &(i64, usize)
->   %19 = Read copy [*%18 .0] : i64
->   %20 = Ref local [$3] : &List[(i64, usize)]
->   %21 = Call std/ops/Index.index for List[(i64, usize)] [usize] via Impl (%20, 0:usize) : &(i64, usize)
->   %22 = Read copy [*%21 .0] : i64
->   %23 = Prim Add [%19 %22] : i64
+>   %19 = LoanBegin %18 result : ()
+>   %20 = Read copy [*%18 .0] : i64
+>   %21 = LoanClose %19 : ()
+>   %22 = Ref local [$3] : &List[(i64, usize)]
+>   %23 = Call std/ops/Index.index for List[(i64, usize)] [usize] via Impl (%22, 0:usize) : &(i64, usize)
+>   %24 = LoanBegin %23 result : ()
+>   %25 = Read copy [*%23 .0] : i64
+>   %26 = LoanClose %24 : ()
+>   %27 = Prim Add [%20 %25] : i64
 
 # expected: the eager shared element argument checks larger before the copy;
 # release reuses that same bound for the following element copy in each instance.

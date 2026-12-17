@@ -29,10 +29,10 @@ fn count_while(xs: List[string]) -> usize:
 >   %7 = Ref local [$0] : &List[string]
 >   %8 = Read copy [$1] : usize
 >   %9 = Call std/ops/Index.index for List[string] [usize] via Impl (%7, %8) : &string
->   %10 = Ref local [*%9] : &string
->   %11 = LoanBegin %10 #0 : ()
->   %12 = Call std/text/impl string.len[] (%10) : usize
->   %13 = LoanClose %11 : ()
+>   %10 = LoanBegin %9 result : ()
+>   %11 = Ref local [*%9] : &string
+>   %12 = Call std/text/impl string.len[] (%11) : usize
+>   %13 = LoanClose %10 : ()
 >   %14 = Prim Add [%6 %12] : usize
 >   %15 = Store [$2] %14 : ()
 >   %19 = Block - : ()

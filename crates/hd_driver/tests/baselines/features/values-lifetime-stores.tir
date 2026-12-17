@@ -42,7 +42,7 @@ fn total(a: User, b: User) -> usize:
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read move [$2] : List[&User]
 >   %3 = Store [$3] %2 : ()
->   %33 = Block %32 : usize
+>   %37 = Block %36 : usize
     remember(&mut seen, &a)
 >   %4 = Ref mut local [$3] : &mut List[&User]
 >   %5 = Ref local [$0] : &User
@@ -63,17 +63,21 @@ fn total(a: User, b: User) -> usize:
     seen[0].name.len() + seen[1].name.len() + by.len()
 >   %17 = Ref local [$3] : &List[&User]
 >   %18 = Call std/ops/Index.index for List[&User] [usize] via Impl (%17, 0:usize) : &(&User)
->   %19 = Ref local [**%18 .name] : &string
->   %20 = LoanBegin %19 #0 : ()
->   %21 = Call std/text/impl string.len[] (%19) : usize
->   %22 = LoanClose %20 : ()
->   %23 = Ref local [$3] : &List[&User]
->   %24 = Call std/ops/Index.index for List[&User] [usize] via Impl (%23, 1:usize) : &(&User)
->   %25 = Ref local [**%24 .name] : &string
->   %26 = LoanBegin %25 #0 : ()
->   %27 = Call std/text/impl string.len[] (%25) : usize
->   %28 = LoanClose %26 : ()
->   %29 = Prim Add [%21 %27] : usize
->   %30 = Ref local [$5] : &Map[string, &User]
->   %31 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].len[string, &User] (%30) : usize
->   %32 = Prim Add [%29 %31] : usize
+>   %19 = LoanBegin %18 result : ()
+>   %20 = LoanClose %19 : ()
+>   %21 = Ref local [**%18 .name] : &string
+>   %22 = LoanBegin %21 #0 : ()
+>   %23 = Call std/text/impl string.len[] (%21) : usize
+>   %24 = LoanClose %22 : ()
+>   %25 = Ref local [$3] : &List[&User]
+>   %26 = Call std/ops/Index.index for List[&User] [usize] via Impl (%25, 1:usize) : &(&User)
+>   %27 = LoanBegin %26 result : ()
+>   %28 = LoanClose %27 : ()
+>   %29 = Ref local [**%26 .name] : &string
+>   %30 = LoanBegin %29 #0 : ()
+>   %31 = Call std/text/impl string.len[] (%29) : usize
+>   %32 = LoanClose %30 : ()
+>   %33 = Prim Add [%23 %31] : usize
+>   %34 = Ref local [$5] : &Map[string, &User]
+>   %35 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].len[string, &User] (%34) : usize
+>   %36 = Prim Add [%33 %35] : usize

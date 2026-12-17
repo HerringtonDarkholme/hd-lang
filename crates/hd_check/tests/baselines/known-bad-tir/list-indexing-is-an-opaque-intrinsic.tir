@@ -5,5 +5,7 @@ app/main/at
   %0 = Ref local [$0] : &List[i32]
   %1 = Read copy [$1] : usize
   %2 = Call std/ops/Index.index for List[i32] [usize] via Impl (%0, %1) : &i32
-  %3 = Read copy [*%2] : i32
-  %4 = Block %3 : i32
+  %3 = LoanBegin %2 result : ()
+  %4 = Read copy [*%2] : i32
+  %5 = LoanClose %3 : ()
+  %6 = Block %4 : i32

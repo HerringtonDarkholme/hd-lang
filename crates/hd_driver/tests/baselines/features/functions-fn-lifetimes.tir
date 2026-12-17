@@ -21,8 +21,10 @@ fn apply(f: fn(&User) -> &string, u: &User) -> usize:
 >   %0 = Read copy [$0] : fn(&User) -> &string
 >   %1 = Read copy [$1] : &User
 >   %2 = CallValue %0 [%1] : &string
->   %3 = Call std/text/impl string.len[] (%2) : usize
->   %4 = Block %3 : usize
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Call std/text/impl string.len[] (%2) : usize
+>   %5 = LoanClose %3 : ()
+>   %6 = Block %4 : usize
 
 fn demo(a: &User) -> usize:
     apply(name_of, a) + apply(fn(u): &u.name, a)

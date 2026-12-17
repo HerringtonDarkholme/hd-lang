@@ -1,0 +1,21 @@
+# test: replace intermediate pointer
+# Spec 13 Local References: ref.local.pointer-root.
+struct Node:
+    v: i32
+
+struct Link:
+    child: *Node
+
+struct Holder:
+    n: *Link
+
+impl Holder:
+    fn get(&self) -> &Node:
+        &*self.n.child
+
+pub fn main() -> void $ Console:
+    writer := box(Link { child: box(Node { v: 1 }) })
+    h := Holder { n: writer }
+    r := h.get()
+    writer.child = box(Node { v: 2 }) # panic: borrow-conflict
+    println(r.v)

@@ -1207,12 +1207,24 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   object). A `&mut self` receiver's loan is shared until the call begins,
   when a check that only the function's own loans hold its object makes
   it exclusive; a closure argument takes over the loans of the holders it
-  captures for the call. A holder of a call's result that holds an
-  argument takes, at the store, loans on the objects the argument crossed
-  and, where the callee's reference reaches one more object, on the object
-  the page table finds for the result (`block_of`); a reference reborrowed
-  through a holder local, as an inlined getter's result is through its
-  `self`, takes that holder's loans. A suspending body's frame saves the
+  captures for the call.
+
+  A dependent result keeps its argument loans in the caller. For loans
+  taken inside the callee, follow Rust's [Ref::map](https://doc.rust-lang.org/src/core/cell.rs.html#1677-1682)
+  by transferring the guard with the result. hd keeps the guard implicit
+  so the reference still has its ordinary layout. The return carries one
+  extra i32 in the instance's `LoanResult` global, consumed and cleared by
+  the caller's result begin. Zero means no guard. No guard code is emitted
+  when link-time elision keeps no transferred loans.
+
+  Each newly transferred crossing allocates an eight-byte payload plus
+  the ordinary object header. One word is the aligned descriptor address
+  with its low bit marking exclusive access. The other links a circular
+  list. Combining or forwarding chains takes constant time per chain,
+  with no copy. At last use or cancellation, the caller breaks the circle
+  and iteratively decrements the state and releases each node once,
+  O(crossings) time and O(1) auxiliary space. The source keeps the objects
+  alive. A suspending body's frame saves the
   loans' locals, so a loan held across a suspension stays held while the
   task waits; an abandoned task ends its loans as it unwinds, and the
   release glue of a frame dropped while it waits ends those still held.

@@ -606,6 +606,7 @@ wire_enum!(Global {
     35 => HeldLocks,
     36 => StepRoots,
     37 => HeapFloor,
+    38 => LoanResult,
 });
 wire_enum!(super::Address {
     0 => Static(a),

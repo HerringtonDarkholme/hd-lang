@@ -1071,7 +1071,25 @@ The verifier checks each of these:
     fragments: a result origin may come from behind an argument's
     reference, as `Iterator.next(&mut self)`'s item does, and has no
     argument row then.
-18. (Unused.)
+18. A `LoanBegin` with `loan_word::RESULT` takes the guard returned by
+    its call, even when that result is discarded. It follows the call's
+    result regions through copies, joins and moves. A `LoanClose` with
+    `loan_word::TRANSFER` passes a live guard to the caller on a return
+    edge. The backward holder walk visits the returned value first so
+    that another dying holder cannot close the same guard twice. Each
+    edge visits the same holder rows as an ordinary close, plus the
+    result row once. A returned loan can meet a conflict in the caller,
+    so only the whole-program access test may elide it.
+
+    Before simplifying a settled body or inline copy, the driver drops
+    result begin/close pairs for known callees without a transfer edge.
+    Like LLVM's FunctionAttrs, this infers a property from all exits.
+    hd scans each decoded callee once and leaves unknown calls and
+    forwarding edges conservative, without traversing recursive calls.
+    In a copied scope the last remaining transfer tells whether the
+    scope may pass a guard, without rescanning nested scopes. Cost is
+    linear in decoded bodies and the rows of the copies simplified.
+    The driver records the callee read for incremental invalidation.
 19. (Unused.)
 20. Every place operand is well formed: it decodes, a local root names a
     local of the body, a value root precedes the user and is visible there, a frame root occurs only in tier 2, and a

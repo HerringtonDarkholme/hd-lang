@@ -36,7 +36,7 @@ use std::rc::Rc;
 use hd_base::SliceSort as _;
 use hd_base::{DefId, HashMap, HashSet, NodeIdx, Symbol};
 use hd_diag::Code;
-use hd_resolve::{ItemData, Src};
+use hd_resolve::ItemData;
 use hd_syntax::{GreenTree, NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{
     Body, BodyKind, Callee, ChoiceKind, NONE, PlaceRoot, Proj, Role, Tag, Word, slots,
@@ -1732,6 +1732,9 @@ struct CallSig {
     bare: Vec<Var>,
     /// Whether the result takes the variables.
     result: bool,
+    /// A dependent call can transfer guards. Intrinsics have no hd return
+    /// edge and only propagate the loans already held by the caller.
+    guard: bool,
     /// Whether the call may store through a `&mut` argument
     /// (`ref.generic.store`, `ref.lifetime.store.call`).
     store: bool,
@@ -2332,14 +2335,16 @@ pub(crate) fn runtime_sites(b: &Body, pool: Types<'_>) -> Vec<bool> {
         }
         let p = b.view(b.data[i][0]);
         // A local reference made by Ref keeps its place's provenance.
-        // Dereferencing that known address adds no new counted crossing
+        // A call returning a local reference carries its guard separately.
+        // Dereferencing either address adds no new counted crossing
         // (rustc instsimplify's &*a identity). Further dereferences, or an
         // unknown/loaded reference, still need the conservative loan.
         let mut steps = p.steps(b);
         let known = match p.root {
             hd_tir::ir::Root::Value(r)
                 if (r as usize) < i
-                    && b.tags[r as usize] == Tag::Ref
+                    && (b.tags[r as usize] == Tag::Ref
+                        || b.tags[r as usize].takes_call_loans())
                     && matches!(
                         pool.get(b.ty[r as usize]),
                         TyData::Ref { counted: false, .. }
@@ -2461,8 +2466,8 @@ enum Origin {
     /// Never a diagnostic.
     Lent(u32),
     /// A reference made through the counted reference that instruction
-    /// `h` reads: a guard loan local to the function, which never leaves
-    /// it, however long the function's own uses last (`ref.local.pointer`).
+    /// `h` reads: a guard that may leave only with a dependent
+    /// result (`ref.local.pointer-root`).
     Through(u32),
 }
 
@@ -3743,6 +3748,11 @@ impl Ck<'_, '_> {
         } else {
             (Vec::new(), Vec::new())
         };
+        let result = ls.holds(b.ty[i]) && (tag == Tag::CallValue || depends);
+        let guard = result
+            && def
+                .and_then(|d| self.cx.lookup.item(d))
+                .is_none_or(|it| it.intrinsic().is_none());
         Some((
             CallSig {
                 links,
@@ -3752,7 +3762,8 @@ impl Ck<'_, '_> {
                 flows,
                 paths,
                 store: tag.is_call() && held && writes && shared,
-                result: ls.holds(b.ty[i]) && (tag == Tag::CallValue || depends),
+                result,
+                guard,
                 bare,
                 params,
                 outs,
@@ -5356,7 +5367,12 @@ impl Ck<'_, '_> {
                 }
                 // A suspension that holds an argument may be kept
                 // (`ref.dep.suspension.local`).
-                let held = sig.result && ls.of(body.ty[i]).slots.iter().any(|s| s.hold);
+                let held = sig.result
+                    && ls
+                        .of(body.ty[i])
+                        .slots
+                        .iter()
+                        .any(|s| s.hold || sig.guard && s.top && !s.fun);
                 through |= sig.store || held || sig.passes_own() || sig.passes_static();
                 calls.insert(w(i), sig);
             }
@@ -5491,9 +5507,6 @@ impl Ck<'_, '_> {
         {
             self.source_error(elided == Some(Elided::Missing), f);
         }
-        // A result path that crosses a pointer is the one report for what
-        // the body returns through it (`ref.result.path.counted`).
-        let crossed = errs.iter().any(|e| e.1 == Code::LocalReferenceEscapes);
         for (at, code, msg) in errs {
             self.err(code, self.cx.src.parse.tree.node(at), &msg);
         }
@@ -5572,69 +5585,13 @@ impl Ck<'_, '_> {
         let mut verdicts = constraints::solve(&s, &returns);
         let run_loans = std::mem::take(&mut verdicts.run_loans);
         let sigs = (own.as_ref(), mine.as_ref());
-        let fixes = self.pointer_result_fixes(&verdicts, fun);
         for (at, code, msg) in self.verdict_list(verdicts, sigs, fun, &paths) {
-            if crossed && fixes.contains_key(&at) {
-                continue;
-            }
-            let node = self.cx.src.parse.tree.node(at);
-            self.err(code, node, &msg);
-            if let Some((true, edits)) = fixes.get(&at) {
-                let edits: Vec<_> = edits.iter().map(|(s, t)| (*s, t.as_str())).collect();
-                (self.diags).add_fix(
-                    "return the pointer itself",
-                    hd_diag::FixSafety::Exact,
-                    &edits,
-                );
-            }
+            self.err(code, self.cx.src.parse.tree.node(at), &msg);
         }
         if !run_loans.0.is_empty() {
             self.run_loans = Some(run_loans);
         }
         Ok(())
-    }
-
-    /// For each returned value a reference made through a pointer, the
-    /// fix that returns the pointer: the result type `&mut T` (`&T`) as
-    /// `*mut T` (`*T`), and the value `&mut *p` (`&*p`) as `p`. Exact only
-    /// where the value is that form and the result type a direct one.
-    fn pointer_result_fixes(
-        &self,
-        v: &Verdicts,
-        fun: Option<NodeRef<'_>>,
-    ) -> HashMap<NodeIdx, (bool, Vec<(hd_base::Span, String)>)> {
-        let mut out = HashMap::default();
-        let Some(ret) = fun.and_then(Src::type_child) else {
-            return out;
-        };
-        let src = self.cx.src;
-        if ret.kind() != SyntaxKind::RefType {
-            return out;
-        }
-        let text = src.node_text(ret);
-        let inner = text.trim_start_matches('&').trim_start();
-        let inner = match inner.strip_prefix('\'') {
-            Some(named) => named.split_once(' ').map_or(named, |x| x.1).trim_start(),
-            None => inner,
-        };
-        let pointer = format!("*{inner}");
-        for &(at, o, _) in &v.results {
-            if at == NodeIdx::NONE || !matches!(o, Origin::Through(_)) {
-                continue;
-            }
-            let node = src.parse.tree.node(at);
-            let deref = (node.kind() == SyntaxKind::RefExpr)
-                .then(|| node.children().last())
-                .flatten()
-                .filter(|d| d.kind() == SyntaxKind::DerefExpr)
-                .and_then(|d| d.children().last());
-            let mut edits = vec![(src.span(ret), pointer.clone())];
-            if let Some(place) = deref {
-                edits.push((src.span(node), src.node_text(place).to_owned()));
-            }
-            out.insert(at, (deref.is_some(), edits));
-        }
-        out
     }
 
     /// Each argument a call lends to a local-reference parameter of its
@@ -5764,10 +5721,8 @@ impl Ck<'_, '_> {
         out
     }
 
-    /// The place steps of result path `fields` from parameter type `pty`:
-    /// each field (`ref.result.path.fields`). A step never crosses a `*T`
-    /// or `*mut T`, since a reference through it is local to the function
-    /// (`ref.result.path.counted`, `ref.local.pointer`).
+    /// The field steps and intervening counted dereferences of a result
+    /// path. The caller holds the pointer slot as well as the referent.
     fn path_steps(
         &self,
         pty: Ty,
@@ -5777,12 +5732,14 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let (mut t, mut steps) = (referent(pool, pty), Vec::new());
         for &name in fields {
-            if let TyData::Ref { counted: true, .. } = pool.get(self.resolved(t)) {
-                let msg = format!(
-                    "a result path never crosses the pointer `{}`: a reference made through it is local to the function; return the pointer instead",
-                    self.show(t)
-                );
-                return Err((Code::LocalReferenceEscapes, msg));
+            while let TyData::Ref {
+                counted: true,
+                inner,
+                ..
+            } = pool.get(self.resolved(t))
+            {
+                steps.push(Proj::Deref);
+                t = inner;
             }
             let (j, next) = self.path_step(t, name, public)?;
             steps.push(Proj::Field(j));

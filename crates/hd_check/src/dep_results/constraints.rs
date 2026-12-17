@@ -312,7 +312,7 @@ impl Gen<'_, '_> {
 
     /// The counted reference the place `word` dereferences first, by the
     /// instruction that reads it, or the local that holds it: a reference
-    /// made there is local to the function (`ref.local.pointer`).
+    /// made there cannot be stored in the caller (`ref.local.pointer-root`).
     fn through_pointer(&self, word: u32) -> Option<u32> {
         let b = self.s.b;
         let p = b.decode_place(word)?;
@@ -540,7 +540,7 @@ impl Gen<'_, '_> {
     }
 
     /// Puts what a counted reference argument `a` is lent from into `r`
-    /// (`ref.dep.origin.lend`, `ref.dep.call.pointer`): the place it was
+    /// (`ref.dep.origin.lent-root`, `ref.dep.call.pointer`): the place it was
     /// read from. A binding holds its own count, so a read of one is lent
     /// from the binding's own storage, never from where its value was
     /// copied from: `p := ps[0]` leaves `ps` free to change while a
@@ -1401,6 +1401,15 @@ impl Gen<'_, '_> {
                 let s = self.s;
                 if let Some(sig) = s.calls.get(&i) {
                     self.call(sig, &me);
+                    if sig.guard {
+                        // The callee may return a guard along with a dependent
+                        // result. Its holders follow the same region edges.
+                        for &slot in &self.s.ls.of(me.1).tops {
+                            if !self.s.ls.of(me.1).slots[slot].fun {
+                                self.seed(me.0[slot], Origin::Lent(i));
+                            }
+                        }
+                    }
                 }
             }
             // `ref.generic.outlives.argument-origins`: what each captured
@@ -1733,7 +1742,10 @@ impl Gen<'_, '_> {
             let Some(i) = b.direct_value(r).and_then(|v| u32::try_from(v).ok()) else {
                 continue;
             };
-            if (i as usize) >= b.len() || !exclusive::runtime_site(self.s, i) {
+            let result = b.tags.get(i as usize).is_some_and(|t| t.takes_call_loans())
+                && self.s.calls.get(&i).is_some_and(|sig| sig.guard)
+                && !lent_reads.contains(&i);
+            if !result && !exclusive::runtime_site(self.s, i) {
                 continue;
             }
             // A `*T` read takes a loan only where a call lends it as a
@@ -1749,7 +1761,11 @@ impl Gen<'_, '_> {
             let k = *by_inst.entry(i).or_insert_with(|| {
                 sites.push(Site {
                     at: i,
-                    word: 0,
+                    word: if result {
+                        hd_tir::ir::loan_word::RESULT
+                    } else {
+                        0
+                    },
                     activate: NONE,
                 });
                 w(sites.len() - 1)
@@ -2055,6 +2071,9 @@ impl Gen<'_, '_> {
                 | Category::StaticParam
                 | Category::StaticProof
                 | Category::ScopedStatic => statik(o),
+                // A counted crossing may leave with a dependent result.
+                // Its root still has to satisfy the signature separately.
+                Category::Result if matches!(o, Origin::Through(_)) => true,
                 Category::Result => match (results[&e.to], r.own) {
                     ((None, ids), _) if ids.contains(&STATIC) => statik(o),
                     ((None, ids), Some((own, _))) => ids.iter().any(|&id| own.allows(ls, o, id)),

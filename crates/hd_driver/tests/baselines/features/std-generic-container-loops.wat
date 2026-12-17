@@ -416,15 +416,13 @@
           br 2
     ;; 31 |             self.items[parent] = self.items[larger]
         end
-    ;; 32 |             parent = larger
         local.get $self'1
         i32.load $heap
-    ;; 31 |             self.items[parent] = self.items[larger]
         local.get $larger
-    ;; 32 |             parent = larger
         i32.const 8
         i32.mul
         i32.add
+    ;; 32 |             parent = larger
         i64.load $heap
     ;; 21 |         while parent < size / 2:
         local.set $self'2

@@ -17,15 +17,16 @@ fn nested(rows: &mut List[Row], at: usize) -> void:
 >   %1 = Read borrow [$0] : &mut List[Row]
 >   %2 = Coerce %1 [Weaken -] : &List[Row]
 >   %3 = Call std/ops/Index.index for List[Row] [usize] via Impl (%2, 0:usize) : &Row
->   %4 = Read copy [*%3 .n] : i32
->   %5 = Read borrow [$0] : &mut List[Row]
->   %6 = Call std/ops/IndexMut.index_mut for List[Row] [usize] via Impl (%5, %0) : &mut Row
->   %7 = Ref mut local [*%6 .cells] : &mut List[i32]
->   %8 = LoanBegin %7 #0 : ()
->   %9 = LoanBegin %7 #2 : ()
->   %10 = Call std/ops/IndexSet.index_set for List[i32] [usize, i32] via Impl (%7, 0:usize, %4) : ()
->   %11 = LoanClose %8 : ()
->   %12 = Block - : ()
+>   %4 = LoanBegin %3 result : ()
+>   %5 = Read copy [*%3 .n] : i32
+>   %6 = LoanClose %4 : ()
+>   %7 = Read borrow [$0] : &mut List[Row]
+>   %8 = Call std/ops/IndexMut.index_mut for List[Row] [usize] via Impl (%7, %0) : &mut Row
+>   %9 = LoanBegin %8 result : ()
+>   %10 = Ref mut local [*%8 .cells] : &mut List[i32]
+>   %11 = Call std/ops/IndexSet.index_set for List[i32] [usize, i32] via Impl (%10, 0:usize, %5) : ()
+>   %12 = LoanClose %9 : ()
+>   %13 = Block - : ()
 
 fn grid(g: List[List[i32]], i: usize) -> List[List[i32]]:
     let mut g = g
@@ -35,22 +36,23 @@ fn grid(g: List[List[i32]], i: usize) -> List[List[i32]]:
 >   local $2 g: List[List[i32]] [read assigned captured captured-assigned]
 >   %0 = Read move [$0] : List[List[i32]]
 >   %1 = Store [$2] %0 : ()
->   %18 = Block %17 : List[List[i32]]
+>   %19 = Block %18 : List[List[i32]]
     g[i][0] = g[0][1]
 >   %2 = Read copy [$1] : usize
 >   %3 = Ref local [$2] : &List[List[i32]]
 >   %4 = Call std/ops/Index.index for List[List[i32]] [usize] via Impl (%3, 0:usize) : &List[i32]
->   %5 = Ref local [*%4] : &List[i32]
->   %6 = LoanBegin %5 #0 : ()
->   %7 = Call std/ops/Index.index for List[i32] [usize] via Impl (%5, 1:usize) : &i32
->   %8 = Read copy [*%7] : i32
->   %9 = LoanClose %6 : ()
->   %10 = Ref mut local [$2] : &mut List[List[i32]]
->   %11 = Call std/ops/IndexMut.index_mut for List[List[i32]] [usize] via Impl (%10, %2) : &mut List[i32]
->   %12 = Ref mut local [*%11] : &mut List[i32]
->   %13 = LoanBegin %12 #0 : ()
->   %14 = LoanBegin %12 #2 : ()
->   %15 = Call std/ops/IndexSet.index_set for List[i32] [usize, i32] via Impl (%12, 0:usize, %8) : ()
->   %16 = LoanClose %13 : ()
+>   %5 = LoanBegin %4 result : ()
+>   %6 = Ref local [*%4] : &List[i32]
+>   %7 = Call std/ops/Index.index for List[i32] [usize] via Impl (%6, 1:usize) : &i32
+>   %8 = LoanBegin %7 result : ()
+>   %9 = Read copy [*%7] : i32
+>   %10 = LoanClose %5 : ()
+>   %11 = LoanClose %8 : ()
+>   %12 = Ref mut local [$2] : &mut List[List[i32]]
+>   %13 = Call std/ops/IndexMut.index_mut for List[List[i32]] [usize] via Impl (%12, %2) : &mut List[i32]
+>   %14 = LoanBegin %13 result : ()
+>   %15 = Ref mut local [*%13] : &mut List[i32]
+>   %16 = Call std/ops/IndexSet.index_set for List[i32] [usize, i32] via Impl (%15, 0:usize, %9) : ()
+>   %17 = LoanClose %14 : ()
     g
->   %17 = Read move [$2] : List[List[i32]]
+>   %18 = Read move [$2] : List[List[i32]]

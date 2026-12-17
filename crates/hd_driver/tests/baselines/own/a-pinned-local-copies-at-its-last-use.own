@@ -5,13 +5,11 @@ app/main/run
   %52 = Call std/ops/Index.index for List[i64] [usize] via Impl (%51, 0:usize) : &i64
   %53 = LoanEnd [%51] : ()
   %54 = Ref local [*%52] : &i64
-  %55 = LoanBegin %54 #0 : ()
-  %56 = Ref local frame [$1] : &List[i64]
-  %57 = Call std/core/Clone.clone for List[i64] [] via Impl (%56) : List[i64]
-  %58 = LoanEnd [%56] : ()
-  %59 = Call app/main/read_after[] (%54, %57) : i64
-  %60 = LoanClose %55 : ()
-  %61 = Drop [%54] : ()
-  %62 = Drop [%52] : ()
-  %63 = Drop [$1] : ()
+  %55 = Ref local frame [$1] : &List[i64]
+  %56 = Call std/core/Clone.clone for List[i64] [] via Impl (%55) : List[i64]
+  %57 = LoanEnd [%55] : ()
+  %58 = Call app/main/read_after[] (%54, %56) : i64
+  %59 = Drop [%54] : ()
+  %60 = Drop [%52] : ()
+  %61 = Drop [$1] : ()
   storage sub 0: $0 slot, $1 slot

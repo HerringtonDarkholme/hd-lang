@@ -59,7 +59,7 @@ enum FsError:
 > app/main/error Error for LoadError.source
 >   local $1 $ref: &FsError [read assigned captured]
 >   local $2 $ref: &YamlError [read assigned captured]
->   %24 = Block %23 : &dyn Error?
+>   %26 = Block %24 : &dyn Error?
 > app/main/error From 1.0 for LoadError.from
 >   local $0 value: YamlError [param]
 >   %0 = Read copy [$0] : YamlError
@@ -85,9 +85,10 @@ enum LoadError:
 >   %18 = Read copy [*$0] : LoadError
 >   %19 = SwitchTag %18 [#0 %10 %17] : string
 >   %7 = Block %6 : &dyn Error?
->   %21 = Block %20 : &dyn Error?
->   %22 = Read copy [*$0] : LoadError
->   %23 = SwitchTag %22 [#0 %7 %21] : &dyn Error?
+>   %22 = Block %21 : &dyn Error?
+>   %23 = Read copy [*$0] : LoadError
+>   %24 = SwitchTag %23 [#0 %7 %22] : &dyn Error?
+>   %25 = LoanClose %18 transfer : ()
     Read(
         path: string,
 >   %0 = Read copy [*$0 as #0 .0] : string
@@ -108,9 +109,9 @@ enum LoadError:
 >   %15 = Read copy [*$0] : LoadError
 >   %16 = SwitchTag %15 [#1 %11 %14] : string
 >   %15 = Block %14 : &dyn Error?
->   %18 = Block %17 : &dyn Error?
->   %19 = Read copy [*$0] : LoadError
->   %20 = SwitchTag %19 [#1 %15 %18] : &dyn Error?
+>   %19 = Block %17 : &dyn Error?
+>   %20 = Read copy [*$0] : LoadError
+>   %21 = SwitchTag %20 [#1 %15 %19] : &dyn Error?
     Yaml(
         @from
 >   %8 = Ref local [*$0 as #1 .0] : &YamlError
@@ -129,6 +130,7 @@ enum LoadError:
 >   %13 = Call std/format/Display.to_string for FsError [] via Impl (%12) : string
 >   %16 = Ref local [*$0 as #2 .0] : &FsError
 >   %17 = Call std/error/Error.source for FsError [] via Impl (%16) : &dyn Error?
+>   %18 = LoanBegin %17 result : ()
         error: FsError,
     )
 

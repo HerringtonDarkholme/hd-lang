@@ -16,40 +16,43 @@ fn total(values: &mut List[string]) -> usize:
 >   local $4 item: &string [read assigned]
 >   local $5 copied: &string [:= read assigned]
 >   %0 = Store [$1] 0:usize : ()
->   %4 = Box #2 #0 : ()
->   %35 = Block %34 : usize
+>   %5 = Box #2 #0 : ()
+>   %40 = Block %39 : usize
     for item in &*values:
 >   %1 = Ref local [*$0] : &List[string]
 >   %2 = Call std/iter/Iterable.into_iter for &List[string] [&string] via Impl (%1) : ListIter[string]
 >   %3 = LoanEnd [%1] : ()
->   %5 = Store [$2] %2 : ()
->   %6 = Ref mut local frame [$2] : &mut ListIter[string]
->   %7 = Store [$3] %6 : ()
->   %8 = Read borrow [$3] : &mut ListIter[string]
->   %9 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%8) : &string?
->   %17 = Block - : ()
->   %18 = Break L0 - : never
->   %19 = Block - : ()
->   %20 = Read borrow [%9 as #1 .0] : &string
->   %21 = Store [$4] %20 : ()
->   %27 = Block - : never
->   %28 = Match %9 [%27 %17 %19] : ()
->   %29 = Drop [%9] : ()
->   %30 = Block - : ()
->   %31 = Loop %30 - : ()
->   %32 = LoanEnd [$3] : ()
->   %33 = Drop [$2] : ()
+>   %4 = LoanBegin %2 result : ()
+>   %6 = Store [$2] %2 : ()
+>   %7 = Ref mut local frame [$2] : &mut ListIter[string]
+>   %8 = Store [$3] %7 : ()
+>   %9 = Read borrow [$3] : &mut ListIter[string]
+>   %10 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%9) : &string?
+>   %18 = Block - : ()
+>   %19 = LoanClose %4 : ()
+>   %20 = Break L0 - : never
+>   %21 = Block - : ()
+>   %22 = Read borrow [%10 as #1 .0] : &string
+>   %23 = Store [$4] %22 : ()
+>   %31 = Block - : never
+>   %32 = Match %10 [%31 %18 %21] : ()
+>   %33 = Drop [%10] : ()
+>   %34 = Block - : ()
+>   %35 = Loop %34 - : ()
+>   %36 = LoanClose %4 : ()
+>   %37 = LoanEnd [$3] : ()
+>   %38 = Drop [$2] : ()
         copied := item
->   %10 = Read borrow [$4] : &string
->   %11 = Store [$5] %10 : ()
+>   %11 = Read borrow [$4] : &string
+>   %12 = Store [$5] %11 : ()
         size += copied.len()
->   %12 = Read copy [$1] : usize
->   %13 = Read borrow [$5] : &string
->   %14 = Call std/text/impl string.len[] (%13) : usize
->   %15 = Prim Add [%12 %14] : usize
->   %16 = Store [$1] %15 : ()
+>   %13 = Read copy [$1] : usize
+>   %14 = Read borrow [$5] : &string
+>   %15 = Call std/text/impl string.len[] (%14) : usize
+>   %16 = Prim Add [%13 %15] : usize
+>   %17 = Store [$1] %16 : ()
     size
->   %34 = Read copy [$1] : usize
+>   %39 = Read copy [$1] : usize
 >   storage sub 0: $2 slot
 
 pub fn main() -> void $ Console:
@@ -97,40 +100,43 @@ fn total(values: &mut List[string]) -> usize:
 >   local $4 item: &string [read assigned]
 >   local $5 copied: &string [:= read assigned]
 >   %0 = Store [$1] 0:usize : ()
->   %4 = Box #2 #0 : ()
->   %35 = Block %34 : usize
+>   %5 = Box #2 #0 : ()
+>   %40 = Block %39 : usize
     for item in &*values:
 >   %1 = Ref local [*$0] : &List[string]
 >   %2 = Call std/iter/Iterable.into_iter for &List[string] [&string] via Impl (%1) : ListIter[string]
 >   %3 = LoanEnd [%1] : ()
->   %5 = Store [$2] %2 : ()
->   %6 = Ref mut local frame [$2] : &mut ListIter[string]
->   %7 = Store [$3] %6 : ()
->   %8 = Read borrow [$3] : &mut ListIter[string]
->   %9 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%8) : &string?
->   %17 = Block - : ()
->   %18 = Break L0 - : never
->   %19 = Block - : ()
->   %20 = Read borrow [%9 as #1 .0] : &string
->   %21 = Store [$4] %20 : ()
->   %27 = Block - : never
->   %28 = Match %9 [%27 %17 %19] : ()
->   %29 = Drop [%9] : ()
->   %30 = Block - : ()
->   %31 = Loop %30 - : ()
->   %32 = LoanEnd [$3] : ()
->   %33 = Drop [$2] : ()
+>   %4 = LoanBegin %2 result : ()
+>   %6 = Store [$2] %2 : ()
+>   %7 = Ref mut local frame [$2] : &mut ListIter[string]
+>   %8 = Store [$3] %7 : ()
+>   %9 = Read borrow [$3] : &mut ListIter[string]
+>   %10 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%9) : &string?
+>   %18 = Block - : ()
+>   %19 = LoanClose %4 : ()
+>   %20 = Break L0 - : never
+>   %21 = Block - : ()
+>   %22 = Read borrow [%10 as #1 .0] : &string
+>   %23 = Store [$4] %22 : ()
+>   %31 = Block - : never
+>   %32 = Match %10 [%31 %18 %21] : ()
+>   %33 = Drop [%10] : ()
+>   %34 = Block - : ()
+>   %35 = Loop %34 - : ()
+>   %36 = LoanClose %4 : ()
+>   %37 = LoanEnd [$3] : ()
+>   %38 = Drop [$2] : ()
         copied := item
->   %10 = Read borrow [$4] : &string
->   %11 = Store [$5] %10 : ()
+>   %11 = Read borrow [$4] : &string
+>   %12 = Store [$5] %11 : ()
         size += copied.len()
->   %12 = Read copy [$1] : usize
->   %13 = Read borrow [$5] : &string
->   %14 = Call std/text/impl string.len[] (%13) : usize
->   %15 = Prim Add [%12 %14] : usize
->   %16 = Store [$1] %15 : ()
+>   %13 = Read copy [$1] : usize
+>   %14 = Read borrow [$5] : &string
+>   %15 = Call std/text/impl string.len[] (%14) : usize
+>   %16 = Prim Add [%13 %15] : usize
+>   %17 = Store [$1] %16 : ()
     size
->   %34 = Read copy [$1] : usize
+>   %39 = Read copy [$1] : usize
 >   storage sub 0: $2 slot
 
 pub fn main() -> void $ Console:

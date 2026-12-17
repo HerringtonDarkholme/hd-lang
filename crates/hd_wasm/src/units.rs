@@ -110,6 +110,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             kept,
             // ruled out: collect_loans projects these sites from the per-instance hashed kept triples.
             kept_sites: _,
+            returned_loans,
             crossed,
             // ruled out: only `lent_dyn` reads it, for a body's `*dyn` receivers; each
             // instance's content hashes the lists of the traits its body receives
@@ -130,6 +131,7 @@ impl<'i, 'a> Keys<'i, 'a> {
         }
         for flag in [
             *track_origins,
+            *returned_loans,
             *open_world,
             *release,
             *optimized,

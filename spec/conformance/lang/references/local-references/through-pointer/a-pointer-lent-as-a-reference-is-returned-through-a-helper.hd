@@ -1,0 +1,14 @@
+# test: a pointer lent as a reference is returned through a helper
+# Spec 13 Local References: ref.local.pointer-root.
+struct Node:
+    v: i32
+
+struct Holder:
+    item: *mut Node
+
+fn forward['a](n: &'a mut Node) -> &'a mut Node:
+    n
+
+impl Holder:
+    fn lend(&self) -> &mut Node:
+        forward(self.item)

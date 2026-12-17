@@ -86,12 +86,14 @@ fn returned_default(source: &mut List[string], fresh: bool) -> usize:
 >   %1 = Read copy [$1] : bool
 >   %2 = DefaultCall [app/main/reference_default.into []] [%0 %1] : &mut List[string]
 >   %3 = Call app/main/reference_default[] (%0, %1, %2) : &mut List[string]
->   %4 = Store [$2] %3 : ()
->   %10 = Block %9 : usize
+>   %4 = LoanBegin %3 result : ()
+>   %5 = Store [$2] %3 : ()
+>   %12 = Block %10 : usize
     into.push("held")
->   %5 = Read borrow [$2] : &mut List[string]
->   %6 = Call std/collections.list/impl[T] List[T].push[string] (%5, "held") : ()
+>   %6 = Read borrow [$2] : &mut List[string]
+>   %7 = Call std/collections.list/impl[T] List[T].push[string] (%6, "held") : ()
     into.len()
->   %7 = Read borrow [$2] : &mut List[string]
->   %8 = Coerce %7 [Weaken -] : &List[string]
->   %9 = Call std/collections.list/impl[T] List[T].len[string] (%8) : usize
+>   %8 = Read borrow [$2] : &mut List[string]
+>   %9 = Coerce %8 [Weaken -] : &List[string]
+>   %10 = Call std/collections.list/impl[T] List[T].len[string] (%9) : usize
+>   %11 = LoanClose %4 : ()

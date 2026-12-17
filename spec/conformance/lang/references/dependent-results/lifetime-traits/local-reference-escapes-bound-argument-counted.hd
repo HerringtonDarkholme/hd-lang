@@ -1,6 +1,6 @@
 # test: a counted reference lent at a bound's lifetime must outlive it
 # Spec 13 Lifetime Traits: ref.lifetime.trait.bound-argument; Dependent
-# Results: ref.dep.origin.lend. `s.pick(c)` lends the counted `c` as a
+# Results: ref.dep.origin.lent-root. `s.pick(c)` lends the counted `c` as a
 # `&'b Point` at `'a`, but it is lent from the local `c`, which does not
 # outlive `'a`.
 struct Point:

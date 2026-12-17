@@ -157,21 +157,18 @@ fn element_receiver(xs: &mut List[Vec2], i: usize) -> void:
 >   %32 = Block - : &mut Vec2
 >   %33 = Scope %32 [] : &mut Vec2
 >   %34 = Ref mut local [*%33] : &mut Vec2
->   %35 = LoanBegin %34 #0 : ()
->   %36 = LoanBegin %34 #2 : ()
->   %37 = Store [$2] %34 : ()
->   %38 = LoanEnd [%33] : ()
+>   %35 = Store [$2] %34 : ()
+>   %36 = LoanEnd [%33] : ()
+>   %37 = Block - : ()
+>   %38 = Read copy [*$2 .x] : i64
 >   %39 = Block - : ()
->   %40 = Read copy [*$2 .x] : i64
->   %41 = Block - : ()
->   %42 = Prim Add [%40 1:i64] : i64
->   %43 = Store [*$2 .x] %42 : ()
->   %44 = Break L0 - : never
->   %45 = Block - : ()
->   %46 = Scope %45 [] : ()
->   %47 = LoanClose %35 : ()
->   %48 = Drop [$2] : ()
->   %49 = Block - : ()
+>   %40 = Prim Add [%38 1:i64] : i64
+>   %41 = Store [*$2 .x] %40 : ()
+>   %42 = Break L0 - : never
+>   %43 = Block - : ()
+>   %44 = Scope %43 [] : ()
+>   %45 = Drop [$2] : ()
+>   %46 = Block - : ()
 >   summary kept [] writes
 
 fn element_read(xs: List[Vec2], i: usize) -> usize:
@@ -218,27 +215,25 @@ fn element_read(xs: List[Vec2], i: usize) -> usize:
 >   %30 = Block - : &Vec2
 >   %31 = Scope %30 [] : &Vec2
 >   %32 = Ref local [*%31] : &Vec2
->   %33 = LoanBegin %32 #0 : ()
->   %34 = Store [$2] %32 : ()
->   %35 = LoanEnd [%31] : ()
->   %36 = Read borrow [*$2 .name] : string
->   %37 = Store [$3] %36 : ()
->   %38 = Read borrow [$3] : string
->   %39 = Call std/core/bytes_len[] (%38) : usize
->   %40 = Break L0 %39 : never
->   %41 = Block - : usize
->   %42 = Scope %41 [] : usize
->   %43 = Break L1 %42 : never
->   %44 = Block - : usize
->   %45 = Scope %44 [] : usize
->   %46 = LoanClose %33 : ()
->   %47 = Drop [$2] : ()
->   %48 = Intrinsic ParamOwned [0:i32] : bool
->   %49 = Drop [$0] : ()
->   %50 = Block - : ()
->   %51 = If %48 [%50 -] : ()
->   %52 = Release %53 Exit local $0 #2 : ()
->   %53 = Block %45 : usize
+>   %33 = Store [$2] %32 : ()
+>   %34 = LoanEnd [%31] : ()
+>   %35 = Read borrow [*$2 .name] : string
+>   %36 = Store [$3] %35 : ()
+>   %37 = Read borrow [$3] : string
+>   %38 = Call std/core/bytes_len[] (%37) : usize
+>   %39 = Break L0 %38 : never
+>   %40 = Block - : usize
+>   %41 = Scope %40 [] : usize
+>   %42 = Break L1 %41 : never
+>   %43 = Block - : usize
+>   %44 = Scope %43 [] : usize
+>   %45 = Drop [$2] : ()
+>   %46 = Intrinsic ParamOwned [0:i32] : bool
+>   %47 = Drop [$0] : ()
+>   %48 = Block - : ()
+>   %49 = If %46 [%48 -] : ()
+>   %50 = Release %51 Exit local $0 #2 : ()
+>   %51 = Block %44 : usize
 >   summary kept [$0]
 
 fn place_receiver(s: string) -> i64:

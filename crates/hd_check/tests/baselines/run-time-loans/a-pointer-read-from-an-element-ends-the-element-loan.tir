@@ -17,14 +17,16 @@ fn bump(root: *mut Node) -> usize:
 >   %0 = Ref local [*$0 .children] : &List[*mut Node]
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call std/ops/Index.index for List[*mut Node] [usize] via Impl (%0, 0:usize) : &*mut Node
->   %3 = Read copy [*%2] : *mut Node
->   %4 = LoanClose %1 : ()
->   %5 = Read copy [*%3 .value] : usize
->   %6 = Prim Add [%5 1:usize] : usize
->   %7 = Store [**%2 .value] %6 : ()
->   %9 = Block %8 : usize
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Read copy [*%2] : *mut Node
+>   %5 = LoanClose %1 : ()
+>   %6 = LoanClose %3 : ()
+>   %7 = Read copy [*%4 .value] : usize
+>   %8 = Prim Add [%7 1:usize] : usize
+>   %9 = Store [**%2 .value] %8 : ()
+>   %11 = Block %10 : usize
     root.value
->   %8 = Read copy [*$0 .value] : usize
+>   %10 = Read copy [*$0 .value] : usize
 
 fn name(root: *mut Node) -> string:
     n := &root.children[0].name
@@ -33,11 +35,13 @@ fn name(root: *mut Node) -> string:
 >   %0 = Ref local [*$0 .children] : &List[*mut Node]
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call std/ops/Index.index for List[*mut Node] [usize] via Impl (%0, 0:usize) : &*mut Node
->   %3 = Ref local [**%2 .name] : &string
->   %4 = LoanBegin %3 #0 : ()
->   %5 = Store [$1] %3 : ()
->   %9 = Block %6 : string
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Ref local [**%2 .name] : &string
+>   %5 = LoanBegin %4 #0 : ()
+>   %6 = Store [$1] %4 : ()
+>   %11 = Block %7 : string
     *n
->   %6 = Read copy [*$1] : string
->   %7 = LoanClose %1 : ()
->   %8 = LoanClose %4 : ()
+>   %7 = Read copy [*$1] : string
+>   %8 = LoanClose %1 : ()
+>   %9 = LoanClose %3 : ()
+>   %10 = LoanClose %5 : ()

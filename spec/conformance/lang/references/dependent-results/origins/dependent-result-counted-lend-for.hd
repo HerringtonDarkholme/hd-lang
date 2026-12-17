@@ -1,6 +1,6 @@
 # test: a `for` loop's counted element binding over a place is returned as the counted reference itself, since a reference lent from it is local
-# Spec 13 Local References: ref.local.pointer; Spec 13 Origins:
-# ref.dep.origin.lend, ref.dep.origin.binding, ref.dep.origin.element.
+# Spec 13 Local References: ref.local.pointer-root; Spec 13 Origins:
+# ref.dep.origin.lent-root, ref.dep.origin.binding, ref.dep.origin.element.
 # Each loop reads elements of a list in `n` and hands out the `*Node`.
 struct Node:
     value: i32

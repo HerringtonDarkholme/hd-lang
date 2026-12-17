@@ -62,7 +62,7 @@ use wasm_encoder::BlockType;
 use super::Em;
 use super::excl::{call_args, call_info};
 use crate::layout::{Kind, kind, ref_mutable, strip_newtype, variants};
-use crate::module::{HEAP, LOAN_EXCL, LOAN_SHARED, LOAN_STATE, Sym, Val, mem};
+use crate::module::{Global, HEAP, LOAN_EXCL, LOAN_SHARED, LOAN_STATE, Sym, Val, mem};
 use crate::op::Op as I;
 use crate::rt::Helper;
 
@@ -461,7 +461,7 @@ pub(crate) fn dyn_receiver(
     b: &Body,
     v: usize,
 ) -> Option<hd_base::DefId> {
-    if b.tags[v] != Tag::Read {
+    if !matches!(b.tags[v], Tag::Read | Tag::Ref) {
         return None;
     }
     let p = b.decode_place(b.data[v][0])?;
@@ -640,6 +640,12 @@ impl Em<'_, '_, '_> {
                 continue;
             }
             let [site, word] = self.b.data[i];
+            if word & loan_word::RESULT != 0 {
+                if self.m.returned_loans {
+                    st.begins.insert(inst, vec![(0, None)]);
+                }
+                continue;
+            }
             if word & loan_word::ACTIVATE != 0 {
                 st.active.insert(site, 0);
                 continue;
@@ -661,6 +667,13 @@ impl Em<'_, '_, '_> {
                 continue;
             }
             match self.b.tags[site as usize] {
+                Tag::Ref
+                    if dyn_receiver(self.pool(), self.env(), self.b, site as usize).is_some() =>
+                {
+                    // A counted trait object's data address carries the
+                    // header, just as it does for an erased receiver.
+                    st.lent.insert(site, (word & loan_word::EXCL != 0, false));
+                }
                 Tag::Ref => {}
                 // A `*T` a call lends: its whole object, through the
                 // pointer the read's place names (a `*dyn` receiver's
@@ -786,6 +799,17 @@ impl Em<'_, '_, '_> {
         if word & loan_word::ACTIVATE != 0 {
             return self.loan_activate(site);
         }
+        if word & loan_word::RESULT != 0 {
+            if let Some(slots) = self.borrows.begins.get(&i) {
+                let slot = slots[0].0;
+                self.loan_end(i);
+                self.f.global_get(Global::LoanResult);
+                self.f.set(slot);
+                self.f.u32(0);
+                self.f.global_set(Global::LoanResult);
+            }
+            return;
+        }
         if self.borrows.valued.contains(&site) {
             self.loan_value(site);
         }
@@ -900,11 +924,20 @@ impl Em<'_, '_, '_> {
     /// `LoanClose` `i`: the loans its `LoanBegin` holds end, if they are
     /// held on this path.
     pub(super) fn loan_close(&mut self, i: u32) {
-        self.loan_end(self.b.data[i as usize][0]);
+        let [begin, mode] = self.b.data[i as usize];
+        if mode == loan_word::TRANSFER {
+            self.finish_loan(begin, true);
+        } else {
+            self.loan_end(begin);
+        }
     }
 
     /// Ends the loans `LoanBegin` `begin` holds on this path.
     fn loan_end(&mut self, begin: u32) {
+        self.finish_loan(begin, false);
+    }
+
+    fn finish_loan(&mut self, begin: u32, transfer: bool) {
         let Some(slots) = self.borrows.begins.get(&begin).cloned() else {
             return;
         };
@@ -917,10 +950,102 @@ impl Em<'_, '_, '_> {
             };
             self.f.get(h);
             self.f.op(I::If(BlockType::Empty));
-            self.slot_end(begin, s, h, kl, delta);
+            if self.b.data[begin as usize][1] & loan_word::RESULT != 0 {
+                if transfer {
+                    self.pass_guards(h);
+                } else {
+                    self.drop_guards(h);
+                }
+            } else if transfer {
+                let node = self.because(hd_tir::own::Reason::PointerLoan, |em| {
+                    em.new_object(8, None, false, false)
+                });
+                self.f.get(node);
+                self.f.get(node);
+                self.f.op(I::I32Store(mem(HEAP, 0, 2)));
+                self.f.get(node);
+                self.f.get(h);
+                if let Some(&flag) = self.borrows.active.get(&begin).filter(|_| s == 0) {
+                    self.f.get(flag);
+                    self.f.op(I::I32Or);
+                } else if delta == LOAN_EXCL {
+                    self.f.u32(1);
+                    self.f.op(I::I32Or);
+                }
+                self.f.op(I::I32Store(mem(HEAP, 4, 2)));
+                // Move the charge out of this frame's own-loan counter.
+                if kl.is_some() {
+                    self.slot_end(begin, s, h, kl, delta);
+                    self.guard_charge(node, 1);
+                }
+                self.pass_guards(node);
+            } else {
+                self.slot_end(begin, s, h, kl, delta);
+            }
             self.f.zero(h);
             self.f.op(I::End);
         }
+    }
+
+    /// Concatenate nonempty circular guard lists by swapping successors.
+    fn pass_guards(&mut self, node: u32) {
+        let old = self.f.local(Val::I32);
+        self.f.global_get(Global::LoanResult);
+        self.f.set(old);
+        self.f.get(old);
+        self.f.op(I::If(BlockType::Empty));
+        self.f.get(old);
+        self.f.get(node);
+        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+        self.f.get(node);
+        self.f.get(old);
+        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+        self.f.op(I::I32Store(mem(HEAP, 0, 2)));
+        self.f.op(I::I32Store(mem(HEAP, 0, 2)));
+        self.f.op(I::End);
+        self.f.get(node);
+        self.f.global_set(Global::LoanResult);
+    }
+
+    fn guard_charge(&mut self, node: u32, sign: i32) {
+        let h = self.f.local(Val::I32);
+        self.f.get(node);
+        self.f.op(I::I32Load(mem(HEAP, 4, 2)));
+        self.f.set(h);
+        self.f.get(h);
+        self.f.u32(1);
+        self.f.op(I::I32And);
+        self.f.op(I::If(BlockType::Empty));
+        self.f.get(h);
+        self.f.u32(1);
+        self.f.op(I::I32Sub);
+        self.f.set(h);
+        self.loan_state_add(h, LOAN_EXCL, sign);
+        self.f.op(I::Else);
+        self.loan_state_add(h, LOAN_SHARED, sign);
+        self.f.op(I::End);
+    }
+
+    fn drop_guards(&mut self, tail: u32) {
+        let node = self.f.local(Val::I32);
+        self.f.get(tail);
+        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+        self.f.set(node);
+        self.f.get(tail);
+        self.f.u32(0);
+        self.f.op(I::I32Store(mem(HEAP, 0, 2)));
+        self.f.op(I::Loop(BlockType::Empty));
+        self.guard_charge(node, -1);
+        self.f.get(node);
+        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+        self.f.get(node);
+        self.because(hd_tir::own::Reason::PointerLoan, |em| {
+            em.f.helper(Helper::ReleaseRef);
+        });
+        self.f.set(node);
+        self.f.get(node);
+        self.f.op(I::BrIf(0));
+        self.f.op(I::End);
     }
 
     /// Ends slot `s` of `LoanBegin` `begin` (header local `h`, pointer
@@ -1260,7 +1385,7 @@ impl Em<'_, '_, '_> {
         };
         for (n, (k, object, key)) in crossed.into_iter().enumerate() {
             let reserved = n == last && self.elided_receiver(i);
-            let writes = write && n == last && !reserved;
+            let writes = write && n == last && whole.is_none() && !reserved;
             let mask = match self.lent_of(object) {
                 Some(_) if reserved => Some(LOAN_EXCL),
                 Some(_) if writes => Some(LOAN_STATE),

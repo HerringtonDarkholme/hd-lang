@@ -55,10 +55,8 @@ fn first_name(us: &List[User]) -> &string:
 >   %30 = Block - : &User
 >   %31 = Scope %30 [] : &User
 >   %32 = Ref local [*%31 .name] : &string
->   %33 = LoanBegin %32 #0 : ()
->   %34 = LoanClose %33 : ()
->   %35 = LoanEnd [%31] : ()
->   %36 = Block %32 : &string
+>   %33 = LoanEnd [%31] : ()
+>   %34 = Block %32 : &string
 >   summary kept []
 
 fn read(u: User) -> usize:
@@ -125,24 +123,22 @@ fn read_list(us: List[User]) -> usize:
 >   %30 = Block - : &User
 >   %31 = Scope %30 [] : &User
 >   %32 = Ref local [*%31 .name] : &string
->   %33 = LoanBegin %32 #0 : ()
->   %34 = LoanClose %33 : ()
->   %35 = LoanEnd [%31] : ()
->   %36 = Break L5 %32 : never
->   %37 = Block - : &string
->   %38 = Scope %37 [] : &string
->   %39 = Read borrow [*%38] : string
->   %40 = Call std/core/bytes_len[] (%39) : usize
->   %41 = Break L0 %40 : never
->   %42 = Block - : usize
->   %43 = Scope %42 [] : usize
->   %44 = Drop [%38] : ()
->   %45 = Intrinsic ParamOwned [0:i32] : bool
->   %46 = Drop [$0] : ()
->   %47 = Block - : ()
->   %48 = If %45 [%47 -] : ()
->   %49 = Release %50 Exit local $0 #2 : ()
->   %50 = Block %43 : usize
+>   %33 = LoanEnd [%31] : ()
+>   %34 = Break L5 %32 : never
+>   %35 = Block - : &string
+>   %36 = Scope %35 [] : &string
+>   %37 = Read borrow [*%36] : string
+>   %38 = Call std/core/bytes_len[] (%37) : usize
+>   %39 = Break L0 %38 : never
+>   %40 = Block - : usize
+>   %41 = Scope %40 [] : usize
+>   %42 = Drop [%36] : ()
+>   %43 = Intrinsic ParamOwned [0:i32] : bool
+>   %44 = Drop [$0] : ()
+>   %45 = Block - : ()
+>   %46 = If %43 [%45 -] : ()
+>   %47 = Release %48 Exit local $0 #2 : ()
+>   %48 = Block %41 : usize
 >   summary kept [$0]
 
 fn through_ptr(u: *User) -> usize:

@@ -16,12 +16,12 @@ fn count_while(xs: List[string]) -> usize:
 >   local $8 index: usize [read]
 >   local $10 self: usize [read]
 >   %0 = Store [$1] 0:usize : ()
->   %64 = Intrinsic ParamOwned [0:i32] : bool
->   %65 = Drop [$0] : ()
->   %66 = Block - : ()
->   %67 = If %64 [%66 -] : ()
->   %68 = Release %69 Exit local $0 #2 : ()
->   %69 = Block %63 : usize
+>   %62 = Intrinsic ParamOwned [0:i32] : bool
+>   %63 = Drop [$0] : ()
+>   %64 = Block - : ()
+>   %65 = If %62 [%64 -] : ()
+>   %66 = Release %67 Exit local $0 #2 : ()
+>   %67 = Block %61 : usize
     let n: usize = 0
 >   %1 = Store [$2] 0:usize : ()
     while i < xs.len():
@@ -31,11 +31,11 @@ fn count_while(xs: List[string]) -> usize:
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
 >   %7 = Prim Lt [%2 %6] : bool
->   %58 = Break L0 - : never
+>   %56 = Break L0 - : never
+>   %57 = Block - : ()
+>   %58 = If %7 [%55 %57] : ()
 >   %59 = Block - : ()
->   %60 = If %7 [%57 %59] : ()
->   %61 = Block - : ()
->   %62 = Loop %61 - : ()
+>   %60 = Loop %59 - : ()
         n += xs[i].len()
 >   %8 = Read copy [$2] : usize
 >   %9 = Read copy [$1] : usize
@@ -71,25 +71,23 @@ fn count_while(xs: List[string]) -> usize:
 >   %39 = Block - : &string
 >   %40 = Scope %39 [] : &string
 >   %41 = Ref local [*%40] : &string
->   %42 = LoanBegin %41 #0 : ()
->   %43 = Store [$3] %41 : ()
->   %44 = LoanEnd [%40] : ()
->   %45 = Read borrow [*$3] : string
->   %46 = Call std/core/bytes_len[] (%45) : usize
->   %47 = Break L1 %46 : never
->   %48 = Block - : usize
->   %49 = Scope %48 [] : usize
->   %50 = LoanClose %42 : ()
->   %51 = Drop [$3] : ()
->   %52 = Prim Add [%8 %49] : usize
->   %53 = Store [$2] %52 : ()
->   %57 = Block - : ()
+>   %42 = Store [$3] %41 : ()
+>   %43 = LoanEnd [%40] : ()
+>   %44 = Read borrow [*$3] : string
+>   %45 = Call std/core/bytes_len[] (%44) : usize
+>   %46 = Break L1 %45 : never
+>   %47 = Block - : usize
+>   %48 = Scope %47 [] : usize
+>   %49 = Drop [$3] : ()
+>   %50 = Prim Add [%8 %48] : usize
+>   %51 = Store [$2] %50 : ()
+>   %55 = Block - : ()
         i += 1
->   %54 = Read copy [$1] : usize
->   %55 = Prim Add [%54 1:usize] : usize
->   %56 = Store [$1] %55 : ()
+>   %52 = Read copy [$1] : usize
+>   %53 = Prim Add [%52 1:usize] : usize
+>   %54 = Store [$1] %53 : ()
     n
->   %63 = Read copy [$2] : usize
+>   %61 = Read copy [$2] : usize
 >   summary kept [$0]
 
 fn build_while(s: string, k: usize) -> string:

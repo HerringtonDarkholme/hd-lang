@@ -1,0 +1,31 @@
+# test: conditional forwarding releases every crossing
+# Spec 13 Local References: ref.local.pointer-root.
+# expect-stdout: 3 1 2
+struct Node:
+    v: i32
+
+struct Link:
+    child: *Node
+
+struct Holder:
+    n: *Link
+    fallback: Node
+
+fn choose(h: &Holder, follow: bool) -> &Node:
+    if follow:
+        return &*h.n.child
+    &h.fallback
+
+fn forward(h: &Holder, follow: bool) -> &Node:
+    choose(h, follow)
+
+pub fn main() -> void $ Console:
+    child := box(Node { v: 1 })
+    parent := box(Link { child: child })
+    h := Holder { n: parent, fallback: Node { v: 3 } }
+    r := forward(&h, true)
+    old := r.v
+    other := forward(&h, false)
+    child.v = 2
+    parent.child = child
+    println("${other.v} ${old} ${parent.child.v}")
