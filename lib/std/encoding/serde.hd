@@ -1441,12 +1441,19 @@ fn remaining_index(infos: &List[Member], keyed: bool, walk: &mut KeyWalk) -> usi
         while walk.at < infos.len():
             k := walk.at
             walk.at += 1
-            if inline_kind(&infos[k]) == 0 && read_member(&infos[k]):
+            if inline_kind(&infos[k]) != 0:
+                walk.has_inline_members = true
+            else if read_member(&infos[k]):
                 if keyed:
                     if walk.was_seen(k):
                         continue
                     walk.absent = true
                 return .Some(k)
+        # Every member has now been classified. Positional readers can
+        # also skip the two extra passes on an ordinary payload.
+        if !walk.has_inline_members:
+            walk.phase = 3
+            return .None
         walk.phase = 1
         walk.at = 0
     # Flattened records claim their names before the rest map takes unknowns.
@@ -1571,20 +1578,11 @@ impl['a, S, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
                         _ => return .Err(self.input.invalid("variant"))
                     return .Ok(choice)
                 _ => pass
-        let mut infos: List[VariantInfo] = []
-        let any_variant_rename = false
-        if self.facts.items.is_empty():
-            for choice in choices:
-                if variant_has_rename(&choice.info):
-                    any_variant_rename = true
-                    break
-        if self.facts.items.is_empty() && !any_variant_rename:
-            for choice in choices:
-                # The reader owns this metadata and later field visits still need it.
-                infos.push(choice.info.clone())
-        else:
-            for choice in choices:
-                infos.push(wire_variant(&choice.info, &self.facts))
+        # The reader takes ownership. Resolve each wire name while
+        # copying its descriptor, without a separate rename scan.
+        let mut infos = List::[VariantInfo].with_capacity(choices.len())
+        for choice in choices:
+            infos.push(wire_variant(&choice.info, &self.facts))
         # The reader owns this metadata and later field visits still need it.
         index := self.input.begin_variant(self.facts.clone(), infos)?
         self.form = variant_form(&choices[index].info)

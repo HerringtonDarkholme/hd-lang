@@ -36,9 +36,11 @@ app/main/impl Weigh for Row by Structure.structure member facts 0 4#0
 std/console/println#0 [i64]
 std/console/println#0 [i32]
 std/rt.cycle/mark#0
+app/main/derive Weigh for Choice.weight#0
 app/main/impl Weigh for Row by Structure.weight#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
+app/main/derive Weigh for Envelope.weight#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
