@@ -1,0 +1,17 @@
+# @dump: functions stdout
+# @build: release
+# The closed walker reaches the concrete comparison hook (#3196).
+# Stop at the first difference, even when the suffix orders the other way.
+@derive(Eq, PartialOrd, Ord)
+struct Row:
+    a: i64
+    b: i64
+    c: i64
+    d: i64
+    e: i64
+
+pub fn main() -> void $ Console:
+    row := Row { a: 1, b: 2, c: 3, d: 4, e: 5 }
+    println(row < row)
+    println(row < Row { ...row, e: 6 })
+    println(row < Row { ...row, b: 1, e: 6 })

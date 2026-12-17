@@ -792,7 +792,6 @@ std/text/slice_out_of_bounds#0
 std/format/impl DebugTuple.field#0 [&i32]
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
-std/process/ProcessOutput.structure handle 0#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[(string, string?)]]
 std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, string]
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.process.ProcessOutput]
@@ -863,7 +862,6 @@ app/main/main#0.poll
 app/main/main#0.cancel
 app/main/main#0.drop
 app/main/main#0
-std/meta/impl[HdS] VariantRecord[HdS].holds#0 [std.process.ProcessOutput]
 std/format/impl DebugWriter.end_item#0
 std/meta/Structure.structure tuple.structure members 0#0 [(string, string?)]
 std/format/impl DebugStruct.finish#0
@@ -890,7 +888,6 @@ std/meta/Structure.structure tuple.structure handle 0 4#1 [std.process.Command, 
 std/rt.checked/audit#0
 std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/meta/Structure.structure tuple.structure choices#0 [(string, string?)]
-std/core/impl['a, S] Walker[S] for EqualWalker[S, 'a].variant#0 [std.process.ProcessOutput]
 std/process/exited_message#0
 std/format/impl DebugWriter.open#0
 std/format/dbg_nested#adapter
@@ -962,6 +959,7 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [string]
 std/format/impl DebugStruct.part#0 [&i32]
 std/meta/Structure.structure tuple.structure handle 0 3#0 [std.process.Command, std.path.Path?]
 std/rt.memory/room#0
+std/meta/impl[HdS] VariantRecord[HdS].holds#0 [(string, string?)]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, List[u8]?]
 std/meta/Structure.structure tuple.structure handle 0 2#1 [std.process.Command, List[(string, string?)]]
 std/format/impl DebugStruct.field#0 [&string]

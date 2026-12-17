@@ -23,10 +23,10 @@
         br 1
       end
     end
-    local.get $state
     local.get $self
     i64.load $heap
     local.set $t0
+    local.get $state
     local.get $state
     i64.load $heap
     i64.const 31
@@ -39,10 +39,10 @@
     i32.add
     local.set $self
     block
-      local.get $state
       local.get $self
       i64.load $heap
       local.set $t0
+      local.get $state
       local.get $state
       i64.load $heap
       i64.const 31
