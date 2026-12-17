@@ -121,7 +121,7 @@ function primaryLinks(input: LayoutInput): string {
 const OPEN_SECTION_LIMIT = 20;
 
 /** Sections that start closed unless they hold the current page. */
-const CLOSED_SECTIONS: ReadonlySet<string> = new Set(["Spec"]);
+const CLOSED_SECTIONS: ReadonlySet<string> = new Set(["Spec", "Project"]);
 
 /** Pages the top bar links to, left out of the sidebar's sections. */
 const TOP_BAR_ONLY: ReadonlySet<string> = new Set(["index.html"]);

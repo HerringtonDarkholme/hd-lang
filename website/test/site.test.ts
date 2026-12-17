@@ -49,6 +49,9 @@ async function checkStdPages() {
   const time = await readFile(join(dir, "std/time.html"), "utf8");
   assert.match(time, /<details class="nav-section" open><summary>Std<\/summary>/);
   assert.match(time, /<details class="nav-section"><summary>Spec<\/summary>/);
+  // Project is the last section, closed unless it holds the page.
+  const sections = [...time.matchAll(/<details class="nav-section"( open)?><summary>([^<]+)</g)];
+  assert.deepEqual(sections.at(-1)?.slice(1), [undefined, "Project"]);
   assert.match(time, /<h3 id="Duration\.milliseconds"/);
   assert.match(time, /impl Add\[Duration\] for Timestamp/);
   assert.match(time, /impl Eq for Date<\/code> \(derived\)/);
