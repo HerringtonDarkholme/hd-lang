@@ -2,6 +2,16 @@
 
 The shop's public face: its names come from the modules below.
 
+<a id="Chained"></a>
+## `Chained`
+
+```hd
+pub struct Deep:
+    pub depth: i32
+```
+
+The end of a re-export chain.
+
 <a id="count"></a>
 ## `count`
 
@@ -18,7 +28,6 @@ Counts the things.
 ## Structs
 
 - [`Thing`](inner.md#Thing): A thing for sale.
-- [`Chained`](deep.md#Deep): The end of a re-export chain.
 
 ## Traits
 

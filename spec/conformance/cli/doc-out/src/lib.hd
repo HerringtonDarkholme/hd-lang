@@ -6,3 +6,5 @@ pub fn total(prices: List[i32]) -> i32:
     for price in prices:
         sum = sum + price
     sum
+
+pub use pkg.{text}

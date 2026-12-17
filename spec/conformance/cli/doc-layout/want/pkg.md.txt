@@ -46,6 +46,31 @@ pub trait Show:
 
 The text.
 
+<a id="Five"></a>
+## `Five`
+
+```hd
+pub trait Five:
+    type Item
+    fn first(&self) -> i32
+    fn second(&self) -> i32
+    fn third(&self) -> i32
+    fn fourth(&self) -> i32
+```
+
+<a id="Six"></a>
+## `Six`
+
+```hd
+pub trait Six:
+    type Item
+    fn one(&self) -> i32
+    fn two(&self) -> i32
+    fn three(&self) -> i32
+    fn four(&self) -> i32
+    fn five(&self) -> i32
+```
+
 <a id="Price"></a>
 ## `Price`
 

@@ -43,9 +43,11 @@ pub struct Package<'a> {
     /// interfaces.
     pub root: &'a str,
     pub modules: &'a [Module<'a>],
+    /// Full module paths visible to external importers, from the checker.
+    pub doc_pages: &'a [String],
     /// The run's unit interface blobs, by unit path.
     pub ifaces: &'a [(String, Arc<[u8]>)],
-    /// `--private`: the private items and members too (`cli.doc.private`).
+    /// `--private`: the private items and members too (`cli.doc.private-modules`).
     pub private: bool,
     /// The scope of each module, by its full path (`pkg`'s root module is
     /// the package's `root`): what `` [`NAME`] `` links resolve in
@@ -282,18 +284,31 @@ impl Page {
         self.html.push_str(&html::blocks(html));
     }
     fn signature(&mut self, sig: &items::Signature, method: Option<&str>, cx: &Cx<'_, '_>) {
+        // cost: advance through the source and its sorted type spans once.
+        // Markdown stays in declaration order. Only HTML groups the methods.
         let mut at = 0;
         let mut md = String::new();
         let mut html = String::new();
-        if let Some(links) = cx.links {
-            for range in &sig.types {
+        let mut types = sig.types.iter().peekable();
+        let mut methods = html::TraitMethods::default();
+        let mut linked = false;
+        for part in 0..=sig.members.len() {
+            let end = sig.members.get(part).map_or(sig.text.len(), |m| m.0);
+            let out = match part.checked_sub(1) {
+                Some(index) => methods.target(sig.members[index].1, &mut html),
+                None => &mut html,
+            };
+            while let Some(range) = types.next_if(|r| r.start < end) {
                 let path = &sig.text[range.clone()];
-                let Some((m, h)) = links.signature(path, &cx.site("md"), &cx.site("html")) else {
+                let Some((m, h)) = cx
+                    .links
+                    .and_then(|l| l.signature(path, &cx.site("md"), &cx.site("html")))
+                else {
                     continue;
                 };
                 let before = &sig.text[at..range.start];
                 md.push_str(&html::escape(before));
-                html.push_str(&html::highlight(before));
+                out.push_str(&html::highlight(before));
                 let _ = write!(
                     md,
                     "<a href=\"{}\">{}</a>",
@@ -301,44 +316,36 @@ impl Page {
                     html::escape(path)
                 );
                 let _ = write!(
-                    html,
+                    out,
                     "<a href=\"{}\">{}</a>",
                     html::escape(&h),
                     html::highlight(path)
                 );
+                linked = true;
                 at = range.end;
             }
+            md.push_str(&html::escape(&sig.text[at..end]));
+            out.push_str(&html::highlight(&sig.text[at..end]));
+            at = end;
         }
         if let Some(anchor) = method {
             let id = html::escape(anchor);
-            let rest = &sig.text[at..];
-            let _ = writeln!(
-                self.md,
-                "<h3 id=\"{id}\"><code>{md}{}</code></h3>\n",
-                html::escape(rest)
-            );
+            let _ = writeln!(self.md, "<h3 id=\"{id}\"><code>{md}</code></h3>\n");
             let _ = writeln!(
                 self.html,
-                "<h3 id=\"{id}\" class=\"method\"><code>{html}{}</code> <a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to {id}\">§</a></h3>",
-                html::highlight(rest)
+                "<h3 id=\"{id}\" class=\"method\"><code>{html}</code> <a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to {id}\">§</a></h3>"
             );
-        } else if at == 0 {
-            let _ = writeln!(self.md, "```hd\n{}\n```\n", sig.text);
-            self.html
-                .push_str(&html::code_block(&sig.text, Some("hd"), "sig"));
-        } else {
-            let rest = &sig.text[at..];
-            let _ = writeln!(
-                self.md,
-                "<pre><code class=\"language-hd\">{md}{}</code></pre>\n",
-                html::escape(rest)
-            );
-            let _ = writeln!(
-                self.html,
-                "<pre class=\"sig\"><code class=\"language-hd\">{html}{}</code></pre>",
-                html::highlight(rest)
-            );
+            return;
         }
+        if linked {
+            let _ = writeln!(
+                self.md,
+                "<pre><code class=\"language-hd\">{md}</code></pre>\n"
+            );
+        } else {
+            let _ = writeln!(self.md, "```hd\n{}\n```\n", sig.text);
+        }
+        methods.render(&mut self.html, &html, sig.members.len());
     }
 
     /// Stable buckets for re-export summaries. Keep detail
@@ -354,7 +361,12 @@ impl Page {
         {
             if let Some(rows) = groups.get(kind) {
                 let _ = writeln!(self.md, "## {title}\n");
-                let _ = writeln!(self.html, "<h2>{title}</h2>");
+                if kind == "module" {
+                    self.toc.push(("module", "Modules".into()));
+                    self.html.push_str("<h2 id=\"module-list\">Modules</h2>\n");
+                } else {
+                    let _ = writeln!(self.html, "<h2>{title}</h2>");
+                }
                 self.links(rows);
             }
         }
@@ -476,7 +488,7 @@ fn dir_of(stem: &str) -> String {
         .map_or_else(String::new, |(d, _)| d.to_owned())
 }
 
-/// One module's page (`cli.doc.page.content`, `cli.doc.item.headings`), and its module
+/// One module's page (`cli.doc.page.exports`, `cli.doc.item.headings`), and its module
 /// documentation's summary. `dir` is where the text is read from, which is
 /// the page's own directory unless the page is copied elsewhere
 /// (`llms-full.txt`); `links` resolves `` [`NAME`] ``. `foreign` marks a
@@ -497,26 +509,45 @@ fn module_page(
     } else {
         items::items
     };
-    let mut items: Vec<Item> = collect(m.text, &parse, p.private, foreign || p.root == "std");
+    let full = if foreign {
+        m.path.to_owned()
+    } else {
+        module_path(p, m.path)
+    };
+    let mut items: Vec<(String, Item)> =
+        collect(m.text, &parse, p.private, foreign || p.root == "std")
+            .into_iter()
+            .map(|item| (full.clone(), item))
+            .collect();
+    for (public, source, name, _) in ex.items(&full) {
+        if ex
+            .home(&source, &name)
+            .is_some_and(|(at, alias)| at == &full && alias == &public)
+            && let Some(mut it) = ex.inline_item(&source, &name, links.is_some())
+        {
+            it.section.anchor.clone_from(&public);
+            for member in &mut it.members {
+                if let Some(tail) = member.anchor.strip_prefix(&name) {
+                    member.anchor = format!("{public}{tail}");
+                }
+            }
+            items.push((source, it));
+        }
+    }
     if !foreign && let Some(expand) = p.documentation {
         module_doc = expand(&module_doc);
-        for item in &mut items {
+        for (_, item) in &mut items {
             item.section.doc = expand(&item.section.doc);
             for member in &mut item.members {
                 member.doc = expand(&member.doc);
             }
         }
     }
-    let full = if foreign {
-        m.path.to_owned()
-    } else {
-        module_path(p, m.path)
-    };
-    for it in &mut items {
+    for (source, it) in &mut items {
         if let Some(lines) = it
             .type_name
             .as_ref()
-            .and_then(|t| impl_lines.get(&(full.clone(), t.clone())))
+            .and_then(|t| impl_lines.get(&(source.clone(), t.clone())))
         {
             it.section.impls.clone_from(lines);
         }
@@ -544,17 +575,18 @@ fn module_page(
     // cost: bucket each declaration once in source order. The same
     // fixed list of kinds orders both page formats and the outline.
     let mut groups = HashMap::<_, Vec<_>>::default();
-    for it in &items {
+    for (source, it) in &items {
         groups
             .entry(kind_of(&it.section.signature.text).0)
             .or_default()
-            .push(it);
+            .push((source, it));
     }
-    for it in html::GROUPS
+    for (source, it) in html::GROUPS
         .into_iter()
         .flat_map(|(key, _)| groups.remove(key).unwrap_or_default())
     {
         page.html.push_str("<section class=\"item\">\n");
+        cx.module.clone_from(source);
         let start = page.section(2, &it.section, &base, &mut cx);
         let mut inherent = it.type_name.is_some() && !it.section.signature.text.starts_with("impl");
         for member in &it.members {
@@ -579,7 +611,8 @@ fn module_page(
             .push((it.section.anchor.clone(), start..page.md.len()));
         page.html.push_str("</section>\n");
     }
-    // Re-exports have no local declaration. Keep their summaries after
+    cx.module.clone_from(&full);
+    // Re-exports with a separate page have no local declaration. Keep their summaries after
     // the content, without duplicating the module's own items.
     page.groups(reexports(p, ex, &cx, &full).into_iter());
     (page, summary(&module_doc))
@@ -587,7 +620,7 @@ fn module_page(
 
 /// Link re-exports to the declaring page. Resolve names there, but
 /// relativize the links from the page displaying the summary
-/// (`cli.doc.reexport.summary`).
+/// (`cli.doc.reexport.link`).
 fn reexports(
     p: &Package<'_>,
     ex: &Exports<'_>,
@@ -597,6 +630,9 @@ fn reexports(
     let below = format!("{}.", p.root);
     let mut out = Vec::new();
     for (code, path, summary) in ex.modules(full) {
+        if !ex.published(&path) {
+            continue;
+        }
         let Some(local) = path.strip_prefix(&below) else {
             continue;
         };
@@ -616,8 +652,13 @@ fn reexports(
     for (public, module, name, found) in ex.items(full) {
         let own = found && (module == p.root || module.starts_with(&below));
         let (md_href, html_href) = if own {
-            let stem = page_stem(module.strip_prefix(&below).unwrap_or(""));
-            let href = |ext| links::href(&stem, Some(&name), &cx.site(ext));
+            let (home, anchor) = match ex.home(&module, &name) {
+                Some((at, alias)) if at == full && *alias == public => continue,
+                Some((at, alias)) => (at, alias),
+                None => (&module, &name),
+            };
+            let stem = page_stem(home.strip_prefix(&below).unwrap_or(""));
+            let href = |ext| links::href(&stem, Some(anchor), &cx.site(ext));
             (href("md"), href("html"))
         } else {
             // A std item, by the path the reference documents it under.
@@ -657,6 +698,9 @@ fn reexports(
 /// The documentation pages and the links they could not resolve.
 pub struct Rendered {
     pub files: Vec<DocFile>,
+    /// Public re-exports without exactly one full item on their published
+    /// page. The website generator checks this even for unlinked items.
+    pub export_errors: Vec<String>,
     /// Each link that names no documented item, once
     /// (`cli.doc.link.broken`). The pages are complete all the same.
     pub broken: Vec<BrokenLink>,
@@ -684,11 +728,17 @@ pub fn render(p: &Package<'_>) -> Rendered {
     let all = Links::new(p);
     let ex = all.exports();
     let links = (!p.scopes.is_empty()).then_some(&all);
-    let mut modules: Vec<&Module<'_>> = p.modules.iter().collect();
+    let mut modules: Vec<&Module<'_>> = p
+        .modules
+        .iter()
+        .filter(|m| ex.published(&module_path(p, m.path)))
+        .collect();
     // `cli.doc.llms-full`: the root module first, the others in path order.
     modules.sort_stable_by(|a, b| (!a.path.is_empty(), a.path).cmp(&(!b.path.is_empty(), b.path)));
     let mut files = Vec::new();
     let mut index = Page::default();
+    let mut definitions = HashMap::default();
+    let mut exports = Vec::new();
     let mut entries = Vec::new();
     let mut llms_modules = String::new();
     let mut full = String::new();
@@ -702,6 +752,22 @@ pub fn render(p: &Package<'_>) -> Rendered {
         let stem = page_stem(m.path);
         let name = shown_name(m.path);
         let module = module_path(p, m.path);
+        // Count full item headings, independently of the links and summary
+        // rows. A re-export can point to a page later in the index.
+        for (kind, anchor) in &page.toc {
+            if *kind != "module" {
+                *definitions
+                    .entry((module.clone(), anchor.clone()))
+                    .or_insert(0usize) += 1;
+            }
+        }
+        let prefix = format!("{}.", p.root);
+        for (public, source, item, found) in ex.items(&module) {
+            if found && (source == p.root || source.starts_with(&prefix)) {
+                let target = ex.home(&source, &item).cloned().unwrap_or((source, item));
+                exports.push((module.clone(), public, target));
+            }
+        }
         let (sum_md, sum_html) = match links {
             Some(l) => (
                 from_root(l, &sum, &module, "md"),
@@ -790,8 +856,21 @@ pub fn render(p: &Package<'_>) -> Rendered {
         path: "llms-full.txt".to_owned(),
         text: full,
     });
+    let export_errors = exports
+        .into_iter()
+        .filter_map(|(module, public, target)| {
+            let count = definitions.get(&target).copied().unwrap_or(0);
+            (count != 1).then(|| {
+                format!(
+                    "{module}.{public} has {count} full entries at {}#{}",
+                    target.0, target.1
+                )
+            })
+        })
+        .collect();
     Rendered {
         files,
+        export_errors,
         broken: links.map_or_else(Vec::new, Links::broken),
     }
 }

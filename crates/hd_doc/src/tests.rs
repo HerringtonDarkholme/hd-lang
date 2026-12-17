@@ -9,6 +9,8 @@ use super::{DocFile, Module, Named, Package, lookup, page_stem, render, summary}
 const LIB: &str = "\
 ## Tools for the shop.
 
+pub use pkg.{text}
+
 ## A cart's line.
 @derive(Eq)
 pub struct Line:
@@ -71,7 +73,7 @@ type Ifaces = Vec<(String, Arc<[u8]>)>;
 type Scopes = Vec<(String, Vec<(String, Named)>)>;
 
 /// The interfaces and module scopes of a package named `shop`.
-fn built(sources: &[(&str, &str)]) -> (Ifaces, Scopes) {
+fn built(sources: &[(&str, &str)]) -> (Ifaces, Scopes, Vec<String>) {
     let mut src = MemorySources::default();
     for (path, text) in sources {
         src.insert(path, text);
@@ -84,7 +86,7 @@ fn built(sources: &[(&str, &str)]) -> (Ifaces, Scopes) {
     };
     let out = build_packages(&host, "shop", &packages, &Goal::Analyze);
     assert!(!out.diags.has_errors(), "{}", out.render());
-    (out.ifaces, out.scopes)
+    (out.ifaces, out.scopes, out.doc_pages)
 }
 
 /// The distributed standard library, read as the compiler reads it.
@@ -105,6 +107,78 @@ fn std_modules() -> Vec<(String, Arc<str>)> {
         .collect()
 }
 
+/// Compare the actual HTML file set with an independent checker run.
+/// Each import has a unique alias so repeated child names cannot collide.
+#[test]
+fn std_pages_match_external_imports() {
+    use std::fmt::Write;
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(hd_testkit::std_library(), &store);
+    let out = build_packages(
+        &host,
+        "std",
+        &Packages {
+            doc_scopes: true,
+            ..Packages::default()
+        },
+        &Goal::Analyze,
+    );
+    assert!(!out.diags.has_errors(), "{}", out.render());
+    let names = std_modules();
+    let mut modules = std_of(&names);
+    let mut imports = String::new();
+    let mut ends = Vec::new();
+    for m in &mut modules {
+        if m.path == "mod" {
+            m.path = "";
+            continue;
+        }
+        writeln!(imports, "use std.{} as module{}", m.path, ends.len()).unwrap();
+        ends.push((imports.len(), m.path));
+    }
+    let docs = render(&Package {
+        name: "std",
+        root: "std",
+        modules: &modules,
+        doc_pages: &out.doc_pages,
+        ifaces: &out.ifaces,
+        private: false,
+        scopes: &out.scopes,
+        deps: &[],
+        std: &[],
+        documentation: None,
+    });
+    assert!(docs.export_errors.is_empty(), "{:?}", docs.export_errors);
+    let mut src = MemorySources::default();
+    src.insert("src/lib.hd", &imports);
+    let host = hd_testkit::serial_host(&src, &store);
+    let checked = build_packages(&host, "consumer", &Packages::default(), &Goal::Analyze);
+    let mut hidden = hd_base::HashSet::default();
+    for (code, span) in checked.diags.code.iter().zip(&checked.diags.primary) {
+        // Runtime modules report std-only-use before the visibility check.
+        assert!(
+            matches!(code.as_str(), "private-module" | "std-only-use"),
+            "{}",
+            checked.render()
+        );
+        let i = ends.partition_point(|&(end, _)| end <= span.lo as usize);
+        hidden.insert(ends[i].1);
+    }
+    assert!(!hidden.is_empty());
+    let pages: hd_base::HashSet<_> = docs
+        .files
+        .iter()
+        .filter_map(|f| f.path.strip_suffix(".html"))
+        .collect();
+    for (_, path) in ends {
+        assert_eq!(
+            pages.contains(page_stem(path).as_str()),
+            !hidden.contains(path),
+            "std.{path}"
+        );
+    }
+}
+
 fn std_of(names: &[(String, Arc<str>)]) -> Vec<Module<'_>> {
     names
         .iter()
@@ -121,7 +195,7 @@ fn file<'a>(files: &'a [DocFile], path: &str) -> &'a str {
 }
 
 fn site(private: bool) -> Vec<DocFile> {
-    let (ifaces, scopes) = built(&[("src/lib.hd", LIB), ("src/text.hd", TEXT)]);
+    let (ifaces, scopes, pages) = built(&[("src/lib.hd", LIB), ("src/text.hd", TEXT)]);
     let modules = [
         Module {
             path: "text",
@@ -140,6 +214,7 @@ fn site(private: bool) -> Vec<DocFile> {
         modules: &modules,
         ifaces: &ifaces,
         private,
+        doc_pages: &pages,
         scopes: &scopes,
         deps: &[],
         std: &std,
@@ -235,7 +310,7 @@ fn items_signatures_members_impls_and_examples() {
             .unwrap_or_else(|| panic!("{w:?} after {at} in\n{pkg}"));
         at += found + w.len();
     }
-    assert!(!pkg.contains("helper") && !pkg.contains("secret") && !pkg.contains("sum + price"));
+    assert!(!pkg.contains("fn helper") && !pkg.contains("secret") && !pkg.contains("sum + price"));
     let html = file(&files, "pkg.html");
     assert!(
         html.contains(
@@ -265,7 +340,7 @@ fn private_items_and_members() {
 
 /// `hd doc NAME` over the same package as `site`.
 fn name(private: bool, name: &str) -> Result<String, Vec<String>> {
-    let (ifaces, scopes) = built(&[("src/lib.hd", LIB), ("src/text.hd", TEXT)]);
+    let (ifaces, scopes, pages) = built(&[("src/lib.hd", LIB), ("src/text.hd", TEXT)]);
     let modules = [
         Module {
             path: "text",
@@ -285,6 +360,7 @@ fn name(private: bool, name: &str) -> Result<String, Vec<String>> {
             modules: &modules,
             ifaces: &ifaces,
             private,
+            doc_pages: &pages,
             scopes: &scopes,
             deps: &[],
             std: &std,
@@ -395,6 +471,7 @@ fn name_prints_a_std_module_page() {
 const LINK_LIB: &str = "\
 ## The shop. See [`total`], [`Cart`], [`Cart.add`], [`std.text.split`], [`nothing`].
 
+pub use pkg.{cart}
 use pkg.cart.{Cart}
 
 ## Sums a [`helper`] result, not `[`plain`]` or [`a link`](x.md).
@@ -434,7 +511,7 @@ fn link_files(private: bool) -> super::Rendered {
         ("src/cart.hd", LINK_CART),
         ("src/shop/deep.hd", LINK_DEEP),
     ];
-    let (ifaces, scopes) = built(&sources);
+    let (ifaces, scopes, pages) = built(&sources);
     let modules = [
         Module {
             path: "",
@@ -457,6 +534,7 @@ fn link_files(private: bool) -> super::Rendered {
         modules: &modules,
         ifaces: &ifaces,
         private,
+        doc_pages: &pages,
         scopes: &scopes,
         deps: &[],
         std: &std,
@@ -512,7 +590,7 @@ fn a_name_from_a_use_links_to_the_page_of_its_module() {
 
 #[test]
 fn links_from_a_nested_module_page_climb_out() {
-    let out = link_files(false);
+    let out = link_files(true);
     let deep = file(&out.files, "shop/deep.md");
     assert!(
         deep.contains(
@@ -608,6 +686,7 @@ fn reexport_index(modules: &[Module<'_>], check: impl FnOnce(&crate::exports::Ex
         modules,
         ifaces: &[],
         private: false,
+        doc_pages: &[],
         scopes: &[],
         deps: &[("json".to_owned(), "json".to_owned())],
         std: &std,
@@ -765,7 +844,7 @@ fn links_and_pages_follow_reexports() {
         ("src/lib.hd", REEXPORT_LIB),
         ("src/inner.hd", REEXPORT_INNER),
     ];
-    let (ifaces, scopes) = built(&sources);
+    let (ifaces, scopes, pages) = built(&sources);
     let modules = [
         Module {
             path: "",
@@ -784,24 +863,24 @@ fn links_and_pages_follow_reexports() {
         modules: &modules,
         ifaces: &ifaces,
         private: false,
+        doc_pages: &pages,
         scopes: &scopes,
         deps: &[],
         std: &std,
         documentation: None,
     });
     let pkg = file(&out.files, "pkg.md");
+    assert_eq!(pkg.matches("## `Thing`").count(), 1);
+    assert!(!out.files.iter().any(|f| f.path == "inner.html"));
     assert!(
-        pkg.contains("[`Thing`](inner.md#Thing), [`pkg.Renamed`](inner.md#Thing)"),
+        pkg.contains("[`Thing`](#Thing), [`pkg.Renamed`](#Thing)"),
         "{pkg}"
     );
     assert!(
         pkg.contains("[`std.url.UrlComponent`](spec/std/url.md)"),
         "{pkg}"
     );
-    assert!(
-        pkg.contains("- [`Renamed`](inner.md#Thing): A thing.\n"),
-        "{pkg}"
-    );
+    assert!(pkg.contains("- [`Renamed`](#Thing): A thing.\n"), "{pkg}");
     assert!(out.broken.is_empty(), "{:?}", out.broken);
 }
 
@@ -860,7 +939,12 @@ fn type_offsets_follow_members_and_skip_shadowed_parameters() {
 fn methods_are_single_headings_and_impls_follow_members() {
     let files = site(false);
     let html = file(&files, "pkg.html");
-    assert!(!html.contains("<ul class=\"entries\">"), "{html}");
+    assert_eq!(
+        html.matches("<ul class=\"entries\">").count(),
+        1,
+        "only the Modules list"
+    );
+    assert!(html.contains("href=\"#module-list\">Modules</a>"));
     assert_eq!(html.matches("id=\"Line.new\"").count(), 1);
     let mut rest = html;
     for part in [

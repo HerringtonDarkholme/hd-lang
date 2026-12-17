@@ -465,7 +465,7 @@ impl<'a> Links<'a> {
         };
         match at {
             At::Module(m) => {
-                if self.decls.contains_key(m) {
+                if self.ex.published(m) && self.decls.contains_key(m) {
                     Outcome::Page {
                         stem: page_stem(&path_of(m)),
                         anchor: None,
@@ -486,10 +486,19 @@ impl<'a> Links<'a> {
                 let key = member
                     .as_ref()
                     .map_or_else(|| name.clone(), |m| format!("{name}.{m}"));
+                let (page, anchor) = match self.ex.home(module, name) {
+                    Some((home, public)) => (home, public),
+                    None if self.ex.published(module) => (module, name),
+                    None => return Outcome::Broken { private: true },
+                };
                 if self.anchors.get(module).is_some_and(|a| a.contains(&key)) {
                     return Outcome::Page {
-                        stem: page_stem(&path_of(module)),
-                        anchor: Some(key),
+                        stem: page_stem(&path_of(page)),
+                        anchor: Some(
+                            member
+                                .as_ref()
+                                .map_or_else(|| anchor.clone(), |m| format!("{anchor}.{m}")),
+                        ),
                     };
                 }
                 let Some(d) = self.decls.get(module).and_then(|ds| ds.get(name)) else {
@@ -497,7 +506,7 @@ impl<'a> Links<'a> {
                 };
                 let shown = |public: bool| public || self.p.private;
                 let mut public = d.public;
-                let anchor = name.clone();
+
                 if let Some(m) = member {
                     let Some((_, member_public)) = d.members.iter().find(|(n, _)| n == m) else {
                         return Outcome::Broken { private: false };
@@ -508,8 +517,8 @@ impl<'a> Links<'a> {
                     return Outcome::Broken { private: true };
                 }
                 Outcome::Page {
-                    stem: page_stem(&path_of(module)),
-                    anchor: Some(anchor),
+                    stem: page_stem(&path_of(page)),
+                    anchor: Some(anchor.clone()),
                 }
             }
         }

@@ -72,6 +72,12 @@ code { font-size: 0.86em; }
 :not(pre) > code { padding: 0.1em 0.35em; color: var(--inline-code); background: var(--bg-inline-code); border-radius: 4px; overflow-wrap: anywhere; }
 a code, h1 > code, h2 code, h3 code { padding: 0; color: inherit; background: none; }
 pre.code, pre.sig { margin: 0 0 1.4em; padding: 16px 20px; overflow-x: auto; color: var(--text); background: var(--bg-code); border: 1px solid var(--code-border); border-radius: 12px; font-size: 13.5px; line-height: 1.65; tab-size: 4; }
+.trait-sig { margin: 0 0 1.4em; padding: 16px 20px; color: var(--text); background: var(--bg-code); border: 1px solid var(--code-border); border-radius: 12px; font-size: 13.5px; line-height: 1.65; }
+.trait-sig pre { margin: 0; overflow-x: auto; }
+.trait-sig summary { margin-top: 0.65em; cursor: pointer; color: var(--text-soft); font-weight: 600; }
+.trait-sig summary:hover { color: var(--accent); }
+.trait-sig details pre { margin-top: 0.8em; }
+.trait-sig details[open] .show, .trait-sig details:not([open]) .hide { display: none; }
 pre code { font-size: inherit; }
 .entries { list-style: none; margin: 0 0 1.4em; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; font-size: 0.9em; line-height: 1.55; }
 .entries li { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; margin: 0; }

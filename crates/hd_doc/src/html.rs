@@ -6,6 +6,69 @@
 
 use std::fmt::Write as _;
 
+/// Only the HTML declaration folds. Keep member anchors and full docs
+/// outside the disclosure so direct links work even when closed.
+#[derive(Default)]
+pub(crate) struct TraitMethods {
+    required: String,
+    provided: String,
+    count: usize,
+}
+
+impl TraitMethods {
+    pub fn target<'a>(
+        &'a mut self,
+        member: super::items::TraitMember,
+        head: &'a mut String,
+    ) -> &'a mut String {
+        use super::items::TraitMember;
+        match member {
+            TraitMember::Type => head,
+            TraitMember::Required => {
+                self.count += 1;
+                &mut self.required
+            }
+            TraitMember::Provided => {
+                self.count += 1;
+                &mut self.provided
+            }
+        }
+    }
+
+    pub fn render(&self, out: &mut String, head: &str, members: usize) {
+        if self.count == 0 {
+            let _ = writeln!(
+                out,
+                "<pre class=\"sig\"><code class=\"language-hd\">{head}</code></pre>"
+            );
+            return;
+        }
+        let open = if members > 5 { "" } else { " open" };
+        let noun = if self.count == 1 { "method" } else { "methods" };
+        let _ = writeln!(
+            out,
+            "<div class=\"trait-sig\"><pre><code class=\"language-hd\">{head}</code></pre>"
+        );
+        let _ = writeln!(
+            out,
+            "<details{open}><summary><span class=\"show\">Show</span><span class=\"hide\">Hide</span> {} {noun}</summary>",
+            self.count
+        );
+        for (label, code) in [
+            ("Required methods", &self.required),
+            ("Provided methods", &self.provided),
+        ] {
+            if !code.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "<pre><code class=\"language-hd\"><span class=\"hl-comment\">    # {label}</span>{code}</code></pre>"
+                );
+            }
+        }
+        out.push_str("</details></div>\n");
+    }
+}
+
 /// Escapes text for HTML content and attribute values.
 pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -235,6 +298,11 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
         }
         outline.push_str("</ul>\n");
     }
+    if shell.toc.iter().any(|(kind, _)| *kind == "module") {
+        outline.push_str(
+            "<ul class=\"outline-list\"><li><a href=\"#module-list\">Modules</a></li></ul>\n",
+        );
+    }
     let aside = if outline.is_empty() {
         String::new()
     } else {
@@ -353,6 +421,12 @@ code { font-size: 0.86em; }
 :not(pre) > code { padding: 0.1em 0.35em; color: var(--inline-code); background: var(--bg-inline-code); border-radius: 4px; overflow-wrap: anywhere; }
 a code, h1 > code, h2 code, h3 code { padding: 0; color: inherit; background: none; }
 pre.code, pre.sig { margin: 0 0 1.4em; padding: 16px 20px; overflow-x: auto; color: var(--text); background: var(--bg-code); border: 1px solid var(--code-border); border-radius: 12px; font-size: 13.5px; line-height: 1.65; tab-size: 4; }
+.trait-sig { margin: 0 0 1.4em; padding: 16px 20px; color: var(--text); background: var(--bg-code); border: 1px solid var(--code-border); border-radius: 12px; font-size: 13.5px; line-height: 1.65; }
+.trait-sig pre { margin: 0; overflow-x: auto; }
+.trait-sig summary { margin-top: 0.65em; cursor: pointer; color: var(--text-soft); font-weight: 600; }
+.trait-sig summary:hover { color: var(--accent); }
+.trait-sig details pre { margin-top: 0.8em; }
+.trait-sig details[open] .show, .trait-sig details:not([open]) .hide { display: none; }
 pre code { font-size: inherit; }
 .entries { list-style: none; margin: 0 0 1.4em; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; font-size: 0.9em; line-height: 1.55; }
 .entries li { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; margin: 0; }

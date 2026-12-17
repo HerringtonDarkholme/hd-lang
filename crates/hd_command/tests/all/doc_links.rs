@@ -53,6 +53,10 @@ fn project(name: &str) -> (Scratch, Scratch) {
         &[
             ("src/lib.hd", &LIB.replace("[`Cart.add`]", "`Cart.add`")),
             ("src/cart.hd", CART),
+            (
+                "src/shop/mod.hd",
+                include_str!("programs/doc_links/shop.hd"),
+            ),
             ("src/shop/deep.hd", DEEP),
         ],
     );

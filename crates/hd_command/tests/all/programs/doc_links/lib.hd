@@ -1,5 +1,7 @@
 ## The shop. See [`total`] and [`std.text.split`].
 
+pub use pkg.{cart, shop}
+
 ## Sums a [`helper`] result, like [`Cart.add`] does.
 pub fn total() -> i32:
     helper()

@@ -29,6 +29,14 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd doc` and `hd doc --std` follow public module re-exports (#3205).
+  For example, link to `collections.html#List` in place of
+  `collections/list.html#List`. Use `--private` for a package's hidden
+  modules. Re-exported items from them appear in full on public pages. The new
+  cache directory leaves older output untouched. In HTML, trait method
+  signatures now appear in a disclosure under the declaration. Use its
+  Required and Provided groups or read the complete Markdown signature.
+
 - `hd doc` module pages open with declarations. The HTML sidebar groups
   items by kind, and re-export summaries follow the declarations (#3189,
   #3203). Inherent methods precede written and derived trait implementations.

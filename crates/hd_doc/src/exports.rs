@@ -1,11 +1,11 @@
-//! The re-export index (`cli.doc.reexport.summary`, `module.pub-use.identity`):
+//! The re-export index (`cli.doc.reexport.link`, `module.pub-use.identity`):
 //! each module's `pub use` names, read once per command through
 //! `hd_resolve::use_decls`, and the declaration a public name reaches.
 //! Item lookup, links and module pages all follow it, so a module's names
 //! are its own declarations and its re-exports, never its child modules'
 //! items. Precedent: rustdoc inlines a `pub use` of a private item and
-//! lists the others under "Re-exports"; hd inlines none, and lists every
-//! re-export under the kind of its target, with its summary.
+//! links to the others. hd chooses one public home per hidden declaration
+//! so additional aliases can link to it too.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -31,6 +31,9 @@ type Export = (String, String, String);
 /// The modules of one command by full path (`shop.text`, `std.url`), and
 /// the facts read from each so far.
 pub(crate) struct Exports<'a> {
+    pages: HashSet<String>,
+    homes: HashMap<Target, Target>,
+    inline: RefCell<HashMap<String, HashMap<String, items::Item>>>,
     texts: HashMap<String, &'a str>,
     descriptions: RefCell<HashMap<String, Descriptions>>,
     expand: Option<&'a dyn Fn(&str) -> String>,
@@ -53,7 +56,10 @@ impl<'a> Exports<'a> {
     pub(crate) fn new(p: &'a Package<'a>) -> Self {
         let package = p.modules.iter().map(|m| (module_path(p, m.path), m.text));
         let std = p.std.iter().map(|m| (std_path(m.path), m.text));
-        Self {
+        let mut index = Self {
+            pages: HashSet::default(),
+            homes: HashMap::default(),
+            inline: RefCell::default(),
             texts: package.chain(std).collect(),
             root: p.root,
             expand: p.documentation,
@@ -61,7 +67,96 @@ impl<'a> Exports<'a> {
             deps: p.deps,
             read: RefCell::default(),
             resolved: RefCell::default(),
+        };
+        index.publish(p);
+        index
+    }
+
+    /// Only the checker decides which modules external importers can name.
+    fn publish(&mut self, p: &Package<'_>) {
+        if p.private {
+            self.pages
+                .extend(p.modules.iter().map(|m| module_path(p, m.path)));
+            return;
         }
+        self.pages.extend(
+            p.doc_pages
+                .iter()
+                .filter(|m| {
+                    *m != "std"
+                        && m.split('.').next() == Some(p.root)
+                        && self.texts.contains_key(*m)
+                })
+                .cloned(),
+        );
+        self.choose_homes(p.root);
+    }
+
+    /// Order already published pages for cli.doc.reexport.inline. Start at
+    /// the root even for std, whose root provides order but has no page.
+    /// Cost: one visit per public export plus the path bytes.
+    fn choose_homes(&mut self, root: &str) {
+        let prefix = format!("{root}.");
+        let mut pending = std::collections::VecDeque::from([root.to_owned()]);
+        let mut seen = HashSet::default();
+        while let Some(module) = pending.pop_front() {
+            if !seen.insert(module.clone()) {
+                continue;
+            }
+            if let Some(facts) = self.facts(&module) {
+                for (_, from, name) in &facts.1 {
+                    if from == &module {
+                        let child = format!("{from}.{name}");
+                        if self.published(&child) {
+                            pending.push_back(child);
+                        }
+                    }
+                }
+            }
+            if !self.published(&module) {
+                continue;
+            }
+            for (public, source, name, found) in self.items(&module) {
+                if found && source.starts_with(&prefix) && !self.published(&source) {
+                    self.homes
+                        .entry((source, name))
+                        .or_insert_with(|| (module.clone(), public));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn published(&self, module: &str) -> bool {
+        self.pages.contains(module)
+    }
+
+    pub(crate) fn home(&self, module: &str, name: &str) -> Option<&Target> {
+        self.homes.get(&(module.to_owned(), name.to_owned()))
+    }
+
+    /// Parse each hidden source once, copying only the items a page
+    /// publishes. Signatures and documentation retain their source scope.
+    pub(crate) fn inline_item(
+        &self,
+        module: &str,
+        name: &str,
+        linked: bool,
+    ) -> Option<items::Item> {
+        let text = *self.texts.get(module)?;
+        let mut cache = self.inline.borrow_mut();
+        let items = cache.entry(module.to_owned()).or_insert_with(|| {
+            let parse = hd_syntax::parse(text.as_bytes());
+            let collect = if linked {
+                items::linked_items
+            } else {
+                items::items
+            };
+            collect(text, &parse, false, self.root == "std")
+                .into_iter()
+                .map(|it| (it.section.anchor.clone(), it))
+                .collect()
+        });
+        items.get(name).cloned()
     }
 
     /// Cost: one parse and linear indexing per target module per command.
@@ -223,10 +318,6 @@ impl<'a> Exports<'a> {
         let Some(facts) = self.facts(module) else {
             return Vec::new();
         };
-        if module.split('.').next() == Some("std") {
-            // The std reference lists items, with no package pages for children.
-            return Vec::new();
-        }
         let mut modules = Vec::new();
         for (public, parent, name) in &facts.1 {
             if parent != module {

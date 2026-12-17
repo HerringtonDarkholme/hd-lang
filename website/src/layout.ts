@@ -126,6 +126,62 @@ const CLOSED_SECTIONS: ReadonlySet<string> = new Set(["Spec", "Project"]);
 /** Pages the top bar links to, left out of the sidebar's sections. */
 const TOP_BAR_ONLY: ReadonlySet<string> = new Set(["index.html"]);
 
+interface ModuleNode {
+  readonly name: string;
+  readonly children: Map<string, ModuleNode>;
+  output?: string;
+  open?: boolean;
+}
+
+// cost: one visit per path segment, then one per node. The compiler's
+// index sets sibling order. A namespace need not have its own page.
+function moduleTree(pages: readonly PageSource[], current: string): ModuleNode {
+  const root: ModuleNode = { name: "", children: new Map() };
+  for (const page of pages) {
+    let parent = root;
+    for (const name of page.navTitle.split(".")) {
+      let node = parent.children.get(name);
+      if (!node) {
+        node = { name, children: new Map() };
+        parent.children.set(name, node);
+      }
+      if (page.output === current) {
+        node.open = true;
+      }
+      parent = node;
+    }
+    parent.output = page.output;
+  }
+  return root;
+}
+
+function moduleItems(input: LayoutInput, pages: readonly PageSource[]): string {
+  const root = moduleTree(pages, input.output);
+  const stack: (ModuleNode | string)[] = [...root.children.values()].reverse();
+  const html: string[] = [];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (typeof node === "string") {
+      html.push(node);
+      continue;
+    }
+    const current = node.output === input.output ? ' aria-current="page"' : "";
+    const name = escapeHtml(node.name);
+    const label = node.output
+      ? `<a href="${link(input.base, node.output)}"${current}>${name}</a>`
+      : name;
+    if (!node.children.size) {
+      html.push(`<li>${label}</li>`);
+      continue;
+    }
+    html.push(
+      `<li><details class="nav-module"${node.open ? " open" : ""}><summary>${label}</summary><ul>`,
+    );
+    stack.push("</ul></details></li>", ...[...node.children.values()].reverse());
+  }
+  return html.join("");
+}
+
 function sidebar(input: LayoutInput): string {
   const item = (href: string, label: string, active: boolean): string =>
     `<li><a href="${href}"${active ? ' aria-current="page"' : ""}>${inlineCode(label)}</a></li>`;
@@ -133,11 +189,12 @@ function sidebar(input: LayoutInput): string {
     ? [input.nav]
     : navSections(input.stdPages).map((section) => {
         const pages = section.pages.filter((entry) => !TOP_BAR_ONLY.has(entry.output));
+        if (section.title === "Std") {
+          return `<details class="nav-section" open><summary>Std</summary><ul>${moduleItems(input, pages)}</ul></details>`;
+        }
         const current = pages.some((entry) => entry.output === input.output);
         const open =
-          current ||
-          section.title === "Std" ||
-          (!CLOSED_SECTIONS.has(section.title) && pages.length <= OPEN_SECTION_LIMIT);
+          current || (!CLOSED_SECTIONS.has(section.title) && pages.length <= OPEN_SECTION_LIMIT);
         const entryItem = (entry: PageSource): string =>
           item(link(input.base, entry.output), entry.navTitle, entry.output === input.output);
         // Consecutive pages of one group nest in their own closed list,

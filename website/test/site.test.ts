@@ -36,16 +36,42 @@ after(async () => {
 
 async function checkStdPages() {
   const dir = join(scratch, "pages");
-  const reference = await readdir(join(REPO_DIR, ".agents/skills/hd-lang/reference/std"));
-  const expected = reference
-    .filter((name) => name.endsWith(".md") && name !== "README.md")
-    .map((name) => name.slice(0, -3).replaceAll(".", "/") + ".html")
+  const index = await readFile(join(dir, "std/index.html"), "utf8");
+  const expected = [...index.matchAll(/<li><a href="\/hd-lang\/std\/([^"]+\.html)"><code>/g)]
+    .map((match) => match[1])
     .sort();
   const actual = (await readdir(join(dir, "std"), { recursive: true }))
     .filter((name) => name.endsWith(".html") && name !== "index.html")
     .map((name) => name.replaceAll("\\", "/"))
     .sort();
   assert.deepEqual(actual, expected);
+  assert.ok(!actual.some((name) => name.includes("_internal") || name.startsWith("rt/")));
+  assert.ok(!actual.includes("archive/names.html"));
+  assert.ok(!actual.includes("collections/list.html"));
+  const archive = await readFile(join(dir, "std/archive.html"), "utf8");
+  assert.match(archive, /href="#module-list">Modules<\/a>/);
+  for (const child of ["tar", "zip"]) {
+    assert.ok(archive.includes(`href="/hd-lang/std/archive/${child}.html"><code>${child}</code>`));
+  }
+  for (const [page, item] of [
+    ["path", "Component"],
+    ["http", "FormError"],
+    ["url", "UrlComponent"],
+    ["meta", "InlineHint"],
+    ["collections", "List"],
+  ]) {
+    const html = await readFile(join(dir, `std/${page}.html`), "utf8");
+    assert.equal(html.split(`id="${item}"`).length, 2);
+  }
+  const tar = await readFile(join(dir, "std/archive/tar.html"), "utf8");
+  assert.ok(
+    tar.includes(
+      '<details class="nav-module" open><summary><a href="/hd-lang/std/archive.html">archive</a>',
+    ),
+  );
+  assert.ok(tar.includes('<a href="/hd-lang/std/archive/tar.html" aria-current="page">tar</a>'));
+  assert.ok(tar.includes('<a href="/hd-lang/std/collections.html">collections</a>'));
+  assert.doesNotMatch(tar, /_internal\.html/);
   const time = await readFile(join(dir, "std/time.html"), "utf8");
   assert.match(time, /<details class="nav-section" open><summary>Std<\/summary>/);
   assert.match(time, /<details class="nav-section"><summary>Spec<\/summary>/);
@@ -59,6 +85,31 @@ async function checkStdPages() {
   const guide = await readFile(join(dir, "guide/working-with-data.html"), "utf8");
   assert.ok(guide.includes('href="/hd-lang/std/sync.html#AsyncMutex"'));
 }
+
+test("the Std tree opens every ancestor even when a namespace has no page", () => {
+  const stdPages = ["alpha", "alpha.beta.gamma", "alpha.delta.epsilon", "other"].map((name) => ({
+    navTitle: name,
+    output: "std/" + name.replaceAll(".", "/") + ".html",
+    source: "",
+    section: "Std",
+  }));
+  const html = renderLayout({
+    base: "/docs/",
+    output: "std/alpha/beta/gamma.html",
+    title: "gamma",
+    description: "",
+    body: "",
+    headings: [],
+    stdPages,
+  });
+  assert.equal(html.match(/<details class="nav-module" open>/g)?.length, 2);
+  assert.ok(html.includes('<details class="nav-module" open><summary>beta</summary>'));
+  assert.ok(html.includes('<details class="nav-module"><summary>delta</summary>'));
+  assert.ok(
+    html.includes('<a href="/docs/std/alpha/beta/gamma.html" aria-current="page">gamma</a>'),
+  );
+  assert.ok(html.includes('<li><a href="/docs/std/other.html">other</a></li>'));
+});
 
 describe("website build", () => {
   test("renders every spec chapter and guide file under the Pages base", async () => {

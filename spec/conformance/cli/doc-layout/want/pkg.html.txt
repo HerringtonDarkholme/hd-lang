@@ -72,6 +72,12 @@ code { font-size: 0.86em; }
 :not(pre) > code { padding: 0.1em 0.35em; color: var(--inline-code); background: var(--bg-inline-code); border-radius: 4px; overflow-wrap: anywhere; }
 a code, h1 > code, h2 code, h3 code { padding: 0; color: inherit; background: none; }
 pre.code, pre.sig { margin: 0 0 1.4em; padding: 16px 20px; overflow-x: auto; color: var(--text); background: var(--bg-code); border: 1px solid var(--code-border); border-radius: 12px; font-size: 13.5px; line-height: 1.65; tab-size: 4; }
+.trait-sig { margin: 0 0 1.4em; padding: 16px 20px; color: var(--text); background: var(--bg-code); border: 1px solid var(--code-border); border-radius: 12px; font-size: 13.5px; line-height: 1.65; }
+.trait-sig pre { margin: 0; overflow-x: auto; }
+.trait-sig summary { margin-top: 0.65em; cursor: pointer; color: var(--text-soft); font-weight: 600; }
+.trait-sig summary:hover { color: var(--accent); }
+.trait-sig details pre { margin-top: 0.8em; }
+.trait-sig details[open] .show, .trait-sig details:not([open]) .hide { display: none; }
 pre code { font-size: inherit; }
 .entries { list-style: none; margin: 0 0 1.4em; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; font-size: 0.9em; line-height: 1.55; }
 .entries li { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; margin: 0; }
@@ -144,12 +150,41 @@ h3.method .anchor { color: var(--text-soft); }
 </section>
 <section class="item">
 <h2 id="Show"><span class="kind trait">trait</span><a class="anchor" href="#Show"><code>Show</code></a></h2>
-<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Show</span>:
+<div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Show</span>:</code></pre>
+<details open><summary><span class="show">Show</span><span class="hide">Hide</span> 1 method</summary>
+<pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">show</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">string</span></code></pre>
+</details></div>
 <div class="member">
 <h3 id="Show.show" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">show</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">string</span></code> <a class="anchor" href="#Show.show" aria-label="Link to Show.show">§</a></h3>
 <p>The text.</p>
 </div>
+</section>
+<section class="item">
+<h2 id="Five"><span class="kind trait">trait</span><a class="anchor" href="#Five"><code>Five</code></a></h2>
+<div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Five</span>:
+    <span class="hl-keyword">type</span> <span class="hl-type">Item</span></code></pre>
+<details open><summary><span class="show">Show</span><span class="hide">Hide</span> 4 methods</summary>
+<pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">second</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">fourth</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
+<pre><code class="language-hd"><span class="hl-comment">    # Provided methods</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">first</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">third</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
+</details></div>
+</section>
+<section class="item">
+<h2 id="Six"><span class="kind trait">trait</span><a class="anchor" href="#Six"><code>Six</code></a></h2>
+<div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Six</span>:
+    <span class="hl-keyword">type</span> <span class="hl-type">Item</span></code></pre>
+<details><summary><span class="show">Show</span><span class="hide">Hide</span> 5 methods</summary>
+<pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">one</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">two</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">three</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">four</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">five</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
+</details></div>
 </section>
 <section class="item">
 <h2 id="Price"><span class="kind type">type</span><a class="anchor" href="#Price"><code>Price</code></a></h2>
@@ -181,6 +216,8 @@ h3.method .anchor { color: var(--text-soft); }
 <div class="outline-group">Traits</div>
 <ul class="outline-list">
 <li><a href="#Show">Show</a></li>
+<li><a href="#Five">Five</a></li>
+<li><a href="#Six">Six</a></li>
 </ul>
 <div class="outline-group">Type Aliases</div>
 <ul class="outline-list">
