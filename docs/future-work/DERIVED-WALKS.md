@@ -2,12 +2,10 @@
 
 Status — proposal, 2026-12-17 · compiler and standard library · not accepted
 
-Extend structure specialization to resolve the concrete visitor's small
-hooks inside every derived template. Let ordinary fact folding select the
-field policy. Keep one walk, with no format test or second decode.
-**Try this with today's public traits first.** Making frame ownership
-explicit is a separate owner decision. A two-format model reached **1.14×
-Rust on JSON**. The hand-written [1.07× ceiling](https://github.com/HerringtonDarkholme/hd-lang/issues/3183#issuecomment-7794808350)
+[#3196](https://github.com/HerringtonDarkholme/hd-lang/issues/3196)
+specializes small concrete hooks with today's public traits. JSON takes
+**1.78× Rust's cycles**, down 4.2% with full format policy. A simplified
+two-format model reached **1.14×** on JSON. The hand-written [1.07× ceiling](https://github.com/HerringtonDarkholme/hd-lang/issues/3183#issuecomment-7794808350)
 remains a target.
 
 ```text
@@ -17,10 +15,12 @@ One derived walk over Contact { name, age, phones }
   both                finish missing fields → construct Contact once
 ```
 
-## Open questions
+## Owner decision
 
-1. Extend #3185 to the next concrete hook in any template? Recommend yes, within its existing copy budget.
-2. Change the public format protocol now? Recommend deferring until the existing-protocol experiment measures the remaining frame cost.
+Should container starts return a format-defined frame that the walk
+passes to item, field and key hooks? I recommend testing the design in
+a private prototype first. Require full diagnostics, checkpoint behavior
+and a migration plan for custom formats before changing any public trait.
 
 ## Problems
 
@@ -80,6 +80,38 @@ Changing these signatures breaks custom formats unless adapters preserve
 the old calls. This note requests no API change. The model below estimates
 the opportunity and cannot establish that a protocol change is necessary.
 
+## What #3196 measured
+
+Comparing `41560adfc7` with `962a928eb6`, 41 alternating release Wasmtime pairs under load 8.8–9.5
+gave 443 → 426 million cycles (−4.17% paired) and −1.28% instructions.
+A separate pairing against native Rust gave 426 vs 239 million cycles,
+**1.777×** (95% paired bootstrap interval 1.768–1.786). To reach 1.5×
+requires saving another 67 million cycles. Wasm grew 155,446 → 156,078
+bytes. The other 102 programs were byte-identical.
+
+The new selection removed the separate writer record-open hook
+(`TextWriter.begin_data`). In the linked Wasm, `List.deserialize` still
+calls `begin_list`, `next_item` and the element reader. The 764-line
+`next_item` WAT body still dispatches on a depth-indexed kind. Between
+items, an arbitrary element reader receives the same mutable reader. It
+can open child containers, query paths or reset a mark. The caller owns
+no private flag that can survive that call independently. Inlining the
+field hook by itself cannot prove the top frame unchanged.
+
+| Scratch change on the earlier build that also copied loops, 31 pairs | Paired cycles |
+| --- | ---: |
+| Suppress frame-limit tests on this input with no live marks | −0.74% |
+| Hold writer kind and count directly on the writer, spill only parents | −0.23% (interval includes zero) |
+| Pack the writer's parallel lists into one frame list | +1.62% |
+| Also keep the whole active frame directly on the writer | +6.79% |
+
+These controls did not ship. The reader already logs no undo entry without
+a live checkpoint. Removing its guards unconditionally would break marked
+reads. Caching state on the shared writer still exposes it to every callback.
+The scoped model below moves it across that boundary. Its isolated 4–6%
+saving does **not** explain the entire gap. Measure a full-fidelity scoped
+prototype before committing to migration.
+
 ## Cost and evidence
 
 At `c92ae4ff97`, a scratch generic walk was instantiated with two wire
@@ -99,20 +131,20 @@ medians. Percentages are medians of paired changes.
 | Positional | 213.0 → 201.2 (−5.9%) | 1,322 → 1,223 | 37,474 → 36,344 |
 
 The local JSON model took 1.136× optimized Rust cycles (paired 95%
-bootstrap interval 1.127–1.147). Today's full JSON round trip took
+bootstrap interval 1.127–1.147). The baseline full JSON round trip took
 437 million cycles against 272 for the model in a separate pairing.
 **Only the matched rows isolate frame storage.** The model hand-expands
 one schema and omits full diagnostics, annotation machinery and undo
 logging. Its size and 38% gain over std cannot be attributed to inlining.
-There is no measurement yet of a production walk with all policies.
+Only the production measurements above include all policies.
 
 | Component | Cost |
 | --- | --- |
 | Scratch | 317 hd lines including two formats, both state implementations and harness entry points |
-| Compiler estimate | 80–140 lines for bounded hook selection, 60–100 for fact propagation and cleanup, 120–200 for tests. No planned deletions |
-| Compile time | One additional bounded inspection per exposed hook. Charge copied instructions to the enclosing budget. No historical build scan |
+| Compiler | 84 lines added and 40 removed. Reuse fact propagation and cleanup |
+| Compile time | One additional bounded inspection per exposed hook. Price distinct bodies against the existing metadata limit. No historical build scan |
 | Runtime | Same calls and input traversal except eliminated pure work. One local per promoted flag per live scope. Outstanding checkpoints retain required undo state |
-| Size | Measure linked code on five and fifty fields and each additional visitor. The #3194 web smoke build was 2,934,677 gzip bytes, above the 2 MB goal. Increment unknown |
+| Size | Measure linked code on five and fifty fields and each additional visitor. The web smoke build grew from 2,934,677 gzip bytes (#3194) to 2,934,777, above the 2 MB goal |
 
 ## A. Stress test
 
@@ -160,7 +192,7 @@ hd must additionally preserve its checkpoint and syntax-error contracts.
 Ordinary std inlining in [#3193](https://github.com/HerringtonDarkholme/hd-lang/issues/3193)
 saved 1.4% of cycles and 30% of Wasm. A JSON-only replacement misses other
 templates and risks repeating effects. A public scoped protocol costs every
-format a migration. First measure the general compiler change.
+format a migration. The compiler change alone leaves JSON above the 1.5× target.
 
 ## D. Today in hd
 
@@ -171,17 +203,16 @@ remain binding. This is a missed optimization with no new diagnostic.
 
 ## E. Implementation and rollback
 
-After approval, split the first investigation into roughly hour-long steps.
+The compiler change adds one bounded selection after #3185. It includes
+copied bodies in the cache key and leaves nested derives and fact readers
+to their existing specialization. Copying loops also prevented field lookup
+folding in the #3103 record clones, so they stay calls. Disabling this selection restores the
+prior pipeline. All 27 template probes agreed on output across nine
+templates and three shapes. No measured slowdown exceeded noise.
 
-1. Count remaining calls and frame accesses after fact folding for three
-   templates. Include custom hooks, recursive types and a non-codec visitor.
-2. In the concrete instance pipeline, process exposed sites in instruction
-   order once. Charge every copy to the existing budget. Test a diamond
-   and a deep chain for bounded work without native recursion.
-3. Include each selected body hash and facts in the instance cache key.
-   Check deterministic output and invalidate on a changed visitor alone.
-4. Compare call traces, errors, counts, drops and nested resets in four
-   conformance modes. Keep the layout and ABI unchanged.
-5. Measure 103 workloads, two widths, two formats and web gzip. Disable
-   this extra step on regression. If JSON remains above 1.5× Rust, report
-   residual frame costs before any public protocol work.
+If approved, prototype the frame on both formats without changing std.
+Compare stacked and scoped frames with identical policy code. Exercise
+nested resets, path queries, custom hooks and effectful defaults. Check
+callback order, errors and drops in four modes. Price adapters against
+migrating every format. If the gain disappears with full policy or the
+prototype changes behavior, keep the existing traits.
