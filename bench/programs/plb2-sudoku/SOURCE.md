@@ -23,9 +23,14 @@ All wrappers assert the expected total solution count.
 The supplied programs accept no workload arguments.
 
 The algorithm constructs the same 729 candidate rows, each covering four of
-324 constraints, and the inverse matrix with nine rows per constraint. HD uses
-lists for fixed-size matrices and signed i32 counters for JavaScript integer
-state. Go/Rust retain their published native integer widths and fixed arrays.
+324 constraints, and the inverse matrix with nine rows per constraint.
+The hd port follows `main.rs` for the two contiguous u16 tables. Each
+`List[u16]` holds one matrix in row-major order. Candidate `r` covers
+`columns[r * 4 + k]` for `k` from 0 through 3. Constraint `c` has candidates
+`rows[c * 9 + k]` for `k` from 0 through 8. The largest stored indices are
+323 and 728 respectively. The hd port keeps the JavaScript solver's search
+order and signed i32 counters. Go and Rust retain their published native
+integer widths and fixed arrays.
 The solve loop is iterative; its explicit search depth is at most 81 minus
 puzzle hints. Search work depends on the published puzzles, while storage is
 bounded by these fixed matrices and stack arrays. This is constraint solving,

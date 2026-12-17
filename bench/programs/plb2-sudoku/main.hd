@@ -3,29 +3,26 @@
 REPEATS := 12
 
 struct SudokuSolver:
-    rows: List[List[usize]]
-    columns: List[List[usize]]
+    # As in main.rs, the indices fit in u16 (rows 0..729, columns 0..324).
+    rows: List[u16]
+    columns: List[u16]
 
 impl SudokuSolver:
     fn new() -> SudokuSolver:
-        let mut columns: List[List[usize]] = []
+        let mut columns = List::[u16].with_capacity(729 * 4)
         for i in 0..9:
             for j in 0..9:
                 for k in 0..9:
-                    columns.push(
-                        [
-                            9 * i + j,
-                            (i / 3 * 3 + j / 3) * 9 + k + 81,
-                            9 * i + k + 162,
-                            9 * j + k + 243,
-                        ],
-                    )
-        let mut rows = [for _ in 0..324 => [for _ in 0..9 => 0]]
+                    columns.push(u16(9 * i + j))
+                    columns.push(u16((i / 3 * 3 + j / 3) * 9 + k + 81))
+                    columns.push(u16(9 * i + k + 162))
+                    columns.push(u16(9 * j + k + 243))
+        let mut rows = [for _ in 0..(324 * 9) => 0u16]
         let mut counts = [for _ in 0..324 => 0]
         for row in 0..729:
             for c2 in 0..4:
-                column := columns[row][c2]
-                rows[column][counts[column]] = row
+                column := usize(columns[row * 4 + c2])
+                rows[column * 9 + counts[column]] = u16(row)
                 counts[column] += 1
         SudokuSolver { rows, columns }
 
@@ -33,16 +30,16 @@ impl SudokuSolver:
         let minimum = +10
         let min_c: usize = 0
         for c2 in 0..4:
-            sc[self.columns[row][c2]] |= 1 << 7
+            sc[usize(self.columns[row * 4 + c2])] |= 1 << 7
         for c2 in 0..4:
-            column := self.columns[row][c2]
+            column := usize(self.columns[row * 4 + c2])
             for r2 in 0..9:
-                rr := self.rows[column][r2]
+                rr := usize(self.rows[column * 9 + r2])
                 sr[rr] += 1
                 if sr[rr] != 1:
                     continue
                 for cc2 in 0..4:
-                    cc := self.columns[rr][cc2]
+                    cc := usize(self.columns[rr * 4 + cc2])
                     sc[cc] -= 1
                     if sc[cc] < minimum:
                         minimum = sc[cc]
@@ -51,19 +48,19 @@ impl SudokuSolver:
 
     fn update_rev(&self, sr: &mut List[i32], sc: &mut List[i32], row: usize) -> void:
         for c2 in 0..4:
-            sc[self.columns[row][c2]] &= 0x7f
+            sc[usize(self.columns[row * 4 + c2])] &= 0x7f
         for c2 in 0..4:
-            column := self.columns[row][c2]
+            column := usize(self.columns[row * 4 + c2])
             for r2 in 0..9:
-                rr := self.rows[column][r2]
+                rr := usize(self.rows[column * 9 + r2])
                 sr[rr] -= 1
                 if sr[rr] != 0:
                     continue
-                p := &self.columns[rr]
-                sc[p[0]] += 1
-                sc[p[1]] += 1
-                sc[p[2]] += 1
-                sc[p[3]] += 1
+                p := rr * 4
+                sc[usize(self.columns[p])] += 1
+                sc[usize(self.columns[p + 1])] += 1
+                sc[usize(self.columns[p + 2])] += 1
+                sc[usize(self.columns[p + 3])] += 1
 
     fn solve(&self, text: string, checksum: &mut Checksum) -> void:
         let hints = +0
@@ -98,14 +95,22 @@ impl SudokuSolver:
                         cr[usize(index)] = -1
                         index -= 1
                         direction = -1
-                column := usize(cc[usize(index)])
+                base := usize(cc[usize(index)]) * 9
                 if direction == -1 && cr[usize(index)] >= 0:
-                    self.update_rev(&mut sr, &mut sc, self.rows[column][usize(cr[usize(index)])])
+                    self.update_rev(
+                        &mut sr,
+                        &mut sc,
+                        usize(self.rows[base + usize(cr[usize(index)])]),
+                    )
                 let r2 = cr[usize(index)] + 1
-                while r2 < 9 && sr[self.rows[column][usize(r2)]] != 0:
+                while r2 < 9 && sr[usize(self.rows[base + usize(r2)])] != 0:
                     r2 += 1
                 if r2 < 9:
-                    candidate = self.update_for(&mut sr, &mut sc, self.rows[column][usize(r2)])
+                    candidate = self.update_for(
+                        &mut sr,
+                        &mut sc,
+                        usize(self.rows[base + usize(r2)]),
+                    )
                     cr[usize(index)] = r2
                     index += 1
                     direction = 1
@@ -117,7 +122,7 @@ impl SudokuSolver:
                 break
             let mut solution = out.clone()
             for j in 0..usize(index):
-                row := self.rows[usize(cc[j])][usize(cr[j])]
+                row := usize(self.rows[usize(cc[j]) * 9 + usize(cr[j])])
                 solution[row / 9] = i32(row % 9) + 1
             checksum.solution(&solution)
             index -= 1
