@@ -16,6 +16,7 @@ action at a distance.
 Parked work is labelled `parked` on its own GitHub issue.
 
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
+- [Specializing derived record walks for JSON](DERIVED-JSON.md)
 
 Better native performance is a goal; its route (wasm2c and clang, or
 emitting C directly) is not chosen yet. Lowered TIR
