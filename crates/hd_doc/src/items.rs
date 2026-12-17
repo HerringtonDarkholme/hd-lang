@@ -27,11 +27,20 @@ pub(crate) struct Item {
     pub members: Vec<Section>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TraitMember {
+    Type,
+    Required,
+    Provided,
+}
+
 #[derive(Default)]
 pub(crate) struct Signature {
     pub text: String,
     /// Named types in the displayed text, excluding locally bound parameters.
     pub types: Vec<Range<usize>>,
+    /// Start of each trait member, before its leading newline.
+    pub members: Vec<(usize, TraitMember)>,
 }
 
 impl Signature {
@@ -289,9 +298,18 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
         } else {
             s.whole(m)
         };
-        header
-            .get_or_insert_with(|| s.signature(node, true))
-            .member(&text);
+        let sig = header.get_or_insert_with(|| s.signature(node, true));
+        if node.kind() == SyntaxKind::TraitDecl {
+            let kind = if m.kind() == SyntaxKind::AssociatedTypeDecl {
+                TraitMember::Type
+            } else if m.direct_token(s.toks, TokenKind::Colon).is_some() {
+                TraitMember::Provided
+            } else {
+                TraitMember::Required
+            };
+            sig.members.push((sig.text.len(), kind));
+        }
+        sig.member(&text);
         let doc = s.doc(m);
         if let Some(member) = s.name(m).filter(|_| !doc.is_empty()) {
             member_sections.push(Section {

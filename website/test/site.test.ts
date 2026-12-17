@@ -38,7 +38,15 @@ async function checkStdPages() {
   const dir = join(scratch, "pages");
   const reference = await readdir(join(REPO_DIR, ".agents/skills/hd-lang/reference/std"));
   const expected = reference
-    .filter((name) => name.endsWith(".md") && name !== "README.md")
+    .filter(
+      (name) =>
+        name.endsWith(".md") &&
+        name !== "README.md" &&
+        !name
+          .slice(0, -3)
+          .split(".")
+          .some((part) => part.endsWith("_internal")),
+    )
     .map((name) => name.slice(0, -3).replaceAll(".", "/") + ".html")
     .sort();
   const actual = (await readdir(join(dir, "std"), { recursive: true }))
@@ -46,6 +54,19 @@ async function checkStdPages() {
     .map((name) => name.replaceAll("\\", "/"))
     .sort();
   assert.deepEqual(actual, expected);
+  const tar = await readFile(join(dir, "std/archive/tar.html"), "utf8");
+  assert.ok(
+    tar.includes(
+      '<details class="nav-module" open><summary><a href="/hd-lang/std/archive.html">archive</a>',
+    ),
+  );
+  assert.ok(tar.includes('<a href="/hd-lang/std/archive/tar.html" aria-current="page">tar</a>'));
+  assert.ok(
+    tar.includes(
+      '<details class="nav-module"><summary><a href="/hd-lang/std/collections.html">collections</a>',
+    ),
+  );
+  assert.doesNotMatch(tar, /_internal\.html/);
   const time = await readFile(join(dir, "std/time.html"), "utf8");
   assert.match(time, /<details class="nav-section" open><summary>Std<\/summary>/);
   assert.match(time, /<details class="nav-section"><summary>Spec<\/summary>/);
@@ -56,6 +77,31 @@ async function checkStdPages() {
   const guide = await readFile(join(dir, "guide/working-with-data.html"), "utf8");
   assert.ok(guide.includes('href="/hd-lang/std/sync.html#AsyncMutex"'));
 }
+
+test("the Std tree opens every ancestor even when a namespace has no page", () => {
+  const stdPages = ["alpha", "alpha.beta.gamma", "alpha.delta.epsilon", "other"].map((name) => ({
+    navTitle: name,
+    output: "std/" + name.replaceAll(".", "/") + ".html",
+    source: "",
+    section: "Std",
+  }));
+  const html = renderLayout({
+    base: "/docs/",
+    output: "std/alpha/beta/gamma.html",
+    title: "gamma",
+    description: "",
+    body: "",
+    headings: [],
+    stdPages,
+  });
+  assert.equal(html.match(/<details class="nav-module" open>/g)?.length, 2);
+  assert.ok(html.includes('<details class="nav-module" open><summary>beta</summary>'));
+  assert.ok(html.includes('<details class="nav-module"><summary>delta</summary>'));
+  assert.ok(
+    html.includes('<a href="/docs/std/alpha/beta/gamma.html" aria-current="page">gamma</a>'),
+  );
+  assert.ok(html.includes('<li><a href="/docs/std/other.html">other</a></li>'));
+});
 
 describe("website build", () => {
   test("renders every spec chapter and guide file under the Pages base", async () => {

@@ -100,6 +100,43 @@ async function openPage(
 }
 
 try {
+  await step("a large trait keeps its declaration visible while its methods toggle", async () => {
+    const { page } = await openPage("std/iter.html#Iterator");
+    const signature = page
+      .locator("section.item")
+      .filter({ has: page.locator("#Iterator") })
+      .locator(".trait-sig");
+    const toggle = signature.locator("summary");
+    assert.match(await toggle.innerText(), /^Show [0-9]+ methods$/);
+    const methods = signature.locator("details pre");
+    assert.equal(await methods.first().isVisible(), false);
+    await toggle.click();
+    assert.match(await toggle.innerText(), /^Hide [0-9]+ methods$/);
+    assert.match(await methods.first().innerText(), /Required methods[\s\S]*fn next\(/);
+    assert.match(await methods.last().innerText(), /Provided methods[\s\S]*fn size_hint\(/);
+    await toggle.click();
+    assert.equal(await methods.first().isVisible(), false);
+    assert.equal(await signature.locator(":scope > pre").isVisible(), true);
+    await page.context().close();
+  });
+  await step("Std opens the current module branch and keeps the parent link", async () => {
+    const { page } = await openPage("std/index.html");
+    const sidebar = page.locator("#sidebar");
+    const archive = sidebar.locator("details.nav-module", {
+      has: page.locator(":scope > summary > a", { hasText: /^archive$/ }),
+    });
+    const summary = archive.locator(":scope > summary");
+    assert.equal(await archive.getAttribute("open"), null);
+    await summary.click();
+    await archive.getByRole("link", { name: "tar", exact: true }).click();
+    await page.waitForURL(`${origin}${PAGES_BASE}std/archive/tar.html`);
+    assert.equal(await archive.evaluate((element) => element.hasAttribute("open")), true);
+    assert.equal(await archive.locator('[aria-current="page"]').textContent(), "tar");
+    assert.equal(await sidebar.locator('a[href*="_internal"]').count(), 0);
+    await summary.getByRole("link").click();
+    await page.waitForURL(`${origin}${PAGES_BASE}std/archive.html`);
+    await page.context().close();
+  });
   await step("whole programs link to the playground, snippets get Try in REPL", async () => {
     const { page, workers } = await openPage("guide/learn-in-10-minutes.html");
     const snippet = page.locator(".code-block", { hasText: "fn greet(name: string)" }).first();

@@ -1323,7 +1323,8 @@ build/doc/llms.txt        # the index for agents
 7. r[cli.doc.concise] A page holds no function body and no navigation text.
 8. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block. The word `Example` and the doc test's name in code, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, come before the block.
 9. r[cli.doc.example.compile-fail] A compile-fail doc test is labelled `Does not compile (CODE)`, with its error code, and its block keeps the `# error: CODE` line.
-10. r[cli.doc.outline] The HTML sidebar links to the module's item sections under **On this page**. The groups appear in the order Structs, Enums, Traits, Type Aliases, Functions and Constants (`pub let`), skipping empty groups.
+10. r[cli.doc.trait.methods] In HTML, a trait declaration shows its associated types and a toggle for its method signatures when it has methods. The methods start hidden when the trait declares more than five methods and associated types in total. Required methods come first, then provided methods (those with a body), each group in source order. Empty groups are omitted.
+11. r[cli.doc.outline] The HTML sidebar links to the module's item sections under **On this page**. The groups appear in the order Structs, Enums, Traits, Type Aliases, Functions and Constants (`pub let`), skipping empty groups.
 
 Here `Cart` comes from a dependency.
 
@@ -1375,7 +1376,7 @@ Here `Cart` comes from a dependency.
 ### Standard Library Documentation
 
 1. r[cli.doc.std] `hd doc --std` checks the installed standard library as the root package and writes its documentation. It runs in any directory and ignores the current package or workspace.
-2. r[cli.doc.std.files] The [output](#output) covers every standard library module except the root and the internal runtime (`std.rt` and its children). Paths omit the `std.` prefix. Signatures and documentation link to documented standard library items within this output.
+2. r[cli.doc.std.public-modules] The [output](#output) covers every standard library module except the root, the internal runtime (`std.rt` and its children), and modules whose path contains a segment ending in `_internal`. Paths omit the `std.` prefix. Signatures and documentation link to documented standard library items within this output.
 3. r[cli.doc.std.cache] By default the first run generates the files under the [cache directory](#r-cli.cache.directory). Later runs with the same hd version and standard library reuse them. `--out DIR` generates the files in DIR instead.
 4. r[cli.doc.std.options] [`--open`](#r-cli.doc.open) opens the generated or cached index. With `--std`, a NAME, `-p` or `--private` is an error.
 5. r[cli.doc.std.json] With `--format json`, a successful `hd doc --std` prints a JSON object before the summary. Its `kind` is `"doc"` and its `path` is the output directory.

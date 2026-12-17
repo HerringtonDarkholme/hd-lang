@@ -27,6 +27,16 @@ use links::{Links, Site};
 pub use hd_resolve::Named;
 pub use links::BrokenLink;
 
+/// Whether a module path below std belongs in the published API
+/// (cli.doc.std.public-modules). Named lookups can still inspect helper modules.
+/// cost: one scan of the dotted path, including parent names.
+#[must_use]
+pub fn documented_std_module(path: &str) -> bool {
+    !matches!(path, "" | "mod" | "rt")
+        && !path.starts_with("rt.")
+        && !path.split('.').any(|part| part.ends_with("_internal"))
+}
+
 /// One documented module.
 pub struct Module<'a> {
     /// Its path below the package: empty for the root module `src/lib.hd`,
@@ -282,18 +292,31 @@ impl Page {
         self.html.push_str(&html::blocks(html));
     }
     fn signature(&mut self, sig: &items::Signature, method: Option<&str>, cx: &Cx<'_, '_>) {
+        // cost: advance through the source and its sorted type spans once.
+        // Markdown stays in declaration order. Only HTML groups the methods.
         let mut at = 0;
         let mut md = String::new();
         let mut html = String::new();
-        if let Some(links) = cx.links {
-            for range in &sig.types {
+        let mut types = sig.types.iter().peekable();
+        let mut methods = html::TraitMethods::default();
+        let mut linked = false;
+        for part in 0..=sig.members.len() {
+            let end = sig.members.get(part).map_or(sig.text.len(), |m| m.0);
+            let out = match part.checked_sub(1) {
+                Some(index) => methods.target(sig.members[index].1, &mut html),
+                None => &mut html,
+            };
+            while let Some(range) = types.next_if(|r| r.start < end) {
                 let path = &sig.text[range.clone()];
-                let Some((m, h)) = links.signature(path, &cx.site("md"), &cx.site("html")) else {
+                let Some((m, h)) = cx
+                    .links
+                    .and_then(|l| l.signature(path, &cx.site("md"), &cx.site("html")))
+                else {
                     continue;
                 };
                 let before = &sig.text[at..range.start];
                 md.push_str(&html::escape(before));
-                html.push_str(&html::highlight(before));
+                out.push_str(&html::highlight(before));
                 let _ = write!(
                     md,
                     "<a href=\"{}\">{}</a>",
@@ -301,44 +324,36 @@ impl Page {
                     html::escape(path)
                 );
                 let _ = write!(
-                    html,
+                    out,
                     "<a href=\"{}\">{}</a>",
                     html::escape(&h),
                     html::highlight(path)
                 );
+                linked = true;
                 at = range.end;
             }
+            md.push_str(&html::escape(&sig.text[at..end]));
+            out.push_str(&html::highlight(&sig.text[at..end]));
+            at = end;
         }
         if let Some(anchor) = method {
             let id = html::escape(anchor);
-            let rest = &sig.text[at..];
-            let _ = writeln!(
-                self.md,
-                "<h3 id=\"{id}\"><code>{md}{}</code></h3>\n",
-                html::escape(rest)
-            );
+            let _ = writeln!(self.md, "<h3 id=\"{id}\"><code>{md}</code></h3>\n");
             let _ = writeln!(
                 self.html,
-                "<h3 id=\"{id}\" class=\"method\"><code>{html}{}</code> <a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to {id}\">§</a></h3>",
-                html::highlight(rest)
+                "<h3 id=\"{id}\" class=\"method\"><code>{html}</code> <a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to {id}\">§</a></h3>"
             );
-        } else if at == 0 {
-            let _ = writeln!(self.md, "```hd\n{}\n```\n", sig.text);
-            self.html
-                .push_str(&html::code_block(&sig.text, Some("hd"), "sig"));
-        } else {
-            let rest = &sig.text[at..];
-            let _ = writeln!(
-                self.md,
-                "<pre><code class=\"language-hd\">{md}{}</code></pre>\n",
-                html::escape(rest)
-            );
-            let _ = writeln!(
-                self.html,
-                "<pre class=\"sig\"><code class=\"language-hd\">{html}{}</code></pre>",
-                html::highlight(rest)
-            );
+            return;
         }
+        if linked {
+            let _ = writeln!(
+                self.md,
+                "<pre><code class=\"language-hd\">{md}</code></pre>\n"
+            );
+        } else {
+            let _ = writeln!(self.md, "```hd\n{}\n```\n", sig.text);
+        }
+        methods.render(&mut self.html, &html, sig.members.len());
     }
 
     /// Stable buckets for re-export summaries. Keep detail

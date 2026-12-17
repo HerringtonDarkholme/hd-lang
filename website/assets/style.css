@@ -487,7 +487,8 @@ pre {
   transition: transform 0.15s;
 }
 
-.nav-section[open] summary::after {
+.nav-section[open] > summary::after,
+.nav-module[open] > summary::after {
   transform: rotate(45deg);
 }
 
@@ -561,6 +562,16 @@ pre {
   color: var(--text);
 }
 
+.nav-module > summary {
+  padding: 0 12px 0 0;
+  font-weight: 400;
+}
+
+.nav-module > summary:hover::after {
+  border-color: var(--accent);
+}
+
+.nav-module > ul,
 .nav-group ul {
   margin-left: 12px;
 }
@@ -3358,6 +3369,18 @@ body.repl-open .repl-toggle {
 .std-doc .kind {
   font-size: 0.65em;
   margin-right: 0.6em;
+}
+.std-doc .trait-sig { margin: 0 0 1.4em; padding: 16px 20px; color: var(--text); background: var(--bg-code); border: 1px solid var(--code-border); border-radius: 12px; font-size: 13.5px; line-height: 1.65; }
+.std-doc .trait-sig pre { margin: 0; overflow-x: auto; }
+.std-doc .trait-sig summary { margin-top: 0.65em; cursor: pointer; color: var(--text-soft); font-weight: 600; }
+.std-doc .trait-sig summary:hover { color: var(--accent); }
+.std-doc .trait-sig details pre { margin-top: 0.8em; }
+.std-doc .trait-sig details[open] .show, .std-doc .trait-sig details:not([open]) .hide { display: none; }
+.std-doc .trait-sig code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
 }
 .std-doc .method {
   font-size: 1rem;

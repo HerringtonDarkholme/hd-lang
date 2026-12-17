@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd doc --std` omits modules with a path segment ending in `_internal`
+  (#3205). Link to the public module that re-exports the item. The new
+  cache directory leaves older output untouched. In HTML, trait method
+  signatures now appear in a disclosure under the declaration. Use its
+  Required and Provided groups or read the complete Markdown signature.
+
 - `hd doc` module pages open with declarations. The HTML sidebar groups
   items by kind, and re-export summaries follow the declarations (#3189,
   #3203). Inherent methods precede written and derived trait implementations.

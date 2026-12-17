@@ -16,6 +16,10 @@ file: site/llms-full.txt
 no-file: site/pkg.html
 no-file: site/rt.html
 no-file: site/rt/entry.html
+no-file: site/url_internal.html
+no-file: site/compress/huffman_internal.md
+no-file: site/crypto/block_internal.html
+no-file: site/crypto/words_internal.md
 run: hd doc --std --private
 exit: 101
 run: hd doc --std -p shop

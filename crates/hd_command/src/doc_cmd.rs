@@ -173,7 +173,8 @@ fn standard(
     }
     let cache = crate::cache_root();
     let parent = cache.join("doc").join(env!("CARGO_PKG_VERSION"));
-    let dir = parent.join(format!("{:032x}", hd_driver::NATIVE_STD_HASH.0));
+    // Keep caches built before helper modules were hidden out of the public index.
+    let dir = parent.join(format!("v2-{:032x}", hd_driver::NATIVE_STD_HASH.0));
     let index = dir.join("index.html");
     if !index.is_file() {
         let scratch = hd_deps::Cache::new(cache)
@@ -212,7 +213,7 @@ fn render_std(rep: &mut Reporter) -> Result<hd_doc::Rendered, ExitCode> {
     let texts = std_names().map_err(|e| rep.fail(&e))?;
     let modules: Vec<_> = texts
         .iter()
-        .filter(|(path, _)| path != "mod" && path.split('.').next() != Some("rt"))
+        .filter(|(path, _)| hd_doc::documented_std_module(path))
         .map(|(path, text)| hd_doc::Module { path, text })
         .collect();
     Ok(hd_doc::render(&hd_doc::Package {
