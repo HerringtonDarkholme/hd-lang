@@ -89,6 +89,17 @@ A separate pairing against native Rust gave 426 vs 239 million cycles,
 requires saving another 67 million cycles. Wasm grew 155,446 → 156,078
 bytes. The other 102 programs were byte-identical.
 
+The first revision priced each distinct hook once. On a 50-field JSON
+round trip, three writer walks each copied the same method 50 times.
+Cold build time rose to 2.672 s and Wasm to 423,194 bytes. Revision
+`b6f686cdc9` prepares each hook once and charges every copy against
+the same limit. If a repeated hook exhausts the budget, that selection
+leaves the calls shared. Across nine fresh builds after warmup, current
+main (`c94e5fbb39`) took 2.511 s vs 2.468 s, with 383,136 vs 382,808
+bytes. The 103 cold builds totaled 68.45 vs 68.54 s. The JSON benchmark
+was byte-identical to the first revision. A repeat under load 16–17
+gave −4.11% cycles and −1.28% instructions.
+
 The new selection removed the separate writer record-open hook
 (`TextWriter.begin_data`). In the linked Wasm, `List.deserialize` still
 calls `begin_list`, `next_item` and the element reader. The 764-line
@@ -141,10 +152,10 @@ Only the production measurements above include all policies.
 | Component | Cost |
 | --- | --- |
 | Scratch | 317 hd lines including two formats, both state implementations and harness entry points |
-| Compiler | 84 lines added and 40 removed. Reuse fact propagation and cleanup |
-| Compile time | One additional bounded inspection per exposed hook. Price distinct bodies against the existing metadata limit. No historical build scan |
+| Compiler | 96 lines added and 43 removed. Reuse fact propagation and cleanup |
+| Compile time | One additional bounded inspection per exposed hook. Prepare distinct bodies once and charge each copy. No historical build scan |
 | Runtime | Same calls and input traversal except eliminated pure work. One local per promoted flag per live scope. Outstanding checkpoints retain required undo state |
-| Size | Measure linked code on five and fifty fields and each additional visitor. The web smoke build grew from 2,934,677 gzip bytes (#3194) to 2,934,777, above the 2 MB goal |
+| Size | Measure linked code on five and fifty fields and each additional visitor. The web smoke build grew from 2,934,677 gzip bytes (#3194) to 2,934,895, above the 2 MB goal |
 
 ## A. Stress test
 
@@ -208,7 +219,10 @@ copied bodies in the cache key and leaves nested derives and fact readers
 to their existing specialization. Copying loops also prevented field lookup
 folding in the #3103 record clones, so they stay calls. Disabling this selection restores the
 prior pipeline. All 27 template probes agreed on output across nine
-templates and three shapes. No measured slowdown exceeded noise.
+templates and three shapes. One enum reader ran 0.53% slower with flat
+instruction counts. Adding one uncalled function reduced the difference
+to 0.09% (interval −0.10 to +0.36%). See the
+[placement control](https://github.com/HerringtonDarkholme/hd-lang/issues/3196#issuecomment-7805322991).
 
 If approved, prototype the frame on both formats without changing std.
 Compare stacked and scoped frames with identical policy code. Exercise
