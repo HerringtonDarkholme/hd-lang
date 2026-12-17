@@ -132,10 +132,6 @@ export const PAGES: readonly PageSource[] = [
   ),
   page("website/guide/USING_HD.md", "guide/using-hd.html", "Using hd", "Guide"),
   page("website/guide/HOST_TRAITS.md", "guide/host-traits.html", "Host Traits", "Guide"),
-  {
-    ...page("bench/metrics/README.md", "metrics.html", "Daily Metrics", "Project"),
-    generated: "metrics",
-  },
   // The specification is reference material: one section, closed by default.
   page("spec/README.md", "spec/index.html", "Overview", "Spec"),
   // The number comes from the file name, so a removed chapter (13, GADTs)
@@ -168,6 +164,11 @@ export const PAGES: readonly PageSource[] = [
     generated: "glossary",
   },
   page("spec/STYLE.md", "spec/style.html", "Style Guide", "Spec"),
+  // Project pages come last and start closed.
+  {
+    ...page("bench/metrics/README.md", "metrics.html", "Daily Metrics", "Project"),
+    generated: "metrics",
+  },
 ];
 
 /** The playground wrapper page, generated rather than rendered from Markdown. */
