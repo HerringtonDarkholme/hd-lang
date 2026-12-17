@@ -91,11 +91,11 @@
         else
           global.get $std/encoding.serde/no_facts
           global.get $session_data
-          i32.const 11016
+          i32.const 10992
           i32.add
           i32.store $heap
           global.get $session_data
-          i32.const 11040
+          i32.const 11016
           i32.add
           global.set $binding
           i32.const 2048
@@ -104,7 +104,7 @@
           global.set $binding.2
           global.get $std/float_text_internal/pow5_split
           global.get $session_data
-          i32.const 19240
+          i32.const 19216
           i32.add
           i32.store $heap
           global.get $std/float_text_internal/pow5_split
@@ -115,7 +115,7 @@
           i32.store $heap offset=8
           global.get $std/float_text_internal/pow5_inv_split
           global.get $session_data
-          i32.const 19456
+          i32.const 19432
           i32.add
           i32.store $heap
           global.get $std/float_text_internal/pow5_inv_split
@@ -126,7 +126,7 @@
           i32.store $heap offset=8
           global.get $std/float_text_internal/pow5_offsets
           global.get $session_data
-          i32.const 19704
+          i32.const 19680
           i32.add
           i32.store $heap
           global.get $std/float_text_internal/pow5_offsets
@@ -137,7 +137,7 @@
           i32.store $heap offset=8
           global.get $std/float_text_internal/pow5_inv_offsets
           global.get $session_data
-          i32.const 19800
+          i32.const 19776
           i32.add
           i32.store $heap
           global.get $std/float_text_internal/pow5_inv_offsets
@@ -148,7 +148,7 @@
           i32.store $heap offset=8
           global.get $std/float_text_internal/pow5_small
           global.get $session_data
-          i32.const 19888
+          i32.const 19864
           i32.add
           i32.store $heap
           global.get $std/float_text_internal/pow5_small
@@ -193,7 +193,7 @@
             i32.const 0
             local.set $t5
             global.get $session_data
-            i32.const 20096
+            i32.const 20072
             i32.add
             i32.const 12
             local.set $t5

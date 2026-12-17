@@ -1,7 +1,7 @@
 # expected: hashing a borrowed string key inlines its reference adapter and Hash wrapper, without an opaque Hash call or generic hasher frame on the short path (#3158)
 # @dump: wat
 # @build: wasmtime release
-# @helper: std/rt.hash/hash_key
+# @helper: std/collections.map/impl[K, V] Map[K, V] #2.contains_key
 # Hash uses the canonical length-prefixed byte stream. Short strings pack
 # into one word; longer strings use the ordinary streaming helper.
 fn has(names: &Map[string, i32], name: string) -> bool:

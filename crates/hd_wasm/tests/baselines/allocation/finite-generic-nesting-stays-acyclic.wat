@@ -162,7 +162,7 @@
     local.get $t0
     i32.const 96
     i32.add
-    i32.const 590 ;; &"inner"
+    i32.const 515 ;; &"inner"
     i32.const 5
     i32.const 1
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"
@@ -187,7 +187,7 @@
     local.get $t0
     i32.const 56
     i32.add
-    i32.const 595 ;; &"outer"
+    i32.const 520 ;; &"outer"
     i32.const 5
     local.get $t2
     local.get $t3

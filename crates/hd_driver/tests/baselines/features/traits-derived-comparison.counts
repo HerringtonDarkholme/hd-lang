@@ -20,12 +20,13 @@ fn before(a: Key, b: Key) -> bool:
 
 fn lookup(m: Map[Key, string], k: Key) -> usize:
     match m.get(&k):
-        .Some(v) => v.len()
 > app/main/lookup
+>   release Map[app.main.Key, string] (last use)
+        .Some(v) => v.len()
 >   release app.main.Key [name.0] (last use)
         .None => 0
 
 fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
     m.get(&(s, 1)).copied().unwrap_or(0)
 > app/main/tuple_key
->   release (string, i32) [0.0] (last use)
+>   release Map[(string, i32), i32] (last use)

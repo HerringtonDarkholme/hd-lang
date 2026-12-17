@@ -25,7 +25,12 @@ fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
 
 fn map_read(m: Map[string, string], k: string) -> usize:
     match m.get(&k):
+> app/main/map_read
+>   retain string (second owner)
+>   release string (last use)
+>   release Map[string, string] (last use)
         .Some(v) => v.len()
+>   release string (last use)
         .None => 0
 
 fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:

@@ -20,7 +20,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i64) (local $t7 i32)
     ;; 13 |     _ := $.use(Vault).keep({"a": +1})
     global.get $stack
@@ -82,7 +82,7 @@
       local.get $t7
       local.set $provider0
       local.get $provider0
-      i32.const 720 ;; &"a"
+      i32.const 644 ;; &"a"
       i32.const 1
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"
