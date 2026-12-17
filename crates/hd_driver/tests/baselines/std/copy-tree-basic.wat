@@ -372,7 +372,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 77 funcref))
+  (import "fixture" "table0" (table $table0 78 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1'1 i32) (local $value.1'2 i32) (local $value.0 i32) (local $error i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
@@ -425,7 +425,7 @@
       i32.const 9
       local.get $error
       i32.const 3688 ;; &vtable[rt:dyn_slot]
-      i32.const 61
+      i32.const 62
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

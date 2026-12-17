@@ -1,6 +1,5 @@
 # @dump: wat
 # @build: v8 release
-# @helper: std/collections.map/impl[K, V] IndexSet[K, V] for Map[K, V].index_set
 # @helper: std/collections.map/impl[K, V] Map[K, V] #2.index_entry
 # expected: the assignment inlines the scalar hash and probe (#3188).
 # The index is Swiss groups (#1711). The probe loads a group's 8 control

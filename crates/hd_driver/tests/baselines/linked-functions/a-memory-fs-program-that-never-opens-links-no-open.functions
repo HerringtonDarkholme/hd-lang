@@ -288,7 +288,6 @@ std/text/impl string.find#0
 std/rt.scan/utf8_vector_start#6
 std/path_parts_internal/impl Cursor.ignored_dot#0
 std/fs/read_text#0
-std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [u64, *std.fs.StoredFile]
 std/text/impl StringBuilder.build#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].index_base#0 [string, u64]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
@@ -337,7 +336,6 @@ std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [st
 std/rt.scan/utf8_vector_start#3
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
-std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [string, u64]
 std/fs/same_record#0
 std/path_windows_internal/cleaned#0
 std/rt.alloc/set#0

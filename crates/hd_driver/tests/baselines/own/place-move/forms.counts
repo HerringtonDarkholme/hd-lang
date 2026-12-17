@@ -57,6 +57,10 @@ fn map_value(m: &mut Map[string, Big], k: string) -> void:
 >   retain app.main.Big [name.0, items] (stored)
     c.a += 1
     m[k] = c
+>   retain string (second owner)
+>   release string (last use)
+>   release (usize, app.main.Big?) [1.0, 1.3] (last use)
+>   release string (last use)
 
 fn field(h: &mut Holder) -> void:
     let mut c = h.big

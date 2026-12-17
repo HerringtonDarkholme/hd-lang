@@ -15,11 +15,13 @@ fn tally(words: List[string]) -> Map[string, i64]:
     let mut counts: Map[string, i64] = {}
     for word in words:
 > app/main/tally
->   release string (overwritten)
->   release string (last use)
+>   release string? (last use)
         counts[word] = counts.get(&word).copied().unwrap_or(0) + 1
 >   retain string (second owner)
 >   release string (last use)
+>   retain string (second owner)
+>   release string (last use)
+>   retain string (stored)
     counts
 
 @inline(.Never)
@@ -36,6 +38,9 @@ fn rename(word: string) -> Map[string, i64]:
     seen[w] = grow(&mut w)
 > app/main/rename
 >   retain string (stored)
+>   release string (last use)
+>   retain string (second owner)
+>   release string (last use)
 >   release string (last use)
     seen
 

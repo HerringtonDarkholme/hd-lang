@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Assigning through an alias of a Map with an exclusively borrowed
+  element can now report “was read” instead of “was written” (#3188).
+  The inlined probe encounters the conflict at its first read. Check
+  the stable `borrow-conflict` category when matching the panic.
+
 - `hd fmt` follows source symlinks, including links outside the package
   (#3175). It used to replace a file link with a formatted copy. Make a
   local copy first if the shared source must stay unchanged. Scripts

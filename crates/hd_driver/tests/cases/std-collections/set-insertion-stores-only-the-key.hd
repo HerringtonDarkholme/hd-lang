@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release | wasmtime release
-# @helper: std/collections.map/impl[K, V] IndexSet[K, V] for Map[K, V].index_set
+# @helper: std/collections.set/impl[T < Eq & Hash] Set[T].insert
 # expected: the map assignment contains the scalar hash and probe.
 # Set passes only its key. There is no boolean payload parameter or store.
 use std.collections.Set

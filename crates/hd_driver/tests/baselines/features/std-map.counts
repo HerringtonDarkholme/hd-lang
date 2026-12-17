@@ -18,6 +18,11 @@ fn lookup(m: &Map[string, string], k: string) -> usize:
 
 fn put(m: &mut Map[string, string], k: string, v: string) -> void:
     m[k] = v
+> app/main/put
+>   retain string (second owner)
+>   release string (last use)
+>   release (usize, string?) [1.0] (last use)
+>   release string (last use)
 
 fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
     m.get_or_insert(k, []).push(v)
