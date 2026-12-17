@@ -868,34 +868,52 @@ fn apply_member_facts[F < Validate](
     facts: &Facts,
     context: &mut ValidationContext,
 ) -> void:
-    if facts.items.is_empty():
-        return
-    run_fact::[F, Range[F]](facts, value, context)
-    run_fact::[F, Min[F]](facts, value, context)
-    run_fact::[F, Max[F]](facts, value, context)
-    run_fact::[F, Length[F]](facts, value, context)
-    run_fact::[F, MinLength[F]](facts, value, context)
-    run_fact::[F, MaxLength[F]](facts, value, context)
-    run_fact::[F, ByteLength[F]](facts, value, context)
-    run_fact::[F, Pattern[F]](facts, value, context)
-    run_fact::[F, Email[F]](facts, value, context)
-    run_fact::[F, Url[F]](facts, value, context)
-    run_fact::[F, Uuid[F]](facts, value, context)
-    run_fact::[F, OneOf[F]](facts, value, context)
-    run_fact::[F, Unique[F]](facts, value, context)
-    run_fact::[F, Check[F]](facts, value, context)
+    # Unrelated facts keep the count positive. Only an exact match
+    # consumes one fact, so zero means no later lookup can succeed.
+    let left = facts.items.len()
+    if left > 0:
+        left = run_fact::[F, Range[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, Min[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, Max[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, Length[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, MinLength[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, MaxLength[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, ByteLength[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, Pattern[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, Email[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, Url[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, Uuid[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, OneOf[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, Unique[F]](facts, value, context, left)
+    if left > 0:
+        left = run_fact::[F, Check[F]](facts, value, context, left)
 
 @inline(.Always)
 fn run_fact[F, R < Inspectable & Rule[F]](
     facts: &Facts,
     value: &F,
     context: &mut ValidationContext,
-) -> void:
+    left: usize,
+) -> usize:
     # Facts.find_ref preserves the first exact match and lets a closed
     # walk select the slot without scanning the member's other facts.
     match facts.find_ref::[R]():
-        .Some(rule) => run_rule(rule, value, context)
-        .None => pass
+        .Some(rule) =>
+            run_rule(rule, value, context)
+            left - 1
+        .None => left
 
 @inline(.Always)
 fn run_rule[F, R < Rule[F]](rule: &R, value: &F, context: &mut ValidationContext) -> void:
