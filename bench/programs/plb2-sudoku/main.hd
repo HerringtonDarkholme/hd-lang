@@ -26,8 +26,8 @@ impl SudokuSolver:
                 counts[column] += 1
         SudokuSolver { rows, columns }
 
-    fn update_for(&self, sr: &mut List[i32], sc: &mut List[i32], row: usize) -> i32:
-        let minimum = +10
+    fn update_for(&self, sr: &mut List[u8], sc: &mut List[u8], row: usize) -> i32:
+        let minimum = 10u8
         let min_c: usize = 0
         for c2 in 0..4:
             sc[usize(self.columns[row * 4 + c2])] |= 1 << 7
@@ -44,9 +44,9 @@ impl SudokuSolver:
                     if sc[cc] < minimum:
                         minimum = sc[cc]
                         min_c = cc
-        (minimum << 16) | i32(min_c)
+        (i32(minimum) << 16) | i32(min_c)
 
-    fn update_rev(&self, sr: &mut List[i32], sc: &mut List[i32], row: usize) -> void:
+    fn update_rev(&self, sr: &mut List[u8], sc: &mut List[u8], row: usize) -> void:
         for c2 in 0..4:
             sc[usize(self.columns[row * 4 + c2])] &= 0x7f
         for c2 in 0..4:
@@ -64,8 +64,8 @@ impl SudokuSolver:
 
     fn solve(&self, text: string, checksum: &mut Checksum) -> void:
         let hints = +0
-        let mut sr = [for _ in 0..729 => +0]
-        let mut sc = [for _ in 0..324 => +9]
+        let mut sr = [for _ in 0..729 => 0u8]
+        let mut sc = [for _ in 0..324 => 9u8]
         let mut cr = [for _ in 0..81 => -1]
         let mut cc = [for _ in 0..81 => -1]
         let mut out = [for _ in 0..81 => +0]
@@ -86,8 +86,8 @@ impl SudokuSolver:
                     cc[usize(index)] = candidate & 0xffff
                     if minimum > 1:
                         for column in 0..324:
-                            if sc[column] < minimum:
-                                minimum = sc[column]
+                            if i32(sc[column]) < minimum:
+                                minimum = i32(sc[column])
                                 cc[usize(index)] = i32(column)
                                 if minimum <= 1:
                                     break
