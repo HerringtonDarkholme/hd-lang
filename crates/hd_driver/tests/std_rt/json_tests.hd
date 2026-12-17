@@ -15,6 +15,10 @@ struct Prefix:
     keyboard: i64
 
 @derive(Serialize, Deserialize, Debug, Eq)
+struct WideKey:
+    abcdefghijklmno: i64
+
+@derive(Serialize, Deserialize, Debug, Eq)
 struct Point:
     x: i64
     y: i64
@@ -115,6 +119,34 @@ tests:
                 encode_pretty(object).expect("object") == "{\n  \"$escaped\": \"$escaped\"\n}",
                 "pretty key and value",
             )
+
+    it("finds the first escape in every lane of short strings and across vector boundaries"):
+        for size in 1..19:
+            for at in 0..size:
+                let before = ""
+                for _ in 0..at:
+                    before += "a"
+                let after = ""
+                for _ in at + 1..size:
+                    after += "b"
+                for (byte, escaped) in [("\u{1f}", "\\u001f"), ("\"", "\\\""), ("\\", "\\\\")]:
+                    text := "$before$byte$after"
+                    assert(
+                        encode(text).expect("string") == "\"$before$escaped$after\"",
+                        "escape lane",
+                    )
+
+    it("compares whole words and tails before committing an expected key"):
+        expected := WideKey { abcdefghijklmno: 7 }
+        for text in [
+            "{\"abcdefghijklmno\":7}",
+            "{\"abcdefghijklmnp\":0,\"abcdefghijklmno\":7}",
+            "{\"abcdefghijklm\\u006eo\":7}",
+            "{\"abcdefghijkLmnO\":0,\"abcdefghijklmno\":7}",
+        ]:
+            assert(decode::[WideKey](text) == .Ok(expected), "match or rewind")
+        assert(decode::[WideKey]("{\"abcdefghij").is_err(), "truncated key")
+        assert(decode::[WideKey]("{\"abcdefg\nhijklmno\":7}").is_err(), "unescaped newline")
 
     it("grows the room for a complete quoted run inside a tagged variant"):
         long := "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"

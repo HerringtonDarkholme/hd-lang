@@ -708,6 +708,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 app/main/derive Serialize for Row.inline_fields#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/collections.list/impl[T] List[T].iter#0 [std.encoding.inline_keys.Node]
 std/text/impl string.replace#0
+std/encoding.json/escape_bits#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/encoding.json/line_break#0 [std.encoding.json.CompactLayout]
 std/encoding.serde/impl[S] Describer[S] for InlineDataKind.variant#0 [app.main.Row]
@@ -1022,7 +1023,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
-std/encoding.json/write_quoted#0
 std/rt.hash/hash_key#0 [&usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, usize]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
@@ -1078,6 +1078,7 @@ std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref#0 [string, usize]
 std/collections.list/impl[T] List[T].push#0 [app.main.Row]
 std/float_text_internal/f64_text#0
+std/encoding.json/write_quoted#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
 std/float_text_internal/exact_decimal#0
 std/float_text_internal/pow10#0

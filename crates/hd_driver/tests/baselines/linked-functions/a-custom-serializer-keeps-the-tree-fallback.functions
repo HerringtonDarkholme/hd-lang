@@ -11,7 +11,6 @@ std/encoding.json/impl Serializer for JsonWriter.int#0
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
-std/encoding.json/write_quoted#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/encoding.json/impl JsonWriter.finish#0
 std/rt.alloc/metadata#0
@@ -44,6 +43,7 @@ std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/enum_tagging#0
 std/float_text_internal/f64_text#0
+std/encoding.json/write_quoted#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.encoding.json.OpenFrame, usize]
 std/text/impl StringBuilder.push#0
 std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
