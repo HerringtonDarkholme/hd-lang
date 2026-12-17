@@ -87,7 +87,7 @@ visible(F)    = H("closure-visible", unit path, visible_hash(F), [visible(G) for
 parse_key(f)  = H("parse", toolchain_key, source_hash(f))
 hdr_key(F)    = H("hdr", toolchain_key, package key, unit path,
                   H(own deep_hash, own heads_hash, reads_key(F), closure(F)'s names hashes),
-                  [(unit path, deep_hash) for each unit in closure(F)], tuple-template text hashes)
+                  check_reads(F), tuple-template text hashes)
 coh_key(T)    = H("coh", toolchain_key, stable path of T, sorted head hashes of T's impls)
 init_key(F)   = H("init", toolchain_key, unit path, [(module path, init summary hash)])
 depfiles_key  = H("depfiles", toolchain_key, "std")
@@ -147,7 +147,9 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   when that unit names `a`'s types. A namespace root (`use pkg as space`,
   `use dep.markers as m`) uses every library module of its package,
   which a qualified path through it reaches, so it gives its whole
-  closure digest. This is rustc's red-green early cutoff: a re-run query
+  closure digest. A unit's header check reads its closure the same
+  way, so `hdr_key` folds `check_reads(F)` too. This is rustc's
+  red-green early cutoff: a re-run query
   whose result fingerprint is unchanged leaves its dependents green. hd
   keys a check by the hashes it reads instead of recording each query
   edge. The split follows GHC's interface hashes: a per-entity

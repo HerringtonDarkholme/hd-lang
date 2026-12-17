@@ -1,0 +1,10 @@
+use pkg.b.{Twice}
+
+pub struct Holder[T < Twice]:
+    pub v: T
+
+pub fn hold(h: Holder[i64]) -> i64:
+    h.v
+
+pub fn top() -> i64:
+    0

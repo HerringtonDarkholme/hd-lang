@@ -6913,8 +6913,14 @@ impl Run<'_> {
             self.blocked(Stage::HeaderCheck);
             return;
         };
-        // The closure's paths and deep hashes, as one digest.
-        let reach: Vec<(&str, Hash128)> = std::iter::once(("$closure", digest.deep))
+        // What the unit reads of its closure's interfaces, as a module
+        // check reads it ([`Self::check_reads`]): a signature edit two
+        // uses away stops at the unchanged interface between (#2986).
+        let Some(reads) = self.check_reads(fid) else {
+            self.blocked(Stage::HeaderCheck);
+            return;
+        };
+        let reach: Vec<(&str, Hash128)> = std::iter::once(("$reads", reads))
             .chain(std::iter::once(("$language", language_key)))
             .chain(templates.iter().map(|(p, h)| (p.as_str(), *h)))
             .collect();

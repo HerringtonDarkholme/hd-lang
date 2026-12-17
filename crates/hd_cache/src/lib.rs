@@ -157,12 +157,14 @@ pub fn rows_claim_key(record: Hash128, content: Hash128) -> Hash128 {
 }
 
 /// `hdr_key(F) = H("hdr", toolchain, package, F, own,
-/// [(unit, deep_hash) for every unit of closure(F)])`: a part key of
-/// the `graph` entry (stage-B header findings and F's use diagnostics,
-/// one entry per unit here). `own` is the driver's hash of F's deep and
-/// heads hashes, its `reads_key` and its closure's private names.
-/// The deep hashes cover the interfaces, impl heads and `arg_impls`, which
-/// fix the impl universe of the solving context. The driver adds the
+/// check_reads(F))`: a part key of the `graph` entry (stage-B header
+/// findings and F's use diagnostics, one entry per unit here). `own` is
+/// the driver's hash of F's deep and heads hashes, its `reads_key` and
+/// its closure's private names. `check_reads(F)`, as in [`check_key`],
+/// folds the `api_hash` of F's direct uses and the `visible_hash` of the
+/// rest of the closure, whose impls fix the solving context's impl
+/// universe; an interface edit that keeps a direct use's `api_hash`
+/// stops there (early cutoff, DESIGN.md §5.3). The driver adds the
 /// source hash of each user tuple-template module as a closure entry, as
 /// the template's body fixes the member steps its goals read.
 #[must_use]

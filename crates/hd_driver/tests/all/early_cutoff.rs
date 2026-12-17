@@ -22,6 +22,13 @@ fn check(store: &MemoryStore, files: &[(&str, &str)]) -> Output {
 /// The modules a check of `files` rechecks after replacing `from`
 /// with `to` in `src/a.hd`, with that run's rendered diagnostics.
 fn after_edit(files: &[(&str, &str)], from: &str, to: &str) -> (Vec<String>, String) {
+    let out = edited_run(files, from, to);
+    (out.counters.modules_checked.clone(), out.render())
+}
+
+/// The warm check of `files` after replacing `from` with `to` in
+/// `src/a.hd`.
+fn edited_run(files: &[(&str, &str)], from: &str, to: &str) -> Output {
     let store = MemoryStore::default();
     let cold = check(&store, files);
     let warm = check(&store, files);
@@ -39,8 +46,7 @@ fn after_edit(files: &[(&str, &str)], from: &str, to: &str) -> (Vec<String>, Str
         .iter()
         .map(|&(p, t)| (p, if p == "src/a.hd" { edited.as_str() } else { t }))
         .collect();
-    let out = check(&store, &files);
-    (out.counters.modules_checked.clone(), out.render())
+    check(&store, &files)
 }
 
 const LIB: &str = include_str!("programs/early_cutoff/lib.hd");
@@ -78,6 +84,51 @@ fn a_signature_edit_rechecks_its_module_and_direct_users_only() {
     // A body edit rechecks the module alone.
     let (checked, _) = after_edit(&files, "x + 1", "x + 2");
     assert_eq!(checked, ["app.a"]);
+}
+
+#[test]
+fn a_signature_edit_rechecks_the_headers_of_its_unit_and_direct_users_only() {
+    // `c`'s and the root's header checks read `b`'s interface, which
+    // keeps its `api_hash`, so their findings are reused.
+    let files = [
+        ("src/a.hd", A),
+        ("src/b.hd", program!("bridge_b")),
+        ("src/c.hd", program!("bridge_c")),
+        ("src/lib.hd", LIB),
+    ];
+    let out = edited_run(
+        &files,
+        "shape(x: i32) -> i32",
+        "shape(x: i32, extra: i32 = 0) -> i32",
+    );
+    assert!(!out.diags.has_errors(), "{}", out.render());
+    assert_eq!(
+        out.counters.computed("HeaderCheck"),
+        2,
+        "{:?}",
+        out.counters.parts_computed
+    );
+}
+
+#[test]
+fn a_trait_impl_rechecks_a_header_two_uses_away() {
+    // `c`'s signature needs `i64: Twice`, which only `a`'s impl gives;
+    // `c` reaches the trait through `b`'s re-export.
+    let files = [
+        ("src/a.hd", A),
+        ("src/b.hd", program!("header_b")),
+        ("src/c.hd", program!("header_c")),
+        ("src/lib.hd", LIB),
+    ];
+    let store = MemoryStore::default();
+    let cold = check(&store, &files);
+    assert!(!cold.diags.has_errors(), "{}", cold.render());
+    let out = edited_run(&files, program!("twice_impl"), "");
+    let render = out.render();
+    assert!(
+        render.contains("unsatisfied-trait-bound") && render.contains("src/c.hd"),
+        "{render}"
+    );
 }
 
 #[test]
