@@ -180,6 +180,7 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/rt.memory/impl[T] Run[T].rest#0 [u8]
 std/encoding.json/key_print#0
 std/encoding.json/impl Serializer for JsonWriter.invalid#0
+std/encoding.json/escape_bits#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/encoding.json/line_break#0 [std.encoding.json.CompactLayout]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [string, usize]

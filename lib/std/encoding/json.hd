@@ -11,7 +11,7 @@ use std.encoding.serde.{inline_kind, has_inline}
 use std.collections.ListIntoIter
 use std.text.StringBuilder
 use std.error.Error
-use std.meta.cold
+use std.meta.{cold, inline}
 use std.encoding.{
     InlineFactory,
     Serialize,
@@ -26,6 +26,7 @@ use std.encoding.{
 }
 use std.meta.{VariantInfo, Member, Facts, Inspectable}
 use std.rt.{collection_capacity_sum, copy_bytes, store_u8, string_bytes}
+use std.rt.memory.{load_u16, load_u32, load_u64}
 use std.rt.{
     panic_with,
     bytes_len,
@@ -596,12 +597,81 @@ fn line_break[L < TextLayout](
 fn push_quoted(out: &mut TextRoom, text: string) -> void:
     write_quoted(out, &text, false, false)
 
+# Like serde_json's skip_to_escape, subtract in parallel and test the
+# high bits. XOR 2 permutes the controls and maps a quote to 32, so one
+# test covers both. A borrow can mark a later byte only after a hit.
+fn escape_bits(word: u64) -> u64:
+    low := word ^ 0x0202020202020202
+    slash := word ^ 0x5C5C5C5C5C5C5C5C
+    controls := low.wrapping_sub(0x2121212121212121) & ~low
+    slashes := slash.wrapping_sub(0x0101010101010101) & ~slash
+    (controls | slashes) & 0x8080808080808080
+
+# Keep the vector scan for full blocks. Each short load fits in the
+# borrowed string. Fill unused lanes with ones so they cannot match.
+@inline(.Always)
+fn first_escape(text: &string) -> usize:
+    size := bytes_len(*text)
+    if size >= 16:
+        return bytes_index_set(*text, 0, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
+    start := string_bytes(*text).address
+    let i: usize = 0
+    if size >= 8:
+        bits := escape_bits(load_u64(start))
+        if bits != 0:
+            return usize(bits.trailing_zeros()) >> 3
+        i = 8
+    if size - i >= 4:
+        bits := escape_bits(u64(load_u32(start + i)) | 0xFFFFFFFF00000000)
+        if bits != 0:
+            return i + (usize(bits.trailing_zeros()) >> 3)
+        i += 4
+    if size - i >= 2:
+        bits := escape_bits(u64(load_u16(start + i)) | 0xFFFFFFFFFFFF0000)
+        if bits != 0:
+            return i + (usize(bits.trailing_zeros()) >> 3)
+        i += 2
+    if i < size:
+        byte := bytes_at(*text, i)
+        if byte < 32 || byte == 34 || byte == 92:
+            return i
+    size
+
+# The caller has checked the input span. Both owners stay borrowed
+# across the unaligned loads. Stop at the first mismatching word so a
+# short key cannot repeatedly force a scan of a long expected name.
+@inline(.Always)
+fn plain_key(text: &string, at: usize, name: &string) -> bool:
+    size := bytes_len(*name)
+    a := string_bytes(*text).address + at
+    b := string_bytes(*name).address
+    let i: usize = 0
+    while size - i >= 8:
+        word := load_u64(a + i)
+        if word != load_u64(b + i) || escape_bits(word) != 0:
+            return false
+        i += 8
+    if size - i >= 4:
+        word := load_u32(a + i)
+        if word != load_u32(b + i) || escape_bits(u64(word) | 0xFFFFFFFF00000000) != 0:
+            return false
+        i += 4
+    if size - i >= 2:
+        word := load_u16(a + i)
+        if word != load_u16(b + i) || escape_bits(u64(word) | 0xFFFFFFFFFFFF0000) != 0:
+            return false
+        i += 2
+    if i == size:
+        return true
+    byte := bytes_at(*text, at + i)
+    byte == bytes_at(*name, i) && byte >= 32 && byte != 34 && byte != 92
+
 # Like Jackson's UTF8JsonGenerator, reserve the complete plain run and
 # delimiters together. A compact key can include the comma and colon.
 # Borrow the input for the whole call. Its raw address carries no owner.
 fn write_quoted(out: &mut TextRoom, text: &string, comma: bool, colon: bool) -> void:
     size := bytes_len(*text)
-    first := bytes_index_set(*text, 0, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
+    first := first_escape(text)
     if first < size:
         TextSink::append_text(out, if comma: ",\"" else: "\"")
         push_escaped_from(out, *text, first)
@@ -4022,14 +4092,8 @@ impl StreamReader:
         end := quote + 1 + length
         if bytes_at(text, end) != 34 || bytes_at(text, end + 1) != 58:
             return false
-        # Cost: stop at the first mismatch. The matched prefix belongs to
-        # this token because it contains no escape, quote or control byte.
-        let i: usize = 0
-        while i < length:
-            byte := bytes_at(text, quote + 1 + i)
-            if byte != bytes_at(name, i) || byte < 32 || byte == 34 || byte == 92:
-                return false
-            i += 1
+        if !plain_key(&text, quote + 1, &name):
+            return false
         self.firsts[top] = false
         self.plain = true
         self.parser.at = end + 2
@@ -4661,8 +4725,11 @@ impl Deserializer for StreamReader:
     ) -> Result[usize?, JsonError]:
         self.absent = false
         top := self.top()?
-        if !self.record_frame(top)?:
-            return .Ok(.None)
+        match self.kinds[top]:
+            .Record => pass
+            _ =>
+                if !self.record_frame(top)?:
+                    return .Ok(.None)
         while true:
             let k = guess
             if !self.take_expected(top, members, &facts, guess):

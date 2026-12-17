@@ -40,7 +40,6 @@ std/encoding.json/impl Serializer for JsonWriter.int#0
 std/encoding.serde/member_name_nonempty#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
-std/encoding.json/write_quoted#0
 std/rt.hash/hash_key#0 [&usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, usize]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[usize, bool]]
@@ -164,6 +163,7 @@ std/encoding.json/impl Serializer for JsonWriter.key#0
 std/float_text_internal/f64_text#0
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [string, bool]
 std/meta/Structure.structure tuple.structure handle 1#0 [std.encoding.json.ObjectEntry]
+std/encoding.json/write_quoted#0
 std/encoding.json/impl JsonWriter.open#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.encoding.json.OpenFrame, usize]
 std/text/impl StringBuilder.push#0

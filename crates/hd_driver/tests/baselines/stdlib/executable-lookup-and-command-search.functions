@@ -485,6 +485,7 @@ std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.met
 std/encoding.json/key_print#0
 std/encoding.json/impl Serializer for JsonWriter.invalid#0
 std/core/impl[T < Eq] Eq for T?.eq#0 [i32]
+std/encoding.json/escape_bits#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/encoding.json/line_break#0 [std.encoding.json.CompactLayout]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [string, usize]
