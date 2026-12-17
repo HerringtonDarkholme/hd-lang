@@ -792,8 +792,6 @@ std/text/slice_out_of_bounds#0
 std/format/impl DebugTuple.field#0 [&i32]
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[(string, string?)]]
-std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, string]
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.process.ProcessOutput]
 std/rt.checked/observe_unique#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [i32?]
@@ -805,56 +803,38 @@ std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [string]
 std/process/error Display for ProcessError.to_string#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(string, string?)]
 std/format/impl DebugTuple.field#0 [&std.process.ProcessError]
-std/meta/Structure.structure tuple.structure handle 0 4#2 [std.process.Command, string]
 std/rt.alloc/init_classes#0
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.process.Command, std.path.Path?]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
-std/meta/Structure.structure tuple.structure handle 0 5#1 [std.process.Command, std.process.Stdio?]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
-std/meta/impl[HdS, HdF] FieldRecord[HdS, HdF].get#0 [std.process.Command, string]
 std/rt.checked/first_live#0
 std/core/impl[T < Eq] Eq for T?.eq#0 [std.path.Path]
-std/meta/Structure.structure tuple.structure handle 0 8#0 [std.process.Command, bool]
-std/meta/Structure.structure tuple.structure handle 0 4#0 [std.process.Command, string]
-std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.KeyRecord[(string, string?)]]
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
-std/meta/Structure.structure tuple.structure handle 0 5#0 [std.process.Command, std.process.Stdio?]
 std/rt.alloc/block_bytes#0
 std/rt.memory/impl[T] Drop for Run[T].drop#0 [string]
 std/format/dbg_nested#adapter
-std/meta/Structure.structure tuple.structure members 0#1 [(string, string?)]
 std/rt.checked/retained#0
 std/format/dbg_nested#0 [&std.process.ProcessError]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Member]
 std/process/impl Command.stderr#0
 std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.process.Command]
 std/process/impl Command.new#0
-std/meta/Structure.structure tuple.structure handle 0 7#0 [std.process.Command, std.process.Stdio?]
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
-std/core/impl[T < Clone] Clone for T?.clone#0 [std.process.Stdio]
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, std.path.Path?]
-std/meta/Structure.structure tuple.structure handle 0 9#0 [std.process.Command, List[u8]?]
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
 std/rt.checked/retain#0
 std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.VariantRecord[(string, string?)]]
-std/meta/Structure.structure tuple.structure handle 0 1#1 [std.process.Command, List[string]]
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, bool]
 std/rt.checked/allocate#0
 std/core/impl[T < Eq, E < Eq] Eq for Result[T, E].eq#0 [i32, std.process.ProcessError]
 std/format/impl DebugStruct.field#0 [&i32?]
 std/process/impl Command.arg#0
 std/format/dbg_nested#0 [&std.path.Path?]
-std/meta/Structure.structure tuple.structure handle 0 0#1 [std.process.Command, string]
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].next#0 [std.process.Command]
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/collections.list/impl[T] AsSpan[T] for List[T].span_base#0 [u8]
 std/rt.checked/quarantine#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/format/impl DebugWriter.tuple_close#0
-std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, List[string]]
 std/rt.alloc/block_of#0
 std/format/impl DebugStruct.part#0 [&string]
 app/main/main#0
@@ -863,28 +843,22 @@ app/main/main#0.cancel
 app/main/main#0.drop
 app/main/main#0
 std/format/impl DebugWriter.end_item#0
-std/meta/Structure.structure tuple.structure members 0#0 [(string, string?)]
 std/format/impl DebugStruct.finish#0
 std/format/impl DebugTuple.finish#0
-std/meta/Structure.structure tuple.structure handle 0 9#2 [std.process.Command, List[u8]?]
 std/text/impl Iterator[string] for Lines.next#0
 std/format/debug#0 [Result[std.path.Path?, std.process.ProcessError]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Member]
-std/meta/Structure.structure tuple.structure handle 0 6#2 [std.process.Command, std.process.Stdio?]
 std/format/impl DebugTuple.part#0 [&i32]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].reserve_for#0 [(string, string?)]
 std/text/impl StringBuilder.room_unsigned#0
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, List[(string, string?)]]
+std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[std.process.Command]]
 std/format/impl[T < Debug, E < Debug] Debug for Result[T, E].debug#0 [std.path.Path?, std.process.ProcessError]
-std/meta/Structure.structure tuple.structure handle 0 2#0 [std.process.Command, List[(string, string?)]]
 std/format/impl DebugTuple.part#0 [string]
 std/format/impl DebugTuple.named_field#0 [&std.process.ProcessOutput]
-std/meta/Structure.structure tuple.structure handle 0#1 [std.process.Command]
 std/process/derive Eq for ProcessError.eq#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [(string, string?)]
-std/meta/Structure.structure tuple.structure handle 0 4#1 [std.process.Command, string]
 std/rt.checked/audit#0
 std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/meta/Structure.structure tuple.structure choices#0 [(string, string?)]
@@ -896,20 +870,15 @@ std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.memory/room_of_run#0 [string]
 std/rt.checked/skipped_test#0
 std/rt.loan/remove#0
-std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, List[u8]?]
 std/rt.checked/release_known#0
-std/meta/Structure.structure tuple.structure handle 0#0 [std.process.Command]
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, std.process.Stdio?]
 std/text/hex_text#0
 std/core/impl Eq for string.eq#0
-std/core/copy_clone#0 [string]
 std/core/impl[T < Tuple] Clone for T by Structure.clone#0 [(string, string?)]
 std/format/impl DebugWriter.write#0
 std/process/impl Child.wait#0
 std/process/impl Child.wait#0.poll
 std/process/impl Child.wait#0.cancel
 std/process/impl Child.wait#0.drop
-std/core/impl[T < Clone] Clone for T?.clone#0 [std.path.Path]
 std/rt.cycle/opaque#0
 std/collections.list/impl[T] List[T].push#0 [string]
 std/format/dbg_nested#adapter
@@ -926,12 +895,10 @@ std/process/which#0.cancel
 std/process/which#0.drop
 std/collections.list/impl[T] List[T].reserve_for#0 [std.meta.Member]
 std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [(string, string?)]
-std/meta/Structure.structure tuple.structure handle 0 3#1 [std.process.Command, std.path.Path?]
 std/process/impl Command.stdout#0
 std/format/dbg_nested#0 [&string]
 std/format/Display.write#0 [std.process.ProcessError]
 std/process/Command.stderr#0
-std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, bool]
 std/rt.entry/host_provider#0 [std.cli.Args]
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
@@ -940,15 +907,12 @@ std/format/impl DebugStruct.part#0 [&i32?]
 std/format/impl[T < Debug] Debug for T?.debug#0 [i32]
 std/rt.alloc/claim#0
 std/format/impl DebugTuple.named_field#0 [&string]
-std/meta/Structure.structure tuple.structure handle 0 6#0 [std.process.Command, std.process.Stdio?]
 std/format/impl DebugTuple.field#0 [&std.path.Path?]
 std/collections.list/impl[T] AsSpan[T] for List[T].span_len#0 [string]
 std/core/impl[T] Clone for T by Structure.clone#0 [std.process.Command]
 std/format/impl DebugTuple.part#0 [&std.path.Path?]
 std/format/dbg_nested#adapter
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.process.Command, List[u8]?]
 std/rt.memory/run_of_room#0 [string]
-std/meta/Structure.structure tuple.structure handle 0 1#0 [std.process.Command, List[string]]
 std/rt.loan/loan_unshare#0
 std/format/impl DebugWriter.cut#0
 std/process/ProcessError.structure name#0
@@ -957,18 +921,16 @@ std/rt.checked/released#0
 std/format/impl DebugWriter.debug_struct#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [string]
 std/format/impl DebugStruct.part#0 [&i32]
-std/meta/Structure.structure tuple.structure handle 0 3#0 [std.process.Command, std.path.Path?]
+std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.VariantRecord[(string, string?)]]
 std/rt.memory/room#0
 std/meta/impl[HdS] VariantRecord[HdS].holds#0 [(string, string?)]
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, List[u8]?]
-std/meta/Structure.structure tuple.structure handle 0 2#1 [std.process.Command, List[(string, string?)]]
 std/format/impl DebugStruct.field#0 [&string]
 std/rt.alloc/alloc#0
 std/process/derive Debug for ProcessError.debug#0
 std/rt.checked/notify#0
 std/format/impl Debug for i32.debug#0
-std/meta/Structure.structure tuple.structure handle 0 0#0 [std.process.Command, string]
 std/process/derive Eq for ProcessOutput.eq#0
+std/meta/Structure.structure tuple.structure handle 0#1 [(string, string?)]
 std/format/impl[T < Debug] Debug for &T.debug#0 [string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.KeyRecord[std.process.Command]]
 std/process/impl Command.spawn#0
@@ -976,51 +938,41 @@ std/process/impl Command.spawn#0.poll
 std/process/impl Command.spawn#0.cancel
 std/text/impl string.escape_debug#0
 std/process/Command.args#0
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].variant#0 [(string, string?)]
 std/process/Command.stdin_bytes#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/format/dbg_nested#adapter
 std/rt.bytes/unsigned_width#0
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.process.Command, List[string]]
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.path.Path]
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
 std/process/derive Debug for ProcessOutput.debug#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
-std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, List[(string, string?)]]
 std/meta/Structure.structure tuple.structure handle 0#0 [(string, string?)]
 std/rt.checked/release#0
-std/meta/Structure.structure tuple.structure handle 0 9#1 [std.process.Command, List[u8]?]
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.path.Path?]
 std/format/dbg_nested#0 [&i32]
 std/format/dbg_nested#0 [string]
 std/format/impl DebugTuple.part#0 [&std.process.ProcessError]
-std/meta/Structure.structure tuple.structure handle 0 2#2 [std.process.Command, List[(string, string?)]]
 std/rt.memory/impl[T] Buffer[T].take#0 [string]
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, List[string]]
 std/text/slice_inside_character#0
-std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [(string, string?)]
 std/text/impl Iterator[(usize, char)] for CharIndices.next#0
 std/format/impl DebugWriter.tuple_item#0
 std/rt.checked/freeable#0
 std/process/Command.current_dir#0
 std/text/search_from#0
-std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, std.path.Path?]
 std/collections.list/list_extend_run#0 [string]
 std/format/impl DebugTuple.named_part#0 [&std.process.ProcessOutput]
 std/rt.checked/stale#0
-std/meta/Structure.structure tuple.structure handle 0 3#2 [std.process.Command, std.path.Path?]
 std/rt.checked/skipped_tests#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.process.ProcessError]
 std/process/impl Drop for Child.drop#0
 std/rt.checked/hold#0
 std/text/impl Iterator[string] for Split.next#0
+std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.process.Command]
 std/rt.loan/loan_shared#0
-std/meta/Structure.structure tuple.structure handle 0 7#1 [std.process.Command, std.process.Stdio?]
 std/rt.cycle/mark#0
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, string]
 std/format/impl DebugWriter.named_item#0
 std/core/impl[T < Eq, E < Eq] Eq for Result[T, E].eq#0 [std.process.ProcessOutput, std.process.ProcessError]
 std/meta/Structure.structure tuple.structure members 0#1 [std.process.Command]
@@ -1033,19 +985,15 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [(string, string?)]
 std/format/impl Debug for string.debug#0
 std/meta/Structure.build#0 [std.process.Command, std.core.CloneSource[std.process.Command, &()]]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [string]
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].data_variant#0 [std.process.Command]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/collections.list/impl[T] List[T].push#0 [std.meta.Member]
 std/format/impl DebugWriter.struct_close#0
-std/meta/Structure.structure tuple.structure handle 0 8#1 [std.process.Command, bool]
 std/result/expect_failed#0
 std/format/impl DebugTuple.finish#0
 std/rt.checked/evict#0
-std/core/impl[T < Clone] Clone for T?.clone#0 [List[u8]]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.process.Command, std.process.Stdio?]
 std/format/dbg_nested#adapter
 std/process/impl Command.current_dir#0
 std/process/Command.env#0
@@ -1053,54 +1001,51 @@ std/text/pair_windows#0
 std/collections.list/impl[T] List[T].reserve#0 [string]
 std/format/dbg_nested#adapter
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
-std/meta/Structure.structure tuple.structure handle 0 6#1 [std.process.Command, std.process.Stdio?]
 std/format/impl DebugTuple.part#0 [&std.path.Path]
 std/rt.alloc/take#0
-std/meta/Structure.structure tuple.structure handle 0 8#2 [std.process.Command, bool]
 std/rt.loan/loan_share#0
 std/format/impl DebugStruct.field#0 [&i32]
-std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, std.process.Stdio?]
 std/text/plain_windows#0
+std/rt.alloc/release_value#0 [List[u8]??]
 std/rt.alloc/release_value#0 [std.process.Stdio??]
+std/rt.alloc/release_value#0 [std.process.Stdio]
+std/rt.alloc/retain_value#0 [std.process.Stdio]
+std/rt.alloc/release_value#0 [List[(string, string?)]?]
+std/rt.alloc/release_value#0 [List[string]?]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
 std/rt.alloc/release_value#0 [List[usize]]
-std/rt.alloc/release_value#0 [List[string]?]
 std/rt.alloc/release_value#0 [std.meta.VariantRecord[(string, string?)]]
 std/rt.alloc/release_value#0 [std.meta.VariantInfo]
 std/rt.alloc/release_value#0 [List[(string, *std.meta.Inspectable)]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [Result[std.process.Child, std.process.ProcessError]]
-std/rt.alloc/release_value#0 [List[u8]??]
 std/rt.alloc/release_value#0 [(string, *std.meta.Inspectable)]
 std/rt.alloc/release_value#0 [(string, string?)]
 std/rt.alloc/release_value#0 [std.meta.MembersRecord[std.process.Command]]
 std/rt.alloc/release_value#0 [List[*std.meta.KeyRecord[std.process.Command]]]
 std/rt.alloc/release_value#0 [List[std.meta.Member]]
+std/rt.alloc/release_value#0 [std.meta.KeyRecord[std.process.Command]]
 std/rt.alloc/release_value#0 [std.process.Child]
+std/rt.alloc/release_value#0 [std.meta.FieldRecord[std.process.StdioSource, u64]]
 std/rt.alloc/release_value#0 [string??]
 std/rt.alloc/release_value#0 [std.text.Lines]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
-std/rt.alloc/release_value#0 [List[(string, string?)]?]
 std/rt.alloc/release_value#0 [std.meta.Member]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
-std/rt.alloc/release_value#0 [std.meta.KeyRecord[(string, string?)]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.process.ProcessError]
 std/rt.alloc/release_value#0 [Result[std.path.Path?, std.process.ProcessError]]
 std/rt.alloc/release_value#0 [std.host.HostError]
-std/rt.alloc/release_value#0 [std.process.Stdio]
-std/rt.alloc/retain_value#0 [std.process.Stdio]
+std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.process.Command]
 std/rt.alloc/release_value#0 [List[u8]?]
 std/rt.alloc/release_value#0 [List[(string, string?)]]
-std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.process.Stdio?]
-std/rt.alloc/release_value#0 [std.meta.FieldRecord[std.process.Command, bool]]
 std/rt.alloc/release_value#0 [std.process.ProcessOutput]
 std/rt.alloc/retain_value#0 [std.process.ProcessOutput]
 std/rt.alloc/release_value#0 [Result[i32, std.process.ProcessError]]
@@ -1161,6 +1106,9 @@ rt:drop#2
 rt:drop#3
 rt:dyn_slot#0
 rt:dyn_slot#1
+rt:dyn_trap#0
+rt:dyn_trap#1
+rt:dyn_trap#2
 rt:str_append
 rt:hd:Process/ChildProcess.wait
 rt:hd:Process/run

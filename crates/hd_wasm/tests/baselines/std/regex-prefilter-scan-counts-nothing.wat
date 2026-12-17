@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 39 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $next_start (param $t0 i32) (param $t5 i32) (result i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32)
     block
     ;; (no span)
@@ -142,11 +142,11 @@
               local.get $t9
               i32.ge_u
               if
-                i32.const 4109 ;; &"index-out-of-bounds"
+                i32.const 1604 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 4128 ;; &"list index out of bounds"
+                i32.const 1623 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 34
+                i32.const 6
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -199,11 +199,11 @@
               local.get $t9
               i32.ge_u
               if
-                i32.const 4109 ;; &"index-out-of-bounds"
+                i32.const 1604 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 4128 ;; &"list index out of bounds"
+                i32.const 1623 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 34
+                i32.const 6
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end

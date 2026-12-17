@@ -11,7 +11,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 23 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $"impl SearchCursor.next" (param $t0 i32) (result i32) (local $t1 i64) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
@@ -411,11 +411,11 @@
       i32.load $heap offset=260
       i32.ge_u
       if
-        i32.const 2165 ;; &"index-out-of-bounds"
+        i32.const 676 ;; &"index-out-of-bounds"
         i32.const 19
-        i32.const 2184 ;; &"list index out of bounds"
+        i32.const 695 ;; &"list index out of bounds"
         i32.const 24
-        i32.const 18
+        i32.const 5
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -429,11 +429,11 @@
       i32.load $heap offset=260
       i32.ge_u
       if
-        i32.const 2165 ;; &"index-out-of-bounds"
+        i32.const 676 ;; &"index-out-of-bounds"
         i32.const 19
-        i32.const 2184 ;; &"list index out of bounds"
+        i32.const 695 ;; &"list index out of bounds"
         i32.const 24
-        i32.const 18
+        i32.const 5
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end

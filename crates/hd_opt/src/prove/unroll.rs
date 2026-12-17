@@ -227,13 +227,14 @@ impl<'a> Index<'a> {
                         return None;
                     }
                 } else if !self.facts.nest.in_loop(target, l)
-                    || !self
+                    || (!self
                         .facts
                         .nest
                         .dominates(&self.facts.topo, target, ind.step)
+                        && !self.facts.nest.dominates(&self.facts.topo, ind.step, i))
                 {
-                    // An internal scope exit must rejoin before the
-                    // mandatory update, never skip an iteration's step.
+                    // An internal exit must rejoin before the update or
+                    // be dominated by it. Neither can skip the step.
                     return None;
                 }
             } else if tag == Tag::Read && counters.place(b, i) == Some(ind.current) {

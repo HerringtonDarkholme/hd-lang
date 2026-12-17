@@ -1,0 +1,18 @@
+# @dump: wat stdout
+# @build: release
+# @helper: std/core/impl[T] Clone for T by Structure.clone
+# A non-Copy member makes this a structural build. The five-member
+# traversal should have one list clone, no directory and no loop.
+struct Row:
+    a: i64
+    b: i64
+    items: List[i64]
+    c: i64
+    d: i64
+
+pub fn main() -> void $ Console:
+    row := Row { a: 1, b: 2, items: [3], c: 4, d: 5 }
+    let mut other = row.clone()
+    other.items[0] += 10
+    println(row.items[0])
+    println(other.a + other.b + other.items[0] + other.c + other.d)

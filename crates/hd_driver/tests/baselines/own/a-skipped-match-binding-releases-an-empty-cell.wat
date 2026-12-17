@@ -336,11 +336,11 @@
   (import "fixture" "release_value[std.encoding.json.Json?]" (func $"release_value[std.encoding.json.Json?]" (param i32)))
   (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i32 i32 i64 f64)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 41 funcref))
+  (import "fixture" "table0" (table $table0 31 funcref))
   (func $$test0 (local $value.0 i32) (local $value.1 i32) (local $value.2 i32) (local $value.3 i32) (local $value.4 i32) (local $value.5 i64) (local $value.6 f64) (local $t0 i32)
     ;; ...
     ;; 20 |         assert(read("[1]").get("a").is_none())
-    i32.const 7650 ;; &"[1]"
+    i32.const 6590 ;; &"[1]"
     i32.const 3
     call $parse
     drop
@@ -361,9 +361,9 @@
         br_if 0
         br 1
       end
-      i32.const 7621 ;; &"invalid JSON"
+      i32.const 6561 ;; &"invalid JSON"
       i32.const 12
-      i32.const 39
+      i32.const 29
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -454,7 +454,7 @@
     local.get $t0
     i32.const 384
     i32.add
-    i32.const 7653 ;; &"a"
+    i32.const 6593 ;; &"a"
     i32.const 1
     call $"impl Json.get"
     local.set $value.6
@@ -571,11 +571,11 @@
     call $"release_value[std.encoding.json.Json?]"
     i32.eqz
     if
-      i32.const 7634 ;; &"assertion-failed"
+      i32.const 6574 ;; &"assertion-failed"
       i32.const 16 ;; &""
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 36
+      i32.const 26
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
