@@ -5219,7 +5219,7 @@ fn producer_with(
 // A scalar if with an else and no branch/return into or out of its arms
 // yields one of those arms' values. Loops and arbitrary block exits remain
 // unproved. The map records the else instruction at each qualifying end.
-fn constant_joins(body: &[Ins]) -> Vec<Option<usize>> {
+pub(crate) fn constant_joins(body: &[Ins]) -> Vec<Option<usize>> {
     use wasm_encoder::BlockType;
     if !body
         .iter()
@@ -5461,7 +5461,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     use crate::module::{HEAP, Val, mem};
     use wasm_encoder::BlockType;
     if !f.body.iter().any(|i| {
-        matches!(i, Ins::Call(id, _) if matches!(&*f.symbol(*id), Sym::Helper(Helper::RetainKnown | Helper::ReleaseKnown)))
+        matches!(i, Ins::Call(id, site) if !site.fresh_release && matches!(&*f.symbol(*id), Sym::Helper(Helper::RetainKnown | Helper::ReleaseKnown)))
     }) {
         return false;
     }
@@ -5484,7 +5484,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     f.replay(|f, _, ins| {
         f.at = ins.call_anchor();
         let known = match ins {
-            Ins::Call(id, _) => match &*f.symbol(id) {
+            Ins::Call(id, site) if !site.fresh_release => match &*f.symbol(id) {
                 Sym::Helper(Helper::RetainKnown) => Some(true),
                 Sym::Helper(Helper::ReleaseKnown) => Some(false),
                 _ => None,

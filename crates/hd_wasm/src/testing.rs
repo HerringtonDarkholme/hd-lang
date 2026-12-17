@@ -91,6 +91,7 @@ pub mod cycle_graph {
     pub use crate::cycle_graph::{Graph, Ranks, Shape};
 }
 pub mod emit {
+    pub use crate::emit::payload::specialize;
     use hd_tir::ir::Body;
 
     type BodyTransform = fn(&crate::Input<'_>, &str, &Body) -> Option<Body>;

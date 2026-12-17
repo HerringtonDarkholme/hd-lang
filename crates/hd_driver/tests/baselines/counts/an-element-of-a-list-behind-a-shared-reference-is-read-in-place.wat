@@ -5,12 +5,11 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (param i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "release_value[List[*mut Cell]]" (func $"release_value[List[*mut Cell]]" (param i32)))
   (import "fixture" "impl[T] List[T].swap[*Cell]" (func $"impl[T] List[T].swap[*Cell]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -202,7 +201,7 @@
       i32.load $heap
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     if (result i32)
@@ -252,7 +251,7 @@
       i32.load $heap
       if
         local.get $t2
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     if (result i32)
@@ -302,7 +301,7 @@
       i32.load $heap
       if
         local.get $t4
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     local.get $block'2
@@ -376,7 +375,7 @@
     i32.ge_u
     if
       local.get $t8
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     ;; 41 |     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
     i32.const 16
@@ -548,7 +547,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t0
     i32.const 112
@@ -605,7 +604,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
@@ -677,7 +676,7 @@
       i32.load $heap
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     local.get $cells
@@ -700,7 +699,7 @@
       i32.load $heap
       if
         local.get $cell
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )

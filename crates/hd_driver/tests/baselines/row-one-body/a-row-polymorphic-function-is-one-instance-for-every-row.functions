@@ -137,6 +137,7 @@ std/rt.alloc/alloc#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/rt.alloc/release_known_acyclic#0
 std/rt.alloc/take#0
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -157,8 +158,9 @@ rt:new/class-1
 rt:alloc_class/1
 rt:free_class_loaded
 rt:str
-rt:release_ref
+rt:release_ref#0
 rt:release_drain
+rt:release_ref#1
 rt:dyn_slot
 rt:hd:Console/write_sync
 rt:leb_get

@@ -54,7 +54,7 @@ use crate::opt::{Arity, Quiet, Values};
 use crate::static_data::DataRank;
 
 /// The version of an entry's form: an entry of another is a miss.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// The segments of a function's optimization, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

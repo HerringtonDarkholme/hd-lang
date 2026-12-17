@@ -83,8 +83,6 @@ std/rt.alloc/init_classes#0
 std/rt.alloc/metadata#0
 std/rt.alloc/grown#0
 std/rt.alloc/alloc_class#0
-std/rt.alloc/release_acyclic#0
-std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.alloc/claim#0
@@ -116,9 +114,8 @@ rt:new/class-1
 rt:alloc_class/1
 rt:free_class_loaded
 rt:str
-rt:release_ref#0
 rt:release_drain
-rt:release_ref#1
+rt:release_ref
 rt:dyn_slot
 rt:dyn_trap
 rt:drive

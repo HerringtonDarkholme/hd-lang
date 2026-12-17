@@ -21,6 +21,7 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/collections.list/impl[T] List[T].push#0 [i32]
 std/rt.cycle/hold_room#0
+std/rt.alloc/release_known_acyclic#0
 std/collections.list/impl[T] List[T].reserve_for#0 [i32]
 std/console/println#0 [i32]
 std/rt.memory/impl[T] Buffer[T].grow#0 [i32]
@@ -46,8 +47,9 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:str
-rt:release_ref
+rt:release_ref#0
 rt:release_drain
+rt:release_ref#1
 rt:release_spilled#0
 rt:release_spilled#1
 rt:fmt_i64

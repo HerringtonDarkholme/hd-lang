@@ -200,6 +200,7 @@ std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/rt.alloc/release_known_acyclic#0
 std/console/println#0 [i32]
 std/rt.alloc/take#0
 rt:memory_copy/0/0
@@ -221,8 +222,9 @@ rt:new/class-1
 rt:alloc_class/1
 rt:free_class_loaded
 rt:str
-rt:release_ref
+rt:release_ref#0
 rt:release_drain
+rt:release_ref#1
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_trap
@@ -249,6 +251,7 @@ std/rt.checked/quarantine#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/impl Read for Other.read#0
+std/rt.checked/known_payload#0
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
@@ -261,14 +264,17 @@ app/main/read#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.alloc/alloc#0
+std/rt.checked/notify#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/rt.checked/counted#0
 std/rt.checked/freeable#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/console/println#0 [i32]
 std/rt.checked/hold#0
+std/rt.checked/release_known_acyclic#0
 std/rt.checked/evict#0
 std/rt.alloc/take#0
 std/rt.checked/release_acyclic#0
@@ -288,8 +294,9 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:str
-rt:release_ref
+rt:release_ref#0
 rt:release_drain
+rt:release_ref#1
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_trap

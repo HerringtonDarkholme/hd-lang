@@ -3,12 +3,11 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
@@ -63,7 +62,7 @@
       i32.load $heap
       if
         local.get $held.run.1
-        call $rt:release_ref'1
+        call $rt:release_ref
       else
         call $skipped_test
       end
@@ -82,7 +81,7 @@
       i32.load $heap
       if
         local.get $count
-        call $rt:release_ref'1
+        call $rt:release_ref
       else
         call $skipped_test
       end
@@ -388,7 +387,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref'2
+      call $rt:release_ref
     else
       call $skipped_test
     end
@@ -750,7 +749,7 @@
     i32.ge_u
     if
       local.get $at'1
-      call $rt:release_ref'2
+      call $rt:release_ref
     else
       call $skipped_test
     end
@@ -1334,7 +1333,7 @@
       i32.load $heap
       if
         local.get $seen
-        call $rt:release_ref'1
+        call $rt:release_ref
       else
         call $skipped_test
       end
@@ -1357,7 +1356,7 @@
       i32.load $heap
       if
         local.get $seen
-        call $rt:release_ref'1
+        call $rt:release_ref
       else
         call $skipped_test
       end

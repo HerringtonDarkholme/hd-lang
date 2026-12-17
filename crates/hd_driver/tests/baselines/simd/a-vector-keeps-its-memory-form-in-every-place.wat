@@ -22,7 +22,7 @@
 == @build: std,release
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $second (param $items i32) (result v128) (local $self i32) (local $t0 i32) (local $t1 i32)
     ;; 42 |     items[1]
     block

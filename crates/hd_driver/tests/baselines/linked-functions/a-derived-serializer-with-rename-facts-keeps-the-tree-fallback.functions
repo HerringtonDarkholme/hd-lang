@@ -267,7 +267,6 @@ std/encoding.serde/uppercase_name#0
 std/encoding.serde/Serialize.inline_fields#adapter
 std/encoding.json/json_member_name#0
 std/float_text_internal/mul_shift#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [usize, usize]
 app/main/Pair.structure handle 0 1#0
 std/encoding.json/impl Display for Json.to_string#0
@@ -437,7 +436,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.JsonObject?]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]?]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]?]
 std/rt.alloc/release_value#0 [Map[string, usize]?]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
@@ -468,7 +466,6 @@ std/rt.alloc/release_value#0 [Map[string, bool]]
 std/rt.alloc/release_value#0 [Map[string, bool]]
 std/rt.alloc/release_value#0 [Map[usize, bool]]
 std/rt.alloc/release_value#0 [std.encoding.inline_keys.Components]
-std/rt.alloc/release_value#0 [List[string]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0

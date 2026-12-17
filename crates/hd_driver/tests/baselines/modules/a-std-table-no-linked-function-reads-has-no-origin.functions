@@ -407,6 +407,7 @@ std/collections.list/impl[T] List[T].push#0 [std.encoding.json.ObjectIndex]
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.ObjectEntry]
 std/collections.list/impl List[u8].grow_bytes#0
 std/rt.hash/impl FoldHasher.write_long_str#0
+std/rt.alloc/release_known_acyclic#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [string, usize]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIndex]
@@ -459,8 +460,9 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:str
-rt:release_ref
+rt:release_ref#0
 rt:release_drain
+rt:release_ref#1
 rt:release_spilled#0
 rt:release_spilled#1
 rt:release_spilled#2

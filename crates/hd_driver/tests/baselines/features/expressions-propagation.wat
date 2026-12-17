@@ -2,7 +2,8 @@
 (module
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $result_try (param $path.0 i32) (param $path.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
@@ -45,7 +46,7 @@
     i32.ge_u
     if
       local.get $path.0
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     local.get $t1
     ;; 24 |     .Ok(text.len())
@@ -53,7 +54,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_ref'2
     end
     i32.const 0
     local.get $t0
@@ -98,7 +99,7 @@
     i32.ge_u
     if
       local.get $path.0
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     local.get $t1
     ;; 28 |     .Ok(text.len())
@@ -106,7 +107,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_ref'2
     end
     i32.const 0
     local.get $t0
@@ -136,7 +137,7 @@
       i32.ge_u
       if
         local.get $path.0
-        call $rt:release_ref
+        call $rt:release_ref'1
       end
       i32.const 0
       local.get $t1
