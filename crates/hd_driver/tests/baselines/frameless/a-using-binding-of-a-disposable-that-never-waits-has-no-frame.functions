@@ -77,8 +77,6 @@ rt:dec#3
 std/console/println#0 [string]
 std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
-std/rt.alloc/release_acyclic#0
-std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.alloc/claim#0
@@ -87,6 +85,7 @@ std/rt.alloc/alloc#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/rt.alloc/release_known_acyclic#0
 std/rt.alloc/take#0
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -104,8 +103,8 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:str
-rt:release_ref
 rt:release_drain
+rt:release_ref
 rt:hd:Console/write_sync
 rt:leb_get
 rt:dec#0

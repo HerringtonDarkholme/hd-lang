@@ -570,7 +570,7 @@
           i32.ge_u
           if
             local.get $part.0
-            call $rt:release_ref'1
+            call $rt:release_ref'2
           end
           br 1
         end
@@ -858,7 +858,7 @@
         i32.ge_u
         if
           local.get $part.0
-          call $rt:release_ref'1
+          call $rt:release_ref'2
         end
         local.get $total
         local.get $part.1
@@ -1061,7 +1061,7 @@
           i32.ge_u
           if
             local.get $text.0'2
-            call $rt:release_ref'1
+            call $rt:release_ref'2
           end
           br 1
         end

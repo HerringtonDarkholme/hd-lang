@@ -347,6 +347,7 @@ std/rt.alloc/block_of#0
 app/main/main#0
 std/text/search_before#0
 std/url_internal/url_decode_component#0
+std/rt.checked/known_payload#0
 std/url/error Display for UrlError.to_string#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
@@ -378,6 +379,7 @@ std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
+std/rt.checked/notify#0
 std/url_internal/url_encoded_byte#0
 std/url_internal/url_prepare_path#0
 std/url/impl UrlWire for Url.escaped_path#0
@@ -395,6 +397,8 @@ std/rt.scan/utf8_vector_start#0
 std/collections.list/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/rt.scan/utf8_valid_len#0
 std/rt.cycle/hold_room#0
+std/rt.checked/retain_known#0
+std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/url_internal/url_ipv6_groups#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
@@ -406,6 +410,7 @@ std/text/search_from#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/rt.checked/hold#0
+std/rt.checked/release_known_acyclic#0
 std/text/impl Iterator[string] for Split.next#0
 std/text/reverse_searcher#0
 std/text/impl string.from_utf8#0
@@ -465,8 +470,10 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:str
-rt:release_ref
+rt:release_ref#0
 rt:release_drain
+rt:retain_known
+rt:release_ref#1
 rt:release_spilled#0
 rt:release_spilled#1
 rt:release_spilled#2

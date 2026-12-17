@@ -2,7 +2,8 @@
 (module
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
@@ -28,7 +29,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     i32.const 1
     local.get $t0
@@ -47,7 +48,7 @@
     i32.ge_u
     if
       local.get $body
-      call $rt:release_ref
+      call $rt:release_ref'2
     end
     local.get $label.1
     local.get $label.0

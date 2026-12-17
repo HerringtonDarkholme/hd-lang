@@ -158,6 +158,7 @@ std/rt.alloc/init_classes#0
 std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
+std/rt.alloc/release_known#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
@@ -186,6 +187,7 @@ app/main/first#0
 app/main/first#0.poll
 app/main/first#0.cancel
 app/main/first#0.drop
+std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
@@ -222,8 +224,9 @@ rt:alloc_class/6
 rt:free_class
 rt:free_class_loaded
 rt:str
-rt:release_ref
+rt:release_ref#0
 rt:release_drain
+rt:release_ref#1
 rt:dyn_slot
 rt:dyn_trap
 rt:hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next

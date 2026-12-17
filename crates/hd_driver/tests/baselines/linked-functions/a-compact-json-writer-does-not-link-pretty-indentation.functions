@@ -1119,7 +1119,6 @@ std/encoding.json/impl Parser.array#0
 std/encoding.json/json_member_name#0
 std/float_text_internal/mul_shift#0
 std/float_text_internal/parse_decimal#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [usize, usize]
 std/encoding.json/impl Display for Json.to_string#0
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.ObjectEntry]
@@ -1203,7 +1202,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.Tru
 std/rt.alloc/release_value#0 [List[std.meta.Facts]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.WriteEnd]?]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
-std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [Map[string, usize]]

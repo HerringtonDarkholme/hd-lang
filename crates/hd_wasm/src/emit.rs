@@ -48,6 +48,7 @@ mod const_value;
 pub(crate) mod control;
 mod count;
 mod ctx;
+pub(crate) mod payload;
 pub(crate) use ctx::ctx_lookup;
 pub(crate) use ctx::key_id;
 mod drop_flags;
@@ -731,6 +732,7 @@ fn body_func<'i>(
         if let Some((base, size)) = em.stack_frame {
             crate::wide::locals_frame(&mut em.f, base, size);
         }
+        payload::specialize(&mut em.f, input.runtime.retain, &mut || {});
         return Ok(em.f);
     };
     let held = if sub == 0 {

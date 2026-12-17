@@ -3,8 +3,9 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "release_value[Pair]" (func $"release_value[Pair]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "retain_value[Pair]" (func $"retain_value[Pair]" (param i32 i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -90,7 +91,7 @@
     i32.ge_u
     if
       local.get $q.b.0
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     local.get $t2
     local.get $q.a.1
@@ -103,7 +104,7 @@
     i32.ge_u
     if
       local.get $text.0
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     local.get $t1
     local.get $q.a.0
@@ -116,7 +117,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_ref'2
     end
   )
   (func $dup'2 (param $p i32) (result i32 i32 i32 i32 i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32)

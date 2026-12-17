@@ -7,10 +7,11 @@
   (import "fixture" "parts" (func $parts (param i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] T?.unwrap_or[usize]" (func $"impl[T] T?.unwrap_or[usize]" (param i32 i32 i32) (result i32)))
@@ -203,7 +204,7 @@
       i32.ge_u
       if
         local.get $t1
-        call $rt:release_ref
+        call $rt:release_ref'1
       end
       local.get $t4
       if
@@ -257,7 +258,7 @@
       i32.ge_u
       if
         local.get $t8
-        call $rt:release_ref
+        call $rt:release_ref'1
       end
       block
         local.get $t3
@@ -271,7 +272,7 @@
             i32.ge_u
             if
               local.get $t7
-              call $rt:release_ref
+              call $rt:release_ref'1
             end
             i32.const 224 ;; &"."
             i32.const 1
@@ -308,14 +309,14 @@
       i32.ge_u
       if
         local.get $t7
-        call $rt:release_ref
+        call $rt:release_ref'1
       end
       local.get $t10
       global.get $heap_floor
       i32.ge_u
       if
         local.get $t10
-        call $rt:release_ref
+        call $rt:release_ref'2
       end
       local.get $t6
       i32.eqz
@@ -350,7 +351,7 @@
           i32.ge_u
           if
             local.get $t3
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           if (result i32)
             local.get $t1
@@ -382,7 +383,7 @@
           i32.ge_u
           if
             local.get $t9
-            call $rt:release_ref
+            call $rt:release_ref'2
           end
           br 2
         end
@@ -432,7 +433,7 @@
             i32.ge_u
             if
               local.get $t2
-              call $rt:release_ref
+              call $rt:release_ref'2
             end
             local.get $t3
             local.set $t2
@@ -526,7 +527,7 @@
           i32.ge_u
           if
             local.get $t2
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           br 1
         end
@@ -588,21 +589,21 @@
                   i32.ge_u
                   if
                     local.get $t1
-                    call $rt:release_ref
+                    call $rt:release_ref'1
                   end
                   local.get $t5
                   global.get $heap_floor
                   i32.ge_u
                   if
                     local.get $t5
-                    call $rt:release_ref
+                    call $rt:release_ref'1
                   end
                   local.get $t2
                   global.get $heap_floor
                   i32.ge_u
                   if
                     local.get $t2
-                    call $rt:release_ref
+                    call $rt:release_ref'1
                   end
                   br 5
                 end
@@ -615,7 +616,7 @@
           i32.ge_u
           if
             local.get $t5
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           local.get $t7
           if
@@ -624,7 +625,7 @@
             i32.ge_u
             if
               local.get $t2
-              call $rt:release_ref
+              call $rt:release_ref'1
             end
             br 2
           end
@@ -843,7 +844,7 @@
           i32.ge_u
           if
             local.get $t1
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           br 1
         end
@@ -895,21 +896,21 @@
                 i32.ge_u
                 if
                   local.get $t2
-                  call $rt:release_ref
+                  call $rt:release_ref'1
                 end
                 local.get $t5
                 global.get $heap_floor
                 i32.ge_u
                 if
                   local.get $t5
-                  call $rt:release_ref
+                  call $rt:release_ref'1
                 end
                 local.get $t1
                 global.get $heap_floor
                 i32.ge_u
                 if
                   local.get $t1
-                  call $rt:release_ref
+                  call $rt:release_ref'1
                 end
                 br 4
               end
@@ -921,7 +922,7 @@
           i32.ge_u
           if
             local.get $t5
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           local.get $t3
           if
@@ -930,7 +931,7 @@
             i32.ge_u
             if
               local.get $t1
-              call $rt:release_ref
+              call $rt:release_ref'1
             end
             br 2
           end
@@ -1060,7 +1061,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     local.get $t4
     local.get $t3
@@ -1084,10 +1085,11 @@
   (import "fixture" "parts" (func $parts (param i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] T?.unwrap_or[usize]" (func $"impl[T] T?.unwrap_or[usize]" (param i32 i32 i32) (result i32)))
@@ -1280,7 +1282,7 @@
       i32.ge_u
       if
         local.get $t1
-        call $rt:release_ref
+        call $rt:release_ref'1
       end
       local.get $t4
       if
@@ -1334,7 +1336,7 @@
       i32.ge_u
       if
         local.get $t8
-        call $rt:release_ref
+        call $rt:release_ref'1
       end
       block
         local.get $t3
@@ -1348,7 +1350,7 @@
             i32.ge_u
             if
               local.get $t7
-              call $rt:release_ref
+              call $rt:release_ref'1
             end
             i32.const 224 ;; &"."
             i32.const 1
@@ -1385,14 +1387,14 @@
       i32.ge_u
       if
         local.get $t7
-        call $rt:release_ref
+        call $rt:release_ref'1
       end
       local.get $t10
       global.get $heap_floor
       i32.ge_u
       if
         local.get $t10
-        call $rt:release_ref
+        call $rt:release_ref'2
       end
       local.get $t6
       i32.eqz
@@ -1427,7 +1429,7 @@
           i32.ge_u
           if
             local.get $t3
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           if (result i32)
             local.get $t1
@@ -1459,7 +1461,7 @@
           i32.ge_u
           if
             local.get $t9
-            call $rt:release_ref
+            call $rt:release_ref'2
           end
           br 2
         end
@@ -1509,7 +1511,7 @@
             i32.ge_u
             if
               local.get $t2
-              call $rt:release_ref
+              call $rt:release_ref'2
             end
             local.get $t3
             local.set $t2
@@ -1603,7 +1605,7 @@
           i32.ge_u
           if
             local.get $t2
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           br 1
         end
@@ -1665,21 +1667,21 @@
                   i32.ge_u
                   if
                     local.get $t1
-                    call $rt:release_ref
+                    call $rt:release_ref'1
                   end
                   local.get $t5
                   global.get $heap_floor
                   i32.ge_u
                   if
                     local.get $t5
-                    call $rt:release_ref
+                    call $rt:release_ref'1
                   end
                   local.get $t2
                   global.get $heap_floor
                   i32.ge_u
                   if
                     local.get $t2
-                    call $rt:release_ref
+                    call $rt:release_ref'1
                   end
                   br 5
                 end
@@ -1692,7 +1694,7 @@
           i32.ge_u
           if
             local.get $t5
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           local.get $t7
           if
@@ -1701,7 +1703,7 @@
             i32.ge_u
             if
               local.get $t2
-              call $rt:release_ref
+              call $rt:release_ref'1
             end
             br 2
           end
@@ -1920,7 +1922,7 @@
           i32.ge_u
           if
             local.get $t1
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           br 1
         end
@@ -1972,21 +1974,21 @@
                 i32.ge_u
                 if
                   local.get $t2
-                  call $rt:release_ref
+                  call $rt:release_ref'1
                 end
                 local.get $t5
                 global.get $heap_floor
                 i32.ge_u
                 if
                   local.get $t5
-                  call $rt:release_ref
+                  call $rt:release_ref'1
                 end
                 local.get $t1
                 global.get $heap_floor
                 i32.ge_u
                 if
                   local.get $t1
-                  call $rt:release_ref
+                  call $rt:release_ref'1
                 end
                 br 4
               end
@@ -1998,7 +2000,7 @@
           i32.ge_u
           if
             local.get $t5
-            call $rt:release_ref
+            call $rt:release_ref'1
           end
           local.get $t3
           if
@@ -2007,7 +2009,7 @@
             i32.ge_u
             if
               local.get $t1
-              call $rt:release_ref
+              call $rt:release_ref'1
             end
             br 2
           end
@@ -2137,7 +2139,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     local.get $t4
     local.get $t3

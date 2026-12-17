@@ -3,8 +3,9 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -389,7 +390,7 @@
     i32.ge_u
     if
       local.get $t16
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     ;; 56 |     println("${held("a")} ${literal("b")}")
     i32.const 605 ;; &"a"
@@ -431,7 +432,7 @@
     i32.ge_u
     if
       local.get $width
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
   )
   (func $main.poll (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32)
@@ -512,7 +513,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_ref'2
     end
   )
   (func $main'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)

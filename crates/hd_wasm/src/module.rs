@@ -980,13 +980,20 @@ impl Ins {
 pub struct Site {
     pub at: Option<u32>,
     pub tail: bool,
+    /// A release sourced from a local allocation usually takes the last
+    /// count. Keep the call compact instead of inlining the shared path.
+    pub fresh_release: bool,
 }
 
 impl Site {
     /// An unmarked call at `at`.
     #[must_use]
     pub const fn at(at: Option<u32>) -> Self {
-        Self { at, tail: false }
+        Self {
+            at,
+            tail: false,
+            fresh_release: false,
+        }
     }
 }
 

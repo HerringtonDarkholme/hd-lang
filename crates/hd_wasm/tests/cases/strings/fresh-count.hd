@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: wasmtime release
+# A concatenation owns a new buffer or the reserved empty string.
+# The mixed join can carry an interior view and keeps the generic count.
+fn fresh(name: string) -> usize:
+    text := "hello " + name
+    text.len()
+
+fn joined(left: string, right: string) -> usize:
+    text := "$left$right"
+    text.len()
+
+fn mixed(name: string, copy: bool) -> usize:
+    text := if copy: "hello " + name else: name
+    text.len()

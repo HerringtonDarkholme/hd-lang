@@ -3,9 +3,8 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -112,7 +111,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
   )
   (func $init.init
@@ -183,7 +182,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $n
     local.get $t0

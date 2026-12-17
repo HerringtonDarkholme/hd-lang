@@ -192,6 +192,7 @@ std/rt.alloc/block_of#0
 app/main/main#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, string]
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert#0 [string, string]
+std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [string, string]
@@ -210,11 +211,13 @@ std/rt.checked/released#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, string]
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
+std/rt.checked/notify#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.cycle/hold_room#0
 std/console/println#0 [std.path.Path]
+std/rt.checked/counted#0
 std/path_windows_internal/separator#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.find_index#0 [string, string]
 std/rt.checked/freeable#0
@@ -223,6 +226,7 @@ std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/rt.hash/impl FoldHasher.write_long_str#0
 std/rt.checked/hold#0
+std/rt.checked/release_known_acyclic#0
 std/result/expect_failed#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, string]]
 std/host/user_directory_root#0
@@ -256,8 +260,9 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:str
-rt:release_ref
+rt:release_ref#0
 rt:release_drain
+rt:release_ref#1
 rt:release_spilled
 rt:map_seed
 rt:dyn_slot#0
