@@ -17,7 +17,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $names (param $users.buffer.ptr i32) (param $users.buffer.capacity i32) (param $users.len i32) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t1 i64) (local $t4 i32)
     ;; 16 |     [for u in users if u.active => u.name]
     global.get $stack
@@ -108,7 +108,7 @@
                 if
                   i32.const 16 ;; &"heap-exhausted"
                   i32.const 14
-                  i32.const 508 ;; &"collection capacity does not fit the address space"
+                  i32.const 465 ;; &"collection capacity does not fit the address space"
                   i32.const 50
                   i32.const 0
                   call_indirect $table0 (param i32 i32 i32 i32)
@@ -437,7 +437,7 @@
                 if
                   i32.const 16 ;; &"heap-exhausted"
                   i32.const 14
-                  i32.const 508 ;; &"collection capacity does not fit the address space"
+                  i32.const 465 ;; &"collection capacity does not fit the address space"
                   i32.const 50
                   i32.const 0
                   call_indirect $table0 (param i32 i32 i32 i32)
@@ -674,7 +674,7 @@
                         if
                           i32.const 16 ;; &"heap-exhausted"
                           i32.const 14
-                          i32.const 508 ;; &"collection capacity does not fit the address space"
+                          i32.const 465 ;; &"collection capacity does not fit the address space"
                           i32.const 50
                           i32.const 0
                           call_indirect $table0 (param i32 i32 i32 i32)

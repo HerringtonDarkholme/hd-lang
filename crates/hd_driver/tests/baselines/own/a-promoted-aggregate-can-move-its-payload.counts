@@ -296,6 +296,8 @@ fn loop_read(text: string, n: usize) -> usize:
 
 fn mixed_lookup(values: Map[usize, i32]) -> i32:
     let total: i32 = 0
+> app/main/mixed_lookup
+>   release Map[usize, i32] (last use)
     let i = 0
     while i < 4:
         total += values.get(&(i % 2)).copied().unwrap_or(0)
@@ -350,6 +352,7 @@ pub fn main() -> void $ Console:
     println(loop_read("b" + "eta", 3))
 >   release app.main.Choice (last use)
     println(mixed_lookup({ 0: 7 }))
+>   release Map[usize, i32] (last use)
     shared := box(Names { left: "b" + "eta", right: "other" + "word" })
     println(snapshot(shared, shared))
 >   retain *mut app.main.Names (conservative: copy read)

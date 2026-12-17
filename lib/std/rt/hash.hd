@@ -390,6 +390,7 @@ pub fn hash_string(value: string, seed: u64) -> u32:
     u32(hash_bytes(value, seed))
 
 # General hd Hash byte streams use canonical 16-byte foldhash sponge blocks.
+@inline(.Always)
 pub fn hash_key[T < Hash](value: T, seed: u64) -> u32:
     let mut hasher = FoldHasher::with_seed(seed)
     value.hash(&mut hasher)

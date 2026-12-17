@@ -8,18 +8,32 @@ fn lookup[T < Copy](values: Map[string, T], key: string) -> T?:
 fn text(values: Map[string, string], key: string) -> string?:
     lookup(values, key)
 > app/main/text
->   retain string (stored)
+>   retain string (second owner)
 >   release string (last use)
+>   retain string (stored)
+>   release Map[string, string] (last use)
 
 fn lists(values: Map[string, List[string]], key: string) -> List[string]?:
     match values.get_ref(&key):
+> app/main/lists
+>   retain string (second owner)
+>   release string (last use)
+>   release string (last use)
+>   release Map[string, List[string]] (last use)
         .Some(found) => .Some(found.clone())
         .None => .None
 
 fn scalar(values: Map[string, i32], key: string) -> i32?:
     lookup(values, key)
 > app/main/scalar
+>   retain string (second owner)
 >   release string (last use)
+>   release Map[string, i32] (last use)
 
 fn unused(values: Map[string, string], key: string) -> void:
     _ := values.get(&key)
+> app/main/unused
+>   retain string (second owner)
+>   release string (last use)
+>   release string (last use)
+>   release Map[string, string] (last use)

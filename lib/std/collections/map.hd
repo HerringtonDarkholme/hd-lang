@@ -1,6 +1,8 @@
 ## `Map`, a uniquely owned hash map whose values may be non-copyable.
 
 use std.collections.list.collection_capacity_sum
+use std.mem.replace
+use std.meta.inline
 use std.ops.FnMut
 use std.iter.{ExactSizeIterator, FromIterator}
 use std.ops.Index
@@ -128,6 +130,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
 impl[K < Eq & Hash, V] Map[K, V]:
     ## Returns a shared reference to the value for `key`, or `.None` when absent.
     ## See [std-collections.map.get-ref](../../../spec/std/collections.md#r-std-collections.map.get-ref).
+    @inline(.Always)
     pub fn get_ref['a](&'a self, key: &K) -> (&'a V)?:
         match self.find_index(key):
             .Some(index) =>
@@ -221,6 +224,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
         MapKeys { entries: self.iter() }
 
     # The index of `key`, borrowing every probed slot rather than moving it.
+    @inline(.Always)
     fn find_index(&self, key: &K) -> usize?:
         if self.size == 0:
             return .None
@@ -267,7 +271,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
         self.insert_entry(key, value, true)._1
 
     # One probe supplies both insertion and entry access; the owned key is moved once.
-    fn insert_entry(&mut self, key: K, value: V, replace: bool) -> (usize, V?):
+    @inline(.Always)
+    fn insert_entry(&mut self, key: K, value: V, overwrite: bool) -> (usize, V?):
         if self.used == self.entry_capacity:
             self.grow()
         gmask := self.group_mask()
@@ -282,18 +287,13 @@ impl[K < Eq & Hash, V] Map[K, V]:
             let m = v.wrapping_sub(0x0101010101010101) & ~v & 0x8080808080808080
             while m != 0:
                 entry := usize(load_u32(at + 8 + (usize(m.trailing_zeros()) >> 3) * 4))
-                match self.slots.at(entry).as_ref():
+                match self.slots.at(entry).as_mut():
                     .Deleted => pass
-                    .Occupied(found_hash, found, _) =>
+                    .Occupied(found_hash, found, current) =>
                         if found_hash == hash && found.eq(&key):
-                            if !replace:
+                            if !overwrite:
                                 return (entry, .None)
-                            place := self.slots.at(entry)
-                            match place.read():
-                                .Occupied(matched_hash, matched, old) =>
-                                    place.write(.Occupied(matched_hash, matched, value))
-                                    return (entry, .Some(old))
-                                .Deleted => panic("map matched a deleted entry")
+                            return (entry, .Some(replace(current, value)))
                 m = m & (m - 1)
             empties := ctrl & 0x8080808080808080
             if empties != 0:
@@ -581,7 +581,7 @@ impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V]:
 
 impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V]:
     fn index_set(&mut self, key: K, value: V) -> void:
-        _ := self.insert(key, value)
+        _ := self.insert_entry(key, value, true)
 
 fn unique_map[K < Eq & Hash, V](entries: &mut Map[K, V]) -> void:
     let index: usize = 0

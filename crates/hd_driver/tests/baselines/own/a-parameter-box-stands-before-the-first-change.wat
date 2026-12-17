@@ -65,9 +65,9 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 48 ;; &"heap-exhausted"
+        i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 323 ;; &"collection capacity does not fit the address space"
+        i32.const 264 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 4
         call_indirect $table0 (param i32 i32 i32 i32)

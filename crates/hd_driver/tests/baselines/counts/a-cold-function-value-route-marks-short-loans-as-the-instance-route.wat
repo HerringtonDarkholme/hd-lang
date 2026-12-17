@@ -171,13 +171,13 @@
               local.set $f
               i64.const 0
               local.set $t5
-              i32.const 788 ;; &"key"
+              i32.const 728 ;; &"key"
               i32.const 3
               local.set $f
               local.set $t6
               local.get $t6
               call $retain
-              i32.const 791 ;; &"payload"
+              i32.const 731 ;; &"payload"
               i32.const 7
               local.set $t7
               local.set $t8
@@ -301,7 +301,7 @@
               i32.const 0
               local.set $f
               local.get $t6
-              i32.const 788 ;; &"key"
+              i32.const 728 ;; &"key"
               i32.const 3
               i32.const 12
               call_indirect $table0 (param i32 i32 i32) (result i32)
@@ -481,7 +481,7 @@
             i32.load $heap offset=8
             local.get $t1
             i32.load $heap offset=12
-            i32.const 788 ;; &"key"
+            i32.const 728 ;; &"key"
             i32.const 3
             i32.const 0
             local.get $t1
@@ -1613,7 +1613,7 @@
           local.get $t3
           i32.eqz
           if
-            i32.const 15
+            i32.const 14
             local.set $step
     ;; 38 |     step!()
             global.get $stack
@@ -2003,7 +2003,7 @@
       local.get $t0
       local.get $t1
       local.get $values
-      i32.const 16
+      i32.const 15
       call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $values
     end
@@ -2479,7 +2479,7 @@
   (func $viewed (result i32) (local $source.0 i32) (local $source.1 i32)
     ;; 26 |     let source: (fn!(*Map[string, string], string) -> usize, usize) = (lookup_viewed, 1)
     block
-      i32.const 748 ;; &vtable[lookup_viewed#adapter]
+      i32.const 688 ;; &vtable[lookup_viewed#adapter]
       local.set $source.0
       i32.const 1
       local.set $source.1

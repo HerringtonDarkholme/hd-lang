@@ -76,7 +76,7 @@
       local.get $t7
       local.set $t2
       local.get $t2
-      i32.const 836 ;; &"a"
+      i32.const 776 ;; &"a"
       i32.const 1
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"

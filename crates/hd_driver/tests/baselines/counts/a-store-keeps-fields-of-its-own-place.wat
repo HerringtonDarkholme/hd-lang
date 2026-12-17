@@ -29,9 +29,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 652 ;; &"index-out-of-bounds"
+      i32.const 625 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 671 ;; &"list index out of bounds"
+      i32.const 644 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -229,7 +229,7 @@
     local.get $t0
     i32.const 56
     i32.add
-    i32.const 695 ;; &"a"
+    i32.const 668 ;; &"a"
     i32.const 1
     i64.const 1
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -359,9 +359,9 @@
     i32.load $heap offset=104
     i32.ge_u
     if
-      i32.const 652 ;; &"index-out-of-bounds"
+      i32.const 625 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 671 ;; &"list index out of bounds"
+      i32.const 644 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -474,7 +474,7 @@
     local.get $t0
     i32.const 160
     i32.add
-    i32.const 695 ;; &"a"
+    i32.const 668 ;; &"a"
     i32.const 1
     i64.const 1
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -556,9 +556,9 @@
     i32.load $heap offset=104
     i32.ge_u
     if
-      i32.const 652 ;; &"index-out-of-bounds"
+      i32.const 625 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 671 ;; &"list index out of bounds"
+      i32.const 644 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -586,7 +586,7 @@
     local.get $o.item.batches
     local.get $o.item.depots
     local.get $t1
-    i32.const 696 ;; &"t"
+    i32.const 669 ;; &"t"
     i32.const 1
     call $"release_value[Outer]"
     local.get $t1
@@ -596,9 +596,9 @@
     local.get $block
     i32.ge_u
     if
-      i32.const 652 ;; &"index-out-of-bounds"
+      i32.const 625 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 671 ;; &"list index out of bounds"
+      i32.const 644 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -638,9 +638,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 652 ;; &"index-out-of-bounds"
+      i32.const 625 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 671 ;; &"list index out of bounds"
+      i32.const 644 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -687,9 +687,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 652 ;; &"index-out-of-bounds"
+      i32.const 625 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 671 ;; &"list index out of bounds"
+      i32.const 644 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -950,7 +950,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 695 ;; &"a"
+    i32.const 668 ;; &"a"
     i32.const 1
     i64.const 1
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -1027,7 +1027,7 @@
     ;; 32 |     o.item.r + o.item.batches.len()
     i32.const 1
     ;; 30 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
-    i32.const 696 ;; &"t"
+    i32.const 669 ;; &"t"
     ;; 32 |     o.item.r + o.item.batches.len()
     i32.const 1
     call $"release_value[Outer]"
@@ -1124,9 +1124,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 652 ;; &"index-out-of-bounds"
+      i32.const 625 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 671 ;; &"list index out of bounds"
+      i32.const 644 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1167,9 +1167,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 652 ;; &"index-out-of-bounds"
+      i32.const 625 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 671 ;; &"list index out of bounds"
+      i32.const 644 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
