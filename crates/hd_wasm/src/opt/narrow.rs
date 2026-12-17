@@ -42,6 +42,59 @@ fn stored(body: &[Ins], at: usize) -> Option<u64> {
     }
 }
 
+struct Counter {
+    end: usize,
+    old: i32,
+    equal: bool,
+}
+
+/// Fold a wrapping counter test as in LLVM `InstCombine`'s integer
+/// comparison folds. For unsigned loads x of width w, the narrow store
+/// already truncates x + d. Its only other use, (x + d) mod 2^w == c,
+/// is x == (c - d) mod 2^w if c fits. Save x instead of the sum.
+/// Both accesses stay in order, even for unequal addresses or a trap.
+fn counter(body: &[Ins], reads: &[u32]) -> Option<Counter> {
+    use Ins::Op;
+    let [
+        Op(load),
+        Op(I::I32Const(delta)),
+        Op(op),
+        Op(I::I32Const(mask)),
+        Op(I::I32And),
+        Op(I::LocalTee(tmp)),
+        Op(store),
+        Op(I::LocalGet(value)),
+        rest @ ..,
+    ] = body
+    else {
+        return None;
+    };
+    let bits = match (load, store) {
+        (I::I32Load8U(_), I::I32Store8(_)) => 0xff,
+        (I::I32Load16U(_), I::I32Store16(_)) => 0xffff,
+        _ => return None,
+    };
+    // The get follows the tee unconditionally. With no other read,
+    // even a reused local has no observer of the changed value.
+    if *mask != bits || tmp != value || reads[*tmp as usize] != 1 {
+        return None;
+    }
+    let (target, equal, end) = match rest {
+        [Op(I::I32Const(c)), Op(cmp @ (I::I32Eq | I::I32Ne)), ..] if c & !bits == 0 => {
+            (*c, matches!(cmp, I::I32Eq), 10)
+        }
+        [Op(I::I32Eqz), ..] => (0, true, 9),
+        [Op(I::BrIf(_) | I::If(_)), ..] => (0, false, 8),
+        _ => return None,
+    };
+    let old = match op {
+        I::I32Add => target.wrapping_sub(*delta),
+        I::I32Sub => target.wrapping_add(*delta),
+        _ => return None,
+    } & bits;
+    Some(Counter { end, old, equal })
+}
+
 pub fn run(f: &mut Func) -> bool {
     if !f
         .body
@@ -86,25 +139,54 @@ pub fn run(f: &mut Func) -> bool {
         };
         demanded & m == demanded
     };
-    let gone: Vec<usize> = (0..body.len()).filter(|&k| redundant(k)).collect();
-    if gone.is_empty() {
+    // Cost: one fixed window per mask. The two replacements cannot
+    // overlap: the counter's sole mask feeds a tee, never a plain store.
+    let mut edits = body
+        .iter()
+        .enumerate()
+        .filter_map(|(k, ins)| {
+            if !matches!(ins, Ins::Op(I::I32Const(_))) {
+                return None;
+            }
+            if redundant(k) {
+                return Some((k, None));
+            }
+            let start = k.checked_sub(3)?;
+            counter(&body[start..], &reads).map(|c| (start, Some(c)))
+        })
+        .peekable();
+    if edits.peek().is_none() {
         return false;
     }
     let mut origins = Remap::new(f.origins.as_deref());
-    let source = std::mem::take(&mut f.body);
-    let mut out = Vec::with_capacity(source.len());
-    let mut next = gone.iter().copied().peekable();
-    let mut k = 0;
-    while k < source.len() {
-        if next.peek() == Some(&k) {
-            next.next();
-            k += 2;
+    let mut out = Vec::with_capacity(body.len());
+    let mut cursor = 0;
+    for (start, update) in edits {
+        out.extend_from_slice(&body[cursor..start]);
+        origins.copy(cursor..start);
+        let Some(Counter { end, old, equal }) = update else {
+            cursor = start + 2;
             continue;
+        };
+        cursor = start + end;
+        // Keep both memory operations at their original source locations.
+        for offset in [0, 5, 1, 2, 6, 7] {
+            let i = start + offset;
+            out.push(body[i]);
+            origins.copy(i..i + 1);
         }
-        out.push(source[k]);
-        origins.copy(k..k + 1);
-        k += 1;
+        let before = out.len();
+        if old == 0 && equal {
+            out.push(Ins::Op(I::I32Eqz));
+        } else if old != 0 || !matches!(body.get(cursor), Some(Ins::Op(I::BrIf(_) | I::If(_)))) {
+            // Only a condition accepts a raw nonzero value as true.
+            out.push(Ins::Op(I::I32Const(old)));
+            out.push(Ins::Op(if equal { I::I32Eq } else { I::I32Ne }));
+        }
+        origins.merged(start + 7..cursor, out.len() - before);
     }
+    out.extend_from_slice(&body[cursor..]);
+    origins.copy(cursor..body.len());
     f.body = out;
     origins.finish(f);
     true

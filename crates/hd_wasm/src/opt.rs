@@ -92,7 +92,9 @@
 //!     whose every read that write dominates, is read as that sum, so the
 //!     constant reaches a load's or a store's offset ([`frame`]);
 //! 21. a mask `x & m` that keeps every bit a narrow store writes goes when
-//!     it feeds the store, or a local only narrow stores read ([`narrow`]);
+//!     it feeds the store, or a local only narrow stores read. A wrapping
+//!     update used only by a narrow store and an equality test can test
+//!     the original load against an adjusted constant ([`narrow`]);
 //! 22. in an innermost loop, a local `b` the loop never writes and reads
 //!     only as an operand of the address of accesses at offsets `k >= c >
 //!     0` is `b + c`, computed once before the loop, and each offset is
