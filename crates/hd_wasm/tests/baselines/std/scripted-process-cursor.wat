@@ -30,7 +30,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $run_sample'1 (param $script i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args.buffer.ptr i32) (param $command.args.buffer.capacity i32) (param $command.args.len i32) (param $command.env.buffer.ptr i32) (param $command.env.buffer.capacity i32) (param $command.env.len i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes.0 i32) (param $command.stdin_bytes.1 i32) (param $command.stdin_bytes.2 i32) (param $command.stdin_bytes.3 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 16 |     script.run!(command)
     local.get $script
@@ -673,11 +673,11 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 285 ;; &"heap-exhausted"
+        i32.const 73 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 448 ;; &"collection capacity does not fit the address space"
+        i32.const 236 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -880,11 +880,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 498 ;; &"index-out-of-bounds"
+          i32.const 286 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 517 ;; &"list index out of bounds"
+          i32.const 305 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2217,11 +2217,11 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 285 ;; &"heap-exhausted"
+        i32.const 73 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 448 ;; &"collection capacity does not fit the address space"
+        i32.const 236 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -2422,11 +2422,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 498 ;; &"index-out-of-bounds"
+          i32.const 286 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 517 ;; &"list index out of bounds"
+          i32.const 305 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2656,7 +2656,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $run_sample'1 (param $script i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args.buffer.ptr i32) (param $command.args.buffer.capacity i32) (param $command.args.len i32) (param $command.env.buffer.ptr i32) (param $command.env.buffer.capacity i32) (param $command.env.len i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes.0 i32) (param $command.stdin_bytes.1 i32) (param $command.stdin_bytes.2 i32) (param $command.stdin_bytes.3 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 16 |     script.run!(command)
     local.get $script
@@ -3346,11 +3346,11 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 285 ;; &"heap-exhausted"
+        i32.const 73 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 448 ;; &"collection capacity does not fit the address space"
+        i32.const 236 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -3553,11 +3553,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 498 ;; &"index-out-of-bounds"
+          i32.const 286 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 517 ;; &"list index out of bounds"
+          i32.const 305 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -4959,11 +4959,11 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 285 ;; &"heap-exhausted"
+        i32.const 73 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 448 ;; &"collection capacity does not fit the address space"
+        i32.const 236 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -5164,11 +5164,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 498 ;; &"index-out-of-bounds"
+          i32.const 286 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 517 ;; &"list index out of bounds"
+          i32.const 305 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
