@@ -2077,6 +2077,13 @@ struct TextWriter[P < TextPolicy, L < TextLayout]:
     pub indent_width: usize
 
 impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
+    # A single JSON delimiter needs one checked byte, without a
+    # string copy. TextRoom.spare also handles a shared buffer.
+    @inline(.Always)
+    fn delimiter(&mut self, byte: u8) -> void:
+        self.out.spare(1).write(byte)
+        self.out.len += 1
+
     fn new(indent_width: usize = 2) -> TextWriter[P, L]:
         TextWriter::[P, L] {
             out: TextRoom::new(),
@@ -2127,7 +2134,7 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
         match kind:
             .Items =>
                 if count > 0:
-                    TextSink::append_text(&mut self.out, ",")
+                    self.delimiter(44)
                 line_break::[L](&mut self.out, L::spaced(), self.indent, self.indent_width)
                 return .Ok(())
             _ => pass
@@ -2156,16 +2163,16 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
     # opens `{`, its name, and `: {` first, each on its own line.
     fn spaced_key(&mut self, kind: FrameKind, count: usize, name: string, key: string) -> void:
         if count > 0:
-            TextSink::append_text(&mut self.out, ",")
+            self.delimiter(44)
         else:
             match kind:
                 .Tagged =>
-                    TextSink::append_text(&mut self.out, "{")
+                    self.delimiter(123)
                     line_break::[L](&mut self.out, true, self.indent - 1, self.indent_width)
                     push_quoted(&mut self.out, name)
                     TextSink::append_text(&mut self.out, ": {")
                 .Named =>
-                    TextSink::append_text(&mut self.out, "{")
+                    self.delimiter(123)
                     line_break::[L](&mut self.out, true, self.indent - 1, self.indent_width)
                     push_quoted(&mut self.out, name)
                     TextSink::append_text(&mut self.out, ": {")
@@ -2202,10 +2209,10 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
     ) -> Result[void, Irregular]:
         self.start()?
         match kind:
-            .Items => TextSink::append_text(&mut self.out, "[")
+            .Items => self.delimiter(91)
             .Tagged => pass
             .Named => pass
-            _ => TextSink::append_text(&mut self.out, "{")
+            _ => self.delimiter(123)
         at := self.depth
         if !P::trusted():
             self.save_ending(at, ending)
@@ -2259,19 +2266,19 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
         match (kind, open_kind):
             (.Items, .Items) =>
                 line_break::[L](&mut self.out, spaced, self.indent - 1, self.indent_width)
-                TextSink::append_text(&mut self.out, "]")
+                self.delimiter(93)
             (.Entries, .Entries) =>
                 line_break::[L](&mut self.out, spaced, self.indent - 1, self.indent_width)
-                TextSink::append_text(&mut self.out, "}")
+                self.delimiter(125)
             (.Record, .Record) =>
                 line_break::[L](&mut self.out, spaced, self.indent - 1, self.indent_width)
-                TextSink::append_text(&mut self.out, "}")
+                self.delimiter(125)
             (.Record, .Tagged) =>
                 if spaced:
                     line_break::[L](&mut self.out, true, self.indent - 1, self.indent_width)
-                    TextSink::append_text(&mut self.out, "}")
+                    self.delimiter(125)
                     line_break::[L](&mut self.out, true, self.indent - 2, self.indent_width)
-                    TextSink::append_text(&mut self.out, "}")
+                    self.delimiter(125)
                 else if count > 0:
                     TextSink::append_text(&mut self.out, "}}")
                 else:
@@ -2280,18 +2287,18 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
                 if count > 0:
                     if spaced:
                         line_break::[L](&mut self.out, true, self.indent - 1, self.indent_width)
-                        TextSink::append_text(&mut self.out, "}")
+                        self.delimiter(125)
                         line_break::[L](&mut self.out, true, self.indent - 2, self.indent_width)
-                        TextSink::append_text(&mut self.out, "}")
+                        self.delimiter(125)
                     else:
                         TextSink::append_text(&mut self.out, "}}")
                 else if L::spaced():
-                    TextSink::append_text(&mut self.out, "{")
+                    self.delimiter(123)
                     line_break::[L](&mut self.out, true, self.indent - 1, self.indent_width)
                     push_quoted(&mut self.out, self.names[last])
                     TextSink::append_text(&mut self.out, ": {}")
                     line_break::[L](&mut self.out, true, self.indent - 2, self.indent_width)
-                    TextSink::append_text(&mut self.out, "}")
+                    self.delimiter(125)
                 else:
                     TextSink::append_text(&mut self.out, "{\"")
                     push_escaped(&mut self.out, self.names[last])
