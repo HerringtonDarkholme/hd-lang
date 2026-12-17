@@ -103,4 +103,104 @@ mod tests {
         let mut f = function(inner);
         assert!(loop_bases(&mut f, &vec![]));
     }
+
+    // Two adjacent expressions, with a step and scale whose product
+    // wraps. The input base itself can wrap on either addition.
+    fn adjacent(reuse: bool, extra: &[I]) -> Func {
+        use I::*;
+        let mut f = hd_wasm::testing::module::Module::default().func(
+            "scan",
+            vec![Val::I32],
+            vec![Val::I32],
+        );
+        f.locals = vec![Val::I32; 2];
+        let mut body = vec![
+            I32Const(8),
+            LocalSet(1),
+            Block(Empty),
+            Loop(Empty),
+            LocalGet(1),
+            I32Eqz,
+            BrIf(1),
+            LocalGet(2),
+            LocalGet(0),
+            LocalGet(1),
+            I32Const(i32::MAX),
+            I32Mul,
+            I32Add,
+            I32Xor,
+            LocalGet(0),
+            LocalGet(1),
+            I32Const(2),
+            I32Sub,
+            I32Const(i32::MAX),
+            I32Mul,
+            I32Add,
+            I32Add,
+        ];
+        if reuse {
+            body.extend([
+                LocalGet(0),
+                LocalGet(1),
+                I32Const(i32::MAX),
+                I32Mul,
+                I32Add,
+                I32Xor,
+            ]);
+        }
+        body.push(LocalSet(2));
+        body.extend_from_slice(extra);
+        body.extend([
+            LocalGet(1),
+            I32Const(2),
+            I32Sub,
+            LocalSet(1),
+            Br(0),
+            End,
+            End,
+            LocalGet(2),
+        ]);
+        f.body = body.into_iter().map(Ins::Op).collect();
+        f.origins = Some(vec![Some(10); f.body.len()]);
+        f
+    }
+
+    #[test]
+    fn current_and_next_share_one_wrapping_stride() {
+        let f = adjacent(true, &[]);
+        let mut fast = f.clone();
+        assert!(loop_bases(&mut fast, &vec![]));
+        assert_eq!(fast.origins.as_ref().map(Vec::len), Some(fast.body.len()));
+        assert_eq!(
+            fast.body
+                .iter()
+                .filter(|i| matches!(i, Ins::Op(I::I32Mul)))
+                .count(),
+            1
+        );
+        crate::opt::bounds::tests::node(
+            f,
+            fast,
+            "const cases=[[0],[1],[-1],[2147483647],[-2147483648]];",
+        );
+    }
+
+    #[test]
+    fn two_uses_do_not_cover_setup_and_latch() {
+        let mut f = adjacent(false, &[]);
+        assert!(!loop_bases(&mut f, &vec![]));
+    }
+
+    #[test]
+    fn a_second_writer_or_live_base_prevents_strength_reduction() {
+        use I::*;
+        for extra in [
+            [I32Const(0), LocalSet(0)],
+            [I32Const(0), LocalSet(1)],
+            [LocalGet(0), Drop],
+        ] {
+            let mut f = adjacent(true, &extra);
+            assert!(!loop_bases(&mut f, &vec![]));
+        }
+    }
 }

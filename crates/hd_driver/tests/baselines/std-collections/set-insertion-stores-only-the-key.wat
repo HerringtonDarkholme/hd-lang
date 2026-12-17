@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry[usize, ()]" (param $t2 i32) (param $t1 i32) (param $t14 i32) (result i32 i32) (local $t11 i32) (local $t15 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64) (local $t12 i32) (local $t13 i32) (local $t10 i32)
+  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry[usize, ()]" (param $t2 i32) (param $t1 i32) (param $t15 i32) (result i32 i32) (local $t12 i32) (local $t16 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64) (local $t10 i32) (local $t13 i32) (local $t14 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -99,11 +99,14 @@
           i64.const -9187201950435737472
           i64.and
           local.set $t9
+          local.get $t2
+          i32.load $heap
+          local.set $t10
           block
             local.get $t7
             i32.const 8
             i32.add
-            local.set $t10
+            local.set $t11
             loop
               local.get $t9
               i64.const 0
@@ -111,6 +114,7 @@
               i32.eqz
               br_if 1
               local.get $t10
+              local.get $t11
               local.get $t9
               i64.ctz
               i32.wrap_i64
@@ -120,49 +124,44 @@
               i32.mul
               i32.add
               i32.load $heap
-              local.tee $t11
-              local.set $t12
-              local.get $t2
-              i32.load $heap
-              local.get $t12
+              local.tee $t12
               i32.const 12
               i32.mul
               i32.add
-              local.set $t12
+              local.set $t13
               block
-                local.get $t12
+                local.get $t13
                 i32.load $heap
                 i32.eqz
                 br_if 0
-                local.get $t12
+                local.get $t13
                 i32.const 8
                 i32.add
-                local.get $t12
+                local.get $t13
                 i32.load $heap offset=4
-                local.set $t12
                 local.set $t13
-                local.get $t12
+                local.set $t14
+                local.get $t13
                 local.get $t4
                 i32.eq
                 if
-                  local.get $t13
+                  local.get $t14
                   i32.load $heap
                   local.get $t0
                   i32.load $heap offset=8
                   i32.eq
                   if
-                    local.get $t14
+                    local.get $t15
                     i32.eqz
                     if
                       br 8
                     end
-                    local.get $t2
-                    i32.load $heap
-                    local.get $t11
+                    local.get $t10
+                    local.get $t12
                     i32.const 12
                     i32.mul
                     i32.add
-                    local.tee $t15
+                    local.tee $t16
                     local.tee $t2
                     i32.load $heap
                     local.get $t2
@@ -171,25 +170,25 @@
                     i32.load $heap offset=8
                     local.set $t2
                     local.set $t1
-                    local.set $t14
+                    local.set $t15
                     block
                       block
-                        local.get $t14
+                        local.get $t15
                         i32.eqz
                         br_if 0
-                        local.get $t15
+                        local.get $t16
                         i32.const 1
                         i32.store $heap
-                        local.get $t15
+                        local.get $t16
                         local.get $t1
                         i32.store $heap offset=4
-                        local.get $t15
+                        local.get $t16
                         local.get $t2
                         i32.store $heap offset=8
-                        local.get $t11
+                        local.get $t12
                         i32.const 1
-                        local.set $t15
-                        local.set $t11
+                        local.set $t16
+                        local.set $t12
                         br 9
                       end
                       i32.const 16 ;; &"map matched a deleted entry"
@@ -225,17 +224,17 @@
             local.set $t1
             local.get $t2
             i32.load $heap offset=24
-            local.tee $t11
-            local.set $t14
+            local.tee $t12
+            local.set $t15
             local.get $t2
             i32.load $heap
-            local.get $t14
+            local.get $t15
             i32.const 12
             i32.mul
             i32.add
             local.get $t0
             i32.load $heap offset=8
-            local.set $t14
+            local.set $t15
             local.tee $t3
             i32.const 1
             i32.store $heap
@@ -243,10 +242,10 @@
             local.get $t4
             i32.store $heap offset=4
             local.get $t3
-            local.get $t14
+            local.get $t15
             i32.store $heap offset=8
             local.get $t2
-            local.get $t11
+            local.get $t12
             i32.const 1
             i32.add
             i32.store $heap offset=24
@@ -262,7 +261,7 @@
             i32.const 4
             i32.mul
             i32.add
-            local.get $t11
+            local.get $t12
             i32.store $heap offset=8
             local.get $t2
             local.get $t2
@@ -283,8 +282,8 @@
         unreachable
       end
     end
-    local.get $t11
-    local.get $t15
+    local.get $t12
+    local.get $t16
     local.get $t0
     i32.const 16 ;; &"map matched a deleted entry"
     i32.add
@@ -317,7 +316,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry[usize, ()]" (param $t2 i32) (param $t1 i32) (param $t14 i32) (result i32 i32) (local $t11 i32) (local $t15 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64) (local $t12 i32) (local $t13 i32) (local $t10 i32)
+  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry[usize, ()]" (param $t2 i32) (param $t1 i32) (param $t15 i32) (result i32 i32) (local $t12 i32) (local $t16 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64) (local $t10 i32) (local $t13 i32) (local $t14 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -407,11 +406,14 @@
           i64.const -9187201950435737472
           i64.and
           local.set $t9
+          local.get $t2
+          i32.load $heap
+          local.set $t10
           block
             local.get $t7
             i32.const 8
             i32.add
-            local.set $t10
+            local.set $t11
             loop
               local.get $t9
               i64.const 0
@@ -419,6 +421,7 @@
               i32.eqz
               br_if 1
               local.get $t10
+              local.get $t11
               local.get $t9
               i64.ctz
               i32.wrap_i64
@@ -428,49 +431,44 @@
               i32.mul
               i32.add
               i32.load $heap
-              local.tee $t11
-              local.set $t12
-              local.get $t2
-              i32.load $heap
-              local.get $t12
+              local.tee $t12
               i32.const 12
               i32.mul
               i32.add
-              local.set $t12
+              local.set $t13
               block
-                local.get $t12
+                local.get $t13
                 i32.load $heap
                 i32.eqz
                 br_if 0
-                local.get $t12
+                local.get $t13
                 i32.const 8
                 i32.add
-                local.get $t12
+                local.get $t13
                 i32.load $heap offset=4
-                local.set $t12
                 local.set $t13
-                local.get $t12
+                local.set $t14
+                local.get $t13
                 local.get $t4
                 i32.eq
                 if
-                  local.get $t13
+                  local.get $t14
                   i32.load $heap
                   local.get $t0
                   i32.load $heap offset=8
                   i32.eq
                   if
-                    local.get $t14
+                    local.get $t15
                     i32.eqz
                     if
                       br 8
                     end
-                    local.get $t2
-                    i32.load $heap
-                    local.get $t11
+                    local.get $t10
+                    local.get $t12
                     i32.const 12
                     i32.mul
                     i32.add
-                    local.tee $t15
+                    local.tee $t16
                     local.tee $t2
                     i32.load $heap
                     local.get $t2
@@ -479,25 +477,25 @@
                     i32.load $heap offset=8
                     local.set $t2
                     local.set $t1
-                    local.set $t14
+                    local.set $t15
                     block
                       block
-                        local.get $t14
+                        local.get $t15
                         i32.eqz
                         br_if 0
-                        local.get $t15
+                        local.get $t16
                         i32.const 1
                         i32.store $heap
-                        local.get $t15
+                        local.get $t16
                         local.get $t1
                         i32.store $heap offset=4
-                        local.get $t15
+                        local.get $t16
                         local.get $t2
                         i32.store $heap offset=8
-                        local.get $t11
+                        local.get $t12
                         i32.const 1
-                        local.set $t15
-                        local.set $t11
+                        local.set $t16
+                        local.set $t12
                         br 9
                       end
                       i32.const 16 ;; &"map matched a deleted entry"
@@ -533,17 +531,17 @@
             local.set $t1
             local.get $t2
             i32.load $heap offset=24
-            local.tee $t11
-            local.set $t14
+            local.tee $t12
+            local.set $t15
             local.get $t2
             i32.load $heap
-            local.get $t14
+            local.get $t15
             i32.const 12
             i32.mul
             i32.add
             local.get $t0
             i32.load $heap offset=8
-            local.set $t14
+            local.set $t15
             local.tee $t3
             i32.const 1
             i32.store $heap
@@ -551,10 +549,10 @@
             local.get $t4
             i32.store $heap offset=4
             local.get $t3
-            local.get $t14
+            local.get $t15
             i32.store $heap offset=8
             local.get $t2
-            local.get $t11
+            local.get $t12
             i32.const 1
             i32.add
             i32.store $heap offset=24
@@ -570,7 +568,7 @@
             i32.const 4
             i32.mul
             i32.add
-            local.get $t11
+            local.get $t12
             i32.store $heap offset=8
             local.get $t2
             local.get $t2
@@ -591,8 +589,8 @@
         unreachable
       end
     end
-    local.get $t11
-    local.get $t15
+    local.get $t12
+    local.get $t16
     local.get $t0
     i32.const 16 ;; &"map matched a deleted entry"
     i32.add
