@@ -1,0 +1,29 @@
+# @dump: wat stdout
+# @build: release
+# A nested structural clone selects the actual tag, including the
+# empty arm, and preserves the payload of either nonempty arm.
+struct Row:
+    items: List[i64]
+
+enum Choice:
+    Empty
+    Left(Row)
+    Right(Row)
+
+struct Wrap:
+    item: Choice
+
+fn copy(w: &Wrap) -> Wrap:
+    w.clone()
+
+fn read(w: Wrap) -> i64:
+    match w.item:
+        .Empty => 0
+        .Left(row) => row.items[0]
+        .Right(row) => -row.items[0]
+
+pub fn main() -> void $ Console:
+    row := Row { items: [7] }
+    for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
+        w := Wrap { item: item }
+        println(read(copy(&w)))

@@ -618,6 +618,8 @@ pub fn counted_build(
     target: &Target,
     method: DefId,
     cursor: u32,
+    sequential: bool,
+    subject: Option<u32>,
 ) -> StageResult<Option<Body>> {
     if target.vars.iter().any(|v| {
         v.members
@@ -638,6 +640,8 @@ pub fn counted_build(
     });
     let mut g = Gen::new(cx, target.ty, method, Handles::Supplied);
     g.cursor = Some(cursor);
+    g.sequential = sequential;
+    g.subject = subject;
     Ok(Some(g.build_body(&sig, &target.vars)?.0))
 }
 
@@ -770,6 +774,8 @@ struct Gen<'a, 'n> {
     target: Ty,
     /// Proven cursor of a counted Source.next.
     cursor: Option<u32>,
+    sequential: bool,
+    subject: Option<u32>,
     handles: Handles,
     /// The handle methods this body calls, built by their own bodies.
     wanted: UniqueWorklist<Handle>,
@@ -808,6 +814,8 @@ impl<'a, 'n> Gen<'a, 'n> {
             target,
             handles,
             cursor: None,
+            sequential: false,
+            subject: None,
             wanted: UniqueWorklist::default(),
         }
     }
@@ -1860,7 +1868,25 @@ impl<'a, 'n> Gen<'a, 'n> {
         let names = self.names;
         let pool = names.pool;
         let source = names.known.source;
-        let s = self.target;
+        if self.sequential
+            && let Some(field) = self.cursor
+        {
+            // No hook can reset the cursor. Each member is visited exactly
+            // once with no previous value. Preserve cursor writes even on
+            // errors, before handing control to the source.
+            let place = self.b.place(&Place {
+                root: PlaceRoot::Local(src.0),
+                proj: vec![Proj::Deref, Proj::Field(field)],
+            });
+            let mut values = Vec::with_capacity(v.members.len());
+            for m in &v.members {
+                let next = self.usize_(m.position + 1);
+                self.b.emit(Tag::Store, place, next.0, Ty::VOID, SYN);
+                let x = self.read_member(v, m, None, src, ret);
+                values.push(x);
+            }
+            return self.construct(v, &values);
+        }
         let walked: Vec<&Mem> = v.members.iter().filter(|m| !m.omitted).collect();
         let members = match self.cursor {
             Some(field) => Keys::Cursor(field),
@@ -1888,7 +1914,7 @@ impl<'a, 'n> Gen<'a, 'n> {
                 let r = self.protocol_call(source, "next", src, &[], &[members]);
                 let key_option = self.try_value(r, ret);
                 let key_def = self.std("KeyRecord");
-                let key_ty = self.record_ref(key_def, &[s]);
+                let key_ty = self.record_ref(key_def, &[self.target]);
                 let nb = self.b.open_block();
                 self.b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, SYN);
                 let none = self.b.close_block(nb, None, Ty::NEVER, SYN);
@@ -1954,7 +1980,12 @@ impl<'a, 'n> Gen<'a, 'n> {
             let none = self.b.close_block(nb, Some(x), m.ty, SYN);
             values.push(self.switch_tag(cur, 1, some, none, m.ty));
         }
-        let rec = self.b.refs_record(&values);
+        self.construct(v, &values)
+    }
+
+    fn construct(&mut self, v: &Var, values: &[Ref]) -> Ref {
+        let s = self.target;
+        let rec = self.b.refs_record(values);
         match v.shape {
             Shape::Data => {
                 let t = s;
@@ -1963,6 +1994,29 @@ impl<'a, 'n> Gen<'a, 'n> {
             Shape::Tuple => self.b.emit(Tag::NewTuple, NONE, rec, s, SYN),
             Shape::Enum => self.b.emit(Tag::NewVariant, v.index, rec, s, SYN),
         }
+    }
+
+    fn read_member(
+        &mut self,
+        v: &Var,
+        m: &Mem,
+        previous: Option<LocalId>,
+        src: (LocalId, Ty),
+        ret: Ty,
+    ) -> Ref {
+        let h = self.field_handle(v, m, m.ty);
+        let ot = self.names.pool.applied(self.names.known.option, m.ty);
+        let prev = match previous {
+            Some(slot) => self.b.get(slot, ReadMode::Move, ot, SYN),
+            None => self.unit_variant(0, ot),
+        };
+        let method = if v.shape == Shape::Data {
+            "data_member"
+        } else {
+            "member"
+        };
+        let r = self.protocol_call(self.names.known.source, method, src, &[m.ty], &[h, prev]);
+        self.try_value(r, ret)
     }
 
     /// One key of `build`'s loop: the member at position `pos` gets
@@ -1987,15 +2041,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         let pool = self.names.pool;
         let tb = self.b.open_block();
         let ot = pool.applied(self.names.known.option, m.ty);
-        let h = self.field_handle(v, m, m.ty);
-        let prev = self.b.get(slots[0], ReadMode::Move, ot, SYN);
-        let method = if v.shape == Shape::Data {
-            "data_member"
-        } else {
-            "member"
-        };
-        let r = self.protocol_call(self.names.known.source, method, src, &[m.ty], &[h, prev]);
-        let x = self.try_value(r, ret);
+        let x = self.read_member(v, m, Some(slots[0]), src, ret);
         let rec = self.b.refs_record(&[x]);
         let some = self.b.emit(Tag::NewVariant, 1, rec, ot, SYN);
         self.b.set(slots[0], some, SYN);
@@ -2019,6 +2065,34 @@ impl<'a, 'n> Gen<'a, 'n> {
                 let r = self.protocol_call(names.known.source, "data_variant", src, &[], &[choice]);
                 let _ = self.try_value(r, ret);
                 self.build_variant(v, src, ret)
+            }
+            // A tuple has one structural choice but no discriminant.
+            // A proven holds loop always picks the only choice.
+            [v] if self.subject.is_some() => self.build_variant(v, src, ret),
+            _ if let Some(field) = self.subject => {
+                let place = self.b.place(&Place {
+                    root: PlaceRoot::Local(src.0),
+                    proj: vec![Proj::Deref, Proj::Field(field)],
+                });
+                let subject = self.b.emit(
+                    Tag::Read,
+                    place,
+                    ReadMode::Copy as u32,
+                    self.shared(self.target),
+                    SYN,
+                );
+                let mut arms = Vec::with_capacity(vars.len() + 1);
+                let decision = self.b.open_block();
+                let value = self.borrowed_value(subject);
+                self.decide_variants(vars, value);
+                arms.push(self.b.close_block(decision, None, Ty::NEVER, SYN));
+                for v in vars {
+                    let block = self.b.open_block();
+                    let value = self.build_variant(v, src, ret);
+                    arms.push(self.b.close_block(block, Some(value), self.target, SYN));
+                }
+                let rec = self.b.refs_record(&arms);
+                self.b.emit(Tag::Match, subject.0, rec, self.target, SYN)
             }
             _ => {
                 let directory = self.choices();
@@ -2078,7 +2152,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         }
         let db = self.b.open_block();
         let value = self.borrowed_value(subject);
-        self.decide_variants(vars, value, 0);
+        self.decide_variants(vars, value);
         let decision = self.b.close_block(db, None, Ty::NEVER, SYN);
         let mut blocks = vec![decision];
         blocks.extend(arms);
@@ -2086,18 +2160,22 @@ impl<'a, 'n> Gen<'a, 'n> {
         self.b.emit(Tag::Match, subject.0, blocks, Ty::VOID, SYN);
     }
 
-    fn decide_variants(&mut self, vars: &[Var], value: Ref, arm: u32) {
-        let Some((variant, rest)) = vars.split_first() else {
-            self.b.emit(Tag::Unreachable, NONE, NONE, Ty::NEVER, SYN);
-            return;
-        };
-        let yes = self.b.open_block();
-        self.b.emit(Tag::ToArm, arm, NONE, Ty::NEVER, SYN);
-        let yes = self.b.close_block(yes, None, Ty::NEVER, SYN);
-        let no = self.b.open_block();
-        self.decide_variants(rest, value, arm + 1);
-        let no = self.b.close_block(no, None, Ty::NEVER, SYN);
-        self.switch_tag(value, variant.index, yes, no, Ty::VOID);
+    fn decide_variants(&mut self, vars: &[Var], value: Ref) {
+        // Cost: open and close one pair of blocks per variant. Store
+        // pending false branches off the native stack even for wide enums.
+        let mut pending = Vec::with_capacity(vars.len());
+        for (arm, variant) in vars.iter().enumerate() {
+            let yes = self.b.open_block();
+            self.b
+                .emit(Tag::ToArm, hd_tir::ir::u32_of(arm), NONE, Ty::NEVER, SYN);
+            let yes = self.b.close_block(yes, None, Ty::NEVER, SYN);
+            pending.push((variant.index, yes, self.b.open_block()));
+        }
+        self.b.emit(Tag::Unreachable, NONE, NONE, Ty::NEVER, SYN);
+        for (tag, yes, no) in pending.into_iter().rev() {
+            let no = self.b.close_block(no, None, Ty::NEVER, SYN);
+            self.switch_tag(value, tag, yes, no, Ty::VOID);
+        }
     }
 }
 

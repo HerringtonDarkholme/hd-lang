@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (func $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (func $"impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (param i32 i32 i32)))
@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 22 funcref))
+  (import "fixture" "table0" (table $table0 21 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -39,9 +39,9 @@
       local.get $t1
       i32.eqz
       if
-        i32.const 416 ;; &"windows: size must be positive"
+        i32.const 160 ;; &"windows: size must be positive"
         i32.const 30
-        i32.const 8
+        i32.const 7
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -119,11 +119,11 @@
               i32.eqz
               br_if 1
             end
-            i32.const 370 ;; &"index-out-of-bounds"
+            i32.const 114 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 446 ;; &"span slice out of bounds"
+            i32.const 190 ;; &"span slice out of bounds"
             i32.const 24
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -141,11 +141,11 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 470 ;; &"heap-exhausted"
+              i32.const 214 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 484 ;; &"collection capacity does not fit the address space"
+              i32.const 228 ;; &"collection capacity does not fit the address space"
               i32.const 50
-              i32.const 9
+              i32.const 8
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
@@ -240,11 +240,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 470 ;; &"heap-exhausted"
+        i32.const 214 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 534 ;; &"a buffer does not fit the heap"
+        i32.const 278 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -297,11 +297,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -322,7 +322,7 @@
           i32.const 8
           i32.add
           local.get $t8
-          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
+          call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
           i32.load $heap offset=8
           local.get $t0
@@ -390,11 +390,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 470 ;; &"heap-exhausted"
+        i32.const 214 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 534 ;; &"a buffer does not fit the heap"
+        i32.const 278 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -451,11 +451,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -476,7 +476,7 @@
           i32.const 8
           i32.add
           local.get $t9
-          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
+          call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
           i32.load $heap offset=8
           local.get $t0
@@ -528,9 +528,9 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 789 ;; &"chunks: size must be positive"
+      i32.const 393 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 8
+      i32.const 7
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -622,11 +622,11 @@
             i32.eqz
             br_if 1
           end
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 446 ;; &"span slice out of bounds"
+          i32.const 190 ;; &"span slice out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -644,11 +644,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -804,11 +804,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 470 ;; &"heap-exhausted"
+        i32.const 214 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 534 ;; &"a buffer does not fit the heap"
+        i32.const 278 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -845,11 +845,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 961 ;; &"list index out of bounds"
+          i32.const 565 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -871,11 +871,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -896,7 +896,7 @@
           i32.const 8
           i32.add
           local.get $t8
-          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
+          call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
           i32.load $heap offset=8
           local.get $t0
@@ -977,11 +977,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 470 ;; &"heap-exhausted"
+        i32.const 214 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 534 ;; &"a buffer does not fit the heap"
+        i32.const 278 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -1013,11 +1013,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 961 ;; &"list index out of bounds"
+          i32.const 565 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1034,11 +1034,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 961 ;; &"list index out of bounds"
+          i32.const 565 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1062,11 +1062,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1163,11 +1163,11 @@
         i32.eqz
         br_if 1
       end
-      i32.const 370 ;; &"index-out-of-bounds"
+      i32.const 114 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 1029 ;; &"list slice out of bounds"
+      i32.const 633 ;; &"list slice out of bounds"
       i32.const 24
-      i32.const 9
+      i32.const 8
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1193,11 +1193,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 470 ;; &"heap-exhausted"
+        i32.const 214 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 534 ;; &"a buffer does not fit the heap"
+        i32.const 278 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -1229,11 +1229,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 961 ;; &"list index out of bounds"
+          i32.const 565 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1255,11 +1255,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1280,7 +1280,7 @@
           i32.const 8
           i32.add
           local.get $t9
-          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
+          call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
           i32.load $heap offset=8
           local.get $t0
@@ -1354,11 +1354,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 470 ;; &"heap-exhausted"
+        i32.const 214 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 534 ;; &"a buffer does not fit the heap"
+        i32.const 278 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -1462,11 +1462,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1531,7 +1531,7 @@
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (func $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (func $"impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (param i32 i32 i32)))
@@ -1542,7 +1542,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 21 funcref))
+  (import "fixture" "table0" (table $table0 20 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t5 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -1566,9 +1566,9 @@
       local.get $t1
       i32.eqz
       if
-        i32.const 416 ;; &"windows: size must be positive"
+        i32.const 160 ;; &"windows: size must be positive"
         i32.const 30
-        i32.const 8
+        i32.const 7
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -1640,11 +1640,11 @@
               i32.eqz
               br_if 1
             end
-            i32.const 370 ;; &"index-out-of-bounds"
+            i32.const 114 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 446 ;; &"span slice out of bounds"
+            i32.const 190 ;; &"span slice out of bounds"
             i32.const 24
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1662,11 +1662,11 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 470 ;; &"heap-exhausted"
+              i32.const 214 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 484 ;; &"collection capacity does not fit the address space"
+              i32.const 228 ;; &"collection capacity does not fit the address space"
               i32.const 50
-              i32.const 9
+              i32.const 8
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
@@ -1782,11 +1782,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1807,7 +1807,7 @@
           i32.const 8
           i32.add
           local.get $t7
-          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
+          call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
           i32.load $heap offset=8
           local.get $t0
@@ -1900,11 +1900,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1925,7 +1925,7 @@
           i32.const 8
           i32.add
           local.get $t8
-          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
+          call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
           i32.load $heap offset=8
           local.get $t0
@@ -1977,9 +1977,9 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 1060 ;; &"chunks: size must be positive"
+      i32.const 664 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 8
+      i32.const 7
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2067,11 +2067,11 @@
             i32.eqz
             br_if 1
           end
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 446 ;; &"span slice out of bounds"
+          i32.const 190 ;; &"span slice out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2089,11 +2089,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2252,11 +2252,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1262 ;; &"list index out of bounds"
+          i32.const 866 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2278,11 +2278,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2303,7 +2303,7 @@
           i32.const 8
           i32.add
           local.get $t7
-          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
+          call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
           i32.load $heap offset=8
           local.get $t0
@@ -2382,11 +2382,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1262 ;; &"list index out of bounds"
+          i32.const 866 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2403,11 +2403,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1262 ;; &"list index out of bounds"
+          i32.const 866 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2431,11 +2431,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2532,11 +2532,11 @@
         i32.eqz
         br_if 1
       end
-      i32.const 370 ;; &"index-out-of-bounds"
+      i32.const 114 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 1461 ;; &"list slice out of bounds"
+      i32.const 1065 ;; &"list slice out of bounds"
       i32.const 24
-      i32.const 9
+      i32.const 8
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2560,11 +2560,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 370 ;; &"index-out-of-bounds"
+          i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1262 ;; &"list index out of bounds"
+          i32.const 866 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 9
+          i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2586,11 +2586,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2611,7 +2611,7 @@
           i32.const 8
           i32.add
           local.get $t8
-          call $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]"
+          call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
           i32.load $heap offset=8
           local.get $t0
@@ -2757,11 +2757,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 470 ;; &"heap-exhausted"
+            i32.const 214 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 484 ;; &"collection capacity does not fit the address space"
+            i32.const 228 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 9
+            i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end

@@ -3512,14 +3512,70 @@ impl StructureEnv for Env<'_> {
     fn index_method(&self) -> DefId {
         self.run.known.index_method
     }
-    fn next_method(&self, method: DefId) -> bool {
+    fn inert_variant(&self, body: &Body, i: usize) -> bool {
+        let ty = body.ty[i];
+        // The constructor fixes the active case. Fields of other cases
+        // cannot own anything here. A user destructor still sees the tag.
+        !self.is_open(ty)
+            && self.counted(ty)
+            && self.own_drop(ty) == Tri::No
+            && body.record(body.data[i][1]).iter().all(|&v| {
+                body.value_ty(v)
+                    .is_some_and(|field| !self.counted(field) && self.holds_drop(field) == Tri::No)
+            })
+    }
+
+    fn private_template(&self, callee: &Callee) -> Option<Node> {
+        let Callee::TraitMethod {
+            trait_,
+            method,
+            self_ty,
+            targs,
+            choice: (ChoiceKind::Builtin, _),
+        } = *callee
+        else {
+            return None;
+        };
+        let &(def, ..) = ProgramEnv::private_templates(self)
+            .0
+            .iter()
+            .find(|&&(_, m, t)| m == method && t == trait_)?;
+        if self.is_open(self_ty)
+            || hd_layout::strip_newtype(&self.run.pool, self, self_ty) != self_ty
+        {
+            return None;
+        }
+        // Match collection's private-template selection. In particular a
+        // copy shim or an explicit implementation is never a template.
+        if OwnCx::copies(self, self_ty) != Tri::No
+            || !matches!(
+                self.select_choice(trait_, self_ty, targs)?,
+                Chosen::Builtin(_)
+            )
+        {
+            return None;
+        }
+        Some((def, self.run.pool.list(&[self_ty])))
+    }
+    fn source_method(&self, method: DefId, name: &str) -> bool {
         self.run
             .names()
             .paths
             .segment(hd_base::PathId::from_raw(method.raw()))
-            == "next"
+            == name
     }
-    fn counted_build(&self, method: DefId, args: TyList, cursor: u32) -> Option<Body> {
+    fn list_iteration(&self) -> (DefId, DefId) {
+        let items = &self.run.known.boundary;
+        (items.into_iter, items.next)
+    }
+    fn counted_build(
+        &self,
+        method: DefId,
+        args: TyList,
+        cursor: u32,
+        sequential: bool,
+        subject: Option<u32>,
+    ) -> Option<Body> {
         let names = self.run.names();
         let cx = hd_structure::Cx {
             names: &names,
@@ -3527,7 +3583,7 @@ impl StructureEnv for Env<'_> {
             stage: Stage::Collect,
         };
         let target = hd_structure::dbg_target(&cx, *names.pool.list_items(args).first()?)?;
-        hd_structure::counted_build(&cx, &target, method, cursor).ok()?
+        hd_structure::counted_build(&cx, &target, method, cursor, sequential, subject).ok()?
     }
 
     fn generated_structure_walk(&self, def: DefId) -> bool {
@@ -4450,7 +4506,7 @@ impl Env<'_> {
             hd_tir::inline::settle_captures(body);
         }
         // Those folds can decide what read a copied walk's handle record.
-        let hash = if inlined {
+        let hash = if inlined || (instance && body.tags.contains(&Tag::NewVariant)) {
             hd_opt::structure_specialize::drop_unread_records(self, body, hash)
         } else {
             hash

@@ -1699,7 +1699,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 1098 ;; &"x"
+    i32.const 1063 ;; &"x"
     i32.const 1
     i32.const 0
     return_call $"impl Regex.replacing[string]"
@@ -1720,7 +1720,7 @@
         br_if 0
         br 1
       end
-      i32.const 1483 ;; &"whole"
+      i32.const 1448 ;; &"whole"
       i32.const 5
       i32.const 10
       call_indirect $table0 (param i32 i32)

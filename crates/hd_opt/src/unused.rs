@@ -1,3 +1,7 @@
+//! A known variant without owned payload or a user destructor is also
+//! quiet. Its operands remain independent uses, so removing its unused
+//! result never suppresses argument effects.
+//!
 //! Deletes each generated handle record that nothing reads once
 //! the accessors that took it have folded
 //! (`fold_handle_accessors`), with the locals and loans that only carried
@@ -38,7 +42,7 @@ std::thread_local! {
     static SOURCE_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Deletes every quiet call (`quiet`) no remaining instruction uses, the
+/// Deletes every quiet call or constructor (`quiet`) no remaining instruction uses, the
 /// reads, stores and coercions that only carry its result, and the loans
 /// of those reads. Returns whether it deleted anything.
 pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool) -> bool {
@@ -118,7 +122,7 @@ pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
             owner[at] = hd_tir::ir::u32_of(i);
             forwarded[i] = Some(value);
             sources[value as usize]
-        } else if body.tags[i] == Tag::Call {
+        } else if matches!(body.tags[i], Tag::Call | Tag::NewVariant) {
             quiet(body, i).then_some(Source::Quiet)
         } else {
             body.local_read(i).map(|l| Source::Local(l.raw()))
@@ -212,7 +216,7 @@ pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
             Some(l) => carrier[l as usize] && !wanted[l as usize],
             None => {
                 !used[i]
-                    && (body.tags[i] == Tag::Call
+                    && (matches!(body.tags[i], Tag::Call | Tag::NewVariant)
                         || body.tags[i] == Tag::Read
                         || forwarded[i].is_some())
                     && source(&carrier, hd_tir::ir::u32_of(i)).is_some()
