@@ -12,7 +12,6 @@
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:frame_ensure'2" (func $rt:frame_ensure'2 (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "interface_of[Users]" (func $"interface_of[Users]" (result i64)))
   (import "fixture" "stub_call[(i64), i64, string]" (func $"stub_call[(i64), i64, string]" (param i32 i32 i64 i64 i64) (result i32 i32 i32 i32 i64 i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
@@ -1120,7 +1119,7 @@
             local.get $t1
             local.get $t4
             i64.store $heap offset=24
-            call $"interface_of[Users]"
+            i64.const -5989015086847285832
             local.set $t4
             local.get $t1
             local.get $t4

@@ -30,7 +30,6 @@
   (import "fixture" "crossing_frame[(string)]" (func $"crossing_frame[(string)]" (param i64 i32 i32) (result i32 i32 i32)))
   (import "fixture" "wire_decode[(u32)]" (func $"wire_decode[(u32)]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "crossing_reply[u32]" (func $"crossing_reply[u32]" (param i32) (result i32 i32 i32 i32)))
-  (import "fixture" "crossing_unknown" (func $crossing_unknown (result i32 i32 i32 i32)))
   (import "fixture" "wire_decode[(string)]" (func $"wire_decode[(string)]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "crossing_reply[string]" (func $"crossing_reply[string]" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -2405,7 +2404,10 @@
           local.set $t2
           local.set $t3
         else
-          call $crossing_unknown
+          i32.const 0
+          i32.const 0
+          i32.const 0
+          i32.const 0
           local.set $t1
           local.set $t2
           local.set $t3
@@ -2433,7 +2435,10 @@
         local.set $t0
         local.set $t4
       else
-        call $crossing_unknown
+        i32.const 0
+        i32.const 0
+        i32.const 0
+        i32.const 0
         local.set $t1
         local.set $t3
         local.set $t0
@@ -2452,7 +2457,10 @@
       local.get $t1
       return
     end
-    call $crossing_unknown
+    i32.const 0
+    i32.const 0
+    i32.const 0
+    i32.const 0
     local.get $t1
     local.get $t2
     local.get $t3

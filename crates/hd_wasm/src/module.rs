@@ -715,6 +715,48 @@ impl std::ops::Index<&SymId> for Numbers {
     }
 }
 
+/// One thing a body holds that the link's reachability reads
+/// ([`held`]).
+#[cfg(debug_assertions)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Held {
+    Function(SymId),
+    VTable(usize),
+    Global(GlobalId),
+    Data(DataAddr),
+}
+
+/// Everything `f` holds that reachability reads: the functions and
+/// vtables its body names, its globals, and its static data, in the body
+/// or beside it ([`Func::data_refs`], [`Func::statics`]).
+#[cfg(debug_assertions)]
+fn held(f: &Func) -> BTreeSet<Held> {
+    let mut out: BTreeSet<Held> = (f.data_refs.iter().chain(f.statics.iter().flatten()))
+        .map(|at| Held::Data(*at))
+        .collect();
+    for &ins in &f.body {
+        match ins {
+            Ins::Static(at) => {
+                out.insert(Held::Data(at));
+            }
+            Ins::Static64(words) => out.extend(words.map(Held::Data)),
+            Ins::GlobalGet(g) | Ins::GlobalSet(g) => {
+                out.insert(Held::Global(g));
+            }
+            _ => match Func::edge(ins) {
+                Some(Edge::Function(s)) => {
+                    out.insert(Held::Function(s));
+                }
+                Some(Edge::VTable(k)) => {
+                    out.insert(Held::VTable(k));
+                }
+                None => {}
+            },
+        }
+    }
+    out
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Edge {
     Function(SymId),
@@ -3212,6 +3254,100 @@ impl Module {
         });
     }
 
+    /// Replaces each call of a leaf that costs no more than the call
+    /// with the leaf's body: a function of no parameters and no locals
+    /// whose body pushes its results with one constant or global read
+    /// each. LLVM's inline cost always inlines such a callee. The TIR
+    /// inliner has run before the backend writes its helpers' calls into
+    /// std (`std.rt.alloc.metadata` from the allocator's fast paths), and
+    /// a release image is compiled without Wasmtime's inliner
+    /// (`hd_run_wasmtime::precompiled`), so without this such a call
+    /// stays a native call and return. The caller takes over the leaf's
+    /// static data references, or the data that a folded address names
+    /// would go with the leaf. Cost: one pass over the bodies.
+    fn inline_leaves(&mut self) {
+        type Leaf = (Vec<Ins>, Vec<DataAddr>, Option<BTreeSet<DataAddr>>);
+        let leaves: hd_base::HashMap<SymId, Leaf> = (0..=u32::MAX)
+            .map(SymId)
+            .zip(&self.funcs)
+            .filter_map(|(id, f)| {
+                let f = f.as_ref()?;
+                let leaf = f.params.is_empty()
+                    && f.locals.is_empty()
+                    && f.raw.is_none()
+                    && f.body.len() == f.results.len()
+                    && f.body.iter().all(|i| {
+                        matches!(
+                            i,
+                            Ins::GlobalGet(_)
+                                | Ins::Static(_)
+                                | Ins::Op(
+                                    Instruction::I32Const(_)
+                                        | Instruction::I64Const(_)
+                                        | Instruction::F32Const(_)
+                                        | Instruction::F64Const(_)
+                                )
+                        )
+                    });
+                leaf.then(|| (id, (f.body.clone(), f.data_refs.clone(), f.statics.clone())))
+            })
+            .collect();
+        if leaves.is_empty() {
+            return;
+        }
+        #[cfg(debug_assertions)]
+        let leaf_holds: hd_base::HashMap<SymId, BTreeSet<Held>> = leaves
+            .keys()
+            .filter_map(|id| Some((*id, held(self.funcs.get(id.idx())?.as_ref()?))))
+            .collect();
+        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
+            let Some(f) = f else { return };
+            if !f
+                .body
+                .iter()
+                .any(|i| matches!(i, Ins::Call(id, _) if leaves.contains_key(id)))
+            {
+                return;
+            }
+            // What the caller and the leaves it calls hold together; the
+            // caller alone must hold it after, but for the leaves' calls.
+            #[cfg(debug_assertions)]
+            let before = {
+                let mut all = held(f);
+                for ins in &f.body {
+                    if let Ins::Call(id, _) = ins {
+                        all.extend(leaf_holds.get(id).into_iter().flatten().copied());
+                    }
+                }
+                all
+            };
+            f.rewrite(Vec::new(), |f, _, ins, out| match ins {
+                Ins::Call(id, _) if let Some((body, refs, statics)) = leaves.get(&id) => {
+                    out.extend_from_slice(body);
+                    f.data_refs.extend_from_slice(refs);
+                    if let (Some(mine), Some(theirs)) = (&mut f.statics, statics) {
+                        mine.extend(theirs);
+                    }
+                }
+                _ => out.push(ins),
+            });
+            f.rebuild_callees();
+            #[cfg(debug_assertions)]
+            {
+                let after = held(f);
+                let lost: Vec<_> = (before.iter())
+                    .filter(|h| !after.contains(h))
+                    .filter(|h| !matches!(h, Held::Function(s) if leaves.contains_key(s)))
+                    .collect();
+                assert!(
+                    lost.is_empty(),
+                    "inlining a leaf into {} lost {lost:?}",
+                    f.name
+                );
+            }
+        });
+    }
+
     /// Gives each object whose release glue an owned-address mask
     /// describes ([`crate::rt::drop_mask`]) that mask in its descriptor's
     /// glue field, in place of the glue's table slot: the allocation's
@@ -3915,6 +4051,9 @@ impl Module {
         });
         if self.runtime.checked.is_none() && !session {
             self.call_retains_directly();
+        }
+        if !session {
+            self.inline_leaves();
         }
         #[cfg(feature = "checked-report")]
         let mut count_sites = hd_base::wire::Writer::default();

@@ -3,7 +3,6 @@
 (module
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
-  (import "fixture" "DateTime.zone" (func $DateTime.zone (result i32 i32)))
   (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i64) (local $t13 i64) (local $t14 i64) (local $t15 i64)
     ;; (no span)
     local.get $t0
@@ -279,7 +278,8 @@
     i32.and
     local.set $t5
     i32.const 0
-    call $DateTime.zone
+    i32.const 0
+    i32.const 0
     local.get $t3
     local.get $t6
     local.get $t11
@@ -309,7 +309,6 @@
 (module
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
-  (import "fixture" "DateTime.zone" (func $DateTime.zone (result i32 i32)))
   (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i64) (local $t13 i64) (local $t14 i64) (local $t15 i64)
     ;; (no span)
     local.get $t0
@@ -585,7 +584,8 @@
     i32.and
     local.set $t5
     i32.const 0
-    call $DateTime.zone
+    i32.const 0
+    i32.const 0
     local.get $t3
     local.get $t6
     local.get $t11

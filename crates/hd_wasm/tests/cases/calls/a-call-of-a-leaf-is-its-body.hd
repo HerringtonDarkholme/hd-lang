@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: release
+# @helpers: alloc_class/2
+# A callee of no parameters whose body is one global read costs no more
+# than its call, so the link inlines it, whoever wrote the call: here the
+# allocator's fast path reads `std.rt.alloc.metadata()` as `global.get`.
+struct Pair:
+    a: i64
+    b: i64
+
+fn made(x: i64) -> *Pair:
+    box(Pair { a: x, b: x + 1 })
+    #^^^^^^^^^^^^^^^^^^^^^^^^^^^

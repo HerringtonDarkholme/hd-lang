@@ -1,0 +1,8 @@
+# @dump: stdout
+# @build: release
+# A leaf whose body is a folded static address keeps its data through
+# its own data references. When the link inlines it, the caller takes
+# them over, or the table's bytes are dropped: here std's Unicode range
+# tables, read through such leaves, must still answer for 'É' and 'ß'.
+pub fn main() -> void $ Console:
+    println("${'É'.is_uppercase()} ${'ß'.is_alphabetic()} ${'é'.is_lowercase()}")

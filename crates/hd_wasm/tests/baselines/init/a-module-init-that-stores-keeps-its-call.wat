@@ -26,12 +26,8 @@
   )
   (func $init.init
     ;; 9 | let COUNT = seed()
-    call $seed
-    global.set $COUNT
-  )
-  (func $seed (result i32)
-    ;; 12 |     0
     i32.const 0
+    global.set $COUNT
   )
   (func $bump (local $t0 i32)
     ;; 15 |     COUNT += 1

@@ -2251,6 +2251,19 @@ references, and open values.
   inputs. Measured on `.cwasm` (#2887):
   brainfuck -4.0%, json -1.5%; every changed program shrinks, by 8 to
   34 bytes.
+- **Leaf calls inlined at the link** (`Module::inline_leaves`). A
+  callee of no parameters and no locals whose body is one constant or
+  global read per result costs no more than its call, so every call of
+  it becomes its body, as LLVM's inline cost always inlines such a
+  callee. The TIR inliner runs before the backend writes its helpers'
+  calls into std (`std.rt.alloc.metadata` from `rt:alloc_class` and the
+  free fast paths), and a release image compiles without Wasmtime's
+  inliner (`hd_run_wasmtime::precompiled`), so those calls would
+  otherwise stay native calls. The caller takes over the leaf's static
+  data references, which keep alive the data a folded address names (a
+  debug build asserts that no reference is lost). A REPL session keeps
+  the calls for its later inputs. Measured on `.cwasm` (#3202): binary-trees -16.6% cycles,
+  expr-eval -1.4%.
 
 ### 23.31 Parameter And Projection Loans
 
