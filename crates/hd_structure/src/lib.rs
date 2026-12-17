@@ -607,6 +607,40 @@ pub fn supplied(cx: &Cx<'_, '_>, target: &Target, method: DefId) -> StageResult<
     Ok(Some(Supplied { body, helpers }))
 }
 
+/// Rebuild only the supplied traversal after specialization proves that
+/// Source.next visits the dense member directory by cursor. Fact-bearing
+/// and sparse directories retain their original factory and lookups.
+///
+/// # Errors
+/// The same generated-body verification errors as [`supplied`].
+pub fn counted_build(
+    cx: &Cx<'_, '_>,
+    target: &Target,
+    method: DefId,
+    cursor: u32,
+) -> StageResult<Option<Body>> {
+    if target.vars.iter().any(|v| {
+        v.members
+            .iter()
+            .enumerate()
+            .any(|(i, m)| m.omitted || m.facts.is_some() || m.position as usize != i)
+    }) {
+        return Ok(None);
+    }
+    let Some((_, _, sig)) = structure_methods(cx)
+        .into_iter()
+        .find(|(name, def, _)| name == "build" && *def == method)
+    else {
+        return Ok(None);
+    };
+    let sig = subst_sig(cx.names, &sig, &|p: ParamRef| {
+        (p.owner == cx.names.known.structure && p.index == 0).then_some(target.ty)
+    });
+    let mut g = Gen::new(cx, target.ty, method, Handles::Supplied);
+    g.cursor = Some(cursor);
+    Ok(Some(g.build_body(&sig, &target.vars)?.0))
+}
+
 /// The traversal whose generated family contains `method`. Hidden tuple
 /// factories remain addressable after specialization removes that traversal.
 /// Protocol methods are a fixed-size list; handle requests never search members.
@@ -734,6 +768,8 @@ struct Gen<'a, 'n> {
     b: TirBuilder,
     /// The target, over its parameters.
     target: Ty,
+    /// Proven cursor of a counted Source.next.
+    cursor: Option<u32>,
     handles: Handles,
     /// The handle methods this body calls, built by their own bodies.
     wanted: UniqueWorklist<Handle>,
@@ -771,6 +807,7 @@ impl<'a, 'n> Gen<'a, 'n> {
             b: TirBuilder::new(def, BodyKind::DeriveInstance),
             target,
             handles,
+            cursor: None,
             wanted: UniqueWorklist::default(),
         }
     }
@@ -1816,12 +1853,19 @@ impl<'a, 'n> Gen<'a, 'n> {
     /// `.None`, `member` per key with the value read so far, `missing` per
     /// member never named, then the value from one local per member.
     fn build_variant(&mut self, v: &Var, src: (LocalId, Ty), ret: Ty) -> Ref {
+        enum Keys {
+            Cursor(u32),
+            Directory(Ref),
+        }
         let names = self.names;
         let pool = names.pool;
         let source = names.known.source;
         let s = self.target;
         let walked: Vec<&Mem> = v.members.iter().filter(|m| !m.omitted).collect();
-        let members = self.members(v);
+        let members = match self.cursor {
+            Some(field) => Keys::Cursor(field),
+            None => Keys::Directory(self.members(v)),
+        };
         let slots: Vec<LocalId> = walked
             .iter()
             .map(|m| {
@@ -1839,22 +1883,50 @@ impl<'a, 'n> Gen<'a, 'n> {
             .collect();
         let lp = self.b.open_loop();
         let lb = self.b.open_block();
-        let r = self.protocol_call(source, "next", src, &[], &[members]);
-        let key_option = self.try_value(r, ret);
-        let key_def = self.std("KeyRecord");
-        let key_ty = self.record_ref(key_def, &[s]);
-        let nb = self.b.open_block();
-        self.b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, SYN);
-        let none = self.b.close_block(nb, None, Ty::NEVER, SYN);
-        let sb = self.b.open_block();
-        let key = self
-            .b
-            .payload(key_option, (1, 0), ReadMode::Move, key_ty, SYN);
-        let some = self.b.close_block(sb, Some(key), key_ty, SYN);
-        let key = self.switch_tag(key_option, 0, none, some, key_ty);
-        let member = self.std("Member");
-        let path = [(key_def, "info"), (member, "position")];
-        let pos = self.record_path(key, &path, Ty::prim(Prim::Usize));
+        let pos = match members {
+            Keys::Directory(members) => {
+                let r = self.protocol_call(source, "next", src, &[], &[members]);
+                let key_option = self.try_value(r, ret);
+                let key_def = self.std("KeyRecord");
+                let key_ty = self.record_ref(key_def, &[s]);
+                let nb = self.b.open_block();
+                self.b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, SYN);
+                let none = self.b.close_block(nb, None, Ty::NEVER, SYN);
+                let sb = self.b.open_block();
+                let key = self
+                    .b
+                    .payload(key_option, (1, 0), ReadMode::Move, key_ty, SYN);
+                let some = self.b.close_block(sb, Some(key), key_ty, SYN);
+                let key = self.switch_tag(key_option, 0, none, some, key_ty);
+                let member = self.std("Member");
+                let path = [(key_def, "info"), (member, "position")];
+                self.record_path(key, &path, Ty::prim(Prim::Usize))
+            }
+            Keys::Cursor(field) => {
+                use hd_tir::ir::PrimOp;
+                // Read the actual cursor on every iteration. A hook can change
+                // it, and only the induction proof may assume a fixed trip count.
+                let at = self.b.place(&Place {
+                    root: PlaceRoot::Local(src.0),
+                    proj: vec![Proj::Deref, Proj::Field(field)],
+                });
+                let t = Ty::prim(Prim::Usize);
+                let index = self.b.emit(Tag::Read, at, ReadMode::Copy as u32, t, SYN);
+                let count = self.usize_(hd_tir::ir::u32_of(walked.len()));
+                let end = self
+                    .b
+                    .prim(PrimOp::Ge as u32, &[index, count], Ty::BOOL, SYN);
+                let exit = self.b.open_block();
+                self.b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, SYN);
+                let done = self.b.close_block(exit, None, Ty::NEVER, SYN);
+                let arms = self.b.refs_record(&[done, Ref(NONE)]);
+                self.b.emit(Tag::If, end.0, arms, Ty::VOID, SYN);
+                let one = self.usize_(1);
+                let next = self.b.prim(PrimOp::Add as u32, &[index, one], t, SYN);
+                self.b.emit(Tag::Store, at, next.0, Ty::VOID, SYN);
+                index
+            }
+        };
         self.read_key(v, &walked, &slots, pos, src, ret);
         let body = self.b.close_block(lb, None, Ty::VOID, SYN);
         self.b.close_loop(lp, body, Ty::VOID, SYN);

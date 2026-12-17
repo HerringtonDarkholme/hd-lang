@@ -20,7 +20,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 38 funcref))
+  (import "fixture" "table0" (table $table0 16 funcref))
   (func $start_and_drop'1 (param $frame i32) (param $program.0 i32) (param $program.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t4 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $child.control.0 i32) (local $child.control.1 i32) (local $child.waited i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 8 |     child := Command::new(program).spawn!()?
     global.get $stack

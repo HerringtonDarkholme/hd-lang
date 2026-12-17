@@ -3469,10 +3469,65 @@ impl StructureEnv for Env<'_> {
             self.supplied_builtin_node(callee)?
         };
         let (family, index) = self.supplied_member((def, args))?;
-        if !family.inlineable {
+        // A counted build can drop the directory and next call. Cap
+        // speculative work by rows and operands before cloning, then
+        // require the full metadata budget on the actual replacement.
+        let template = &family.bodies[index];
+        if !(family.inlineable
+            || kind == Traversal::Build
+                && template.len().saturating_add(template.extra.len())
+                    <= hd_opt::inline::COPY_METADATA_BUDGET)
+        {
             return None;
         }
         Some((family.bodies[index].clone(), family.hash, args, kind))
+    }
+
+    fn directory_method(&self, def: DefId, name: &str, receiver: Ty) -> bool {
+        let Some(item) = self.p.items.get(def) else {
+            return false;
+        };
+        let names = self.run.names();
+        let hd_resolve::ItemData::Method { owner, .. } = item.data else {
+            return false;
+        };
+        let Some(hd_resolve::ItemData::Impl {
+            trait_, self_ty, ..
+        }) = self.p.items.get(owner).map(|i| &i.data)
+        else {
+            return false;
+        };
+        // The source signature fixes the directory type. The proof
+        // follows the original parameter and its infos projection.
+        let TyData::Ref { inner, .. } = names.pool.get(receiver) else {
+            return false;
+        };
+        let Some((expected, _)) = names.pool.adt(inner) else {
+            return false;
+        };
+        *trait_ == DefId::NONE
+            && names.text(item.name) == name
+            && names.pool.sole_arg(*self_ty, expected).is_some()
+    }
+    fn index_method(&self) -> DefId {
+        self.run.known.index_method
+    }
+    fn next_method(&self, method: DefId) -> bool {
+        self.run
+            .names()
+            .paths
+            .segment(hd_base::PathId::from_raw(method.raw()))
+            == "next"
+    }
+    fn counted_build(&self, method: DefId, args: TyList, cursor: u32) -> Option<Body> {
+        let names = self.run.names();
+        let cx = hd_structure::Cx {
+            names: &names,
+            items: self.p,
+            stage: Stage::Collect,
+        };
+        let target = hd_structure::dbg_target(&cx, *names.pool.list_items(args).first()?)?;
+        hd_structure::counted_build(&cx, &target, method, cursor).ok()?
     }
 
     fn generated_structure_walk(&self, def: DefId) -> bool {
@@ -4135,6 +4190,10 @@ impl Env<'_> {
         let decided = facts != hash;
         // A copied structure traversal is an inlined body like any other.
         let walk_copied = structure != hash;
+        // A selected hook can expose new builtin copies. Visit the
+        // resulting body once, before ordinary call inlining.
+        let clone_read =
+            (walk_copied && hd_opt::clone_copy::run(body, self.run.known.clone)) || clone_read;
         let hash = hd_opt::inline::inline_calls(self, body, args, facts);
         let inlined = streamed || walk_copied || hash != facts;
         let cleanup = Cleanup::Instance {
@@ -4712,6 +4771,17 @@ impl Env<'_> {
         }
         let hash = if walk || StructureEnv::generated_structure_walk(self, def) {
             hd_opt::structure_specialize::specialize_shared_walk(self, &mut body, hash)
+        } else if supplied.as_ref().is_some_and(|(_, at)| {
+            *at == 0
+                && self
+                    .run
+                    .names()
+                    .paths
+                    .segment(hd_base::PathId::from_raw(def.raw()))
+                    == "build"
+        }) || StructureEnv::generated_structure_build(self, def)
+        {
+            hd_opt::structure_specialize::specialize_shared_build(self, &mut body, hash)
         } else {
             hash
         };

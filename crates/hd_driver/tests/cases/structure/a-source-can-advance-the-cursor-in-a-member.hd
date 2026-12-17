@@ -1,0 +1,51 @@
+# @dump: stdout
+# @build: release checked
+# Recognizing the counted next method alone cannot justify a fixed
+# trip count. Start partway through and skip a member in the callback.
+use std.meta.{Structure, Source, Field, Variant, Members, Key}
+use std.ops.Tuple
+
+trait Fill:
+    fn fill() -> Self
+
+struct Reader:
+    at: usize
+
+impl[S] Source[S] for Reader:
+    type Error = string
+
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], string]:
+        .Ok(choices[0])
+
+    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, string]:
+        if self.at >= members.infos.len():
+            return .Ok(.None)
+        info := &members.infos[self.at]
+        self.at = self.at + 1
+        .Ok(members.at(info.position))
+
+    fn member[F < Fill](&mut self, h: Field[S, F], previous: F?) -> Result[F, string]:
+        self.at += 1
+        .Ok(F::fill())
+
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, string]:
+        .Err(h.info.name)
+
+impl Fill for i32:
+    fn fill() -> i32: 7
+
+trait Probe:
+    fn probe() -> usize
+
+impl[T < Tuple] Probe for T by Structure:
+    fn probe() -> usize:
+        let mut source = Reader { at: 1 }
+        match T::build(&mut source):
+            .Ok(_) => 0
+            .Err(_) => source.at
+
+fn check[T < Probe]() -> usize:
+    T::probe()
+
+pub fn main() -> void $ Console:
+    println(check::[(i32, i32, i32, i32)]())

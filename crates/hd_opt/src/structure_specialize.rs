@@ -11,6 +11,8 @@ use hd_types::{Ty, TyList};
 use crate::fact_specialize::FactEnv;
 use crate::inline::{InlineEnv, InlineHint};
 
+mod ordered;
+
 /// The operation selected by collection for a supplied body.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Traversal {
@@ -22,6 +24,14 @@ pub enum Traversal {
 /// The generator facts needed by this pass, supplied by the driver so
 /// `hd_opt` remains independent of `hd_structure`.
 pub trait StructureEnv: InlineEnv {
+    /// An inherent operation on the standard member directory or its list.
+    fn directory_method(&self, def: DefId, name: &str, receiver: Ty) -> bool;
+    /// The Index trait method.
+    fn index_method(&self) -> DefId;
+    /// Whether the selected Source method is next.
+    fn next_method(&self, method: DefId) -> bool;
+    /// The dense supplied traversal with its proven source cursor.
+    fn counted_build(&self, method: DefId, args: TyList, cursor: u32) -> Option<Body>;
     /// A compiler-supplied traversal, with the same generated family used
     /// by collection. User Structure implementations do not satisfy this.
     fn supplied_traversal(
@@ -94,6 +104,32 @@ pub fn specialize_shared_walk(env: &dyn FactEnv, body: &mut Body, hash: Hash128)
     key.finish()
 }
 
+/// Resolve the shared build's two Source bridge layers only for a
+/// counted source. Dynamic keyed readers retain their shared dispatch.
+pub fn specialize_shared_build(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+    if env.memo().is_none() {
+        return hash;
+    }
+    let Some((_, proof)) = source_cursor(env, body) else {
+        return hash;
+    };
+    let mut hashes = inline_source_methods(env, body, Phase::Counted);
+    hashes.extend(inline_source_methods(env, body, Phase::Counted));
+    hashes.extend(inline_selected_methods_with(
+        env,
+        body,
+        Phase::Hook,
+        &|_| true,
+    ));
+    let mut key = StableHasher::new("shared-structure-build-hooks-v1");
+    key.hash(proof);
+    key.hash(hash);
+    for hash in hashes {
+        key.hash(hash);
+    }
+    key.finish()
+}
+
 /// Deletes the generated handle records left unread once the caller's own
 /// folds have run over its copies (`drop_unused_records`): a copied
 /// derived method's `holds` that the walk's known variant decided. Returns
@@ -157,6 +193,15 @@ pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Ha
         let Some((mut copy, copy_hash)) = instance else {
             continue;
         };
+        let mut ordered = None;
+        if kind == Some(Traversal::Build) {
+            if let Some((compact, h)) = counted_build(env, &copy, targs) {
+                ordered = Some(h);
+                copy = compact;
+            } else if crate::inline::bounded_inline_metadata(&copy).is_none() {
+                continue;
+            }
+        }
         // A data walk first reaches Walker's default `data_*` bridge. Inline
         // those exact hooks before selecting the required `variant` and
         // `member` methods they call. Two bounded passes avoid turning recursive user methods
@@ -176,13 +221,19 @@ pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Ha
                 &|callee| matches!(callee, Callee::TraitMethod { trait_, .. } if *trait_ == describer),
             )
         } else {
-            let mut hashes = inline_source_methods(env, &mut copy);
+            let phase = if ordered.is_some() {
+                Phase::Counted
+            } else {
+                Phase::Caller
+            };
+            let mut hashes = inline_source_methods(env, &mut copy, phase);
             // `Source.data_variant` and `data_member` default to the ordinary
             // hooks. A second bounded pass copies those selected concrete
             // hooks without opening recursive user code.
-            hashes.extend(inline_source_methods(env, &mut copy));
+            hashes.extend(inline_source_methods(env, &mut copy, phase));
             hashes
         };
+        nested_hashes.extend(ordered);
         nested_hashes.extend(inline_selected_methods_with(
             env,
             &mut copy,
@@ -223,11 +274,12 @@ pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Ha
     key.finish()
 }
 
-fn inline_source_methods(env: &dyn FactEnv, body: &mut Body) -> Vec<Hash128> {
+fn inline_source_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
     let source = env.source_trait();
-    inline_selected_methods(
+    inline_selected_methods_with(
         env,
         body,
+        phase,
         &|callee| matches!(callee, Callee::TraitMethod { trait_, .. } if *trait_ == source),
     )
 }
@@ -309,6 +361,9 @@ fn inline_selected_methods(
 enum Phase {
     Caller,
     Shared,
+    /// Price both source bridge layers by emitted site, including
+    /// repeated fields of the same type. Each layer has one budget.
+    Counted,
     /// One selection after the generated bridges. Each hook copy
     /// is charged separately, with no retry on the newly exposed calls.
     Hook,
@@ -335,7 +390,7 @@ fn inline_selected_methods_with(
     // COPY_METADATA_BUDGET per input call. Shared traversals are built
     // once. The last phase budgets only the additional hook bodies.
     let mut remaining = match phase {
-        Phase::Hook => crate::inline::COPY_METADATA_BUDGET,
+        Phase::Counted | Phase::Hook => crate::inline::COPY_METADATA_BUDGET,
         Phase::Shared => usize::MAX,
         Phase::Caller => {
             let Some(remaining) = crate::inline::bounded_inline_metadata(body)
@@ -348,7 +403,7 @@ fn inline_selected_methods_with(
     };
     // cost: one preparation per (method, type arguments, phase). Each
     // selected call writes one copy of that template into the output.
-    // Only the bridge phases price each implementation once. Repeated fields
+    // Caller bridge phases price each implementation once. Repeated fields
     // with the same type share resolution and instantiation, but not places:
     // fits_call adjusts the local types of each emitted site independently.
     let mut prepared = hd_base::HashMap::default();
@@ -390,7 +445,7 @@ fn inline_selected_methods_with(
         }) else {
             continue;
         };
-        if matches!(phase, Phase::Hook) && *cost > remaining {
+        if matches!(phase, Phase::Counted | Phase::Hook) && *cost > remaining {
             // A partially unrolled walk keeps the shared method and
             // its copies. Keep the shared calls when repetitions overflow.
             return Vec::new();
@@ -400,7 +455,7 @@ fn inline_selected_methods_with(
         if !fits_call(env, body, call, &mut copy) {
             continue;
         }
-        if matches!(phase, Phase::Hook) {
+        if matches!(phase, Phase::Counted | Phase::Hook) {
             remaining -= *cost;
         }
         sites.push(Site {
@@ -508,4 +563,26 @@ fn instantiate(
         &|trait_, self_ty, targs| env.select_choice(trait_, self_ty, targs),
     );
     hd_mono::settled(pool, &copy, false).then_some((copy, hash))
+}
+
+// Every arm of a generated build calls the same Source[S].next.
+// Cost: find its first call once per build. The closed next body and
+// the regenerated traversal independently have to fit the copy budget.
+fn source_cursor(env: &dyn FactEnv, b: &Body) -> Option<(u32, Hash128)> {
+    let callee = (0..b.len())
+        .filter_map(|i| hd_tir::inline::known_call(b, i))
+        .find(|callee| {
+            matches!(callee, Callee::TraitMethod { trait_, method, .. }
+                if *trait_ == env.source_trait() && env.next_method(*method))
+        })?;
+    let (def, targs) = env.impl_target(&callee)?;
+    let (next, hash, _) = instance(env, def, targs, crate::inline::COPY_METADATA_BUDGET)?;
+    Some((ordered::cursor(env, &next)?, hash))
+}
+
+fn counted_build(env: &dyn FactEnv, b: &Body, args: TyList) -> Option<(Body, Hash128)> {
+    let (cursor, hash) = source_cursor(env, b)?;
+    let compact = env.counted_build(b.item, args, cursor)?;
+    crate::inline::bounded_inline_metadata(&compact)?;
+    instantiate(env, compact, hash, b.item, args)
 }
