@@ -1,106 +1,120 @@
-// merkletrees in the Go/hd shape: a trait object per node, Leaf and Branch.
-trait Node {
-    fn cal_hash(&mut self);
-    fn hash(&self) -> i64;
-    fn check(&self) -> bool;
+struct Node {
+    hash: Option<i64>,
+    value: Option<i64>,
+    left: Option<Box<Node>>,
+    right: Option<Box<Node>>,
 }
 
-struct Leaf {
-    value: i64,
-    cached: Option<i64>,
-}
+impl Node {
+    pub fn is_leaf(&self) -> bool {
+        self.value.is_some()
+    }
 
-impl Node for Leaf {
-    fn cal_hash(&mut self) {
-        if self.cached.is_none() {
-            self.cached = Some(self.value);
+    pub fn hash(&self) -> i64 {
+        if let Some(h) = self.hash {
+            h
+        } else {
+            -1
         }
     }
-    fn hash(&self) -> i64 {
-        self.cached.unwrap_or(-1)
-    }
-    fn check(&self) -> bool {
-        self.cached.is_some()
-    }
-}
 
-struct Branch {
-    left: Box<dyn Node>,
-    right: Box<dyn Node>,
-    cached: Option<i64>,
-}
-
-impl Node for Branch {
-    fn cal_hash(&mut self) {
-        if self.cached.is_none() {
-            self.left.cal_hash();
-            self.right.cal_hash();
-            self.cached = Some(self.left.hash() + self.right.hash());
+    pub fn cal_hash(&mut self) {
+        if self.hash.is_none() {
+            if self.is_leaf() {
+                self.hash = self.value;
+            } else {
+                if let Some(left) = &mut self.left {
+                    if let Some(right) = &mut self.right {
+                        left.cal_hash();
+                        right.cal_hash();
+                        let h = left.hash() + right.hash();
+                        self.hash = Some(h)
+                    }
+                }
+            }
         }
     }
-    fn hash(&self) -> i64 {
-        self.cached.unwrap_or(-1)
-    }
-    fn check(&self) -> bool {
-        self.cached.is_some() && self.left.check() && self.right.check()
-    }
-}
 
-fn create(depth: i32) -> Box<dyn Node> {
-    if depth > 0 {
-        Box::new(Branch {
-            left: create(depth - 1),
-            right: create(depth - 1),
-            cached: None,
-        })
-    } else {
-        Box::new(Leaf {
-            value: 1,
-            cached: None,
-        })
+    pub fn check(&self) -> bool {
+        if self.hash.is_some() {
+            if self.is_leaf() {
+                true
+            } else {
+                if let Some(left) = &self.left {
+                    if let Some(right) = &self.right {
+                        return left.check() && right.check();
+                    }
+                }
+                false
+            }
+        } else {
+            false
+        }
+    }
+
+    pub fn create<'r>(depth: i32) -> Box<Node> {
+        if depth > 0 {
+            let d = depth - 1;
+            Box::new(Node {
+                hash: None,
+                value: None,
+                left: Some(Self::create(d)),
+                right: Some(Self::create(d)),
+            })
+        } else {
+            Box::new(Node {
+                hash: None,
+                left: None,
+                right: None,
+                value: Some(1),
+            })
+        }
     }
 }
 
 const MIN_DEPTH: i32 = 4;
 
 fn main() {
-    let n = std::env::args()
+    let n = std::env::args_os()
         .nth(1)
-        .and_then(|s| s.parse().ok())
+        .and_then(|s| s.into_string().ok())
+        .and_then(|n| n.parse().ok())
         .unwrap_or(10);
+
     let max_depth = if MIN_DEPTH + 2 > n { MIN_DEPTH + 2 } else { n };
     {
         let depth = max_depth + 1;
-        let mut stretch = create(depth);
-        stretch.cal_hash();
+        let mut stretch_tree = Node::create(max_depth + 1);
+        stretch_tree.cal_hash();
         println!(
             "stretch tree of depth {}\t root hash: {} check: {}",
             depth,
-            stretch.hash(),
-            stretch.check()
+            stretch_tree.hash(),
+            stretch_tree.check()
         );
     }
-    let mut long_lived = create(max_depth);
-    let mut d = MIN_DEPTH;
-    while d <= max_depth {
+
+    let mut long_lived_tree = Node::create(max_depth);
+
+    for d in (MIN_DEPTH..max_depth + 1).step_by(2) {
         let iterations = 1 << ((max_depth - d + MIN_DEPTH) as u32);
         let mut sum = 0;
-        for _ in 0..iterations {
-            let mut tree = create(d);
+        for _i in 0..iterations {
+            let mut tree = Node::create(d);
             tree.cal_hash();
             sum += tree.hash();
         }
         println!(
             "{}\t trees of depth {}\t root hash sum: {}",
             iterations, d, sum
-        );
-        d += 2;
+        )
     }
-    long_lived.cal_hash();
+
+    long_lived_tree.cal_hash();
     println!(
         "long lived tree of depth {}\t root hash: {} check: {}",
         max_depth,
-        long_lived.hash(),
-        long_lived.check()
+        long_lived_tree.hash(),
+        long_lived_tree.check()
     );
 }
