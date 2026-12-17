@@ -56,8 +56,21 @@ impl Weigh for Row by Structure:
     # Even after folding Weight, the unrelated initializer must run once.
     e = [Weight { factor: 6 }, stamp()]
 
+# These outer layers have no facts. Their shared receiver should
+# inline after the unused handles are removed from the price.
+@derive(Weigh)
+struct Envelope:
+    row: Row
+
+@derive(Weigh)
+enum Choice:
+    Left(Envelope)
+    Right(Envelope)
+
 pub fn main() -> void $ Console:
     row := Row { a: 1, b: 2, c: 3, d: 4, e: 5 }
     println(row.weight())
     println(row.weight())
+    choice := Choice.Right(Envelope { row: row })
+    println(choice.weight())
     println(evaluations)

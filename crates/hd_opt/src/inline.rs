@@ -1868,8 +1868,12 @@ impl dyn InlineEnv + '_ {
             // LLVM's CGSCC inliner prices a callee its function pipeline
             // already simplified. A closure only a copied `pass` received
             // goes, and with it what `copyable` refused.
-            self.simplify(&mut nested, h != *hash, h)
-                .map(|h| (nested, h))
+            // A non-leaf structure method already expanded in instance()
+            // before this hash was taken. Clean the copied hooks even
+            // when inline_into added nothing. Otherwise the site pays
+            // for handle factories whose last use just folded away.
+            let expanded = h != *hash || (!key.local() && self.structure_method(def));
+            self.simplify(&mut nested, expanded, h).map(|h| (nested, h))
         } else {
             None
         };
@@ -2437,7 +2441,14 @@ impl dyn InlineEnv + '_ {
                 {
                     return self.sole_caller(def).map_or(hint, InlineHint::Single);
                 }
-            } else if params.len() > 1 && params.iter().all(shared) {
+                return hint;
+            }
+            // A derived reader can expand into several shared reads
+            // even with only a receiver. Give it the same site budget
+            // and reference checks as an explicit shared-input reader.
+            if (params.len() > 1 || params.len() == 1 && self.derived_method(def))
+                && params.iter().all(shared)
+            {
                 return InlineHint::Shared;
             }
             hint
