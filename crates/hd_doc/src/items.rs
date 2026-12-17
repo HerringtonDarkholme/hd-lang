@@ -198,10 +198,26 @@ fn members(node: NodeRef<'_>) -> Vec<NodeRef<'_>> {
 /// a type the module does not declare, as `impl string:` in std has for a
 /// built-in type, get a section for that type to stand under.
 pub(crate) fn items(text: &str, parse: &Parse, private: bool, foreign: bool) -> Vec<Item> {
+    collect(text, parse, private, foreign, Vec::new())
+}
+
+/// Only a renderer with resolution scopes needs the signature type spans.
+/// Indexing summaries and anchors skips the generic binding walk.
+pub(crate) fn linked_items(text: &str, parse: &Parse, private: bool, foreign: bool) -> Vec<Item> {
+    collect(text, parse, private, foreign, type_ranges(text, parse))
+}
+
+fn collect(
+    text: &str,
+    parse: &Parse,
+    private: bool,
+    foreign: bool,
+    types: Vec<Range<usize>>,
+) -> Vec<Item> {
     let s = Src {
         text,
         toks: &parse.tokens,
-        types: type_ranges(text, parse),
+        types,
     };
     let mut out: Vec<Item> = Vec::new();
     let mut methods: Vec<(String, Section)> = Vec::new();

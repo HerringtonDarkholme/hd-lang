@@ -2,6 +2,7 @@
 //! library entry, as Markdown.
 
 use super::Links;
+use super::exports::Exports;
 use super::{Module, Package, impls, module_page, module_path, shown_name, stdref};
 use hd_base::SliceSort as _;
 
@@ -71,14 +72,15 @@ fn section(md: &str, heading: usize) -> String {
 /// `Err` holds the names to suggest when NAME names nothing documented
 /// (`cli.doc.name.missing`).
 pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>> {
-    let all = Links::new(p);
-    let ex = all.exports();
+    // Standalone std pages have no package resolution scopes.
     if name == "std" {
-        return stdref::page(p, ex, "");
+        return stdref::page(p, &Exports::new(p), "");
     }
     if let Some(rest) = name.strip_prefix("std.") {
-        return stdref::page(p, ex, rest);
+        return stdref::page(p, &Exports::new(p), rest);
     }
+    let all = Links::new(p);
+    let ex = all.exports();
     let parts: Vec<&str> = name.split('.').collect();
     let found: Option<(usize, &Module<'_>)> = (1..=parts.len()).rev().find_map(|k| {
         let prefix = parts[..k].join(".");

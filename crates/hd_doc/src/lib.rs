@@ -477,7 +477,12 @@ fn module_page(
 ) -> (Page, String) {
     let parse = hd_syntax::parse(m.text.as_bytes());
     let mut module_doc = hd_syntax::module_doc_text(m.text, &parse.tokens);
-    let mut items: Vec<Item> = items::items(m.text, &parse, p.private, foreign);
+    let collect = if links.is_some() {
+        items::linked_items
+    } else {
+        items::items
+    };
+    let mut items: Vec<Item> = collect(m.text, &parse, p.private, foreign);
     if !foreign && let Some(expand) = p.documentation {
         module_doc = expand(&module_doc);
         for item in &mut items {
