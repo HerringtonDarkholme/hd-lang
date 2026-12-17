@@ -2,12 +2,12 @@
 
 Tasks: suspension, `join!`, `race!`, timeouts, retries, and channels.
 
-- [`Layer`](#Layer): A configuration that wraps work and declares the resulting type.
-- [`apply`](#apply): Wraps work with a policy and invokes the returned function once.
-- [`race`](#race): Drives the tasks together and returns the first one's value; the losers are cancelled.
-- [`BlockOn`](#BlockOn): How a `block_on` drive ended: `Completed` with the suspension's value, or `Cancelled` or `Abandoned` when the suspension was cancelled and its cleanup ran to its end or was cut short.
-- [`block_on`](#block_on): Drives `s` from code that does not suspend, and returns how the drive ended.
-- [`CleanupEnd`](#CleanupEnd): How a job's cleanup ended: `Finished` when it ran to its end, `Abandoned` when a part of it was cut short.
+## Re-exports
+
+- [`Suspend`](#Suspend)
+
+## Structs
+
 - [`Backoff`](#Backoff): How many times to try, how long to wait, and the wait's cap.
 - [`TimedOut`](#TimedOut): The error when a TimeLimit deadline wins; cleanup says how the work’s cleanup ended.
 - [`TimeLimit`](#TimeLimit): A deadline configuration; wrapping Result work adds Clock and converts TimedOut into its error type.
@@ -18,6 +18,23 @@ Tasks: suspension, `join!`, `race!`, timeouts, retries, and channels.
 - [`Breaker`](#Breaker): Caller-owned state for a consecutive-failure circuit breaker.
 - [`Guard`](#Guard): A guard retaining shared mutable breaker state across applications.
 - [`Hedge`](#Hedge): A delay configuration for racing an immediate invocation against a later copy.
+- [`Sender`](#Sender): The sending handle of a channel; copies send into the same channel.
+- [`Receiver`](#Receiver): The receiving handle of a channel; copies receive from the same channel.
+
+## Enums
+
+- [`BlockOn`](#BlockOn): How a `block_on` drive ended: `Completed` with the suspension's value, or `Cancelled` or `Abandoned` when the suspension was cancelled and its cleanup ran to its end or was cut short.
+- [`CleanupEnd`](#CleanupEnd): How a job's cleanup ended: `Finished` when it ran to its end, `Abandoned` when a part of it was cut short.
+
+## Traits
+
+- [`Layer`](#Layer): A configuration that wraps work and declares the resulting type.
+
+## Functions
+
+- [`apply`](#apply): Wraps work with a policy and invokes the returned function once.
+- [`race`](#race): Drives the tasks together and returns the first one's value; the losers are cancelled.
+- [`block_on`](#block_on): Drives `s` from code that does not suspend, and returns how the drive ended.
 - [`retry`](#retry): Builds a retry configuration without acquiring a provider.
 - [`timeout`](#timeout): Builds a deadline configuration without starting work.
 - [`with_timeout`](#with_timeout): Places a deadline outside an inner policy.
@@ -25,10 +42,7 @@ Tasks: suspension, `join!`, `race!`, timeouts, retries, and channels.
 - [`guarded`](#guarded): Builds a guard retaining the caller's shared mutable breaker state.
 - [`hedged`](#hedged): Builds a hedge configuration without acquiring a clock or starting work.
 - [`map_join`](#map_join): Runs `work` on every item, at most `limit` at a time, and returns the values in item order.
-- [`Sender`](#Sender): The sending handle of a channel; copies send into the same channel.
-- [`Receiver`](#Receiver): The receiving handle of a channel; copies receive from the same channel.
 - [`channel`](#channel): A new channel that holds at most `capacity` items, as its two handles.
-- [`Suspend`](#Suspend)
 
 <a id="Layer"></a>
 ## `Layer`

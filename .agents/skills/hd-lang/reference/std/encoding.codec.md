@@ -2,7 +2,12 @@
 
 The parts the hex and base64 codecs share, such as `DecodeError`.
 
+## Enums
+
 - [`DecodeError`](#DecodeError): Why decoding failed: the kind, and the byte position.
+
+## Functions
+
 - [`zeroes`](#zeroes)
 
 <a id="DecodeError"></a>

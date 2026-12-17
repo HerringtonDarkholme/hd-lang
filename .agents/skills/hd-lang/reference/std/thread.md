@@ -2,8 +2,13 @@
 
 Scoped threads on one heap.
 
+## Structs
+
 - [`Scope`](#Scope): The threads of one `scope` call, whose closures may borrow for `'s`.
 - [`Handle`](#Handle): A thread a `Scope` started, which gives the value its closure returned.
+
+## Functions
+
 - [`scope`](#scope): Calls `code` with a new `Scope`, then waits for every thread it started, and gives what `code` returned.
 - [`background`](#background): Runs `code` on a new thread and gives the value it returned: the task waits for the thread, not the thread it runs on.
 

@@ -276,10 +276,76 @@ impl Page {
         let _ = writeln!(self.md, "{md}\n");
         self.html.push_str(&html::blocks(html));
     }
-    fn signature(&mut self, sig: &str) {
-        let _ = writeln!(self.md, "```hd\n{sig}\n```\n");
-        self.html
-            .push_str(&html::code_block(sig, Some("hd"), "sig"));
+    fn signature(&mut self, sig: &items::Signature, cx: &Cx<'_, '_>) {
+        let mut at = 0;
+        let mut md = String::new();
+        let mut html = String::new();
+        if let Some(links) = cx.links {
+            for range in &sig.types {
+                let path = &sig.text[range.clone()];
+                let Some((m, h)) = links.signature(path, &cx.site("md"), &cx.site("html")) else {
+                    continue;
+                };
+                let before = &sig.text[at..range.start];
+                md.push_str(&html::escape(before));
+                html.push_str(&html::highlight(before));
+                let _ = write!(
+                    md,
+                    "<a href=\"{}\">{}</a>",
+                    html::escape(&m),
+                    html::escape(path)
+                );
+                let _ = write!(
+                    html,
+                    "<a href=\"{}\">{}</a>",
+                    html::escape(&h),
+                    html::highlight(path)
+                );
+                at = range.end;
+            }
+        }
+        if at == 0 {
+            let _ = writeln!(self.md, "```hd\n{}\n```\n", sig.text);
+            self.html
+                .push_str(&html::code_block(&sig.text, Some("hd"), "sig"));
+        } else {
+            let rest = &sig.text[at..];
+            let _ = writeln!(
+                self.md,
+                "<pre><code class=\"language-hd\">{md}{}</code></pre>\n",
+                html::escape(rest)
+            );
+            let _ = writeln!(
+                self.html,
+                "<pre class=\"sig\"><code class=\"language-hd\">{html}{}</code></pre>",
+                html::highlight(rest)
+            );
+        }
+    }
+
+    /// Stable buckets in the order of cli.doc.sections. Keep detail
+    /// headings and their anchors independent of the summary list.
+    fn groups(&mut self, entries: impl Iterator<Item = (&'static str, Entry)>) {
+        let mut groups = HashMap::<_, Vec<Entry>>::default();
+        for (kind, row) in entries {
+            groups.entry(kind).or_default().push(row);
+        }
+        for (kind, title) in [
+            ("item", "Re-exports"),
+            ("module", "Modules"),
+            ("struct", "Structs"),
+            ("enum", "Enums"),
+            ("trait", "Traits"),
+            ("type", "Type Aliases"),
+            ("fn", "Functions"),
+            ("let", "Constants"),
+        ] {
+            if let Some(rows) = groups.get(kind) {
+                let _ = writeln!(self.md, "## {title}\n");
+                let _ = writeln!(self.html, "<h2>{title}</h2>");
+                self.links(rows);
+            }
+        }
     }
     /// A list of links to items and modules, each with its summary.
     fn links(&mut self, entries: &[Entry]) {
@@ -334,12 +400,12 @@ impl Page {
     }
     fn section(&mut self, level: usize, s: &Section, base: &str, cx: &mut Cx<'_, '_>) {
         let badge = (level == 2).then(|| {
-            let (group, badge) = kind_of(&s.signature);
+            let (group, badge) = kind_of(&s.signature.text);
             self.toc.push((group, s.anchor.clone()));
             badge
         });
         self.heading_with(level, "", &s.anchor, Some(&s.anchor), badge);
-        self.signature(&s.signature);
+        self.signature(&s.signature, cx);
         let doc = with_examples(&s.doc, &format!("{base}.{}", s.anchor), cx.counts);
         let (md, html) = cx.both(&doc);
         self.text(&md, &html);
@@ -359,17 +425,28 @@ struct Cx<'a, 'b> {
 }
 
 impl Cx<'_, '_> {
-    /// A documentation text with its links resolved, for the Markdown page
-    /// and for the HTML page.
-    fn both(&self, text: &str) -> (String, String) {
-        let Some(links) = self.links else {
-            return (text.to_owned(), text.to_owned());
-        };
-        let at = |ext| Site {
+    fn site(&self, ext: &'static str) -> Site<'_> {
+        Site {
             module: &self.module,
             dir: &self.dir,
             here: self.here.as_deref(),
             ext,
+        }
+    }
+
+    fn both(&self, text: &str) -> (String, String) {
+        self.in_module(text, &self.module)
+    }
+
+    /// A documentation text with its links resolved, for the Markdown page
+    /// and for the HTML page.
+    fn in_module(&self, text: &str, module: &str) -> (String, String) {
+        let Some(links) = self.links else {
+            return (text.to_owned(), text.to_owned());
+        };
+        let at = |ext| Site {
+            module,
+            ..self.site(ext)
         };
         (
             links.resolve(text, &at("md")),
@@ -400,7 +477,12 @@ fn module_page(
 ) -> (Page, String) {
     let parse = hd_syntax::parse(m.text.as_bytes());
     let mut module_doc = hd_syntax::module_doc_text(m.text, &parse.tokens);
-    let mut items: Vec<Item> = items::items(m.text, &parse, p.private, foreign);
+    let collect = if links.is_some() {
+        items::linked_items
+    } else {
+        items::items
+    };
+    let mut items: Vec<Item> = collect(m.text, &parse, p.private, foreign);
     if !foreign && let Some(expand) = p.documentation {
         module_doc = expand(&module_doc);
         for item in &mut items {
@@ -444,22 +526,21 @@ fn module_page(
     let doc = with_examples(&module_doc, &base, cx.counts);
     let (md, html) = cx.both(&doc);
     page.text(&md, &html);
-    let mut entries: Vec<_> = items
-        .iter()
-        .map(|it| {
-            let a = &it.section.anchor;
-            let (md, html) = cx.both(&summary(&it.section.doc));
+    let entries = items.iter().map(|it| {
+        let a = &it.section.anchor;
+        let (md, html) = cx.both(&summary(&it.section.doc));
+        (
+            kind_of(&it.section.signature.text).1,
             Entry {
                 code: a.clone(),
                 md_href: format!("#{a}"),
                 html_href: format!("#{a}"),
                 md,
                 html,
-            }
-        })
-        .collect();
-    entries.extend(reexports(p, ex, &cx, &full));
-    page.links(&entries);
+            },
+        )
+    });
+    page.groups(entries.chain(reexports(p, ex, &cx, &full)));
     for it in &items {
         page.html.push_str("<section class=\"item\">\n");
         page.section(2, &it.section, &base, &mut cx);
@@ -473,47 +554,71 @@ fn module_page(
     (page, summary(&module_doc))
 }
 
-/// The list entries of the items module `full` re-exports
-/// (`cli.doc.reexport`): each links to the declaring item, on its package
-/// page or in the standard library reference, and names it, with no
-/// signature or doc. One the run cannot document, as a dependency's, shows
-/// as code.
-fn reexports(p: &Package<'_>, ex: &Exports<'_>, cx: &Cx<'_, '_>, full: &str) -> Vec<Entry> {
+/// Link re-exports to the declaring page. Resolve names there, but
+/// relativize the links from the page displaying the summary
+/// (`cli.doc.reexport.summary`).
+fn reexports(
+    p: &Package<'_>,
+    ex: &Exports<'_>,
+    cx: &Cx<'_, '_>,
+    full: &str,
+) -> Vec<(&'static str, Entry)> {
     let below = format!("{}.", p.root);
     let mut out = Vec::new();
-    for (public, module, name, found) in ex.items(full) {
-        let at = |ext| Site {
-            module: full,
-            dir: &cx.dir,
-            here: cx.here.as_deref(),
-            ext,
+    for (code, path, summary) in ex.modules(full) {
+        let Some(local) = path.strip_prefix(&below) else {
+            continue;
         };
+        let stem = page_stem(local);
+        let (md, html) = cx.in_module(&summary, &path);
+        out.push((
+            "module",
+            Entry {
+                code,
+                md,
+                html,
+                md_href: links::href(&stem, None, &cx.site("md")),
+                html_href: links::href(&stem, None, &cx.site("html")),
+            },
+        ));
+    }
+    for (public, module, name, found) in ex.items(full) {
         let own = found && (module == p.root || module.starts_with(&below));
         let (md_href, html_href) = if own {
             let stem = page_stem(module.strip_prefix(&below).unwrap_or(""));
-            let href = |ext| links::href(&stem, Some(&name), &at(ext));
+            let href = |ext| links::href(&stem, Some(&name), &cx.site(ext));
             (href("md"), href("html"))
         } else {
             // A std item, by the path the reference documents it under.
-            let link =
-                stdref::link(p, ex, full, &public).or_else(|| stdref::link(p, ex, &module, &name));
-            let link = link.unwrap_or_default();
+            let link = ex
+                .reference(full, &public)
+                .or_else(|| ex.reference(&module, &name));
+            let link = link.map_or_default(|url| {
+                if cx.links.is_some() {
+                    stdref::published(&url)
+                } else {
+                    url
+                }
+            });
             (link.clone(), link)
         };
-        // A package item is named as `hd doc` names it, from `pkg`.
-        let shown = if own {
-            format!("pkg{}", &module[p.root.len()..])
+        let (kind, md, html) = if let Some((kind, summary)) = ex.summary(&module, &name) {
+            let (md, html) = cx.in_module(&summary, &module);
+            (kind, md, html)
         } else {
-            module
+            let tail = format!("re-export of `{module}.{name}`");
+            ("item", tail.clone(), tail)
         };
-        let tail = format!("re-export of `{shown}.{name}`");
-        out.push(Entry {
-            code: public,
-            md_href,
-            html_href,
-            md: tail.clone(),
-            html: tail,
-        });
+        out.push((
+            kind,
+            Entry {
+                code: public,
+                md_href,
+                html_href,
+                md,
+                html,
+            },
+        ));
     }
     out
 }

@@ -2,55 +2,66 @@
 
 HTTP: the host capability `Http`, `get!`, `Request`, `Response`, and the test provider `ScriptedHttp`.
 
-- [`HttpStatus`](#HttpStatus): A standard HTTP status or another numeric code.
-- [`HeaderName`](#HeaderName): A header name; equality and hashing use its lowercase wire name.
-- [`HeaderError`](#HeaderError)
+## Structs
+
 - [`Body`](#Body): A shared read-once message body: whole bytes, or a stream read in chunks.
 - [`BodySink`](#BodySink): The writing end of a pipe body.
 - [`BodyReader`](#BodyReader): A body read chunk by chunk: an upload, or a pipe body read by a test or a client.
-- [`BodyError`](#BodyError): A typed message-body read failure.
 - [`Headers`](#Headers): Ordered header pairs.
 - [`MultipartPart`](#MultipartPart): One named part of a buffered multipart/form-data message.
 - [`Multipart`](#Multipart): Ordered buffered multipart/form-data parts.
-- [`MultipartError`](#MultipartError): Why a buffered multipart message could not be built or read.
-- [`SameSite`](#SameSite): The SameSite policy of a response cookie.
 - [`Cookie`](#Cookie): A response cookie.
-- [`Method`](#Method): An HTTP method: a standard one, or `Other(name)`.
 - [`Request`](#Request): A request used for both incoming and outgoing messages.
 - [`CookieJar`](#CookieJar): Plain cookie data; time is supplied explicitly rather than read implicitly.
 - [`Client`](#Client): Sends through Http with one serializable jar and one Clock read per send.
 - [`Response`](#Response): A response used for both incoming and outgoing messages.
-- [`HttpError`](#HttpError): Why a request failed, including transport, content-decoding and response-size failures.
 - [`DnsResolver`](#DnsResolver): A validated list of literal DNS server addresses for a derived host provider.
-- [`dns_servers`](#dns_servers): Validates each server as a literal IPv4 or IPv6 address.
 - [`Certificate`](#Certificate): One PEM certificate that extends the host's trusted roots.
 - [`Identity`](#Identity): A PEM client certificate chain and its PEM private key, for mutual TLS.
-- [`HttpConfigError`](#HttpConfigError): Why a transport setting could not be constructed.
-- [`Http`](#Http): The host capability to send an HTTP request and complete with the whole response.
-- [`request_from_wire`](#request_from_wire): Host adapter: builds a public incoming message from its byte DTO.
-- [`response_to_wire`](#response_to_wire): Host adapter: validates fields, then claims the outgoing body once.
-- [`get`](#get): Sends a GET and checks its response for a 400–599 failure.
-- [`post`](#post)
 - [`ScriptedHttp`](#ScriptedHttp): A deterministic Http provider with queued replies and a log of received requests.
 - [`WireIdentity`](#WireIdentity): A wire request's PEM certificate chain and PEM private key.
 - [`WireRequest`](#WireRequest): The request bytes and transport settings exchanged with a host.
 - [`WireResponse`](#WireResponse): The response bytes exchanged with a host.
-- [`WireHttpError`](#WireHttpError): A host transport failure, including its typed payload.
-- [`WireHttp`](#WireHttp): The host-supplied HTTP transport over wire request and response values.
-- [`ServerError`](#ServerError): Why `serve!` stopped, or why a provider could not answer.
 - [`ServerLimits`](#ServerLimits): The server's bounds.
 - [`RequestId`](#RequestId): One request's identity: the provider's generation and a sequence number, so a late answer never reaches a later request.
 - [`Incoming`](#Incoming): An admitted request.
+- [`RequestProviders`](#RequestProviders): The outgoing providers a host binds for one request.
+- [`WireIncoming`](#WireIncoming): An admitted request in wire form.
+- [`ScriptedServer`](#ScriptedServer): The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
+
+## Enums
+
+- [`HttpStatus`](#HttpStatus): A standard HTTP status or another numeric code.
+- [`HeaderName`](#HeaderName): A header name; equality and hashing use its lowercase wire name.
+- [`HeaderError`](#HeaderError)
+- [`BodyError`](#BodyError): A typed message-body read failure.
+- [`MultipartError`](#MultipartError): Why a buffered multipart message could not be built or read.
+- [`SameSite`](#SameSite): The SameSite policy of a response cookie.
+- [`Method`](#Method): An HTTP method: a standard one, or `Other(name)`.
+- [`HttpError`](#HttpError): Why a request failed, including transport, content-decoding and response-size failures.
+- [`HttpConfigError`](#HttpConfigError): Why a transport setting could not be constructed.
+- [`WireHttpError`](#WireHttpError): A host transport failure, including its typed payload.
+- [`ServerError`](#ServerError): Why `serve!` stopped, or why a provider could not answer.
 - [`CancelReason`](#CancelReason): Why the provider asks a request to stop.
 - [`RequestEnd`](#RequestEnd): How a request ended: `Failed` tells the provider to cut a streamed body short, and `Abandoned` that a cleanup was cut short.
-- [`RequestProviders`](#RequestProviders): The outgoing providers a host binds for one request.
+- [`FormError`](spec/std/http.md): A typed query or form conversion failure.
+
+## Traits
+
+- [`Http`](#Http): The host capability to send an HTTP request and complete with the whole response.
+- [`WireHttp`](#WireHttp): The host-supplied HTTP transport over wire request and response values.
 - [`HttpServer`](#HttpServer): The server capability that `serve!` drives.
 - [`RequestInfo`](#RequestInfo): The context of the request being handled, which `serve!` provides to each handler call.
-- [`serve`](#serve): Serves requests with `handler` until the provider stops: at most `limits.concurrency` at once, each with its own `RequestInfo`.
-- [`WireIncoming`](#WireIncoming): An admitted request in wire form.
 - [`WireServer`](#WireServer): What a host implements so `serve!` runs on it.
-- [`ScriptedServer`](#ScriptedServer): The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
-- [`FormError`](spec/std/http.md): re-export of `std.url_internal.FormError`
+
+## Functions
+
+- [`dns_servers`](#dns_servers): Validates each server as a literal IPv4 or IPv6 address.
+- [`request_from_wire`](#request_from_wire): Host adapter: builds a public incoming message from its byte DTO.
+- [`response_to_wire`](#response_to_wire): Host adapter: validates fields, then claims the outgoing body once.
+- [`get`](#get): Sends a GET and checks its response for a 400–599 failure.
+- [`post`](#post)
+- [`serve`](#serve): Serves requests with `handler` until the provider stops: at most `limits.concurrency` at once, each with its own `RequestInfo`.
 
 <a id="HttpStatus"></a>
 ## `HttpStatus`

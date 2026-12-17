@@ -2,7 +2,12 @@
 
 The fact that a derived `Arbitrary` reads.
 
+## Structs
+
 - [`With`](#With): The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
+
+## Functions
+
 - [`with`](#with): Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.
 
 <a id="With"></a>

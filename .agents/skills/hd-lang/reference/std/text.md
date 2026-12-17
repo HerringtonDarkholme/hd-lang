@@ -2,14 +2,14 @@
 
 Text: the `string` methods, `join`, and `StringBuilder`.
 
-- [`r`](#r): The standard string prefix: raw text with the values' `Display` text interpolated, as in `r"cost $5"`.
-- [`interpolate`](#interpolate): Joins a template's pieces with the `Display` text of each value, which every literal function uses.
+## Re-exports
+
+- [`string`](#string)
+- [`char`](#char)
+
+## Structs
+
 - [`EscapeError`](#EscapeError): A template expression that is not well formed, at a byte position.
-- [`process_escapes`](#process_escapes): Reads one template expression's escapes: `\n`, `\t`, `\r`, `\u{...}`, `\"`, `\$`, `\\`, `\{`, and `\}`.
-- [`Utf8Error`](#Utf8Error): A malformed byte sequence given to `string::from_utf8`.
-- [`Parse`](#Parse): A type that reads itself from text: `parse` builds a `Self` from the whole text, or an `Error`.
-- [`ParseBoolError`](#ParseBoolError): Why `bool` text was refused: it was neither `true` nor `false`.
-- [`ParseCharError`](#ParseCharError): Why `char` text was refused: it was empty or held more than one character.
 - [`StringBuilder`](#StringBuilder): Joins many pieces of text by pushing them, cheaper than repeated concatenation.
 - [`Split`](#Split): A lazy cursor over the pieces from `string.split`.
 - [`RSplit`](#RSplit): A lazy cursor over pieces from the end of a string.
@@ -25,8 +25,22 @@ Text: the `string` methods, `join`, and `StringBuilder`.
 - [`RMatchIndices`](#RMatchIndices): A lazy cursor over literal match byte offsets and views, from the end.
 - [`RMatches`](#RMatches): A lazy cursor over non-overlapping literal source views, from the end.
 - [`EncodeUtf16`](#EncodeUtf16): The cursor of a string's `encode_utf16`: its UTF-16 code units in order.
-- [`string`](#string)
-- [`char`](#char)
+
+## Enums
+
+- [`Utf8Error`](#Utf8Error): A malformed byte sequence given to `string::from_utf8`.
+- [`ParseBoolError`](#ParseBoolError): Why `bool` text was refused: it was neither `true` nor `false`.
+- [`ParseCharError`](#ParseCharError): Why `char` text was refused: it was empty or held more than one character.
+
+## Traits
+
+- [`Parse`](#Parse): A type that reads itself from text: `parse` builds a `Self` from the whole text, or an `Error`.
+
+## Functions
+
+- [`r`](#r): The standard string prefix: raw text with the values' `Display` text interpolated, as in `r"cost $5"`.
+- [`interpolate`](#interpolate): Joins a template's pieces with the `Display` text of each value, which every literal function uses.
+- [`process_escapes`](#process_escapes): Reads one template expression's escapes: `\n`, `\t`, `\r`, `\u{...}`, `\"`, `\$`, `\\`, `\{`, and `\}`.
 
 <a id="r"></a>
 ## `r`

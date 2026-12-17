@@ -2,6 +2,8 @@
 
 `Set`, a set of distinct elements in its map's deterministic order.
 
+## Structs
+
 - [`Set`](#Set): A set holds distinct elements, in the order they were inserted.
 - [`SetIter`](#SetIter): The cursor of a borrowed set: its elements in the set's order.
 - [`SetIntoIter`](#SetIntoIter): The consuming cursor of a set: its elements in the set's order.

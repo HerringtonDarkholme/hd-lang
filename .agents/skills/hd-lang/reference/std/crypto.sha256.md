@@ -2,8 +2,13 @@
 
 The SHA-256 hash of bytes, per FIPS 180-4.
 
-- [`sha256`](#sha256): The 32-byte SHA-256 digest of `bytes`, as FIPS 180-4 defines it.
+## Structs
+
 - [`Sha256`](#Sha256): A SHA-256 computation fed in pieces: `update` adds bytes and `finish` returns the digest.
+
+## Functions
+
+- [`sha256`](#sha256): The 32-byte SHA-256 digest of `bytes`, as FIPS 180-4 defines it.
 
 <a id="sha256"></a>
 ## `sha256`

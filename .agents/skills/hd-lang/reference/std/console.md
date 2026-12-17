@@ -2,21 +2,32 @@
 
 The console: `println`, `eprintln`, standard input, and a recording provider for tests.
 
+## Structs
+
+- [`MemoryConsole`](#MemoryConsole): The recording `Console` provider: it keeps lossless bytes and text chunks for tests.
+- [`ScriptedInput`](#ScriptedInput): The deterministic `ConsoleInput` provider: it answers from a list of lines, with no host access.
+- [`TerminalSize`](#TerminalSize): The terminal's dimensions in character cells.
+- [`Stdin`](#Stdin): Standard input as a `Read` source, returned by `stdin()`.
+
+## Enums
+
+- [`ConsoleStream`](#ConsoleStream): The standard output, standard error, and standard input streams.
+- [`ConsoleError`](#ConsoleError): The console's heap-free errors: closed, not granted, or another failure code.
+
+## Traits
+
 - [`Console`](#Console): The host capability to write unchanged output text and error text.
 - [`ConsoleInput`](#ConsoleInput): The host capability to read a line of input.
+- [`StdinHandle`](#StdinHandle): The input's byte reader, as a provider's `stdin` returns it.
+
+## Functions
+
 - [`read_line`](#read_line): Returns the next line of input without its line ending, or `.None` at the end of input.
 - [`read_all`](#read_all): Returns all remaining input as text without newline translation.
-- [`MemoryConsole`](#MemoryConsole): The recording `Console` provider: it keeps lossless bytes and text chunks for tests.
 - [`println`](#println): Writes `value`'s `Display` text and a line ending to the `Console` provider that covers the call; it panics when the write fails.
 - [`print`](#print): Writes Display text without a newline to the covering Console provider; it panics when the write fails.
 - [`eprintln`](#eprintln): Like `println`, but it writes the line as error output.
 - [`eprint`](#eprint): Writes Display text to stderr without adding a newline.
-- [`ScriptedInput`](#ScriptedInput): The deterministic `ConsoleInput` provider: it answers from a list of lines, with no host access.
-- [`TerminalSize`](#TerminalSize): The terminal's dimensions in character cells.
-- [`ConsoleStream`](#ConsoleStream): The standard output, standard error, and standard input streams.
-- [`ConsoleError`](#ConsoleError): The console's heap-free errors: closed, not granted, or another failure code.
-- [`StdinHandle`](#StdinHandle): The input's byte reader, as a provider's `stdin` returns it.
-- [`Stdin`](#Stdin): Standard input as a `Read` source, returned by `stdin()`.
 - [`stdin`](#stdin): Returns the covering provider's input as a `Read` source of its exact bytes.
 - [`is_terminal`](#is_terminal): Whether the covering console stream is a terminal.
 - [`terminal_size`](#terminal_size): The covering provider's dimensions for the selected stream.

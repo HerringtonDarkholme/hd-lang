@@ -2,41 +2,55 @@
 
 What the compiler knows about code: domain markers, function facts, type identity and derivation.
 
-- [`Marker`](#Marker): A trait with no members that says what may cross into one kind of domain.
-- [`Send`](#Send): A value that may be copied, moved or lent to another thread of the same memory.
-- [`Sync`](#Sync): A value that threads may read at once: it holds no counted buffer, so reading it changes no count.
-- [`Wire`](#Wire): A value that crosses into separate memory as a self-contained tree.
-- [`facts_of`](#facts_of): The facts attached to the module-level function `f`; a compiler intrinsic.
-- [`Target`](#Target): The kind of declaration a fact value may be attached to.
+## Structs
+
 - [`Annotate`](#Annotate)
-- [`annotate`](#annotate): The `@annotate` decorator: it attaches an `Annotate` fact listing the target `kinds`.
-- [`Inspectable`](#Inspectable): The sealed trait of types with a runtime identity, which the compiler supplies.
 - [`TypeId`](#TypeId): The runtime identity of an inspectable type.
 - [`Facts`](#Facts): The facts attached to one type, member, variant, or module-level function, in source order.
 - [`Member`](#Member): What the compiler tells a template about one member: name, position, facts, doc comment, and shape.
 - [`VariantInfo`](#VariantInfo): What the compiler tells a template about one variant.
-- [`SelfRef`](#SelfRef): How a member or variant refers to the type being derived: `Absent`, `Optional`, or `Required`.
-- [`Field`](#Field): A member's handle: a reference to its `FieldRecord`, which holds its `Member` information plus the calls a template needs.
 - [`FieldRecord`](#FieldRecord): What a member's handle refers to: its `Member` information plus the calls a template needs.
-- [`Variant`](#Variant): A variant's handle: a reference to its `VariantRecord`, which holds its `VariantInfo` plus the check that a value holds it.
 - [`VariantRecord`](#VariantRecord): What a variant's handle refers to: its `VariantInfo` plus the check that a value holds it.
-- [`Key`](#Key): A found member's key: a reference to its `KeyRecord`.
 - [`KeyRecord`](#KeyRecord): What a member's key refers to: the member's information and target type.
-- [`Members`](#Members): The members of the type being derived: a reference to their `MembersRecord`.
 - [`MembersRecord`](#MembersRecord): What a member directory refers to: the members, which a template looks up by position or by a match.
+- [`FillsDefaults`](#FillsDefaults): A source implementation's fact: `build` fills each member that declares a default from that default.
+- [`Skips`](#Skips): A walker's, describer's, or source's fact: a member that carries a fact of type `F` is omitted.
+- [`Location`](#Location): Where a call begins in source: the file as diagnostics name it, and the 1-based line and column, counted in characters.
+- [`CallArg`](#CallArg): One argument of a call: its source text, where it starts and ends, and its name when it is a named argument.
+- `Cold`: Marks a function unlikely to be called: never copied, and called through the function table.
+
+## Enums
+
+- [`Target`](#Target): The kind of declaration a fact value may be attached to.
+- [`SelfRef`](#SelfRef): How a member or variant refers to the type being derived: `Absent`, `Optional`, or `Required`.
+- `InlineHint`: How the compiler copies calls of a function: `.Auto` prefers a copy, `.Always` asks for one at every call, `.Never` copies none.
+
+## Traits
+
+- [`Marker`](#Marker): A trait with no members that says what may cross into one kind of domain.
+- [`Send`](#Send): A value that may be copied, moved or lent to another thread of the same memory.
+- [`Sync`](#Sync): A value that threads may read at once: it holds no counted buffer, so reading it changes no count.
+- [`Wire`](#Wire): A value that crosses into separate memory as a self-contained tree.
+- [`Inspectable`](#Inspectable): The sealed trait of types with a runtime identity, which the compiler supplies.
 - [`Walker`](#Walker): The protocol that walks a value variant and member by member.
 - [`Describer`](#Describer): The protocol that describes a type variant and member by member, without a value.
 - [`Source`](#Source): The protocol that builds a value: it chooses a variant and supplies each member.
-- [`FillsDefaults`](#FillsDefaults): A source implementation's fact: `build` fills each member that declares a default from that default.
+
+## Type Aliases
+
+- [`Field`](#Field): A member's handle: a reference to its `FieldRecord`, which holds its `Member` information plus the calls a template needs.
+- [`Variant`](#Variant): A variant's handle: a reference to its `VariantRecord`, which holds its `VariantInfo` plus the check that a value holds it.
+- [`Key`](#Key): A found member's key: a reference to its `KeyRecord`.
+- [`Members`](#Members): The members of the type being derived: a reference to their `MembersRecord`.
+
+## Functions
+
+- [`facts_of`](#facts_of): The facts attached to the module-level function `f`; a compiler intrinsic.
+- [`annotate`](#annotate): The `@annotate` decorator: it attaches an `Annotate` fact listing the target `kinds`.
 - [`fills_defaults`](#fills_defaults): Marks a source implementation whose `build` fills each member that declares a default from it.
-- [`Skips`](#Skips): A walker's, describer's, or source's fact: a member that carries a fact of type `F` is omitted.
 - [`skips`](#skips): Marks a walker, describer, or source implementation that omits each member carrying a fact of type `F`.
-- [`Location`](#Location): Where a call begins in source: the file as diagnostics name it, and the 1-based line and column, counted in characters.
-- [`CallArg`](#CallArg): One argument of a call: its source text, where it starts and ends, and its name when it is a named argument.
-- `InlineHint`: re-export of `std.rt.hint.InlineHint`
-- `inline`: re-export of `std.rt.hint.inline`
-- `Cold`: re-export of `std.rt.hint.Cold`
-- `cold`: re-export of `std.rt.hint.cold`
+- `inline`: The `@inline` decorator: a bare `@inline` is `@inline(.Auto)`.
+- `cold`: The `@cold` decorator.
 
 <a id="Marker"></a>
 ## `Marker`

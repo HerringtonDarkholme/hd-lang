@@ -2,25 +2,36 @@
 
 Execution boundaries: homes, served functions, workers, and the HTTP adapters.
 
-- [`Remote`](#Remote): A marker for interface traits whose methods another target may run.
-- [`CrossError`](#CrossError): How one crossing failed.
-- [`Transport`](#Transport): Carries call frames to one home.
+## Structs
+
 - [`Session`](#Session): Who a call comes from, as the home verified it.
 - [`Rooted`](#Rooted): What a request factory returns: a root and the session of its caller.
 - [`Refused`](#Refused): Why a home turned a caller away before any call.
-- [`Reply`](#Reply): Every answer a home sends, before any application payload.
 - [`Home`](#Home): The objects one domain serves, and the request factory that gives each incoming call record `C` a root and a session.
+- [`LoopbackWorkers`](#LoopbackWorkers): Workers that answer in this instance, for tests: each crossing still encodes its captures, finds its closure by number and decodes its result.
+
+## Enums
+
+- [`CrossError`](#CrossError): How one crossing failed.
+- [`Reply`](#Reply): Every answer a home sends, before any application payload.
+
+## Traits
+
+- [`Remote`](#Remote): A marker for interface traits whose methods another target may run.
+- [`Transport`](#Transport): Carries call frames to one home.
+- [`Call`](#Call): One served function, such as a server action.
+- [`Workers`](#Workers): Separate instances of this program's module: each crossing runs a closure in another memory, so its captures and its result are `Wire`.
+- [`WorkerPort`](#WorkerPort): A worker instance's side of its host: the frames its parent sends, and their replies.
+
+## Functions
+
 - [`per_request`](#per_request): A home that builds a root and a session for each incoming call record, as a server does, so a root can hold its verified caller.
 - [`home`](#home): A home with one root and one peer, as a worker has.
-- [`Call`](#Call): One served function, such as a server action.
 - [`action`](#action): Serves `code` as a remote object of this domain's home.
 - [`http_transport`](#http_transport): A transport that posts each frame to `url` through `Http`.
 - [`http_handler`](#http_handler): Answers one HTTP request for `home`, as a server's handler: a caller its factory refuses is a 403, a body that cannot be read a 400, and every other request a 200 whose body is an encoded `Reply`.
-- [`Workers`](#Workers): Separate instances of this program's module: each crossing runs a closure in another memory, so its captures and its result are `Wire`.
 - [`worker_answer`](#worker_answer): Answers one crossing's frame in this instance: an encoded `Reply` that holds the closure's encoded result, or refuses another build (`OtherBuild`) and a frame naming no closure of this build or whose captures do not decode (`WrongHome`).
-- [`WorkerPort`](#WorkerPort): A worker instance's side of its host: the frames its parent sends, and their replies.
 - [`worker_serve`](#worker_serve): A worker instance's root, which its host runs from the export `hd.worker`: answers each frame its parent sends, in order.
-- [`LoopbackWorkers`](#LoopbackWorkers): Workers that answer in this instance, for tests: each crossing still encodes its captures, finds its closure by number and decodes its result.
 - [`step_run`](#step_run): Runs `code`, the step named `name`, in a new step instance, another instance of this program that the host starts for it, and returns its result.
 - [`step_serve`](#step_serve): A step instance's root, which its host runs from the export `hd.step` after `hd.init`: runs the frame `next` gives, and replies with an encoded `Reply` that holds the closure's encoded result, as `worker_answer` does.
 - [`step_running_key`](#step_running_key): The key of the step this instance runs, as its host gave it: empty outside a step instance, or where the host gives none.

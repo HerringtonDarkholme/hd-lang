@@ -12,3 +12,7 @@ impl Thing:
 ## Makes a thing called `thing`.
 pub fn make() -> Thing:
     Thing.new("thing")
+
+## Names a [`Thing`]. A second sentence stays on the declaration.
+pub trait Label:
+    fn label(self) -> string

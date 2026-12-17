@@ -1,9 +1,14 @@
 # Module `std.encoding.inline_keys`
 
-- [`InlineFactory`](#InlineFactory)
+## Structs
+
 - [`InlineFields`](#InlineFields)
 - [`InlineShape`](#InlineShape)
 - [`InlineCache`](#InlineCache)
+
+## Type Aliases
+
+- [`InlineFactory`](#InlineFactory)
 
 <a id="InlineFactory"></a>
 ## `InlineFactory`

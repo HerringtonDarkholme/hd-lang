@@ -2,12 +2,8 @@
 
 Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and parse errors.
 
-- [`Num`](#Num): The trait every built-in number type implements: ordered, displayable, and closed under `+`, `-`, `*`, `/`, and `%`.
-- [`Integer`](#Integer): The trait every built-in integer type implements: `Num` plus a total order, the bitwise operators, and the shifts.
-- [`Unsigned`](#Unsigned): The trait the built-in unsigned integer types implement: `Integer` plus the conversion an index takes.
-- [`Float`](#Float): Generic math and conversions for the built-in floating-point types.
-- [`ParseNumberError`](#ParseNumberError): Why number parsing failed: `Empty`, `InvalidDigit(position)`, or `OutOfRange`.
-- [`TryFromIntError`](#TryFromIntError): An integer conversion failed because the value is outside the destination type's range.
+## Re-exports
+
 - [`N`](#N)
 - [`i8`](#i8)
 - [`i16`](#i16)
@@ -20,6 +16,21 @@ Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and pa
 - [`u64`](#u64)
 - [`f64`](#f64)
 - [`f32`](#f32)
+
+## Structs
+
+- [`TryFromIntError`](#TryFromIntError): An integer conversion failed because the value is outside the destination type's range.
+
+## Enums
+
+- [`ParseNumberError`](#ParseNumberError): Why number parsing failed: `Empty`, `InvalidDigit(position)`, or `OutOfRange`.
+
+## Traits
+
+- [`Num`](#Num): The trait every built-in number type implements: ordered, displayable, and closed under `+`, `-`, `*`, `/`, and `%`.
+- [`Integer`](#Integer): The trait every built-in integer type implements: `Num` plus a total order, the bitwise operators, and the shifts.
+- [`Unsigned`](#Unsigned): The trait the built-in unsigned integer types implement: `Integer` plus the conversion an index takes.
+- [`Float`](#Float): Generic math and conversions for the built-in floating-point types.
 
 <a id="Num"></a>
 ## `Num`

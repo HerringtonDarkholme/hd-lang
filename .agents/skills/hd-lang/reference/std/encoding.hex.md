@@ -2,6 +2,8 @@
 
 Bytes as hex text, and back.
 
+## Functions
+
 - [`hex_encode`](#hex_encode): The bytes as lowercase hex text, two digits per byte.
 - [`hex_decode`](#hex_decode): Reads hex text into bytes, or returns the first error.
 

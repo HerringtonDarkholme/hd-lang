@@ -2,15 +2,26 @@
 
 Regular expressions in the RE2 subset.
 
-- [`escape`](#escape): Quote text for literal use in a regular expression.
+## Structs
+
 - [`Regex`](#Regex): A compiled regular expression: immutable, and every match runs in time linear in the text.
 - [`Match`](#Match): One match of a regex in a text.
 - [`Captures`](#Captures): The capture groups of one match: group 0 is the whole match.
-- [`RegexError`](#RegexError): Why a pattern failed to compile, a match was absent, or a group could not be decoded.
-- [`Replacer`](#Replacer): A template string or a stateful callback that appends a match's replacement.
 - [`Matches`](#Matches): A lazy cursor over non-overlapping matches, in source order.
 - [`CaptureMatches`](#CaptureMatches): A lazy cursor over capture groups, in source order.
 - [`Split`](#Split): A lazy cursor over the pieces between non-overlapping matches.
+
+## Enums
+
+- [`RegexError`](#RegexError): Why a pattern failed to compile, a match was absent, or a group could not be decoded.
+
+## Traits
+
+- [`Replacer`](#Replacer): A template string or a stateful callback that appends a match's replacement.
+
+## Functions
+
+- [`escape`](#escape): Quote text for literal use in a regular expression.
 
 <a id="escape"></a>
 ## `escape`

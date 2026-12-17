@@ -2,6 +2,8 @@
 
 Cryptography: digests, AES, authenticated ciphers and secure random bytes.
 
+## Structs
+
 - [`Digest`](#Digest): The result of a hash, as bytes.
 
 <a id="Digest"></a>

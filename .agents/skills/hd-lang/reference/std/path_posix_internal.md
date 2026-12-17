@@ -2,6 +2,8 @@
 
 Pure POSIX path operations, independent of the host's path dialect.
 
+## Functions
+
 - [`is_absolute`](#is_absolute)
 - [`join`](#join)
 - [`parent`](#parent)

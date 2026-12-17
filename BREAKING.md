@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd doc` groups module entries by kind and shows re-export summaries
+  (#3189). Markdown signatures with linked types use `<pre><code>`.
+  Readers that extract signatures should accept both HTML code blocks
+  and fenced `hd` blocks and use item anchors to find declarations.
+
 - Assigning through an alias of a Map with an exclusively borrowed
   element can now report “was read” instead of “was written” (#3188).
   The inlined probe encounters the conflict at its first read. Check

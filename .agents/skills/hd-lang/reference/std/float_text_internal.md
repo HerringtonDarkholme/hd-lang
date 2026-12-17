@@ -2,6 +2,8 @@
 
 Float text and float reading, private to std: `Display` for `f64` and `f32`, `to_fixed`, `to_precision`, and the rounding of `f64.parse`.
 
+## Functions
+
 - [`f64_text`](#f64_text): The Display text of an `f64` (r-types.display.float).
 - [`f32_text`](#f32_text): The Display text of an `f32`, with its own `f32` digits (r-types.display.width).
 - [`fixed_text`](#fixed_text): The `to_fixed` text of `value` (r-std-num.to-fixed.value): the multiple of 10^-places nearest its exact value, ties to even, the sign bit kept.

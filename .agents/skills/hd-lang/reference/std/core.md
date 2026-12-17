@@ -2,11 +2,16 @@
 
 The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name.
 
+## Traits
+
 - [`Copy`](#Copy): Marks a type whose values copy.
 - [`Clone`](#Clone): A type whose values `clone` duplicates.
 - [`Eq`](#Eq): The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.
 - [`Hasher`](#Hasher): A sink that hashes the bytes written to it; its methods change it through `&mut self`.
 - [`Hash`](#Hash): A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
+
+## Functions
+
 - [`bytes_len`](#bytes_len): The number of bytes in `text`.
 - [`bytes_mismatch`](#bytes_mismatch): The offset of the first differing byte, or the shorter length when one string is a prefix of the other.
 - [`char_scalar`](#char_scalar): The scalar value of `value`: a `char` is its scalar value at run time.

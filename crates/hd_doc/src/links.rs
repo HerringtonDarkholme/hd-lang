@@ -75,7 +75,7 @@ pub(crate) struct Links<'a> {
     p: &'a Package<'a>,
     scopes: HashMap<&'a str, HashMap<&'a str, &'a Named>>,
     /// The package's declarations by full module path.
-    decls: HashMap<String, Vec<Declared>>,
+    decls: HashMap<String, HashMap<String, Declared>>,
     /// The anchors each package page has.
     anchors: HashMap<String, HashSet<String>>,
     /// The dependencies' public items, by `module.name` and
@@ -115,7 +115,13 @@ impl<'a> Links<'a> {
                 })
                 .collect();
             anchors.insert(path.clone(), set);
-            decls.insert(path.clone(), items::declared(m.text, &parse));
+            decls.insert(
+                path.clone(),
+                items::declared(m.text, &parse)
+                    .into_iter()
+                    .map(|d| (d.name.clone(), d))
+                    .collect(),
+            );
             modules.insert(path);
         }
         let mut links = Self {
@@ -298,6 +304,27 @@ impl<'a> Links<'a> {
         }
     }
 
+    /// Signature paths are implicit. A type parameter or a private type
+    /// with no page is plain code and produces no broken-link finding.
+    pub(crate) fn signature(
+        &self,
+        name: &str,
+        md: &Site<'_>,
+        html: &Site<'_>,
+    ) -> Option<(String, String)> {
+        match self.walk(md.module, name) {
+            Outcome::Page {
+                stem,
+                anchor: Some(a),
+            } => Some((href(&stem, Some(&a), md), href(&stem, Some(&a), html))),
+            Outcome::Std(url) => {
+                let url = stdref::published(&url);
+                Some((url.clone(), url))
+            }
+            _ => None,
+        }
+    }
+
     /// NAME resolved from the scope of `module`.
     fn walk(&self, module: &str, name: &str) -> Outcome {
         let segs: Vec<&str> = name.split('.').collect();
@@ -352,7 +379,7 @@ impl<'a> Links<'a> {
 
     /// Where `name` of `module` stands: the item its `pub use` chain
     /// reaches (`module.pub-use.identity`), or the name as written.
-    /// A std name stays as written: `stdref::link` follows it, and falls
+    /// A std name stays as written: `Exports::reference` follows it, and falls
     /// back to the reference of the module it is named through.
     fn target(&self, module: &str, name: &str) -> At {
         if module.split('.').next() == Some("std") {
@@ -393,7 +420,8 @@ impl<'a> Links<'a> {
                     let item = member
                         .as_ref()
                         .map_or_else(|| name.clone(), |m| format!("{name}.{m}"));
-                    stdref::link(self.p, &self.ex, module, &item)
+                    self.ex
+                        .reference(module, &item)
                         .map_or(Outcome::Broken { private: false }, Outcome::Std)
                 }
                 At::Module(_) => Outcome::Broken { private: false },
@@ -449,11 +477,7 @@ impl<'a> Links<'a> {
                 name,
                 member,
             } => {
-                let Some(d) = self
-                    .decls
-                    .get(module)
-                    .and_then(|ds| ds.iter().find(|d| d.name == *name))
-                else {
+                let Some(d) = self.decls.get(module).and_then(|ds| ds.get(name)) else {
                     return Outcome::Broken { private: false };
                 };
                 let shown = |public: bool| public || self.p.private;

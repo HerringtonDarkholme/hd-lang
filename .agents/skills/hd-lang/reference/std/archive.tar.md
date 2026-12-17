@@ -2,11 +2,16 @@
 
 Tar streams, read and written in order.
 
-- [`Kind`](#Kind): What an entry is.
+## Structs
+
 - [`Header`](#Header): One entry's metadata.
-- [`TarError`](#TarError): Why a tar stream could not be read or written.
 - [`Archive`](#Archive): A tar stream read in order: `next!` moves to the next entry and returns its header; `read!` reads that entry's body.
 - [`Builder`](#Builder): A tar stream written in order.
+
+## Enums
+
+- [`Kind`](#Kind): What an entry is.
+- [`TarError`](#TarError): Why a tar stream could not be read or written.
 
 <a id="Kind"></a>
 ## `Kind`

@@ -70,10 +70,6 @@ pub fn slugify(title: string) -> string:
 type Ifaces = Vec<(String, Arc<[u8]>)>;
 type Scopes = Vec<(String, Vec<(String, Named)>)>;
 
-fn ifaces(sources: &[(&str, &str)]) -> Ifaces {
-    built(sources).0
-}
-
 /// The interfaces and module scopes of a package named `shop`.
 fn built(sources: &[(&str, &str)]) -> (Ifaces, Scopes) {
     let mut src = MemorySources::default();
@@ -224,13 +220,13 @@ fn items_signatures_members_impls_and_examples() {
     let pkg = file(&files, "pkg.md");
     let want = [
         "# Module `pkg`\n\nTools for the shop.\n\n",
-        "- [`Line`](#Line): A cart's line.\n- [`Show`](#Show): Shows a line.\n- [`total`](#total): Adds the prices of a cart.\n- [`Price`](#Price)\n\n",
+        "## Structs\n\n- [`Line`](#Line): A cart's line.\n\n## Traits\n\n- [`Show`](#Show): Shows a line.\n\n## Type Aliases\n\n- [`Price`](#Price)\n\n## Functions\n\n- [`total`](#total): Adds the prices of a cart.\n\n",
         "<a id=\"Line\"></a>\n## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",
         "- `impl Eq for Line` (derived)\n- `impl Show for Line`\n\n",
         "<a id=\"Line.name\"></a>\n### `Line.name`\n\n```hd\npub name: string\n```\n\nThe product.\n\n",
-        "<a id=\"Line.new\"></a>\n### `Line.new`\n\n```hd\npub fn new(name: string) -> Line\n```\n\nMakes a line.\n\nExample `doc pkg.Line.new[0]`:\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
+        "<a id=\"Line.new\"></a>\n### `Line.new`\n\n<pre><code class=\"language-hd\">pub fn new(name: string) -&gt; <a href=\"#Line\">Line</a></code></pre>\n\nMakes a line.\n\nExample `doc pkg.Line.new[0]`:\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
         "## `Show`\n\n```hd\npub trait Show:\n    fn show(self) -> string\n```\n",
-        "```hd\npub fn total(\n    prices: List[i32],\n) -> i32\n```\n\nAdds the prices\nof a cart. Then rounds.\n\nExample `doc pkg.total[0]`, Does not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
+        "<pre><code class=\"language-hd\">pub fn total(\n    prices: <a href=\"https://herringtondarkholme.github.io/hd-lang/spec/std/collections.html#r-std-collections.list.type\">List</a>[i32],\n) -&gt; i32</code></pre>\n\nAdds the prices\nof a cart. Then rounds.\n\nExample `doc pkg.total[0]`, Does not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
         "```hd\npub type Price = i32\n```\n",
     ];
     let mut at = 0;
@@ -272,7 +268,7 @@ fn private_items_and_members() {
 
 /// `hd doc NAME` over the same package as `site`.
 fn name(private: bool, name: &str) -> Result<String, Vec<String>> {
-    let ifaces = ifaces(&[("src/lib.hd", LIB), ("src/text.hd", TEXT)]);
+    let (ifaces, scopes) = built(&[("src/lib.hd", LIB), ("src/text.hd", TEXT)]);
     let modules = [
         Module {
             path: "text",
@@ -292,7 +288,7 @@ fn name(private: bool, name: &str) -> Result<String, Vec<String>> {
             modules: &modules,
             ifaces: &ifaces,
             private,
-            scopes: &[],
+            scopes: &scopes,
             deps: &[],
             std: &std,
             documentation: None,
@@ -431,6 +427,8 @@ const LINK_DEEP: &str = "\
 use pkg.{total}
 use pkg.cart
 use pkg.cart.{Cart}
+
+pub fn keep(value: cart.Cart) -> Cart: value
 ";
 
 fn link_files(private: bool) -> super::Rendered {
@@ -528,6 +526,18 @@ fn links_from_a_nested_module_page_climb_out() {
     let html = file(&out.files, "shop/deep.html");
     assert!(
         html.contains("<a href=\"../cart.html#Cart.add\">"),
+        "{html}"
+    );
+    assert!(
+        deep.contains("value: <a href=\"../cart.md#Cart\">cart.Cart</a>"),
+        "{deep}"
+    );
+    assert!(
+        deep.contains("-&gt; <a href=\"../cart.md#Cart\">Cart</a>"),
+        "{deep}"
+    );
+    assert!(
+        html.contains("<a href=\"../cart.html#Cart\"><span"),
         "{html}"
     );
     // `llms-full.txt` is read from the output directory.
@@ -731,7 +741,7 @@ fn std_names_follow_pub_use_not_child_modules() {
 fn a_std_module_page_lists_its_reexports() {
     let page = name(false, "std.hash").unwrap();
     assert!(
-        page.contains("- [`Hash`](spec/std/hash.md): re-export of `std.core.Hash`\n"),
+        page.contains("- [`Hash`](spec/std/hash.md): A type whose values write their hash bytes"),
         "{page}"
     );
     assert!(!page.contains("## `Hash`"), "{page}");
@@ -792,7 +802,7 @@ fn links_and_pages_follow_reexports() {
         "{pkg}"
     );
     assert!(
-        pkg.contains("- [`Renamed`](inner.md#Thing): re-export of `pkg.inner.Thing`\n"),
+        pkg.contains("- [`Renamed`](inner.md#Thing): A thing.\n"),
         "{pkg}"
     );
     assert!(out.broken.is_empty(), "{:?}", out.broken);
@@ -831,4 +841,26 @@ fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
     );
     // A page with no items has no outline.
     assert!(!file(&files, "index.html").contains("<aside"));
+}
+
+#[test]
+fn type_offsets_follow_members_and_skip_shadowed_parameters() {
+    let text = include_str!("../tests/fixtures/signature.hd");
+    let parse = hd_syntax::parse(text.as_bytes());
+    let items = super::items::linked_items(text, &parse, false, false);
+    let names = |it: &super::items::Item| {
+        let sig = &it.section.signature;
+        sig.types
+            .iter()
+            .map(|r| sig.text[r.clone()].to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&items[0]), ["Pair"]);
+    assert_eq!(names(&items[1]), ["T", "T"]);
+}
+
+#[test]
+fn kind_headings_are_not_named_items() {
+    let headings = super::lookup::headings("## Structs\n\n## `Structs`\n");
+    assert_eq!(headings, [(2, "Structs".to_owned(), 2)]);
 }

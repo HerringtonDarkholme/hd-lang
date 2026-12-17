@@ -1,17 +1,18 @@
 //! The documented items of one module, read from its source: each
 //! declaration's documentation through `hd_syntax::doc_text`, and its
-//! signature sliced from the source as written (`cli.doc.signature`), with
+//! signature sliced from the source as written (`cli.doc.signature.links`), with
 //! no body (`cli.doc.concise`) and the members the items table lists.
 
-use hd_base::TokenIdx;
+use hd_base::{HashMap, TokenIdx};
 use hd_syntax::{Decl, NodeRef, Parse, SyntaxKind, TokenBuf, TokenKind, doc_text};
+use std::ops::Range;
 
 /// One heading of a module page: an item (level 2) or a member (level 3).
 pub(crate) struct Section {
     /// The anchor, as `cli.test.doc.name` forms `<item>`: `slugify`,
     /// `Slug.new`.
     pub anchor: String,
-    pub signature: String,
+    pub signature: Signature,
     pub doc: String,
     /// The implementation heads of a type (`cli.doc.impls`).
     pub impls: Vec<String>,
@@ -25,9 +26,78 @@ pub(crate) struct Item {
     pub members: Vec<Section>,
 }
 
+#[derive(Default)]
+pub(crate) struct Signature {
+    pub text: String,
+    /// Named types in the displayed text, excluding locally bound parameters.
+    pub types: Vec<Range<usize>>,
+}
+
+impl Signature {
+    fn member(&mut self, member: &Self) {
+        let mut types = member.types.iter().peekable();
+        let mut start = 0;
+        for line in member.text.split('\n') {
+            self.text.push('\n');
+            if !line.is_empty() {
+                self.text.push_str("    ");
+            }
+            let shift = self.text.len() - start;
+            start += line.len() + 1;
+            while let Some(range) = types.next_if(|r| r.start < start) {
+                self.types.push(range.start + shift..range.end + shift);
+            }
+            self.text.push_str(line);
+        }
+    }
+}
+
+/// Index paths on the original tree, before removing bodies and private
+/// fields. Cost: one preorder walk, then one binary search per source
+/// slice and one visit per displayed name. In preorder each binder expires at the end of its declaration.
+fn type_ranges(text: &str, parse: &Parse) -> Vec<Range<usize>> {
+    let toks = &parse.tokens;
+    let mut ranges = Vec::new();
+    let mut bound = HashMap::<&str, usize>::default();
+    let mut scope = Vec::<(usize, &str)>::new();
+    for node in parse.tree.root().descendants() {
+        let first = node.first_token();
+        while let Some((_, name)) = scope.pop_if(|(end, _)| *end < first.idx()) {
+            if let Some(n) = bound.get_mut(name) {
+                *n -= 1;
+            }
+        }
+        for list in node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::GenericParameterList)
+        {
+            for t in list.children().filter_map(|param| param.name(toks)) {
+                let name = toks.text(t, text);
+                *bound.entry(name).or_default() += 1;
+                scope.push((node.last_token().idx(), name));
+            }
+        }
+        if node.kind() == SyntaxKind::NamedType
+            && bound.get(toks.text(first, text)).copied().unwrap_or(0) == 0
+        {
+            let path = node.direct_tokens().take_while(|&t| {
+                matches!(
+                    toks.kind(t),
+                    TokenKind::Ident | TokenKind::RawIdent | TokenKind::Dot
+                )
+            });
+            if let Some(last) = path.last() {
+                ranges.push(toks.start[first.idx()] as usize..toks.end[last.idx()] as usize);
+            }
+        }
+    }
+    ranges
+}
+
 struct Src<'a> {
     text: &'a str,
     toks: &'a TokenBuf,
+    types: Vec<Range<usize>>,
 }
 
 impl Src<'_> {
@@ -47,7 +117,7 @@ impl Src<'_> {
     }
     /// The source from the head to the `:` that opens the body, or to the
     /// node's end when it has none, as written.
-    fn signature(&self, node: NodeRef<'_>, with_colon: bool) -> String {
+    fn signature(&self, node: NodeRef<'_>, with_colon: bool) -> Signature {
         let head = Self::head(node);
         let end = match node.direct_token(self.toks, TokenKind::Colon) {
             Some(colon) if with_colon => self.end(colon),
@@ -56,22 +126,30 @@ impl Src<'_> {
         };
         self.slice(self.start(head), end)
     }
-    fn whole(&self, node: NodeRef<'_>) -> String {
+    fn whole(&self, node: NodeRef<'_>) -> Signature {
         self.slice(self.start(Self::head(node)), self.end(node.last_token()))
     }
     /// A slice whose later lines lose the indentation of its first line.
-    fn slice(&self, lo: usize, hi: usize) -> String {
+    fn slice(&self, lo: usize, hi: usize) -> Signature {
         let line_start = self.text[..lo].rfind('\n').map_or(0, |i| i + 1);
         let indent = lo - line_start;
-        let mut out = String::new();
-        for (i, line) in self.text[lo..hi.max(lo)].trim_end().split('\n').enumerate() {
-            if i > 0 {
-                out.push('\n');
-                let spaces = line.len() - line.trim_start_matches(' ').len();
-                out.push_str(&line[spaces.min(indent)..]);
-            } else {
-                out.push_str(line);
+        let mut out = Signature::default();
+        let mut start = lo;
+        let mut types = self.types[self.types.partition_point(|r| r.start < lo)..]
+            .iter()
+            .peekable();
+        for line in self.text[lo..hi.max(lo)].trim_end().split('\n') {
+            let end = start + line.len();
+            if start != lo {
+                out.text.push('\n');
+                start += indent.min(line.len() - line.trim_start_matches(' ').len());
             }
+            let shift = start - out.text.len();
+            while let Some(range) = types.next_if(|r| r.start < end) {
+                out.types.push(range.start - shift..range.end - shift);
+            }
+            out.text.push_str(&self.text[start..end]);
+            start = end + 1;
         }
         out
     }
@@ -107,20 +185,6 @@ impl Src<'_> {
     }
 }
 
-/// Indents every line of a member's text by four spaces.
-fn indented(text: &str) -> String {
-    text.lines()
-        .map(|l| {
-            if l.is_empty() {
-                String::new()
-            } else {
-                format!("    {l}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn members(node: NodeRef<'_>) -> Vec<NodeRef<'_>> {
     Decl::cast(node)
         .and_then(Decl::body)
@@ -134,13 +198,30 @@ fn members(node: NodeRef<'_>) -> Vec<NodeRef<'_>> {
 /// a type the module does not declare, as `impl string:` in std has for a
 /// built-in type, get a section for that type to stand under.
 pub(crate) fn items(text: &str, parse: &Parse, private: bool, foreign: bool) -> Vec<Item> {
+    collect(text, parse, private, foreign, Vec::new())
+}
+
+/// Only a renderer with resolution scopes needs the signature type spans.
+/// Indexing summaries and anchors skips the generic binding walk.
+pub(crate) fn linked_items(text: &str, parse: &Parse, private: bool, foreign: bool) -> Vec<Item> {
+    collect(text, parse, private, foreign, type_ranges(text, parse))
+}
+
+fn collect(
+    text: &str,
+    parse: &Parse,
+    private: bool,
+    foreign: bool,
+    types: Vec<Range<usize>>,
+) -> Vec<Item> {
     let s = Src {
         text,
         toks: &parse.tokens,
+        types,
     };
     let mut out: Vec<Item> = Vec::new();
     let mut methods: Vec<(String, Section)> = Vec::new();
-    let mut heads: Vec<(String, String, String)> = Vec::new();
+    let mut heads: Vec<(String, Signature, String)> = Vec::new();
     for node in parse.tree.root().children() {
         if node.kind() == SyntaxKind::ImplDecl {
             let found = inherent_methods(&s, node, private);
@@ -187,7 +268,7 @@ pub(crate) fn items(text: &str, parse: &Parse, private: bool, foreign: bool) -> 
 
 fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
     let mut member_sections = Vec::new();
-    let mut lines: Vec<String> = Vec::new();
+    let mut header = None;
     let mut omitted = false;
     for m in members(node) {
         let shown = match m.kind() {
@@ -206,7 +287,9 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
         } else {
             s.whole(m)
         };
-        lines.push(indented(&text));
+        header
+            .get_or_insert_with(|| s.signature(node, true))
+            .member(&text);
         let doc = s.doc(m);
         if let Some(member) = s.name(m).filter(|_| !doc.is_empty()) {
             member_sections.push(Section {
@@ -218,7 +301,10 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
         }
     }
     if omitted {
-        lines.push("    # private fields omitted".to_owned());
+        header
+            .get_or_insert_with(|| s.signature(node, true))
+            .text
+            .push_str("\n    # private fields omitted");
     }
     let kind = node.kind();
     let signature = match kind {
@@ -229,8 +315,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             |eq| s.slice(s.start(Src::head(node)), s.start(eq)),
         ),
         SyntaxKind::TypeDecl => s.whole(node),
-        _ if lines.is_empty() => s.signature(node, false),
-        _ => format!("{}\n{}", s.signature(node, true), lines.join("\n")),
+        _ => header.unwrap_or_else(|| s.signature(node, false)),
     };
     let is_type = matches!(
         kind,
@@ -292,6 +377,7 @@ pub(crate) fn declared(text: &str, parse: &Parse) -> Vec<Declared> {
     let s = Src {
         text,
         toks: &parse.tokens,
+        types: Vec::new(),
     };
     let mut out: Vec<Declared> = Vec::new();
     let mut methods: Vec<(String, String, bool)> = Vec::new();

@@ -2,6 +2,8 @@
 
 The methods of `Result[T, E]`.
 
+## Re-exports
+
 - [`Result`](#Result)
 
 <a id="Result"></a>

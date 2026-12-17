@@ -2,6 +2,8 @@
 
 Code helpers that DEFLATE's encoder and decoder share.
 
+## Functions
+
 - [`code_order`](#code_order)
 - [`reverse`](#reverse)
 

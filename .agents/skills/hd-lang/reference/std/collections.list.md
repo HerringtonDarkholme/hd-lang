@@ -2,16 +2,21 @@
 
 `List`, a uniquely owned growable list that may hold non-copyable elements.
 
+## Structs
+
 - [`List`](#List): A uniquely owned growable list that may hold non-copyable elements.
-- [`counts`](#counts): The elements that occur in `items`, each with how many times it occurs.
 - [`ListSplice`](#ListSplice): A cursor that drains a list range and, when dropped, puts the replacement items in its place.
 - [`ChunksExact`](#ChunksExact): A cursor over full-sized spans of a list, with a separate short tail.
 - [`ListIter`](#ListIter): A cursor that borrows a `List` and yields its elements by reference.
 - [`ListIterMut`](#ListIterMut): A cursor that borrows a `List` mutably and yields a writable reference to each element.
 - [`ListDrain`](#ListDrain): A borrowing cursor that moves a list range out and restores the remaining tail on drop.
 - [`ListIntoIter`](#ListIntoIter): The consuming cursor of a `List`; it moves the elements out in order.
+
+## Functions
+
+- [`counts`](#counts): The elements that occur in `items`, each with how many times it occurs.
 - [`list_extend_run`](#list_extend_run): Moves the run's items in at the end of `items` with one reservation and one copy.
-- [`collection_capacity_sum`](spec/std/iter.md): re-export of `std.rt.bytes.collection_capacity_sum`
+- [`collection_capacity_sum`](spec/std/iter.md)
 
 <a id="List"></a>
 ## `List`

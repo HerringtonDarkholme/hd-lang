@@ -2,11 +2,19 @@
 
 URI references (RFC 3986): parsing, components, and percent-encoding.
 
+## Structs
+
+- [`Url`](#Url): Parsed URI reference.
+
+## Enums
+
 - [`UrlError`](#UrlError)
+- [`UrlComponent`](spec/std/url.md): The URI context whose permitted delimiters the text encoder retains.
+
+## Functions
+
 - [`encode_component`](#encode_component): Percent-encodes UTF-8 text for the required URI component.
 - [`decode_component`](#decode_component): Strictly decodes percent escapes as UTF-8; a literal plus stays a plus.
-- [`Url`](#Url): Parsed URI reference.
-- [`UrlComponent`](spec/std/url.md): re-export of `std.url_internal.UrlComponent`
 
 <a id="UrlError"></a>
 ## `UrlError`

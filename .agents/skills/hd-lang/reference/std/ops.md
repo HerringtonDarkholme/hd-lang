@@ -2,11 +2,25 @@
 
 Operators: the operator and index traits, and the range types.
 
+## Structs
+
 - [`NumSuffix`](#NumSuffix)
-- [`num_suffix`](#num_suffix): Returns the `@num_suffix` marker for a suffix function of that signature.
 - [`StrPrefix`](#StrPrefix)
-- [`str_prefix`](#str_prefix): Returns the `@str_prefix` marker for a prefix function of that signature.
 - [`Template`](#Template): The pieces of a string prefix's literal: the raw parts and the values between them, which the compiler recognizes by its qualified name.
+- [`DeferGuard`](#DeferGuard): A guard registered by `defer`; its action runs when the calling scope exits.
+- [`ScopeGuard`](#ScopeGuard): A guard that runs `action` when a `using` binding of it ends.
+- [`Range`](#Range): The range `a..b` or `a..=b`: a lower and an upper bound.
+- [`RangeFrom`](#RangeFrom): The range `a..`: a lower bound and no end.
+- [`RangeTo`](#RangeTo): The range `..b` or `..=b`: an upper bound and no start.
+- [`RangeFull`](#RangeFull): The range `..`: the whole extent.
+- [`RangeIter`](#RangeIter): The cursor of a range's `into_iter`: the integers from its start up to its end.
+- [`RangeFromIter`](#RangeFromIter): The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
+- [`RangeStepBy`](#RangeStepBy): The lazy cursor of `Range.step_by`: one value every `step` integers.
+- [`RangeFromStepBy`](#RangeFromStepBy): The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
+- [`DefaultVariant`](#DefaultVariant)
+
+## Traits
+
 - [`Add`](#Add): The trait of the `+` operator: `a + b` is the call `Add::add(a, b)`.
 - [`Sub`](#Sub): The trait of the binary `-` operator: `a - b` is the call `Sub::sub(a, b)`.
 - [`Mul`](#Mul): The trait of the `*` operator: `a * b` is the call `Mul::mul(a, b)`.
@@ -27,26 +41,20 @@ Operators: the operator and index traits, and the range types.
 - [`Disposable`](#Disposable): A value that releases what it holds synchronously when a `using` binding of it ends.
 - [`AsyncDisposable`](#AsyncDisposable): A value that releases what it holds when a `using!` binding of it ends.
 - [`AutoClosing`](#AutoClosing): Marks a guard-like value that an `@auto_closing` call registers immediately.
-- [`DeferGuard`](#DeferGuard): A guard registered by `defer`; its action runs when the calling scope exits.
-- [`defer`](#defer): Registers `action` to run when the calling scope exits.
-- [`ScopeGuard`](#ScopeGuard): A guard that runs `action` when a `using` binding of it ends.
-- [`on_exit`](#on_exit): Builds a scope guard whose cleanup runs `action`.
-- [`Range`](#Range): The range `a..b` or `a..=b`: a lower and an upper bound.
-- [`RangeFrom`](#RangeFrom): The range `a..`: a lower bound and no end.
-- [`RangeTo`](#RangeTo): The range `..b` or `..=b`: an upper bound and no start.
-- [`RangeFull`](#RangeFull): The range `..`: the whole extent.
-- [`RangeIter`](#RangeIter): The cursor of a range's `into_iter`: the integers from its start up to its end.
-- [`RangeFromIter`](#RangeFromIter): The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
-- [`RangeStepBy`](#RangeStepBy): The lazy cursor of `Range.step_by`: one value every `step` integers.
-- [`RangeFromStepBy`](#RangeFromStepBy): The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
 - [`Default`](#Default): A type's default value, which `T::default()` returns.
-- [`DefaultVariant`](#DefaultVariant)
-- [`default`](#default): The marker function of `@default`: it attaches a `DefaultVariant` fact to the variant.
 - [`Tuple`](#Tuple): The empty sealed marker trait that every tuple type implements, `()` and `(A,)` included.
 - [`FnMut`](#FnMut): The static-dispatch trait implemented by every function value, for a callee that may change its captures.
 - [`Fn`](#Fn): The static-dispatch trait for a function value that changes none of its captures; it extends `FnMut`.
-- [`Copy`](spec/std/ops.md): re-export of `std.core.Copy`
-- [`Clone`](spec/std/ops.md): re-export of `std.core.Clone`
+- [`Copy`](spec/std/ops.md): Marks a type whose values copy.
+- [`Clone`](spec/std/ops.md): A type whose values `clone` duplicates.
+
+## Functions
+
+- [`num_suffix`](#num_suffix): Returns the `@num_suffix` marker for a suffix function of that signature.
+- [`str_prefix`](#str_prefix): Returns the `@str_prefix` marker for a prefix function of that signature.
+- [`defer`](#defer): Registers `action` to run when the calling scope exits.
+- [`on_exit`](#on_exit): Builds a scope guard whose cleanup runs `action`.
+- [`default`](#default): The marker function of `@default`: it attaches a `DefaultVariant` fact to the variant.
 
 <a id="NumSuffix"></a>
 ## `NumSuffix`

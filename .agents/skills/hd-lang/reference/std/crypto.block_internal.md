@@ -2,8 +2,13 @@
 
 The block-hash framing that `std.crypto`'s digests share.
 
-- [`BlockState`](#BlockState): A digest's chaining value and compression function.
+## Structs
+
 - [`BlockHash`](#BlockHash): A hash computation over state `S` that takes its input in pieces.
+
+## Traits
+
+- [`BlockState`](#BlockState): A digest's chaining value and compression function.
 
 <a id="BlockState"></a>
 ## `BlockState`

@@ -2,19 +2,30 @@
 
 The URI and form implementation that `std.url` and `std.http` share.
 
+## Structs
+
+- [`ClientUrl`](#ClientUrl)
+
+## Enums
+
 - [`FormError`](#FormError): A typed query or form conversion failure.
+- [`UrlComponent`](#UrlComponent): The URI context whose permitted delimiters the text encoder retains.
+
+## Traits
+
+- [`UrlWire`](#UrlWire)
+
+## Functions
+
 - [`message_form_encode`](#message_form_encode)
 - [`message_form_decode`](#message_form_decode)
 - [`message_form_parse`](#message_form_parse)
-- [`UrlComponent`](#UrlComponent): The URI context whose permitted delimiters the text encoder retains.
 - [`url_encode_component`](#url_encode_component)
 - [`url_prepare_path`](#url_prepare_path)
 - [`url_decode_component`](#url_decode_component)
 - [`url_host_valid`](#url_host_valid)
 - [`url_ipv6`](#url_ipv6)
 - [`url_ipv4`](#url_ipv4)
-- [`UrlWire`](#UrlWire)
-- [`ClientUrl`](#ClientUrl)
 - [`client_url_parts`](#client_url_parts)
 - [`redirect_url`](#redirect_url)
 - [`url_invalid_message`](#url_invalid_message)

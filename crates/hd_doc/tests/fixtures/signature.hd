@@ -1,0 +1,4 @@
+pub trait View[T]:
+    fn show[U](self, value: Pair[T, U]) -> T
+
+pub fn outer(value: T) -> T: value

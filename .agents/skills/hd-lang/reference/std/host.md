@@ -2,25 +2,36 @@
 
 The host: the capabilities `Env`, `Sys` and `Signals`, their helpers, and test providers.
 
-- [`Signal`](#Signal): A portable operating-system notification.
-- [`Signals`](#Signals): The host capability to await the next notification of one kind.
+## Structs
+
 - [`ScriptedSignals`](#ScriptedSignals): The deterministic Signals provider: each kind has its own scripted supply.
+- [`ScriptedEnv`](#ScriptedEnv): The deterministic `Env` provider: a fixed map of variables, with no host access.
+- [`ScriptedSys`](#ScriptedSys): The deterministic Sys provider: mapped facts and lexical absolute resolution.
+- [`SplitPaths`](#SplitPaths): The lazy cursor over a PATH string, retaining empty entries.
+
+## Enums
+
+- [`Signal`](#Signal): A portable operating-system notification.
+- [`HostError`](#HostError): Why a host read failed, including a variable that could not be parsed.
+
+## Traits
+
+- [`Signals`](#Signals): The host capability to await the next notification of one kind.
 - [`Env`](#Env): The host capability to read the process's environment variables.
+- [`Sys`](#Sys): The host capability to read system facts and instance locations.
+
+## Functions
+
 - [`env`](#env): The value of the environment variable `name`, in `.Some`, or `.None` when it is not set.
 - [`vars`](#vars): Returns the covering provider's current environment pairs as an owned list.
 - [`env_as`](#env_as): The value of the environment variable `name` read as a `T`: `.None` when unset, an error naming the variable when unreadable.
 - [`env_decode`](#env_decode): Reads a record from its declared environment variables through Deserialize.
-- [`HostError`](#HostError): Why a host read failed, including a variable that could not be parsed.
-- [`ScriptedEnv`](#ScriptedEnv): The deterministic `Env` provider: a fixed map of variables, with no host access.
-- [`Sys`](#Sys): The host capability to read system facts and instance locations.
 - [`current_dir`](#current_dir): Returns the guest instance's logical working directory.
 - [`current_exe`](#current_exe): Returns the native hd launcher's path, rather than a Node or guest module path.
 - [`home_dir`](#home_dir): Returns the user home directory selected by the covering Env and Sys providers.
 - [`config_dir`](#config_dir): Returns the user configuration root without creating it.
 - [`cache_dir`](#cache_dir): Returns the user cache root without creating it.
 - [`temp_dir`](#temp_dir): Returns the directory for temporary files, read from the environment, without creating or checking it.
-- [`ScriptedSys`](#ScriptedSys): The deterministic Sys provider: mapped facts and lexical absolute resolution.
-- [`SplitPaths`](#SplitPaths): The lazy cursor over a PATH string, retaining empty entries.
 - [`split_paths`](#split_paths): Splits PATH using the runtime platform's delimiter and quoting rules.
 - [`join_paths`](#join_paths): Joins PATH entries, reporting components that cannot be represented.
 

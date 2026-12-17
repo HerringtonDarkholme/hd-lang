@@ -1223,6 +1223,8 @@ A module's page looks like this, in Markdown:
 # Module `text`
 Text helpers for URLs and titles.
 
+## Functions
+
 - [`slugify`](#slugify): Turns a title into a URL slug.
 
 <a id="slugify"></a>
@@ -1260,7 +1262,7 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 14. r[cli.doc.items] `hd doc` documents each `pub` item of every module under the source root, with the `pub` members of each, as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
 15. r[cli.doc.private] `--private` also documents the private items and members. It applies to the package only, and to `hd doc NAME` as to the pages.
 16. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
-17. r[cli.doc.reexport] A `pub use` of a module is listed under that module, with a link to the page of the module that declares the item. It copies no signature and no doc, since the item keeps its [identity](../lang/10-modules.md#r-module.pub-use.identity).
+17. r[cli.doc.reexport.summary] A module lists each item it re-exports once under the declaring item's kind, with its public name, a link to the declaration and the declaration's [summary](#r-cli.doc.summary). The signature and full documentation stay with the [declaration](../lang/10-modules.md#r-module.pub-use.identity). A publicly exposed child module appears under Modules with its summary and a link to its page. A target without source appears under Re-exports as code with its path.
 
 For example, `## @include("docs/cart-guide.md")` includes a package's cart guide.
 `## @include("../outside.md")` is invalid. Error: `doc-include`.
@@ -1315,11 +1317,14 @@ build/doc/llms.txt        # the index for agents
 2. r[cli.doc.summary] An item's **summary** is the first sentence of its documentation, or empty when it has none. The sentence ends at the first `.`, `!` or `?` followed by whitespace or the end of the first paragraph, outside any code span. A backtick run that no later run of the same length closes is plain text, as in CommonMark.
 3. r[cli.doc.item] Each item has a second-level heading with its name in code, and each member a third-level heading with `Type.member` in code. Below the heading come the signature, the documentation, and the examples.
 4. r[cli.doc.anchor] An item's anchor is its item name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms `<item>`, such as `slugify` or `Slug.new`.
-5. r[cli.doc.signature] A signature is the source text of the declaration, copied as written, in a fenced block whose info string is `hd`.
+5. r[cli.doc.signature.links] A signature copies the declaration as written and links each type name that resolves in the [item's scope](#r-cli.doc.link.scope) in both Markdown and HTML, by [Links](#r-cli.doc.link.resolved). [Dependency names](#r-cli.doc.link.external) and names without a documented target stay plain. Markdown uses a `<pre><code class="language-hd">` block for a signature with links and a fenced `hd` block otherwise.
 6. r[cli.doc.impls] A type lists the traits it implements, one line for each implementation head. That includes implementations in other modules of the package. A derived implementation is marked `(derived)`.
 7. r[cli.doc.concise] A page holds no function body and no navigation text.
 8. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block. The word `Example` and the doc test's name in code, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, come before the block.
 9. r[cli.doc.example.compile-fail] A compile-fail doc test is labelled `Does not compile (CODE)`, with its error code, and its block keeps the `# error: CODE` line.
+10. r[cli.doc.sections] A module's item list groups entries under these headings in order, skipping empty groups: Re-exports, Modules, Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`).
+
+Here `Cart` comes from a dependency.
 
 ```sh
 # shop/cart.md, the page of module shop.cart:

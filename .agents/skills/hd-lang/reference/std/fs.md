@@ -2,27 +2,39 @@
 
 Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the test provider `MemoryFs`.
 
-- [`FsError`](#FsError): Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
-- [`EntryKind`](#EntryKind): The classified type of a filesystem entry, keeping regular and special files distinct.
+## Structs
+
 - [`FileId`](#FileId): An opaque filesystem identity for equality and hashing, when a provider can report one.
 - [`Entry`](#Entry): The value that describes one file system entry.
-- [`FsRead`](#FsRead): The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
 - [`FileTimes`](#FileTimes): Selects which file timestamps to change; unset fields are preserved.
-- [`File`](#File): A closable file with selected read/write access; aliases share its cursor and close state.
-- [`open`](#open): Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
 - [`OpenOptions`](#OpenOptions): Options for opening one read/write file through `FsWrite`.
+- [`TempDir`](#TempDir): A fresh temporary directory whose original tree is removed by `using!`.
+- [`TempFile`](#TempFile): A named temporary file; disposal closes its original handle and removes its temporary storage.
+- [`MemoryFs`](#MemoryFs): The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.
+
+## Enums
+
+- [`FsError`](#FsError): Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
+- [`EntryKind`](#EntryKind): The classified type of a filesystem entry, keeping regular and special files distinct.
+- [`CopyTreeError`](#CopyTreeError): A filesystem failure, or a destination inside the source tree.
+
+## Traits
+
+- [`FsRead`](#FsRead): The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
+- [`File`](#File): A closable file with selected read/write access; aliases share its cursor and close state.
 - [`FsWrite`](#FsWrite): The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
 - [`FileWriter`](#FileWriter): A file opened for writing: a `Write` sink and a closable handle that a `using!` binding disposes.
+
+## Functions
+
+- [`open`](#open): Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
 - [`create`](#create): Creates the file at `path`, or empties it, and opens it for writing in chunks, through the covering `FsWrite` provider.
-- [`TempDir`](#TempDir): A fresh temporary directory whose original tree is removed by `using!`.
 - [`temp_dir`](#temp_dir): Atomically creates a fresh directory under the provider's temporary root.
-- [`TempFile`](#TempFile): A named temporary file; disposal closes its original handle and removes its temporary storage.
 - [`temp_file`](#temp_file): Creates a fresh named read/write temporary file through the current provider.
 - [`remove_dir_all`](#remove_dir_all): Removes a tree through the covering filesystem provider without following links.
 - [`read_text`](#read_text): Returns the whole content of the file at `path` as a string.
 - [`write_text`](#write_text): Creates the file at `path`, or replaces its whole content.
 - [`copy`](#copy): Copies a file through the covering provider without reading its bytes into the program.
-- [`CopyTreeError`](#CopyTreeError): A filesystem failure, or a destination inside the source tree.
 - [`copy_dir_all`](#copy_dir_all): Copies a tree into a new root, preserving symbolic links and leaving partial results on failure.
 - [`read_bytes`](#read_bytes): Returns the whole content of the file at `path` as bytes.
 - [`list_dir`](#list_dir): Returns one `Entry` for each entry of the directory at `path`.
@@ -45,7 +57,6 @@ Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the 
 - [`canonicalize`](#canonicalize): Returns the absolute path of `path` with every symlink, `.` and `..` resolved, as `realpath` does.
 - [`walk`](#walk): Returns every entry below `root`, depth first, each directory's entries ordered by path text and a directory before its contents.
 - [`glob`](#glob): Returns the paths that match `pattern`, ordered by path text, with `*`, `?`, `[...]` inside a component and `**` for any number of directories.
-- [`MemoryFs`](#MemoryFs): The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.
 
 <a id="FsError"></a>
 ## `FsError`

@@ -2,9 +2,14 @@
 
 `Span` and `SpanMut`, live views of a list's elements.
 
+## Structs
+
 - [`Span`](#Span): A read-only live view of a list.
 - [`SpanMut`](#SpanMut): A mutable live view of a list.
 - [`SpanIter`](#SpanIter): The cursor of a span's `iter`: the span's elements in order, each borrowed from its list.
+
+## Functions
+
 - [`list_span`](#list_span)
 - [`list_span_mut`](#list_span_mut)
 

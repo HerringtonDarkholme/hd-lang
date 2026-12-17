@@ -2,27 +2,41 @@
 
 Processes: exit status, subprocesses through `Command`, and the test provider `ScriptedProcess`.
 
-- [`ExitCode`](#ExitCode): The exit status a `main` returns: a small integer the process exits with.
-- [`Termination`](#Termination): What a `main` may return: `void`, an `ExitCode`, or a `Result` whose error is reported.
+## Structs
+
 - [`ProcessOutput`](#ProcessOutput): What `run!` returns for a started program: its output, exit status, and program name.
 - [`ProcessOutputBytes`](#ProcessOutputBytes): A captured process result whose output bytes have not been decoded as UTF-8.
-- [`ProcessError`](#ProcessError): Why a program did not start: not found or denied (each naming the program), not granted, or another reason with a message.
-- [`Stdio`](#Stdio): A command stream destination: inherited, discarded, appended, piped, or standard error merged into standard output.
 - [`StdioSource`](#StdioSource): An opaque routed host resource, constructed through Stdio.
 - [`Command`](#Command): A program to start with its arguments, environment, working directory, and standard input.
+- [`Child`](#Child): A running child process.
+- [`ScriptedProcess`](#ScriptedProcess): The deterministic `Process` provider: it answers each program from queued results and records each command, with no host access.
+- [`ScriptedChild`](#ScriptedChild): One scripted child for `spawn!`: what it writes to each pipe, then how it ends.
+- [`SpawnRecord`](#SpawnRecord): What the fake saw of one spawned child: its command, the bytes written to its standard input, and how it ended.
+
+## Enums
+
+- [`ProcessError`](#ProcessError): Why a program did not start: not found or denied (each naming the program), not granted, or another reason with a message.
+- [`Stdio`](#Stdio): A command stream destination: inherited, discarded, appended, piped, or standard error merged into standard output.
+- [`ChildEnd`](#ChildEnd): How a scripted child's life ended, as a test reads it back.
+
+## Traits
+
+- [`Termination`](#Termination): What a `main` may return: `void`, an `ExitCode`, or a `Result` whose error is reported.
 - [`Process`](#Process): The host capability to start a program, and wait for it to exit.
 - [`ChildProcess`](#ChildProcess): The provider's handle of one started child, which `Child` owns.
 - [`ChildStdin`](#ChildStdin): A child's standard input pipe: a `Write` sink; `close` ends the child's input.
 - [`ChildOutput`](#ChildOutput): A child's standard output or error pipe: a `Read` source, empty at the child's end of output.
-- [`Child`](#Child): A running child process.
+
+## Type Aliases
+
+- [`ExitCode`](#ExitCode): The exit status a `main` returns: a small integer the process exits with.
+
+## Functions
+
 - [`status`](#status): Runs a command with its configured standard streams and returns its exit status.
 - [`id`](#id): Returns the current process id through the covering Process provider.
 - [`which`](#which): Resolves a program through the covering Process provider without starting it.
 - [`run`](#run): Runs a command and rejects a nonzero exit while preserving its complete output.
-- [`ScriptedProcess`](#ScriptedProcess): The deterministic `Process` provider: it answers each program from queued results and records each command, with no host access.
-- [`ScriptedChild`](#ScriptedChild): One scripted child for `spawn!`: what it writes to each pipe, then how it ends.
-- [`ChildEnd`](#ChildEnd): How a scripted child's life ended, as a test reads it back.
-- [`SpawnRecord`](#SpawnRecord): What the fake saw of one spawned child: its command, the bytes written to its standard input, and how it ended.
 
 <a id="ExitCode"></a>
 ## `ExitCode`

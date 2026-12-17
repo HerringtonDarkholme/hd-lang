@@ -2,25 +2,36 @@
 
 Time: `Duration` and its suffixes, the capability `Clock`, `Timestamp`, `Instant`, and `Date`.
 
+## Structs
+
 - [`Duration`](#Duration): A distance in time, as a count of whole nanoseconds, never negative.
+- [`Timestamp`](#Timestamp): A point in UTC time, preserving nanoseconds since the Unix epoch.
+- [`Date`](#Date): A calendar day in UTC, in the proleptic Gregorian calendar.
+- [`UtcOffset`](#UtcOffset): A fixed number of seconds east of UTC.
+- [`DateTime`](#DateTime): A broken-down time in the proleptic Gregorian calendar.
+- [`Instant`](#Instant): A reading of the monotonic clock, for measuring intervals.
+- [`ManualClock`](#ManualClock): The deterministic `Clock` provider: virtual time that a test advances.
+
+## Enums
+
+- [`Weekday`](#Weekday): A weekday in Monday-first order.
+- [`TimeError`](#TimeError): Why calendar components cannot be converted to a timestamp.
+- [`ParseTimeError`](#ParseTimeError): Why time text failed to parse: the kind, and the byte position.
+
+## Traits
+
+- [`Clock`](#Clock): The host capability to read the clock and to wait: `now`, `monotonic`, and `sleep!`.
+
+## Functions
+
 - [`ms`](#ms): The `ms` suffix: a `Duration` of that many milliseconds, as in `250ms`.
 - [`s`](#s): The `s` suffix: a `Duration` of that many seconds, as in `5s`.
 - [`minutes`](#minutes): A `Duration` of `count` minutes; the `90minutes` literal calls it.
 - [`h`](#h): The `h` suffix: a `Duration` of that many hours, as in `2h`.
-- [`Clock`](#Clock): The host capability to read the clock and to wait: `now`, `monotonic`, and `sleep!`.
 - [`now`](#now): Returns the current wall-clock time as a `Timestamp`.
 - [`monotonic`](#monotonic): Returns the current reading of the monotonic clock as an `Instant`.
 - [`elapsed`](#elapsed): Returns the time that has passed on the monotonic clock since `since`.
 - [`sleep`](#sleep): Completes once `duration` has passed on the clock.
-- [`Timestamp`](#Timestamp): A point in UTC time, preserving nanoseconds since the Unix epoch.
-- [`Date`](#Date): A calendar day in UTC, in the proleptic Gregorian calendar.
-- [`UtcOffset`](#UtcOffset): A fixed number of seconds east of UTC.
-- [`Weekday`](#Weekday): A weekday in Monday-first order.
-- [`DateTime`](#DateTime): A broken-down time in the proleptic Gregorian calendar.
-- [`TimeError`](#TimeError): Why calendar components cannot be converted to a timestamp.
-- [`ParseTimeError`](#ParseTimeError): Why time text failed to parse: the kind, and the byte position.
-- [`Instant`](#Instant): A reading of the monotonic clock, for measuring intervals.
-- [`ManualClock`](#ManualClock): The deterministic `Clock` provider: virtual time that a test advances.
 
 <a id="Duration"></a>
 ## `Duration`

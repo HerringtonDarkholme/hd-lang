@@ -2,30 +2,41 @@
 
 Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered readers and writers, and `copy!`.
 
-- [`IoError`](#IoError): The error of a byte read, write, or flush, including short input, invalid text, and classified operating-system failures.
-- [`Read`](#Read): A source of bytes read in chunks: `read!` returns at most `max` bytes, at least one before the end, and an empty list at the end of input.
+## Structs
+
 - [`ByRef`](#ByRef): A forwarding reader retaining a concrete counted cursor.
 - [`DynRead`](#DynRead): A forwarding reader retaining an erased counted cursor.
-- [`Write`](#Write): A sink of bytes: `write!` writes every byte of `bytes` or fails, waiting while the sink is full.
 - [`Empty`](#Empty): An always-exhausted reader that also discards every byte written.
-- [`empty`](#empty): Returns a state-free reader that is always at EOF.
 - [`Sink`](#Sink): A state-free writer that discards every byte written.
-- [`sink`](#sink): Returns a writer that accepts bytes without retaining them.
-- [`SeekFrom`](#SeekFrom): An absolute position or a signed displacement from the end or current position.
-- [`Seek`](#Seek): A byte stream with a checked u64 position.
-- [`ReadAt`](#ReadAt): A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
-- [`read_to_end`](#read_to_end): Reads `source` to its end and returns every byte it read.
-- [`read_exact`](#read_exact): Reads exactly `count` bytes without reading past them, retrying interruptions.
-- [`read_to_string`](#read_to_string): Reads the remaining bytes as strictly validated UTF-8 text.
 - [`Take`](#Take): An owned reader with a replaceable remaining-byte limit.
 - [`Chain`](#Chain): An owned pair of readers, read in order.
 - [`Bytes`](#Bytes): An owned cursor yielding single bytes, errors, or the end of input.
-- [`copy`](#copy): Copies `source` into `sink` to the end of `source`, flushes `sink`, and returns the number of bytes copied.
 - [`Cursor`](#Cursor): The `Read` source and `Write` sink over bytes in memory: each `read!` returns the next bytes, at most `max`, then an empty list; each `write!` writes at the position.
 - [`BufReader`](#BufReader): A `Read` source with a buffer: it reads `inner` a chunk at a time and hands out lines, line endings kept, or bytes.
 - [`Lines`](#Lines): The lines of a `BufReader`, each with its line ending: `next!` returns the next one, or `.None` at the end of input.
 - [`Split`](#Split): Byte records from a buffered reader; each record excludes its delimiter.
 - [`BufWriter`](#BufWriter): A shared buffered writer; register it with `using!` or explicitly flush pending bytes.
+
+## Enums
+
+- [`IoError`](#IoError): The error of a byte read, write, or flush, including short input, invalid text, and classified operating-system failures.
+- [`SeekFrom`](#SeekFrom): An absolute position or a signed displacement from the end or current position.
+
+## Traits
+
+- [`Read`](#Read): A source of bytes read in chunks: `read!` returns at most `max` bytes, at least one before the end, and an empty list at the end of input.
+- [`Write`](#Write): A sink of bytes: `write!` writes every byte of `bytes` or fails, waiting while the sink is full.
+- [`Seek`](#Seek): A byte stream with a checked u64 position.
+- [`ReadAt`](#ReadAt): A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
+
+## Functions
+
+- [`empty`](#empty): Returns a state-free reader that is always at EOF.
+- [`sink`](#sink): Returns a writer that accepts bytes without retaining them.
+- [`read_to_end`](#read_to_end): Reads `source` to its end and returns every byte it read.
+- [`read_exact`](#read_exact): Reads exactly `count` bytes without reading past them, retrying interruptions.
+- [`read_to_string`](#read_to_string): Reads the remaining bytes as strictly validated UTF-8 text.
+- [`copy`](#copy): Copies `source` into `sink` to the end of `source`, flushes `sink`, and returns the number of bytes copied.
 - [`write_lines`](#write_lines): Writes strings verbatim, without adding endings or flushing; endings belong to the caller.
 - [`write_fmt`](#write_fmt): Writes a value's display text without implicitly flushing the sink.
 - [`stdout`](#stdout): The covering Console provider's exact-byte standard-output writer.

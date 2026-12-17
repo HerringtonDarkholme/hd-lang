@@ -2,11 +2,10 @@
 
 Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 
-- [`Iterator`](#Iterator): A cursor that yields its next item, or None when exhausted.
+## Structs
+
 - [`ByRef`](#ByRef): A cursor that borrows another cursor and shares its progress.
 - [`Peekable`](#Peekable): A cursor with one cached next result, including a cached exhausted result.
-- [`Sum`](#Sum): A total built from the items of a cursor.
-- [`Product`](#Product): A product built from the items of a cursor.
 - [`DynIterator`](#DynIterator): A concrete cursor forwarding to an erased iterator reference.
 - [`StepBy`](#StepBy): A cursor yielding the first item of its source, then every `skip + 1`th.
 - [`Fuse`](#Fuse): A cursor that stays exhausted after its source's first `.None`.
@@ -15,7 +14,6 @@ Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 - [`MapWhile`](#MapWhile): A cursor mapping items while its callback returns `.Some`.
 - [`Inspect`](#Inspect): A cursor that shows each item to a callback before yielding it.
 - [`FromFn`](#FromFn)
-- [`from_fn`](#from_fn)
 - [`Copied`](#Copied): A lazy cursor returning owned copied values from borrowed items.
 - [`Cloned`](#Cloned): A lazy cursor returning owned cloned values from borrowed items.
 - [`MapIter`](#MapIter)
@@ -28,15 +26,25 @@ Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 - [`Zip`](#Zip)
 - [`Chain`](#Chain)
 - [`FlatMap`](#FlatMap)
+- [`Rev`](#Rev): A lazy reversal of a double-ended cursor.
+- [`DynDoubleEndedIterator`](#DynDoubleEndedIterator)
+- [`OptionIter`](#OptionIter): A cursor yielding an optional's payload once, if present.
+
+## Traits
+
+- [`Iterator`](#Iterator): A cursor that yields its next item, or None when exhausted.
+- [`Sum`](#Sum): A total built from the items of a cursor.
+- [`Product`](#Product): A product built from the items of a cursor.
 - [`FromIterator`](#FromIterator): What `collect` builds: a target that gathers items of `T`.
 - [`FromListLiteral`](#FromListLiteral): A type a list literal builds: an empty value with room for the written items, then each item and each spread in order.
 - [`FromMapLiteral`](#FromMapLiteral): A type a map literal builds: an empty value with room for the written entries, then each entry in order.
 - [`Iterable`](#Iterable): What `for` iterates: a type whose `into_iter` returns its cursor type `IntoIter`, an iterator of its items.
 - [`DoubleEndedIterator`](#DoubleEndedIterator): A cursor whose front and back share the same remaining sequence.
 - [`ExactSizeIterator`](#ExactSizeIterator): A cursor with a constant-time exact remaining item count.
-- [`Rev`](#Rev): A lazy reversal of a double-ended cursor.
-- [`DynDoubleEndedIterator`](#DynDoubleEndedIterator)
-- [`OptionIter`](#OptionIter): A cursor yielding an optional's payload once, if present.
+
+## Functions
+
+- [`from_fn`](#from_fn)
 
 <a id="Iterator"></a>
 ## `Iterator`

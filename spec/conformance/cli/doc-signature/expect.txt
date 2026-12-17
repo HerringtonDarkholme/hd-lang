@@ -1,0 +1,4 @@
+# The two pages link Order and Url and leave Price as text.
+run: hd doc --out site
+same-text: site/pkg.md want/pkg.md.txt
+same-text: site/pkg.html want/pkg.html.txt

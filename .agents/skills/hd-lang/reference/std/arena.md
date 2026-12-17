@@ -2,6 +2,8 @@
 
 Arenas: values of any types that live and die together.
 
+## Structs
+
 - [`Arena`](#Arena): Values of any types that live and die together: each `alloc` result lives while the arena is lent, and `reset` or the arena's drop drops them all at once.
 
 <a id="Arena"></a>
