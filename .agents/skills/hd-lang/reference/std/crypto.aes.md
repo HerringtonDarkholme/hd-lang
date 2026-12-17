@@ -2,17 +2,6 @@
 
 The AES block cipher, in constant time.
 
-<a id="AesError"></a>
-## `AesError`
-
-```hd
-pub enum AesError:
-    InvalidKeyLength(length: usize)
-```
-
-Why an AES key was rejected.
-See [std-crypto-aes.key-error](spec/std/crypto-aes.md#r-std-crypto-aes.key-error).
-
 <a id="Aes"></a>
 ## `Aes`
 
@@ -50,5 +39,16 @@ See [std-crypto-aes.encrypt-into](spec/std/crypto-aes.md#r-std-crypto-aes.encryp
 
 Decrypts one block, returning a new 16-byte list.
 See [std-crypto-aes.decrypt](spec/std/crypto-aes.md#r-std-crypto-aes.decrypt).
+
+<a id="AesError"></a>
+## `AesError`
+
+```hd
+pub enum AesError:
+    InvalidKeyLength(length: usize)
+```
+
+Why an AES key was rejected.
+See [std-crypto-aes.key-error](spec/std/crypto-aes.md#r-std-crypto-aes.key-error).
 
 Reference: [std.crypto.aes](spec/std/crypto-aes.md)

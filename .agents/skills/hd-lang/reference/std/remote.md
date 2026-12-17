@@ -2,16 +2,60 @@
 
 Execution boundaries: homes, served functions, workers, and the HTTP adapters.
 
-<a id="Remote"></a>
-## `Remote`
+<a id="Session"></a>
+## `Session`
 
 ```hd
-pub trait Remote
+pub struct Session:
+    pub id: string
 ```
 
-A marker for interface traits whose methods another target may run.
-Every type has it; a trait that extends it is a remote trait.
-See [module.remote.std](spec/lang/10-modules.md#r-module.remote.std).
+Who a call comes from, as the home verified it.
+
+<a id="Rooted"></a>
+## `Rooted`
+
+```hd
+pub struct Rooted[S]:
+    pub root: S
+    pub session: Session
+```
+
+What a request factory returns: a root and the session of its caller.
+
+<a id="Refused"></a>
+## `Refused`
+
+```hd
+pub struct Refused:
+    pub reason: string
+```
+
+Why a home turned a caller away before any call.
+
+<a id="Home"></a>
+## `Home`
+
+```hd
+pub struct Home[S, C]:
+    # private fields omitted
+```
+
+The objects one domain serves, and the request factory that gives each
+incoming call record `C` a root and a session.
+See [module.remote.items](spec/lang/10-modules.md#r-module.remote.items).
+
+<a id="LoopbackWorkers"></a>
+## `LoopbackWorkers`
+
+```hd
+pub struct LoopbackWorkers
+```
+
+Workers that answer in this instance, for tests: each crossing still
+encodes its captures, finds its closure by number and decodes its
+result.
+See [std-remote.workers.loopback](spec/std/remote.md#r-std-remote.workers.loopback).
 
 <a id="CrossError"></a>
 ## `CrossError`
@@ -63,52 +107,6 @@ WrongHome
 
 The call named an object its destination does not serve.
 
-<a id="Transport"></a>
-## `Transport`
-
-```hd
-pub trait Transport:
-    fn call!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
-```
-
-Carries call frames to one home.
-See [module.remote.items](spec/lang/10-modules.md#r-module.remote.items).
-
-<h3 id="Transport.call"><code>fn call!(&amp;mut self, frame: List[u8]) -&gt; Result[List[u8], CrossError]</code></h3>
-
-Sends one call frame and returns the encoded reply.
-
-<a id="Session"></a>
-## `Session`
-
-```hd
-pub struct Session:
-    pub id: string
-```
-
-Who a call comes from, as the home verified it.
-
-<a id="Rooted"></a>
-## `Rooted`
-
-```hd
-pub struct Rooted[S]:
-    pub root: S
-    pub session: Session
-```
-
-What a request factory returns: a root and the session of its caller.
-
-<a id="Refused"></a>
-## `Refused`
-
-```hd
-pub struct Refused:
-    pub reason: string
-```
-
-Why a home turned a caller away before any call.
-
 <a id="Reply"></a>
 ## `Reply`
 
@@ -138,17 +136,81 @@ Refused(error: CrossError)
 
 It did not run.
 
-<a id="Home"></a>
-## `Home`
+<a id="Remote"></a>
+## `Remote`
 
 ```hd
-pub struct Home[S, C]:
-    # private fields omitted
+pub trait Remote
 ```
 
-The objects one domain serves, and the request factory that gives each
-incoming call record `C` a root and a session.
+A marker for interface traits whose methods another target may run.
+Every type has it; a trait that extends it is a remote trait.
+See [module.remote.std](spec/lang/10-modules.md#r-module.remote.std).
+
+<a id="Transport"></a>
+## `Transport`
+
+```hd
+pub trait Transport:
+    fn call!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
+```
+
+Carries call frames to one home.
 See [module.remote.items](spec/lang/10-modules.md#r-module.remote.items).
+
+<h3 id="Transport.call"><code>fn call!(&amp;mut self, frame: List[u8]) -&gt; Result[List[u8], CrossError]</code></h3>
+
+Sends one call frame and returns the encoded reply.
+
+<a id="Call"></a>
+## `Call`
+
+```hd
+pub trait Call[A < Wire, T < Wire, E < Wire] < Remote:
+    fn call!(&mut self, arg: A) -> Result[T, E | CrossError]
+```
+
+One served function, such as a server action.
+See [std-remote.action.call](spec/std/remote.md#r-std-remote.action.call).
+
+<a id="Workers"></a>
+## `Workers`
+
+```hd
+pub trait Workers:
+    fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
+```
+
+Separate instances of this program's module: each crossing runs a
+closure in another memory, so its captures and its result are `Wire`.
+The host supplies one, whose workers run `worker_serve`;
+`LoopbackWorkers` answers in this instance.
+See [std-remote.workers.trait](spec/std/remote.md#r-std-remote.workers.trait).
+
+<h3 id="Workers.send"><code>fn send!(&amp;mut self, frame: List[u8]) -&gt; Result[List[u8], CrossError]</code></h3>
+
+Sends one crossing's frame to a worker and returns its encoded reply.
+
+<a id="WorkerPort"></a>
+## `WorkerPort`
+
+```hd
+pub trait WorkerPort:
+    fn next(&mut self) -> List[u8]?
+    fn reply(&mut self, frame: List[u8]) -> void
+```
+
+A worker instance's side of its host: the frames its parent sends,
+and their replies. Only `worker_serve` uses it.
+See [std-remote.workers.port](spec/std/remote.md#r-std-remote.workers.port).
+
+<h3 id="WorkerPort.next"><code>fn next(&amp;mut self) -&gt; List[u8]?</code></h3>
+
+Waits for the next frame, or `.None` once the parent sends no more.
+
+<h3 id="WorkerPort.reply"><code>fn reply(&amp;mut self, frame: List[u8]) -&gt; void</code></h3>
+
+Sends the reply to the frame `next` gave.
 
 <a id="per_request"></a>
 ## `per_request`
@@ -181,17 +243,6 @@ pub fn home[S < Copy & 'static, C < 'static](
 A home with one root and one peer, as a worker has. Each call gets a
 copy of `root`, so state that outlives a call sits behind a box.
 See [std-remote.home.fixed](spec/std/remote.md#r-std-remote.home.fixed).
-
-<a id="Call"></a>
-## `Call`
-
-```hd
-pub trait Call[A < Wire, T < Wire, E < Wire] < Remote:
-    fn call!(&mut self, arg: A) -> Result[T, E | CrossError]
-```
-
-One served function, such as a server action.
-See [std-remote.action.call](spec/std/remote.md#r-std-remote.action.call).
 
 <a id="action"></a>
 ## `action`
@@ -232,24 +283,6 @@ factory refuses is a 403, a body that cannot be read a 400, and every
 other request a 200 whose body is an encoded `Reply`.
 See [std-remote.http.handler](spec/std/remote.md#r-std-remote.http.handler).
 
-<a id="Workers"></a>
-## `Workers`
-
-```hd
-pub trait Workers:
-    fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
-```
-
-Separate instances of this program's module: each crossing runs a
-closure in another memory, so its captures and its result are `Wire`.
-The host supplies one, whose workers run `worker_serve`;
-`LoopbackWorkers` answers in this instance.
-See [std-remote.workers.trait](spec/std/remote.md#r-std-remote.workers.trait).
-
-<h3 id="Workers.send"><code>fn send!(&amp;mut self, frame: List[u8]) -&gt; Result[List[u8], CrossError]</code></h3>
-
-Sends one crossing's frame to a worker and returns its encoded reply.
-
 <a id="worker_answer"></a>
 ## `worker_answer`
 
@@ -263,27 +296,6 @@ holds the closure's encoded result, or refuses another build
 captures do not decode (`WrongHome`). A worker's host calls it.
 See [std-remote.workers.answer](spec/std/remote.md#r-std-remote.workers.answer).
 
-<a id="WorkerPort"></a>
-## `WorkerPort`
-
-```hd
-pub trait WorkerPort:
-    fn next(&mut self) -> List[u8]?
-    fn reply(&mut self, frame: List[u8]) -> void
-```
-
-A worker instance's side of its host: the frames its parent sends,
-and their replies. Only `worker_serve` uses it.
-See [std-remote.workers.port](spec/std/remote.md#r-std-remote.workers.port).
-
-<h3 id="WorkerPort.next"><code>fn next(&amp;mut self) -&gt; List[u8]?</code></h3>
-
-Waits for the next frame, or `.None` once the parent sends no more.
-
-<h3 id="WorkerPort.reply"><code>fn reply(&amp;mut self, frame: List[u8]) -&gt; void</code></h3>
-
-Sends the reply to the frame `next` gave.
-
 <a id="worker_serve"></a>
 ## `worker_serve`
 
@@ -294,18 +306,6 @@ pub fn worker_serve() -> void $ WorkerPort
 A worker instance's root, which its host runs from the export
 `hd.worker`: answers each frame its parent sends, in order.
 See [std-remote.workers.serve](spec/std/remote.md#r-std-remote.workers.serve).
-
-<a id="LoopbackWorkers"></a>
-## `LoopbackWorkers`
-
-```hd
-pub struct LoopbackWorkers
-```
-
-Workers that answer in this instance, for tests: each crossing still
-encodes its captures, finds its closure by number and decodes its
-result.
-See [std-remote.workers.loopback](spec/std/remote.md#r-std-remote.workers.loopback).
 
 <a id="step_run"></a>
 ## `step_run`

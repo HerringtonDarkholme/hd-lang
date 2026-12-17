@@ -2,6 +2,29 @@
 
 Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and parse errors.
 
+<a id="TryFromIntError"></a>
+## `TryFromIntError`
+
+```hd
+pub struct TryFromIntError
+```
+
+An integer conversion failed because the value is outside the destination type's range.
+See [std-num.try-from.error](spec/std/num.md#r-std-num.try-from.error).
+
+<a id="ParseNumberError"></a>
+## `ParseNumberError`
+
+```hd
+pub enum ParseNumberError:
+    Empty
+    InvalidDigit(position: usize)
+    OutOfRange
+```
+
+Why number parsing failed: `Empty`, `InvalidDigit(position)`, or `OutOfRange`.
+See [std-num.parse.error-import](spec/std/num.md#r-std-num.parse.error-import).
+
 <a id="Num"></a>
 ## `Num`
 
@@ -134,29 +157,6 @@ The nearest value to `value`; f64 retains its value.
 <h3 id="Float.to_f64"><code>fn to_f64(self) -&gt; f64</code></h3>
 
 This value as f64, exactly for both floating-point widths.
-
-<a id="ParseNumberError"></a>
-## `ParseNumberError`
-
-```hd
-pub enum ParseNumberError:
-    Empty
-    InvalidDigit(position: usize)
-    OutOfRange
-```
-
-Why number parsing failed: `Empty`, `InvalidDigit(position)`, or `OutOfRange`.
-See [std-num.parse.error-import](spec/std/num.md#r-std-num.parse.error-import).
-
-<a id="TryFromIntError"></a>
-## `TryFromIntError`
-
-```hd
-pub struct TryFromIntError
-```
-
-An integer conversion failed because the value is outside the destination type's range.
-See [std-num.try-from.error](spec/std/num.md#r-std-num.try-from.error).
 
 <a id="N"></a>
 ## `N`

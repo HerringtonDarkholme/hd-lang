@@ -2,16 +2,6 @@
 
 The SHA-256 hash of bytes, per FIPS 180-4.
 
-<a id="sha256"></a>
-## `sha256`
-
-```hd
-pub fn sha256(bytes: &List[u8]) -> Digest
-```
-
-The 32-byte SHA-256 digest of `bytes`, as FIPS 180-4 defines it.
-See [std-crypto.sha256](spec/std/crypto.md#r-std-crypto.sha256).
-
 <a id="Sha256"></a>
 ## `Sha256`
 
@@ -44,5 +34,15 @@ See [std-crypto.sha256.update-ref](spec/std/crypto.md#r-std-crypto.sha256.update
 
 Returns the digest of every byte added so far, or the HMAC-SHA256 under the key of `hmac`. The hasher is unchanged, so it can take more bytes.
 See [std-crypto.sha256.finish](spec/std/crypto.md#r-std-crypto.sha256.finish).
+
+<a id="sha256"></a>
+## `sha256`
+
+```hd
+pub fn sha256(bytes: &List[u8]) -> Digest
+```
+
+The 32-byte SHA-256 digest of `bytes`, as FIPS 180-4 defines it.
+See [std-crypto.sha256](spec/std/crypto.md#r-std-crypto.sha256).
 
 Reference: [std.crypto.sha256](spec/std/crypto.md)

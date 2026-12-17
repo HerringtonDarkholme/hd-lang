@@ -2,32 +2,6 @@
 
 Authenticated encryption over AES: AES-GCM.
 
-<a id="Block"></a>
-## `Block`
-
-```hd
-pub trait Block:
-    fn block_size(&self) -> usize
-    fn encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void
-```
-
-An immutable block cipher writing into caller-provided storage.
-See [std-crypto-cipher.block](spec/std/crypto-cipher.md#r-std-crypto-cipher.block).
-
-<a id="CipherError"></a>
-## `CipherError`
-
-```hd
-pub enum CipherError:
-    InvalidBlockSize(size: usize)
-    InvalidNonceSize(size: usize)
-    InvalidTagSize(size: usize)
-    AuthenticationFailed
-```
-
-A rejected GCM configuration, or a message that did not authenticate.
-See [std-crypto-cipher.error](spec/std/crypto-cipher.md#r-std-crypto-cipher.error).
-
 <a id="Gcm"></a>
 ## `Gcm`
 
@@ -103,5 +77,31 @@ See [std-crypto-cipher.ctr.new](spec/std/crypto-cipher.md#r-std-crypto-cipher.ct
 
 XORs the next keystream bytes with input and advances the stream.
 See [std-crypto-cipher.ctr.xor](spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr.xor).
+
+<a id="CipherError"></a>
+## `CipherError`
+
+```hd
+pub enum CipherError:
+    InvalidBlockSize(size: usize)
+    InvalidNonceSize(size: usize)
+    InvalidTagSize(size: usize)
+    AuthenticationFailed
+```
+
+A rejected GCM configuration, or a message that did not authenticate.
+See [std-crypto-cipher.error](spec/std/crypto-cipher.md#r-std-crypto-cipher.error).
+
+<a id="Block"></a>
+## `Block`
+
+```hd
+pub trait Block:
+    fn block_size(&self) -> usize
+    fn encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void
+```
+
+An immutable block cipher writing into caller-provided storage.
+See [std-crypto-cipher.block](spec/std/crypto-cipher.md#r-std-crypto-cipher.block).
 
 Reference: [std.crypto.cipher](spec/std/crypto-cipher.md)

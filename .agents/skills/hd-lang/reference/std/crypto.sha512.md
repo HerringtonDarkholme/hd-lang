@@ -2,16 +2,6 @@
 
 The SHA-512 hash of bytes, per FIPS 180-4.
 
-<a id="sha512"></a>
-## `sha512`
-
-```hd
-pub fn sha512(bytes: &List[u8]) -> Digest
-```
-
-The 64-byte SHA-512 digest of bytes, as FIPS 180-4 defines it.
-See [std-crypto-sha512.hash](spec/std/crypto-sha512.md#r-std-crypto-sha512.hash).
-
 <a id="Sha512"></a>
 ## `Sha512`
 
@@ -44,5 +34,15 @@ See [std-crypto-sha512.update](spec/std/crypto-sha512.md#r-std-crypto-sha512.upd
 
 Returns the digest so far, leaving the hasher available for more input.
 See [std-crypto-sha512.finish](spec/std/crypto-sha512.md#r-std-crypto-sha512.finish).
+
+<a id="sha512"></a>
+## `sha512`
+
+```hd
+pub fn sha512(bytes: &List[u8]) -> Digest
+```
+
+The 64-byte SHA-512 digest of bytes, as FIPS 180-4 defines it.
+See [std-crypto-sha512.hash](spec/std/crypto-sha512.md#r-std-crypto-sha512.hash).
 
 Reference: [std.crypto.sha512](spec/std/crypto-sha512.md)

@@ -348,16 +348,10 @@ impl Page {
         for (kind, row) in entries {
             groups.entry(kind).or_default().push(row);
         }
-        for (kind, title) in [
-            ("item", "Re-exports"),
-            ("module", "Modules"),
-            ("struct", "Structs"),
-            ("enum", "Enums"),
-            ("trait", "Traits"),
-            ("type", "Type Aliases"),
-            ("fn", "Functions"),
-            ("let", "Constants"),
-        ] {
+        for (kind, title) in [("item", "Re-exports"), ("module", "Modules")]
+            .into_iter()
+            .chain(html::GROUPS)
+        {
             if let Some(rows) = groups.get(kind) {
                 let _ = writeln!(self.md, "## {title}\n");
                 let _ = writeln!(self.html, "<h2>{title}</h2>");
@@ -547,7 +541,19 @@ fn module_page(
     let doc = with_examples(&module_doc, &base, cx.counts);
     let (md, html) = cx.both(&doc);
     page.text(&md, &html);
+    // cost: bucket each declaration once in source order. The same
+    // fixed list of kinds orders both page formats and the outline.
+    let mut groups = HashMap::<_, Vec<_>>::default();
     for it in &items {
+        groups
+            .entry(kind_of(&it.section.signature.text).0)
+            .or_default()
+            .push(it);
+    }
+    for it in html::GROUPS
+        .into_iter()
+        .flat_map(|(key, _)| groups.remove(key).unwrap_or_default())
+    {
         page.html.push_str("<section class=\"item\">\n");
         let start = page.section(2, &it.section, &base, &mut cx);
         let mut inherent = it.type_name.is_some() && !it.section.signature.text.starts_with("impl");

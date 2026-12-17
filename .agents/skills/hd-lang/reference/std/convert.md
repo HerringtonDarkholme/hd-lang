@@ -2,6 +2,16 @@
 
 Conversion: the trait `From`, which postfix `?` uses, and `TryFrom`.
 
+<a id="CharTryFromError"></a>
+## `CharTryFromError`
+
+```hd
+pub struct CharTryFromError
+```
+
+A scalar conversion failed because the number is not a Unicode scalar value.
+See [std-text.char.try-from-u32](spec/std/text.md#r-std-text.char.try-from-u32).
+
 <a id="From"></a>
 ## `From`
 
@@ -24,15 +34,5 @@ pub trait TryFrom[T]:
 
 An explicit conversion that returns an error when the source cannot be represented.
 See [std-convert.try-from.decl](spec/std/convert.md#r-std-convert.try-from.decl).
-
-<a id="CharTryFromError"></a>
-## `CharTryFromError`
-
-```hd
-pub struct CharTryFromError
-```
-
-A scalar conversion failed because the number is not a Unicode scalar value.
-See [std-text.char.try-from-u32](spec/std/text.md#r-std-text.char.try-from-u32).
 
 Reference: [std.convert](spec/std/convert.md)

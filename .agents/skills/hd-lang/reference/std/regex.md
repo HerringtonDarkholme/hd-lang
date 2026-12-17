@@ -2,16 +2,6 @@
 
 Regular expressions in the RE2 subset.
 
-<a id="escape"></a>
-## `escape`
-
-```hd
-pub fn escape(text: string) -> string
-```
-
-Quote text for literal use in a regular expression.
-See [std-regex.escape.decl](spec/std/regex.md#r-std-regex.escape.decl).
-
 <a id="Regex"></a>
 ## `Regex`
 
@@ -171,6 +161,36 @@ See [std-regex.captures.name](spec/std/regex.md#r-std-regex.captures.name).
 Decodes this capture set as a record through its Deserialize implementation.
 See [std-regex.decode.captures](spec/std/regex.md#r-std-regex.decode.captures).
 
+<a id="Matches"></a>
+## `Matches`
+
+```hd
+pub struct Matches:
+    # private fields omitted
+```
+
+A lazy cursor over non-overlapping matches, in source order.
+
+<a id="CaptureMatches"></a>
+## `CaptureMatches`
+
+```hd
+pub struct CaptureMatches:
+    # private fields omitted
+```
+
+A lazy cursor over capture groups, in source order.
+
+<a id="Split"></a>
+## `Split`
+
+```hd
+pub struct Split:
+    # private fields omitted
+```
+
+A lazy cursor over the pieces between non-overlapping matches.
+
 <a id="RegexError"></a>
 ## `RegexError`
 
@@ -217,34 +237,14 @@ See [std-regex.replacer.append](spec/std/regex.md#r-std-regex.replacer.append).
 A fixed literal replacement that needs no capture groups, or `.None`.
 See [std-regex.replacer.no-expansion](spec/std/regex.md#r-std-regex.replacer.no-expansion).
 
-<a id="Matches"></a>
-## `Matches`
+<a id="escape"></a>
+## `escape`
 
 ```hd
-pub struct Matches:
-    # private fields omitted
+pub fn escape(text: string) -> string
 ```
 
-A lazy cursor over non-overlapping matches, in source order.
-
-<a id="CaptureMatches"></a>
-## `CaptureMatches`
-
-```hd
-pub struct CaptureMatches:
-    # private fields omitted
-```
-
-A lazy cursor over capture groups, in source order.
-
-<a id="Split"></a>
-## `Split`
-
-```hd
-pub struct Split:
-    # private fields omitted
-```
-
-A lazy cursor over the pieces between non-overlapping matches.
+Quote text for literal use in a regular expression.
+See [std-regex.escape.decl](spec/std/regex.md#r-std-regex.escape.decl).
 
 Reference: [std.regex](spec/std/regex.md)

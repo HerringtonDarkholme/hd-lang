@@ -2,6 +2,34 @@
 
 The block-hash framing that `std.crypto`'s digests share.
 
+<a id="BlockHash"></a>
+## `BlockHash`
+
+```hd
+pub struct BlockHash[S < BlockState]:
+    # private fields omitted
+```
+
+A hash computation over state `S` that takes its input in pieces.
+
+`impl BlockHash`
+
+<h3 id="BlockHash.new"><code>pub fn new() -&gt; BlockHash[S]</code></h3>
+
+A computation that has seen no bytes.
+
+<h3 id="BlockHash.hmac"><code>pub fn hmac(key: List[u8]) -&gt; BlockHash[S]</code></h3>
+
+A computation whose `finish` gives the HMAC of the message under `key` (RFC 2104).
+
+<h3 id="BlockHash.absorb"><code>pub fn absorb(&amp;mut self, bytes: &amp;List[u8]) -&gt; void</code></h3>
+
+Adds `bytes` to the message. Whole blocks compress straight from `bytes`; only a partial block is copied, so a call costs its blocks and less than a block of copied bytes.
+
+<h3 id="BlockHash.finish"><code>pub fn finish(&amp;self) -&gt; Digest</code></h3>
+
+The digest of every byte added so far, or the HMAC under the key of `hmac`. The computation is unchanged, so it can take more bytes.
+
 <a id="BlockState"></a>
 ## `BlockState`
 
@@ -35,32 +63,4 @@ The state after the block of `bytes` from `at`.
 <h3 id="BlockState.digest"><code>fn digest(self) -&gt; List[u8]</code></h3>
 
 The digest bytes of a final state.
-
-<a id="BlockHash"></a>
-## `BlockHash`
-
-```hd
-pub struct BlockHash[S < BlockState]:
-    # private fields omitted
-```
-
-A hash computation over state `S` that takes its input in pieces.
-
-`impl BlockHash`
-
-<h3 id="BlockHash.new"><code>pub fn new() -&gt; BlockHash[S]</code></h3>
-
-A computation that has seen no bytes.
-
-<h3 id="BlockHash.hmac"><code>pub fn hmac(key: List[u8]) -&gt; BlockHash[S]</code></h3>
-
-A computation whose `finish` gives the HMAC of the message under `key` (RFC 2104).
-
-<h3 id="BlockHash.absorb"><code>pub fn absorb(&amp;mut self, bytes: &amp;List[u8]) -&gt; void</code></h3>
-
-Adds `bytes` to the message. Whole blocks compress straight from `bytes`; only a partial block is copied, so a call costs its blocks and less than a block of copied bytes.
-
-<h3 id="BlockHash.finish"><code>pub fn finish(&amp;self) -&gt; Digest</code></h3>
-
-The digest of every byte added so far, or the HMAC under the key of `hmac`. The computation is unchanged, so it can take more bytes.
 

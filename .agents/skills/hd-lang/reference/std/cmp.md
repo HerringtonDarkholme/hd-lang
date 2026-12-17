@@ -2,78 +2,6 @@
 
 Comparison: `PartialOrd`, `Ord` and `Ordering`, with `Eq` from `std.core`.
 
-<a id="Ordering"></a>
-## `Ordering`
-
-```hd
-pub enum Ordering:
-    Less
-    Equal
-    Greater
-```
-
-How two values order: `Less`, `Equal`, or `Greater`.
-See [trait.cmp.ordering](spec/lang/09-traits.md#r-trait.cmp.ordering).
-
-`impl Ordering`
-
-<h3 id="Ordering.then"><code>pub fn then(self, other: Ordering) -&gt; Ordering</code></h3>
-
-`self` unless it is `.Equal`, and `other` for `.Equal`: chains the keys of a comparator.
-See [std-cmp.ordering.then.result](spec/std/cmp.md#r-std-cmp.ordering.then.result).
-
-<a id="PartialOrd"></a>
-## `PartialOrd`
-
-```hd
-pub trait PartialOrd < Eq:
-    fn partial_cmp(&self, other: &Self) -> Ordering?
-```
-
-Partial ordering: `partial_cmp` answers `.None` when the two values are unordered, as NaN is.
-See [trait.cmp.partial-ordering](spec/lang/09-traits.md#r-trait.cmp.partial-ordering).
-
-<a id="Ord"></a>
-## `Ord`
-
-```hd
-pub trait Ord < PartialOrd:
-    fn cmp(&self, other: &Self) -> Ordering
-```
-
-Total ordering: `cmp` always answers, and agrees with the type's `PartialOrd`.
-See [trait.cmp.total-ordering](spec/lang/09-traits.md#r-trait.cmp.total-ordering).
-
-<a id="min"></a>
-## `min`
-
-```hd
-pub fn min[T < Ord](a: T, b: T) -> T
-```
-
-The smaller of the two; the first on a tie.
-See [std-cmp.min-max.decl](spec/std/cmp.md#r-std-cmp.min-max.decl).
-
-<a id="max"></a>
-## `max`
-
-```hd
-pub fn max[T < Ord](a: T, b: T) -> T
-```
-
-The larger of the two; the second on a tie.
-See [std-cmp.min-max.decl](spec/std/cmp.md#r-std-cmp.min-max.decl).
-
-<a id="clamp"></a>
-## `clamp`
-
-```hd
-pub fn clamp[T < Ord](value: T, low: T, high: T) -> T
-```
-
-`value` held between `low` and `high`.
-See [std-cmp.clamp.decl](spec/std/cmp.md#r-std-cmp.clamp.decl).
-
 <a id="Reverse"></a>
 ## `Reverse`
 
@@ -127,6 +55,48 @@ pub struct DeepVisits:
 The pairs of references a `deep_equal` call is comparing; a pair met again counts as equal, which ends a walk around a cycle.
 See [std-cmp.deep-equal.visits-ref](spec/std/cmp.md#r-std-cmp.deep-equal.visits-ref).
 
+<a id="Ordering"></a>
+## `Ordering`
+
+```hd
+pub enum Ordering:
+    Less
+    Equal
+    Greater
+```
+
+How two values order: `Less`, `Equal`, or `Greater`.
+See [trait.cmp.ordering](spec/lang/09-traits.md#r-trait.cmp.ordering).
+
+`impl Ordering`
+
+<h3 id="Ordering.then"><code>pub fn then(self, other: Ordering) -&gt; Ordering</code></h3>
+
+`self` unless it is `.Equal`, and `other` for `.Equal`: chains the keys of a comparator.
+See [std-cmp.ordering.then.result](spec/std/cmp.md#r-std-cmp.ordering.then.result).
+
+<a id="PartialOrd"></a>
+## `PartialOrd`
+
+```hd
+pub trait PartialOrd < Eq:
+    fn partial_cmp(&self, other: &Self) -> Ordering?
+```
+
+Partial ordering: `partial_cmp` answers `.None` when the two values are unordered, as NaN is.
+See [trait.cmp.partial-ordering](spec/lang/09-traits.md#r-trait.cmp.partial-ordering).
+
+<a id="Ord"></a>
+## `Ord`
+
+```hd
+pub trait Ord < PartialOrd:
+    fn cmp(&self, other: &Self) -> Ordering
+```
+
+Total ordering: `cmp` always answers, and agrees with the type's `PartialOrd`.
+See [trait.cmp.total-ordering](spec/lang/09-traits.md#r-trait.cmp.total-ordering).
+
 <a id="DeepEq"></a>
 ## `DeepEq`
 
@@ -137,6 +107,36 @@ pub trait DeepEq:
 
 Values that `deep_equal` compares member by member, through references, ending on cycles; `@derive(DeepEq)` writes it.
 See [std-cmp.deep-equal.trait-ref](spec/std/cmp.md#r-std-cmp.deep-equal.trait-ref).
+
+<a id="min"></a>
+## `min`
+
+```hd
+pub fn min[T < Ord](a: T, b: T) -> T
+```
+
+The smaller of the two; the first on a tie.
+See [std-cmp.min-max.decl](spec/std/cmp.md#r-std-cmp.min-max.decl).
+
+<a id="max"></a>
+## `max`
+
+```hd
+pub fn max[T < Ord](a: T, b: T) -> T
+```
+
+The larger of the two; the second on a tie.
+See [std-cmp.min-max.decl](spec/std/cmp.md#r-std-cmp.min-max.decl).
+
+<a id="clamp"></a>
+## `clamp`
+
+```hd
+pub fn clamp[T < Ord](value: T, low: T, high: T) -> T
+```
+
+`value` held between `low` and `high`.
+See [std-cmp.clamp.decl](spec/std/cmp.md#r-std-cmp.clamp.decl).
 
 <a id="deep_equal"></a>
 ## `deep_equal`

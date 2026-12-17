@@ -2,21 +2,6 @@
 
 Tar streams, read and written in order.
 
-<a id="Kind"></a>
-## `Kind`
-
-```hd
-pub enum Kind:
-    File
-    Directory
-    Symlink(target: string)
-    HardLink(target: string)
-    Other(flag: u8)
-```
-
-What an entry is. Device, FIFO, sparse and contiguous entries keep their type flag in `Other`.
-See [std-archive.tar.kind](spec/std/archive.md#r-std-archive.tar.kind).
-
 <a id="Header"></a>
 ## `Header`
 
@@ -40,22 +25,6 @@ See [std-archive.tar.header](spec/std/archive.md#r-std-archive.tar.header).
 
 A header with mode 0o644 for a file or 0o755 otherwise, owner 0 and time 0, so archives are reproducible.
 See [std-archive.tar.header](spec/std/archive.md#r-std-archive.tar.header).
-
-<a id="TarError"></a>
-## `TarError`
-
-```hd
-pub enum TarError:
-    InvalidHeader(offset: u64)
-    UnexpectedEnd
-    InsecurePath(name: string)
-    SizeMismatch(name: string, expected: u64)
-    Io(@from error: IoError)
-    Fs(@from error: FsError)
-```
-
-Why a tar stream could not be read or written.
-See [std-archive.tar.error](spec/std/archive.md#r-std-archive.tar.error).
 
 <a id="Archive"></a>
 ## `Archive`
@@ -122,5 +91,36 @@ See [std-archive.tar.append-typed-tree](spec/std/archive.md#r-std-archive.tar.ap
 
 Writes the end of the archive, flushes `inner`, and returns it.
 See [std-archive.tar.finish](spec/std/archive.md#r-std-archive.tar.finish).
+
+<a id="Kind"></a>
+## `Kind`
+
+```hd
+pub enum Kind:
+    File
+    Directory
+    Symlink(target: string)
+    HardLink(target: string)
+    Other(flag: u8)
+```
+
+What an entry is. Device, FIFO, sparse and contiguous entries keep their type flag in `Other`.
+See [std-archive.tar.kind](spec/std/archive.md#r-std-archive.tar.kind).
+
+<a id="TarError"></a>
+## `TarError`
+
+```hd
+pub enum TarError:
+    InvalidHeader(offset: u64)
+    UnexpectedEnd
+    InsecurePath(name: string)
+    SizeMismatch(name: string, expected: u64)
+    Io(@from error: IoError)
+    Fs(@from error: FsError)
+```
+
+Why a tar stream could not be read or written.
+See [std-archive.tar.error](spec/std/archive.md#r-std-archive.tar.error).
 
 Reference: [std.archive.tar](spec/std/archive.md)

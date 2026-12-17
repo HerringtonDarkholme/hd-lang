@@ -2,74 +2,6 @@
 
 JSON: the untyped `Json` value, its parser and writers, and typed `encode` and `decode`.
 
-<a id="Json"></a>
-## `Json`
-
-```hd
-pub enum Json:
-    Null
-    Bool(value: bool)
-    Number(value: Number)
-    Text(value: string)
-    Array(items: List[Json])
-    Object(fields: JsonObject)
-```
-
-A JSON value: `null`, `Bool`, `Number`, `Text`, `Array`, or `Object`.
-See [std-json.value.decl](spec/std/json.md#r-std-json.value.decl).
-
-`impl Json`
-
-<h3 id="Json.pretty"><code>pub fn pretty(&amp;self, indent: usize = 2) -&gt; string</code></h3>
-
-The pretty text of the value: each item of an array and each entry of an object on its own line, indented by `indent` spaces for each level of nesting (two by default).
-See [std-json.value.pretty.indent-width](spec/std/json.md#r-std-json.value.pretty.indent-width).
-
-<h3 id="Json.get"><code>pub fn get(&amp;self, key: string) -&gt; Json?</code></h3>
-
-The value of `key` when the value is an `Object` with that key.
-See [std-json.value.accessors.get](spec/std/json.md#r-std-json.value.accessors.get).
-
-<h3 id="Json.at"><code>pub fn at(&amp;self, index: usize) -&gt; Json?</code></h3>
-
-The item at `index` when the value is an `Array` and `index` is from 0 up to its length.
-See [std-json.value.accessors.at-index](spec/std/json.md#r-std-json.value.accessors.at-index).
-
-<h3 id="Json.as_text"><code>pub fn as_text(&amp;self) -&gt; string?</code></h3>
-
-The string of a `Text` value.
-See [std-json.value.accessors.text](spec/std/json.md#r-std-json.value.accessors.text).
-
-<h3 id="Json.as_bool"><code>pub fn as_bool(&amp;self) -&gt; bool?</code></h3>
-
-The value of a `Bool`.
-See [std-json.value.accessors.bool](spec/std/json.md#r-std-json.value.accessors.bool).
-
-<h3 id="Json.is_null"><code>pub fn is_null(&amp;self) -&gt; bool</code></h3>
-
-`true` exactly for `Null`.
-See [std-json.value.accessors.null](spec/std/json.md#r-std-json.value.accessors.null).
-
-<h3 id="Json.as_i64"><code>pub fn as_i64(&amp;self) -&gt; i64?</code></h3>
-
-The integer of a `Number` that is an integer in the `i64` range; a float, even `1.0`, gives `.None`.
-See [std-json.value.accessors.i64](spec/std/json.md#r-std-json.value.accessors.i64).
-
-<h3 id="Json.as_u64"><code>pub fn as_u64(&amp;self) -&gt; u64?</code></h3>
-
-The integer of a `Number` that is an integer from zero up in the `u64` range; a float gives `.None`.
-See [std-json.value.accessors.u64](spec/std/json.md#r-std-json.value.accessors.u64).
-
-<h3 id="Json.as_f64"><code>pub fn as_f64(&amp;self) -&gt; f64?</code></h3>
-
-The `f64` of any `Number`, an integer converted to the nearest `f64`.
-See [std-json.value.accessors.f64](spec/std/json.md#r-std-json.value.accessors.f64).
-
-<h3 id="Json.pointer"><code>pub fn pointer(&amp;self, path: string) -&gt; Json?</code></h3>
-
-The value at the JSON Pointer `path` (RFC 6901), such as `/db/pool/0`, or `.None` when no value is there.
-See [std-json.pointer](spec/std/json.md#r-std-json.pointer).
-
 <a id="JsonObject"></a>
 ## `JsonObject`
 
@@ -176,6 +108,92 @@ See [std-json.number.accessors.u64](spec/std/json.md#r-std-json.number.accessors
 `.Some` of the float, or of the integer converted to the nearest `f64`.
 See [std-json.number.accessors.f64](spec/std/json.md#r-std-json.number.accessors.f64).
 
+<a id="JsonStream"></a>
+## `JsonStream`
+
+```hd
+pub struct JsonStream[R < Read]:
+    # private fields omitted
+```
+
+The JSON texts of a `Read` source, separated by optional whitespace; `next!` decodes the next one.
+See [std-json.stream.decl](spec/std/json.md#r-std-json.stream.decl).
+
+`impl JsonStream`
+
+<h3 id="JsonStream.next"><code>pub fn next![T &lt; Deserialize](&amp;mut self) -&gt; Result[T, StreamError]?</code></h3>
+
+Returns the next value as a `T`, its error, or `.None` at the end of the source or after an error.
+See [std-json.stream.next](spec/std/json.md#r-std-json.stream.next).
+
+<a id="Json"></a>
+## `Json`
+
+```hd
+pub enum Json:
+    Null
+    Bool(value: bool)
+    Number(value: Number)
+    Text(value: string)
+    Array(items: List[Json])
+    Object(fields: JsonObject)
+```
+
+A JSON value: `null`, `Bool`, `Number`, `Text`, `Array`, or `Object`.
+See [std-json.value.decl](spec/std/json.md#r-std-json.value.decl).
+
+`impl Json`
+
+<h3 id="Json.pretty"><code>pub fn pretty(&amp;self, indent: usize = 2) -&gt; string</code></h3>
+
+The pretty text of the value: each item of an array and each entry of an object on its own line, indented by `indent` spaces for each level of nesting (two by default).
+See [std-json.value.pretty.indent-width](spec/std/json.md#r-std-json.value.pretty.indent-width).
+
+<h3 id="Json.get"><code>pub fn get(&amp;self, key: string) -&gt; Json?</code></h3>
+
+The value of `key` when the value is an `Object` with that key.
+See [std-json.value.accessors.get](spec/std/json.md#r-std-json.value.accessors.get).
+
+<h3 id="Json.at"><code>pub fn at(&amp;self, index: usize) -&gt; Json?</code></h3>
+
+The item at `index` when the value is an `Array` and `index` is from 0 up to its length.
+See [std-json.value.accessors.at-index](spec/std/json.md#r-std-json.value.accessors.at-index).
+
+<h3 id="Json.as_text"><code>pub fn as_text(&amp;self) -&gt; string?</code></h3>
+
+The string of a `Text` value.
+See [std-json.value.accessors.text](spec/std/json.md#r-std-json.value.accessors.text).
+
+<h3 id="Json.as_bool"><code>pub fn as_bool(&amp;self) -&gt; bool?</code></h3>
+
+The value of a `Bool`.
+See [std-json.value.accessors.bool](spec/std/json.md#r-std-json.value.accessors.bool).
+
+<h3 id="Json.is_null"><code>pub fn is_null(&amp;self) -&gt; bool</code></h3>
+
+`true` exactly for `Null`.
+See [std-json.value.accessors.null](spec/std/json.md#r-std-json.value.accessors.null).
+
+<h3 id="Json.as_i64"><code>pub fn as_i64(&amp;self) -&gt; i64?</code></h3>
+
+The integer of a `Number` that is an integer in the `i64` range; a float, even `1.0`, gives `.None`.
+See [std-json.value.accessors.i64](spec/std/json.md#r-std-json.value.accessors.i64).
+
+<h3 id="Json.as_u64"><code>pub fn as_u64(&amp;self) -&gt; u64?</code></h3>
+
+The integer of a `Number` that is an integer from zero up in the `u64` range; a float gives `.None`.
+See [std-json.value.accessors.u64](spec/std/json.md#r-std-json.value.accessors.u64).
+
+<h3 id="Json.as_f64"><code>pub fn as_f64(&amp;self) -&gt; f64?</code></h3>
+
+The `f64` of any `Number`, an integer converted to the nearest `f64`.
+See [std-json.value.accessors.f64](spec/std/json.md#r-std-json.value.accessors.f64).
+
+<h3 id="Json.pointer"><code>pub fn pointer(&amp;self, path: string) -&gt; Json?</code></h3>
+
+The value at the JSON Pointer `path` (RFC 6901), such as `/db/pool/0`, or `.None` when no value is there.
+See [std-json.pointer](spec/std/json.md#r-std-json.pointer).
+
 <a id="JsonError"></a>
 ## `JsonError`
 
@@ -209,6 +227,18 @@ pub enum JsonWriteError:
 ```
 
 A value that cannot be represented by the JSON writer.
+
+<a id="StreamError"></a>
+## `StreamError`
+
+```hd
+pub enum StreamError:
+    Read(error: IoError)
+    Json(error: JsonError)
+```
+
+The error of a JSON stream: a read of its source failed, or a value did not decode.
+See [std-json.stream.error](spec/std/json.md#r-std-json.stream.error).
 
 <a id="parse"></a>
 ## `parse`
@@ -270,18 +300,6 @@ pub fn decode[T < Deserialize](text: string) -> Result[T, JsonError]
 Reads a typed value from JSON text in one pass.
 See [std-json.decode.direct.v2](spec/std/json.md#r-std-json.decode.direct.v2).
 
-<a id="StreamError"></a>
-## `StreamError`
-
-```hd
-pub enum StreamError:
-    Read(error: IoError)
-    Json(error: JsonError)
-```
-
-The error of a JSON stream: a read of its source failed, or a value did not decode.
-See [std-json.stream.error](spec/std/json.md#r-std-json.stream.error).
-
 <a id="decode_stream"></a>
 ## `decode_stream`
 
@@ -291,23 +309,5 @@ pub fn decode_stream[R < Read](source: R) -> JsonStream[R]
 
 Returns the cursor that decodes the JSON texts of `source` one at a time.
 See [std-json.stream.decl](spec/std/json.md#r-std-json.stream.decl).
-
-<a id="JsonStream"></a>
-## `JsonStream`
-
-```hd
-pub struct JsonStream[R < Read]:
-    # private fields omitted
-```
-
-The JSON texts of a `Read` source, separated by optional whitespace; `next!` decodes the next one.
-See [std-json.stream.decl](spec/std/json.md#r-std-json.stream.decl).
-
-`impl JsonStream`
-
-<h3 id="JsonStream.next"><code>pub fn next![T &lt; Deserialize](&amp;mut self) -&gt; Result[T, StreamError]?</code></h3>
-
-Returns the next value as a `T`, its error, or `.None` at the end of the source or after an error.
-See [std-json.stream.next](spec/std/json.md#r-std-json.stream.next).
 
 Reference: [std.encoding.json](spec/std/json.md)

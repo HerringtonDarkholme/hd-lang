@@ -2,30 +2,6 @@
 
 The host: the capabilities `Env`, `Sys` and `Signals`, their helpers, and test providers.
 
-<a id="Signal"></a>
-## `Signal`
-
-```hd
-pub enum Signal:
-    Interrupt
-    Terminate
-    Hangup
-```
-
-A portable operating-system notification.
-See [std-host.signal.decl](spec/std/host.md#r-std-host.signal.decl).
-
-<a id="Signals"></a>
-## `Signals`
-
-```hd
-pub trait Signals:
-    fn wait!(&self, kind: Signal) -> void
-```
-
-The host capability to await the next notification of one kind.
-See [std-host.signals.decl](spec/std/host.md#r-std-host.signals.decl).
-
 <a id="ScriptedSignals"></a>
 ## `ScriptedSignals`
 
@@ -44,6 +20,92 @@ See [std-host.signals.scripted](spec/std/host.md#r-std-host.signals.scripted).
 Returns a provider that consumes the supplied signals by requested kind.
 See [std-host.signals.scripted](spec/std/host.md#r-std-host.signals.scripted).
 
+<a id="ScriptedEnv"></a>
+## `ScriptedEnv`
+
+```hd
+pub struct ScriptedEnv:
+    # private fields omitted
+```
+
+The deterministic `Env` provider: a fixed map of variables, with no host access.
+See [std-host.map-env.decl](spec/std/host.md#r-std-host.map-env.decl).
+
+`impl ScriptedEnv`
+
+<h3 id="ScriptedEnv.new"><code>pub fn new(values: Map[string, string]) -&gt; ScriptedEnv</code></h3>
+
+Returns the provider that answers from `values`.
+See [std-host.map-env.new](spec/std/host.md#r-std-host.map-env.new).
+
+<a id="ScriptedSys"></a>
+## `ScriptedSys`
+
+```hd
+pub struct ScriptedSys:
+    # private fields omitted
+```
+
+The deterministic Sys provider: mapped facts and lexical absolute resolution.
+See [std-host.sys.map.decl](spec/std/host.md#r-std-host.sys.map.decl).
+
+`impl ScriptedSys`
+
+<h3 id="ScriptedSys.new"><code>pub fn new(values: Map[string, string]) -&gt; ScriptedSys</code></h3>
+
+Returns the provider whose fact and location getters read their matching method-name keys.
+See [std-host.sys.map.reads](spec/std/host.md#r-std-host.sys.map.reads).
+
+<a id="SplitPaths"></a>
+## `SplitPaths`
+
+```hd
+pub struct SplitPaths:
+    # private fields omitted
+```
+
+The lazy cursor over a PATH string, retaining empty entries.
+See [std-host.paths.split](spec/std/host.md#r-std-host.paths.split).
+
+<a id="Signal"></a>
+## `Signal`
+
+```hd
+pub enum Signal:
+    Interrupt
+    Terminate
+    Hangup
+```
+
+A portable operating-system notification.
+See [std-host.signal.decl](spec/std/host.md#r-std-host.signal.decl).
+
+<a id="HostError"></a>
+## `HostError`
+
+```hd
+pub enum HostError:
+    NotGranted(subject: string)
+    Unsupported(name: string)
+    Other(message: string)
+    InvalidValue(name: string, reason: string)
+    Missing(name: string)
+```
+
+Why a host read failed, including a variable that could not be parsed.
+See [std-host.error.typed-env-decl](spec/std/host.md#r-std-host.error.typed-env-decl).
+
+<a id="Signals"></a>
+## `Signals`
+
+```hd
+pub trait Signals:
+    fn wait!(&self, kind: Signal) -> void
+```
+
+The host capability to await the next notification of one kind.
+See [std-host.signals.decl](spec/std/host.md#r-std-host.signals.decl).
+
 <a id="Env"></a>
 ## `Env`
 
@@ -61,6 +123,23 @@ See [std-host.env.decl](spec/std/host.md#r-std-host.env.decl).
 
 Returns the current name/value pairs; the compatibility default reads names then get.
 See [std-host.env.vars-default](spec/std/host.md#r-std-host.env.vars-default).
+
+<a id="Sys"></a>
+## `Sys`
+
+```hd
+pub trait Sys:
+    fn os(&self) -> Result[string, HostError]
+    fn arch(&self) -> Result[string, HostError]
+    fn hostname(&self) -> Result[string, HostError]
+    fn cpu_count(&self) -> Result[u32, HostError]
+    fn current_dir(&self) -> Result[Path, HostError]
+    fn current_exe(&self) -> Result[Path, HostError]
+    fn absolute(&self, path: Path) -> Result[Path, HostError]
+```
+
+The host capability to read system facts and instance locations.
+See [std-host.sys.absolute-decl](spec/std/host.md#r-std-host.sys.absolute-decl).
 
 <a id="env"></a>
 ## `env`
@@ -101,56 +180,6 @@ pub fn env_decode[T < Deserialize](prefix: string = "") -> Result[T, HostError] 
 
 Reads a record from its declared environment variables through Deserialize.
 See [std-host.env-decode.prefix-decl](spec/std/host.md#r-std-host.env-decode.prefix-decl).
-
-<a id="HostError"></a>
-## `HostError`
-
-```hd
-pub enum HostError:
-    NotGranted(subject: string)
-    Unsupported(name: string)
-    Other(message: string)
-    InvalidValue(name: string, reason: string)
-    Missing(name: string)
-```
-
-Why a host read failed, including a variable that could not be parsed.
-See [std-host.error.typed-env-decl](spec/std/host.md#r-std-host.error.typed-env-decl).
-
-<a id="ScriptedEnv"></a>
-## `ScriptedEnv`
-
-```hd
-pub struct ScriptedEnv:
-    # private fields omitted
-```
-
-The deterministic `Env` provider: a fixed map of variables, with no host access.
-See [std-host.map-env.decl](spec/std/host.md#r-std-host.map-env.decl).
-
-`impl ScriptedEnv`
-
-<h3 id="ScriptedEnv.new"><code>pub fn new(values: Map[string, string]) -&gt; ScriptedEnv</code></h3>
-
-Returns the provider that answers from `values`.
-See [std-host.map-env.new](spec/std/host.md#r-std-host.map-env.new).
-
-<a id="Sys"></a>
-## `Sys`
-
-```hd
-pub trait Sys:
-    fn os(&self) -> Result[string, HostError]
-    fn arch(&self) -> Result[string, HostError]
-    fn hostname(&self) -> Result[string, HostError]
-    fn cpu_count(&self) -> Result[u32, HostError]
-    fn current_dir(&self) -> Result[Path, HostError]
-    fn current_exe(&self) -> Result[Path, HostError]
-    fn absolute(&self, path: Path) -> Result[Path, HostError]
-```
-
-The host capability to read system facts and instance locations.
-See [std-host.sys.absolute-decl](spec/std/host.md#r-std-host.sys.absolute-decl).
 
 <a id="current_dir"></a>
 ## `current_dir`
@@ -212,35 +241,6 @@ pub fn temp_dir() -> Path $ Env
 Returns the directory for temporary files, read from the environment, without creating or checking it.
 Example: with `TMPDIR=/scratch` it is `Path("/scratch")`; with `TMPDIR` unset or empty, `Path("/tmp")`.
 See [std-host.temp-dir.decl](spec/std/host.md#r-std-host.temp-dir.decl).
-
-<a id="ScriptedSys"></a>
-## `ScriptedSys`
-
-```hd
-pub struct ScriptedSys:
-    # private fields omitted
-```
-
-The deterministic Sys provider: mapped facts and lexical absolute resolution.
-See [std-host.sys.map.decl](spec/std/host.md#r-std-host.sys.map.decl).
-
-`impl ScriptedSys`
-
-<h3 id="ScriptedSys.new"><code>pub fn new(values: Map[string, string]) -&gt; ScriptedSys</code></h3>
-
-Returns the provider whose fact and location getters read their matching method-name keys.
-See [std-host.sys.map.reads](spec/std/host.md#r-std-host.sys.map.reads).
-
-<a id="SplitPaths"></a>
-## `SplitPaths`
-
-```hd
-pub struct SplitPaths:
-    # private fields omitted
-```
-
-The lazy cursor over a PATH string, retaining empty entries.
-See [std-host.paths.split](spec/std/host.md#r-std-host.paths.split).
 
 <a id="split_paths"></a>
 ## `split_paths`

@@ -2,18 +2,6 @@
 
 The DEFLATE decoder (RFC 1951) behind `std.compress`.
 
-<a id="Stop"></a>
-## `Stop`
-
-```hd
-pub enum Stop:
-    Input
-    Limit
-    End
-```
-
-Why `Inflater.run` returned: the input ran out, the limit was reached, or the stream ended.
-
 <a id="Inflater"></a>
 ## `Inflater`
 
@@ -66,4 +54,16 @@ Moves up to `max` decoded bytes to the end of `out`.
 
 Decodes until `want` bytes are pending, the window is full, the input runs out, or the stream ends.
 An error is the input offset of the corrupt data.
+
+<a id="Stop"></a>
+## `Stop`
+
+```hd
+pub enum Stop:
+    Input
+    Limit
+    End
+```
+
+Why `Inflater.run` returned: the input ran out, the limit was reached, or the stream ended.
 

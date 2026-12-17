@@ -2,6 +2,9 @@
 
 pub let ANSWER: u32 = 42
 
+pub fn zero() -> i32:
+    +0
+
 pub type Price = i32
 
 pub enum Size:

@@ -118,29 +118,6 @@ h3.method .anchor { color: var(--text-soft); }
 <h1>Module <code>pkg</code></h1>
 <p>Tools for the shop.</p>
 <section class="item">
-<h2 id="ANSWER"><span class="kind let">let</span><a class="anchor" href="#ANSWER"><code>ANSWER</code></a></h2>
-<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">let</span> <span class="hl-type">ANSWER</span>: <span class="hl-type">u32</span></code></pre>
-</section>
-<section class="item">
-<h2 id="Price"><span class="kind type">type</span><a class="anchor" href="#Price"><code>Price</code></a></h2>
-<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">type</span> <span class="hl-type">Price</span> = <span class="hl-type">i32</span></code></pre>
-</section>
-<section class="item">
-<h2 id="Size"><span class="kind enum">enum</span><a class="anchor" href="#Size"><code>Size</code></a></h2>
-<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">enum</span> <span class="hl-type">Size</span>:
-    <span class="hl-type">Small</span>
-    <span class="hl-type">Large</span></code></pre>
-</section>
-<section class="item">
-<h2 id="Show"><span class="kind trait">trait</span><a class="anchor" href="#Show"><code>Show</code></a></h2>
-<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Show</span>:
-    <span class="hl-keyword">fn</span> <span class="hl-function">show</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">string</span></code></pre>
-<div class="member">
-<h3 id="Show.show" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">show</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">string</span></code> <a class="anchor" href="#Show.show" aria-label="Link to Show.show">§</a></h3>
-<p>The text.</p>
-</div>
-</section>
-<section class="item">
 <h2 id="Line"><span class="kind struct">struct</span><a class="anchor" href="#Line"><code>Line</code></a></h2>
 <pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">struct</span> <span class="hl-type">Line</span>:
     <span class="hl-keyword">pub</span> name: <span class="hl-type">string</span></code></pre>
@@ -160,8 +137,35 @@ h3.method .anchor { color: var(--text-soft); }
 </ul>
 </section>
 <section class="item">
+<h2 id="Size"><span class="kind enum">enum</span><a class="anchor" href="#Size"><code>Size</code></a></h2>
+<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">enum</span> <span class="hl-type">Size</span>:
+    <span class="hl-type">Small</span>
+    <span class="hl-type">Large</span></code></pre>
+</section>
+<section class="item">
+<h2 id="Show"><span class="kind trait">trait</span><a class="anchor" href="#Show"><code>Show</code></a></h2>
+<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Show</span>:
+    <span class="hl-keyword">fn</span> <span class="hl-function">show</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">string</span></code></pre>
+<div class="member">
+<h3 id="Show.show" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">show</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">string</span></code> <a class="anchor" href="#Show.show" aria-label="Link to Show.show">§</a></h3>
+<p>The text.</p>
+</div>
+</section>
+<section class="item">
+<h2 id="Price"><span class="kind type">type</span><a class="anchor" href="#Price"><code>Price</code></a></h2>
+<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">type</span> <span class="hl-type">Price</span> = <span class="hl-type">i32</span></code></pre>
+</section>
+<section class="item">
+<h2 id="zero"><span class="kind fn">fn</span><a class="anchor" href="#zero"><code>zero</code></a></h2>
+<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">fn</span> <span class="hl-function">zero</span>() -&gt; <span class="hl-type">i32</span></code></pre>
+</section>
+<section class="item">
 <h2 id="total"><span class="kind fn">fn</span><a class="anchor" href="#total"><code>total</code></a></h2>
 <pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">fn</span> <span class="hl-function">total</span>() -&gt; <span class="hl-type">i32</span></code></pre>
+</section>
+<section class="item">
+<h2 id="ANSWER"><span class="kind let">let</span><a class="anchor" href="#ANSWER"><code>ANSWER</code></a></h2>
+<pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">let</span> <span class="hl-type">ANSWER</span>: <span class="hl-type">u32</span></code></pre>
 </section>
 </main>
 <aside class="outline" aria-label="On this page">
@@ -184,6 +188,7 @@ h3.method .anchor { color: var(--text-soft); }
 </ul>
 <div class="outline-group">Functions</div>
 <ul class="outline-list">
+<li><a href="#zero">zero</a></li>
 <li><a href="#total">total</a></li>
 </ul>
 <div class="outline-group">Constants</div>

@@ -2,6 +2,60 @@
 
 The component cursor that the path APIs share.
 
+<a id="Components"></a>
+## `Components`
+
+```hd
+pub struct Components:
+    # private fields omitted
+```
+
+A lazy double-ended iterator over one path's lexical components.
+See [std-path.components.iterator](spec/std/path.md#r-std-path.components.iterator).
+
+<a id="Ancestors"></a>
+## `Ancestors`
+
+```hd
+pub struct Ancestors:
+    # private fields omitted
+```
+
+A lazy path/parent sequence sharing one canonical text after the first value.
+See [std-path.ancestors.iterator](spec/std/path.md#r-std-path.ancestors.iterator).
+
+<a id="GlobError"></a>
+## `GlobError`
+
+```hd
+pub struct GlobError:
+    pub pos: usize
+    pub message: string
+```
+
+A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
+See [std-path.glob-error.decl](spec/std/path.md#r-std-path.glob-error.decl).
+
+<a id="GlobError.pos"></a>
+### `GlobError.pos`
+
+```hd
+pub pos: usize
+```
+
+The byte offset in the whole pattern: a class's `[`, or a backwards range's low end.
+See [std-path.glob-error.pos](spec/std/path.md#r-std-path.glob-error.pos).
+
+<a id="GlobError.message"></a>
+### `GlobError.message`
+
+```hd
+pub message: string
+```
+
+What is wrong: `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`.
+See [std-path.glob-error.message](spec/std/path.md#r-std-path.glob-error.message).
+
 <a id="Component"></a>
 ## `Component`
 
@@ -17,6 +71,17 @@ pub enum Component:
 One lexical path component, with UTF-8 text for prefixes and names.
 See [std-path.components.variants](spec/std/path.md#r-std-path.components.variants).
 
+<a id="GlobPiece"></a>
+## `GlobPiece`
+
+```hd
+pub enum GlobPiece:
+    Literal(char)
+    One
+    Many
+    Class(negated: bool, ranges: List[(char, char)])
+```
+
 <a id="ranges"></a>
 ## `ranges`
 
@@ -29,17 +94,6 @@ pub fn ranges(
     leading_dot: bool,
 ) -> List[(usize, usize)]
 ```
-
-<a id="Components"></a>
-## `Components`
-
-```hd
-pub struct Components:
-    # private fields omitted
-```
-
-A lazy double-ended iterator over one path's lexical components.
-See [std-path.components.iterator](spec/std/path.md#r-std-path.components.iterator).
 
 <a id="components"></a>
 ## `components`
@@ -83,33 +137,11 @@ pub fn filename_parent(path: Path, windows: bool) -> Path?
 pub fn add_extension(path: Path, extension: string, windows: bool) -> Path
 ```
 
-<a id="Ancestors"></a>
-## `Ancestors`
-
-```hd
-pub struct Ancestors:
-    # private fields omitted
-```
-
-A lazy path/parent sequence sharing one canonical text after the first value.
-See [std-path.ancestors.iterator](spec/std/path.md#r-std-path.ancestors.iterator).
-
 <a id="ancestors"></a>
 ## `ancestors`
 
 ```hd
 pub fn ancestors(path: Path, windows: bool) -> Ancestors
-```
-
-<a id="GlobPiece"></a>
-## `GlobPiece`
-
-```hd
-pub enum GlobPiece:
-    Literal(char)
-    One
-    Many
-    Class(negated: bool, ranges: List[(char, char)])
 ```
 
 <a id="glob_component_matches"></a>
@@ -118,38 +150,6 @@ pub enum GlobPiece:
 ```hd
 pub fn glob_component_matches(pieces: &List[GlobPiece], name: string) -> bool
 ```
-
-<a id="GlobError"></a>
-## `GlobError`
-
-```hd
-pub struct GlobError:
-    pub pos: usize
-    pub message: string
-```
-
-A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
-See [std-path.glob-error.decl](spec/std/path.md#r-std-path.glob-error.decl).
-
-<a id="GlobError.pos"></a>
-### `GlobError.pos`
-
-```hd
-pub pos: usize
-```
-
-The byte offset in the whole pattern: a class's `[`, or a backwards range's low end.
-See [std-path.glob-error.pos](spec/std/path.md#r-std-path.glob-error.pos).
-
-<a id="GlobError.message"></a>
-### `GlobError.message`
-
-```hd
-pub message: string
-```
-
-What is wrong: `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`.
-See [std-path.glob-error.message](spec/std/path.md#r-std-path.glob-error.message).
 
 <a id="parse_glob_component"></a>
 ## `parse_glob_component`

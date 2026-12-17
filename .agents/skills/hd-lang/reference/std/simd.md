@@ -2,52 +2,6 @@
 
 SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together.
 
-<a id="Lane"></a>
-## `Lane`
-
-```hd
-pub trait Lane < Num & Debug:
-    fn to_lane_bits(self) -> u64
-    fn from_lane_bits(bits: u64) -> Self
-```
-
-A type a vector lane holds: an `IntLane` or a `FloatLane`. Sealed: std's impls are all, and another is `sealed-trait-implementation`.
-
-<h3 id="Lane.to_lane_bits"><code>fn to_lane_bits(self) -&gt; u64</code></h3>
-
-The lane's value as 64 bits: an integer sign- or zero-extended by its type.
-
-<h3 id="Lane.from_lane_bits"><code>fn from_lane_bits(bits: u64) -&gt; Self</code></h3>
-
-The lane whose bits are the low bits of `bits`; the rest are dropped.
-
-<a id="IntLane"></a>
-## `IntLane`
-
-```hd
-pub trait IntLane < Lane & Integer
-```
-
-An integer lane, `i8` to `u64`. Sealed. Bit operations, shifts and saturating arithmetic need it.
-
-<a id="FloatLane"></a>
-## `FloatLane`
-
-```hd
-pub trait FloatLane < Lane
-```
-
-A float lane, `f32` or `f64`. Sealed. Arithmetic is IEEE 754's, rounded once to nearest, ties to even, with nothing fused or reordered and subnormals kept.
-
-<a id="SignedLane"></a>
-## `SignedLane`
-
-```hd
-pub trait SignedLane < Lane
-```
-
-A lane unary `-` accepts, as the scalar rule `expr.arith.unary-minus` does: `i8` to `i64`, `f32` and `f64`. Sealed.
-
 <a id="Simd"></a>
 ## `Simd`
 
@@ -254,15 +208,6 @@ Lane `i` of `if_true` where lane `i` is true, else of `if_false`.
 
 The same lanes as a mask over `U`, for a `select` between `Simd[U, N]` values.
 
-<a id="lookup16"></a>
-## `lookup16`
-
-```hd
-pub fn lookup16[N < const usize](table: Simd[u8, 16], indices: Simd[u8, N]) -> Simd[u8, N]
-```
-
-Lane `i` is `table[indices[i]]`, or zero when that index is 16 or more: Wasm's `i8x16.swizzle`, NEON's `tbl`, and `pshufb` per 16 bytes on x86-64-v2 and later. Hex digits, base64, UTF-8 classes and byte sets are this lookup.
-
 <a id="MaskLanes"></a>
 ## `MaskLanes`
 
@@ -272,4 +217,59 @@ pub struct MaskLanes:
 ```
 
 The true lanes of a mask, in order. One bit per true lane, every `2 ** shift` bits: `shift` is 0 from a bitmask, and `6 - log2 K` from NEON's `shrn` form over a register of `K` lanes. `N <= 64`, so one word holds them.
+
+<a id="Lane"></a>
+## `Lane`
+
+```hd
+pub trait Lane < Num & Debug:
+    fn to_lane_bits(self) -> u64
+    fn from_lane_bits(bits: u64) -> Self
+```
+
+A type a vector lane holds: an `IntLane` or a `FloatLane`. Sealed: std's impls are all, and another is `sealed-trait-implementation`.
+
+<h3 id="Lane.to_lane_bits"><code>fn to_lane_bits(self) -&gt; u64</code></h3>
+
+The lane's value as 64 bits: an integer sign- or zero-extended by its type.
+
+<h3 id="Lane.from_lane_bits"><code>fn from_lane_bits(bits: u64) -&gt; Self</code></h3>
+
+The lane whose bits are the low bits of `bits`; the rest are dropped.
+
+<a id="IntLane"></a>
+## `IntLane`
+
+```hd
+pub trait IntLane < Lane & Integer
+```
+
+An integer lane, `i8` to `u64`. Sealed. Bit operations, shifts and saturating arithmetic need it.
+
+<a id="FloatLane"></a>
+## `FloatLane`
+
+```hd
+pub trait FloatLane < Lane
+```
+
+A float lane, `f32` or `f64`. Sealed. Arithmetic is IEEE 754's, rounded once to nearest, ties to even, with nothing fused or reordered and subnormals kept.
+
+<a id="SignedLane"></a>
+## `SignedLane`
+
+```hd
+pub trait SignedLane < Lane
+```
+
+A lane unary `-` accepts, as the scalar rule `expr.arith.unary-minus` does: `i8` to `i64`, `f32` and `f64`. Sealed.
+
+<a id="lookup16"></a>
+## `lookup16`
+
+```hd
+pub fn lookup16[N < const usize](table: Simd[u8, 16], indices: Simd[u8, N]) -> Simd[u8, N]
+```
+
+Lane `i` is `table[indices[i]]`, or zero when that index is 16 or more: Wasm's `i8x16.swizzle`, NEON's `tbl`, and `pshufb` per 16 bytes on x86-64-v2 and later. Hex digits, base64, UTF-8 classes and byte sets are this lookup.
 

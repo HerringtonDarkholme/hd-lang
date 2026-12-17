@@ -1,12 +1,5 @@
 # Module `std.encoding.inline_keys`
 
-<a id="InlineFactory"></a>
-## `InlineFactory`
-
-```hd
-pub type InlineFactory = fn(usize?) -> (InlineShape?)
-```
-
 <a id="InlineFields"></a>
 ## `InlineFields`
 
@@ -39,4 +32,11 @@ pub struct InlineCache:
 <h3 id="InlineCache.new"><code>pub fn new() -&gt; InlineCache</code></h3>
 
 <h3 id="InlineCache.keys"><code>pub fn keys(&amp;mut self, factory: InlineFactory, variant: usize?) -&gt; (*Map[string, bool])?</code></h3>
+
+<a id="InlineFactory"></a>
+## `InlineFactory`
+
+```hd
+pub type InlineFactory = fn(usize?) -> (InlineShape?)
+```
 

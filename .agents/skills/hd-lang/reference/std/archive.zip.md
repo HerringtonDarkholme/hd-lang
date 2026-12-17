@@ -2,19 +2,6 @@
 
 Zip archives, read through their central directory and written entry by entry.
 
-<a id="Method"></a>
-## `Method`
-
-```hd
-pub enum Method:
-    Stored
-    Deflated
-    Other(code: u16)
-```
-
-How an entry's bytes are stored: as they are, DEFLATE, or a method this module does not read, by its number.
-See [std-archive.zip.method](spec/std/archive.md#r-std-archive.zip.method).
-
 <a id="Entry"></a>
 ## `Entry`
 
@@ -52,26 +39,6 @@ pub struct FileOptions:
 
 How `Writer.start_file!` stores an entry. The default is DEFLATE, time 1980-01-01 (zip's earliest) and mode 0o644, so archives are reproducible.
 See [std-archive.zip.file-options](spec/std/archive.md#r-std-archive.zip.file-options).
-
-<a id="ZipError"></a>
-## `ZipError`
-
-```hd
-pub enum ZipError:
-    NotZip
-    Corrupt(offset: u64)
-    Overlapping(name: string, other: string)
-    UnsupportedMethod(name: string, method: u16)
-    Encrypted(name: string)
-    Mismatch(name: string)
-    TooLarge(name: string, limit: usize)
-    InsecurePath(name: string)
-    Io(@from error: IoError)
-    Fs(@from error: FsError)
-```
-
-Why a zip could not be read or written.
-See [std-archive.zip.error](spec/std/archive.md#r-std-archive.zip.error).
 
 <a id="Archive"></a>
 ## `Archive`
@@ -164,5 +131,38 @@ See [std-archive.zip.add-directory](spec/std/archive.md#r-std-archive.zip.add-di
 
 Ends the last entry, writes the central directory (Zip64 when needed), flushes `inner`, and returns it.
 See [std-archive.zip.finish](spec/std/archive.md#r-std-archive.zip.finish).
+
+<a id="Method"></a>
+## `Method`
+
+```hd
+pub enum Method:
+    Stored
+    Deflated
+    Other(code: u16)
+```
+
+How an entry's bytes are stored: as they are, DEFLATE, or a method this module does not read, by its number.
+See [std-archive.zip.method](spec/std/archive.md#r-std-archive.zip.method).
+
+<a id="ZipError"></a>
+## `ZipError`
+
+```hd
+pub enum ZipError:
+    NotZip
+    Corrupt(offset: u64)
+    Overlapping(name: string, other: string)
+    UnsupportedMethod(name: string, method: u16)
+    Encrypted(name: string)
+    Mismatch(name: string)
+    TooLarge(name: string, limit: usize)
+    InsecurePath(name: string)
+    Io(@from error: IoError)
+    Fs(@from error: FsError)
+```
+
+Why a zip could not be read or written.
+See [std-archive.zip.error](spec/std/archive.md#r-std-archive.zip.error).
 
 Reference: [std.archive.zip](spec/std/archive.md)

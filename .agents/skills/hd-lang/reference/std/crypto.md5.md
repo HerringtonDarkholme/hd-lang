@@ -2,16 +2,6 @@
 
 The MD5 digest of bytes, per RFC 1321.
 
-<a id="md5"></a>
-## `md5`
-
-```hd
-pub fn md5(bytes: &List[u8]) -> Digest
-```
-
-The 16-byte MD5 (RFC 1321) digest of `bytes`. Not for security: MD5 is broken for collisions.
-See [std-crypto.md5](spec/std/crypto.md#r-std-crypto.md5).
-
 <a id="Md5"></a>
 ## `Md5`
 
@@ -39,5 +29,15 @@ See [std-crypto.md5.hasher](spec/std/crypto.md#r-std-crypto.md5.hasher).
 
 Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.
 See [std-crypto.md5.hasher](spec/std/crypto.md#r-std-crypto.md5.hasher).
+
+<a id="md5"></a>
+## `md5`
+
+```hd
+pub fn md5(bytes: &List[u8]) -> Digest
+```
+
+The 16-byte MD5 (RFC 1321) digest of `bytes`. Not for security: MD5 is broken for collisions.
+See [std-crypto.md5](spec/std/crypto.md#r-std-crypto.md5).
 
 Reference: [std.crypto.md5](spec/std/crypto.md)

@@ -2,107 +2,6 @@
 
 Networking: the host capability `Net`, socket traits, and scripted test providers.
 
-<a id="NetError"></a>
-## `NetError`
-
-```hd
-pub enum NetError:
-    NotGranted(address: string)
-    InvalidAddress(address: string)
-    Dns(host: string)
-    Refused(address: string)
-    Timeout
-    Closed
-    Other(message: string)
-```
-
-Every failure of a lookup or a socket, as one error enum.
-See [std-net.error.decl](spec/std/net.md#net-errors).
-
-<a id="Net"></a>
-## `Net`
-
-```hd
-pub trait Net:
-    fn lookup!(&mut self, host: string) -> Result[List[string], NetError]
-    fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]
-    fn listen!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpListener, NetError]
-    fn bind_udp!(&mut self, host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError]
-```
-
-The host capability trait: DNS lookup, TCP, and UDP.
-See [std-net.trait.decl-composed](spec/std/net.md#r-std-net.trait.decl-composed).
-
-<a id="lookup"></a>
-## `lookup`
-
-```hd
-pub fn lookup!(host: string) -> Result[List[string], NetError] $ Net
-```
-
-Resolves `host` through the covering `Net` provider.
-See [std-net.helper.lookup.decl](spec/std/net.md#r-std-net.helper.lookup.decl).
-
-<a id="connect"></a>
-## `connect`
-
-```hd
-pub fn connect!(host: string, port: u16) -> Result[*mut dyn TcpStream, NetError] $ Net
-```
-
-Connects through the covering `Net` provider.
-See [std-net.helper.connect.decl](spec/std/net.md#r-std-net.helper.connect.decl).
-
-<a id="listen"></a>
-## `listen`
-
-```hd
-pub fn listen!(host: string, port: u16) -> Result[*mut dyn TcpListener, NetError] $ Net
-```
-
-Listens through the covering `Net` provider.
-See [std-net.helper.listen.decl](spec/std/net.md#r-std-net.helper.listen.decl).
-
-<a id="bind_udp"></a>
-## `bind_udp`
-
-```hd
-pub fn bind_udp!(host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError] $ Net
-```
-
-Binds a UDP socket through the covering `Net` provider.
-See [std-net.helper.bind-udp.decl](spec/std/net.md#r-std-net.helper.bind-udp.decl).
-
-<a id="TcpStream"></a>
-## `TcpStream`
-
-```hd
-pub trait TcpStream < AsyncDisposable:
-    fn read!(&mut self, max: usize) -> Result[List[u8], NetError]
-    fn write!(&mut self, bytes: List[u8]) -> Result[void, NetError]
-    fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
-    fn set_nodelay(&mut self, enabled: bool) -> Result[void, NetError]
-    fn set_keepalive(&mut self, idle: Duration?) -> Result[void, NetError]
-    fn close(&mut self) -> Result[void, NetError]
-```
-
-A TCP stream: a closable handle that a `using!` binding disposes.
-See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
-
-<a id="TcpListener"></a>
-## `TcpListener`
-
-```hd
-pub trait TcpListener < AsyncDisposable:
-    fn accept!(&mut self) -> Result[*mut dyn TcpStream, NetError]
-    fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
-    fn local_address(&self) -> Result[(string, u16), NetError]
-    fn close(&mut self) -> Result[void, NetError]
-```
-
-A TCP listener: a closable handle that a `using!` binding disposes.
-See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
-
 <a id="Datagram"></a>
 ## `Datagram`
 
@@ -114,21 +13,6 @@ pub struct Datagram:
 ```
 
 One UDP datagram with its sender.
-See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
-
-<a id="UdpSocket"></a>
-## `UdpSocket`
-
-```hd
-pub trait UdpSocket < AsyncDisposable:
-    fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]
-    fn receive!(&mut self, max: usize) -> Result[Datagram, NetError]
-    fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
-    fn local_address(&self) -> Result[(string, u16), NetError]
-    fn close(&mut self) -> Result[void, NetError]
-```
-
-A UDP socket: a closable handle that a `using!` binding disposes.
 See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
 
 <a id="ScriptedStream"></a>
@@ -310,5 +194,121 @@ See [std-net.scripted.setup-ref](spec/std/net.md#r-std-net.scripted.setup-ref).
 
 The address of every call, in order, the failed ones included; a lookup records the host alone.
 See [std-net.scripted.received-connect](spec/std/net.md#r-std-net.scripted.received-connect).
+
+<a id="NetError"></a>
+## `NetError`
+
+```hd
+pub enum NetError:
+    NotGranted(address: string)
+    InvalidAddress(address: string)
+    Dns(host: string)
+    Refused(address: string)
+    Timeout
+    Closed
+    Other(message: string)
+```
+
+Every failure of a lookup or a socket, as one error enum.
+See [std-net.error.decl](spec/std/net.md#net-errors).
+
+<a id="Net"></a>
+## `Net`
+
+```hd
+pub trait Net:
+    fn lookup!(&mut self, host: string) -> Result[List[string], NetError]
+    fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]
+    fn listen!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpListener, NetError]
+    fn bind_udp!(&mut self, host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError]
+```
+
+The host capability trait: DNS lookup, TCP, and UDP.
+See [std-net.trait.decl-composed](spec/std/net.md#r-std-net.trait.decl-composed).
+
+<a id="TcpStream"></a>
+## `TcpStream`
+
+```hd
+pub trait TcpStream < AsyncDisposable:
+    fn read!(&mut self, max: usize) -> Result[List[u8], NetError]
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, NetError]
+    fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
+    fn set_nodelay(&mut self, enabled: bool) -> Result[void, NetError]
+    fn set_keepalive(&mut self, idle: Duration?) -> Result[void, NetError]
+    fn close(&mut self) -> Result[void, NetError]
+```
+
+A TCP stream: a closable handle that a `using!` binding disposes.
+See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
+
+<a id="TcpListener"></a>
+## `TcpListener`
+
+```hd
+pub trait TcpListener < AsyncDisposable:
+    fn accept!(&mut self) -> Result[*mut dyn TcpStream, NetError]
+    fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
+    fn local_address(&self) -> Result[(string, u16), NetError]
+    fn close(&mut self) -> Result[void, NetError]
+```
+
+A TCP listener: a closable handle that a `using!` binding disposes.
+See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
+
+<a id="UdpSocket"></a>
+## `UdpSocket`
+
+```hd
+pub trait UdpSocket < AsyncDisposable:
+    fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]
+    fn receive!(&mut self, max: usize) -> Result[Datagram, NetError]
+    fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
+    fn local_address(&self) -> Result[(string, u16), NetError]
+    fn close(&mut self) -> Result[void, NetError]
+```
+
+A UDP socket: a closable handle that a `using!` binding disposes.
+See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
+
+<a id="lookup"></a>
+## `lookup`
+
+```hd
+pub fn lookup!(host: string) -> Result[List[string], NetError] $ Net
+```
+
+Resolves `host` through the covering `Net` provider.
+See [std-net.helper.lookup.decl](spec/std/net.md#r-std-net.helper.lookup.decl).
+
+<a id="connect"></a>
+## `connect`
+
+```hd
+pub fn connect!(host: string, port: u16) -> Result[*mut dyn TcpStream, NetError] $ Net
+```
+
+Connects through the covering `Net` provider.
+See [std-net.helper.connect.decl](spec/std/net.md#r-std-net.helper.connect.decl).
+
+<a id="listen"></a>
+## `listen`
+
+```hd
+pub fn listen!(host: string, port: u16) -> Result[*mut dyn TcpListener, NetError] $ Net
+```
+
+Listens through the covering `Net` provider.
+See [std-net.helper.listen.decl](spec/std/net.md#r-std-net.helper.listen.decl).
+
+<a id="bind_udp"></a>
+## `bind_udp`
+
+```hd
+pub fn bind_udp!(host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError] $ Net
+```
+
+Binds a UDP socket through the covering `Net` provider.
+See [std-net.helper.bind-udp.decl](spec/std/net.md#r-std-net.helper.bind-udp.decl).
 
 Reference: [std.net](spec/std/net.md)

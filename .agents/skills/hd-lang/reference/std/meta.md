@@ -2,78 +2,6 @@
 
 What the compiler knows about code: domain markers, function facts, type identity and derivation.
 
-<a id="Marker"></a>
-## `Marker`
-
-```hd
-pub trait Marker
-```
-
-A trait with no members that says what may cross into one kind of domain.
-A trait that names it as a supertrait is a marker.
-See [module.marker.definition](spec/lang/10-modules.md#r-module.marker.definition).
-
-<a id="Send"></a>
-## `Send`
-
-```hd
-pub trait Send < Marker
-```
-
-A value that may be copied, moved or lent to another thread of the same memory.
-See [module.marker.send](spec/lang/10-modules.md#r-module.marker.send).
-
-<a id="Sync"></a>
-## `Sync`
-
-```hd
-pub trait Sync < Marker
-```
-
-A value that threads may read at once: it holds no counted buffer, so
-reading it changes no count.
-See [module.marker.sync](spec/lang/10-modules.md#r-module.marker.sync).
-
-<a id="Wire"></a>
-## `Wire`
-
-```hd
-pub trait Wire < Marker
-```
-
-A value that crosses into separate memory as a self-contained tree.
-See [module.marker.wire](spec/lang/10-modules.md#r-module.marker.wire).
-
-<a id="facts_of"></a>
-## `facts_of`
-
-```hd
-pub fn facts_of[F](f: F) -> Facts
-```
-
-The facts attached to the module-level function `f`; a compiler intrinsic.
-See [annot.facts-of.declared](spec/lang/14-annotations.md#r-annot.facts-of.declared).
-
-<a id="Target"></a>
-## `Target`
-
-```hd
-pub enum Target:
-    Fn
-    Data
-    Enum
-    Newtype
-    Field
-    Variant
-    Param
-    Trait
-    Impl
-    Method
-```
-
-The kind of declaration a fact value may be attached to.
-See [annot.target.declarations](spec/lang/14-annotations.md#r-annot.target.declarations).
-
 <a id="Annotate"></a>
 ## `Annotate`
 
@@ -91,27 +19,6 @@ pub kinds: List[Target]
 
 The target kinds the fact type allows.
 See [annot.target.declarations](spec/lang/14-annotations.md#r-annot.target.declarations).
-
-<a id="annotate"></a>
-## `annotate`
-
-```hd
-pub fn annotate[T = &dyn Any](kinds...: List[Target]) -> Annotate
-```
-
-The `@annotate` decorator: it attaches an `Annotate` fact listing the target `kinds`.
-See [annot.target.declarations](spec/lang/14-annotations.md#r-annot.target.declarations).
-
-<a id="Inspectable"></a>
-## `Inspectable`
-
-```hd
-pub trait Inspectable:
-    fn runtime_type(&self) -> TypeId
-```
-
-The sealed trait of types with a runtime identity, which the compiler supplies.
-See [module.prelude.inspect-reference-api](spec/lang/10-modules.md#r-module.prelude.inspect-reference-api).
 
 <a id="TypeId"></a>
 ## `TypeId`
@@ -380,29 +287,6 @@ pub self_ref: SelfRef
 How the variant's fields refer to the type being derived, which the compiler computes.
 See [annot.structure.self-ref-field](spec/lang/14-annotations.md#r-annot.structure.self-ref-field).
 
-<a id="SelfRef"></a>
-## `SelfRef`
-
-```hd
-pub enum SelfRef:
-    Absent
-    Optional
-    Required
-```
-
-How a member or variant refers to the type being derived: `Absent`, `Optional`, or `Required`.
-See [annot.structure.self-ref-enum](spec/lang/14-annotations.md#r-annot.structure.self-ref-enum).
-
-<a id="Field"></a>
-## `Field`
-
-```hd
-pub type Field[HdS, HdF] = *FieldRecord[HdS, HdF]
-```
-
-A member's handle: a reference to its `FieldRecord`, which holds its `Member` information plus the calls a template needs.
-See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
-
 <a id="FieldRecord"></a>
 ## `FieldRecord`
 
@@ -447,16 +331,6 @@ See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 The member's fact whose concrete type is `HdM`, or `.None`.
 See [annot.structure.find-exact](spec/lang/14-annotations.md#r-annot.structure.find-exact).
 
-<a id="Variant"></a>
-## `Variant`
-
-```hd
-pub type Variant[HdS] = *VariantRecord[HdS]
-```
-
-A variant's handle: a reference to its `VariantRecord`, which holds its `VariantInfo` plus the check that a value holds it.
-See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
-
 <a id="VariantRecord"></a>
 ## `VariantRecord`
 
@@ -486,16 +360,6 @@ See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 Whether `s` holds this variant.
 See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 
-<a id="Key"></a>
-## `Key`
-
-```hd
-pub type Key[HdS] = *KeyRecord[HdS]
-```
-
-A found member's key: a reference to its `KeyRecord`.
-See [annot.structure.members.key-entry](spec/lang/14-annotations.md#r-annot.structure.members.key-entry).
-
 <a id="KeyRecord"></a>
 ## `KeyRecord`
 
@@ -507,16 +371,6 @@ pub struct KeyRecord[HdS]:
 
 What a member's key refers to: the member's information and target type.
 See [annot.structure.members.key-entry](spec/lang/14-annotations.md#r-annot.structure.members.key-entry).
-
-<a id="Members"></a>
-## `Members`
-
-```hd
-pub type Members[HdS] = *MembersRecord[HdS]
-```
-
-The members of the type being derived: a reference to their `MembersRecord`.
-See [annot.structure.members.at-option](spec/lang/14-annotations.md#r-annot.structure.members.at-option).
 
 <a id="MembersRecord"></a>
 ## `MembersRecord`
@@ -557,52 +411,6 @@ See [annot.structure.members.at-option](spec/lang/14-annotations.md#r-annot.stru
 The key of the first member that `matches` accepts, or `.None`.
 See [annot.structure.members.find-option](spec/lang/14-annotations.md#r-annot.structure.members.find-option).
 
-<a id="Walker"></a>
-## `Walker`
-
-```hd
-pub trait Walker[S, 's]:
-    type Error
-    fn data_variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
-    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
-    fn rest[T](&mut self, h: Field[S, List[T]], items: &'s List[T]) -> Result[void, Self::Error]
-```
-
-The protocol that walks a value variant and member by member.
-See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
-
-<a id="Describer"></a>
-## `Describer`
-
-```hd
-pub trait Describer[S]:
-    type Error
-    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]
-```
-
-The protocol that describes a type variant and member by member, without a value.
-See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
-
-<a id="Source"></a>
-## `Source`
-
-```hd
-pub trait Source[S]:
-    type Error
-    fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], Self::Error]
-    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], Self::Error]
-    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]
-    fn data_member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
-    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
-```
-
-The protocol that builds a value: it chooses a variant and supplies each member.
-See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
-
 <a id="FillsDefaults"></a>
 ## `FillsDefaults`
 
@@ -613,16 +421,6 @@ pub struct FillsDefaults
 A source implementation's fact: `build` fills each member that declares a default from that default.
 See [annot.impl-fact.fills-defaults](spec/lang/14-annotations.md#r-annot.impl-fact.fills-defaults).
 
-<a id="fills_defaults"></a>
-## `fills_defaults`
-
-```hd
-pub fn fills_defaults() -> FillsDefaults
-```
-
-Marks a source implementation whose `build` fills each member that declares a default from it.
-See [annot.impl-fact.fills-defaults.decl](spec/lang/14-annotations.md#r-annot.impl-fact.fills-defaults.decl).
-
 <a id="Skips"></a>
 ## `Skips`
 
@@ -632,16 +430,6 @@ pub struct Skips[F]
 
 A walker's, describer's, or source's fact: a member that carries a fact of type `F` is omitted.
 See [annot.impl-fact.skips](spec/lang/14-annotations.md#r-annot.impl-fact.skips).
-
-<a id="skips"></a>
-## `skips`
-
-```hd
-pub fn skips[F]() -> Skips[F]
-```
-
-Marks a walker, describer, or source implementation that omits each member carrying a fact of type `F`.
-See [annot.impl-fact.skips.decl](spec/lang/14-annotations.md#r-annot.impl-fact.skips.decl).
 
 <a id="Location"></a>
 ## `Location`
@@ -699,6 +487,218 @@ pub name: string?
 ```
 
 See [fn.caller.accessor.args.name](spec/lang/07-functions.md#r-fn.caller.accessor.args.name).
+
+<a id="Target"></a>
+## `Target`
+
+```hd
+pub enum Target:
+    Fn
+    Data
+    Enum
+    Newtype
+    Field
+    Variant
+    Param
+    Trait
+    Impl
+    Method
+```
+
+The kind of declaration a fact value may be attached to.
+See [annot.target.declarations](spec/lang/14-annotations.md#r-annot.target.declarations).
+
+<a id="SelfRef"></a>
+## `SelfRef`
+
+```hd
+pub enum SelfRef:
+    Absent
+    Optional
+    Required
+```
+
+How a member or variant refers to the type being derived: `Absent`, `Optional`, or `Required`.
+See [annot.structure.self-ref-enum](spec/lang/14-annotations.md#r-annot.structure.self-ref-enum).
+
+<a id="Marker"></a>
+## `Marker`
+
+```hd
+pub trait Marker
+```
+
+A trait with no members that says what may cross into one kind of domain.
+A trait that names it as a supertrait is a marker.
+See [module.marker.definition](spec/lang/10-modules.md#r-module.marker.definition).
+
+<a id="Send"></a>
+## `Send`
+
+```hd
+pub trait Send < Marker
+```
+
+A value that may be copied, moved or lent to another thread of the same memory.
+See [module.marker.send](spec/lang/10-modules.md#r-module.marker.send).
+
+<a id="Sync"></a>
+## `Sync`
+
+```hd
+pub trait Sync < Marker
+```
+
+A value that threads may read at once: it holds no counted buffer, so
+reading it changes no count.
+See [module.marker.sync](spec/lang/10-modules.md#r-module.marker.sync).
+
+<a id="Wire"></a>
+## `Wire`
+
+```hd
+pub trait Wire < Marker
+```
+
+A value that crosses into separate memory as a self-contained tree.
+See [module.marker.wire](spec/lang/10-modules.md#r-module.marker.wire).
+
+<a id="Inspectable"></a>
+## `Inspectable`
+
+```hd
+pub trait Inspectable:
+    fn runtime_type(&self) -> TypeId
+```
+
+The sealed trait of types with a runtime identity, which the compiler supplies.
+See [module.prelude.inspect-reference-api](spec/lang/10-modules.md#r-module.prelude.inspect-reference-api).
+
+<a id="Walker"></a>
+## `Walker`
+
+```hd
+pub trait Walker[S, 's]:
+    type Error
+    fn data_variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
+    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
+    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
+    fn rest[T](&mut self, h: Field[S, List[T]], items: &'s List[T]) -> Result[void, Self::Error]
+```
+
+The protocol that walks a value variant and member by member.
+See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
+
+<a id="Describer"></a>
+## `Describer`
+
+```hd
+pub trait Describer[S]:
+    type Error
+    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]
+```
+
+The protocol that describes a type variant and member by member, without a value.
+See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
+
+<a id="Source"></a>
+## `Source`
+
+```hd
+pub trait Source[S]:
+    type Error
+    fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], Self::Error]
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], Self::Error]
+    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]
+    fn data_member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
+```
+
+The protocol that builds a value: it chooses a variant and supplies each member.
+See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
+
+<a id="Field"></a>
+## `Field`
+
+```hd
+pub type Field[HdS, HdF] = *FieldRecord[HdS, HdF]
+```
+
+A member's handle: a reference to its `FieldRecord`, which holds its `Member` information plus the calls a template needs.
+See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
+
+<a id="Variant"></a>
+## `Variant`
+
+```hd
+pub type Variant[HdS] = *VariantRecord[HdS]
+```
+
+A variant's handle: a reference to its `VariantRecord`, which holds its `VariantInfo` plus the check that a value holds it.
+See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
+
+<a id="Key"></a>
+## `Key`
+
+```hd
+pub type Key[HdS] = *KeyRecord[HdS]
+```
+
+A found member's key: a reference to its `KeyRecord`.
+See [annot.structure.members.key-entry](spec/lang/14-annotations.md#r-annot.structure.members.key-entry).
+
+<a id="Members"></a>
+## `Members`
+
+```hd
+pub type Members[HdS] = *MembersRecord[HdS]
+```
+
+The members of the type being derived: a reference to their `MembersRecord`.
+See [annot.structure.members.at-option](spec/lang/14-annotations.md#r-annot.structure.members.at-option).
+
+<a id="facts_of"></a>
+## `facts_of`
+
+```hd
+pub fn facts_of[F](f: F) -> Facts
+```
+
+The facts attached to the module-level function `f`; a compiler intrinsic.
+See [annot.facts-of.declared](spec/lang/14-annotations.md#r-annot.facts-of.declared).
+
+<a id="annotate"></a>
+## `annotate`
+
+```hd
+pub fn annotate[T = &dyn Any](kinds...: List[Target]) -> Annotate
+```
+
+The `@annotate` decorator: it attaches an `Annotate` fact listing the target `kinds`.
+See [annot.target.declarations](spec/lang/14-annotations.md#r-annot.target.declarations).
+
+<a id="fills_defaults"></a>
+## `fills_defaults`
+
+```hd
+pub fn fills_defaults() -> FillsDefaults
+```
+
+Marks a source implementation whose `build` fills each member that declares a default from it.
+See [annot.impl-fact.fills-defaults.decl](spec/lang/14-annotations.md#r-annot.impl-fact.fills-defaults.decl).
+
+<a id="skips"></a>
+## `skips`
+
+```hd
+pub fn skips[F]() -> Skips[F]
+```
+
+Marks a walker, describer, or source implementation that omits each member carrying a fact of type `F`.
+See [annot.impl-fact.skips.decl](spec/lang/14-annotations.md#r-annot.impl-fact.skips.decl).
 
 ## Structs
 

@@ -2,36 +2,6 @@
 
 URI references (RFC 3986): parsing, components, and percent-encoding.
 
-<a id="UrlError"></a>
-## `UrlError`
-
-```hd
-pub enum UrlError:
-    Invalid(text: string)
-    RelativeWithoutBase(text: string)
-    InvalidEncoding(text: string, offset: usize)
-```
-
-<a id="encode_component"></a>
-## `encode_component`
-
-```hd
-pub fn encode_component(text: string, component: UrlComponent) -> string
-```
-
-Percent-encodes UTF-8 text for the required URI component.
-See [std-url.component.encode](spec/std/url.md#r-std-url.component.encode).
-
-<a id="decode_component"></a>
-## `decode_component`
-
-```hd
-pub fn decode_component(text: string) -> Result[string, UrlError]
-```
-
-Strictly decodes percent escapes as UTF-8; a literal plus stays a plus.
-See [std-url.component.decode](spec/std/url.md#r-std-url.component.decode).
-
 <a id="Url"></a>
 ## `Url`
 
@@ -72,6 +42,36 @@ See [std-url.segment.list](spec/std/url.md#r-std-url.segment.list).
 <h3 id="Url.param"><code>pub fn param(&amp;self, name: string) -&gt; string?</code></h3>
 
 <h3 id="Url.add_param"><code>pub fn add_param[T &lt; Display](&amp;mut self, name: string, value: T) -&gt; void</code></h3>
+
+<a id="UrlError"></a>
+## `UrlError`
+
+```hd
+pub enum UrlError:
+    Invalid(text: string)
+    RelativeWithoutBase(text: string)
+    InvalidEncoding(text: string, offset: usize)
+```
+
+<a id="encode_component"></a>
+## `encode_component`
+
+```hd
+pub fn encode_component(text: string, component: UrlComponent) -> string
+```
+
+Percent-encodes UTF-8 text for the required URI component.
+See [std-url.component.encode](spec/std/url.md#r-std-url.component.encode).
+
+<a id="decode_component"></a>
+## `decode_component`
+
+```hd
+pub fn decode_component(text: string) -> Result[string, UrlError]
+```
+
+Strictly decodes percent escapes as UTF-8; a literal plus stays a plus.
+See [std-url.component.decode](spec/std/url.md#r-std-url.component.decode).
 
 ## Enums
 

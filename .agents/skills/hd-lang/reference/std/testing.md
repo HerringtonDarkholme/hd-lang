@@ -2,21 +2,6 @@
 
 Testing: `it`, `it_each`, `it_prop`, assertions, snapshots, and the runner capabilities.
 
-<a id="TestRunner"></a>
-## `TestRunner`
-
-```hd
-pub trait TestRunner:
-    fn row(&mut self, count: usize) -> usize
-    fn report_timeout(&mut self, millis: i64) -> void
-    fn snapshot_check(&mut self, text: string) -> string
-    fn temp_dir(&mut self) -> string
-    fn skip(&mut self, reason: string) -> never
-```
-
-The host capability of the test runner: it reports the run and answers the checks of a test case.
-See [std-testing.runner.declares-ref.reference-values](spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
-
 <a id="CaseRequest"></a>
 ## `CaseRequest`
 
@@ -81,19 +66,6 @@ pub mode: i32
 
 How the case reads `replay`: 0 draws fresh, 1 guided by node keys, 2 exactly, node by node.
 See [std-testing.runner.case.mode](spec/std/testing.md#r-std-testing.runner.case.mode).
-
-<a id="TestExecution"></a>
-## `TestExecution`
-
-```hd
-pub trait TestExecution:
-    fn request(&mut self, cases: usize, shrink: usize, examples: usize) -> CaseRequest
-    fn buffer(&mut self, address: usize) -> void
-    fn show(&mut self, text: string) -> void
-```
-
-The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
-See [std-testing.runner.declares-ref.reference-values](spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
 
 <a id="Choices"></a>
 ## `Choices`
@@ -163,6 +135,34 @@ See [std-testing.choices.assume](spec/std/testing.md#r-std-testing.choices.assum
 
 Draws `T::arbitrary(self)`, the type's default generator.
 See [std-testing.choices.draw](spec/std/testing.md#r-std-testing.choices.draw).
+
+<a id="TestRunner"></a>
+## `TestRunner`
+
+```hd
+pub trait TestRunner:
+    fn row(&mut self, count: usize) -> usize
+    fn report_timeout(&mut self, millis: i64) -> void
+    fn snapshot_check(&mut self, text: string) -> string
+    fn temp_dir(&mut self) -> string
+    fn skip(&mut self, reason: string) -> never
+```
+
+The host capability of the test runner: it reports the run and answers the checks of a test case.
+See [std-testing.runner.declares-ref.reference-values](spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
+
+<a id="TestExecution"></a>
+## `TestExecution`
+
+```hd
+pub trait TestExecution:
+    fn request(&mut self, cases: usize, shrink: usize, examples: usize) -> CaseRequest
+    fn buffer(&mut self, address: usize) -> void
+    fn show(&mut self, text: string) -> void
+```
+
+The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
+See [std-testing.runner.declares-ref.reference-values](spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
 
 <a id="Arbitrary"></a>
 ## `Arbitrary`

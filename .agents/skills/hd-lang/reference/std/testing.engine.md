@@ -2,18 +2,6 @@
 
 The property-test engine that `hd test` runs beside the test module.
 
-<a id="TestEngine"></a>
-## `TestEngine`
-
-```hd
-pub trait TestEngine:
-    fn input(&mut self) -> EngineInput
-    fn answer(&mut self, step: EngineStep) -> void
-```
-
-The host capability of the property engine: the host's input for one step, and the engine's answer.
-See [std-testing.runner.declares-ref.reference-values](spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
-
 <a id="PropertySpec"></a>
 ## `PropertySpec`
 
@@ -287,5 +275,17 @@ Batch(request: CaseRequest, count: usize)
 ```
 
 Run up to `count` generated cases: the `i`th is `request` with its seed and its size `i` more, and the first that does not pass stops the batch.
+
+<a id="TestEngine"></a>
+## `TestEngine`
+
+```hd
+pub trait TestEngine:
+    fn input(&mut self) -> EngineInput
+    fn answer(&mut self, step: EngineStep) -> void
+```
+
+The host capability of the property engine: the host's input for one step, and the engine's answer.
+See [std-testing.runner.declares-ref.reference-values](spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
 
 Reference: [std.testing.engine](spec/std/testing.md)

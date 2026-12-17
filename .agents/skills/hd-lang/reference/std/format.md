@@ -2,34 +2,6 @@
 
 Formatting: `Display`, `Debug`, `debug`, `dbg` and `DebugWriter`.
 
-<a id="Display"></a>
-## `Display`
-
-```hd
-pub trait Display:
-    fn to_string(&self) -> string
-    fn write(&self, out: &mut StringBuilder) -> void
-```
-
-The canonical text trait: string interpolation writes a value through it.
-See [expr.interp.display](spec/lang/05-expressions.md#r-expr.interp.display).
-
-<h3 id="Display.write"><code>fn write(&amp;self, out: &amp;mut StringBuilder) -&gt; void</code></h3>
-
-Writes the value's text to `out`; the default pushes `to_string()`.
-See [trait.display.write](spec/lang/09-traits.md#r-trait.display.write).
-
-<a id="Debug"></a>
-## `Debug`
-
-```hd
-pub trait Debug:
-    fn debug(&self, out: *mut DebugWriter) -> void
-```
-
-The debug-text trait: `debug(value)` and `dbg` write a value through it, field by field.
-See [trait.debug.module](spec/lang/09-traits.md#r-trait.debug.module).
-
 <a id="DebugWriter"></a>
 ## `DebugWriter`
 
@@ -164,6 +136,34 @@ See [std-format.debug.builder.map](spec/std/format.md#r-std-format.debug.builder
 
 Ends the value the builder writes.
 See [std-format.debug.builder.methods-local](spec/std/format.md#r-std-format.debug.builder.methods-local).
+
+<a id="Display"></a>
+## `Display`
+
+```hd
+pub trait Display:
+    fn to_string(&self) -> string
+    fn write(&self, out: &mut StringBuilder) -> void
+```
+
+The canonical text trait: string interpolation writes a value through it.
+See [expr.interp.display](spec/lang/05-expressions.md#r-expr.interp.display).
+
+<h3 id="Display.write"><code>fn write(&amp;self, out: &amp;mut StringBuilder) -&gt; void</code></h3>
+
+Writes the value's text to `out`; the default pushes `to_string()`.
+See [trait.display.write](spec/lang/09-traits.md#r-trait.display.write).
+
+<a id="Debug"></a>
+## `Debug`
+
+```hd
+pub trait Debug:
+    fn debug(&self, out: *mut DebugWriter) -> void
+```
+
+The debug-text trait: `debug(value)` and `dbg` write a value through it, field by field.
+See [trait.debug.module](spec/lang/09-traits.md#r-trait.debug.module).
 
 <a id="debug"></a>
 ## `debug`

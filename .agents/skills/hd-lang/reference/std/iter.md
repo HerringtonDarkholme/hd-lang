@@ -2,6 +2,358 @@
 
 Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 
+<a id="ByRef"></a>
+## `ByRef`
+
+```hd
+pub struct ByRef[I]:
+    # private fields omitted
+```
+
+A cursor that borrows another cursor and shares its progress.
+
+`impl ByRef`
+
+<h3 id="ByRef.rev"><code>pub fn rev[T](self) -&gt; Rev[Self, T] where I &lt; DoubleEndedIterator[T]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="Peekable"></a>
+## `Peekable`
+
+```hd
+pub struct Peekable[I < Iterator[T], T]:
+    # private fields omitted
+```
+
+A cursor with one cached next result, including a cached exhausted result.
+
+`impl Peekable`
+
+<h3 id="Peekable.peek"><code>pub fn peek(&amp;mut self) -&gt; (&amp;T)?</code></h3>
+
+Borrows the next item without consuming it from this cursor.
+See [std-iter.peekable.peek](spec/std/iter.md#r-std-iter.peekable.peek).
+
+<h3 id="Peekable.next_if"><code>pub fn next_if[F &lt; FnMut(&amp;T) -&gt; bool](&amp;mut self, mut predicate: F) -&gt; T?</code></h3>
+
+Consumes the next item only when `predicate` accepts a reference to it.
+See [std-iter.peekable.next-if](spec/std/iter.md#r-std-iter.peekable.next-if).
+
+<a id="DynIterator"></a>
+## `DynIterator`
+
+```hd
+pub struct DynIterator[T]:
+    # private fields omitted
+```
+
+A concrete cursor forwarding to an erased iterator reference.
+
+<a id="StepBy"></a>
+## `StepBy`
+
+```hd
+pub struct StepBy[I < Iterator[T], T]:
+    # private fields omitted
+```
+
+A cursor yielding the first item of its source, then every `skip + 1`th.
+See [std-iter.step-by](spec/std/iter.md#r-std-iter.step-by).
+
+<a id="Fuse"></a>
+## `Fuse`
+
+```hd
+pub struct Fuse[I < Iterator[T], T]:
+    # private fields omitted
+```
+
+A cursor that stays exhausted after its source's first `.None`.
+See [std-iter.fuse](spec/std/iter.md#r-std-iter.fuse).
+
+<a id="Scan"></a>
+## `Scan`
+
+```hd
+pub struct Scan[I < Iterator[T], T, S, U, F < FnMut(&mut S, T) -> U?]:
+    # private fields omitted
+```
+
+A cursor threading a state through `step` for each source item.
+See [std-iter.scan](spec/std/iter.md#r-std-iter.scan).
+
+<a id="SkipWhile"></a>
+## `SkipWhile`
+
+```hd
+pub struct SkipWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
+    # private fields omitted
+```
+
+A cursor skipping a leading run of items its callback accepts.
+See [std-iter.skip-while](spec/std/iter.md#r-std-iter.skip-while).
+
+<a id="MapWhile"></a>
+## `MapWhile`
+
+```hd
+pub struct MapWhile[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
+    # private fields omitted
+```
+
+A cursor mapping items while its callback returns `.Some`.
+See [std-iter.map-while](spec/std/iter.md#r-std-iter.map-while).
+
+<a id="Inspect"></a>
+## `Inspect`
+
+```hd
+pub struct Inspect[I < Iterator[T], T, F < FnMut(&T) -> void = fn(&T) -> void]:
+    # private fields omitted
+```
+
+A cursor that shows each item to a callback before yielding it.
+See [std-iter.inspect](spec/std/iter.md#r-std-iter.inspect).
+
+<a id="FromFn"></a>
+## `FromFn`
+
+```hd
+pub struct FromFn[T, F < FnMut() -> T? = fn() -> T?]:
+    # private fields omitted
+```
+
+<a id="Copied"></a>
+## `Copied`
+
+```hd
+pub struct Copied[I < Iterator[R], R, U < Copy]:
+    # private fields omitted
+```
+
+A lazy cursor returning owned copied values from borrowed items.
+
+`impl Copied`
+
+<h3 id="Copied.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.concrete-rev](spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
+
+<a id="Cloned"></a>
+## `Cloned`
+
+```hd
+pub struct Cloned[I < Iterator[R], R, U < Clone]:
+    # private fields omitted
+```
+
+A lazy cursor returning owned cloned values from borrowed items.
+
+`impl Cloned`
+
+<h3 id="Cloned.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.concrete-rev](spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
+
+<a id="MapIter"></a>
+## `MapIter`
+
+```hd
+pub struct MapIter[I < Iterator[T], T, U, F < FnMut(T) -> U = fn(T) -> U]:
+    # private fields omitted
+```
+
+`impl MapIter`
+
+<h3 id="MapIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="FilterMap"></a>
+## `FilterMap`
+
+```hd
+pub struct FilterMap[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
+    # private fields omitted
+```
+
+A lazy cursor yielding the present results of a value-consuming callback.
+
+`impl FilterMap`
+
+<h3 id="FilterMap.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="Filter"></a>
+## `Filter`
+
+```hd
+pub struct Filter[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
+    # private fields omitted
+```
+
+`impl Filter`
+
+<h3 id="Filter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="Take"></a>
+## `Take`
+
+```hd
+pub struct Take[I < Iterator[T], T]:
+    # private fields omitted
+```
+
+`impl Take`
+
+<h3 id="Take.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="Enumerate"></a>
+## `Enumerate`
+
+```hd
+pub struct Enumerate[I < Iterator[T], T]:
+    # private fields omitted
+```
+
+`impl Enumerate`
+
+<h3 id="Enumerate.rev"><code>pub fn rev(self) -&gt; Rev[Self, (usize, T)]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="Skip"></a>
+## `Skip`
+
+```hd
+pub struct Skip[I < Iterator[T], T]:
+    # private fields omitted
+```
+
+`impl Skip`
+
+<h3 id="Skip.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="TakeWhile"></a>
+## `TakeWhile`
+
+```hd
+pub struct TakeWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
+    # private fields omitted
+```
+
+<a id="Zip"></a>
+## `Zip`
+
+```hd
+pub struct Zip[I < Iterator[T], T, U, J < Iterable[U]]:
+    # private fields omitted
+```
+
+`impl Zip`
+
+<h3 id="Zip.rev"><code>pub fn rev(self) -&gt; Rev[Self, (T, U)]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="Chain"></a>
+## `Chain`
+
+```hd
+pub struct Chain[I < Iterator[T], T, J < Iterable[T]]:
+    # private fields omitted
+```
+
+`impl Chain`
+
+<h3 id="Chain.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="FlatMap"></a>
+## `FlatMap`
+
+```hd
+pub struct FlatMap[I < Iterator[T], T, U, J < Iterable[U], F < FnMut(T) -> J = fn(T) -> J]:
+    # private fields omitted
+```
+
+`impl FlatMap`
+
+<h3 id="FlatMap.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="Rev"></a>
+## `Rev`
+
+```hd
+pub struct Rev[I, T]:
+    # private fields omitted
+```
+
+A lazy reversal of a double-ended cursor.
+
+`impl Rev`
+
+<h3 id="Rev.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="DynDoubleEndedIterator"></a>
+## `DynDoubleEndedIterator`
+
+```hd
+pub struct DynDoubleEndedIterator[T]:
+    # private fields omitted
+```
+
+`impl DynDoubleEndedIterator`
+
+<h3 id="DynDoubleEndedIterator.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="OptionIter"></a>
+## `OptionIter`
+
+```hd
+pub struct OptionIter[T]:
+    # private fields omitted
+```
+
+A cursor yielding an optional's payload once, if present.
+See [std-iter.option.iterable-cursor](spec/std/iter.md#r-std-iter.option.iterable-cursor).
+
+`impl OptionIter`
+
+<h3 id="OptionIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
 <a id="Iterator"></a>
 ## `Iterator`
 
@@ -244,45 +596,6 @@ See [std-iter.cmp](spec/std/iter.md#r-std-iter.cmp).
 True when each item is less than or equal to the next; `false` at an unordered pair.
 See [std-iter.is-sorted](spec/std/iter.md#r-std-iter.is-sorted).
 
-<a id="ByRef"></a>
-## `ByRef`
-
-```hd
-pub struct ByRef[I]:
-    # private fields omitted
-```
-
-A cursor that borrows another cursor and shares its progress.
-
-`impl ByRef`
-
-<h3 id="ByRef.rev"><code>pub fn rev[T](self) -&gt; Rev[Self, T] where I &lt; DoubleEndedIterator[T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="Peekable"></a>
-## `Peekable`
-
-```hd
-pub struct Peekable[I < Iterator[T], T]:
-    # private fields omitted
-```
-
-A cursor with one cached next result, including a cached exhausted result.
-
-`impl Peekable`
-
-<h3 id="Peekable.peek"><code>pub fn peek(&amp;mut self) -&gt; (&amp;T)?</code></h3>
-
-Borrows the next item without consuming it from this cursor.
-See [std-iter.peekable.peek](spec/std/iter.md#r-std-iter.peekable.peek).
-
-<h3 id="Peekable.next_if"><code>pub fn next_if[F &lt; FnMut(&amp;T) -&gt; bool](&amp;mut self, mut predicate: F) -&gt; T?</code></h3>
-
-Consumes the next item only when `predicate` accepts a reference to it.
-See [std-iter.peekable.next-if](spec/std/iter.md#r-std-iter.peekable.next-if).
-
 <a id="Sum"></a>
 ## `Sum`
 
@@ -302,276 +615,6 @@ pub trait Product[T]:
 ```
 
 A product built from the items of a cursor.
-
-<a id="DynIterator"></a>
-## `DynIterator`
-
-```hd
-pub struct DynIterator[T]:
-    # private fields omitted
-```
-
-A concrete cursor forwarding to an erased iterator reference.
-
-<a id="StepBy"></a>
-## `StepBy`
-
-```hd
-pub struct StepBy[I < Iterator[T], T]:
-    # private fields omitted
-```
-
-A cursor yielding the first item of its source, then every `skip + 1`th.
-See [std-iter.step-by](spec/std/iter.md#r-std-iter.step-by).
-
-<a id="Fuse"></a>
-## `Fuse`
-
-```hd
-pub struct Fuse[I < Iterator[T], T]:
-    # private fields omitted
-```
-
-A cursor that stays exhausted after its source's first `.None`.
-See [std-iter.fuse](spec/std/iter.md#r-std-iter.fuse).
-
-<a id="Scan"></a>
-## `Scan`
-
-```hd
-pub struct Scan[I < Iterator[T], T, S, U, F < FnMut(&mut S, T) -> U?]:
-    # private fields omitted
-```
-
-A cursor threading a state through `step` for each source item.
-See [std-iter.scan](spec/std/iter.md#r-std-iter.scan).
-
-<a id="SkipWhile"></a>
-## `SkipWhile`
-
-```hd
-pub struct SkipWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
-    # private fields omitted
-```
-
-A cursor skipping a leading run of items its callback accepts.
-See [std-iter.skip-while](spec/std/iter.md#r-std-iter.skip-while).
-
-<a id="MapWhile"></a>
-## `MapWhile`
-
-```hd
-pub struct MapWhile[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
-    # private fields omitted
-```
-
-A cursor mapping items while its callback returns `.Some`.
-See [std-iter.map-while](spec/std/iter.md#r-std-iter.map-while).
-
-<a id="Inspect"></a>
-## `Inspect`
-
-```hd
-pub struct Inspect[I < Iterator[T], T, F < FnMut(&T) -> void = fn(&T) -> void]:
-    # private fields omitted
-```
-
-A cursor that shows each item to a callback before yielding it.
-See [std-iter.inspect](spec/std/iter.md#r-std-iter.inspect).
-
-<a id="FromFn"></a>
-## `FromFn`
-
-```hd
-pub struct FromFn[T, F < FnMut() -> T? = fn() -> T?]:
-    # private fields omitted
-```
-
-<a id="from_fn"></a>
-## `from_fn`
-
-```hd
-pub fn from_fn[T, F < FnMut() -> T?](step: F) -> FromFn[T, F]
-```
-
-<a id="Copied"></a>
-## `Copied`
-
-```hd
-pub struct Copied[I < Iterator[R], R, U < Copy]:
-    # private fields omitted
-```
-
-A lazy cursor returning owned copied values from borrowed items.
-
-`impl Copied`
-
-<h3 id="Copied.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.concrete-rev](spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
-
-<a id="Cloned"></a>
-## `Cloned`
-
-```hd
-pub struct Cloned[I < Iterator[R], R, U < Clone]:
-    # private fields omitted
-```
-
-A lazy cursor returning owned cloned values from borrowed items.
-
-`impl Cloned`
-
-<h3 id="Cloned.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.concrete-rev](spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
-
-<a id="MapIter"></a>
-## `MapIter`
-
-```hd
-pub struct MapIter[I < Iterator[T], T, U, F < FnMut(T) -> U = fn(T) -> U]:
-    # private fields omitted
-```
-
-`impl MapIter`
-
-<h3 id="MapIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="FilterMap"></a>
-## `FilterMap`
-
-```hd
-pub struct FilterMap[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
-    # private fields omitted
-```
-
-A lazy cursor yielding the present results of a value-consuming callback.
-
-`impl FilterMap`
-
-<h3 id="FilterMap.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="Filter"></a>
-## `Filter`
-
-```hd
-pub struct Filter[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
-    # private fields omitted
-```
-
-`impl Filter`
-
-<h3 id="Filter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="Take"></a>
-## `Take`
-
-```hd
-pub struct Take[I < Iterator[T], T]:
-    # private fields omitted
-```
-
-`impl Take`
-
-<h3 id="Take.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="Enumerate"></a>
-## `Enumerate`
-
-```hd
-pub struct Enumerate[I < Iterator[T], T]:
-    # private fields omitted
-```
-
-`impl Enumerate`
-
-<h3 id="Enumerate.rev"><code>pub fn rev(self) -&gt; Rev[Self, (usize, T)]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="Skip"></a>
-## `Skip`
-
-```hd
-pub struct Skip[I < Iterator[T], T]:
-    # private fields omitted
-```
-
-`impl Skip`
-
-<h3 id="Skip.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="TakeWhile"></a>
-## `TakeWhile`
-
-```hd
-pub struct TakeWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
-    # private fields omitted
-```
-
-<a id="Zip"></a>
-## `Zip`
-
-```hd
-pub struct Zip[I < Iterator[T], T, U, J < Iterable[U]]:
-    # private fields omitted
-```
-
-`impl Zip`
-
-<h3 id="Zip.rev"><code>pub fn rev(self) -&gt; Rev[Self, (T, U)]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="Chain"></a>
-## `Chain`
-
-```hd
-pub struct Chain[I < Iterator[T], T, J < Iterable[T]]:
-    # private fields omitted
-```
-
-`impl Chain`
-
-<h3 id="Chain.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="FlatMap"></a>
-## `FlatMap`
-
-```hd
-pub struct FlatMap[I < Iterator[T], T, U, J < Iterable[U], F < FnMut(T) -> J = fn(T) -> J]:
-    # private fields omitted
-```
-
-`impl FlatMap`
-
-<h3 id="FlatMap.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 <a id="FromIterator"></a>
 ## `FromIterator`
@@ -677,54 +720,11 @@ pub trait ExactSizeIterator[T] < Iterator[T]:
 
 A cursor with a constant-time exact remaining item count.
 
-<a id="Rev"></a>
-## `Rev`
+<a id="from_fn"></a>
+## `from_fn`
 
 ```hd
-pub struct Rev[I, T]:
-    # private fields omitted
+pub fn from_fn[T, F < FnMut() -> T?](step: F) -> FromFn[T, F]
 ```
-
-A lazy reversal of a double-ended cursor.
-
-`impl Rev`
-
-<h3 id="Rev.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="DynDoubleEndedIterator"></a>
-## `DynDoubleEndedIterator`
-
-```hd
-pub struct DynDoubleEndedIterator[T]:
-    # private fields omitted
-```
-
-`impl DynDoubleEndedIterator`
-
-<h3 id="DynDoubleEndedIterator.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="OptionIter"></a>
-## `OptionIter`
-
-```hd
-pub struct OptionIter[T]:
-    # private fields omitted
-```
-
-A cursor yielding an optional's payload once, if present.
-See [std-iter.option.iterable-cursor](spec/std/iter.md#r-std-iter.option.iterable-cursor).
-
-`impl OptionIter`
-
-<h3 id="OptionIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 Reference: [std.iter](spec/std/iter.md)

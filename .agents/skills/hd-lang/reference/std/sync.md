@@ -73,77 +73,6 @@ See [std-sync.weak.downgrade](spec/std/sync.md#r-std-sync.weak.downgrade).
 A new `Arc` to the value while an `Arc` still owns it, and `.None` after the value was dropped.
 See [std-sync.weak.upgrade](spec/std/sync.md#r-std-sync.weak.upgrade).
 
-<a id="LoadOrdering"></a>
-## `LoadOrdering`
-
-```hd
-pub enum LoadOrdering:
-    Relaxed
-    Acquire
-    SeqCst
-```
-
-The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
-See [std-sync.ordering](spec/std/sync.md#r-std-sync.ordering).
-
-<a id="StoreOrdering"></a>
-## `StoreOrdering`
-
-```hd
-pub enum StoreOrdering:
-    Relaxed
-    Release
-    SeqCst
-```
-
-The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
-See [std-sync.ordering](spec/std/sync.md#r-std-sync.ordering).
-
-<a id="UpdateOrdering"></a>
-## `UpdateOrdering`
-
-```hd
-pub enum UpdateOrdering:
-    Relaxed
-    Release
-    Acquire
-    AcqRel
-    SeqCst
-```
-
-The ordering of an atomic read-modify-write: each of Rust's five.
-See [std-sync.ordering](spec/std/sync.md#r-std-sync.ordering).
-
-<a id="AtomicValue"></a>
-## `AtomicValue`
-
-```hd
-pub trait AtomicValue < Copy:
-    fn to_atomic_bits(self) -> u64
-    fn from_atomic_bits(bits: u64) -> Self
-```
-
-A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Sealed: only std implements it.
-See [std-sync.atomic.values](spec/std/sync.md#r-std-sync.atomic.values).
-
-<h3 id="AtomicValue.to_atomic_bits"><code>fn to_atomic_bits(self) -&gt; u64</code></h3>
-
-The value's bits, as the low bits of a `u64`.
-
-<h3 id="AtomicValue.from_atomic_bits"><code>fn from_atomic_bits(bits: u64) -&gt; Self</code></h3>
-
-The value whose bits are the low bits of `bits`.
-
-<a id="AtomicInt"></a>
-## `AtomicInt`
-
-```hd
-pub trait AtomicInt < AtomicValue & Integer
-```
-
-An `AtomicValue` that is an integer. Sealed: only std implements it.
-See [std-sync.atomic.values](spec/std/sync.md#r-std-sync.atomic.values).
-
 <a id="Atomic"></a>
 ## `Atomic`
 
@@ -481,5 +410,76 @@ See [std-sync.rwlock.get-mut](spec/std/sync.md#r-std-sync.rwlock.get-mut).
 
 The value, with no lock.
 See [std-sync.rwlock.get-mut](spec/std/sync.md#r-std-sync.rwlock.get-mut).
+
+<a id="LoadOrdering"></a>
+## `LoadOrdering`
+
+```hd
+pub enum LoadOrdering:
+    Relaxed
+    Acquire
+    SeqCst
+```
+
+The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
+See [std-sync.ordering](spec/std/sync.md#r-std-sync.ordering).
+
+<a id="StoreOrdering"></a>
+## `StoreOrdering`
+
+```hd
+pub enum StoreOrdering:
+    Relaxed
+    Release
+    SeqCst
+```
+
+The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
+See [std-sync.ordering](spec/std/sync.md#r-std-sync.ordering).
+
+<a id="UpdateOrdering"></a>
+## `UpdateOrdering`
+
+```hd
+pub enum UpdateOrdering:
+    Relaxed
+    Release
+    Acquire
+    AcqRel
+    SeqCst
+```
+
+The ordering of an atomic read-modify-write: each of Rust's five.
+See [std-sync.ordering](spec/std/sync.md#r-std-sync.ordering).
+
+<a id="AtomicValue"></a>
+## `AtomicValue`
+
+```hd
+pub trait AtomicValue < Copy:
+    fn to_atomic_bits(self) -> u64
+    fn from_atomic_bits(bits: u64) -> Self
+```
+
+A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Sealed: only std implements it.
+See [std-sync.atomic.values](spec/std/sync.md#r-std-sync.atomic.values).
+
+<h3 id="AtomicValue.to_atomic_bits"><code>fn to_atomic_bits(self) -&gt; u64</code></h3>
+
+The value's bits, as the low bits of a `u64`.
+
+<h3 id="AtomicValue.from_atomic_bits"><code>fn from_atomic_bits(bits: u64) -&gt; Self</code></h3>
+
+The value whose bits are the low bits of `bits`.
+
+<a id="AtomicInt"></a>
+## `AtomicInt`
+
+```hd
+pub trait AtomicInt < AtomicValue & Integer
+```
+
+An `AtomicValue` that is an integer. Sealed: only std implements it.
+See [std-sync.atomic.values](spec/std/sync.md#r-std-sync.atomic.values).
 
 Reference: [std.sync](spec/std/sync.md)

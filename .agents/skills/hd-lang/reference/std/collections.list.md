@@ -448,16 +448,6 @@ See [std-collections.list.unique.clone-elements](spec/std/collections.md#r-std-c
 Joins each element's Display text with `separator` between elements.
 See [std-collections.list.join](spec/std/collections.md#r-std-collections.list.join).
 
-<a id="counts"></a>
-## `counts`
-
-```hd
-pub fn counts[T < Copy & Eq & Hash](items: List[T]) -> Map[T, usize]
-```
-
-The elements that occur in `items`, each with how many times it occurs.
-See [std-collections.list.counts](spec/std/collections.md#r-std-collections.list.counts).
-
 <a id="ListSplice"></a>
 ## `ListSplice`
 
@@ -563,6 +553,16 @@ See [std-collections.list.into-iter](spec/std/collections.md#r-std-collections.l
 
 Reverses the remaining sequence without advancing or buffering it.
 See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="counts"></a>
+## `counts`
+
+```hd
+pub fn counts[T < Copy & Eq & Hash](items: List[T]) -> Map[T, usize]
+```
+
+The elements that occur in `items`, each with how many times it occurs.
+See [std-collections.list.counts](spec/std/collections.md#r-std-collections.list.counts).
 
 <a id="list_extend_run"></a>
 ## `list_extend_run`

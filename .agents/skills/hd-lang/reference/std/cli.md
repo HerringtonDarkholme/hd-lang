@@ -2,16 +2,6 @@
 
 The command line: the host capability `Args`, a declaration builder, and parsed options.
 
-<a id="ArgKind"></a>
-## `ArgKind`
-
-```hd
-pub enum ArgKind:
-    Flag
-    Option
-    Positional
-```
-
 <a id="Arg"></a>
 ## `Arg`
 
@@ -91,6 +81,55 @@ A copy of every value of the named option or positional, in argument order.
 The value of the option `name` read as a `T`: `.None` when absent, an error naming the option when unreadable.
 See [std-cli.parsed.value-as-borrowed](spec/std/cli.md#r-std-cli.parsed.value-as-borrowed).
 
+<a id="Short"></a>
+## `Short`
+
+```hd
+pub struct Short[F < Cli]:
+    pub letter: char
+```
+
+A field's short option spelling; its long name stays unchanged.
+See [std-cli.short.fact](spec/std/cli.md#r-std-cli.short.fact).
+
+<a id="Positional"></a>
+## `Positional`
+
+```hd
+pub struct Positional[F < Cli]
+```
+
+Marks a CLI-readable field as positional.
+See [std-cli.positional.fact](spec/std/cli.md#r-std-cli.positional.fact).
+
+<a id="ScriptedArgs"></a>
+## `ScriptedArgs`
+
+```hd
+pub struct ScriptedArgs:
+    # private fields omitted
+```
+
+The deterministic `Args` provider: a fixed list of arguments, with no host access.
+See [std-cli.scripted-args.decl](spec/std/cli.md#r-std-cli.scripted-args.decl).
+
+`impl ScriptedArgs`
+
+<h3 id="ScriptedArgs.new"><code>pub fn new(program: string, values: List[string]) -&gt; ScriptedArgs</code></h3>
+
+Returns the provider whose arguments are `program` then `values`.
+See [std-cli.scripted-args.new](spec/std/cli.md#r-std-cli.scripted-args.new).
+
+<a id="ArgKind"></a>
+## `ArgKind`
+
+```hd
+pub enum ArgKind:
+    Flag
+    Option
+    Positional
+```
+
 <a id="CliError"></a>
 ## `CliError`
 
@@ -137,47 +176,6 @@ pub trait Cli:
 A type read from command-line declarations and parsed values.
 See [std-cli.typed.trait](spec/std/cli.md#r-std-cli.typed.trait).
 
-<a id="Short"></a>
-## `Short`
-
-```hd
-pub struct Short[F < Cli]:
-    pub letter: char
-```
-
-A field's short option spelling; its long name stays unchanged.
-See [std-cli.short.fact](spec/std/cli.md#r-std-cli.short.fact).
-
-<a id="short"></a>
-## `short`
-
-```hd
-pub fn short[F < Cli](letter: char) -> Short[F]
-```
-
-Declares a short option for a CLI-readable field.
-See [std-cli.short.constructor](spec/std/cli.md#r-std-cli.short.constructor).
-
-<a id="Positional"></a>
-## `Positional`
-
-```hd
-pub struct Positional[F < Cli]
-```
-
-Marks a CLI-readable field as positional.
-See [std-cli.positional.fact](spec/std/cli.md#r-std-cli.positional.fact).
-
-<a id="positional"></a>
-## `positional`
-
-```hd
-pub fn positional[F < Cli]() -> Positional[F]
-```
-
-Declares a positional field, in declaration order.
-See [std-cli.positional.constructor](spec/std/cli.md#r-std-cli.positional.constructor).
-
 <a id="Args"></a>
 ## `Args`
 
@@ -190,6 +188,26 @@ pub trait Args:
 The host capability to read the process's arguments.
 See [std-cli.args.decl](spec/std/cli.md#r-std-cli.args.decl).
 
+<a id="short"></a>
+## `short`
+
+```hd
+pub fn short[F < Cli](letter: char) -> Short[F]
+```
+
+Declares a short option for a CLI-readable field.
+See [std-cli.short.constructor](spec/std/cli.md#r-std-cli.short.constructor).
+
+<a id="positional"></a>
+## `positional`
+
+```hd
+pub fn positional[F < Cli]() -> Positional[F]
+```
+
+Declares a positional field, in declaration order.
+See [std-cli.positional.constructor](spec/std/cli.md#r-std-cli.positional.constructor).
+
 <a id="args"></a>
 ## `args`
 
@@ -199,23 +217,5 @@ pub fn args() -> List[string] $ Args
 
 The process's arguments after the program name.
 See [std-cli.args.helper](spec/std/cli.md#r-std-cli.args.helper).
-
-<a id="ScriptedArgs"></a>
-## `ScriptedArgs`
-
-```hd
-pub struct ScriptedArgs:
-    # private fields omitted
-```
-
-The deterministic `Args` provider: a fixed list of arguments, with no host access.
-See [std-cli.scripted-args.decl](spec/std/cli.md#r-std-cli.scripted-args.decl).
-
-`impl ScriptedArgs`
-
-<h3 id="ScriptedArgs.new"><code>pub fn new(program: string, values: List[string]) -&gt; ScriptedArgs</code></h3>
-
-Returns the provider whose arguments are `program` then `values`.
-See [std-cli.scripted-args.new](spec/std/cli.md#r-std-cli.scripted-args.new).
 
 Reference: [std.cli](spec/std/cli.md)

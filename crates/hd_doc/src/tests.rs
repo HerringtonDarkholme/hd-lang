@@ -225,8 +225,8 @@ fn items_signatures_members_impls_and_examples() {
         "`impl Line`\n\n<h3 id=\"Line.new\"><code>pub fn new(name: string) -&gt; <a href=\"#Line\">Line</a></code></h3>\n\nMakes a line.\n\nExample `doc pkg.Line.new[0]`:\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
         "- `impl Show for Line`\n- `impl Eq for Line` (derived)\n\n",
         "## `Show`\n\n```hd\npub trait Show:\n    fn show(self) -> string\n```\n",
-        "<pre><code class=\"language-hd\">pub fn total(\n    prices: <a href=\"https://herringtondarkholme.github.io/hd-lang/spec/std/collections.html#r-std-collections.list.type\">List</a>[i32],\n) -&gt; i32</code></pre>\n\nAdds the prices\nof a cart. Then rounds.\n\nExample `doc pkg.total[0]`, Does not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
         "```hd\npub type Price = i32\n```\n",
+        "<pre><code class=\"language-hd\">pub fn total(\n    prices: <a href=\"https://herringtondarkholme.github.io/hd-lang/spec/std/collections.html#r-std-collections.list.type\">List</a>[i32],\n) -&gt; i32</code></pre>\n\nAdds the prices\nof a cart. Then rounds.\n\nExample `doc pkg.total[0]`, Does not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
     ];
     let mut at = 0;
     for w in want {

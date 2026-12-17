@@ -185,8 +185,7 @@ pub(crate) struct Shell<'a> {
 }
 
 /// The heading a kind of item is listed under, in sidebar order.
-const GROUPS: [(&str, &str); 7] = [
-    ("module", "Modules"),
+pub(crate) const GROUPS: [(&str, &str); 6] = [
     ("struct", "Structs"),
     ("enum", "Enums"),
     ("trait", "Traits"),

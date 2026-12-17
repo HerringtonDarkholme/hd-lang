@@ -2,16 +2,6 @@
 
 The SHA-1 digest of bytes, per FIPS 180-4.
 
-<a id="sha1"></a>
-## `sha1`
-
-```hd
-pub fn sha1(bytes: &List[u8]) -> Digest
-```
-
-The 20-byte SHA-1 (FIPS 180-4) digest of `bytes`. Not for security: SHA-1 is broken for collisions.
-See [std-crypto.sha1](spec/std/crypto.md#r-std-crypto.sha1).
-
 <a id="Sha1"></a>
 ## `Sha1`
 
@@ -39,5 +29,15 @@ See [std-crypto.sha1.hasher](spec/std/crypto.md#r-std-crypto.sha1.hasher).
 
 Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.
 See [std-crypto.sha1.hasher](spec/std/crypto.md#r-std-crypto.sha1.hasher).
+
+<a id="sha1"></a>
+## `sha1`
+
+```hd
+pub fn sha1(bytes: &List[u8]) -> Digest
+```
+
+The 20-byte SHA-1 (FIPS 180-4) digest of `bytes`. Not for security: SHA-1 is broken for collisions.
+See [std-crypto.sha1](spec/std/crypto.md#r-std-crypto.sha1).
 
 Reference: [std.crypto.sha1](spec/std/crypto.md)

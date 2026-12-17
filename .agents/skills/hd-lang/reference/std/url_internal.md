@@ -2,6 +2,18 @@
 
 The URI and form implementation that `std.url` and `std.http` share.
 
+<a id="ClientUrl"></a>
+## `ClientUrl`
+
+```hd
+pub struct ClientUrl:
+    pub scheme: string?
+    pub authority: string?
+    pub path: string
+    pub query: string?
+    pub fragment: string?
+```
+
 <a id="FormError"></a>
 ## `FormError`
 
@@ -13,6 +25,29 @@ pub enum FormError:
 ```
 
 A typed query or form conversion failure.
+
+<a id="UrlComponent"></a>
+## `UrlComponent`
+
+```hd
+pub enum UrlComponent:
+    Path
+    PathSegment
+    Query
+    Fragment
+```
+
+The URI context whose permitted delimiters the text encoder retains.
+
+<a id="UrlWire"></a>
+## `UrlWire`
+
+```hd
+pub trait UrlWire:
+    fn escaped_path(&self) -> string
+    fn form_error(&self) -> FormError?
+    fn has_user_info(&self) -> bool
+```
 
 <a id="message_form_encode"></a>
 ## `message_form_encode`
@@ -34,19 +69,6 @@ pub fn message_form_decode[T < Deserialize](pairs: &List[(string, string)]) -> R
 ```hd
 pub fn message_form_parse(text: &string) -> Result[List[(string, string)], FormError]
 ```
-
-<a id="UrlComponent"></a>
-## `UrlComponent`
-
-```hd
-pub enum UrlComponent:
-    Path
-    PathSegment
-    Query
-    Fragment
-```
-
-The URI context whose permitted delimiters the text encoder retains.
 
 <a id="url_encode_component"></a>
 ## `url_encode_component`
@@ -88,28 +110,6 @@ pub fn url_ipv6(address: &string) -> bool
 
 ```hd
 pub fn url_ipv4(text: &string) -> bool
-```
-
-<a id="UrlWire"></a>
-## `UrlWire`
-
-```hd
-pub trait UrlWire:
-    fn escaped_path(&self) -> string
-    fn form_error(&self) -> FormError?
-    fn has_user_info(&self) -> bool
-```
-
-<a id="ClientUrl"></a>
-## `ClientUrl`
-
-```hd
-pub struct ClientUrl:
-    pub scheme: string?
-    pub authority: string?
-    pub path: string
-    pub query: string?
-    pub fragment: string?
 ```
 
 <a id="client_url_parts"></a>

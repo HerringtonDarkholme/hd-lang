@@ -26,16 +26,6 @@ See [std-hash.fnv1a.new-value](spec/std/hash.md#r-std-hash.fnv1a.new-value).
 The FNV-1a hash of the bytes written so far.
 See [std-hash.fnv1a.finish](spec/std/hash.md#r-std-hash.fnv1a.finish).
 
-<a id="hash_of"></a>
-## `hash_of`
-
-```hd
-pub fn hash_of[T < Hash](value: T) -> u64
-```
-
-`value`'s hash under a fresh `DefaultHasher`.
-See [std-hash.hash-of-local](spec/std/hash.md#r-std-hash.hash-of-local).
-
 <a id="DefaultHasher"></a>
 ## `DefaultHasher`
 
@@ -61,6 +51,16 @@ See [std-hash.default.new-empty](spec/std/hash.md#r-std-hash.default.new-empty).
 
 The digest of the bytes written so far.
 See [std-hash.default.finish-digest](spec/std/hash.md#r-std-hash.default.finish-digest).
+
+<a id="hash_of"></a>
+## `hash_of`
+
+```hd
+pub fn hash_of[T < Hash](value: T) -> u64
+```
+
+`value`'s hash under a fresh `DefaultHasher`.
+See [std-hash.hash-of-local](spec/std/hash.md#r-std-hash.hash-of-local).
 
 <a id="crc32"></a>
 ## `crc32`

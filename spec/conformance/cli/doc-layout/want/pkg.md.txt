@@ -2,41 +2,6 @@
 
 Tools for the shop.
 
-<a id="ANSWER"></a>
-## `ANSWER`
-
-```hd
-pub let ANSWER: u32
-```
-
-<a id="Price"></a>
-## `Price`
-
-```hd
-pub type Price = i32
-```
-
-<a id="Size"></a>
-## `Size`
-
-```hd
-pub enum Size:
-    Small
-    Large
-```
-
-<a id="Show"></a>
-## `Show`
-
-```hd
-pub trait Show:
-    fn show(self) -> string
-```
-
-<h3 id="Show.show"><code>fn show(self) -&gt; string</code></h3>
-
-The text.
-
 <a id="Line"></a>
 ## `Line`
 
@@ -60,10 +25,52 @@ The price.
 - `impl Show for Line`
 - `impl Eq for Line` (derived)
 
+<a id="Size"></a>
+## `Size`
+
+```hd
+pub enum Size:
+    Small
+    Large
+```
+
+<a id="Show"></a>
+## `Show`
+
+```hd
+pub trait Show:
+    fn show(self) -> string
+```
+
+<h3 id="Show.show"><code>fn show(self) -&gt; string</code></h3>
+
+The text.
+
+<a id="Price"></a>
+## `Price`
+
+```hd
+pub type Price = i32
+```
+
+<a id="zero"></a>
+## `zero`
+
+```hd
+pub fn zero() -> i32
+```
+
 <a id="total"></a>
 ## `total`
 
 ```hd
 pub fn total() -> i32
+```
+
+<a id="ANSWER"></a>
+## `ANSWER`
+
+```hd
+pub let ANSWER: u32
 ```
 

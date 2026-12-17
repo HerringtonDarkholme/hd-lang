@@ -2,28 +2,6 @@
 
 Random numbers: the host capability `Random` and its deterministic provider.
 
-<a id="Random"></a>
-## `Random`
-
-```hd
-pub trait Random:
-    fn next_u64(&mut self) -> u64
-    fn fill(&mut self, count: usize) -> List[u8]
-```
-
-The host capability to fill bytes from the system random source.
-See [std-random.decl-ref](spec/std/random.md#r-std-random.decl-ref).
-
-<a id="fill"></a>
-## `fill`
-
-```hd
-pub fn fill(count: usize) -> List[u8] $ Random
-```
-
-`count` random bytes of the covering `Random` provider.
-See [std-random.fill-free](spec/std/random.md#r-std-random.fill-free).
-
 <a id="SeededRandom"></a>
 ## `SeededRandom`
 
@@ -95,6 +73,28 @@ See [std-random.rng.shuffle-ref](spec/std/random.md#r-std-random.rng.shuffle-ref
 
 `count` of `items`, drawn without replacement in random order.
 See [std-random.rng.sample-ref](spec/std/random.md#r-std-random.rng.sample-ref).
+
+<a id="Random"></a>
+## `Random`
+
+```hd
+pub trait Random:
+    fn next_u64(&mut self) -> u64
+    fn fill(&mut self, count: usize) -> List[u8]
+```
+
+The host capability to fill bytes from the system random source.
+See [std-random.decl-ref](spec/std/random.md#r-std-random.decl-ref).
+
+<a id="fill"></a>
+## `fill`
+
+```hd
+pub fn fill(count: usize) -> List[u8] $ Random
+```
+
+`count` random bytes of the covering `Random` provider.
+See [std-random.fill-free](spec/std/random.md#r-std-random.fill-free).
 
 <a id="rng"></a>
 ## `rng`

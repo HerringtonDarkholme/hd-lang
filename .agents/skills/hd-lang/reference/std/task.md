@@ -2,76 +2,6 @@
 
 Tasks: suspension, `join!`, `race!`, timeouts, retries, and channels.
 
-<a id="Layer"></a>
-## `Layer`
-
-```hd
-pub trait Layer[W]:
-    type Wrapped
-    fn wrap(self, work: W) -> Self::Wrapped
-```
-
-A configuration that wraps work and declares the resulting type.
-See [std-task.layer.decl](spec/std/task.md#r-std-task.layer.decl).
-
-<a id="apply"></a>
-## `apply`
-
-```hd
-pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](
-    policy: P,
-    work: fn!() -> T $ R,
-) -> U $ S
-```
-
-Wraps work with a policy and invokes the returned function once.
-See [std-task.apply.decl](spec/std/task.md#r-std-task.apply.decl).
-
-<a id="race"></a>
-## `race`
-
-```hd
-pub fn race![T](tasks...: List[Suspend[T]]) -> T
-```
-
-Drives the tasks together and returns the first one's value; the losers are cancelled. A compiler intrinsic.
-See [req.combinator.race-signature](spec/lang/11-requirements-and-suspension.md#r-req.combinator.race-signature).
-
-<a id="BlockOn"></a>
-## `BlockOn`
-
-```hd
-pub enum BlockOn[T]:
-    Completed(T)
-    Cancelled
-    Abandoned
-```
-
-How a `block_on` drive ended: `Completed` with the suspension's value, or `Cancelled` or `Abandoned` when the suspension was cancelled and its cleanup ran to its end or was cut short.
-See [std-task.block-on.decl](spec/std/task.md#r-std-task.block-on.decl).
-
-<a id="block_on"></a>
-## `block_on`
-
-```hd
-pub fn block_on[T](s: Suspend[T]) -> BlockOn[T]
-```
-
-Drives `s` from code that does not suspend, and returns how the drive ended. A compiler intrinsic.
-See [req.drive.block-on.signature](spec/lang/11-requirements-and-suspension.md#r-req.drive.block-on.signature).
-
-<a id="CleanupEnd"></a>
-## `CleanupEnd`
-
-```hd
-pub enum CleanupEnd:
-    Finished
-    Abandoned
-```
-
-How a job's cleanup ended: `Finished` when it ran to its end, `Abandoned` when a part of it was cut short.
-See [std-task.cleanup-end.decl](spec/std/task.md#r-std-task.cleanup-end.decl).
-
 <a id="Backoff"></a>
 ## `Backoff`
 
@@ -194,6 +124,117 @@ pub struct Hedge:
 A delay configuration for racing an immediate invocation against a later copy.
 See [std-task.policy.hedge.decl](spec/std/task.md#r-std-task.policy.hedge.decl).
 
+<a id="Sender"></a>
+## `Sender`
+
+```hd
+pub struct Sender[T < 'static]:
+    # private fields omitted
+```
+
+The sending handle of a channel; copies send into the same channel.
+See [std-task.channel.make](spec/std/task.md#r-std-task.channel.make).
+
+`impl Sender`
+
+<h3 id="Sender.send"><code>pub fn send!(&amp;self, value: T) -&gt; void</code></h3>
+
+Puts `value` at the back of the channel, waiting while it is full.
+See [std-task.channel.send](spec/std/task.md#r-std-task.channel.send).
+
+<h3 id="Sender.close"><code>pub fn close(&amp;self) -&gt; void</code></h3>
+
+Closes the channel: receivers drain what it holds, then get `.None`.
+See [std-task.channel.close](spec/std/task.md#r-std-task.channel.close).
+
+<a id="Receiver"></a>
+## `Receiver`
+
+```hd
+pub struct Receiver[T < 'static]:
+    # private fields omitted
+```
+
+The receiving handle of a channel; copies receive from the same channel.
+See [std-task.channel.make](spec/std/task.md#r-std-task.channel.make).
+
+`impl Receiver`
+
+<h3 id="Receiver.recv"><code>pub fn recv!(&amp;self) -&gt; T?</code></h3>
+
+The item at the front of the channel, waiting while it is empty and open; `.None` once it is closed and drained.
+See [std-task.channel.recv](spec/std/task.md#r-std-task.channel.recv).
+
+<a id="BlockOn"></a>
+## `BlockOn`
+
+```hd
+pub enum BlockOn[T]:
+    Completed(T)
+    Cancelled
+    Abandoned
+```
+
+How a `block_on` drive ended: `Completed` with the suspension's value, or `Cancelled` or `Abandoned` when the suspension was cancelled and its cleanup ran to its end or was cut short.
+See [std-task.block-on.decl](spec/std/task.md#r-std-task.block-on.decl).
+
+<a id="CleanupEnd"></a>
+## `CleanupEnd`
+
+```hd
+pub enum CleanupEnd:
+    Finished
+    Abandoned
+```
+
+How a job's cleanup ended: `Finished` when it ran to its end, `Abandoned` when a part of it was cut short.
+See [std-task.cleanup-end.decl](spec/std/task.md#r-std-task.cleanup-end.decl).
+
+<a id="Layer"></a>
+## `Layer`
+
+```hd
+pub trait Layer[W]:
+    type Wrapped
+    fn wrap(self, work: W) -> Self::Wrapped
+```
+
+A configuration that wraps work and declares the resulting type.
+See [std-task.layer.decl](spec/std/task.md#r-std-task.layer.decl).
+
+<a id="apply"></a>
+## `apply`
+
+```hd
+pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](
+    policy: P,
+    work: fn!() -> T $ R,
+) -> U $ S
+```
+
+Wraps work with a policy and invokes the returned function once.
+See [std-task.apply.decl](spec/std/task.md#r-std-task.apply.decl).
+
+<a id="race"></a>
+## `race`
+
+```hd
+pub fn race![T](tasks...: List[Suspend[T]]) -> T
+```
+
+Drives the tasks together and returns the first one's value; the losers are cancelled. A compiler intrinsic.
+See [req.combinator.race-signature](spec/lang/11-requirements-and-suspension.md#r-req.combinator.race-signature).
+
+<a id="block_on"></a>
+## `block_on`
+
+```hd
+pub fn block_on[T](s: Suspend[T]) -> BlockOn[T]
+```
+
+Drives `s` from code that does not suspend, and returns how the drive ended. A compiler intrinsic.
+See [req.drive.block-on.signature](spec/lang/11-requirements-and-suspension.md#r-req.drive.block-on.signature).
+
 <a id="retry"></a>
 ## `retry`
 
@@ -270,47 +311,6 @@ pub fn map_join![T < 'static, U < 'static, F < Copy & Fn(T) -> Suspend[U] $ R, $
 
 Runs `work` on every item, at most `limit` at a time, and returns the values in item order.
 See [std-task.map-all.generic](spec/std/task.md#r-std-task.map-all.generic).
-
-<a id="Sender"></a>
-## `Sender`
-
-```hd
-pub struct Sender[T < 'static]:
-    # private fields omitted
-```
-
-The sending handle of a channel; copies send into the same channel.
-See [std-task.channel.make](spec/std/task.md#r-std-task.channel.make).
-
-`impl Sender`
-
-<h3 id="Sender.send"><code>pub fn send!(&amp;self, value: T) -&gt; void</code></h3>
-
-Puts `value` at the back of the channel, waiting while it is full.
-See [std-task.channel.send](spec/std/task.md#r-std-task.channel.send).
-
-<h3 id="Sender.close"><code>pub fn close(&amp;self) -&gt; void</code></h3>
-
-Closes the channel: receivers drain what it holds, then get `.None`.
-See [std-task.channel.close](spec/std/task.md#r-std-task.channel.close).
-
-<a id="Receiver"></a>
-## `Receiver`
-
-```hd
-pub struct Receiver[T < 'static]:
-    # private fields omitted
-```
-
-The receiving handle of a channel; copies receive from the same channel.
-See [std-task.channel.make](spec/std/task.md#r-std-task.channel.make).
-
-`impl Receiver`
-
-<h3 id="Receiver.recv"><code>pub fn recv!(&amp;self) -&gt; T?</code></h3>
-
-The item at the front of the channel, waiting while it is empty and open; `.None` once it is closed and drained.
-See [std-task.channel.recv](spec/std/task.md#r-std-task.channel.recv).
 
 <a id="channel"></a>
 ## `channel`

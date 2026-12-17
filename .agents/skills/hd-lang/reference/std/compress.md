@@ -2,19 +2,6 @@
 
 DEFLATE data, raw or in its zlib or gzip container: whole buffers or streamed.
 
-<a id="Format"></a>
-## `Format`
-
-```hd
-pub enum Format:
-    Deflate
-    Zlib
-    Gzip
-```
-
-The container around the DEFLATE data: none, zlib (RFC 1950) or gzip (RFC 1952).
-See [std-compress.format](spec/std/compress.md#r-std-compress.format).
-
 <a id="Level"></a>
 ## `Level`
 
@@ -47,46 +34,6 @@ See [std-compress.level](spec/std/compress.md#r-std-compress.level).
 
 The level's number.
 See [std-compress.level](spec/std/compress.md#r-std-compress.level).
-
-<a id="CompressError"></a>
-## `CompressError`
-
-```hd
-pub enum CompressError:
-    InvalidHeader(format: string)
-    Corrupt(offset: u64)
-    ChecksumMismatch
-    UnexpectedEnd
-    TooLarge(limit: usize)
-    Io(@from error: IoError)
-```
-
-Why compressed data could not be decoded.
-See [std-compress.error](spec/std/compress.md#r-std-compress.error).
-
-<a id="compress"></a>
-## `compress`
-
-```hd
-pub fn compress(bytes: List[u8], format: Format, level: Level = Level::default()) -> List[u8]
-```
-
-`bytes` compressed in `format` at `level`. The output is not fixed: only `decompress` of it giving `bytes` back is.
-See [std-compress.compress](spec/std/compress.md#r-std-compress.compress).
-
-<a id="decompress"></a>
-## `decompress`
-
-```hd
-pub fn decompress(
-    bytes: List[u8],
-    format: Format,
-    max_size: usize,
-) -> Result[List[u8], CompressError]
-```
-
-`bytes` decompressed from `format`; `.Err(.TooLarge(max_size))` once the output would pass `max_size` bytes. Input after the end of the stream is an error, except more gzip members.
-See [std-compress.decompress](spec/std/compress.md#r-std-compress.decompress).
 
 <a id="Decompressor"></a>
 ## `Decompressor`
@@ -204,5 +151,58 @@ See [std-compress.decoder](spec/std/compress.md#r-std-compress.decoder).
 
 Returns `inner`; input the decoder read ahead is dropped.
 See [std-compress.decoder](spec/std/compress.md#r-std-compress.decoder).
+
+<a id="Format"></a>
+## `Format`
+
+```hd
+pub enum Format:
+    Deflate
+    Zlib
+    Gzip
+```
+
+The container around the DEFLATE data: none, zlib (RFC 1950) or gzip (RFC 1952).
+See [std-compress.format](spec/std/compress.md#r-std-compress.format).
+
+<a id="CompressError"></a>
+## `CompressError`
+
+```hd
+pub enum CompressError:
+    InvalidHeader(format: string)
+    Corrupt(offset: u64)
+    ChecksumMismatch
+    UnexpectedEnd
+    TooLarge(limit: usize)
+    Io(@from error: IoError)
+```
+
+Why compressed data could not be decoded.
+See [std-compress.error](spec/std/compress.md#r-std-compress.error).
+
+<a id="compress"></a>
+## `compress`
+
+```hd
+pub fn compress(bytes: List[u8], format: Format, level: Level = Level::default()) -> List[u8]
+```
+
+`bytes` compressed in `format` at `level`. The output is not fixed: only `decompress` of it giving `bytes` back is.
+See [std-compress.compress](spec/std/compress.md#r-std-compress.compress).
+
+<a id="decompress"></a>
+## `decompress`
+
+```hd
+pub fn decompress(
+    bytes: List[u8],
+    format: Format,
+    max_size: usize,
+) -> Result[List[u8], CompressError]
+```
+
+`bytes` decompressed from `format`; `.Err(.TooLarge(max_size))` once the output would pass `max_size` bytes. Input after the end of the stream is an error, except more gzip members.
+See [std-compress.decompress](spec/std/compress.md#r-std-compress.decompress).
 
 Reference: [std.compress](spec/std/compress.md)

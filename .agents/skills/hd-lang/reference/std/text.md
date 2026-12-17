@@ -2,26 +2,6 @@
 
 Text: the `string` methods, `join`, and `StringBuilder`.
 
-<a id="r"></a>
-## `r`
-
-```hd
-pub fn r(t: Template[*dyn Display]) -> string
-```
-
-The standard string prefix: raw text with the values' `Display` text interpolated, as in `r"cost $5"`.
-See [std-text.prefix.std.r.reference-values](spec/std/text.md#r-std-text.prefix.std.r.reference-values).
-
-<a id="interpolate"></a>
-## `interpolate`
-
-```hd
-pub fn interpolate[T < Display](t: Template[T]) -> string
-```
-
-Joins a template's pieces with the `Display` text of each value, which every literal function uses.
-See [std-text.prefix-helper.interpolate](spec/std/text.md#r-std-text.prefix-helper.interpolate).
-
 <a id="EscapeError"></a>
 ## `EscapeError`
 
@@ -42,63 +22,6 @@ pub position: usize
 
 The byte offset of the first character that makes the expression malformed.
 See [std-text.prefix-helper.escape-error-value](spec/std/text.md#r-std-text.prefix-helper.escape-error-value).
-
-<a id="process_escapes"></a>
-## `process_escapes`
-
-```hd
-pub fn process_escapes(text: string) -> Result[string, EscapeError]
-```
-
-Reads one template expression's escapes: `\n`, `\t`, `\r`, `\u{...}`, `\"`, `\$`, `\\`, `\{`, and `\}`.
-See [std-text.prefix-helper.escapes](spec/std/text.md#r-std-text.prefix-helper.escapes).
-
-<a id="Utf8Error"></a>
-## `Utf8Error`
-
-```hd
-pub enum Utf8Error:
-    InvalidSequence(position: usize)
-    Truncated(position: usize)
-```
-
-A malformed byte sequence given to `string::from_utf8`.
-See [std-text.utf8.error.declared-positions](spec/std/text.md#r-std-text.utf8.error.declared-positions).
-
-<a id="Parse"></a>
-## `Parse`
-
-```hd
-pub trait Parse:
-    type Error
-    fn parse(text: string) -> Result[Self, Self::Error]
-```
-
-A type that reads itself from text: `parse` builds a `Self` from the whole text, or an `Error`.
-See [std-text.parse.trait](spec/std/text.md#r-std-text.parse.trait).
-
-<a id="ParseBoolError"></a>
-## `ParseBoolError`
-
-```hd
-pub enum ParseBoolError:
-    Invalid
-```
-
-Why `bool` text was refused: it was neither `true` nor `false`.
-See [std-text.parse.bool](spec/std/text.md#r-std-text.parse.bool).
-
-<a id="ParseCharError"></a>
-## `ParseCharError`
-
-```hd
-pub enum ParseCharError:
-    Empty
-    TooMany
-```
-
-Why `char` text was refused: it was empty or held more than one character.
-See [std-text.parse.char](spec/std/text.md#r-std-text.parse.char).
 
 <a id="StringBuilder"></a>
 ## `StringBuilder`
@@ -392,6 +315,83 @@ pub struct EncodeUtf16:
 
 The cursor of a string's `encode_utf16`: its UTF-16 code units in order.
 See [std-text.utf8.encode-utf16](spec/std/text.md#r-std-text.utf8.encode-utf16).
+
+<a id="Utf8Error"></a>
+## `Utf8Error`
+
+```hd
+pub enum Utf8Error:
+    InvalidSequence(position: usize)
+    Truncated(position: usize)
+```
+
+A malformed byte sequence given to `string::from_utf8`.
+See [std-text.utf8.error.declared-positions](spec/std/text.md#r-std-text.utf8.error.declared-positions).
+
+<a id="ParseBoolError"></a>
+## `ParseBoolError`
+
+```hd
+pub enum ParseBoolError:
+    Invalid
+```
+
+Why `bool` text was refused: it was neither `true` nor `false`.
+See [std-text.parse.bool](spec/std/text.md#r-std-text.parse.bool).
+
+<a id="ParseCharError"></a>
+## `ParseCharError`
+
+```hd
+pub enum ParseCharError:
+    Empty
+    TooMany
+```
+
+Why `char` text was refused: it was empty or held more than one character.
+See [std-text.parse.char](spec/std/text.md#r-std-text.parse.char).
+
+<a id="Parse"></a>
+## `Parse`
+
+```hd
+pub trait Parse:
+    type Error
+    fn parse(text: string) -> Result[Self, Self::Error]
+```
+
+A type that reads itself from text: `parse` builds a `Self` from the whole text, or an `Error`.
+See [std-text.parse.trait](spec/std/text.md#r-std-text.parse.trait).
+
+<a id="r"></a>
+## `r`
+
+```hd
+pub fn r(t: Template[*dyn Display]) -> string
+```
+
+The standard string prefix: raw text with the values' `Display` text interpolated, as in `r"cost $5"`.
+See [std-text.prefix.std.r.reference-values](spec/std/text.md#r-std-text.prefix.std.r.reference-values).
+
+<a id="interpolate"></a>
+## `interpolate`
+
+```hd
+pub fn interpolate[T < Display](t: Template[T]) -> string
+```
+
+Joins a template's pieces with the `Display` text of each value, which every literal function uses.
+See [std-text.prefix-helper.interpolate](spec/std/text.md#r-std-text.prefix-helper.interpolate).
+
+<a id="process_escapes"></a>
+## `process_escapes`
+
+```hd
+pub fn process_escapes(text: string) -> Result[string, EscapeError]
+```
+
+Reads one template expression's escapes: `\n`, `\t`, `\r`, `\u{...}`, `\"`, `\$`, `\\`, `\{`, and `\}`.
+See [std-text.prefix-helper.escapes](spec/std/text.md#r-std-text.prefix-helper.escapes).
 
 <a id="string"></a>
 ## `string`

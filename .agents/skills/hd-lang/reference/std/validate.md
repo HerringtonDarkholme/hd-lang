@@ -2,18 +2,6 @@
 
 Validation of values after decoding or construction.
 
-<a id="PathStep"></a>
-## `PathStep`
-
-```hd
-pub enum PathStep:
-    Field(member: Member)
-    Index(value: usize)
-    Key(name: string)
-```
-
-One structural step in the path to an invalid value.
-
 <a id="Problem"></a>
 ## `Problem`
 
@@ -42,21 +30,6 @@ One validation problem at a structural path.
 
 Renders this issue with names chosen by the reader that produced the value.
 
-<a id="ValidationError"></a>
-## `ValidationError`
-
-```hd
-pub enum ValidationError:
-    Invalid(issues: List[Violation], truncated: bool)
-    Definition(path: List[PathStep], reason: string)
-```
-
-`impl ValidationError`
-
-<h3 id="ValidationError.issues"><code>pub fn issues(self) -&gt; List[Violation]</code></h3>
-
-The collected value violations; definition errors have none.
-
 <a id="ValidationContext"></a>
 ## `ValidationContext`
 
@@ -72,53 +45,6 @@ Mutable state passed to record-level validation callbacks.
 <h3 id="ValidationContext.reject"><code>pub fn reject(&amp;mut self, code: string, message: string) -&gt; void</code></h3>
 
 Records one value problem at the current path.
-
-<a id="Validate"></a>
-## `Validate`
-
-```hd
-pub trait Validate < Inspectable:
-    fn collect(&self, context: &mut ValidationContext) -> void
-    fn record(&self, context: &mut ValidationContext) -> void
-    fn validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]
-    fn length_of(&self) -> usize?
-    fn text_of(&self) -> string?
-    fn partial_cmp_of(&self, other: &Self) -> Result[Ordering?, void]
-    fn equal_to(&self, other: &Self) -> bool?
-    fn unique_items(&self) -> bool?
-    fn path_name(&self) -> string?
-    fn apply_attached[S](&self, field: Field[S, Self], context: &mut ValidationContext) -> void
-```
-
-A value that can validate itself and its nested values.
-
-<h3 id="Validate.record"><code>fn record(&amp;self, context: &amp;mut ValidationContext) -&gt; void</code></h3>
-
-Runs checks that require the completed record. It is skipped after the positive issue cap.
-
-<h3 id="Validate.validated"><code>fn validated(self, max_errors: usize = 64) -&gt; Result[Self, ValidationError]</code></h3>
-
-Returns the same value when valid, without coercion or normalization.
-
-<a id="Rule"></a>
-## `Rule`
-
-```hd
-pub trait Rule[F]:
-    fn apply(&self, value: &F, context: &mut ValidationContext) -> void
-```
-
-Applies one statically dispatched rule. Concrete built-in facts contain only rule data.
-
-<a id="HasLength"></a>
-## `HasLength`
-
-```hd
-pub trait HasLength:
-    fn length(&self) -> usize
-```
-
-Strings count Unicode scalars; collections count elements or entries.
 
 <a id="Range"></a>
 ## `Range`
@@ -231,6 +157,80 @@ pub struct Unique[F]:
 pub struct Check[F]:
     # private fields omitted
 ```
+
+<a id="PathStep"></a>
+## `PathStep`
+
+```hd
+pub enum PathStep:
+    Field(member: Member)
+    Index(value: usize)
+    Key(name: string)
+```
+
+One structural step in the path to an invalid value.
+
+<a id="ValidationError"></a>
+## `ValidationError`
+
+```hd
+pub enum ValidationError:
+    Invalid(issues: List[Violation], truncated: bool)
+    Definition(path: List[PathStep], reason: string)
+```
+
+`impl ValidationError`
+
+<h3 id="ValidationError.issues"><code>pub fn issues(self) -&gt; List[Violation]</code></h3>
+
+The collected value violations; definition errors have none.
+
+<a id="Validate"></a>
+## `Validate`
+
+```hd
+pub trait Validate < Inspectable:
+    fn collect(&self, context: &mut ValidationContext) -> void
+    fn record(&self, context: &mut ValidationContext) -> void
+    fn validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]
+    fn length_of(&self) -> usize?
+    fn text_of(&self) -> string?
+    fn partial_cmp_of(&self, other: &Self) -> Result[Ordering?, void]
+    fn equal_to(&self, other: &Self) -> bool?
+    fn unique_items(&self) -> bool?
+    fn path_name(&self) -> string?
+    fn apply_attached[S](&self, field: Field[S, Self], context: &mut ValidationContext) -> void
+```
+
+A value that can validate itself and its nested values.
+
+<h3 id="Validate.record"><code>fn record(&amp;self, context: &amp;mut ValidationContext) -&gt; void</code></h3>
+
+Runs checks that require the completed record. It is skipped after the positive issue cap.
+
+<h3 id="Validate.validated"><code>fn validated(self, max_errors: usize = 64) -&gt; Result[Self, ValidationError]</code></h3>
+
+Returns the same value when valid, without coercion or normalization.
+
+<a id="Rule"></a>
+## `Rule`
+
+```hd
+pub trait Rule[F]:
+    fn apply(&self, value: &F, context: &mut ValidationContext) -> void
+```
+
+Applies one statically dispatched rule. Concrete built-in facts contain only rule data.
+
+<a id="HasLength"></a>
+## `HasLength`
+
+```hd
+pub trait HasLength:
+    fn length(&self) -> usize
+```
+
+Strings count Unicode scalars; collections count elements or entries.
 
 <a id="range"></a>
 ## `range`

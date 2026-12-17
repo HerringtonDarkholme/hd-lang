@@ -2,22 +2,6 @@
 
 Errors: the trait `Error`, its source chain, `ErrorReport`, and `Result.context`.
 
-<a id="Error"></a>
-## `Error`
-
-```hd
-pub trait Error < Display & Inspectable:
-    fn source(&self) -> (&dyn Error)?
-```
-
-The standard error trait: a displayable, inspectable failure that may name its source.
-See [trait.error.module](spec/lang/09-traits.md#r-trait.error.module).
-
-<h3 id="Error.source"><code>fn source(&amp;self) -&gt; (&amp;dyn Error)?</code></h3>
-
-The error this one wraps, borrowed from it, or `.None`.
-See [trait.error.reference-source](spec/lang/09-traits.md#r-trait.error.reference-source).
-
 <a id="ErrorReport"></a>
 ## `ErrorReport`
 
@@ -49,6 +33,22 @@ pub sources: List[string]
 
 The messages of the error's sources, in chain order.
 See [std-error.report.source-texts](spec/std/error.md#r-std-error.report.source-texts).
+
+<a id="Error"></a>
+## `Error`
+
+```hd
+pub trait Error < Display & Inspectable:
+    fn source(&self) -> (&dyn Error)?
+```
+
+The standard error trait: a displayable, inspectable failure that may name its source.
+See [trait.error.module](spec/lang/09-traits.md#r-trait.error.module).
+
+<h3 id="Error.source"><code>fn source(&amp;self) -&gt; (&amp;dyn Error)?</code></h3>
+
+The error this one wraps, borrowed from it, or `.None`.
+See [trait.error.reference-source](spec/lang/09-traits.md#r-trait.error.reference-source).
 
 <a id="report_of"></a>
 ## `report_of`

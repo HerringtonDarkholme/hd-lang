@@ -2,80 +2,6 @@
 
 Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered readers and writers, and `copy!`.
 
-<a id="IoError"></a>
-## `IoError`
-
-```hd
-pub enum IoError:
-    Closed
-    NotGranted(subject: string)
-    InvalidUtf8
-    Other(message: string)
-    InvalidData(message: string)
-    UnexpectedEof
-    NotFound(message: string)
-    PermissionDenied(message: string)
-    Interrupted(message: string)
-    WouldBlock(message: string)
-    TimedOut(message: string)
-```
-
-The error of a byte read, write, or flush, including short input, invalid text, and classified operating-system failures.
-See [std-io.error.categories](spec/std/io.md#r-std-io.error.categories).
-
-<a id="Read"></a>
-## `Read`
-
-```hd
-pub trait Read:
-    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]
-    fn read_exact!(&mut self, count: usize) -> Result[List[u8], IoError]
-    fn read_to_end!(&mut self) -> Result[List[u8], IoError]
-    fn read_to_string!(&mut self) -> Result[string, IoError]
-    fn by_ref(*mut self) -> ByRef[Self]
-    fn take(self, limit: u64) -> Take[Self]
-    fn chain[R < Read](self, next: R) -> Chain[Self, R]
-    fn bytes(self) -> Bytes[Self]
-```
-
-A source of bytes read in chunks: `read!` returns at most `max` bytes, at least one before the end, and an empty list at the end of input.
-See [std-io.read.adapters-decl](spec/std/io.md#r-std-io.read.adapters-decl).
-
-<h3 id="Read.read_exact"><code>fn read_exact!(&amp;mut self, count: usize) -&gt; Result[List[u8], IoError]</code></h3>
-
-Reads exactly `count` bytes, retrying interruptions; a short input returns `UnexpectedEof`.
-See [std-io.exact.decl](spec/std/io.md#r-std-io.exact.decl).
-
-<h3 id="Read.read_to_end"><code>fn read_to_end!(&amp;mut self) -&gt; Result[List[u8], IoError]</code></h3>
-
-Reads every remaining byte, retrying interruptions.
-See [std-io.read-to-end.retry-interrupted](spec/std/io.md#r-std-io.read-to-end.retry-interrupted).
-
-<h3 id="Read.read_to_string"><code>fn read_to_string!(&amp;mut self) -&gt; Result[string, IoError]</code></h3>
-
-Reads all remaining bytes as UTF-8, returning `InvalidUtf8` for invalid text.
-See [std-io.read.text](spec/std/io.md#r-std-io.read.text).
-
-<h3 id="Read.by_ref"><code>fn by_ref(*mut self) -&gt; ByRef[Self]</code></h3>
-
-Retains this counted reader so adapters share its cursor.
-See [std-io.read.by-ref](spec/std/io.md#r-std-io.read.by-ref).
-
-<h3 id="Read.take"><code>fn take(self, limit: u64) -&gt; Take[Self]</code></h3>
-
-Creates an owned reader limited to `limit` more bytes; use `by_ref()` to share a concrete counted cursor.
-See [std-io.take.decl](spec/std/io.md#r-std-io.take.decl).
-
-<h3 id="Read.chain"><code>fn chain[R &lt; Read](self, next: R) -&gt; Chain[Self, R]</code></h3>
-
-Creates an owned reader that switches to `next` after this reader ends.
-See [std-io.chain.decl](spec/std/io.md#r-std-io.chain.decl).
-
-<h3 id="Read.bytes"><code>fn bytes(self) -&gt; Bytes[Self]</code></h3>
-
-Creates an owned cursor returning one byte or error at a time.
-See [std-io.bytes.decl](spec/std/io.md#r-std-io.bytes.decl).
-
 <a id="ByRef"></a>
 ## `ByRef`
 
@@ -98,23 +24,6 @@ pub struct DynRead:
 A forwarding reader retaining an erased counted cursor.
 See [std-io.read.adapters.erased](spec/std/io.md#r-std-io.read.adapters.erased).
 
-<a id="Write"></a>
-## `Write`
-
-```hd
-pub trait Write:
-    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
-    fn flush!(&mut self) -> Result[void, IoError]
-```
-
-A sink of bytes: `write!` writes every byte of `bytes` or fails, waiting while the sink is full.
-See [std-io.write.decl](spec/std/io.md#r-std-io.write.decl).
-
-<h3 id="Write.flush"><code>fn flush!(&amp;mut self) -&gt; Result[void, IoError]</code></h3>
-
-Waits until every byte written so far has reached the sink; a sink that keeps no buffer returns at once.
-See [std-io.write.flush](spec/std/io.md#r-std-io.write.flush).
-
 <a id="Empty"></a>
 ## `Empty`
 
@@ -123,16 +32,6 @@ pub struct Empty
 ```
 
 An always-exhausted reader that also discards every byte written.
-See [std-io.empty.decl](spec/std/io.md#r-std-io.empty.decl).
-
-<a id="empty"></a>
-## `empty`
-
-```hd
-pub fn empty() -> Empty
-```
-
-Returns a state-free reader that is always at EOF.
 See [std-io.empty.decl](spec/std/io.md#r-std-io.empty.decl).
 
 <a id="Sink"></a>
@@ -144,94 +43,6 @@ pub struct Sink
 
 A state-free writer that discards every byte written.
 See [std-io.sink.decl](spec/std/io.md#r-std-io.sink.decl).
-
-<a id="sink"></a>
-## `sink`
-
-```hd
-pub fn sink() -> Sink
-```
-
-Returns a writer that accepts bytes without retaining them.
-See [std-io.sink.decl](spec/std/io.md#r-std-io.sink.decl).
-
-<a id="SeekFrom"></a>
-## `SeekFrom`
-
-```hd
-pub enum SeekFrom:
-    Start(position: u64)
-    End(offset: i64)
-    Current(offset: i64)
-```
-
-An absolute position or a signed displacement from the end or current position.
-See [std-io.seek.decl](spec/std/io.md#r-std-io.seek.decl).
-
-<a id="Seek"></a>
-## `Seek`
-
-```hd
-pub trait Seek:
-    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]
-    fn rewind!(&mut self) -> Result[void, IoError]
-    fn stream_position!(&mut self) -> Result[u64, IoError]
-```
-
-A byte stream with a checked u64 position.
-See [std-io.seek.decl](spec/std/io.md#r-std-io.seek.decl).
-
-<h3 id="Seek.rewind"><code>fn rewind!(&amp;mut self) -&gt; Result[void, IoError]</code></h3>
-
-Seeks to the beginning.
-See [std-io.seek.helpers](spec/std/io.md#r-std-io.seek.helpers).
-
-<h3 id="Seek.stream_position"><code>fn stream_position!(&amp;mut self) -&gt; Result[u64, IoError]</code></h3>
-
-Returns the logical position, accounting for any unread buffer.
-See [std-io.seek.helpers](spec/std/io.md#r-std-io.seek.helpers).
-
-<a id="ReadAt"></a>
-## `ReadAt`
-
-```hd
-pub trait ReadAt:
-    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]
-    fn size!(&self) -> Result[u64, IoError]
-```
-
-A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
-See [std-io.read-at.decl](spec/std/io.md#r-std-io.read-at.decl).
-
-<a id="read_to_end"></a>
-## `read_to_end`
-
-```hd
-pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]
-```
-
-Reads `source` to its end and returns every byte it read.
-See [std-io.read-to-end.retry-interrupted](spec/std/io.md#r-std-io.read-to-end.retry-interrupted).
-
-<a id="read_exact"></a>
-## `read_exact`
-
-```hd
-pub fn read_exact![R < Read](source: &mut R, count: usize) -> Result[List[u8], IoError]
-```
-
-Reads exactly `count` bytes without reading past them, retrying interruptions.
-See [std-io.exact.decl](spec/std/io.md#r-std-io.exact.decl).
-
-<a id="read_to_string"></a>
-## `read_to_string`
-
-```hd
-pub fn read_to_string![R < Read](source: &mut R) -> Result[string, IoError]
-```
-
-Reads the remaining bytes as strictly validated UTF-8 text.
-See [std-io.read.text](spec/std/io.md#r-std-io.read.text).
 
 <a id="Take"></a>
 ## `Take`
@@ -287,16 +98,6 @@ See [std-io.bytes.decl](spec/std/io.md#r-std-io.bytes.decl).
 `impl Bytes`
 
 <h3 id="Bytes.next"><code>pub fn next!(&amp;mut self) -&gt; Result[u8, IoError]?</code></h3>
-
-<a id="copy"></a>
-## `copy`
-
-```hd
-pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, IoError]
-```
-
-Copies `source` into `sink` to the end of `source`, flushes `sink`, and returns the number of bytes copied.
-See [std-io.copy](spec/std/io.md#r-std-io.copy).
 
 <a id="Cursor"></a>
 ## `Cursor`
@@ -448,6 +249,205 @@ See [std-io.buf-writer.decl](spec/std/io.md#r-std-io.buf-writer.decl).
 
 Creates one shared writer with the chosen capacity; zero forwards nonempty writes directly.
 See [std-io.buf-writer.capacity](spec/std/io.md#r-std-io.buf-writer.capacity).
+
+<a id="IoError"></a>
+## `IoError`
+
+```hd
+pub enum IoError:
+    Closed
+    NotGranted(subject: string)
+    InvalidUtf8
+    Other(message: string)
+    InvalidData(message: string)
+    UnexpectedEof
+    NotFound(message: string)
+    PermissionDenied(message: string)
+    Interrupted(message: string)
+    WouldBlock(message: string)
+    TimedOut(message: string)
+```
+
+The error of a byte read, write, or flush, including short input, invalid text, and classified operating-system failures.
+See [std-io.error.categories](spec/std/io.md#r-std-io.error.categories).
+
+<a id="SeekFrom"></a>
+## `SeekFrom`
+
+```hd
+pub enum SeekFrom:
+    Start(position: u64)
+    End(offset: i64)
+    Current(offset: i64)
+```
+
+An absolute position or a signed displacement from the end or current position.
+See [std-io.seek.decl](spec/std/io.md#r-std-io.seek.decl).
+
+<a id="Read"></a>
+## `Read`
+
+```hd
+pub trait Read:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]
+    fn read_exact!(&mut self, count: usize) -> Result[List[u8], IoError]
+    fn read_to_end!(&mut self) -> Result[List[u8], IoError]
+    fn read_to_string!(&mut self) -> Result[string, IoError]
+    fn by_ref(*mut self) -> ByRef[Self]
+    fn take(self, limit: u64) -> Take[Self]
+    fn chain[R < Read](self, next: R) -> Chain[Self, R]
+    fn bytes(self) -> Bytes[Self]
+```
+
+A source of bytes read in chunks: `read!` returns at most `max` bytes, at least one before the end, and an empty list at the end of input.
+See [std-io.read.adapters-decl](spec/std/io.md#r-std-io.read.adapters-decl).
+
+<h3 id="Read.read_exact"><code>fn read_exact!(&amp;mut self, count: usize) -&gt; Result[List[u8], IoError]</code></h3>
+
+Reads exactly `count` bytes, retrying interruptions; a short input returns `UnexpectedEof`.
+See [std-io.exact.decl](spec/std/io.md#r-std-io.exact.decl).
+
+<h3 id="Read.read_to_end"><code>fn read_to_end!(&amp;mut self) -&gt; Result[List[u8], IoError]</code></h3>
+
+Reads every remaining byte, retrying interruptions.
+See [std-io.read-to-end.retry-interrupted](spec/std/io.md#r-std-io.read-to-end.retry-interrupted).
+
+<h3 id="Read.read_to_string"><code>fn read_to_string!(&amp;mut self) -&gt; Result[string, IoError]</code></h3>
+
+Reads all remaining bytes as UTF-8, returning `InvalidUtf8` for invalid text.
+See [std-io.read.text](spec/std/io.md#r-std-io.read.text).
+
+<h3 id="Read.by_ref"><code>fn by_ref(*mut self) -&gt; ByRef[Self]</code></h3>
+
+Retains this counted reader so adapters share its cursor.
+See [std-io.read.by-ref](spec/std/io.md#r-std-io.read.by-ref).
+
+<h3 id="Read.take"><code>fn take(self, limit: u64) -&gt; Take[Self]</code></h3>
+
+Creates an owned reader limited to `limit` more bytes; use `by_ref()` to share a concrete counted cursor.
+See [std-io.take.decl](spec/std/io.md#r-std-io.take.decl).
+
+<h3 id="Read.chain"><code>fn chain[R &lt; Read](self, next: R) -&gt; Chain[Self, R]</code></h3>
+
+Creates an owned reader that switches to `next` after this reader ends.
+See [std-io.chain.decl](spec/std/io.md#r-std-io.chain.decl).
+
+<h3 id="Read.bytes"><code>fn bytes(self) -&gt; Bytes[Self]</code></h3>
+
+Creates an owned cursor returning one byte or error at a time.
+See [std-io.bytes.decl](spec/std/io.md#r-std-io.bytes.decl).
+
+<a id="Write"></a>
+## `Write`
+
+```hd
+pub trait Write:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
+    fn flush!(&mut self) -> Result[void, IoError]
+```
+
+A sink of bytes: `write!` writes every byte of `bytes` or fails, waiting while the sink is full.
+See [std-io.write.decl](spec/std/io.md#r-std-io.write.decl).
+
+<h3 id="Write.flush"><code>fn flush!(&amp;mut self) -&gt; Result[void, IoError]</code></h3>
+
+Waits until every byte written so far has reached the sink; a sink that keeps no buffer returns at once.
+See [std-io.write.flush](spec/std/io.md#r-std-io.write.flush).
+
+<a id="Seek"></a>
+## `Seek`
+
+```hd
+pub trait Seek:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]
+    fn rewind!(&mut self) -> Result[void, IoError]
+    fn stream_position!(&mut self) -> Result[u64, IoError]
+```
+
+A byte stream with a checked u64 position.
+See [std-io.seek.decl](spec/std/io.md#r-std-io.seek.decl).
+
+<h3 id="Seek.rewind"><code>fn rewind!(&amp;mut self) -&gt; Result[void, IoError]</code></h3>
+
+Seeks to the beginning.
+See [std-io.seek.helpers](spec/std/io.md#r-std-io.seek.helpers).
+
+<h3 id="Seek.stream_position"><code>fn stream_position!(&amp;mut self) -&gt; Result[u64, IoError]</code></h3>
+
+Returns the logical position, accounting for any unread buffer.
+See [std-io.seek.helpers](spec/std/io.md#r-std-io.seek.helpers).
+
+<a id="ReadAt"></a>
+## `ReadAt`
+
+```hd
+pub trait ReadAt:
+    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]
+    fn size!(&self) -> Result[u64, IoError]
+```
+
+A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
+See [std-io.read-at.decl](spec/std/io.md#r-std-io.read-at.decl).
+
+<a id="empty"></a>
+## `empty`
+
+```hd
+pub fn empty() -> Empty
+```
+
+Returns a state-free reader that is always at EOF.
+See [std-io.empty.decl](spec/std/io.md#r-std-io.empty.decl).
+
+<a id="sink"></a>
+## `sink`
+
+```hd
+pub fn sink() -> Sink
+```
+
+Returns a writer that accepts bytes without retaining them.
+See [std-io.sink.decl](spec/std/io.md#r-std-io.sink.decl).
+
+<a id="read_to_end"></a>
+## `read_to_end`
+
+```hd
+pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]
+```
+
+Reads `source` to its end and returns every byte it read.
+See [std-io.read-to-end.retry-interrupted](spec/std/io.md#r-std-io.read-to-end.retry-interrupted).
+
+<a id="read_exact"></a>
+## `read_exact`
+
+```hd
+pub fn read_exact![R < Read](source: &mut R, count: usize) -> Result[List[u8], IoError]
+```
+
+Reads exactly `count` bytes without reading past them, retrying interruptions.
+See [std-io.exact.decl](spec/std/io.md#r-std-io.exact.decl).
+
+<a id="read_to_string"></a>
+## `read_to_string`
+
+```hd
+pub fn read_to_string![R < Read](source: &mut R) -> Result[string, IoError]
+```
+
+Reads the remaining bytes as strictly validated UTF-8 text.
+See [std-io.read.text](spec/std/io.md#r-std-io.read.text).
+
+<a id="copy"></a>
+## `copy`
+
+```hd
+pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, IoError]
+```
+
+Copies `source` into `sink` to the end of `source`, flushes `sink`, and returns the number of bytes copied.
+See [std-io.copy](spec/std/io.md#r-std-io.copy).
 
 <a id="write_lines"></a>
 ## `write_lines`

@@ -2,42 +2,6 @@
 
 Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the test provider `MemoryFs`.
 
-<a id="FsError"></a>
-## `FsError`
-
-```hd
-pub enum FsError:
-    NotFound(path: Path)
-    PermissionDenied(path: Path)
-    NotGranted(path: Path)
-    AlreadyExists(path: Path)
-    NotADirectory(path: Path)
-    IsADirectory(path: Path)
-    InvalidUtf8(path: Path)
-    Other(message: string)
-```
-
-Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
-See [std-fs.types.classified-entry-metadata](spec/std/fs.md#r-std-fs.types.classified-entry-metadata).
-
-<a id="EntryKind"></a>
-## `EntryKind`
-
-```hd
-pub enum EntryKind:
-    File
-    Directory
-    Symlink
-    Fifo
-    Socket
-    BlockDevice
-    CharDevice
-    Other
-```
-
-The classified type of a filesystem entry, keeping regular and special files distinct.
-See [std-fs.types.classified-entry-metadata](spec/std/fs.md#r-std-fs.types.classified-entry-metadata).
-
 <a id="FileId"></a>
 ## `FileId`
 
@@ -180,24 +144,6 @@ pub readonly: bool = false
 Whether metadata marks the entry read-only; this is not an access preflight.
 See [std-fs.entry.readonly](spec/std/fs.md#r-std-fs.entry.readonly).
 
-<a id="FsRead"></a>
-## `FsRead`
-
-```hd
-pub trait FsRead:
-    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]
-    fn read_text!(&self, path: Path) -> Result[string, FsError]
-    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]
-    fn stat!(&self, path: Path) -> Result[Entry?, FsError]
-    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]
-    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]
-    fn read_link!(&self, path: Path) -> Result[Path?, FsError]
-    fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]
-```
-
-The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
-See [std-fs.read.decl](spec/std/fs.md#r-std-fs.read.decl).
-
 <a id="FileTimes"></a>
 ## `FileTimes`
 
@@ -216,68 +162,6 @@ See [std-fs.file-times.decl](spec/std/fs.md#r-std-fs.file-times.decl).
 <h3 id="FileTimes.set_accessed"><code>pub fn set_accessed(self, time: Timestamp) -&gt; FileTimes</code></h3>
 
 <h3 id="FileTimes.set_modified"><code>pub fn set_modified(self, time: Timestamp) -&gt; FileTimes</code></h3>
-
-<a id="File"></a>
-## `File`
-
-```hd
-pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
-    fn host_handle(&self) -> u64?
-    fn set_len!(&mut self, length: u64) -> Result[void, IoError]
-    fn sync_all!(&mut self) -> Result[void, IoError]
-    fn sync_data!(&mut self) -> Result[void, IoError]
-    fn metadata!(&self) -> Result[Entry, IoError]
-    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]
-    fn set_modified!(&mut self, time: Timestamp) -> Result[void, IoError]
-```
-
-A closable file with selected read/write access; aliases share its cursor and close state.
-See [std-fs.open.seek-access-handle](spec/std/fs.md#r-std-fs.open.seek-access-handle).
-
-<h3 id="File.host_handle"><code>fn host_handle(&amp;self) -&gt; u64?</code></h3>
-
-An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
-See [std-fs.file.host-handle](spec/std/fs.md#r-std-fs.file.host-handle).
-
-<h3 id="File.set_len"><code>fn set_len!(&amp;mut self, length: u64) -&gt; Result[void, IoError]</code></h3>
-
-Changes the byte length without moving the file's cursor.
-See [std-fs.file.set-len](spec/std/fs.md#r-std-fs.file.set-len).
-
-<h3 id="File.sync_all"><code>fn sync_all!(&amp;mut self) -&gt; Result[void, IoError]</code></h3>
-
-Synchronizes file data and metadata with its storage device.
-See [std-fs.file.sync-all](spec/std/fs.md#r-std-fs.file.sync-all).
-
-<h3 id="File.sync_data"><code>fn sync_data!(&amp;mut self) -&gt; Result[void, IoError]</code></h3>
-
-Synchronizes file data, permitting metadata that is not needed for reading to remain buffered.
-See [std-fs.file.sync-data](spec/std/fs.md#r-std-fs.file.sync-data).
-
-<h3 id="File.metadata"><code>fn metadata!(&amp;self) -&gt; Result[Entry, IoError]</code></h3>
-
-Reads handle metadata; path and name retain the original open spelling.
-See [std-fs.file.metadata](spec/std/fs.md#r-std-fs.file.metadata).
-
-<h3 id="File.set_times"><code>fn set_times!(&amp;mut self, times: FileTimes) -&gt; Result[void, IoError]</code></h3>
-
-Changes selected timestamps on a writable handle.
-See [std-fs.file-times.set](spec/std/fs.md#r-std-fs.file-times.set).
-
-<h3 id="File.set_modified"><code>fn set_modified!(&amp;mut self, time: Timestamp) -&gt; Result[void, IoError]</code></h3>
-
-Changes only modification time, preserving access time.
-See [std-fs.file-times.modified](spec/std/fs.md#r-std-fs.file-times.modified).
-
-<a id="open"></a>
-## `open`
-
-```hd
-pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead
-```
-
-Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
-See [std-fs.open.decl](spec/std/fs.md#r-std-fs.open.decl).
 
 <a id="OpenOptions"></a>
 ## `OpenOptions`
@@ -332,6 +216,202 @@ See [std-fs.options.exclusive](spec/std/fs.md#r-std-fs.options.exclusive).
 
 Opens through the covering `FsWrite` provider, checking each requested host grant.
 See [std-fs.options.provider](spec/std/fs.md#r-std-fs.options.provider).
+
+<a id="TempDir"></a>
+## `TempDir`
+
+```hd
+pub struct TempDir:
+    pub path: Path
+    # private fields omitted
+```
+
+A fresh temporary directory whose original tree is removed by `using!`.
+
+<a id="TempDir.path"></a>
+### `TempDir.path`
+
+```hd
+pub path: Path
+```
+
+The created directory path; editing it does not change the tree owned by this guard.
+
+`impl TempDir`
+
+<h3 id="TempDir.close"><code>pub fn close!(self) -&gt; Result[void, FsError]</code></h3>
+
+Removes the original tree and returns its first cleanup error.
+See [std-fs.temp-dir.close](spec/std/fs.md#r-std-fs.temp-dir.close).
+
+<h3 id="TempDir.keep"><code>pub fn keep(self) -&gt; Path</code></h3>
+
+Keeps the original created tree and disables cleanup through every alias.
+See [std-fs.temp-dir.keep](spec/std/fs.md#r-std-fs.temp-dir.keep).
+
+<a id="TempFile"></a>
+## `TempFile`
+
+```hd
+pub struct TempFile:
+    pub path: Path
+    pub file: *mut dyn File
+    # private fields omitted
+```
+
+A named temporary file; disposal closes its original handle and removes its temporary storage.
+See [std-fs.temp-file.decl](spec/std/fs.md#r-std-fs.temp-file.decl).
+
+<a id="MemoryFs"></a>
+## `MemoryFs`
+
+```hd
+pub struct MemoryFs:
+    # private fields omitted
+```
+
+The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.
+See [std-fs.memory.decl](spec/std/fs.md#r-std-fs.memory.decl).
+
+`impl MemoryFs`
+
+<h3 id="MemoryFs.new"><code>pub fn new() -&gt; *mut MemoryFs</code></h3>
+
+Returns an empty in-memory file system, as a box the providers and the test share.
+See [std-fs.memory.new-ref](spec/std/fs.md#r-std-fs.memory.new-ref).
+
+<h3 id="MemoryFs.with_dialect"><code>pub fn with_dialect(dialect: Dialect) -&gt; *mut MemoryFs</code></h3>
+
+Returns an empty in-memory filesystem using the explicit lexical dialect.
+See [std-fs.memory.with-dialect](spec/std/fs.md#r-std-fs.memory.with-dialect).
+
+<h3 id="MemoryFs.set_modified"><code>pub fn set_modified(&amp;mut self, path: Path, time: Timestamp) -&gt; Result[void, FsError]</code></h3>
+
+Scripts an existing entry's modification time without a clock.
+See [std-fs.memory.set-modified](spec/std/fs.md#r-std-fs.memory.set-modified).
+
+<h3 id="MemoryFs.set_kind"><code>pub fn set_kind(&amp;mut self, path: Path, kind: EntryKind) -&gt; Result[void, FsError]</code></h3>
+
+Scripts an existing file's metadata kind without creating a host special file.
+See [std-fs.memory.set-kind](spec/std/fs.md#r-std-fs.memory.set-kind).
+
+<a id="FsError"></a>
+## `FsError`
+
+```hd
+pub enum FsError:
+    NotFound(path: Path)
+    PermissionDenied(path: Path)
+    NotGranted(path: Path)
+    AlreadyExists(path: Path)
+    NotADirectory(path: Path)
+    IsADirectory(path: Path)
+    InvalidUtf8(path: Path)
+    Other(message: string)
+```
+
+Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
+See [std-fs.types.classified-entry-metadata](spec/std/fs.md#r-std-fs.types.classified-entry-metadata).
+
+<a id="EntryKind"></a>
+## `EntryKind`
+
+```hd
+pub enum EntryKind:
+    File
+    Directory
+    Symlink
+    Fifo
+    Socket
+    BlockDevice
+    CharDevice
+    Other
+```
+
+The classified type of a filesystem entry, keeping regular and special files distinct.
+See [std-fs.types.classified-entry-metadata](spec/std/fs.md#r-std-fs.types.classified-entry-metadata).
+
+<a id="CopyTreeError"></a>
+## `CopyTreeError`
+
+```hd
+pub enum CopyTreeError:
+    Fs(@from error: FsError)
+    DestinationInsideSource(from: Path, to: Path)
+```
+
+A filesystem failure, or a destination inside the source tree.
+See [std-fs.copy-tree.error](spec/std/fs.md#r-std-fs.copy-tree.error).
+
+<a id="FsRead"></a>
+## `FsRead`
+
+```hd
+pub trait FsRead:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]
+    fn read_text!(&self, path: Path) -> Result[string, FsError]
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]
+    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]
+    fn read_link!(&self, path: Path) -> Result[Path?, FsError]
+    fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]
+```
+
+The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
+See [std-fs.read.decl](spec/std/fs.md#r-std-fs.read.decl).
+
+<a id="File"></a>
+## `File`
+
+```hd
+pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
+    fn host_handle(&self) -> u64?
+    fn set_len!(&mut self, length: u64) -> Result[void, IoError]
+    fn sync_all!(&mut self) -> Result[void, IoError]
+    fn sync_data!(&mut self) -> Result[void, IoError]
+    fn metadata!(&self) -> Result[Entry, IoError]
+    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]
+    fn set_modified!(&mut self, time: Timestamp) -> Result[void, IoError]
+```
+
+A closable file with selected read/write access; aliases share its cursor and close state.
+See [std-fs.open.seek-access-handle](spec/std/fs.md#r-std-fs.open.seek-access-handle).
+
+<h3 id="File.host_handle"><code>fn host_handle(&amp;self) -&gt; u64?</code></h3>
+
+An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
+See [std-fs.file.host-handle](spec/std/fs.md#r-std-fs.file.host-handle).
+
+<h3 id="File.set_len"><code>fn set_len!(&amp;mut self, length: u64) -&gt; Result[void, IoError]</code></h3>
+
+Changes the byte length without moving the file's cursor.
+See [std-fs.file.set-len](spec/std/fs.md#r-std-fs.file.set-len).
+
+<h3 id="File.sync_all"><code>fn sync_all!(&amp;mut self) -&gt; Result[void, IoError]</code></h3>
+
+Synchronizes file data and metadata with its storage device.
+See [std-fs.file.sync-all](spec/std/fs.md#r-std-fs.file.sync-all).
+
+<h3 id="File.sync_data"><code>fn sync_data!(&amp;mut self) -&gt; Result[void, IoError]</code></h3>
+
+Synchronizes file data, permitting metadata that is not needed for reading to remain buffered.
+See [std-fs.file.sync-data](spec/std/fs.md#r-std-fs.file.sync-data).
+
+<h3 id="File.metadata"><code>fn metadata!(&amp;self) -&gt; Result[Entry, IoError]</code></h3>
+
+Reads handle metadata; path and name retain the original open spelling.
+See [std-fs.file.metadata](spec/std/fs.md#r-std-fs.file.metadata).
+
+<h3 id="File.set_times"><code>fn set_times!(&amp;mut self, times: FileTimes) -&gt; Result[void, IoError]</code></h3>
+
+Changes selected timestamps on a writable handle.
+See [std-fs.file-times.set](spec/std/fs.md#r-std-fs.file-times.set).
+
+<h3 id="File.set_modified"><code>fn set_modified!(&amp;mut self, time: Timestamp) -&gt; Result[void, IoError]</code></h3>
+
+Changes only modification time, preserving access time.
+See [std-fs.file-times.modified](spec/std/fs.md#r-std-fs.file-times.modified).
 
 <a id="FsWrite"></a>
 ## `FsWrite`
@@ -388,6 +468,16 @@ pub trait FileWriter < Write & AsyncDisposable
 A file opened for writing: a `Write` sink and a closable handle that a `using!` binding disposes.
 See [std-fs.create.handle](spec/std/fs.md#r-std-fs.create.handle).
 
+<a id="open"></a>
+## `open`
+
+```hd
+pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead
+```
+
+Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
+See [std-fs.open.decl](spec/std/fs.md#r-std-fs.open.decl).
+
 <a id="create"></a>
 ## `create`
 
@@ -398,38 +488,6 @@ pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite
 Creates the file at `path`, or empties it, and opens it for writing in chunks, through the covering `FsWrite` provider.
 See [std-fs.create.decl](spec/std/fs.md#r-std-fs.create.decl).
 
-<a id="TempDir"></a>
-## `TempDir`
-
-```hd
-pub struct TempDir:
-    pub path: Path
-    # private fields omitted
-```
-
-A fresh temporary directory whose original tree is removed by `using!`.
-
-<a id="TempDir.path"></a>
-### `TempDir.path`
-
-```hd
-pub path: Path
-```
-
-The created directory path; editing it does not change the tree owned by this guard.
-
-`impl TempDir`
-
-<h3 id="TempDir.close"><code>pub fn close!(self) -&gt; Result[void, FsError]</code></h3>
-
-Removes the original tree and returns its first cleanup error.
-See [std-fs.temp-dir.close](spec/std/fs.md#r-std-fs.temp-dir.close).
-
-<h3 id="TempDir.keep"><code>pub fn keep(self) -&gt; Path</code></h3>
-
-Keeps the original created tree and disables cleanup through every alias.
-See [std-fs.temp-dir.keep](spec/std/fs.md#r-std-fs.temp-dir.keep).
-
 <a id="temp_dir"></a>
 ## `temp_dir`
 
@@ -438,19 +496,6 @@ pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite
 ```
 
 Atomically creates a fresh directory under the provider's temporary root.
-
-<a id="TempFile"></a>
-## `TempFile`
-
-```hd
-pub struct TempFile:
-    pub path: Path
-    pub file: *mut dyn File
-    # private fields omitted
-```
-
-A named temporary file; disposal closes its original handle and removes its temporary storage.
-See [std-fs.temp-file.decl](spec/std/fs.md#r-std-fs.temp-file.decl).
 
 <a id="temp_file"></a>
 ## `temp_file`
@@ -501,18 +546,6 @@ pub fn copy!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite
 
 Copies a file through the covering provider without reading its bytes into the program.
 See [std-fs.helper.copy](spec/std/fs.md#r-std-fs.helper.copy).
-
-<a id="CopyTreeError"></a>
-## `CopyTreeError`
-
-```hd
-pub enum CopyTreeError:
-    Fs(@from error: FsError)
-    DestinationInsideSource(from: Path, to: Path)
-```
-
-A filesystem failure, or a destination inside the source tree.
-See [std-fs.copy-tree.error](spec/std/fs.md#r-std-fs.copy-tree.error).
 
 <a id="copy_dir_all"></a>
 ## `copy_dir_all`
@@ -733,38 +766,5 @@ pub fn glob!(pattern: string) -> Result[List[Path], FsError] $ FsRead
 
 Returns the paths that match `pattern`, ordered by path text, with `*`, `?`, `[...]` inside a component and `**` for any number of directories.
 See [std-fs.glob.decl](spec/std/fs.md#r-std-fs.glob.decl).
-
-<a id="MemoryFs"></a>
-## `MemoryFs`
-
-```hd
-pub struct MemoryFs:
-    # private fields omitted
-```
-
-The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.
-See [std-fs.memory.decl](spec/std/fs.md#r-std-fs.memory.decl).
-
-`impl MemoryFs`
-
-<h3 id="MemoryFs.new"><code>pub fn new() -&gt; *mut MemoryFs</code></h3>
-
-Returns an empty in-memory file system, as a box the providers and the test share.
-See [std-fs.memory.new-ref](spec/std/fs.md#r-std-fs.memory.new-ref).
-
-<h3 id="MemoryFs.with_dialect"><code>pub fn with_dialect(dialect: Dialect) -&gt; *mut MemoryFs</code></h3>
-
-Returns an empty in-memory filesystem using the explicit lexical dialect.
-See [std-fs.memory.with-dialect](spec/std/fs.md#r-std-fs.memory.with-dialect).
-
-<h3 id="MemoryFs.set_modified"><code>pub fn set_modified(&amp;mut self, path: Path, time: Timestamp) -&gt; Result[void, FsError]</code></h3>
-
-Scripts an existing entry's modification time without a clock.
-See [std-fs.memory.set-modified](spec/std/fs.md#r-std-fs.memory.set-modified).
-
-<h3 id="MemoryFs.set_kind"><code>pub fn set_kind(&amp;mut self, path: Path, kind: EntryKind) -&gt; Result[void, FsError]</code></h3>
-
-Scripts an existing file's metadata kind without creating a host special file.
-See [std-fs.memory.set-kind](spec/std/fs.md#r-std-fs.memory.set-kind).
 
 Reference: [std.fs](spec/std/fs.md)

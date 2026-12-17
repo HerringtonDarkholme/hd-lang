@@ -2,6 +2,117 @@
 
 The console: `println`, `eprintln`, standard input, and a recording provider for tests.
 
+<a id="MemoryConsole"></a>
+## `MemoryConsole`
+
+```hd
+pub struct MemoryConsole:
+    pub stdout_is_terminal: bool = false
+    pub stderr_is_terminal: bool = false
+    pub stdin_is_terminal: bool = false
+    pub stdout_size: TerminalSize? = .None
+    pub stderr_size: TerminalSize? = .None
+    pub stdin_size: TerminalSize? = .None
+    # private fields omitted
+```
+
+The recording `Console` provider: it keeps lossless bytes and text chunks for tests.
+See [std-console.buffer.recording-provider](spec/std/console.md#r-std-console.buffer.recording-provider).
+
+`impl MemoryConsole`
+
+<h3 id="MemoryConsole.new"><code>pub fn new() -&gt; *mut MemoryConsole</code></h3>
+
+Returns an empty recording provider.
+See [std-console.buffer.install-ref](spec/std/console.md#r-std-console.buffer.install-ref).
+
+<h3 id="MemoryConsole.output"><code>pub fn output(&amp;self) -&gt; List[string]</code></h3>
+
+Text chunks in order; each raw byte write adds one lossily decoded chunk.
+See [std-console.buffer.output-text-sync](spec/std/console.md#r-std-console.buffer.output-text-sync).
+
+<h3 id="MemoryConsole.error_output"><code>pub fn error_output(&amp;self) -&gt; List[string]</code></h3>
+
+Error chunks in order; each raw byte write adds one lossily decoded chunk.
+See [std-console.buffer.error-text-sync](spec/std/console.md#r-std-console.buffer.error-text-sync).
+
+<h3 id="MemoryConsole.output_bytes"><code>pub fn output_bytes(&amp;self) -&gt; List[u8]</code></h3>
+
+All standard-output bytes, in write order, without text decoding.
+See [std-console.buffer.byte-views](spec/std/console.md#r-std-console.buffer.byte-views).
+
+<h3 id="MemoryConsole.error_output_bytes"><code>pub fn error_output_bytes(&amp;self) -&gt; List[u8]</code></h3>
+
+All standard-error bytes, in write order, without text decoding.
+See [std-console.buffer.byte-views](spec/std/console.md#r-std-console.buffer.byte-views).
+
+<a id="ScriptedInput"></a>
+## `ScriptedInput`
+
+```hd
+pub struct ScriptedInput:
+    # private fields omitted
+```
+
+The deterministic `ConsoleInput` provider: it answers from a list of lines, with no host access.
+See [std-console.scripted.decl](spec/std/console.md#r-std-console.scripted.decl).
+
+`impl ScriptedInput`
+
+<h3 id="ScriptedInput.new"><code>pub fn new(lines: List[string]) -&gt; *mut ScriptedInput</code></h3>
+
+Returns the provider that answers `lines` in order, then the end of input.
+See [std-console.scripted.new-ref](spec/std/console.md#r-std-console.scripted.new-ref).
+
+<a id="TerminalSize"></a>
+## `TerminalSize`
+
+```hd
+pub struct TerminalSize:
+    pub columns: u16
+    pub rows: u16
+```
+
+The terminal's dimensions in character cells.
+See [std-console.terminal.size-type](spec/std/console.md#r-std-console.terminal.size-type).
+
+<a id="Stdin"></a>
+## `Stdin`
+
+```hd
+pub struct Stdin:
+    # private fields omitted
+```
+
+Standard input as a `Read` source, returned by `stdin()`.
+See [std-console.stdin.decl](spec/std/console.md#r-std-console.stdin.decl).
+
+<a id="ConsoleStream"></a>
+## `ConsoleStream`
+
+```hd
+pub enum ConsoleStream:
+    Stdout
+    Stderr
+    Stdin
+```
+
+The standard output, standard error, and standard input streams.
+See [module.console.error.not-granted-stream](spec/lang/10-modules.md#r-module.console.error.not-granted-stream).
+
+<a id="ConsoleError"></a>
+## `ConsoleError`
+
+```hd
+pub enum ConsoleError:
+    Closed
+    NotGranted(stream: ConsoleStream)
+    Other(code: i32)
+```
+
+The console's heap-free errors: closed, not granted, or another failure code.
+See [module.console.error.coded-variants](spec/lang/10-modules.md#r-module.console.error.coded-variants).
+
 <a id="Console"></a>
 ## `Console`
 
@@ -51,6 +162,16 @@ pub trait ConsoleInput:
 The host capability to read a line of input.
 See [std-console.input.decl](spec/std/console.md#r-std-console.input.decl).
 
+<a id="StdinHandle"></a>
+## `StdinHandle`
+
+```hd
+pub trait StdinHandle < Read
+```
+
+The input's byte reader, as a provider's `stdin` returns it.
+See [std-console.stdin.handle](spec/std/console.md#r-std-console.stdin.handle).
+
 <a id="read_line"></a>
 ## `read_line`
 
@@ -70,50 +191,6 @@ pub fn read_all!() -> Result[string, ConsoleError] $ ConsoleInput
 
 Returns all remaining input as text without newline translation.
 See [std-console.input.read-all-helper](spec/std/console.md#r-std-console.input.read-all-helper).
-
-<a id="MemoryConsole"></a>
-## `MemoryConsole`
-
-```hd
-pub struct MemoryConsole:
-    pub stdout_is_terminal: bool = false
-    pub stderr_is_terminal: bool = false
-    pub stdin_is_terminal: bool = false
-    pub stdout_size: TerminalSize? = .None
-    pub stderr_size: TerminalSize? = .None
-    pub stdin_size: TerminalSize? = .None
-    # private fields omitted
-```
-
-The recording `Console` provider: it keeps lossless bytes and text chunks for tests.
-See [std-console.buffer.recording-provider](spec/std/console.md#r-std-console.buffer.recording-provider).
-
-`impl MemoryConsole`
-
-<h3 id="MemoryConsole.new"><code>pub fn new() -&gt; *mut MemoryConsole</code></h3>
-
-Returns an empty recording provider.
-See [std-console.buffer.install-ref](spec/std/console.md#r-std-console.buffer.install-ref).
-
-<h3 id="MemoryConsole.output"><code>pub fn output(&amp;self) -&gt; List[string]</code></h3>
-
-Text chunks in order; each raw byte write adds one lossily decoded chunk.
-See [std-console.buffer.output-text-sync](spec/std/console.md#r-std-console.buffer.output-text-sync).
-
-<h3 id="MemoryConsole.error_output"><code>pub fn error_output(&amp;self) -&gt; List[string]</code></h3>
-
-Error chunks in order; each raw byte write adds one lossily decoded chunk.
-See [std-console.buffer.error-text-sync](spec/std/console.md#r-std-console.buffer.error-text-sync).
-
-<h3 id="MemoryConsole.output_bytes"><code>pub fn output_bytes(&amp;self) -&gt; List[u8]</code></h3>
-
-All standard-output bytes, in write order, without text decoding.
-See [std-console.buffer.byte-views](spec/std/console.md#r-std-console.buffer.byte-views).
-
-<h3 id="MemoryConsole.error_output_bytes"><code>pub fn error_output_bytes(&amp;self) -&gt; List[u8]</code></h3>
-
-All standard-error bytes, in write order, without text decoding.
-See [std-console.buffer.byte-views](spec/std/console.md#r-std-console.buffer.byte-views).
 
 <a id="println"></a>
 ## `println`
@@ -154,83 +231,6 @@ pub fn eprint[T < Display](value: T) -> void $ Console
 
 Writes Display text to stderr without adding a newline.
 See [std-console.eprint.decl](spec/std/console.md#r-std-console.eprint.decl).
-
-<a id="ScriptedInput"></a>
-## `ScriptedInput`
-
-```hd
-pub struct ScriptedInput:
-    # private fields omitted
-```
-
-The deterministic `ConsoleInput` provider: it answers from a list of lines, with no host access.
-See [std-console.scripted.decl](spec/std/console.md#r-std-console.scripted.decl).
-
-`impl ScriptedInput`
-
-<h3 id="ScriptedInput.new"><code>pub fn new(lines: List[string]) -&gt; *mut ScriptedInput</code></h3>
-
-Returns the provider that answers `lines` in order, then the end of input.
-See [std-console.scripted.new-ref](spec/std/console.md#r-std-console.scripted.new-ref).
-
-<a id="TerminalSize"></a>
-## `TerminalSize`
-
-```hd
-pub struct TerminalSize:
-    pub columns: u16
-    pub rows: u16
-```
-
-The terminal's dimensions in character cells.
-See [std-console.terminal.size-type](spec/std/console.md#r-std-console.terminal.size-type).
-
-<a id="ConsoleStream"></a>
-## `ConsoleStream`
-
-```hd
-pub enum ConsoleStream:
-    Stdout
-    Stderr
-    Stdin
-```
-
-The standard output, standard error, and standard input streams.
-See [module.console.error.not-granted-stream](spec/lang/10-modules.md#r-module.console.error.not-granted-stream).
-
-<a id="ConsoleError"></a>
-## `ConsoleError`
-
-```hd
-pub enum ConsoleError:
-    Closed
-    NotGranted(stream: ConsoleStream)
-    Other(code: i32)
-```
-
-The console's heap-free errors: closed, not granted, or another failure code.
-See [module.console.error.coded-variants](spec/lang/10-modules.md#r-module.console.error.coded-variants).
-
-<a id="StdinHandle"></a>
-## `StdinHandle`
-
-```hd
-pub trait StdinHandle < Read
-```
-
-The input's byte reader, as a provider's `stdin` returns it.
-See [std-console.stdin.handle](spec/std/console.md#r-std-console.stdin.handle).
-
-<a id="Stdin"></a>
-## `Stdin`
-
-```hd
-pub struct Stdin:
-    # private fields omitted
-```
-
-Standard input as a `Read` source, returned by `stdin()`.
-See [std-console.stdin.decl](spec/std/console.md#r-std-console.stdin.decl).
 
 <a id="stdin"></a>
 ## `stdin`

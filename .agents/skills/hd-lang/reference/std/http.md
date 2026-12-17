@@ -2,122 +2,6 @@
 
 HTTP: the host capability `Http`, `get!`, `Request`, `Response`, and the test provider `ScriptedHttp`.
 
-<a id="HttpStatus"></a>
-## `HttpStatus`
-
-```hd
-pub enum HttpStatus:
-    Ok
-    Created
-    Accepted
-    NoContent
-    PartialContent
-    MovedPermanently
-    Found
-    SeeOther
-    NotModified
-    TemporaryRedirect
-    PermanentRedirect
-    BadRequest
-    Unauthorized
-    Forbidden
-    NotFound
-    MethodNotAllowed
-    RequestTimeout
-    Conflict
-    Gone
-    PreconditionFailed
-    ContentTooLarge
-    UnsupportedMediaType
-    UnprocessableContent
-    TooManyRequests
-    InternalServerError
-    NotImplemented
-    BadGateway
-    ServiceUnavailable
-    GatewayTimeout
-    Other(code: u16)
-```
-
-A standard HTTP status or another numeric code.
-
-`impl HttpStatus`
-
-<h3 id="HttpStatus.code"><code>pub fn code(&amp;self) -&gt; u16</code></h3>
-
-<h3 id="HttpStatus.from_code"><code>pub fn from_code(code: u16) -&gt; HttpStatus</code></h3>
-
-<h3 id="HttpStatus.is_success"><code>pub fn is_success(&amp;self) -&gt; bool</code></h3>
-
-<a id="HeaderName"></a>
-## `HeaderName`
-
-```hd
-pub enum HeaderName:
-    Accept
-    AcceptEncoding
-    AcceptLanguage
-    ContentDisposition
-    ContentEncoding
-    ContentLength
-    ContentRange
-    ContentType
-    Range
-    CacheControl
-    ETag
-    Expires
-    IfMatch
-    IfModifiedSince
-    IfNoneMatch
-    LastModified
-    Vary
-    Authorization
-    Cookie
-    RetryAfter
-    SetCookie
-    WwwAuthenticate
-    AccessControlAllowCredentials
-    AccessControlAllowHeaders
-    AccessControlAllowMethods
-    AccessControlAllowOrigin
-    AccessControlMaxAge
-    AccessControlRequestHeaders
-    AccessControlRequestMethod
-    Origin
-    ContentSecurityPolicy
-    StrictTransportSecurity
-    XContentTypeOptions
-    XFrameOptions
-    Allow
-    Forwarded
-    Host
-    Location
-    Referer
-    XForwardedFor
-    XForwardedHost
-    XForwardedProto
-    Date
-    Server
-    UserAgent
-    XRequestId
-    Other(name: string)
-```
-
-A header name; equality and hashing use its lowercase wire name.
-
-`impl HeaderName`
-
-<h3 id="HeaderName.wire_name"><code>pub fn wire_name(&amp;self) -&gt; string</code></h3>
-
-<a id="HeaderError"></a>
-## `HeaderError`
-
-```hd
-pub enum HeaderError:
-    InvalidName(name: string)
-    InvalidValue(name: string)
-```
-
 <a id="Body"></a>
 ## `Body`
 
@@ -178,21 +62,6 @@ pub struct BodyReader:
 
 A body read chunk by chunk: an upload, or a pipe body read by a test or a client.
 See [std-http.body.reader](spec/std/http.md#r-std-http.body.reader).
-
-<a id="BodyError"></a>
-## `BodyError`
-
-```hd
-pub enum BodyError:
-    Used
-    Json(error: JsonError)
-    JsonWrite(error: JsonWriteError)
-    Form(error: FormError)
-    TooLarge(limit: usize)
-    Streamed
-```
-
-A typed message-body read failure.
 
 <a id="Headers"></a>
 ## `Headers`
@@ -285,37 +154,6 @@ Adds one UTF-8 text field.
 
 Adds one in-memory file field. The caller supplies its media type.
 
-<a id="MultipartError"></a>
-## `MultipartError`
-
-```hd
-pub enum MultipartError:
-    Body(error: BodyError)
-    MissingContentType
-    WrongContentType(value: string)
-    MissingBoundary
-    InvalidBoundary(value: string)
-    InvalidName(name: string)
-    InvalidFilename(filename: string)
-    Header(error: HeaderError)
-    Malformed(position: usize)
-    UsedPart(name: string)
-```
-
-Why a buffered multipart message could not be built or read.
-
-<a id="SameSite"></a>
-## `SameSite`
-
-```hd
-pub enum SameSite:
-    Strict
-    Lax
-    None
-```
-
-The SameSite policy of a response cookie.
-
 <a id="Cookie"></a>
 ## `Cookie`
 
@@ -337,24 +175,6 @@ A response cookie. Outgoing defaults are secure; parsed defaults reflect the wir
 `impl Cookie`
 
 <h3 id="Cookie.expired"><code>pub fn expired(name: string) -&gt; Cookie</code></h3>
-
-<a id="Method"></a>
-## `Method`
-
-```hd
-pub enum Method:
-    Get
-    Head
-    Post
-    Put
-    Patch
-    Delete
-    Options
-    Other(name: string)
-```
-
-An HTTP method: a standard one, or `Other(name)`.
-See [std-http.types.parsed-messages](spec/std/http.md#r-std-http.types.parsed-messages).
 
 <a id="Request"></a>
 ## `Request`
@@ -496,37 +316,6 @@ A response used for both incoming and outgoing messages.
 
 <h3 id="Response.ok"><code>pub fn ok(&amp;self) -&gt; Result[Response, HttpError]</code></h3>
 
-<a id="HttpError"></a>
-## `HttpError`
-
-```hd
-pub enum HttpError:
-    NotGranted(host: string)
-    InvalidUrl(url: string)
-    Dns(host: string)
-    Connect(message: string)
-    Tls(message: string)
-    Timeout
-    TooManyRedirects(url: string)
-    Other(message: string)
-    Status(response: Response)
-    InvalidHeader(name: string)
-    Body(error: BodyError)
-    InvalidContentEncoding(encoding: string)
-    OutputTooLarge
-    UnsupportedSetting(name: string)
-```
-
-Why a request failed, including transport, content-decoding and response-size failures.
-See [std-http.error.decl-unsupported-setting](spec/std/http.md#r-std-http.error.decl-unsupported-setting).
-
-`impl HttpError`
-
-<h3 id="HttpError.is_transient"><code>pub fn is_transient(&amp;self) -&gt; bool</code></h3>
-
-Whether a timeout, connection failure or retryable status may succeed on retry.
-See [std-http.error.transient-borrowed](spec/std/http.md#r-std-http.error.transient-borrowed).
-
 <a id="DnsResolver"></a>
 ## `DnsResolver`
 
@@ -536,16 +325,6 @@ pub struct DnsResolver:
 ```
 
 A validated list of literal DNS server addresses for a derived host provider.
-See [std-http.settings.dns-servers](spec/std/http.md#r-std-http.settings.dns-servers).
-
-<a id="dns_servers"></a>
-## `dns_servers`
-
-```hd
-pub fn dns_servers(servers: List[string]) -> Result[DnsResolver, HttpConfigError]
-```
-
-Validates each server as a literal IPv4 or IPv6 address.
 See [std-http.settings.dns-servers](spec/std/http.md#r-std-http.settings.dns-servers).
 
 <a id="Certificate"></a>
@@ -586,103 +365,6 @@ See [std-http.settings.identity](spec/std/http.md#r-std-http.settings.identity).
 
 Checks a PEM certificate chain and one PEM private key.
 See [std-http.settings.identity](spec/std/http.md#r-std-http.settings.identity).
-
-<a id="HttpConfigError"></a>
-## `HttpConfigError`
-
-```hd
-pub enum HttpConfigError:
-    InvalidDnsServer(server: string)
-    InvalidCertificate
-    InvalidIdentity
-```
-
-Why a transport setting could not be constructed.
-See [std-http.settings.config-error](spec/std/http.md#r-std-http.settings.config-error).
-
-<a id="Http"></a>
-## `Http`
-
-```hd
-pub trait Http:
-    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]
-    fn resolver(&self, _resolver: DnsResolver) -> *mut dyn Http
-    fn tls(&self, roots: List[Certificate] = [], identity: Identity? = .None) -> *mut dyn Http
-    fn connect_timeout(&self, _limit: Duration) -> *mut dyn Http
-    fn tls_handshake_timeout(&self, _limit: Duration) -> *mut dyn Http
-    fn response_header_timeout(&self, _limit: Duration) -> *mut dyn Http
-    fn body_read_timeout(&self, _limit: Duration) -> *mut dyn Http
-```
-
-The host capability to send an HTTP request and complete with the whole response.
-See [std-http.trait.decl-borrowed-request](spec/std/http.md#r-std-http.trait.decl-borrowed-request).
-
-<h3 id="Http.resolver"><code>fn resolver(&amp;self, _resolver: DnsResolver) -&gt; *mut dyn Http</code></h3>
-
-A new provider that resolves host names with these DNS servers.
-See [std-http.settings.resolver](spec/std/http.md#r-std-http.settings.resolver).
-
-<h3 id="Http.tls"><code>fn tls(&amp;self, roots: List[Certificate] = [], identity: Identity? = .None) -&gt; *mut dyn Http</code></h3>
-
-A new provider whose TLS adds these trusted roots and presents this client identity.
-See [std-http.settings.tls.extend](spec/std/http.md#r-std-http.settings.tls.extend).
-
-<h3 id="Http.connect_timeout"><code>fn connect_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
-
-A new provider that bounds DNS lookup and TCP connection on each redirect hop.
-See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
-
-<h3 id="Http.tls_handshake_timeout"><code>fn tls_handshake_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
-
-A new provider that bounds the TLS handshake on each HTTPS redirect hop.
-See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
-
-<h3 id="Http.response_header_timeout"><code>fn response_header_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
-
-A new provider that bounds the wait for complete response headers on each redirect hop.
-See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
-
-<h3 id="Http.body_read_timeout"><code>fn body_read_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
-
-A new provider that bounds reading the whole response body on each redirect hop.
-See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
-
-<a id="request_from_wire"></a>
-## `request_from_wire`
-
-```hd
-pub fn request_from_wire(request: WireRequest) -> Result[Request, HttpError]
-```
-
-Host adapter: builds a public incoming message from its byte DTO.
-See [std-http.wire.request-from](spec/std/http.md#r-std-http.wire.request-from).
-
-<a id="response_to_wire"></a>
-## `response_to_wire`
-
-```hd
-pub fn response_to_wire(response: &Response) -> Result[WireResponse, HttpError]
-```
-
-Host adapter: validates fields, then claims the outgoing body once.
-See [std-http.wire.response-to](spec/std/http.md#r-std-http.wire.response-to).
-
-<a id="get"></a>
-## `get`
-
-```hd
-pub fn get!(url: string) -> Result[Response, HttpError] $ Http
-```
-
-Sends a GET and checks its response for a 400–599 failure.
-See [std-http.helper.get.parsed-response](spec/std/http.md#r-std-http.helper.get.parsed-response).
-
-<a id="post"></a>
-## `post`
-
-```hd
-pub fn post![T < Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http
-```
 
 <a id="ScriptedHttp"></a>
 ## `ScriptedHttp`
@@ -759,56 +441,6 @@ pub struct WireResponse:
 
 The response bytes exchanged with a host.
 See [std-http.wire.response](spec/std/http.md#r-std-http.wire.response).
-
-<a id="WireHttpError"></a>
-## `WireHttpError`
-
-```hd
-pub enum WireHttpError:
-    NotGranted(host: string)
-    InvalidUrl(url: string)
-    Dns(host: string)
-    Connect(message: string)
-    Tls(message: string)
-    Timeout
-    TooManyRedirects(url: string)
-    Other(message: string)
-    Status(response: WireResponse)
-    InvalidHeader(name: string)
-    Body(error: BodyError)
-    InvalidContentEncoding(encoding: string)
-    OutputTooLarge
-    UnsupportedSetting(name: string)
-```
-
-A host transport failure, including its typed payload.
-See [std-http.wire.error](spec/std/http.md#r-std-http.wire.error).
-
-<a id="WireHttp"></a>
-## `WireHttp`
-
-```hd
-pub trait WireHttp:
-    fn send!(&mut self, request: WireRequest) -> Result[WireResponse, WireHttpError]
-```
-
-The host-supplied HTTP transport over wire request and response values.
-See [std-http.wire.host](spec/std/http.md#r-std-http.wire.host).
-
-<a id="ServerError"></a>
-## `ServerError`
-
-```hd
-pub enum ServerError:
-    Listen(address: string, message: string)
-    NotGranted(address: string)
-    Closed
-    Expired
-    Other(message: string)
-```
-
-Why `serve!` stopped, or why a provider could not answer.
-See [std-http.server.error](spec/std/http.md#r-std-http.server.error).
 
 <a id="ServerLimits"></a>
 ## `ServerLimits`
@@ -925,6 +557,345 @@ pub budget: Duration
 
 The time left of the request's deadline when it is accepted.
 
+<a id="RequestProviders"></a>
+## `RequestProviders`
+
+```hd
+pub struct RequestProviders:
+    pub http: *mut dyn Http
+    pub clock: *mut dyn Clock
+    pub console: *mut dyn Console
+```
+
+The outgoing providers a host binds for one request.
+See [std-http.server.providers](spec/std/http.md#r-std-http.server.providers).
+
+<a id="WireIncoming"></a>
+## `WireIncoming`
+
+```hd
+pub struct WireIncoming:
+    pub id: RequestId
+    pub request: WireRequest
+    pub more: bool = false
+    pub client_address: string = ""
+    pub budget: Duration
+    pub scoped: bool = false
+```
+
+An admitted request in wire form. `request.body` holds the bytes read so far; `more` says further bytes wait behind `read!`.
+See [std-http.wire-server.incoming](spec/std/http.md#r-std-http.wire-server.incoming).
+
+<a id="WireIncoming.scoped"></a>
+### `WireIncoming.scoped`
+
+```hd
+pub scoped: bool = false
+```
+
+The host binds request-scoped `client`, `clock` and `console` handles.
+
+<a id="ScriptedServer"></a>
+## `ScriptedServer`
+
+```hd
+pub struct ScriptedServer:
+    # private fields omitted
+```
+
+The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
+See [std-http.scripted-server.decl](spec/std/http.md#r-std-http.scripted-server.decl).
+
+`impl ScriptedServer`
+
+<h3 id="ScriptedServer.new"><code>pub fn new() -&gt; *mut ScriptedServer</code></h3>
+
+A fake server whose limits run on a new `ManualClock` that starts at the Unix epoch.
+See [std-http.scripted-server.new](spec/std/http.md#r-std-http.scripted-server.new).
+
+<h3 id="ScriptedServer.with_clock"><code>pub fn with_clock(clock: *mut dyn Clock) -&gt; *mut ScriptedServer</code></h3>
+
+A fake server whose limits run on `clock`; a test shares the clock it gives its handlers.
+See [std-http.scripted-server.new](spec/std/http.md#r-std-http.scripted-server.new).
+
+<h3 id="ScriptedServer.send"><code>pub fn send(&amp;mut self, request: Request, client_address: string? = .None) -&gt; void</code></h3>
+
+Sends one request, as if it came from `client_address`. Before `serve!` it waits in the queue; while serving, it gets 503 with `Retry-After: 1` when `concurrency` requests are admitted and unfinished, or a stop has begun.
+See [std-http.scripted-server.send](spec/std/http.md#r-std-http.scripted-server.send).
+
+<h3 id="ScriptedServer.stop"><code>pub fn stop(&amp;mut self) -&gt; void</code></h3>
+
+Begins a graceful stop, as SIGTERM does: `accept!` returns `.None`, queued requests get 503, and requests still in progress after `limits.drain` are cancelled with `Stopping`.
+See [std-http.scripted-server.stop](spec/std/http.md#r-std-http.scripted-server.stop).
+
+<h3 id="ScriptedServer.responses"><code>pub fn responses(&amp;self) -&gt; List[Response]</code></h3>
+
+The responses, in the order of the requests, each with a fresh body; a request with no response yet has none.
+See [std-http.scripted-server.responses](spec/std/http.md#r-std-http.scripted-server.responses).
+
+<a id="HttpStatus"></a>
+## `HttpStatus`
+
+```hd
+pub enum HttpStatus:
+    Ok
+    Created
+    Accepted
+    NoContent
+    PartialContent
+    MovedPermanently
+    Found
+    SeeOther
+    NotModified
+    TemporaryRedirect
+    PermanentRedirect
+    BadRequest
+    Unauthorized
+    Forbidden
+    NotFound
+    MethodNotAllowed
+    RequestTimeout
+    Conflict
+    Gone
+    PreconditionFailed
+    ContentTooLarge
+    UnsupportedMediaType
+    UnprocessableContent
+    TooManyRequests
+    InternalServerError
+    NotImplemented
+    BadGateway
+    ServiceUnavailable
+    GatewayTimeout
+    Other(code: u16)
+```
+
+A standard HTTP status or another numeric code.
+
+`impl HttpStatus`
+
+<h3 id="HttpStatus.code"><code>pub fn code(&amp;self) -&gt; u16</code></h3>
+
+<h3 id="HttpStatus.from_code"><code>pub fn from_code(code: u16) -&gt; HttpStatus</code></h3>
+
+<h3 id="HttpStatus.is_success"><code>pub fn is_success(&amp;self) -&gt; bool</code></h3>
+
+<a id="HeaderName"></a>
+## `HeaderName`
+
+```hd
+pub enum HeaderName:
+    Accept
+    AcceptEncoding
+    AcceptLanguage
+    ContentDisposition
+    ContentEncoding
+    ContentLength
+    ContentRange
+    ContentType
+    Range
+    CacheControl
+    ETag
+    Expires
+    IfMatch
+    IfModifiedSince
+    IfNoneMatch
+    LastModified
+    Vary
+    Authorization
+    Cookie
+    RetryAfter
+    SetCookie
+    WwwAuthenticate
+    AccessControlAllowCredentials
+    AccessControlAllowHeaders
+    AccessControlAllowMethods
+    AccessControlAllowOrigin
+    AccessControlMaxAge
+    AccessControlRequestHeaders
+    AccessControlRequestMethod
+    Origin
+    ContentSecurityPolicy
+    StrictTransportSecurity
+    XContentTypeOptions
+    XFrameOptions
+    Allow
+    Forwarded
+    Host
+    Location
+    Referer
+    XForwardedFor
+    XForwardedHost
+    XForwardedProto
+    Date
+    Server
+    UserAgent
+    XRequestId
+    Other(name: string)
+```
+
+A header name; equality and hashing use its lowercase wire name.
+
+`impl HeaderName`
+
+<h3 id="HeaderName.wire_name"><code>pub fn wire_name(&amp;self) -&gt; string</code></h3>
+
+<a id="HeaderError"></a>
+## `HeaderError`
+
+```hd
+pub enum HeaderError:
+    InvalidName(name: string)
+    InvalidValue(name: string)
+```
+
+<a id="BodyError"></a>
+## `BodyError`
+
+```hd
+pub enum BodyError:
+    Used
+    Json(error: JsonError)
+    JsonWrite(error: JsonWriteError)
+    Form(error: FormError)
+    TooLarge(limit: usize)
+    Streamed
+```
+
+A typed message-body read failure.
+
+<a id="MultipartError"></a>
+## `MultipartError`
+
+```hd
+pub enum MultipartError:
+    Body(error: BodyError)
+    MissingContentType
+    WrongContentType(value: string)
+    MissingBoundary
+    InvalidBoundary(value: string)
+    InvalidName(name: string)
+    InvalidFilename(filename: string)
+    Header(error: HeaderError)
+    Malformed(position: usize)
+    UsedPart(name: string)
+```
+
+Why a buffered multipart message could not be built or read.
+
+<a id="SameSite"></a>
+## `SameSite`
+
+```hd
+pub enum SameSite:
+    Strict
+    Lax
+    None
+```
+
+The SameSite policy of a response cookie.
+
+<a id="Method"></a>
+## `Method`
+
+```hd
+pub enum Method:
+    Get
+    Head
+    Post
+    Put
+    Patch
+    Delete
+    Options
+    Other(name: string)
+```
+
+An HTTP method: a standard one, or `Other(name)`.
+See [std-http.types.parsed-messages](spec/std/http.md#r-std-http.types.parsed-messages).
+
+<a id="HttpError"></a>
+## `HttpError`
+
+```hd
+pub enum HttpError:
+    NotGranted(host: string)
+    InvalidUrl(url: string)
+    Dns(host: string)
+    Connect(message: string)
+    Tls(message: string)
+    Timeout
+    TooManyRedirects(url: string)
+    Other(message: string)
+    Status(response: Response)
+    InvalidHeader(name: string)
+    Body(error: BodyError)
+    InvalidContentEncoding(encoding: string)
+    OutputTooLarge
+    UnsupportedSetting(name: string)
+```
+
+Why a request failed, including transport, content-decoding and response-size failures.
+See [std-http.error.decl-unsupported-setting](spec/std/http.md#r-std-http.error.decl-unsupported-setting).
+
+`impl HttpError`
+
+<h3 id="HttpError.is_transient"><code>pub fn is_transient(&amp;self) -&gt; bool</code></h3>
+
+Whether a timeout, connection failure or retryable status may succeed on retry.
+See [std-http.error.transient-borrowed](spec/std/http.md#r-std-http.error.transient-borrowed).
+
+<a id="HttpConfigError"></a>
+## `HttpConfigError`
+
+```hd
+pub enum HttpConfigError:
+    InvalidDnsServer(server: string)
+    InvalidCertificate
+    InvalidIdentity
+```
+
+Why a transport setting could not be constructed.
+See [std-http.settings.config-error](spec/std/http.md#r-std-http.settings.config-error).
+
+<a id="WireHttpError"></a>
+## `WireHttpError`
+
+```hd
+pub enum WireHttpError:
+    NotGranted(host: string)
+    InvalidUrl(url: string)
+    Dns(host: string)
+    Connect(message: string)
+    Tls(message: string)
+    Timeout
+    TooManyRedirects(url: string)
+    Other(message: string)
+    Status(response: WireResponse)
+    InvalidHeader(name: string)
+    Body(error: BodyError)
+    InvalidContentEncoding(encoding: string)
+    OutputTooLarge
+    UnsupportedSetting(name: string)
+```
+
+A host transport failure, including its typed payload.
+See [std-http.wire.error](spec/std/http.md#r-std-http.wire.error).
+
+<a id="ServerError"></a>
+## `ServerError`
+
+```hd
+pub enum ServerError:
+    Listen(address: string, message: string)
+    NotGranted(address: string)
+    Closed
+    Expired
+    Other(message: string)
+```
+
+Why `serve!` stopped, or why a provider could not answer.
+See [std-http.server.error](spec/std/http.md#r-std-http.server.error).
+
 <a id="CancelReason"></a>
 ## `CancelReason`
 
@@ -951,18 +922,63 @@ pub enum RequestEnd:
 How a request ended: `Failed` tells the provider to cut a streamed body short, and `Abandoned` that a cleanup was cut short.
 See [std-http.server.request-end](spec/std/http.md#r-std-http.server.request-end).
 
-<a id="RequestProviders"></a>
-## `RequestProviders`
+<a id="Http"></a>
+## `Http`
 
 ```hd
-pub struct RequestProviders:
-    pub http: *mut dyn Http
-    pub clock: *mut dyn Clock
-    pub console: *mut dyn Console
+pub trait Http:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]
+    fn resolver(&self, _resolver: DnsResolver) -> *mut dyn Http
+    fn tls(&self, roots: List[Certificate] = [], identity: Identity? = .None) -> *mut dyn Http
+    fn connect_timeout(&self, _limit: Duration) -> *mut dyn Http
+    fn tls_handshake_timeout(&self, _limit: Duration) -> *mut dyn Http
+    fn response_header_timeout(&self, _limit: Duration) -> *mut dyn Http
+    fn body_read_timeout(&self, _limit: Duration) -> *mut dyn Http
 ```
 
-The outgoing providers a host binds for one request.
-See [std-http.server.providers](spec/std/http.md#r-std-http.server.providers).
+The host capability to send an HTTP request and complete with the whole response.
+See [std-http.trait.decl-borrowed-request](spec/std/http.md#r-std-http.trait.decl-borrowed-request).
+
+<h3 id="Http.resolver"><code>fn resolver(&amp;self, _resolver: DnsResolver) -&gt; *mut dyn Http</code></h3>
+
+A new provider that resolves host names with these DNS servers.
+See [std-http.settings.resolver](spec/std/http.md#r-std-http.settings.resolver).
+
+<h3 id="Http.tls"><code>fn tls(&amp;self, roots: List[Certificate] = [], identity: Identity? = .None) -&gt; *mut dyn Http</code></h3>
+
+A new provider whose TLS adds these trusted roots and presents this client identity.
+See [std-http.settings.tls.extend](spec/std/http.md#r-std-http.settings.tls.extend).
+
+<h3 id="Http.connect_timeout"><code>fn connect_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
+
+A new provider that bounds DNS lookup and TCP connection on each redirect hop.
+See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
+
+<h3 id="Http.tls_handshake_timeout"><code>fn tls_handshake_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
+
+A new provider that bounds the TLS handshake on each HTTPS redirect hop.
+See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
+
+<h3 id="Http.response_header_timeout"><code>fn response_header_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
+
+A new provider that bounds the wait for complete response headers on each redirect hop.
+See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
+
+<h3 id="Http.body_read_timeout"><code>fn body_read_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
+
+A new provider that bounds reading the whole response body on each redirect hop.
+See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
+
+<a id="WireHttp"></a>
+## `WireHttp`
+
+```hd
+pub trait WireHttp:
+    fn send!(&mut self, request: WireRequest) -> Result[WireResponse, WireHttpError]
+```
+
+The host-supplied HTTP transport over wire request and response values.
+See [std-http.wire.host](spec/std/http.md#r-std-http.wire.host).
 
 <a id="HttpServer"></a>
 ## `HttpServer`
@@ -1039,44 +1055,6 @@ When the provider answers 504 if the handler has not returned.
 
 Runs `work` beside the response; the request stays open until it ends, at most `limits.after` past the last byte sent (Cloudflare's `waitUntil`).
 
-<a id="serve"></a>
-## `serve`
-
-```hd
-pub fn serve![$ R](
-    handler: fn!(Request) -> Response $ R + RequestInfo,
-) -> Result[void, ServerError] $ R + HttpServer
-```
-
-Serves requests with `handler` until the provider stops: at most `limits.concurrency` at once, each with its own `RequestInfo`.
-Returns `.Ok` after a graceful stop has drained every admitted request.
-See [std-http.serve.decl](spec/std/http.md#r-std-http.serve.decl).
-
-<a id="WireIncoming"></a>
-## `WireIncoming`
-
-```hd
-pub struct WireIncoming:
-    pub id: RequestId
-    pub request: WireRequest
-    pub more: bool = false
-    pub client_address: string = ""
-    pub budget: Duration
-    pub scoped: bool = false
-```
-
-An admitted request in wire form. `request.body` holds the bytes read so far; `more` says further bytes wait behind `read!`.
-See [std-http.wire-server.incoming](spec/std/http.md#r-std-http.wire-server.incoming).
-
-<a id="WireIncoming.scoped"></a>
-### `WireIncoming.scoped`
-
-```hd
-pub scoped: bool = false
-```
-
-The host binds request-scoped `client`, `clock` and `console` handles.
-
 <a id="WireServer"></a>
 ## `WireServer`
 
@@ -1102,43 +1080,65 @@ pub trait WireServer:
 What a host implements so `serve!` runs on it. Node and Wasmtime implement it in hd's hosts; hd-server-sdk implements it for Vercel and Cloudflare.
 See [std-http.wire-server.trait](spec/std/http.md#r-std-http.wire-server.trait).
 
-<a id="ScriptedServer"></a>
-## `ScriptedServer`
+<a id="dns_servers"></a>
+## `dns_servers`
 
 ```hd
-pub struct ScriptedServer:
-    # private fields omitted
+pub fn dns_servers(servers: List[string]) -> Result[DnsResolver, HttpConfigError]
 ```
 
-The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
-See [std-http.scripted-server.decl](spec/std/http.md#r-std-http.scripted-server.decl).
+Validates each server as a literal IPv4 or IPv6 address.
+See [std-http.settings.dns-servers](spec/std/http.md#r-std-http.settings.dns-servers).
 
-`impl ScriptedServer`
+<a id="request_from_wire"></a>
+## `request_from_wire`
 
-<h3 id="ScriptedServer.new"><code>pub fn new() -&gt; *mut ScriptedServer</code></h3>
+```hd
+pub fn request_from_wire(request: WireRequest) -> Result[Request, HttpError]
+```
 
-A fake server whose limits run on a new `ManualClock` that starts at the Unix epoch.
-See [std-http.scripted-server.new](spec/std/http.md#r-std-http.scripted-server.new).
+Host adapter: builds a public incoming message from its byte DTO.
+See [std-http.wire.request-from](spec/std/http.md#r-std-http.wire.request-from).
 
-<h3 id="ScriptedServer.with_clock"><code>pub fn with_clock(clock: *mut dyn Clock) -&gt; *mut ScriptedServer</code></h3>
+<a id="response_to_wire"></a>
+## `response_to_wire`
 
-A fake server whose limits run on `clock`; a test shares the clock it gives its handlers.
-See [std-http.scripted-server.new](spec/std/http.md#r-std-http.scripted-server.new).
+```hd
+pub fn response_to_wire(response: &Response) -> Result[WireResponse, HttpError]
+```
 
-<h3 id="ScriptedServer.send"><code>pub fn send(&amp;mut self, request: Request, client_address: string? = .None) -&gt; void</code></h3>
+Host adapter: validates fields, then claims the outgoing body once.
+See [std-http.wire.response-to](spec/std/http.md#r-std-http.wire.response-to).
 
-Sends one request, as if it came from `client_address`. Before `serve!` it waits in the queue; while serving, it gets 503 with `Retry-After: 1` when `concurrency` requests are admitted and unfinished, or a stop has begun.
-See [std-http.scripted-server.send](spec/std/http.md#r-std-http.scripted-server.send).
+<a id="get"></a>
+## `get`
 
-<h3 id="ScriptedServer.stop"><code>pub fn stop(&amp;mut self) -&gt; void</code></h3>
+```hd
+pub fn get!(url: string) -> Result[Response, HttpError] $ Http
+```
 
-Begins a graceful stop, as SIGTERM does: `accept!` returns `.None`, queued requests get 503, and requests still in progress after `limits.drain` are cancelled with `Stopping`.
-See [std-http.scripted-server.stop](spec/std/http.md#r-std-http.scripted-server.stop).
+Sends a GET and checks its response for a 400–599 failure.
+See [std-http.helper.get.parsed-response](spec/std/http.md#r-std-http.helper.get.parsed-response).
 
-<h3 id="ScriptedServer.responses"><code>pub fn responses(&amp;self) -&gt; List[Response]</code></h3>
+<a id="post"></a>
+## `post`
 
-The responses, in the order of the requests, each with a fresh body; a request with no response yet has none.
-See [std-http.scripted-server.responses](spec/std/http.md#r-std-http.scripted-server.responses).
+```hd
+pub fn post![T < Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http
+```
+
+<a id="serve"></a>
+## `serve`
+
+```hd
+pub fn serve![$ R](
+    handler: fn!(Request) -> Response $ R + RequestInfo,
+) -> Result[void, ServerError] $ R + HttpServer
+```
+
+Serves requests with `handler` until the provider stops: at most `limits.concurrency` at once, each with its own `RequestInfo`.
+Returns `.Ok` after a graceful stop has drained every admitted request.
+See [std-http.serve.decl](spec/std/http.md#r-std-http.serve.decl).
 
 ## Enums
 

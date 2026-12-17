@@ -2,16 +2,6 @@
 
 Pure Windows paths, whatever the host's dialect.
 
-<a id="MAIN_SEPARATOR"></a>
-## `MAIN_SEPARATOR`
-
-```hd
-pub let MAIN_SEPARATOR: char
-```
-
-The preferred separator of this explicit dialect.
-See [std-path.separator.constants](spec/std/path.md#r-std-path.separator.constants).
-
 <a id="is_separator"></a>
 ## `is_separator`
 
@@ -101,6 +91,16 @@ pub fn add_extension(path: Path, extension: string) -> Path
 
 Appends an extension to the complete file name, accepting the extension text verbatim.
 See [std-path.add-extension.value](spec/std/path.md#r-std-path.add-extension.value).
+
+<a id="MAIN_SEPARATOR"></a>
+## `MAIN_SEPARATOR`
+
+```hd
+pub let MAIN_SEPARATOR: char
+```
+
+The preferred separator of this explicit dialect.
+See [std-path.separator.constants](spec/std/path.md#r-std-path.separator.constants).
 
 ## Functions
 

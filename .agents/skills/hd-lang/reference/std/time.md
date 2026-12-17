@@ -130,99 +130,6 @@ See [std-time.duration.mul-f64](spec/std/time.md#r-std-time.duration.mul-f64).
 Divides in floating-point seconds, rounding the result to nanoseconds.
 See [std-time.duration.div-f64](spec/std/time.md#r-std-time.duration.div-f64).
 
-<a id="ms"></a>
-## `ms`
-
-```hd
-pub fn ms(count: i64) -> Duration
-```
-
-The `ms` suffix: a `Duration` of that many milliseconds, as in `250ms`.
-See [std-time.suffix.std.ms](spec/std/time.md#r-std-time.suffix.std.ms).
-
-<a id="s"></a>
-## `s`
-
-```hd
-pub fn s(count: i64) -> Duration
-```
-
-The `s` suffix: a `Duration` of that many seconds, as in `5s`.
-See [std-time.suffix.std.s](spec/std/time.md#r-std-time.suffix.std.s).
-
-<a id="minutes"></a>
-## `minutes`
-
-```hd
-pub fn minutes(count: i64) -> Duration
-```
-
-A `Duration` of `count` minutes; the `90minutes` literal calls it.
-See [std-time.suffix.std.minutes-suffix](spec/std/time.md#r-std-time.suffix.std.minutes-suffix).
-
-<a id="h"></a>
-## `h`
-
-```hd
-pub fn h(count: i64) -> Duration
-```
-
-The `h` suffix: a `Duration` of that many hours, as in `2h`.
-See [std-time.suffix.std.h](spec/std/time.md#r-std-time.suffix.std.h).
-
-<a id="Clock"></a>
-## `Clock`
-
-```hd
-pub trait Clock:
-    fn now(&self) -> Timestamp
-    fn monotonic(&self) -> Instant
-    fn sleep!(&mut self, duration: Duration) -> void
-```
-
-The host capability to read the clock and to wait: `now`, `monotonic`, and `sleep!`.
-See [std-time.clock.decl-ref](spec/std/time.md#r-std-time.clock.decl-ref).
-
-<a id="now"></a>
-## `now`
-
-```hd
-pub fn now() -> Timestamp $ Clock
-```
-
-Returns the current wall-clock time as a `Timestamp`.
-See [std-time.helper.now](spec/std/time.md#r-std-time.helper.now).
-
-<a id="monotonic"></a>
-## `monotonic`
-
-```hd
-pub fn monotonic() -> Instant $ Clock
-```
-
-Returns the current reading of the monotonic clock as an `Instant`.
-See [std-time.helper.monotonic](spec/std/time.md#r-std-time.helper.monotonic).
-
-<a id="elapsed"></a>
-## `elapsed`
-
-```hd
-pub fn elapsed(since: Instant) -> Duration $ Clock
-```
-
-Returns the time that has passed on the monotonic clock since `since`.
-See [std-time.helper.elapsed](spec/std/time.md#r-std-time.helper.elapsed).
-
-<a id="sleep"></a>
-## `sleep`
-
-```hd
-pub fn sleep!(duration: Duration) -> void $ Clock
-```
-
-Completes once `duration` has passed on the clock.
-See [std-time.helper.sleep](spec/std/time.md#r-std-time.helper.sleep).
-
 <a id="Timestamp"></a>
 ## `Timestamp`
 
@@ -400,23 +307,6 @@ See [std-time.offset.utc](spec/std/time.md#r-std-time.offset.utc).
 A fixed offset strictly less than one day in either direction.
 See [std-time.offset.from-seconds](spec/std/time.md#r-std-time.offset.from-seconds).
 
-<a id="Weekday"></a>
-## `Weekday`
-
-```hd
-pub enum Weekday:
-    Monday
-    Tuesday
-    Wednesday
-    Thursday
-    Friday
-    Saturday
-    Sunday
-```
-
-A weekday in Monday-first order.
-See [std-time.weekday.decl](spec/std/time.md#r-std-time.weekday.decl).
-
 <a id="DateTime"></a>
 ## `DateTime`
 
@@ -538,36 +428,6 @@ See [std-time.datetime.days-until](spec/std/time.md#r-std-time.datetime.days-unt
 Formats these fields using the fixed C-locale strftime directives.
 See [std-time.format.strftime](spec/std/time.md#r-std-time.format.strftime).
 
-<a id="TimeError"></a>
-## `TimeError`
-
-```hd
-pub enum TimeError:
-    InvalidField(field: string)
-    OutOfRange
-    Other(message: string)
-```
-
-Why calendar components cannot be converted to a timestamp.
-See [std-time.time-error.decl](spec/std/time.md#r-std-time.time-error.decl).
-
-<a id="ParseTimeError"></a>
-## `ParseTimeError`
-
-```hd
-pub enum ParseTimeError:
-    InvalidCharacter(position: usize)
-    OutOfRange(position: usize)
-    TooShort(position: usize)
-    MissingUnit(position: usize)
-    UnknownUnit(position: usize)
-    Inexact(position: usize)
-    Other(message: string)
-```
-
-Why time text failed to parse: the kind, and the byte position.
-See [std-time.parse-error.declared-other](spec/std/time.md#r-std-time.parse-error.declared-other).
-
 <a id="Instant"></a>
 ## `Instant`
 
@@ -628,5 +488,145 @@ See [std-time.manual.decl-ref](spec/std/time.md#r-std-time.manual.decl-ref).
 
 Returns a `ManualClock` whose current time starts at `start`.
 See [std-time.manual.decl-ref](spec/std/time.md#r-std-time.manual.decl-ref).
+
+<a id="Weekday"></a>
+## `Weekday`
+
+```hd
+pub enum Weekday:
+    Monday
+    Tuesday
+    Wednesday
+    Thursday
+    Friday
+    Saturday
+    Sunday
+```
+
+A weekday in Monday-first order.
+See [std-time.weekday.decl](spec/std/time.md#r-std-time.weekday.decl).
+
+<a id="TimeError"></a>
+## `TimeError`
+
+```hd
+pub enum TimeError:
+    InvalidField(field: string)
+    OutOfRange
+    Other(message: string)
+```
+
+Why calendar components cannot be converted to a timestamp.
+See [std-time.time-error.decl](spec/std/time.md#r-std-time.time-error.decl).
+
+<a id="ParseTimeError"></a>
+## `ParseTimeError`
+
+```hd
+pub enum ParseTimeError:
+    InvalidCharacter(position: usize)
+    OutOfRange(position: usize)
+    TooShort(position: usize)
+    MissingUnit(position: usize)
+    UnknownUnit(position: usize)
+    Inexact(position: usize)
+    Other(message: string)
+```
+
+Why time text failed to parse: the kind, and the byte position.
+See [std-time.parse-error.declared-other](spec/std/time.md#r-std-time.parse-error.declared-other).
+
+<a id="Clock"></a>
+## `Clock`
+
+```hd
+pub trait Clock:
+    fn now(&self) -> Timestamp
+    fn monotonic(&self) -> Instant
+    fn sleep!(&mut self, duration: Duration) -> void
+```
+
+The host capability to read the clock and to wait: `now`, `monotonic`, and `sleep!`.
+See [std-time.clock.decl-ref](spec/std/time.md#r-std-time.clock.decl-ref).
+
+<a id="ms"></a>
+## `ms`
+
+```hd
+pub fn ms(count: i64) -> Duration
+```
+
+The `ms` suffix: a `Duration` of that many milliseconds, as in `250ms`.
+See [std-time.suffix.std.ms](spec/std/time.md#r-std-time.suffix.std.ms).
+
+<a id="s"></a>
+## `s`
+
+```hd
+pub fn s(count: i64) -> Duration
+```
+
+The `s` suffix: a `Duration` of that many seconds, as in `5s`.
+See [std-time.suffix.std.s](spec/std/time.md#r-std-time.suffix.std.s).
+
+<a id="minutes"></a>
+## `minutes`
+
+```hd
+pub fn minutes(count: i64) -> Duration
+```
+
+A `Duration` of `count` minutes; the `90minutes` literal calls it.
+See [std-time.suffix.std.minutes-suffix](spec/std/time.md#r-std-time.suffix.std.minutes-suffix).
+
+<a id="h"></a>
+## `h`
+
+```hd
+pub fn h(count: i64) -> Duration
+```
+
+The `h` suffix: a `Duration` of that many hours, as in `2h`.
+See [std-time.suffix.std.h](spec/std/time.md#r-std-time.suffix.std.h).
+
+<a id="now"></a>
+## `now`
+
+```hd
+pub fn now() -> Timestamp $ Clock
+```
+
+Returns the current wall-clock time as a `Timestamp`.
+See [std-time.helper.now](spec/std/time.md#r-std-time.helper.now).
+
+<a id="monotonic"></a>
+## `monotonic`
+
+```hd
+pub fn monotonic() -> Instant $ Clock
+```
+
+Returns the current reading of the monotonic clock as an `Instant`.
+See [std-time.helper.monotonic](spec/std/time.md#r-std-time.helper.monotonic).
+
+<a id="elapsed"></a>
+## `elapsed`
+
+```hd
+pub fn elapsed(since: Instant) -> Duration $ Clock
+```
+
+Returns the time that has passed on the monotonic clock since `since`.
+See [std-time.helper.elapsed](spec/std/time.md#r-std-time.helper.elapsed).
+
+<a id="sleep"></a>
+## `sleep`
+
+```hd
+pub fn sleep!(duration: Duration) -> void $ Clock
+```
+
+Completes once `duration` has passed on the clock.
+See [std-time.helper.sleep](spec/std/time.md#r-std-time.helper.sleep).
 
 Reference: [std.time](spec/std/time.md)
