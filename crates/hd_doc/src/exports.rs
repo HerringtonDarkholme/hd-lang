@@ -72,42 +72,47 @@ impl<'a> Exports<'a> {
         index
     }
 
-    /// Follow public child edges from the root (module.vis.parent). The
-    /// std root supplies edges but has no page. A package with no library
-    /// root can still document its executable modules with --private.
-    /// Cost: one visit per public module and export, plus path bytes.
+    /// Only the checker decides which modules external importers can name.
     fn publish(&mut self, p: &Package<'_>) {
         if p.private {
             self.pages
                 .extend(p.modules.iter().map(|m| module_path(p, m.path)));
             return;
         }
-        let mut pending = vec![p.root.to_owned()];
-        let mut at = 0;
-        while at < pending.len() {
-            let parent = pending[at].clone();
-            at += 1;
-            if !self.pages.insert(parent.clone()) {
+        self.pages.extend(
+            p.doc_pages
+                .iter()
+                .filter(|m| {
+                    *m != "std"
+                        && m.split('.').next() == Some(p.root)
+                        && self.texts.contains_key(*m)
+                })
+                .cloned(),
+        );
+        self.choose_homes(p.root);
+    }
+
+    /// Order already published pages for cli.doc.reexport.inline. Start at
+    /// the root even for std, whose root provides order but has no page.
+    /// Cost: one visit per public export plus the path bytes.
+    fn choose_homes(&mut self, root: &str) {
+        let prefix = format!("{root}.");
+        let mut pending = std::collections::VecDeque::from([root.to_owned()]);
+        let mut seen = HashSet::default();
+        while let Some(module) = pending.pop_front() {
+            if !seen.insert(module.clone()) {
                 continue;
             }
-            let Some(facts) = self.facts(&parent) else {
-                continue;
-            };
-            for (_, from, name) in &facts.1 {
-                if from == &parent {
-                    let child = format!("{from}.{name}");
-                    if self.texts.contains_key(&child) {
-                        pending.push(child);
+            if let Some(facts) = self.facts(&module) {
+                for (_, from, name) in &facts.1 {
+                    if from == &module {
+                        let child = format!("{from}.{name}");
+                        if self.published(&child) {
+                            pending.push_back(child);
+                        }
                     }
                 }
             }
-        }
-        if p.root == "std" {
-            self.pages.remove(p.root);
-        }
-        // Breadth first, then source order. A shorter public path wins.
-        let prefix = format!("{}.", p.root);
-        for module in pending {
             if !self.published(&module) {
                 continue;
             }

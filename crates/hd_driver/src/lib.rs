@@ -620,6 +620,9 @@ pub struct Output {
     pub report: PipelineReport,
     /// Each built unit interface's blob, by unit path.
     pub ifaces: Vec<(String, Arc<[u8]>)>,
+    /// Public modules of the package and dependencies, as seen by
+    /// an importer outside the package. Empty without `doc_scopes`.
+    pub doc_pages: Vec<String>,
     /// With [`Packages::doc_scopes`], each module of the root package with
     /// the names its scope binds: its own declarations and its `use`s.
     pub scopes: Vec<(String, Vec<(String, hd_resolve::Named)>)>,
@@ -4028,6 +4031,27 @@ fn run_output(
         counters,
         report,
         ifaces,
+        doc_pages: if packages.doc_scopes {
+            // Reuse the analyzed graph, including grouped child exports.
+            // An empty importer is outside every named package. Cost:
+            // one visibility query per documentable module.
+            run.table
+                .modules
+                .iter()
+                .filter(|m| m.package == 0 || run.table.packages[usize::from(m.package)] != "std")
+                .filter(|m| {
+                    hd_project::hidden_prefix(
+                        "",
+                        &m.path.split('.').collect::<Vec<_>>(),
+                        |prefix| run.table.published(prefix),
+                    )
+                    .is_none()
+                })
+                .map(|m| m.path.clone())
+                .collect()
+        } else {
+            Vec::new()
+        },
         scopes,
         tir_text: std::mem::take(&mut *lock(&run.tir_text)),
         own_text: std::mem::take(&mut *lock(&run.own_text)),
@@ -4164,6 +4188,7 @@ fn stored_output(
             ..PipelineReport::default()
         },
         ifaces: Vec::new(),
+        doc_pages: Vec::new(),
         scopes: Vec::new(),
         tir_text: std::collections::BTreeMap::new(),
         own_text: std::collections::BTreeMap::new(),

@@ -43,6 +43,8 @@ pub struct Package<'a> {
     /// interfaces.
     pub root: &'a str,
     pub modules: &'a [Module<'a>],
+    /// Full module paths visible to external importers, from the checker.
+    pub doc_pages: &'a [String],
     /// The run's unit interface blobs, by unit path.
     pub ifaces: &'a [(String, Arc<[u8]>)],
     /// `--private`: the private items and members too (`cli.doc.private-modules`).
@@ -628,6 +630,9 @@ fn reexports(
     let below = format!("{}.", p.root);
     let mut out = Vec::new();
     for (code, path, summary) in ex.modules(full) {
+        if !ex.published(&path) {
+            continue;
+        }
         let Some(local) = path.strip_prefix(&below) else {
             continue;
         };
