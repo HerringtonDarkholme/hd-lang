@@ -199,8 +199,11 @@ try {
     assert.equal(await page.locator(".topnav").isVisible(), false);
     await page.click(".menu-button");
     const sidebar = page.locator("#sidebar");
-    const overview = sidebar.getByRole("link", { name: "Overview", exact: true });
-    await sidebar.locator("summary", { hasText: /^Spec$/ }).click();
+    const spec = sidebar.locator("details.nav-section", {
+      has: page.locator(":scope > summary", { hasText: /^Spec$/ }),
+    });
+    const overview = spec.locator(":scope > ul > li > a", { hasText: /^Overview$/ });
+    await spec.locator(":scope > summary").click();
     await overview.waitFor({ state: "visible" });
     assert.equal(await overview.getAttribute("href"), `${PAGES_BASE}spec/`);
     await page.keyboard.press("Escape");
