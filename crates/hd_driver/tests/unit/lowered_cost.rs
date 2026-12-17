@@ -24,13 +24,14 @@ fn every_intrinsic_has_a_lowering_cost() {
     assert!(stale.is_empty(), "no such intrinsic: {stale:?}");
 }
 
-/// Programs over much of std: JSON and serde, maps, strings and trait
+/// Programs over much of std: JSON and serde, maps, strings, regex and trait
 /// values.
-const PROGRAMS: [&str; 4] = [
+const PROGRAMS: [&str; 5] = [
     include_str!("../../../../bench/programs/json/main.hd"),
     include_str!("../../../../bench/programs/integer-map-count/main.hd"),
     include_str!("../../../../bench/programs/string-builder/main.hd"),
     include_str!("../../../../bench/programs/plugins/main.hd"),
+    include_str!("../../../../bench/programs/regex-scan/main.hd"),
 ];
 
 /// Each function's name (the `hd.names` section a release module keeps)
