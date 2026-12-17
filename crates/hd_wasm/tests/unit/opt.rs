@@ -7,6 +7,7 @@ mod count_pairs;
 mod empty_loops;
 mod live_set;
 mod minmax;
+mod narrow;
 mod peel;
 mod rotate;
 mod shrink_wrap;
