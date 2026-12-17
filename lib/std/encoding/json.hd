@@ -4059,6 +4059,41 @@ impl StreamReader:
         self.expect(58)?
         .Ok(key)
 
+    # Try the integer token before building a JSON value. Leave the cursor
+    # untouched on a miss so number() retains syntax and error precedence.
+    # cost: a leading zero stops immediately. Any nonzero decimal over
+    # 20 digits overflows by digit 21, bounding the prefix read twice.
+    fn magnitude(&mut self, first: u8) -> u64?:
+        text := self.parser.text
+        size := self.parser.size
+        let index = self.parser.at
+        let byte = first
+        if first == 45:
+            index += 1
+            if index >= size:
+                return .None
+            byte = bytes_at(text, index)
+        if !is_digit(byte):
+            return .None
+        let value = u64(byte - 48)
+        index += 1
+        if value != 0:
+            while index < size:
+                byte = bytes_at(text, index)
+                if !is_digit(byte):
+                    break
+                digit := u64(byte - 48)
+                if value > u64_max() / 10 || (value == u64_max() / 10 && digit > u64_max() % 10):
+                    return .None
+                value = value * 10 + digit
+                index += 1
+        if index < size:
+            next := bytes_at(text, index)
+            if next == 46 || next == 101 || next == 69:
+                return .None
+        self.parser.at = index
+        .Some(value)
+
     fn number(&mut self, expected: string) -> Result[Number, JsonError]:
         byte := self.value_byte(expected)?
         if byte == 45 || is_digit(byte):
@@ -4551,14 +4586,32 @@ impl Deserializer for StreamReader:
         .Err(self.fail(expected))
 
     fn int(&mut self, expected: string) -> Result[i64, JsonError]:
-        match self.number(expected)?.as_i64():
-            .Some(value) => .Ok(value)
-            .None => .Err(self.fail(expected))
+        first := self.value_byte(expected)?
+        match self.magnitude(first):
+            .Some(value) =>
+                if first == 45:
+                    if value == sign_limit():
+                        return .Ok(-9223372036854775808)
+                    # JSON -0 is a float, even for a signed target.
+                    if value != 0 && value < sign_limit():
+                        return .Ok(-i64(value))
+                else if value < sign_limit():
+                    return .Ok(i64(value))
+            .None =>
+                if first == 45 || is_digit(first):
+                    _ := self.parser.number()?
+        .Err(self.fail(expected))
 
     fn uint(&mut self, expected: string) -> Result[u64, JsonError]:
-        match self.number(expected)?.as_u64():
-            .Some(value) => .Ok(value)
-            .None => .Err(self.fail(expected))
+        first := self.value_byte(expected)?
+        match self.magnitude(first):
+            .Some(value) =>
+                if first != 45:
+                    return .Ok(value)
+            .None =>
+                if first == 45 || is_digit(first):
+                    _ := self.parser.number()?
+        .Err(self.fail(expected))
 
     fn float(&mut self, expected: string) -> Result[f64, JsonError]:
         match self.number(expected)?.repr:
