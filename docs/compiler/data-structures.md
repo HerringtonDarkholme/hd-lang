@@ -713,7 +713,7 @@ control forward (`Forward`) or backward, over bit sets in one `BitArena`:
 loops run to their fixpoint, and `Break`, `Continue`, `Return` and cleanup
 suites route their states. A pass that needs a fact across control flow
 (what reaches here, what is still unchanged) writes a client of it, never
-its own walk, preorder comparison or loop rule (#3156).
+its own walk, preorder comparison or loop rule.
 
 ### 3.19 Per-Body Checker Scratch
 
