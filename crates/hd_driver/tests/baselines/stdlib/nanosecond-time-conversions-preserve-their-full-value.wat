@@ -3334,7 +3334,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 22 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (local $t0 i32) (local $t1 f64) (local $start.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $text.0 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     global.get $stack
@@ -3459,7 +3459,7 @@
     i32.const 0
     call $"check_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-    i32.const 2372 ;; &"0.0000000000025h"
+    i32.const 1228 ;; &"0.0000000000025h"
     i32.const 16 ;; &""
     call $parse_duration_text
     local.set $text.0
@@ -3509,7 +3509,7 @@
       end
       local.get $t3
       local.tee $t4
-      i32.const 2388 ;; &"called `Result::unwrap()` on an `Err` value: "
+      i32.const 1244 ;; &"called `Result::unwrap()` on an `Err` value: "
       i32.const 45
       memory.copy $heap $heap
       local.get $t4
@@ -3527,7 +3527,7 @@
       end
       local.get $t3
       local.get $t2
-      i32.const 20
+      i32.const 6
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -3611,7 +3611,7 @@
       end
       local.get $t1
       local.tee $t2
-      i32.const 2388 ;; &"called `Result::unwrap()` on an `Err` value: "
+      i32.const 1244 ;; &"called `Result::unwrap()` on an `Err` value: "
       i32.const 45
       memory.copy $heap $heap
       local.get $t2
@@ -3629,7 +3629,7 @@
       end
       local.get $t1
       local.get $text.1
-      i32.const 20
+      i32.const 6
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -3732,9 +3732,9 @@
       i64.const 0
       i64.ne
       if
-        i32.const 1559 ;; &"Duration::from_secs_f64 with NaN"
+        i32.const 626 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
-        i32.const 20
+        i32.const 6
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -3766,7 +3766,7 @@
         end
         local.get $t7
         local.tee $t8
-        i32.const 1591 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 658 ;; &"Duration::from_secs_f64 with a negative value: "
         i32.const 47
         memory.copy $heap $heap
         local.get $t8
@@ -3784,7 +3784,7 @@
         end
         local.get $t7
         local.get $t6
-        i32.const 20
+        i32.const 6
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -3793,11 +3793,11 @@
     i64.const 2047
     i64.eq
     if
-      i32.const 934 ;; &"integer-overflow"
+      i32.const 318 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1638 ;; &"Duration::from_secs_f64 with an infinite value"
+      i32.const 705 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
-      i32.const 17
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -3898,7 +3898,7 @@
         end
         local.get $t7
         local.tee $t8
-        i32.const 1684 ;; &"Duration::from_secs_f64 overflows: "
+        i32.const 751 ;; &"Duration::from_secs_f64 overflows: "
         i32.const 35
         memory.copy $heap $heap
         local.get $t8
@@ -3914,11 +3914,11 @@
           local.get $t5
           call $rt:release_ref
         end
-        i32.const 934 ;; &"integer-overflow"
+        i32.const 318 ;; &"integer-overflow"
         i32.const 16
         local.get $t7
         local.get $t6
-        i32.const 17
+        i32.const 3
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -4024,11 +4024,11 @@
           i32.eqz
           br_if 1
         end
-        i32.const 934 ;; &"integer-overflow"
+        i32.const 318 ;; &"integer-overflow"
         i32.const 16
-        i32.const 1719 ;; &"Duration::from_secs_f64 overflows"
+        i32.const 786 ;; &"Duration::from_secs_f64 overflows"
         i32.const 33
-        i32.const 17
+        i32.const 3
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -4084,11 +4084,11 @@
           i32.eqz
           br_if 1
         end
-        i32.const 934 ;; &"integer-overflow"
+        i32.const 318 ;; &"integer-overflow"
         i32.const 16
-        i32.const 1719 ;; &"Duration::from_secs_f64 overflows"
+        i32.const 786 ;; &"Duration::from_secs_f64 overflows"
         i32.const 33
-        i32.const 17
+        i32.const 3
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -4127,7 +4127,7 @@
       end
       local.get $t7
       local.tee $t8
-      i32.const 1684 ;; &"Duration::from_secs_f64 overflows: "
+      i32.const 751 ;; &"Duration::from_secs_f64 overflows: "
       i32.const 35
       memory.copy $heap $heap
       local.get $t8
@@ -4143,11 +4143,11 @@
         local.get $t5
         call $rt:release_ref
       end
-      i32.const 934 ;; &"integer-overflow"
+      i32.const 318 ;; &"integer-overflow"
       i32.const 16
       local.get $t7
       local.get $t6
-      i32.const 17
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -4213,11 +4213,11 @@
         i32.eqz
         br_if 1
       end
-      i32.const 934 ;; &"integer-overflow"
+      i32.const 318 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1719 ;; &"Duration::from_secs_f64 overflows"
+      i32.const 786 ;; &"Duration::from_secs_f64 overflows"
       i32.const 33
-      i32.const 17
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -4246,9 +4246,9 @@
         br_if 0
         br 1
       end
-      i32.const 2433 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 1289 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 20
+      i32.const 6
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -4282,9 +4282,9 @@
         local.get $value.1
         return
       end
-      i32.const 2433 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 1289 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 20
+      i32.const 6
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -4387,11 +4387,11 @@
         local.get $t5
         i32.ge_u
         if
-          i32.const 710 ;; &"index-out-of-bounds"
+          i32.const 94 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 804 ;; &"list index out of bounds"
+          i32.const 188 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 17
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end

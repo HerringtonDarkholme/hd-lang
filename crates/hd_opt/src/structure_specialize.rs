@@ -8,6 +8,7 @@ use hd_tir::inline::Site;
 use hd_tir::ir::{Body, BodyKind, Callee, Tag};
 use hd_types::{Ty, TyList};
 
+use crate::fact_specialize::FactEnv;
 use crate::inline::{InlineEnv, InlineHint};
 
 /// The operation selected by collection for a supplied body.
@@ -70,14 +71,20 @@ pub enum GeneratedHandle {
 
 /// Specializes hooks in one shared concrete generated traversal. The caller
 /// admission budget remains unchanged: an overbudget walk stays a call. Only
-/// bounded individual hooks are copied here, through three fixed stages.
-pub fn specialize_shared_walk(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+/// bounded individual hooks are copied here, through four fixed stages.
+pub fn specialize_shared_walk(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
-    let mut hashes = inline_data_walker_methods(env, body, true);
-    hashes.extend(inline_walker_methods(env, body, true));
-    hashes.extend(inline_always_methods(env, body, true));
+    let mut hashes = inline_data_walker_methods(env, body, Phase::Shared);
+    hashes.extend(inline_walker_methods(env, body, Phase::Shared));
+    hashes.extend(inline_always_methods(env, body, Phase::Shared));
+    hashes.extend(inline_selected_methods_with(
+        env,
+        body,
+        Phase::Hook,
+        &|_| true,
+    ));
     hashes.extend(drop_unused_records(env, body));
     let mut key = StableHasher::new("shared-structure-walk-hooks-v1");
     key.hash(hash);
@@ -112,7 +119,7 @@ pub fn drop_unread_records(env: &dyn StructureEnv, body: &mut Body, hash: Hash12
 /// substituting its concrete instance and reselecting trait implementations.
 /// Open targets and custom `Structure` implementations never satisfy the
 /// generator predicate and remain calls.
-pub fn specialize_calls(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
@@ -154,10 +161,10 @@ pub fn specialize_calls(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) 
         // those exact hooks before selecting the required `variant` and
         // `member` methods they call. Two bounded passes avoid turning recursive user methods
         // into an inlining fixpoint.
-        let nested_hashes = if walk {
-            let mut hashes = inline_data_walker_methods(env, &mut copy, false);
-            hashes.extend(inline_walker_methods(env, &mut copy, false));
-            hashes.extend(inline_always_methods(env, &mut copy, false));
+        let mut nested_hashes = if walk {
+            let mut hashes = inline_data_walker_methods(env, &mut copy, Phase::Caller);
+            hashes.extend(inline_walker_methods(env, &mut copy, Phase::Caller));
+            hashes.extend(inline_always_methods(env, &mut copy, Phase::Caller));
             hashes.extend(drop_unused_records(env, &mut copy));
             hashes
         } else if describe {
@@ -176,6 +183,12 @@ pub fn specialize_calls(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) 
             hashes.extend(inline_source_methods(env, &mut copy));
             hashes
         };
+        nested_hashes.extend(inline_selected_methods_with(
+            env,
+            &mut copy,
+            Phase::Hook,
+            &|_| true,
+        ));
         // `DeriveInstance` is a function for ownership but intentionally not
         // a general inline candidate. This pass has already applied the
         // narrower generated-walk and closed-instance guards.
@@ -210,7 +223,7 @@ pub fn specialize_calls(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) 
     key.finish()
 }
 
-fn inline_source_methods(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128> {
+fn inline_source_methods(env: &dyn FactEnv, body: &mut Body) -> Vec<Hash128> {
     let source = env.source_trait();
     inline_selected_methods(
         env,
@@ -255,67 +268,83 @@ fn drop_unused_records(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128> 
 /// These methods take `&mut self`, which deliberately keeps them out of the
 /// general inliner; here the generated traversal and closed receiver prove
 /// the narrower copy safe.
-fn inline_walker_methods(env: &dyn StructureEnv, body: &mut Body, shared: bool) -> Vec<Hash128> {
+fn inline_walker_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
     inline_selected_methods_with(
         env,
         body,
-        shared,
+        phase,
         &|callee| matches!(callee, Callee::TraitMethod { trait_, .. } if *trait_ == env.walker_trait()),
     )
 }
 
-fn inline_data_walker_methods(
-    env: &dyn StructureEnv,
-    body: &mut Body,
-    shared: bool,
-) -> Vec<Hash128> {
+fn inline_data_walker_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
     let variant = env.walker_data_variant();
     let member = env.walker_data_member();
     inline_selected_methods_with(
         env,
         body,
-        shared,
+        phase,
         &|callee| matches!(callee, Callee::TraitMethod { method, .. } if *method == variant || *method == member),
     )
 }
 
-fn inline_always_methods(env: &dyn StructureEnv, body: &mut Body, shared: bool) -> Vec<Hash128> {
+fn inline_always_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
     inline_selected_methods_with(
         env,
         body,
-        shared,
+        phase,
         &|callee| matches!(callee, Callee::TraitMethod { method, .. } if env.inline_hint(*method) == InlineHint::Always),
     )
 }
 
 fn inline_selected_methods(
-    env: &dyn StructureEnv,
+    env: &dyn FactEnv,
     body: &mut Body,
     selected: &dyn Fn(&Callee) -> bool,
 ) -> Vec<Hash128> {
-    inline_selected_methods_with(env, body, false, selected)
+    inline_selected_methods_with(env, body, Phase::Caller, selected)
+}
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Caller,
+    Shared,
+    /// One selection after the generated bridges. Each distinct hook
+    /// is priced once, with no retry on the newly exposed calls.
+    Hook,
+}
+
+/// Leave nested derivations to their own specialization. A method
+/// inspecting facts needs mono's argument-context fold. Copying it
+/// early loses the known fact source at that boundary.
+fn inspects_facts(env: &dyn FactEnv, body: &Body) -> bool {
+    (0..body.len()).any(|i| {
+        matches!(hd_tir::inline::plain_call(body, i), Some(Callee::Item { def, .. }) if env.reads_fact(def))
+    })
 }
 
 fn inline_selected_methods_with(
-    env: &dyn StructureEnv,
+    env: &dyn FactEnv,
     body: &mut Body,
-    shared: bool,
+    phase: Phase,
     selected: &dyn Fn(&Callee) -> bool,
 ) -> Vec<Hash128> {
     let mut sites = Vec::new();
     let mut hashes = Vec::new();
-    // A shared generated instance is built once, rather than copied into
-    // callers. Each hook copy still has the existing fixed metadata bound;
-    // three fixed hook stages cost O(K^3*N), K<=1024, independent of callers.
-    let mut remaining = if shared {
-        0
-    } else {
-        let Some(remaining) = crate::inline::bounded_inline_metadata(body)
-            .and_then(|used| crate::inline::COPY_METADATA_BUDGET.checked_sub(used))
-        else {
-            return hashes;
-        };
-        remaining
+    // Cost: at most four fixed phases, each expanding by at most
+    // COPY_METADATA_BUDGET per input call. Shared traversals are built
+    // once. The last phase budgets only the additional hook bodies.
+    let mut remaining = match phase {
+        Phase::Hook => crate::inline::COPY_METADATA_BUDGET,
+        Phase::Shared => usize::MAX,
+        Phase::Caller => {
+            let Some(remaining) = crate::inline::bounded_inline_metadata(body)
+                .and_then(|used| crate::inline::COPY_METADATA_BUDGET.checked_sub(used))
+            else {
+                return hashes;
+            };
+            remaining
+        }
     };
     // cost: one preparation per (method, type arguments, phase). Each
     // selected call writes one copy of that template into the output.
@@ -335,9 +364,24 @@ fn inline_selected_methods_with(
             continue;
         };
         let Some((template, hash)) = prepared.entry((def, args)).or_insert_with(|| {
-            let budget = if shared { usize::MAX } else { remaining };
-            let (mut copy, hash, left) = instance(env, def, args, budget)?;
-            if !shared {
+            if matches!(phase, Phase::Hook)
+                && (env.derived_method(def)
+                    || env.inline_hint(def) == InlineHint::Never
+                    || !closed(env, args))
+            {
+                return None;
+            }
+            let (mut copy, hash, left) = instance(env, def, args, remaining)?;
+            if matches!(phase, Phase::Hook)
+                && (copy.kind != BodyKind::Fn
+                    // Keep loops out of the caller's inline budget so the
+                    // generated field lookup can still fold away (#3103).
+                    || copy.tags.contains(&Tag::Loop)
+                    || inspects_facts(env, &copy))
+            {
+                return None;
+            }
+            if !matches!(phase, Phase::Shared) {
                 remaining = left;
             }
             copy.kind = BodyKind::Fn;

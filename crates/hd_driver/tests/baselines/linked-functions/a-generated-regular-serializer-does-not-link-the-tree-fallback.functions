@@ -60,7 +60,6 @@ std/encoding.json/error Display for JsonWriteError.to_string#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
 std/text/searcher#0
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].member#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
 std/encoding.json/impl TextLayout for PrettyLayout.line_break#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].spaced_key#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]

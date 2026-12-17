@@ -139,18 +139,17 @@
     i32.const 8
     i32.add
     local.set $t0
-    local.get $state
     local.get $t0
     i32.load $heap
     i64.extend_i32_u
     local.set $t1
-    local.tee $t0
+    local.get $state
     i64.load $heap
-    local.get $t0
+    local.get $state
     i64.load $heap offset=8
-    local.get $t0
+    local.get $state
     i64.load $heap offset=16
-    local.get $t0
+    local.get $state
     i32.load $heap offset=24
     local.set $t0
     local.set $t2
@@ -296,17 +295,16 @@
     local.get $t6
     i32.store $heap offset=24
     block
-      local.get $state
       local.get $self
       i64.load $heap
       local.set $t1
-      local.tee $self
+      local.get $state
       i64.load $heap
-      local.get $self
+      local.get $state
       i64.load $heap offset=8
-      local.get $self
+      local.get $state
       i64.load $heap offset=16
-      local.get $self
+      local.get $state
       i32.load $heap offset=24
       local.set $self
       local.set $t2
