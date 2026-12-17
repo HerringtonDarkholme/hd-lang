@@ -41,6 +41,7 @@ and `--backend NAME` retain focused study modes. Warm-module
 activation is reported separately from process wall time. MoonBit builds its native backend, alongside native Go and Rust.
 MoonBit ports use moonbitlang/core only, except regex-scan, which uses moonbitlang/regexp at the version `bench/programs/moon.mod` pins.
 MoonBit builds with `MOON_COLLECT_REF_CYCLE=1`, its cycle collector, since hd always collects cycles.
+Rust ports use no `unsafe`, since hd has no way to skip a bounds check or follow an uncounted pointer.
 Its executable path comes from MoonBit's JSON artifact protocol. All native
 reference build times remain outside process execution samples.
 

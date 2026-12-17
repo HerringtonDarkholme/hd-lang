@@ -51,7 +51,6 @@
 // Changes: native types/ownership, fixed 200-frame wrapper, argv aircraft count.
 
 use std::cell::RefCell;
-use std::ptr;
 use std::rc::Rc;
 
 // Fixed-storage SOM vector, not Vec's collection growth policy.
@@ -96,320 +95,344 @@ impl<T> SOMVector<T> {
 trait Compare: Copy {
     fn compare_to(self, other: Self) -> i32;
 }
+// Red-black links are non-owning indices into the tree's slots, as in
+// main.hd: slot 0 is the empty link, each live node is individually boxed,
+// and a removed node's slot is freed and reused. No `unsafe`.
 struct Node<K, V> {
     key: K,
     value: V,
-    left: *mut Node<K, V>,
-    right: *mut Node<K, V>,
-    parent: *mut Node<K, V>,
+    left: usize,
+    right: usize,
+    parent: usize,
     red: bool,
 }
 struct RedBlackTree<K: Compare, V> {
-    root: *mut Node<K, V>,
-    owners: SOMVector<Box<Node<K, V>>>,
+    root: usize,
+    nodes: Vec<Option<Box<Node<K, V>>>>,
+    free: Vec<usize>,
 }
 impl<K: Compare, V> RedBlackTree<K, V> {
     fn new() -> Self {
         Self {
-            root: ptr::null_mut(),
-            owners: SOMVector::new(),
+            root: 0,
+            nodes: vec![None],
+            free: Vec::new(),
         }
     }
-    // Safety: links point only into individually boxed nodes owned by this tree.
-    // Rotations never move boxes; removal unlinks without invalidating a pointer.
-    // Dropping the owning SOM vector frees every node without recursive teardown.
-    fn minimum(mut x: *mut Node<K, V>) -> *mut Node<K, V> {
-        unsafe {
-            while !(*x).left.is_null() {
-                x = (*x).left;
-            }
-            x
-        }
+    fn node(&self, i: usize) -> &Node<K, V> {
+        self.nodes[i].as_deref().expect("live red-black node")
     }
-    fn successor(mut x: *mut Node<K, V>) -> *mut Node<K, V> {
-        unsafe {
-            if !(*x).right.is_null() {
-                return Self::minimum((*x).right);
-            }
-            let mut y = (*x).parent;
-            while !y.is_null() && x == (*y).right {
-                x = y;
-                y = (*y).parent;
-            }
-            y
-        }
+    fn node_mut(&mut self, i: usize) -> &mut Node<K, V> {
+        self.nodes[i].as_deref_mut().expect("live red-black node")
     }
-    fn find_node(&self, key: K) -> *mut Node<K, V> {
-        unsafe {
-            let mut x = self.root;
-            while !x.is_null() {
-                let c = key.compare_to((*x).key);
-                if c == 0 {
-                    return x;
-                }
-                x = if c < 0 { (*x).left } else { (*x).right };
-            }
-            ptr::null_mut()
+    fn red(&self, i: usize) -> bool {
+        i != 0 && self.node(i).red
+    }
+    fn minimum(&self, mut x: usize) -> usize {
+        while self.node(x).left != 0 {
+            x = self.node(x).left;
         }
+        x
+    }
+    fn successor(&self, mut x: usize) -> usize {
+        if self.node(x).right != 0 {
+            return self.minimum(self.node(x).right);
+        }
+        let mut y = self.node(x).parent;
+        while y != 0 && x == self.node(y).right {
+            x = y;
+            y = self.node(y).parent;
+        }
+        y
+    }
+    fn find_node(&self, key: K) -> usize {
+        let mut x = self.root;
+        while x != 0 {
+            let n = self.node(x);
+            let c = key.compare_to(n.key);
+            if c == 0 {
+                return x;
+            }
+            x = if c < 0 { n.left } else { n.right };
+        }
+        0
     }
     fn get(&self, key: K) -> Option<&V> {
         let x = self.find_node(key);
-        if x.is_null() {
+        if x == 0 {
             None
         } else {
-            unsafe { Some(&(*x).value) }
+            Some(&self.node(x).value)
         }
     }
     fn for_each(&self, mut f: impl FnMut(K, &V)) {
-        if self.root.is_null() {
+        if self.root == 0 {
             return;
         }
-        let mut x = Self::minimum(self.root);
-        while !x.is_null() {
-            unsafe {
-                f((*x).key, &(*x).value);
-            }
-            x = Self::successor(x);
+        let mut x = self.minimum(self.root);
+        while x != 0 {
+            let n = self.node(x);
+            f(n.key, &n.value);
+            x = self.successor(x);
         }
     }
-    fn left_rotate(&mut self, x: *mut Node<K, V>) {
-        unsafe {
-            let y = (*x).right;
-            (*x).right = (*y).left;
-            if !(*y).left.is_null() {
-                (*(*y).left).parent = x;
-            }
-            (*y).parent = (*x).parent;
-            if (*x).parent.is_null() {
-                self.root = y;
-            } else if x == (*(*x).parent).left {
-                (*(*x).parent).left = y;
-            } else {
-                (*(*x).parent).right = y;
-            }
-            (*y).left = x;
-            (*x).parent = y;
+    fn left_rotate(&mut self, x: usize) {
+        let y = self.node(x).right;
+        let yl = self.node(y).left;
+        self.node_mut(x).right = yl;
+        if yl != 0 {
+            self.node_mut(yl).parent = x;
         }
+        let xp = self.node(x).parent;
+        self.node_mut(y).parent = xp;
+        if xp == 0 {
+            self.root = y;
+        } else if x == self.node(xp).left {
+            self.node_mut(xp).left = y;
+        } else {
+            self.node_mut(xp).right = y;
+        }
+        self.node_mut(y).left = x;
+        self.node_mut(x).parent = y;
     }
-    fn right_rotate(&mut self, y: *mut Node<K, V>) {
-        unsafe {
-            let x = (*y).left;
-            (*y).left = (*x).right;
-            if !(*x).right.is_null() {
-                (*(*x).right).parent = y;
-            }
-            (*x).parent = (*y).parent;
-            if (*y).parent.is_null() {
-                self.root = x;
-            } else if y == (*(*y).parent).left {
-                (*(*y).parent).left = x;
-            } else {
-                (*(*y).parent).right = x;
-            }
-            (*x).right = y;
-            (*y).parent = x;
+    fn right_rotate(&mut self, y: usize) {
+        let x = self.node(y).left;
+        let xr = self.node(x).right;
+        self.node_mut(y).left = xr;
+        if xr != 0 {
+            self.node_mut(xr).parent = y;
         }
+        let yp = self.node(y).parent;
+        self.node_mut(x).parent = yp;
+        if yp == 0 {
+            self.root = x;
+        } else if y == self.node(yp).left {
+            self.node_mut(yp).left = x;
+        } else {
+            self.node_mut(yp).right = x;
+        }
+        self.node_mut(x).right = y;
+        self.node_mut(y).parent = x;
     }
     fn put(&mut self, key: K, value: V) -> Option<V> {
-        unsafe {
-            let mut y = ptr::null_mut();
-            let mut x = self.root;
-            while !x.is_null() {
-                y = x;
-                let c = key.compare_to((*x).key);
-                if c < 0 {
-                    x = (*x).left;
-                } else if c > 0 {
-                    x = (*x).right;
-                } else {
-                    return Some(std::mem::replace(&mut (*x).value, value));
-                }
-            }
-            let mut owner = Box::new(Node {
-                key,
-                value,
-                left: ptr::null_mut(),
-                right: ptr::null_mut(),
-                parent: y,
-                red: true,
-            });
-            let z = &mut *owner as *mut Node<K, V>;
-            self.owners.append(owner);
-            if y.is_null() {
-                self.root = z;
-            } else if key.compare_to((*y).key) < 0 {
-                (*y).left = z;
+        let mut y = 0;
+        let mut x = self.root;
+        while x != 0 {
+            y = x;
+            let c = key.compare_to(self.node(x).key);
+            if c < 0 {
+                x = self.node(x).left;
+            } else if c > 0 {
+                x = self.node(x).right;
             } else {
-                (*y).right = z;
-            }
-            x = z;
-            while x != self.root && (*(*x).parent).red {
-                if (*x).parent == (*(*(*x).parent).parent).left {
-                    y = (*(*(*x).parent).parent).right;
-                    if !y.is_null() && (*y).red {
-                        (*(*x).parent).red = false;
-                        (*y).red = false;
-                        (*(*(*x).parent).parent).red = true;
-                        x = (*(*x).parent).parent;
-                    } else {
-                        if x == (*(*x).parent).right {
-                            x = (*x).parent;
-                            self.left_rotate(x);
-                        }
-                        (*(*x).parent).red = false;
-                        (*(*(*x).parent).parent).red = true;
-                        self.right_rotate((*(*x).parent).parent);
-                    }
-                } else {
-                    y = (*(*(*x).parent).parent).left;
-                    if !y.is_null() && (*y).red {
-                        (*(*x).parent).red = false;
-                        (*y).red = false;
-                        (*(*(*x).parent).parent).red = true;
-                        x = (*(*x).parent).parent;
-                    } else {
-                        if x == (*(*x).parent).left {
-                            x = (*x).parent;
-                            self.right_rotate(x);
-                        }
-                        (*(*x).parent).red = false;
-                        (*(*(*x).parent).parent).red = true;
-                        self.left_rotate((*(*x).parent).parent);
-                    }
-                }
-            }
-            (*self.root).red = false;
-            None
-        }
-    }
-    fn black(x: *mut Node<K, V>) -> bool {
-        unsafe { x.is_null() || !(*x).red }
-    }
-    fn remove_fixup(&mut self, mut x: *mut Node<K, V>, mut p: *mut Node<K, V>) {
-        unsafe {
-            while x != self.root && Self::black(x) {
-                if x == (*p).left {
-                    let mut w = (*p).right;
-                    if (*w).red {
-                        (*w).red = false;
-                        (*p).red = true;
-                        self.left_rotate(p);
-                        w = (*p).right;
-                    }
-                    if Self::black((*w).left) && Self::black((*w).right) {
-                        (*w).red = true;
-                        x = p;
-                        p = (*x).parent;
-                    } else {
-                        if Self::black((*w).right) {
-                            (*(*w).left).red = false;
-                            (*w).red = true;
-                            self.right_rotate(w);
-                            w = (*p).right;
-                        }
-                        (*w).red = (*p).red;
-                        (*p).red = false;
-                        if !(*w).right.is_null() {
-                            (*(*w).right).red = false;
-                        }
-                        self.left_rotate(p);
-                        x = self.root;
-                        p = (*x).parent;
-                    }
-                } else {
-                    let mut w = (*p).left;
-                    if (*w).red {
-                        (*w).red = false;
-                        (*p).red = true;
-                        self.right_rotate(p);
-                        w = (*p).left;
-                    }
-                    if Self::black((*w).right) && Self::black((*w).left) {
-                        (*w).red = true;
-                        x = p;
-                        p = (*x).parent;
-                    } else {
-                        if Self::black((*w).left) {
-                            (*(*w).right).red = false;
-                            (*w).red = true;
-                            self.left_rotate(w);
-                            w = (*p).left;
-                        }
-                        (*w).red = (*p).red;
-                        (*p).red = false;
-                        if !(*w).left.is_null() {
-                            (*(*w).left).red = false;
-                        }
-                        self.right_rotate(p);
-                        x = self.root;
-                        p = (*x).parent;
-                    }
-                }
-            }
-            if !x.is_null() {
-                (*x).red = false;
+                return Some(std::mem::replace(&mut self.node_mut(x).value, value));
             }
         }
-    }
-    fn remove(&mut self, key: K) -> Option<V>
-    where
-        V: Clone,
-    {
-        unsafe {
-            let z = self.find_node(key);
-            if z.is_null() {
-                return None;
+        let z = Box::new(Node {
+            key,
+            value,
+            left: 0,
+            right: 0,
+            parent: y,
+            red: true,
+        });
+        let z = match self.free.pop() {
+            Some(i) => {
+                self.nodes[i] = Some(z);
+                i
             }
-            let y = if (*z).left.is_null() || (*z).right.is_null() {
-                z
-            } else {
-                Self::successor(z)
-            };
-            let x = if !(*y).left.is_null() {
-                (*y).left
-            } else {
-                (*y).right
-            };
-            let mut p = (*y).parent;
-            if !x.is_null() {
-                (*x).parent = (*y).parent;
-                p = (*x).parent;
+            None => {
+                self.nodes.push(Some(z));
+                self.nodes.len() - 1
             }
-            if (*y).parent.is_null() {
-                self.root = x;
-            } else if y == (*(*y).parent).left {
-                (*(*y).parent).left = x;
-            } else {
-                (*(*y).parent).right = x;
-            }
-            if y != z {
-                if !(*y).red {
-                    self.remove_fixup(x, p);
-                }
-                (*y).parent = (*z).parent;
-                (*y).red = (*z).red;
-                (*y).left = (*z).left;
-                (*y).right = (*z).right;
-                if !(*z).left.is_null() {
-                    (*(*z).left).parent = y;
-                }
-                if !(*z).right.is_null() {
-                    (*(*z).right).parent = y;
-                }
-                if !(*z).parent.is_null() {
-                    if (*(*z).parent).left == z {
-                        (*(*z).parent).left = y;
-                    } else {
-                        (*(*z).parent).right = y;
-                    }
+        };
+        if y == 0 {
+            self.root = z;
+        } else if key.compare_to(self.node(y).key) < 0 {
+            self.node_mut(y).left = z;
+        } else {
+            self.node_mut(y).right = z;
+        }
+        x = z;
+        while x != self.root && self.red(self.node(x).parent) {
+            let p = self.node(x).parent;
+            let g = self.node(p).parent;
+            if p == self.node(g).left {
+                let u = self.node(g).right;
+                if self.red(u) {
+                    self.node_mut(p).red = false;
+                    self.node_mut(u).red = false;
+                    self.node_mut(g).red = true;
+                    x = g;
                 } else {
-                    self.root = y;
+                    if x == self.node(p).right {
+                        x = p;
+                        self.left_rotate(x);
+                    }
+                    let p = self.node(x).parent;
+                    let g = self.node(p).parent;
+                    self.node_mut(p).red = false;
+                    self.node_mut(g).red = true;
+                    self.right_rotate(g);
                 }
-            } else if !(*y).red {
+            } else {
+                let u = self.node(g).left;
+                if self.red(u) {
+                    self.node_mut(p).red = false;
+                    self.node_mut(u).red = false;
+                    self.node_mut(g).red = true;
+                    x = g;
+                } else {
+                    if x == self.node(p).left {
+                        x = p;
+                        self.right_rotate(x);
+                    }
+                    let p = self.node(x).parent;
+                    let g = self.node(p).parent;
+                    self.node_mut(p).red = false;
+                    self.node_mut(g).red = true;
+                    self.left_rotate(g);
+                }
+            }
+        }
+        let root = self.root;
+        self.node_mut(root).red = false;
+        None
+    }
+    fn remove_fixup(&mut self, mut x: usize, mut p: usize) {
+        while x != self.root && !self.red(x) {
+            if x == self.node(p).left {
+                let mut w = self.node(p).right;
+                if self.red(w) {
+                    self.node_mut(w).red = false;
+                    self.node_mut(p).red = true;
+                    self.left_rotate(p);
+                    w = self.node(p).right;
+                }
+                if !self.red(self.node(w).left) && !self.red(self.node(w).right) {
+                    self.node_mut(w).red = true;
+                    x = p;
+                    p = self.node(x).parent;
+                } else {
+                    if !self.red(self.node(w).right) {
+                        let wl = self.node(w).left;
+                        self.node_mut(wl).red = false;
+                        self.node_mut(w).red = true;
+                        self.right_rotate(w);
+                        w = self.node(p).right;
+                    }
+                    let pr = self.node(p).red;
+                    self.node_mut(w).red = pr;
+                    self.node_mut(p).red = false;
+                    let wr = self.node(w).right;
+                    if wr != 0 {
+                        self.node_mut(wr).red = false;
+                    }
+                    self.left_rotate(p);
+                    x = self.root;
+                    p = self.node(x).parent;
+                }
+            } else {
+                let mut w = self.node(p).left;
+                if self.red(w) {
+                    self.node_mut(w).red = false;
+                    self.node_mut(p).red = true;
+                    self.right_rotate(p);
+                    w = self.node(p).left;
+                }
+                if !self.red(self.node(w).right) && !self.red(self.node(w).left) {
+                    self.node_mut(w).red = true;
+                    x = p;
+                    p = self.node(x).parent;
+                } else {
+                    if !self.red(self.node(w).left) {
+                        let wr = self.node(w).right;
+                        self.node_mut(wr).red = false;
+                        self.node_mut(w).red = true;
+                        self.left_rotate(w);
+                        w = self.node(p).left;
+                    }
+                    let pr = self.node(p).red;
+                    self.node_mut(w).red = pr;
+                    self.node_mut(p).red = false;
+                    let wl = self.node(w).left;
+                    if wl != 0 {
+                        self.node_mut(wl).red = false;
+                    }
+                    self.right_rotate(p);
+                    x = self.root;
+                    p = self.node(x).parent;
+                }
+            }
+        }
+        if x != 0 {
+            self.node_mut(x).red = false;
+        }
+    }
+    fn remove(&mut self, key: K) -> Option<V> {
+        let z = self.find_node(key);
+        if z == 0 {
+            return None;
+        }
+        let y = if self.node(z).left == 0 || self.node(z).right == 0 {
+            z
+        } else {
+            self.successor(z)
+        };
+        let x = if self.node(y).left != 0 {
+            self.node(y).left
+        } else {
+            self.node(y).right
+        };
+        let yp = self.node(y).parent;
+        let mut p = yp;
+        if x != 0 {
+            self.node_mut(x).parent = yp;
+            p = yp;
+        }
+        if yp == 0 {
+            self.root = x;
+        } else if y == self.node(yp).left {
+            self.node_mut(yp).left = x;
+        } else {
+            self.node_mut(yp).right = x;
+        }
+        if y != z {
+            if !self.node(y).red {
                 self.remove_fixup(x, p);
             }
-            Some((*z).value.clone())
+            let (zp, zr, zl, zrt) = {
+                let n = self.node(z);
+                (n.parent, n.red, n.left, n.right)
+            };
+            {
+                let n = self.node_mut(y);
+                n.parent = zp;
+                n.red = zr;
+                n.left = zl;
+                n.right = zrt;
+            }
+            if zl != 0 {
+                self.node_mut(zl).parent = y;
+            }
+            if zrt != 0 {
+                self.node_mut(zrt).parent = y;
+            }
+            if zp != 0 {
+                if self.node(zp).left == z {
+                    self.node_mut(zp).left = y;
+                } else {
+                    self.node_mut(zp).right = y;
+                }
+            } else {
+                self.root = y;
+            }
+        } else if !self.node(y).red {
+            self.remove_fixup(x, p);
         }
+        let old = self.nodes[z].take().expect("live red-black node");
+        self.free.push(z);
+        Some(old.value)
     }
 }
 #[derive(Clone, Copy)]

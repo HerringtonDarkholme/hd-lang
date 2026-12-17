@@ -9,7 +9,7 @@ colliding with the concrete Printer type. All languages retain nested Loop
 ASTs, recursive parsing and recursive execution. Every source command remains
 one operation; there is no command squashing or bytecode/jump-table rewrite.
 The hd port uses value lists for AST children and signed 32-bit cells as the
-published Rust version does. Tape growth follows the published JS/Go version.
+published Rust version does. Tape growth follows the published JS/Go version. `main.rs` indexes the tape with bounds checks where the published version uses `get_unchecked`, since no hd port skips them.
 
 Input is the program file path in argv. Output is `Output checksum: N` and a
 newline. The published Hello World verification runs before the requested input.

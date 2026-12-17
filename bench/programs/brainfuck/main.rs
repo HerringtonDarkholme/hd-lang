@@ -26,13 +26,11 @@ impl Tape {
     }
 
     fn current_cell(&self) -> i32 {
-        // SAFETY: `self.pos` is already checked in `self.next()`.
-        unsafe { *self.tape.get_unchecked(self.pos) }
+        self.tape[self.pos]
     }
 
     fn inc(&mut self, x: i32) {
-        // SAFETY: `self.pos` is already checked in `self.next()`.
-        unsafe { *self.tape.get_unchecked_mut(self.pos) += x };
+        self.tape[self.pos] += x;
     }
 
     fn prev(&mut self) {

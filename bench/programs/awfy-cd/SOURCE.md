@@ -10,7 +10,7 @@ CD is BSD-3-Clause (Purdue University and Apple); SOM/Benchmark support is MIT (
 | `upstream/benchmark.js` | unchanged | `78f9885e38de580aac46dbdb65e78be4ac0974d7e2d2807dca8f77faae43eca7` |
 | `upstream/package.json` | unchanged | `df200e45023d4ed495ff84d9dbe7c781946be1c77d90a8116de00b2729d0cea9` |
 
-`main.hd`, `main.rs` and `main.go` are our ports of the published methods, including the custom red-black tree and SOM Vector. `main.js` only selects input, invokes CD and checks/prints its published result. No standard map or alternate collision algorithm replaces the source structures.
+`main.hd`, `main.rs` and `main.go` are our ports of the published methods, including the custom red-black tree and SOM Vector. `main.js` only selects input, invokes CD and checks/prints its published result. No standard map or alternate collision algorithm replaces the source structures. The red-black tree in `main.rs` and `main.hd` has the same shape, with no `unsafe`: links are indices into the tree's slots, each live node is boxed, and a removed node's slot is freed and reused.
 
 The hd entry reads the aircraft count from argv at run time, as the Rust and Go entries do (default 1000). The harness passes 250 in both tiers; all languages print `10830`. The original 200 frames and collision algorithm are unchanged.
 
