@@ -309,8 +309,8 @@ fn inline_selected_methods(
 enum Phase {
     Caller,
     Shared,
-    /// One selection after the generated bridges. Each distinct hook
-    /// is priced once, with no retry on the newly exposed calls.
+    /// One selection after the generated bridges. Each hook copy
+    /// is charged separately, with no retry on the newly exposed calls.
     Hook,
 }
 
@@ -348,7 +348,7 @@ fn inline_selected_methods_with(
     };
     // cost: one preparation per (method, type arguments, phase). Each
     // selected call writes one copy of that template into the output.
-    // Price each concrete implementation once per phase. Repeated fields
+    // Only the bridge phases price each implementation once. Repeated fields
     // with the same type share resolution and instantiation, but not places:
     // fits_call adjusts the local types of each emitted site independently.
     let mut prepared = hd_base::HashMap::default();
@@ -363,7 +363,7 @@ fn inline_selected_methods_with(
         let Some((def, args)) = env.impl_target(&callee) else {
             continue;
         };
-        let Some((template, hash)) = prepared.entry((def, args)).or_insert_with(|| {
+        let Some((template, hash, cost)) = prepared.entry((def, args)).or_insert_with(|| {
             if matches!(phase, Phase::Hook)
                 && (env.derived_method(def)
                     || env.inline_hint(def) == InlineHint::Never
@@ -381,18 +381,27 @@ fn inline_selected_methods_with(
             {
                 return None;
             }
-            if !matches!(phase, Phase::Shared) {
+            let cost = remaining - left;
+            if matches!(phase, Phase::Caller) {
                 remaining = left;
             }
             copy.kind = BodyKind::Fn;
-            Some((copy, hash))
+            Some((copy, hash, cost))
         }) else {
             continue;
         };
+        if matches!(phase, Phase::Hook) && *cost > remaining {
+            // A partially unrolled walk keeps the shared method and
+            // its copies. Keep the shared calls when repetitions overflow.
+            return Vec::new();
+        }
         let mut copy = template.clone();
         let hash = *hash;
         if !fits_call(env, body, call, &mut copy) {
             continue;
+        }
+        if matches!(phase, Phase::Hook) {
+            remaining -= *cost;
         }
         sites.push(Site {
             call,
