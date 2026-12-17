@@ -26,6 +26,8 @@ import {
 export type PageShape = "docs" | "wide" | "home" | "split" | "app";
 
 interface LayoutInput {
+  readonly stdPages?: readonly PageSource[];
+  readonly stdOutline?: string;
   /** Site base path, beginning and ending with `/`. */
   readonly base: string;
   /** Output path of this page relative to the site root. */
@@ -129,11 +131,13 @@ function sidebar(input: LayoutInput): string {
     `<li><a href="${href}"${active ? ' aria-current="page"' : ""}>${inlineCode(label)}</a></li>`;
   const sections = input.nav
     ? [input.nav]
-    : navSections().map((section) => {
+    : navSections(input.stdPages).map((section) => {
         const pages = section.pages.filter((entry) => !TOP_BAR_ONLY.has(entry.output));
         const current = pages.some((entry) => entry.output === input.output);
         const open =
-          current || (!CLOSED_SECTIONS.has(section.title) && pages.length <= OPEN_SECTION_LIMIT);
+          current ||
+          section.title === "Std" ||
+          (!CLOSED_SECTIONS.has(section.title) && pages.length <= OPEN_SECTION_LIMIT);
         const entryItem = (entry: PageSource): string =>
           item(link(input.base, entry.output), entry.navTitle, entry.output === input.output);
         // Consecutive pages of one group nest in their own closed list,
@@ -229,7 +233,7 @@ ${breadcrumb}${input.body}
 ${sourceLink}
 ${pager(input)}
 </main>
-${shape === "wide" ? "" : outline(input.headings)}`;
+${shape === "wide" ? "" : (input.stdOutline ?? outline(input.headings))}`;
 }
 
 export function renderLayout(input: LayoutInput): string {

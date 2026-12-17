@@ -3348,3 +3348,50 @@ body.repl-open .repl-toggle {
 .metric-bar.is-na {
   fill: var(--text-soft);
 }
+
+/* hd doc supplies the declarations, signatures and grouped page outline. */
+.std-doc .kind,
+.std-doc .impls,
+.std-outline .outline-group {
+  color: var(--text-soft);
+}
+.std-doc .kind {
+  font-size: 0.65em;
+  margin-right: 0.6em;
+}
+.std-doc .method {
+  font-size: 1rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.std-doc .method code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+.std-doc .item {
+  border-top: 1px solid var(--border);
+  margin-top: 2rem;
+}
+.std-doc .inherent {
+  font-weight: 600;
+  margin-top: 2rem;
+}
+.std-doc .entries {
+  list-style: none;
+  padding: 0;
+}
+.std-doc .entries li {
+  border-bottom: 1px solid var(--border);
+  padding: 0.55rem 0;
+}
+.std-doc .summary {
+  margin-left: 0.75rem;
+}
+.std-outline .outline-title {
+  font-weight: 600;
+}
+.std-outline .outline-group {
+  margin: 1rem 0 0.3rem;
+}

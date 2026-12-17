@@ -102,7 +102,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         let lines = impls::impl_lines(p.root, &[]);
         let (page, _) = module_page(&doc, p, ex, &lines, None, false, true);
         // The sources link the specification from `lib/std`.
-        let mut out = spec_paths(&page.md);
+        let mut out = spec_paths(&page.md, false);
         if let Some(link) = module_link(&items) {
             let _ = writeln!(out, "Reference: [{shown}]({link})");
         }
@@ -145,7 +145,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
 
 /// Normalize links from any depth under lib/std. Keep examples verbatim.
 /// cost: scan each line and each link destination once.
-fn spec_paths(md: &str) -> String {
+pub(crate) fn spec_paths(md: &str, publish: bool) -> String {
     let mut out = String::with_capacity(md.len());
     let mut fenced = false;
     for line in md.split_inclusive('\n') {
@@ -160,11 +160,19 @@ fn spec_paths(md: &str) -> String {
                 out.push_str(prefix);
                 out.push_str("](");
                 let path = target.trim_start_matches("../");
-                rest = if path.starts_with("spec/") {
-                    path
+                if !path.starts_with("spec/") {
+                    rest = target;
+                } else if publish {
+                    let Some((reference, tail)) = path.split_once(')') else {
+                        rest = target;
+                        break;
+                    };
+                    out.push_str(&published(reference));
+                    out.push(')');
+                    rest = tail;
                 } else {
-                    target
-                };
+                    rest = path;
+                }
             }
             out.push_str(rest);
         }
@@ -175,7 +183,9 @@ fn spec_paths(md: &str) -> String {
 /// Package pages are standalone. The CLI prints source references, but
 /// a browser needs the published page with the same rule anchor.
 pub(crate) fn published(reference: &str) -> String {
-    let path = reference.replacen(".md", ".html", 1);
+    let path = reference
+        .replacen("spec/lang/", "spec/", 1)
+        .replacen(".md", ".html", 1);
     format!("https://herringtondarkholme.github.io/hd-lang/{path}")
 }
 

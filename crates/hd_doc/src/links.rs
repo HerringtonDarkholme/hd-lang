@@ -106,7 +106,7 @@ impl<'a> Links<'a> {
         for m in p.modules {
             let parse = hd_syntax::parse(m.text.as_bytes());
             let path = module_path(p, m.path);
-            let shown = items::items(m.text, &parse, p.private, false);
+            let shown = items::items(m.text, &parse, p.private, p.root == "std");
             let set = shown
                 .iter()
                 .flat_map(|it| {
@@ -245,7 +245,11 @@ impl<'a> Links<'a> {
                 self.line(line, at, &mut out);
             }
         }
-        out
+        if self.p.root == "std" {
+            stdref::spec_paths(&out, true)
+        } else {
+            out
+        }
     }
 
     /// One line of text: links in it are resolved, code spans copied as
@@ -382,7 +386,7 @@ impl<'a> Links<'a> {
     /// A std name stays as written: `Exports::reference` follows it, and falls
     /// back to the reference of the module it is named through.
     fn target(&self, module: &str, name: &str) -> At {
-        if module.split('.').next() == Some("std") {
+        if self.p.root != "std" && module.split('.').next() == Some("std") {
             return Self::item(module, name);
         }
         let (module, name) = self
@@ -409,7 +413,7 @@ impl<'a> Links<'a> {
             At::Module(m) | At::Item { module: m, .. } => m,
         };
         let root = module.split('.').next().unwrap_or("");
-        if root == "std" {
+        if root == "std" && root != self.p.root {
             return match at {
                 At::Module(m) if stdref::has_module(self.p, m) => Outcome::Plain,
                 At::Item {
@@ -477,21 +481,28 @@ impl<'a> Links<'a> {
                 name,
                 member,
             } => {
+                // Inherent methods of primitive types live on synthetic
+                // pages. The public anchor set already checks visibility.
+                let key = member
+                    .as_ref()
+                    .map_or_else(|| name.clone(), |m| format!("{name}.{m}"));
+                if self.anchors.get(module).is_some_and(|a| a.contains(&key)) {
+                    return Outcome::Page {
+                        stem: page_stem(&path_of(module)),
+                        anchor: Some(key),
+                    };
+                }
                 let Some(d) = self.decls.get(module).and_then(|ds| ds.get(name)) else {
                     return Outcome::Broken { private: false };
                 };
                 let shown = |public: bool| public || self.p.private;
                 let mut public = d.public;
-                let mut anchor = name.clone();
+                let anchor = name.clone();
                 if let Some(m) = member {
                     let Some((_, member_public)) = d.members.iter().find(|(n, _)| n == m) else {
                         return Outcome::Broken { private: false };
                     };
                     public = public && *member_public;
-                    let own = format!("{name}.{m}");
-                    if self.anchors.get(module).is_some_and(|a| a.contains(&own)) {
-                        anchor = own;
-                    }
                 }
                 if !shown(public) {
                     return Outcome::Broken { private: true };

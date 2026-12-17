@@ -72,6 +72,29 @@ describe("website build", () => {
     assert.ok(!existsSync(join(outDir, "assets/repl.js")));
   });
 
+  test("std has the generated public module set and local API links", async () => {
+    const dir = join(scratch, "pages");
+    const reference = await readdir(join(REPO_DIR, ".agents/skills/hd-lang/reference/std"));
+    const expected = reference
+      .filter((n) => n.endsWith(".md") && n !== "README.md")
+      .map((n) => n.slice(0, -3).replaceAll(".", "/") + ".html")
+      .sort();
+    const actual = (await readdir(join(dir, "std"), { recursive: true }))
+      .filter((n) => n.endsWith(".html") && n !== "index.html")
+      .map((n) => n.replaceAll("\\", "/"))
+      .sort();
+    assert.deepEqual(actual, expected);
+    const time = await readFile(join(dir, "std/time.html"), "utf8");
+    assert.match(time, /<details class="nav-section" open><summary>Std<\/summary>/);
+    assert.match(time, /<details class="nav-section"><summary>Spec<\/summary>/);
+    assert.match(time, /<h3 id="Duration\.milliseconds"/);
+    assert.match(time, /impl Add\[Duration\] for Timestamp/);
+    assert.match(time, /impl Eq for Date<\/code> \(derived\)/);
+    assert.match(time, /href="#Duration"/);
+    const guide = await readFile(join(dir, "guide/working-with-data.html"), "utf8");
+    assert.ok(guide.includes('href="/hd-lang/std/sync.html#AsyncMutex"'));
+  });
+
   test("renders rule IDs, callouts, rule tables, and error examples", async () => {
     const data = await readFile(join(scratch, "pages", "spec/08-data-and-enums.html"), "utf8");
     assert.match(

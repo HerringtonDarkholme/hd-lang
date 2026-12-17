@@ -1,0 +1,24 @@
+# No manifest. Reuse the versioned std docs and leave the cwd alone.
+run: hd doc --std
+no-file: build/doc/index.html
+run: hd doc --std
+no-file: build/doc/index.html
+run: hd doc --std --out site --format json
+stdout-json: [{"kind":"doc","path":"site"},{"kind":"summary","errors":0,"status":0}]
+file: site/index.html
+file: site/index.md
+file: site/time.html
+file: site/time.md
+file: site/collections/list.html
+file: site/collections/list.md
+file: site/llms.txt
+file: site/llms-full.txt
+no-file: site/pkg.html
+no-file: site/rt.html
+no-file: site/rt/entry.html
+run: hd doc --std --private
+exit: 101
+run: hd doc --std -p shop
+exit: 101
+run: hd doc --std std.text
+exit: 101

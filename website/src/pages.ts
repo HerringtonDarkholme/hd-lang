@@ -176,7 +176,7 @@ export const PLAYGROUND_PAGE = "playground.html";
 /** Where a copied playground build lives in the site output. */
 export const PLAYGROUND_APP_DIR = "playground";
 
-export function navSections(): NavSection[] {
+export function navSections(std: readonly PageSource[] = []): NavSection[] {
   const sections: NavSection[] = [];
   for (const entry of PAGES) {
     const last = sections.at(-1);
@@ -185,6 +185,10 @@ export function navSections(): NavSection[] {
     } else {
       sections.push({ title: entry.section, pages: [entry] });
     }
+  }
+  if (std.length) {
+    const spec = sections.findIndex((s) => s.title === "Spec");
+    sections.splice(spec, 0, { title: "Std", pages: std });
   }
   return sections;
 }

@@ -40,7 +40,7 @@ says which program a command starts. Its diagnostic codes are in the
 | `hd build [--release] [--engine NAME]` | builds the [package](#building-and-checking), or one FILE, in that profile |
 | `hd check [--fix]`, `hd test [--release] [--engine NAME]` | work on the [package](#building-and-checking), or on one FILE; `hd check --fix` [applies safe checker fixes](#check-fixes); `hd test` is [always checked](#r-cli.profile.test) |
 | `hd lint [FILE] [--all] [--allow CODE] [--warn CODE] [--deny CODE] [--fix]` | [reports lint findings](#linting); `--fix` applies behavior-preserving lint fixes |
-| `hd doc [--private] [--out DIR] [--open]`, `hd doc NAME` | [writes the package's documentation](#documentation), or prints one item's |
+| `hd doc [--private] [--out DIR] [--open]`, `hd doc NAME`, `hd doc --std` | [writes the package's documentation](#documentation), or prints one item's |
 | `hd new [--app \| --lib \| -t TEMPLATE[@QUERY]] [--pages] [--vcs none] [PATH]` | [creates a package](#creating-a-package), or [one from a template](#templates) |
 | `hd add [--dev] [--name NAME] TARGET[@QUERY]...`, `hd update [NAME[@QUERY]]`, `hd remove NAME`, `hd fetch` | [change or fetch the package's dependencies](#dependency-commands) |
 | `hd release X.Y.Z` | [tags the package version](#releasing-a-package) without building or uploading artifacts |
@@ -1210,6 +1210,7 @@ their `##` [documentation comments](../lang/01-lexical-structure.md#documentatio
 
 ```sh
 hd doc                   # writes the pages into the build directory's doc/
+hd doc --std --open      # opens the standard library API from the cache
 hd doc --open            # also opens index.html, the entry page
 hd doc --private         # also documents the private items
 hd doc --out site        # writes the pages into site/
@@ -1247,8 +1248,8 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 ### Scope
 
 1. r[cli.doc.command] `hd doc` writes the HTML and the Markdown of the package's documentation together. No flag selects one format.
-2. r[cli.doc.package] `hd doc` works on the package of [package mode](#package-mode), and is an error outside any package.
-3. r[cli.doc.workspace] In workspace mode, `hd doc` needs `-p NAME`, by [Selecting Members](#selecting-members), to select one member. Without it, `hd doc` is an error.
+2. r[cli.doc.local.package] Without `--std`, `hd doc` works on the package of [package mode](#package-mode), and is an error outside any package.
+3. r[cli.doc.local.workspace] In workspace mode, `hd doc` without `--std` needs `-p NAME`, by [Selecting Members](#selecting-members), to select one member. Without it, `hd doc` is an error.
 4. r[cli.doc.check] `hd doc` checks the package as `hd check` does. When that reports an error, `hd doc` writes and prints no documentation.
 5. r[cli.doc.markdown] The text of a documentation comment is Markdown, as CommonMark defines it.
 6. r[cli.doc.include] A package or dependency documentation-comment line whose whole text is `@include("PATH")` is replaced by the contents of the file at PATH.
@@ -1286,7 +1287,7 @@ hd doc --private     # the private items and members too
 
 ### Output
 
-1. r[cli.doc.dir] `hd doc` writes into the directory `doc` of the [build directory](#r-cli.build.directory), as `build/doc`. `--out DIR` writes into DIR instead.
+1. r[cli.doc.local.dir] Without `--std`, `hd doc` writes into the directory `doc` of the [build directory](#r-cli.build.directory), as `build/doc`. `--out DIR` writes into DIR instead.
 2. r[cli.doc.open] `--open` opens the entry page `index.html` of the output with the platform's default program, after the files are written.
 3. r[cli.doc.open.failure] Failure to launch the browser for `hd doc --open` is a command failure with non-zero status.
 4. r[cli.doc.open.failure.path] The failed command still prints the documentation path and retains the files already written.
@@ -1370,6 +1371,14 @@ Here `Cart` comes from a dependency.
 # /// See [`std.encoding.json.parse`].     # a link to the standard library reference
 # /// See [`sluggify`].                     # warning: broken-doc-link
 ```
+
+### Standard Library Documentation
+
+1. r[cli.doc.std] `hd doc --std` checks the installed standard library as the root package and writes its documentation. It runs in any directory and ignores the current package or workspace.
+2. r[cli.doc.std.files] The [output](#output) covers every standard library module except the root and the internal runtime (`std.rt` and its children). Paths omit the `std.` prefix. Signatures and documentation link to documented standard library items within this output.
+3. r[cli.doc.std.cache] By default the first run generates the files under the [cache directory](#r-cli.cache.directory). Later runs with the same hd version and standard library reuse them. `--out DIR` generates the files in DIR instead.
+4. r[cli.doc.std.options] [`--open`](#r-cli.doc.open) opens the generated or cached index. With `--std`, a NAME, `-p` or `--private` is an error.
+5. r[cli.doc.std.json] With `--format json`, a successful `hd doc --std` prints a JSON object before the summary. Its `kind` is `"doc"` and its `path` is the output directory.
 
 ### Looking Up One Item
 

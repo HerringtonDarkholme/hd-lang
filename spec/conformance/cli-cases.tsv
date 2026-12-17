@@ -46,8 +46,9 @@ new-template-no-manifest	cli.new.template.no-manifest,cli.new.template.check-fir
 new-template-no-package	cli.new.template.package,cli.new.template.check-first,cli.exit.hd-failure
 new-template-existing	cli.new.template.rules,cli.new.existing,cli.exit.hd-failure
 new-no-kind	cli.new.app,cli.new.kind.no-terminal,cli.exit.hd-failure
-doc-out	cli.doc.command,cli.doc.package,cli.doc.dir,cli.doc.files,cli.doc.root-page,cli.doc.llms,cli.doc.llms-full,cli.doc.markdown,cli.doc.relative,cli.doc.html.content,cli.doc.page.content,cli.doc.summary,cli.doc.item.headings,cli.doc.anchor,cli.doc.signature.format,cli.doc.impls.order,cli.doc.concise,cli.doc.example,cli.doc.example.compile-fail
-doc-outside-package	cli.doc.package,cli.exit.hd-failure
+doc-out	cli.doc.command,cli.doc.local.package,cli.doc.local.dir,cli.doc.files,cli.doc.root-page,cli.doc.llms,cli.doc.llms-full,cli.doc.markdown,cli.doc.relative,cli.doc.html.content,cli.doc.page.content,cli.doc.summary,cli.doc.item.headings,cli.doc.anchor,cli.doc.signature.format,cli.doc.impls.order,cli.doc.concise,cli.doc.example,cli.doc.example.compile-fail
+doc-std	cli.doc.std,cli.doc.std.files,cli.doc.std.cache,cli.doc.std.options,cli.doc.std.json,cli.exit.hd-failure
+doc-outside-package	cli.doc.local.package,cli.exit.hd-failure
 doc-check-error	cli.doc.check,cli.exit.hd-failure
 doc-name	cli.doc.name,cli.doc.name.form,cli.doc.name.module,cli.doc.name.std,cli.doc.name.std.output,cli.doc.name.missing,cli.exit.hd-failure,cli.doc.item.headings,cli.doc.anchor,cli.doc.signature.format,cli.doc.concise
 doc-private	cli.doc.private,cli.doc.items,cli.exit.hd-failure

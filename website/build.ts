@@ -11,6 +11,7 @@ import { buildOptions, buildPlayground } from "./playground/build.ts";
 import { renderHome } from "./src/home.ts";
 import { renderLayout, REPL_SCRIPT } from "./src/layout.ts";
 import { checkHdBlocksParse, checkTourSnippets, LEARN_PAGE } from "./src/learn-check.ts";
+import { stdPages, apiLink } from "./src/std-doc.ts";
 import { checkLinks } from "./src/links.ts";
 import { buildGrammarIndex, type GrammarIndex } from "./src/ebnf.ts";
 import { createMarkdown, fencedBlocks, type Heading, type RenderEnv } from "./src/markdown.ts";
@@ -73,6 +74,7 @@ function linkResolver(
   base: string,
   errors: string[],
   tourOutputs: ReadonlyMap<string, string>,
+  modules: ReadonlySet<string>,
 ): RenderEnv["resolveLink"] {
   return (href, source) => {
     if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href)) {
@@ -82,6 +84,10 @@ function linkResolver(
     const path = decodeURIComponent(hash < 0 ? href : href.slice(0, hash));
     const fragment = hash < 0 ? "" : href.slice(hash);
     const target = posix.normalize(posix.join(posix.dirname(source), path)).replace(/\/$/, "");
+    if (source.startsWith("website/guide/") || source.startsWith("website/tour/")) {
+      const api = apiLink(target, fragment, modules);
+      if (api) return siteLink(base, api);
+    }
     const output = pageBySource.get(target)?.output ?? tourOutputs.get(target);
     if (output) {
       return siteLink(base, output) + fragment;
@@ -214,10 +220,12 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
 
   const md = createMarkdown();
   const linkErrors: string[] = [];
+  const std = await stdPages(base);
   const resolveLink = linkResolver(
     base,
     linkErrors,
     new Map(tour.map((page) => [page.source, tourOutput(page)])),
+    new Set(std.map((page) => page.navTitle)),
   );
   const search: SearchEntry[] = [];
   const written: string[] = [];
@@ -281,6 +289,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
     await write(
       entry.output,
       renderLayout({
+        stdPages: std,
         base,
         output: entry.output,
         title,
@@ -294,10 +303,29 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
     );
   }
   assertLinks(linkErrors, "source");
+  for (const entry of std) {
+    const title = entry.navTitle === "Overview" ? "Standard library" : "std." + entry.navTitle;
+    search.push({ title, page: "Std", url: siteLink(base, entry.output) });
+    await write(
+      entry.output,
+      renderLayout({
+        base,
+        output: entry.output,
+        title,
+        description: title,
+        body: entry.body,
+        headings: [],
+        stdPages: std,
+        stdOutline: entry.outline,
+        repl: playground,
+      }),
+    );
+  }
 
   await write(
     PLAYGROUND_PAGE,
     renderLayout({
+      stdPages: std,
       base,
       output: PLAYGROUND_PAGE,
       title: "Playground",
@@ -322,6 +350,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
   await write(
     TOUR_INDEX,
     renderLayout({
+      stdPages: std,
       base,
       output: TOUR_INDEX,
       title: "A Tour of hd",
@@ -339,6 +368,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
     await write(
       output,
       renderLayout({
+        stdPages: std,
         base,
         output,
         title: `${page.title} · Tour`,
@@ -358,6 +388,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
   await write(
     "404.html",
     renderLayout({
+      stdPages: std,
       base,
       output: "404.html",
       title: "Page not found",

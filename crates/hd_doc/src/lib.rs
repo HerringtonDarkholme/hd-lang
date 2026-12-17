@@ -497,7 +497,7 @@ fn module_page(
     } else {
         items::items
     };
-    let mut items: Vec<Item> = collect(m.text, &parse, p.private, foreign);
+    let mut items: Vec<Item> = collect(m.text, &parse, p.private, foreign || p.root == "std");
     if !foreign && let Some(expand) = p.documentation {
         module_doc = expand(&module_doc);
         for item in &mut items {
