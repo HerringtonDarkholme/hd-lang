@@ -2,9 +2,15 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $shift (param $items i32) (param $start i32) (result i32) (local $key i32)
+  (func $shift (param $items i32) (param $start i32) (result i32) (local $t0 i32) (local $key i32)
     ;; ...
     ;; 11 |     while j > 0:
+    local.get $items
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $items
+    i32.load $heap
+    local.set $items
     block
       loop
         local.get $start
@@ -15,8 +21,7 @@
         i32.const 1
         i32.sub
         local.tee $key
-        local.get $items
-        i32.load $heap offset=8
+        local.get $t0
         i32.ge_u
         if
           i32.const 159 ;; &"index-out-of-bounds"
@@ -28,7 +33,6 @@
           unreachable
         end
         local.get $items
-        i32.load $heap
         local.get $key
         i32.const 4
         i32.mul
@@ -36,8 +40,7 @@
         i32.load $heap
         local.set $key
         local.get $start
-        local.get $items
-        i32.load $heap offset=8
+        local.get $t0
         i32.ge_u
         if
           i32.const 159 ;; &"index-out-of-bounds"
@@ -49,7 +52,6 @@
           unreachable
         end
         local.get $items
-        i32.load $heap
         local.get $start
         i32.const 4
         i32.mul

@@ -85,15 +85,14 @@ fn regex_calls_allocate_the_same_at_both_text_sizes() -> Result<(), String> {
 #[test]
 fn fact_lookups_stop_at_a_members_last_rule_type() -> Result<(), String> {
     let validate = include_str!("../../../../lib/std/validate.hd");
-    // Each rule type's lookup is one `run_fact` call.
-    let site = "    # cost: one linear scan per existing rule kind (14 kinds), no clones or allocations.\n";
+    let site = "    match facts.find_ref::[R]():\n";
     assert_eq!(validate.matches(site).count(), 1, "one rule lookup");
     let counter = include_str!("validate_fact_counter.hd");
-    let anchor = "fn run_fact[";
+    let anchor = "fn apply_member_facts[";
     assert_eq!(validate.matches(anchor).count(), 1, "one lookup function");
     let instrumented = validate
         .replacen(anchor, &format!("{counter}{anchor}"), 1)
-        .replace(site, &format!("{site}    fact_lookup_count += 1\n"));
+        .replace(site, &format!("    fact_lookup_count += 1\n{site}"));
     run_instrumented(
         "validate.hd",
         &instrumented,

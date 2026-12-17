@@ -480,55 +480,92 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Parser.refill" (param $self i32) (param $n i32) (local $t0 i32) (local $value'1 i32) (local $value'2 i32)
+  (func $"impl Parser.refill" (param $self i32) (param $n i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32)
     ;; 22 |         for i in 0..n:
-    i32.const 0
+    local.get $self
+    i32.load $heap offset=24
     local.set $t0
-    loop
-      block
+    local.get $self
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $self
+    i32.load $heap
+    local.set $self
+    local.get $n
+    local.get $t1
+    i32.le_u
+    if
+      loop
         block
-          local.get $t0
-          local.get $n
-          i32.ge_u
-          br_if 0
-          local.get $t0
-          local.tee $value'1
-          i32.const 1
-          i32.add
-          local.set $t0
-    ;; 23 |             self.index[i] = self.held
-          local.get $self
-          i32.load $heap offset=24
-          local.set $value'2
-          local.get $value'1
-          local.get $self
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            i32.const 451 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 470 ;; &"list index out of bounds"
-            i32.const 24
+          block
+            local.get $t2
+            local.get $n
+            i32.ge_u
+            br_if 0
+            local.get $t2
+            local.tee $value
             i32.const 1
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $self
-          i32.load $heap
-          local.get $value'1
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $value'2
-          i32.store $heap
+            i32.add
+            local.set $t2
+    ;; 23 |             self.index[i] = self.held
+            local.get $self
+            local.get $value
+            i32.const 4
+            i32.mul
+            i32.add
+            local.get $t0
+            i32.store $heap
     ;; 22 |         for i in 0..n:
-          br 1
+            br 1
+          end
+          block
+            return
+          end
         end
-        block
-          return
-        end
+        br 0
       end
-      br 0
+    else
+      loop
+        block
+          block
+            local.get $t2
+            local.get $n
+            i32.ge_u
+            br_if 0
+            local.get $t2
+            local.tee $value
+            i32.const 1
+            i32.add
+            local.set $t2
+    ;; 23 |             self.index[i] = self.held
+            local.get $value
+            local.get $t1
+            i32.ge_u
+            if
+              i32.const 451 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 470 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 1
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $self
+            local.get $value
+            i32.const 4
+            i32.mul
+            i32.add
+            local.get $t0
+            i32.store $heap
+    ;; 22 |         for i in 0..n:
+            br 1
+          end
+          block
+            return
+          end
+        end
+        br 0
+      end
     end
   )
 )

@@ -704,15 +704,15 @@ impl[S] Source[S] for CliSource[S]:
             return .Ok(choices[0])
         arg := scalar_arg(self.arg.clone())
         if self.parsed.command_field == .Some(arg.name):
-            let (name, child) = match self.parsed.command():
-                .Some(command) => command
-                .None => return .Err(.MissingCommand)
-            for choice in choices:
-                if cli_name(choice.info.name) == name:
-                    self.parsed = child
-                    self.command_payload = true
-                    return .Ok(*choice)
-            return .Err(.UnknownCommand(name))
+            # parse_from stops at the first command. Borrow its name
+            # now and keep the owned child in place until the payload.
+            for (name, _) in &self.parsed.selected_command:
+                for choice in choices:
+                    if cli_name(choice.info.name) == name:
+                        self.command_payload = true
+                        return .Ok(*choice)
+                return .Err(.UnknownCommand(name))
+            return .Err(.MissingCommand)
         value := match self.parsed.value(arg.name):
             .Some(value) => value
             .None => return .Err(.MissingArgument(argument_name(&arg)))
@@ -733,7 +733,12 @@ impl[S] Source[S] for CliSource[S]:
 
     fn member[F < Cli](&mut self, field: Field[S, F], previous: F?) -> Result[F, CliError]:
         if self.command_payload:
-            return F::read(self.parsed.clone(), Arg { name: "", required: true })
+            # A subcommand is unit or has one positional payload
+            # (std-cli.typed-commands.shape). Transfer the child once.
+            let (_, child) = match self.parsed.selected_command.pop():
+                .Some(command) => command
+                .None => return .Err(.MissingCommand)
+            return F::read(child, Arg { name: "", required: true })
         arg := cli_arg(field)
         if field.has_default() && !self.parsed.has(arg.name):
             return .Ok(field.default().expect("a declared default"))

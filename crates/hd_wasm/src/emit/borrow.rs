@@ -104,7 +104,9 @@ type LentKey = (PlaceRoot, Vec<Proj>);
 /// from one, such as the list element `cells[i]`, or a value, such as the
 /// `&*mut T` a map's index returns. They reach the
 /// object through that pointer, so their accesses are the loan's own. One
-/// whole store each. Cost: two passes over the body, once per body
+/// whole store each. Include nested borrowed parameters that forward
+/// a whole lent parameter, even when its loan already covers the call.
+/// cost: two passes over instructions plus locals and key steps, once per body
 /// ([`BorrowFacts`]).
 fn lent_params(pool: &InternPool, env: &dyn ProgramEnv, b: &Body) -> Vec<(u32, LentKey)> {
     if b.inlined.borrowed.is_empty() {
@@ -131,6 +133,7 @@ fn lent_params(pool: &InternPool, env: &dyn ProgramEnv, b: &Body) -> Vec<(u32, L
         }
     }
     let mut out = Vec::new();
+    let mut lent = vec![false; b.local_ty.len()];
     for i in 0..b.len() {
         let Some((l, true)) = (b.tags[i] == Tag::Store)
             .then(|| b.stored_local(i))
@@ -140,7 +143,7 @@ fn lent_params(pool: &InternPool, env: &dyn ProgramEnv, b: &Body) -> Vec<(u32, L
         };
         let Some(v) = b
             .direct_value(b.data[i][1])
-            .filter(|&v| sites[v] && b.tags[v] == Tag::Read)
+            .filter(|&v| b.tags[v] == Tag::Read)
         else {
             continue;
         };
@@ -158,6 +161,17 @@ fn lent_params(pool: &InternPool, env: &dyn ProgramEnv, b: &Body) -> Vec<(u32, L
         }) else {
             continue;
         };
+        // Only the outer argument may retain a LoanBegin after
+        // inlining. A nested borrowed parameter can forward that same
+        // pointer without taking a second loan. Its unique binding
+        // follows the caller's store, so one forward pass suffices.
+        // Never inherit through an ordinary alias or a child pointer.
+        let forwarded =
+            p.proj.is_empty() && matches!(p.root, PlaceRoot::Local(parent) if lent[parent.idx()]);
+        if !sites[v] && !forwarded {
+            continue;
+        }
+        lent[l.idx()] = true;
         let pointer = p.proj.len() - usize::from(dyn_receiver(pool, env, b, v).is_some());
         out.push((l.raw(), (p.root, p.proj[..pointer].to_vec())));
     }

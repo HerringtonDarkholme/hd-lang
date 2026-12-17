@@ -2,76 +2,122 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $rotate (param $perm i32) (param $r i32) (local $t0 i32) (local $value'1 i32) (local $key i32) (local $value'2 i64)
+  (func $rotate (param $perm i32) (param $r i32) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $key i32) (local $value'2 i64)
     ;; 7 |     for i in 0..r:
-    i32.const 0
+    local.get $perm
+    i32.load $heap offset=8
     local.set $t0
-    loop
-      block
+    local.get $perm
+    i32.load $heap
+    local.set $perm
+    local.get $r
+    local.get $t0
+    i32.lt_u
+    if
+      loop
         block
-          local.get $t0
-          local.get $r
-          i32.ge_u
-          br_if 0
-          local.get $t0
-          local.tee $value'1
-          i32.const 1
-          i32.add
-          local.set $t0
+          block
+            local.get $t1
+            local.get $r
+            i32.ge_u
+            br_if 0
+            local.get $t1
+            local.tee $value'1
+            i32.const 1
+            i32.add
+            local.set $t1
     ;; 8 |         perm[i] = perm[i + 1]
-          local.get $value'1
-          i32.const 1
-          i32.add
-          local.tee $key
-          local.get $perm
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            i32.const 159 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 178 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $perm
-          i32.load $heap
-          local.get $key
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          local.set $value'2
-          local.get $value'1
-          local.get $perm
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            i32.const 159 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 178 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $perm
-          i32.load $heap
-          local.get $value'1
-          i32.const 8
-          i32.mul
-          i32.add
-          local.get $value'2
-          i64.store $heap
+            local.get $value'1
+            i32.const 1
+            i32.add
+            local.set $key
+            local.get $perm
+            local.get $key
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.load $heap
+            local.set $value'2
+            local.get $perm
+            local.get $value'1
+            i32.const 8
+            i32.mul
+            i32.add
+            local.get $value'2
+            i64.store $heap
     ;; 7 |     for i in 0..r:
-          br 1
+            br 1
+          end
+          block
+            return
+          end
         end
-        block
-          return
-        end
+        br 0
       end
-      br 0
+    else
+      loop
+        block
+          block
+            local.get $t1
+            local.get $r
+            i32.ge_u
+            br_if 0
+            local.get $t1
+            local.tee $value'1
+            i32.const 1
+            i32.add
+            local.set $t1
+    ;; 8 |         perm[i] = perm[i + 1]
+            local.get $value'1
+            i32.const 1
+            i32.add
+            local.tee $key
+            local.get $t0
+            i32.ge_u
+            if
+              i32.const 159 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 178 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $perm
+            local.get $key
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.load $heap
+            local.set $value'2
+            local.get $value'1
+            local.get $t0
+            i32.ge_u
+            if
+              i32.const 159 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 178 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $perm
+            local.get $value'1
+            i32.const 8
+            i32.mul
+            i32.add
+            local.get $value'2
+            i64.store $heap
+    ;; 7 |     for i in 0..r:
+            br 1
+          end
+          block
+            return
+          end
+        end
+        br 0
+      end
     end
   )
 )

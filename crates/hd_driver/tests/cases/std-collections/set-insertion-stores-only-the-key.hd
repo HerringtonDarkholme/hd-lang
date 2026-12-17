@@ -1,11 +1,8 @@
 # @dump: wat
 # @build: release | wasmtime release
-# @helper: std/collections.map/impl[K, V] Map[K, V] #2.insert_entry
-# @helper: std/collections.map/impl[K, V] Map[K, V] #2.insert
-# expected: borrowed integer hashing still calls hash_key and spills the key
-# to an addressable stack slot instead of inlining the scalar hash (#3069).
-# expected: Set insertion passes only its key to the map's `insert`; the entry
-# payload has no boolean value parameter or store.
+# @helper: std/collections.set/impl[T < Eq & Hash] Set[T].insert
+# expected: the map assignment contains the scalar hash and probe.
+# Set passes only its key. There is no boolean payload parameter or store.
 use std.collections.Set
 
 fn add(values: &mut Set[usize], value: usize) -> bool:

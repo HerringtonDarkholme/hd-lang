@@ -1,0 +1,76 @@
+# @dump: functions stdout
+# @build: release
+# A user walker reads a different fact for each field (#3185).
+use std.meta.{Structure, Walker, Field, Variant, annotate}
+@annotate::[i64](.Field)
+struct Weight:
+    factor: i64
+
+let evaluations = +0
+
+struct Marker: pass
+
+fn stamp() -> Marker:
+    evaluations += 1
+    Marker {}
+
+trait Weigh:
+    fn weight(&self) -> i64
+
+impl Weigh for i64:
+    fn weight(&self) -> i64:
+        *self
+
+struct Weigher[S]:
+    total: i64
+
+impl[S] Walker[S] for Weigher[S]:
+    type Error = never
+    fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
+        .Ok(())
+    fn member[F < Weigh](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+        factor := match h.info.facts.find::[Weight]():
+            .Some(w) => w.factor
+            .None => 1
+        self.total += value.weight() * factor
+        .Ok(())
+
+impl[T] Weigh for T by Structure:
+    fn weight(&self) -> i64:
+        let mut w = Weigher::[T] { total: 0 }
+        _ := Structure::walk(self, &mut w)
+        w.total
+
+struct Row:
+    a: i64
+    b: i64
+    c: i64
+    d: i64
+    e: i64
+
+impl Weigh for Row by Structure:
+    a = [Weight { factor: 2 }]
+    b = [Weight { factor: 3 }]
+    c = [Weight { factor: 4 }]
+    d = [Weight { factor: 5 }]
+    # Even after folding Weight, the unrelated initializer must run once.
+    e = [Weight { factor: 6 }, stamp()]
+
+# These outer layers have no facts. Their shared receiver should
+# inline after the unused handles are removed from the price.
+@derive(Weigh)
+struct Envelope:
+    row: Row
+
+@derive(Weigh)
+enum Choice:
+    Left(Envelope)
+    Right(Envelope)
+
+pub fn main() -> void $ Console:
+    row := Row { a: 1, b: 2, c: 3, d: 4, e: 5 }
+    println(row.weight())
+    println(row.weight())
+    choice := Choice.Right(Envelope { row: row })
+    println(choice.weight())
+    println(evaluations)

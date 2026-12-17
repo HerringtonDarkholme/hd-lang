@@ -185,6 +185,7 @@ impl Sample for crate::module::Site {
         Self {
             at: s(seed),
             tail: s(seed + 1),
+            fresh_release: s(seed + 2),
         }
     }
 }

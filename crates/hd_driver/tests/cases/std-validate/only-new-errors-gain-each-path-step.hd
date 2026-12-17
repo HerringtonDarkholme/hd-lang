@@ -1,0 +1,41 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# Each path is built in reverse when a visit reports an error. A sibling
+# with no errors adds nothing. A definition error replaces earlier issues.
+use std.meta.Structure
+use std.validate.{Validate, ValidationContext, range}
+
+struct Leaf:
+    n: i32
+
+impl Validate for Leaf by Structure:
+    fn record(&self, context: &mut ValidationContext) -> void:
+        if self.n < 0:
+            context.reject("a", "first")
+            context.reject("b", "second")
+
+struct Batch:
+    leaves: List[Leaf]
+
+impl Validate for Batch by Structure
+
+struct Bad:
+    before: Leaf
+    broken: i32
+    after: Leaf
+
+impl Validate for Bad by Structure:
+    broken = [range(+4, +1)]
+
+pub fn main() -> void $ Console:
+    batch := Batch { leaves: [Leaf { n: -1 }, Leaf { n: 1 }, Leaf { n: -2 }] }
+    println(batch.validated().err().expect("violations").to_string())
+    bad := Bad { before: Leaf { n: -1 }, broken: 3, after: Leaf { n: -2 } }
+    match bad.validated():
+        .Err(.Definition(path, reason)) =>
+            println(reason)
+            println(path.len())
+            match path[0]:
+                .Field(member) => println(member.name)
+                _ => println("wrong step")
+        _ => println("missing definition error")

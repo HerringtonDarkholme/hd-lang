@@ -4,17 +4,17 @@
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut List[u32]]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut List[u32]]" (param i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Map[u32, *mut List[u32]]]" (func $"release_value[Map[u32, *mut List[u32]]]" (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u32]" (func $"impl[T] List[T].reserve_for[u32]" (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $alignment i32) (local $t1 i64) (local $t0 i32)
+  (func $main (local $g i32) (local $hash i32) (local $index'1 i32) (local $t1 i32) (local $alignment i32) (local $x i64) (local $t0 i32) (local $t3 i32) (local $y i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $at i32) (local $entry i32) (local $index'2 i32) (local $found_hash i32) (local $found i32) (local $t2 i32)
     ;; 11 |     let mut children: Map[u32, *mut List[u32]] = {}
     global.get $stack
     global.get $stack_limit
@@ -33,32 +33,32 @@
     i32.const 0
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]"
-    local.set $t1
+    local.set $x
     local.set $alignment
-    local.set $t2
-    local.set $t3
-    local.set $t4
-    local.set $t5
+    local.set $t1
+    local.set $index'1
+    local.set $hash
+    local.set $g
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t5
+    local.get $g
     i32.store $heap offset=8
     local.get $t0
-    local.get $t4
+    local.get $hash
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $index'1
     i32.store $heap offset=24
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=28
     local.get $t0
     local.get $alignment
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $x
     i64.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -96,37 +96,296 @@
     i32.const 32
     i32.const 1
     call $rt:new/class-3
-    local.tee $t2
+    local.tee $t1
     ;; 12 |     children[7] = box::[List[u32]]([])
     local.get $alignment
     i32.store $heap
-    local.get $t2
+    local.get $t1
     i32.const 0
     i32.store $heap offset=4
-    local.get $t2
+    local.get $t1
     i32.const 0
     i32.store $heap offset=8
-    local.get $t2
+    local.get $t1
     i32.const 1
     i32.store $heap offset=12
-    local.get $t2
+    local.get $t1
     i32.const 1
     i32.store $heap offset=16
-    local.get $t2
+    local.get $t1
     i32.const 1
     i32.store $heap offset=20
-    local.get $t2
+    local.get $t1
     i32.const 1
     i32.store $heap offset=24
-    local.get $t2
+    local.get $t1
     i32.const 1
     i32.store $heap offset=28
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 7
-    local.get $t2
-    call $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut List[u32]]"
+    block
+      local.get $t0
+      i32.load $heap offset=32
+      local.get $t0
+      i32.load $heap offset=24
+      i32.eq
+      if
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]"
+      end
+      local.get $t0
+      i32.load $heap offset=24
+      i32.const 2
+      i32.shr_u
+      i32.const 1
+      i32.sub
+      local.set $alignment
+      local.get $t0
+      i32.load $heap offset=24
+      local.set $index'1
+      local.get $t0
+      i32.load $heap offset=8
+      local.get $index'1
+      i32.const 12
+      i32.mul
+      i32.add
+      local.set $index'1
+      i64.const -4563226453097033507
+      i64.const 7
+      local.get $t0
+      i64.load $heap offset=16
+      i64.xor
+      local.set $x
+      local.set $y
+      local.get $x
+      i64.const 4294967295
+      i64.and
+      local.tee $lx
+      local.get $y
+      i64.const 4294967295
+      i64.and
+      local.tee $ly
+      local.get $x
+      i64.const 32
+      i64.shr_u
+      local.set $x
+      local.get $y
+      i64.const 32
+      i64.shr_u
+      local.set $y
+      i64.mul
+      local.set $ll
+      local.get $lx
+      local.get $y
+      i64.mul
+      local.set $lx
+      local.get $x
+      local.get $ly
+      i64.mul
+      local.get $x
+      local.get $y
+      i64.mul
+      local.set $x
+      local.get $lx
+      i64.xor
+      local.tee $y
+      local.get $x
+      local.get $ll
+      i64.xor
+      local.set $x
+      i64.const 32
+      i64.shr_u
+      local.set $lx
+      local.get $x
+      local.get $lx
+      local.get $y
+      i64.const 32
+      i64.shl
+      i64.or
+      i64.xor
+      i32.wrap_i64
+      local.tee $hash
+      i32.const 127
+      i32.and
+      i64.extend_i32_u
+      i64.const 72340172838076673
+      i64.mul
+      local.set $x
+      local.get $hash
+      i32.const 7
+      i32.shr_u
+      local.get $alignment
+      i32.and
+      local.set $g
+      loop
+        local.get $index'1
+        local.get $g
+        i32.const 40
+        i32.mul
+        i32.add
+        local.tee $at
+        i64.load $heap
+        local.tee $y
+        local.get $x
+        i64.xor
+        local.tee $lx
+        i64.const 72340172838076673
+        i64.sub
+        local.get $lx
+        i64.const -1
+        i64.xor
+        i64.and
+        i64.const -9187201950435737472
+        i64.and
+        local.set $lx
+        block
+          local.get $at
+          i32.const 8
+          i32.add
+          local.set $t2
+          loop
+            local.get $lx
+            i64.const 0
+            i64.ne
+            i32.eqz
+            br_if 1
+            local.get $t2
+            local.get $lx
+            i64.ctz
+            i32.wrap_i64
+            i32.const 3
+            i32.shr_u
+            i32.const 4
+            i32.mul
+            i32.add
+            i32.load $heap
+            local.set $index'2
+            local.get $t0
+            i32.load $heap offset=8
+            local.get $index'2
+            i32.const 12
+            i32.mul
+            i32.add
+            local.set $index'2
+            block
+              local.get $index'2
+              i32.load $heap
+              i32.eqz
+              br_if 0
+              local.get $index'2
+              i32.const 8
+              i32.add
+              local.get $index'2
+              i32.load $heap offset=4
+              local.set $found_hash
+              local.set $found
+              local.get $found_hash
+              local.get $hash
+              i32.eq
+              if
+                local.get $found
+                i32.load $heap
+                i32.const 7
+                i32.eq
+                if
+                  local.get $index'2
+                  i32.load $heap
+                  local.get $index'2
+                  local.get $t1
+                  i32.store $heap
+                  local.set $t3
+                  br 6
+                end
+              end
+            end
+            local.get $lx
+            local.get $lx
+            i64.const 1
+            i64.sub
+            i64.and
+            local.set $lx
+            br 0
+          end
+        end
+        local.get $y
+        i64.const -9187201950435737472
+        i64.and
+        local.tee $y
+        i64.const 0
+        i64.ne
+        if
+          local.get $y
+          i64.ctz
+          i32.wrap_i64
+          i32.const 3
+          i32.shr_u
+          local.set $alignment
+          local.get $t0
+          i32.load $heap offset=32
+          local.tee $entry
+          local.set $index'1
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $index'1
+          i32.const 12
+          i32.mul
+          i32.add
+          local.tee $index'1
+          local.get $t1
+          i32.store $heap
+          local.get $index'1
+          local.get $hash
+          i32.store $heap offset=4
+          local.get $index'1
+          i32.const 7
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $entry
+          i32.const 1
+          i32.add
+          i32.store $heap offset=32
+          local.get $at
+          local.get $alignment
+          i32.add
+          local.get $hash
+          i32.const 127
+          i32.and
+          i32.store8 $heap
+          local.get $at
+          local.get $alignment
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $entry
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=28
+          i32.const 1
+          i32.add
+          i32.store $heap offset=28
+          br 2
+        end
+        local.get $g
+        i32.const 1
+        i32.add
+        local.get $alignment
+        i32.and
+        local.set $g
+        br 0
+      end
+    end
+    local.get $t3
+    if
+      local.get $t3
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t3
+        call $rt:release_ref
+      end
+    end
     ;; 13 |     push_one(&children)
     local.get $t0
     i32.const 8
@@ -145,7 +404,7 @@
   (func $push_one (param $children i32) (local $size i32)
     ;; 8 |     children[&7].push(1)
     local.get $children
-    i32.const 556 ;; &bytes[4]
+    i32.const 528 ;; &bytes[4]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]"
     i32.load $heap
     local.tee $children
@@ -175,7 +434,7 @@
       if
         i32.const 48 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 560 ;; &"collection capacity does not fit the address space"
+        i32.const 532 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 1
         call_indirect $table0 (param i32 i32 i32 i32)

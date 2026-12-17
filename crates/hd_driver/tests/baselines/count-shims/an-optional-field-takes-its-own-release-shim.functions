@@ -14,6 +14,7 @@ app/main/person#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/rt.alloc/release_known_acyclic#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [app.main.Person]
 std/rt.alloc/release_value#0 [app.main.Repo]
@@ -33,8 +34,9 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:str
-rt:release_ref
+rt:release_ref#0
 rt:release_drain
+rt:release_ref#1
 rt:fmt_u64
 rt:hd:Console/write_sync
 rt:leb_get

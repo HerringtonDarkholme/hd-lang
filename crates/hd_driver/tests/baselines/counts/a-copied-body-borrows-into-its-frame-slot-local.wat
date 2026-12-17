@@ -4,10 +4,11 @@
   (import "fixture" "copy_clone[string]" (func $"copy_clone[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "parse_integer" (func $parse_integer (param i32 i32 i64 i64) (result i32 i32 i32 i64)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -88,7 +89,7 @@
     i32.ge_u
     if
       local.get $value.0
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     block
       block
@@ -193,11 +194,15 @@
         local.set $t2
     ;; 48 |         length += replaced(text)
         local.get $provider1
-        global.get $heap_floor
-        i32.ge_u
         if
           local.get $provider1
-          call $retain
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          if
+            local.get $provider1
+            call $retain_known
+          end
         end
         local.get $t0
         i64.const 0
@@ -224,7 +229,7 @@
         i32.ge_u
         if
           local.get $provider1.vtable
-          call $rt:release_ref
+          call $rt:release_ref'1
         end
         local.get $t0
         i32.load $heap offset=12
@@ -236,7 +241,7 @@
         i32.ge_u
         if
           local.get $value.1
-          call $rt:release_ref
+          call $rt:release_ref'1
         end
         local.get $length
         local.get $provider1.vtable
@@ -279,7 +284,7 @@
     i32.ge_u
     if
       local.get $provider1
-      call $rt:release_ref
+      call $rt:release_ref'2
     end
     i64.const 4
     local.tee $t2
@@ -443,7 +448,7 @@
     i32.ge_u
     if
       local.get $t5
-      call $rt:release_ref
+      call $rt:release_ref'2
     end
     local.get $t0
     i32.const 48
@@ -540,7 +545,7 @@
     i32.ge_u
     if
       local.get $text.0
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     ;; 34 |     view := identity(&mut value)
     local.get $t0
@@ -555,7 +560,7 @@
     i32.ge_u
     if
       local.get $text.1
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     local.get $text.0
     local.get $t0

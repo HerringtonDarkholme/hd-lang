@@ -49,8 +49,9 @@ fn u32_of(x: usize) -> u32 {
     u32::try_from(x).unwrap_or(NONE)
 }
 
-pub fn run(f: &mut Func, arity: &Arity) -> bool {
-    let n = f.params.len() + f.locals.len();
+pub(super) mod strides;
+
+fn innermost(f: &Func) -> Vec<(usize, usize)> {
     // Innermost loops: a `loop` with no `loop` before its `end`. `open`
     // holds each open construct and whether it is a loop with none
     // inside yet; `outer` the open loops' places in it.
@@ -75,6 +76,12 @@ pub fn run(f: &mut Func, arity: &Arity) -> bool {
             }
         }
     }
+    loops
+}
+
+pub fn run(f: &mut Func, arity: &Arity) -> bool {
+    let loops = innermost(f);
+    let n = f.params.len() + f.locals.len();
     // Per loop: `written[x] == at` when loop `at` writes local `x`;
     // `reads[x]` its reads of `x` there, and `hits[x]` those that are a
     // base, with their least offset, each stamped with the loop.

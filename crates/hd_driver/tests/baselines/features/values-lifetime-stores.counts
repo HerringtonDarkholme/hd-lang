@@ -14,16 +14,22 @@ fn remember['a](seen: &mut List[&'a User], u: &'a User) -> void:
 fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
     by[u.name] = u
 > app/main/index
+>   retain string (second owner)
+>   release string (last use)
 >   retain string (stored)
 
 fn total(a: User, b: User) -> usize:
     let mut seen: List[&User] = []
+> app/main/total
+>   release Map[string, &app.main.User] (last use)
     remember(&mut seen, &a)
     remember(&mut seen, &b)
     let mut by: Map[string, &User] = {}
     index(&mut by, &a)
-> app/main/total
 >   retain string (conservative: copy read)
+>   retain string (second owner)
+>   release string (last use)
+>   release string (last use)
     seen[0].name.len() + seen[1].name.len() + by.len()
 >   release app.main.User [name.0] (last use)
->   release app.main.User [name.0] (last use)
+>   release counted reference (last use)

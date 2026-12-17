@@ -810,13 +810,17 @@ impl<'a> Signs<'a> {
             PrimOp::Add => t.fit(x.lo + y.lo, x.hi + y.hi),
             PrimOp::Sub => t.fit(x.lo - y.hi, x.hi - y.lo),
             PrimOp::Neg => t.fit(-x.hi, -x.lo),
+            // Like LLVM ConstantRange::multiply, widen the endpoints.
+            // A u64 product can still exceed signed i128. Saturation
+            // stays outside every hd integer range, so fit returns the
+            // full type just as it would for the exact wide product.
             PrimOp::Mul if self.same(ops) => {
-                let (a, c) = (x.lo * x.lo, x.hi * x.hi);
+                let (a, c) = (x.lo.saturating_mul(x.lo), x.hi.saturating_mul(x.hi));
                 let lo = if x.lo <= 0 && x.hi >= 0 { 0 } else { a.min(c) };
                 t.fit(lo, a.max(c))
             }
             PrimOp::Mul => {
-                let (lo, hi) = corners(&|a, c| a * c);
+                let (lo, hi) = corners(&i128::saturating_mul);
                 t.fit(lo, hi)
             }
             // Below the divisor's magnitude, with the dividend's sign.

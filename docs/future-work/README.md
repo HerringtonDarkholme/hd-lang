@@ -21,7 +21,9 @@ Better native performance is a goal; its route (wasm2c and clang, or
 emitting C directly) is not chosen yet. Lowered TIR
 ([docs/compiler/tir-v2.md](../compiler/tir-v2.md#lowered-tir-what-a-backend-reads))
 is what a backend reads. Not planned: a general-purpose IR optimizer in
-hd; direct TLS streams.
+hd; direct TLS streams; compile-time evaluation (`const fn` or `comptime`),
+which measured no gain that folding constant facts and inlining derived
+walks can't reach (#3186).
 
 The compiler's design is in
 [docs/compiler/ARCHITECTURE.md](../compiler/ARCHITECTURE.md). Built

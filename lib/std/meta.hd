@@ -214,8 +214,11 @@ impl Facts:
     ## Returns a reference to the fact whose concrete type is `F`, or `.None`.
     ## See [annot.structure.find-exact](../../spec/lang/14-annotations.md#r-annot.structure.find-exact).
     pub fn find_ref[F < Inspectable](&self) -> (&F)?:
-        for item in self.items.iter():
-            match item.downcast_ref::[F]():
+        # Returning a borrow through ListIter makes its cursor escape
+        # in dev builds. Borrow from the list itself instead.
+        # cost: one linear scan, no heap allocation for the cursor.
+        for i in 0..self.items.len():
+            match self.items[i].downcast_ref::[F]():
                 .Some(found) => return .Some(found)
                 .None => pass
         .None

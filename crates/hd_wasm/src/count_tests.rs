@@ -57,11 +57,15 @@ enum Kind {
 }
 
 fn kind(f: &Func, ins: &Ins, c: Counts) -> Option<Kind> {
-    let Ins::Call(id, _) = ins else {
+    let Ins::Call(id, site) = ins else {
         return None;
     };
     match &*f.symbol(*id) {
         Sym::Helper(Helper::RetainKnown) if !c.known_inlined => Some(Kind::KnownRetain),
+        // A locally allocated buffer can only join null or EMPTY below
+        // HeapFloor. Keep its original cheap guard and let the known
+        // helper read the count just once, including on the last release.
+        Sym::Helper(Helper::ReleaseKnown) if site.fresh_release => Some(Kind::Other),
         Sym::Helper(Helper::ReleaseKnown) if !c.known_inlined => Some(Kind::KnownRelease),
         Sym::Helper(Helper::ReleaseRef) => Some(Kind::Other),
         Sym::Inst(i) if *i == c.retain => Some(Kind::Other),
@@ -92,11 +96,31 @@ pub fn lower_with_work(f: &mut Func, c: Counts, visit: &mut impl FnMut()) -> boo
         f.op(I::End);
     };
     let mut operand_local = None;
+    let mut loop_depth = 0usize;
     f.replay(|f, _, ins| {
         visit();
         f.at = ins.call_anchor();
-        let Some(form) = kind(f, &ins, c) else {
+        // Keep the cold caller's guard and layout. In a loop the fresh
+        // allocation is the common path. Avoid repeating the heap-floor
+        // test and let release_known handle null and EMPTY. Checked builds
+        // keep reporting skipped calls at the original site.
+        let direct = c.known_inlined
+            && loop_depth != 0
+            && matches!(ins, Ins::Call(_, site) if site.fresh_release);
+        let Some(form) = kind(f, &ins, c).filter(|_| !direct) else {
             match &ins {
+                Ins::Op(I::Loop(_)) => {
+                    loop_depth += 1;
+                    operand_local = None;
+                }
+                Ins::Op(I::Block(_) | I::If(_)) if loop_depth != 0 => {
+                    loop_depth += 1;
+                    operand_local = None;
+                }
+                Ins::Op(I::End) => {
+                    loop_depth = loop_depth.saturating_sub(1);
+                    operand_local = None;
+                }
                 Ins::Op(I::LocalGet(local) | I::LocalTee(local)) => operand_local = Some(*local),
                 // This dependency emits no instruction and cannot change
                 // a local or the top stack value.

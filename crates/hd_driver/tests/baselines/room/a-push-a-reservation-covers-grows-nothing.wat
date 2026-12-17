@@ -1049,7 +1049,7 @@
     i32.ge_u
     if
       local.get $text.0'4
-      call $rt:release_ref'2
+      call $rt:release_ref'1
     end
     ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
     i32.const 5
@@ -2020,7 +2020,7 @@
     i32.ge_u
     if
       local.get $t12
-      call $rt:release_ref'2
+      call $rt:release_ref'1
     end
     local.get $t0
     i32.const 368

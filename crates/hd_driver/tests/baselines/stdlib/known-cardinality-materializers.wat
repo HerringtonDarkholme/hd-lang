@@ -528,7 +528,7 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 1161 ;; &"chunks: size must be positive"
+      i32.const 1134 ;; &"chunks: size must be positive"
       i32.const 29
       i32.const 9
       call_indirect $table0 (param i32 i32)
@@ -847,7 +847,7 @@
         if
           i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 961 ;; &"list index out of bounds"
+          i32.const 934 ;; &"list index out of bounds"
           i32.const 24
           i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -1015,7 +1015,7 @@
         if
           i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 961 ;; &"list index out of bounds"
+          i32.const 934 ;; &"list index out of bounds"
           i32.const 24
           i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -1036,7 +1036,7 @@
         if
           i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 961 ;; &"list index out of bounds"
+          i32.const 934 ;; &"list index out of bounds"
           i32.const 24
           i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -1165,7 +1165,7 @@
       end
       i32.const 690 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 1421 ;; &"list slice out of bounds"
+      i32.const 1394 ;; &"list slice out of bounds"
       i32.const 24
       i32.const 10
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1231,7 +1231,7 @@
         if
           i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 961 ;; &"list index out of bounds"
+          i32.const 934 ;; &"list index out of bounds"
           i32.const 24
           i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -1977,7 +1977,7 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 1432 ;; &"chunks: size must be positive"
+      i32.const 1405 ;; &"chunks: size must be positive"
       i32.const 29
       i32.const 9
       call_indirect $table0 (param i32 i32)
@@ -2254,7 +2254,7 @@
         if
           i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1232 ;; &"list index out of bounds"
+          i32.const 1205 ;; &"list index out of bounds"
           i32.const 24
           i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -2384,7 +2384,7 @@
         if
           i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1232 ;; &"list index out of bounds"
+          i32.const 1205 ;; &"list index out of bounds"
           i32.const 24
           i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -2405,7 +2405,7 @@
         if
           i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1232 ;; &"list index out of bounds"
+          i32.const 1205 ;; &"list index out of bounds"
           i32.const 24
           i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -2534,7 +2534,7 @@
       end
       i32.const 690 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 1853 ;; &"list slice out of bounds"
+      i32.const 1826 ;; &"list slice out of bounds"
       i32.const 24
       i32.const 10
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2562,7 +2562,7 @@
         if
           i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1232 ;; &"list index out of bounds"
+          i32.const 1205 ;; &"list index out of bounds"
           i32.const 24
           i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)

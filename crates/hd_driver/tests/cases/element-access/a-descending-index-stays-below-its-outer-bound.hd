@@ -1,0 +1,24 @@
+# @dump: stdout wat
+# @build: wasmtime release
+# #3187: the predecessor and current index share one address recurrence.
+# Both are in bounds. At loop exit only the current index is in bounds.
+use std.meta.inline
+
+@inline(.Never)
+# subject
+fn shift(items: &mut List[i32]) -> void:
+    for i in 1..items.len():
+        key := items[i]
+        let j: usize = i
+        while j > 0:
+            if items[j - 1] <= key:
+                break
+            items[j] = items[j - 1]
+            j = j - 1
+        items[j] = key
+
+pub fn main() -> void $ Console:
+    let mut items: List[i32] = [3, 2, 1, 4, 2]
+    shift(&mut items)
+    for value in items:
+        println(value)

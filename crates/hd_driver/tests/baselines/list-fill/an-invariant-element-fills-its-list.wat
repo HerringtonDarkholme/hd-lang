@@ -10,12 +10,14 @@
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_spilled'4" (func $rt:release_spilled'4 (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[Point]" (func $"impl[T] List[T].reserve_for[Point]" (param i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
@@ -711,11 +713,15 @@
     local.get $t0
     i32.load $heap offset=88
     local.get $s.0
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $s.0
-      call $retain
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $s.0
+        call $retain_known
+      end
     end
     local.get $s.0
     i32.const 3
@@ -735,7 +741,7 @@
     i32.ge_u
     if
       local.get $s.0
-      call $rt:release_ref
+      call $rt:release_ref'1
     end
     local.tee $s.0
     call $rt:release_spilled'2
@@ -2004,7 +2010,7 @@
     i32.ge_u
     if
       local.get $s.0
-      call $rt:release_ref
+      call $rt:release_ref'2
     end
     local.get $alignment
     local.get $capacity'1
@@ -2192,7 +2198,7 @@
         i32.ge_u
         if
           local.get $xs.buffer.capacity
-          call $rt:release_ref
+          call $rt:release_ref'2
         end
         br 0
       end

@@ -5,8 +5,8 @@ mod tests {
     use wasm_encoder::BlockType;
 
     const MARKED: Site = Site {
-        at: None,
         tail: true,
+        ..Site::at(None)
     };
 
     /// Lowers `body`, in a function of one `i64` result whose marked

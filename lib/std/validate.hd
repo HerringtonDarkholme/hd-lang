@@ -1,7 +1,7 @@
 ## Validation of values after decoding or construction.
 
 # std.validate: value validation after decoding or construction.
-use std.meta.annotate
+use std.meta.{annotate, inline}
 use std.collections.{Set, Deque}
 use std.ops.Fn
 use std.hash.Hash
@@ -18,10 +18,7 @@ pub enum PathStep:
     Index(value: usize)
     Key(name: string)
 
-# A step of the path being visited. A member step holds the member's
-# handle, which the compiler builds once in static data, so entering a
-# member copies one address and allocates nothing; `copy_path` copies the
-# `Member` only when an issue records the path.
+# Materialized only for a member or element that produced an error.
 enum ValidationPathStep:
     Field(field: *dyn PathField)
     Index(value: usize)
@@ -89,55 +86,60 @@ fn format_issues(issues: &List[Violation], truncated: bool) -> string:
 
 ## Mutable state passed to record-level validation callbacks.
 pub struct ValidationContext:
-    path: List[ValidationPathStep]
     found: List[Violation]
-    limit: usize
+    remaining: usize
     truncated: bool
-    definition_path: List[PathStep]?
+    definition_path: List[PathStep]
     definition_reason: string?
 
 impl ValidationContext:
     ## Records one value problem at the current path.
     pub fn reject(&mut self, code: string, message: string) -> void:
-        if self.definition_reason.is_some() || self.found.len() >= self.limit:
+        if self.remaining == 0:
             return
-        path := copy_path(&self.path)
-        self.found.push(Violation { path: path, problem: Problem { code: code, message: message } })
+        self.remaining -= 1
+        self.found.push(Violation { path: [], problem: Problem { code: code, message: message } })
 
     fn definition(&mut self, reason: string) -> void:
         if self.definition_reason.is_none():
-            path := copy_path(&self.path)
-            self.definition_path = .Some(path)
+            self.remaining = 0
             self.definition_reason = .Some(reason)
 
     fn begin(&mut self) -> bool:
-        if self.definition_reason.is_some():
-            return false
-        if self.found.len() < self.limit:
+        if self.remaining != 0:
             return true
-        self.truncated = true
+        if self.definition_reason.is_none():
+            self.truncated = true
         false
 
-    fn push(&mut self, step: ValidationPathStep) -> void:
-        self.path.push(step)
+    # A definition error ends collection and supersedes previous issues.
+    # Include it in the count so only its own ancestors extend its path.
+    @inline(.Always)
+    fn path_count(&self) -> usize:
+        if self.definition_reason.is_some(): self.found.len() + 1 else: self.found.len()
 
-    fn pop(&mut self) -> void:
-        _ := self.path.pop()
+    # As in serde_path_to_error, materialize paths from leaf to root.
+    # cost: one append per reported step, then one reversal per path.
+    fn attach(&mut self, start: usize, step: ValidationPathStep) -> void:
+        if self.definition_reason.is_some():
+            self.definition_path.push(copy_step(&step))
+            return
+        for i in start..self.found.len():
+            self.found[i].path.push(copy_step(&step))
 
     fn finish(self) -> Result[void, ValidationError]:
         match self.definition_reason:
-            .Some(reason) => .Err(.Definition(self.definition_path.unwrap_or([]), reason))
+            .Some(reason) =>
+                let mut path = self.definition_path
+                path.reverse()
+                .Err(.Definition(path, reason))
             .None =>
-                if self.found.is_empty(): .Ok(()) else: .Err(.Invalid(self.found, self.truncated))
-
-fn copy_path(path: &List[ValidationPathStep]) -> List[PathStep]:
-    let mut copied: List[PathStep] = []
-    let index: usize = 0
-    while index < path.len():
-        step := copy_step(&path[index])
-        copied.push(step)
-        index = index + 1
-    copied
+                if self.found.is_empty():
+                    return .Ok(())
+                let mut issues = self.found
+                for issue in &mut issues:
+                    issue.path.reverse()
+                .Err(.Invalid(issues, self.truncated))
 
 fn copy_step(step: &ValidationPathStep) -> PathStep:
     match step:
@@ -175,11 +177,10 @@ pub trait Validate < Inspectable:
         if max_errors == 0:
             return .Err(.Definition([], "max_errors must be positive"))
         let mut context = ValidationContext {
-            path: [],
             found: [],
-            limit: max_errors,
+            remaining: max_errors,
             truncated: false,
-            definition_path: .None,
+            definition_path: [],
             definition_reason: .None,
         }
         visit_value(&self, &mut context)
@@ -200,9 +201,11 @@ pub trait Validate < Inspectable:
         .None
     fn path_name(&self) -> string?:
         .None
+    @inline(.Always)
     fn apply_attached[S](&self, field: Field[S, Self], context: &mut ValidationContext) -> void:
-        apply_member_facts(self, field, context)
+        apply_member_facts(self, &field.info.facts, context)
 
+@inline(.Always)
 fn visit_value[F < Validate](value: &F, context: &mut ValidationContext) -> void:
     if !context.begin():
         return
@@ -252,10 +255,11 @@ impl['a, S] Walker[S] for ValidationWalker[S, 'a]:
         self.member(field, items)
 
     fn member[F < Validate](&mut self, field: Field[S, F], value: &F) -> Result[void, never]:
-        self.context.push(.Field(field))
+        start := self.context.path_count()
         value.apply_attached(field, self.context)
         visit_value(value, self.context)
-        self.context.pop()
+        if start != self.context.path_count():
+            self.context.attach(start, .Field(field))
         .Ok(())
 
 struct ValidationEqualWalker[S, 'a]:
@@ -337,9 +341,10 @@ impl[T < Validate] Validate for List[T]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         let index: usize = 0
         for value in self:
-            context.push(.Index(index))
+            start := context.path_count()
             visit_value(value, context)
-            context.pop()
+            if start != context.path_count():
+                context.attach(start, .Index(index))
             index = index + 1
 
     fn length_of(&self) -> usize?:
@@ -386,18 +391,20 @@ impl[T < Validate] Validate for Deque[T]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         let index: usize = 0
         for value in self:
-            context.push(.Index(index))
+            start := context.path_count()
             visit_value(value, context)
-            context.pop()
+            if start != context.path_count():
+                context.attach(start, .Index(index))
             index += 1
 
 impl[T < Eq & Hash & Validate] Validate for Set[T]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         let index: usize = 0
         for value in self:
-            context.push(.Index(index))
+            start := context.path_count()
             visit_value(value, context)
-            context.pop()
+            if start != context.path_count():
+                context.attach(start, .Index(index))
             index += 1
 
 impl[T < Validate] Validate for T?:
@@ -434,18 +441,21 @@ impl[T < Validate] Validate for T?:
             .Some(value) => (&value).path_name()
             .None => .None
 
+    @inline(.Always)
     fn apply_attached[S](&self, field: Field[S, T?], context: &mut ValidationContext) -> void:
         match self:
-            .Some(value) => apply_optional_facts(value, field, context)
+            .Some(value) => apply_member_facts(value, &field.info.facts, context)
             .None => pass
 
 impl[K < Eq & Hash & Validate, V < Validate] Validate for Map[K, V]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         for (key, value) in self:
-            context.push(.Key(key.path_name().unwrap_or("<key>")))
+            name := key.path_name().unwrap_or("<key>")
+            start := context.path_count()
             visit_value(key, context)
             visit_value(value, context)
-            context.pop()
+            if start != context.path_count():
+                context.attach(start, .Key(name))
 
     fn length_of(&self) -> usize?:
         .Some(self.len())
@@ -850,99 +860,62 @@ fn valid_bounds[F < Validate](low: &F, high: &F, context: &mut ValidationContext
 fn rule_message(message: string?, fallback: string) -> string:
     message.unwrap_or(fallback)
 
-# Runs a member's rule facts in the order of std-validate.rule.builtin-order.
-# The rule types are distinct, so each lookup that finds one accounts for
-# one more of the member's facts; once all are accounted for, no later
-# lookup can find one, and the lookups stop. A member without facts makes
-# none, and one whose facts are all rules stops at its last rule type.
-fn apply_member_facts[S, F < Validate](
+# Check the rule types in std-validate.rule.builtin-order. A closed
+# call with a direct Facts argument specializes each lookup, including
+# absence. Optional members use the same walk over their present payload.
+fn apply_member_facts[F < Validate](
     value: &F,
-    field: Field[S, F],
+    facts: &Facts,
     context: &mut ValidationContext,
 ) -> void:
-    let left = field.info.facts.items.len()
+    # Unrelated facts keep the count positive. Only an exact match
+    # consumes one fact, so zero means no later lookup can succeed.
+    let left = facts.items.len()
     if left > 0:
-        left = run_fact::[F, Range[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Range[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, Min[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Min[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, Max[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Max[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, Length[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Length[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, MinLength[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, MinLength[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, MaxLength[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, MaxLength[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, ByteLength[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, ByteLength[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, Pattern[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Pattern[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, Email[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Email[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, Url[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Url[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, Uuid[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Uuid[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, OneOf[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, OneOf[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, Unique[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Unique[F]](facts, value, context, left)
     if left > 0:
-        left = run_fact::[F, Check[F]](&field.info.facts, value, context, left)
+        left = run_fact::[F, Check[F]](facts, value, context, left)
 
-# The same for an optional member, whose rule facts target its payload.
-fn apply_optional_facts[S, F < Validate](
-    value: &F,
-    field: Field[S, F?],
-    context: &mut ValidationContext,
-) -> void:
-    let left = field.info.facts.items.len()
-    if left > 0:
-        left = run_fact::[F, Range[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, Min[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, Max[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, Length[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, MinLength[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, MaxLength[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, ByteLength[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, Pattern[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, Email[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, Url[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, Uuid[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, OneOf[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, Unique[F]](&field.info.facts, value, context, left)
-    if left > 0:
-        left = run_fact::[F, Check[F]](&field.info.facts, value, context, left)
-
-# Runs `rule` when the member holds it, and returns how many of the
-# member's facts are still unmatched.
+@inline(.Always)
 fn run_fact[F, R < Inspectable & Rule[F]](
     facts: &Facts,
     value: &F,
     context: &mut ValidationContext,
     left: usize,
 ) -> usize:
-    # cost: one linear scan per existing rule kind (14 kinds), no clones or allocations.
-    for item in facts.items.iter():
-        match item.downcast_ref::[R]():
-            .Some(rule) =>
-                run_rule(rule, value, context)
-                return left - 1
-            .None => pass
-    left
+    # Facts.find_ref preserves the first exact match and lets a closed
+    # walk select the slot without scanning the member's other facts.
+    match facts.find_ref::[R]():
+        .Some(rule) =>
+            run_rule(rule, value, context)
+            left - 1
+        .None => left
 
+@inline(.Always)
 fn run_rule[F, R < Rule[F]](rule: &R, value: &F, context: &mut ValidationContext) -> void:
     if context.begin():
         rule.apply(value, context)

@@ -317,6 +317,12 @@ fn inline_selected_methods_with(
         };
         remaining
     };
+    // cost: one preparation per (method, type arguments, phase). Each
+    // selected call writes one copy of that template into the output.
+    // Price each concrete implementation once per phase. Repeated fields
+    // with the same type share resolution and instantiation, but not places:
+    // fits_call adjusts the local types of each emitted site independently.
+    let mut prepared = hd_base::HashMap::default();
     for call in (0..body.len()).rev() {
         let Some(callee @ Callee::TraitMethod { .. }) = hd_tir::inline::known_call(body, call)
         else {
@@ -328,16 +334,21 @@ fn inline_selected_methods_with(
         let Some((def, args)) = env.impl_target(&callee) else {
             continue;
         };
-        let budget = if shared { usize::MAX } else { remaining };
-        let Some((mut copy, hash, left)) = instance(env, def, args, budget) else {
+        let Some((template, hash)) = prepared.entry((def, args)).or_insert_with(|| {
+            let budget = if shared { usize::MAX } else { remaining };
+            let (mut copy, hash, left) = instance(env, def, args, budget)?;
+            if !shared {
+                remaining = left;
+            }
+            copy.kind = BodyKind::Fn;
+            Some((copy, hash))
+        }) else {
             continue;
         };
-        copy.kind = BodyKind::Fn;
+        let mut copy = template.clone();
+        let hash = *hash;
         if !fits_call(env, body, call, &mut copy) {
             continue;
-        }
-        if !shared {
-            remaining = left;
         }
         sites.push(Site {
             call,

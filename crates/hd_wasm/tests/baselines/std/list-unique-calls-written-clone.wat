@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl[T < Clone & Eq & Hash] List[T].unique[Token]" (param $t7 i32) (result i32 i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t8 i32) (local $t9 i32)
     ;; (no span)
     global.get $stack
@@ -135,9 +135,9 @@
                 i32.sub
                 i32.gt_u
                 if
-                  i32.const 48 ;; &"heap-exhausted"
+                  i32.const 16 ;; &"heap-exhausted"
                   i32.const 14
-                  i32.const 127 ;; &"collection capacity does not fit the address space"
+                  i32.const 95 ;; &"collection capacity does not fit the address space"
                   i32.const 50
                   i32.const 0
                   call_indirect $table0 (param i32 i32 i32 i32)

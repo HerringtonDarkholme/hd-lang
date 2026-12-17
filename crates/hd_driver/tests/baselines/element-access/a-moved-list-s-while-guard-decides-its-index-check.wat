@@ -2786,9 +2786,10 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -3165,7 +3166,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_ref'1
     else
       call $skipped_test
     end
@@ -3246,7 +3247,7 @@
     i32.ge_u
     if
       local.get $decoded.buffer.ptr
-      call $rt:release_ref
+      call $rt:release_ref'1
     else
       call $skipped_test
     end
@@ -3342,7 +3343,7 @@
     i32.ge_u
     if
       local.get $decoded.buffer.capacity
-      call $rt:release_ref
+      call $rt:release_ref'1
     else
       call $skipped_test
     end
@@ -3371,7 +3372,7 @@
     i32.ge_u
     if
       local.get $bytes.buffer.capacity
-      call $rt:release_ref
+      call $rt:release_ref'2
     else
       call $skipped_test
     end
@@ -3462,7 +3463,7 @@
     i32.ge_u
     if
       local.get $bytes.buffer.capacity
-      call $rt:release_ref
+      call $rt:release_ref'2
     else
       call $skipped_test
     end

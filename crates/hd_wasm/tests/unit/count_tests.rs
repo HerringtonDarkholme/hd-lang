@@ -28,6 +28,46 @@ mod tests {
     }
 
     #[test]
+    fn fresh_releases_skip_the_floor_only_in_optimized_loops() {
+        for known_inlined in [false, true] {
+            let mut f = function();
+            let id = f.intern(Sym::Helper(Helper::ReleaseKnown));
+            let release = |f: &mut Func| {
+                f.get(0);
+                f.push(Ins::Call(
+                    id,
+                    Site {
+                        fresh_release: true,
+                        ..Site::at(None)
+                    },
+                ));
+            };
+            release(&mut f);
+            f.op(I::Loop(BlockType::Empty));
+            f.op(I::Block(BlockType::Empty));
+            release(&mut f);
+            f.op(I::End);
+            release(&mut f);
+            f.op(I::End);
+            release(&mut f);
+            let c = Counts {
+                known_inlined,
+                skipped: (!known_inlined).then_some(Hash128(8)),
+                ..config()
+            };
+            assert!(lower(&mut f, c));
+            assert_eq!(guards(&f), if known_inlined { 2 } else { 4 });
+            assert_eq!(
+                f.body
+                    .iter()
+                    .filter(|i| matches!(i, Ins::Call(target, _) if *target == id))
+                    .count(),
+                4
+            );
+        }
+    }
+
+    #[test]
     fn existing_local_producers_and_zero_width_markers_need_no_temporary() {
         for tee in [false, true] {
             let mut f = function();
