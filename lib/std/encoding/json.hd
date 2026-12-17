@@ -26,8 +26,10 @@ use std.encoding.{
 }
 use std.meta.{VariantInfo, Member, Facts, Inspectable}
 use std.rt.{collection_capacity_sum, copy_bytes, store_u8, string_bytes}
-use std.rt.memory.{load_u16, load_u32, load_u64}
 use std.rt.{
+    load_u16,
+    load_u32,
+    load_u64,
     panic_with,
     bytes_len,
     bytes_at,
