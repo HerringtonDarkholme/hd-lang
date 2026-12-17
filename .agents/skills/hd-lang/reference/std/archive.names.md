@@ -2,13 +2,6 @@
 
 The destination checks that `tar` and `zip` share when they unpack entries under a directory.
 
-## Functions
-
-- [`local_parts`](#local_parts)
-- [`rooted`](#rooted)
-- [`under`](#under)
-- [`make_parent`](#make_parent)
-
 <a id="local_parts"></a>
 ## `local_parts`
 

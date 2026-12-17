@@ -2,16 +2,6 @@
 
 Durable steps.
 
-## Structs
-
-- [`Step`](#Step): The fact `@step` attaches to a step function.
-
-## Functions
-
-- [`step`](#step): Makes a `!` function or method a step: each call runs its body as one step named by the function's path, and its parameters and result are `Wire`.
-- [`step_do`](#step_do): Runs `body` as one step named `name`, and returns its result.
-- [`step_key`](#step_key): The key of the running step: the run's id, the step's name and the count of earlier steps of that name in the run, as `RUN/NAME/COUNT`.
-
 <a id="Step"></a>
 ## `Step`
 

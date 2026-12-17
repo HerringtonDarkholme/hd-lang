@@ -1,0 +1,35 @@
+## Tools for the shop.
+
+pub let ANSWER: u32 = 42
+
+pub type Price = i32
+
+pub enum Size:
+    Small
+    Large
+
+pub trait Show:
+    ## The text.
+    fn show(self) -> string
+
+## Use [`Line.new`] to make a line.
+@derive(Eq)
+pub struct Line:
+    pub name: string
+
+impl Show for Line:
+    fn show(self) -> string:
+        self.name
+
+impl Line:
+    ## Makes a line.
+    pub fn new(name: string) -> Line:
+        Line { name: name }
+
+impl Line:
+    ## The price.
+    pub fn price(self) -> i32:
+        +1
+
+pub fn total() -> i32:
+    +0

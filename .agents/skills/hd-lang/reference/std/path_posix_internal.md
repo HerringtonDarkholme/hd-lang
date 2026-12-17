@@ -2,20 +2,6 @@
 
 Pure POSIX path operations, independent of the host's path dialect.
 
-## Functions
-
-- [`is_absolute`](#is_absolute)
-- [`join`](#join)
-- [`parent`](#parent)
-- [`file_name`](#file_name)
-- [`extension`](#extension)
-- [`file_stem`](#file_stem)
-- [`with_extension`](#with_extension)
-- [`normalize`](#normalize)
-- [`strip_prefix`](#strip_prefix)
-- [`relative_to`](#relative_to)
-- [`absolute_at`](#absolute_at)
-
 <a id="is_absolute"></a>
 ## `is_absolute`
 

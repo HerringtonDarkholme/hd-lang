@@ -2,19 +2,6 @@
 
 Zip archives, read through their central directory and written entry by entry.
 
-## Structs
-
-- [`Entry`](#Entry): One entry of the central directory.
-- [`FileOptions`](#FileOptions): How `Writer.start_file!` stores an entry.
-- [`Archive`](#Archive): A zip read through its central directory: any entry can be read, in any order, without reading the others.
-- [`EntryReader`](#EntryReader): The bytes of one entry.
-- [`Writer`](#Writer): A zip written as a stream: each entry's sizes and CRC-32 follow its data, and `finish!` writes the central directory.
-
-## Enums
-
-- [`Method`](#Method): How an entry's bytes are stored: as they are, DEFLATE, or a method this module does not read, by its number.
-- [`ZipError`](#ZipError): Why a zip could not be read or written.
-
 <a id="Method"></a>
 ## `Method`
 
@@ -26,7 +13,7 @@ pub enum Method:
 ```
 
 How an entry's bytes are stored: as they are, DEFLATE, or a method this module does not read, by its number.
-See [std-archive.zip.method](../../../spec/std/archive.md#r-std-archive.zip.method).
+See [std-archive.zip.method](spec/std/archive.md#r-std-archive.zip.method).
 
 <a id="Entry"></a>
 ## `Entry`
@@ -44,17 +31,14 @@ pub struct Entry:
 ```
 
 One entry of the central directory.
-See [std-archive.zip.entry](../../../spec/std/archive.md#r-std-archive.zip.entry).
+See [std-archive.zip.entry](spec/std/archive.md#r-std-archive.zip.entry).
 
-<a id="Entry.is_dir"></a>
-### `Entry.is_dir`
+`impl Entry`
 
-```hd
-pub fn is_dir(&self) -> bool
-```
+<h3 id="Entry.is_dir"><code>pub fn is_dir(&amp;self) -&gt; bool</code></h3>
 
 Whether the entry is a directory: its name ends in `/`.
-See [std-archive.zip.entry](../../../spec/std/archive.md#r-std-archive.zip.entry).
+See [std-archive.zip.entry](spec/std/archive.md#r-std-archive.zip.entry).
 
 <a id="FileOptions"></a>
 ## `FileOptions`
@@ -67,7 +51,7 @@ pub struct FileOptions:
 ```
 
 How `Writer.start_file!` stores an entry. The default is DEFLATE, time 1980-01-01 (zip's earliest) and mode 0o644, so archives are reproducible.
-See [std-archive.zip.file-options](../../../spec/std/archive.md#r-std-archive.zip.file-options).
+See [std-archive.zip.file-options](spec/std/archive.md#r-std-archive.zip.file-options).
 
 <a id="ZipError"></a>
 ## `ZipError`
@@ -87,7 +71,7 @@ pub enum ZipError:
 ```
 
 Why a zip could not be read or written.
-See [std-archive.zip.error](../../../spec/std/archive.md#r-std-archive.zip.error).
+See [std-archive.zip.error](spec/std/archive.md#r-std-archive.zip.error).
 
 <a id="Archive"></a>
 ## `Archive`
@@ -98,77 +82,44 @@ pub struct Archive:
 ```
 
 A zip read through its central directory: any entry can be read, in any order, without reading the others.
-See [std-archive.zip.archive](../../../spec/std/archive.md#r-std-archive.zip.archive).
+See [std-archive.zip.archive](spec/std/archive.md#r-std-archive.zip.archive).
 
-<a id="Archive.new"></a>
-### `Archive.new`
+`impl Archive`
 
-```hd
-pub fn new!(source: *mut dyn ReadAt) -> Result[Archive, ZipError]
-```
+<h3 id="Archive.new"><code>pub fn new!(source: *mut dyn ReadAt) -&gt; Result[Archive, ZipError]</code></h3>
 
 Reads the central directory at the end of `source`.
-See [std-archive.zip.new](../../../spec/std/archive.md#r-std-archive.zip.new).
+See [std-archive.zip.new](spec/std/archive.md#r-std-archive.zip.new).
 
-<a id="Archive.open"></a>
-### `Archive.open`
-
-```hd
-pub fn open!(path: Path) -> Result[Archive, ZipError] $ FsRead
-```
+<h3 id="Archive.open"><code>pub fn open!(path: Path) -&gt; Result[Archive, ZipError] $ FsRead</code></h3>
 
 Opens the zip file at `path`. The file stays open until the archive's `using!` binding ends.
-See [std-archive.zip.open](../../../spec/std/archive.md#r-std-archive.zip.open).
+See [std-archive.zip.open](spec/std/archive.md#r-std-archive.zip.open).
 
-<a id="Archive.entries"></a>
-### `Archive.entries`
-
-```hd
-pub fn entries(&self) -> List[Entry]
-```
+<h3 id="Archive.entries"><code>pub fn entries(&amp;self) -&gt; List[Entry]</code></h3>
 
 The entries, in directory order.
-See [std-archive.zip.entries](../../../spec/std/archive.md#r-std-archive.zip.entries).
+See [std-archive.zip.entries](spec/std/archive.md#r-std-archive.zip.entries).
 
-<a id="Archive.by_name"></a>
-### `Archive.by_name`
-
-```hd
-pub fn by_name(&self, name: string) -> Entry?
-```
+<h3 id="Archive.by_name"><code>pub fn by_name(&amp;self, name: string) -&gt; Entry?</code></h3>
 
 The first entry named `name`, or `.None`.
-See [std-archive.zip.by-name](../../../spec/std/archive.md#r-std-archive.zip.by-name).
+See [std-archive.zip.by-name](spec/std/archive.md#r-std-archive.zip.by-name).
 
-<a id="Archive.reader"></a>
-### `Archive.reader`
-
-```hd
-pub fn reader(&self, entry: Entry) -> EntryReader
-```
+<h3 id="Archive.reader"><code>pub fn reader(&amp;self, entry: Entry) -&gt; EntryReader</code></h3>
 
 A source of `entry`'s bytes, decompressed and checked against its size and CRC-32 at the end.
-See [std-archive.zip.reader](../../../spec/std/archive.md#r-std-archive.zip.reader).
+See [std-archive.zip.reader](spec/std/archive.md#r-std-archive.zip.reader).
 
-<a id="Archive.read"></a>
-### `Archive.read`
-
-```hd
-pub fn read!(&self, entry: Entry, max_size: usize) -> Result[List[u8], ZipError]
-```
+<h3 id="Archive.read"><code>pub fn read!(&amp;self, entry: Entry, max_size: usize) -&gt; Result[List[u8], ZipError]</code></h3>
 
 `entry`'s bytes; `.Err(.TooLarge)` before reading when its declared size passes `max_size`.
-See [std-archive.zip.read](../../../spec/std/archive.md#r-std-archive.zip.read).
+See [std-archive.zip.read](spec/std/archive.md#r-std-archive.zip.read).
 
-<a id="Archive.extract"></a>
-### `Archive.extract`
-
-```hd
-pub fn extract!(&self, dest: Path) -> Result[void, ZipError] $ FsRead + FsWrite
-```
+<h3 id="Archive.extract"><code>pub fn extract!(&amp;self, dest: Path) -&gt; Result[void, ZipError] $ FsRead + FsWrite</code></h3>
 
 Writes every entry under `dest`. A name that leaves `dest` stops it with `.InsecurePath`.
-See [std-archive.zip.extract](../../../spec/std/archive.md#r-std-archive.zip.extract).
+See [std-archive.zip.extract](spec/std/archive.md#r-std-archive.zip.extract).
 
 <a id="EntryReader"></a>
 ## `EntryReader`
@@ -179,7 +130,7 @@ pub struct EntryReader:
 ```
 
 The bytes of one entry. It holds a copy of the archive's source handle, so it outlives no borrow.
-See [std-archive.zip.reader](../../../spec/std/archive.md#r-std-archive.zip.reader).
+See [std-archive.zip.reader](spec/std/archive.md#r-std-archive.zip.reader).
 
 <a id="Writer"></a>
 ## `Writer`
@@ -190,46 +141,28 @@ pub struct Writer[W < Write]:
 ```
 
 A zip written as a stream: each entry's sizes and CRC-32 follow its data, and `finish!` writes the central directory. `inner` needs no seeking.
-See [std-archive.zip.writer](../../../spec/std/archive.md#r-std-archive.zip.writer).
+See [std-archive.zip.writer](spec/std/archive.md#r-std-archive.zip.writer).
 
-<a id="Writer.new"></a>
-### `Writer.new`
+`impl Writer`
 
-```hd
-pub fn new(inner: W) -> Writer[W]
-```
+<h3 id="Writer.new"><code>pub fn new(inner: W) -&gt; Writer[W]</code></h3>
 
 A writer into `inner`.
-See [std-archive.zip.writer](../../../spec/std/archive.md#r-std-archive.zip.writer).
+See [std-archive.zip.writer](spec/std/archive.md#r-std-archive.zip.writer).
 
-<a id="Writer.start_file"></a>
-### `Writer.start_file`
-
-```hd
-pub fn start_file!(&mut self, name: string, options: FileOptions) -> Result[void, ZipError]
-```
+<h3 id="Writer.start_file"><code>pub fn start_file!(&amp;mut self, name: string, options: FileOptions) -&gt; Result[void, ZipError]</code></h3>
 
 Ends the current entry, if any, and starts one named `name`; `write!` then gives its bytes.
-See [std-archive.zip.start-file](../../../spec/std/archive.md#r-std-archive.zip.start-file).
+See [std-archive.zip.start-file](spec/std/archive.md#r-std-archive.zip.start-file).
 
-<a id="Writer.add_directory"></a>
-### `Writer.add_directory`
-
-```hd
-pub fn add_directory!(&mut self, name: string) -> Result[void, ZipError]
-```
+<h3 id="Writer.add_directory"><code>pub fn add_directory!(&amp;mut self, name: string) -&gt; Result[void, ZipError]</code></h3>
 
 Adds a directory entry; `name` gets a trailing `/`.
-See [std-archive.zip.add-directory](../../../spec/std/archive.md#r-std-archive.zip.add-directory).
+See [std-archive.zip.add-directory](spec/std/archive.md#r-std-archive.zip.add-directory).
 
-<a id="Writer.finish"></a>
-### `Writer.finish`
-
-```hd
-pub fn finish!(self) -> Result[W, ZipError]
-```
+<h3 id="Writer.finish"><code>pub fn finish!(self) -&gt; Result[W, ZipError]</code></h3>
 
 Ends the last entry, writes the central directory (Zip64 when needed), flushes `inner`, and returns it.
-See [std-archive.zip.finish](../../../spec/std/archive.md#r-std-archive.zip.finish).
+See [std-archive.zip.finish](spec/std/archive.md#r-std-archive.zip.finish).
 
 Reference: [std.archive.zip](spec/std/archive.md)

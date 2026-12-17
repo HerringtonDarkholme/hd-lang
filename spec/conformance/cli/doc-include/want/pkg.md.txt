@@ -6,10 +6,6 @@ See [`answer`](#answer).
 
 @include("docs/nested.md")
 
-## Functions
-
-- [`answer`](#answer): Included answer summary.
-
 <a id="answer"></a>
 ## `answer`
 

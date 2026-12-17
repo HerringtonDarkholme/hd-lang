@@ -2,20 +2,6 @@
 
 URI references (RFC 3986): parsing, components, and percent-encoding.
 
-## Structs
-
-- [`Url`](#Url): Parsed URI reference.
-
-## Enums
-
-- [`UrlError`](#UrlError)
-- [`UrlComponent`](spec/std/url.md): The URI context whose permitted delimiters the text encoder retains.
-
-## Functions
-
-- [`encode_component`](#encode_component): Percent-encodes UTF-8 text for the required URI component.
-- [`decode_component`](#decode_component): Strictly decodes percent escapes as UTF-8; a literal plus stays a plus.
-
 <a id="UrlError"></a>
 ## `UrlError`
 
@@ -63,66 +49,32 @@ pub struct Url:
 
 Parsed URI reference. Public components are values, not references.
 
-<a id="Url.parse"></a>
-### `Url.parse`
+`impl Url`
 
-```hd
-pub fn parse(text: string) -> Result[Url, UrlError]
-```
+<h3 id="Url.parse"><code>pub fn parse(text: string) -&gt; Result[Url, UrlError]</code></h3>
 
-<a id="Url.resolve"></a>
-### `Url.resolve`
+<h3 id="Url.resolve"><code>pub fn resolve(&amp;self, reference: string) -&gt; Result[Url, UrlError]</code></h3>
 
-```hd
-pub fn resolve(&self, reference: string) -> Result[Url, UrlError]
-```
-
-<a id="Url.push_segment"></a>
-### `Url.push_segment`
-
-```hd
-pub fn push_segment(&mut self, text: string) -> void
-```
+<h3 id="Url.push_segment"><code>pub fn push_segment(&amp;mut self, text: string) -&gt; void</code></h3>
 
 Appends one decoded path segment, preserving existing empty segments.
 See [std-url.segment.push](spec/std/url.md#r-std-url.segment.push).
 
-<a id="Url.path_segments"></a>
-### `Url.path_segments`
-
-```hd
-pub fn path_segments(&self) -> List[string]
-```
+<h3 id="Url.path_segments"><code>pub fn path_segments(&amp;self) -&gt; List[string]</code></h3>
 
 Splits the encoded path before decoding, retaining empty segments.
 See [std-url.segment.list](spec/std/url.md#r-std-url.segment.list).
 
-<a id="Url.query_as"></a>
-### `Url.query_as`
+<h3 id="Url.query_as"><code>pub fn query_as[T &lt; Deserialize](&amp;self) -&gt; Result[T, FormError]</code></h3>
 
-```hd
-pub fn query_as[T < Deserialize](&self) -> Result[T, FormError]
-```
+<h3 id="Url.set_query_as"><code>pub fn set_query_as[T &lt; Serialize](&amp;mut self, value: T) -&gt; void</code></h3>
 
-<a id="Url.set_query_as"></a>
-### `Url.set_query_as`
+<h3 id="Url.param"><code>pub fn param(&amp;self, name: string) -&gt; string?</code></h3>
 
-```hd
-pub fn set_query_as[T < Serialize](&mut self, value: T) -> void
-```
+<h3 id="Url.add_param"><code>pub fn add_param[T &lt; Display](&amp;mut self, name: string, value: T) -&gt; void</code></h3>
 
-<a id="Url.param"></a>
-### `Url.param`
+## Enums
 
-```hd
-pub fn param(&self, name: string) -> string?
-```
-
-<a id="Url.add_param"></a>
-### `Url.add_param`
-
-```hd
-pub fn add_param[T < Display](&mut self, name: string, value: T) -> void
-```
+- [`UrlComponent`](spec/std/url.md): The URI context whose permitted delimiters the text encoder retains.
 
 Reference: [std.url](spec/std/url.md)

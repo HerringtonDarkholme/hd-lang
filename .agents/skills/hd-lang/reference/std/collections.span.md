@@ -2,17 +2,6 @@
 
 `Span` and `SpanMut`, live views of a list's elements.
 
-## Structs
-
-- [`Span`](#Span): A read-only live view of a list.
-- [`SpanMut`](#SpanMut): A mutable live view of a list.
-- [`SpanIter`](#SpanIter): The cursor of a span's `iter`: the span's elements in order, each borrowed from its list.
-
-## Functions
-
-- [`list_span`](#list_span)
-- [`list_span_mut`](#list_span_mut)
-
 <a id="Span"></a>
 ## `Span`
 
@@ -22,57 +11,34 @@ pub struct Span[T, 'a]:
 ```
 
 A read-only live view of a list. It borrows the list, so it cannot outlive it.
-See [std-collections.span.type](../../../spec/std/collections.md#r-std-collections.span.type).
+See [std-collections.span.type](spec/std/collections.md#r-std-collections.span.type).
 
-<a id="Span.len"></a>
-### `Span.len`
+`impl Span`
 
-```hd
-pub fn len(&self) -> usize
-```
+<h3 id="Span.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
 
 Returns the number of elements in the span.
-See [std-collections.span.len](../../../spec/std/collections.md#r-std-collections.span.len).
+See [std-collections.span.len](spec/std/collections.md#r-std-collections.span.len).
 
-<a id="Span.get"></a>
-### `Span.get`
-
-```hd
-pub fn get(self, index: usize) -> (&'a T)?
-```
+<h3 id="Span.get"><code>pub fn get(self, index: usize) -&gt; (&amp;'a T)?</code></h3>
 
 Returns the element at `index` by reference, or `.None` when the index is out of range.
-See [std-collections.span.get](../../../spec/std/collections.md#r-std-collections.span.get).
+See [std-collections.span.get](spec/std/collections.md#r-std-collections.span.get).
 
-<a id="Span.iter"></a>
-### `Span.iter`
-
-```hd
-pub fn iter(self) -> SpanIter[T, 'a]
-```
+<h3 id="Span.iter"><code>pub fn iter(self) -&gt; SpanIter[T, 'a]</code></h3>
 
 Returns a cursor that yields the span's elements by reference, in order.
-See [std-collections.span.iter](../../../spec/std/collections.md#r-std-collections.span.iter).
+See [std-collections.span.iter](spec/std/collections.md#r-std-collections.span.iter).
 
-<a id="Span.slice"></a>
-### `Span.slice`
-
-```hd
-pub fn slice(self, range: Range[usize]) -> Span[T, 'a]
-```
+<h3 id="Span.slice"><code>pub fn slice(self, range: Range[usize]) -&gt; Span[T, 'a]</code></h3>
 
 Returns the part of this span selected by `range`, without copying elements.
-See [std-collections.span.slice](../../../spec/std/collections.md#r-std-collections.span.slice).
+See [std-collections.span.slice](spec/std/collections.md#r-std-collections.span.slice).
 
-<a id="Span.index_of_span"></a>
-### `Span.index_of_span`
-
-```hd
-pub fn index_of_span['b](&self, needle: Span[T, 'b]) -> usize?
-```
+<h3 id="Span.index_of_span"><code>pub fn index_of_span['b](&amp;self, needle: Span[T, 'b]) -&gt; usize?</code></h3>
 
 Returns the offset of the first occurrence of `needle` in the span, or `.None`. An empty needle is at 0.
-See [std-collections.span.index-of-span](../../../spec/std/collections.md#r-std-collections.span.index-of-span).
+See [std-collections.span.index-of-span](spec/std/collections.md#r-std-collections.span.index-of-span).
 
 <a id="SpanMut"></a>
 ## `SpanMut`
@@ -83,67 +49,39 @@ pub struct SpanMut[T, 'a]:
 ```
 
 A mutable live view of a list. It borrows the list exclusively, so it cannot outlive it.
-See [std-collections.span-mut.type](../../../spec/std/collections.md#r-std-collections.span-mut.type).
+See [std-collections.span-mut.type](spec/std/collections.md#r-std-collections.span-mut.type).
 
-<a id="SpanMut.len"></a>
-### `SpanMut.len`
+`impl SpanMut`
 
-```hd
-pub fn len(&self) -> usize
-```
+<h3 id="SpanMut.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
 
 Returns the number of elements in the span.
-See [std-collections.span-mut.len](../../../spec/std/collections.md#r-std-collections.span-mut.len).
+See [std-collections.span-mut.len](spec/std/collections.md#r-std-collections.span-mut.len).
 
-<a id="SpanMut.get"></a>
-### `SpanMut.get`
-
-```hd
-pub fn get['b](&'b self, index: usize) -> (&'b T)?
-```
+<h3 id="SpanMut.get"><code>pub fn get['b](&amp;'b self, index: usize) -&gt; (&amp;'b T)?</code></h3>
 
 Returns a shared reference to the indexed element, or `.None` outside the span.
-See [std-collections.span-mut.get](../../../spec/std/collections.md#r-std-collections.span-mut.get).
+See [std-collections.span-mut.get](spec/std/collections.md#r-std-collections.span-mut.get).
 
-<a id="SpanMut.get_mut"></a>
-### `SpanMut.get_mut`
-
-```hd
-pub fn get_mut['b](&'b mut self, index: usize) -> (&'b mut T)?
-```
+<h3 id="SpanMut.get_mut"><code>pub fn get_mut['b](&amp;'b mut self, index: usize) -&gt; (&amp;'b mut T)?</code></h3>
 
 Returns a mutable reference to the indexed element, or `.None` outside the span.
-See [std-collections.span-mut.get-mut](../../../spec/std/collections.md#r-std-collections.span-mut.get-mut).
+See [std-collections.span-mut.get-mut](spec/std/collections.md#r-std-collections.span-mut.get-mut).
 
-<a id="SpanMut.slice_mut"></a>
-### `SpanMut.slice_mut`
-
-```hd
-pub fn slice_mut['b](&'b mut self, range: Range[usize]) -> SpanMut[T, 'b]
-```
+<h3 id="SpanMut.slice_mut"><code>pub fn slice_mut['b](&amp;'b mut self, range: Range[usize]) -&gt; SpanMut[T, 'b]</code></h3>
 
 Returns the part of this span selected by `range`, without copying elements.
-See [std-collections.span-mut.slice](../../../spec/std/collections.md#r-std-collections.span-mut.slice).
+See [std-collections.span-mut.slice](spec/std/collections.md#r-std-collections.span-mut.slice).
 
-<a id="SpanMut.swap"></a>
-### `SpanMut.swap`
-
-```hd
-pub fn swap(&mut self, left: usize, right: usize) -> void
-```
+<h3 id="SpanMut.swap"><code>pub fn swap(&amp;mut self, left: usize, right: usize) -&gt; void</code></h3>
 
 Exchanges the elements at `left` and `right`.
-See [std-collections.span-mut.swap](../../../spec/std/collections.md#r-std-collections.span-mut.swap).
+See [std-collections.span-mut.swap](spec/std/collections.md#r-std-collections.span-mut.swap).
 
-<a id="SpanMut.fill"></a>
-### `SpanMut.fill`
-
-```hd
-pub fn fill(&mut self, value: T) -> void
-```
+<h3 id="SpanMut.fill"><code>pub fn fill(&amp;mut self, value: T) -&gt; void</code></h3>
 
 Replaces every element in the span with `value`.
-See [std-collections.span-mut.fill.clone-elements](../../../spec/std/collections.md#r-std-collections.span-mut.fill.clone-elements).
+See [std-collections.span-mut.fill.clone-elements](spec/std/collections.md#r-std-collections.span-mut.fill.clone-elements).
 
 <a id="SpanIter"></a>
 ## `SpanIter`
@@ -154,17 +92,14 @@ pub struct SpanIter[T, 'a]:
 ```
 
 The cursor of a span's `iter`: the span's elements in order, each borrowed from its list.
-See [std-collections.span.cursor](../../../spec/std/collections.md#r-std-collections.span.cursor).
+See [std-collections.span.cursor](spec/std/collections.md#r-std-collections.span.cursor).
 
-<a id="SpanIter.rev"></a>
-### `SpanIter.rev`
+`impl SpanIter`
 
-```hd
-pub fn rev(self) -> Rev[Self, (&'a T)]
-```
+<h3 id="SpanIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, (&amp;'a T)]</code></h3>
 
 Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 <a id="list_span"></a>
 ## `list_span`

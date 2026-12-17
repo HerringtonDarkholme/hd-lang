@@ -2,22 +2,6 @@
 
 `List`, a uniquely owned growable list that may hold non-copyable elements.
 
-## Structs
-
-- [`List`](#List): A uniquely owned growable list that may hold non-copyable elements.
-- [`ListSplice`](#ListSplice): A cursor that drains a list range and, when dropped, puts the replacement items in its place.
-- [`ChunksExact`](#ChunksExact): A cursor over full-sized spans of a list, with a separate short tail.
-- [`ListIter`](#ListIter): A cursor that borrows a `List` and yields its elements by reference.
-- [`ListIterMut`](#ListIterMut): A cursor that borrows a `List` mutably and yields a writable reference to each element.
-- [`ListDrain`](#ListDrain): A borrowing cursor that moves a list range out and restores the remaining tail on drop.
-- [`ListIntoIter`](#ListIntoIter): The consuming cursor of a `List`; it moves the elements out in order.
-
-## Functions
-
-- [`counts`](#counts): The elements that occur in `items`, each with how many times it occurs.
-- [`list_extend_run`](#list_extend_run): Moves the run's items in at the end of `items` with one reservation and one copy.
-- [`collection_capacity_sum`](spec/std/iter.md)
-
 <a id="List"></a>
 ## `List`
 
@@ -27,860 +11,442 @@ pub struct List[T]:
 ```
 
 A uniquely owned growable list that may hold non-copyable elements.
-See [std-collections.list.type](../../../spec/std/collections.md#r-std-collections.list.type).
+See [std-collections.list.type](spec/std/collections.md#r-std-collections.list.type).
 
-<a id="List.new"></a>
-### `List.new`
+`impl List`
 
-```hd
-pub fn new() -> List[T]
-```
+<h3 id="List.new"><code>pub fn new() -&gt; List[T]</code></h3>
 
 Returns an empty list with no reserved element capacity.
-See [std-collections.list.with-capacity](../../../spec/std/collections.md#r-std-collections.list.with-capacity).
+See [std-collections.list.with-capacity](spec/std/collections.md#r-std-collections.list.with-capacity).
 
-<a id="List.with_capacity"></a>
-### `List.with_capacity`
-
-```hd
-pub fn with_capacity(capacity: usize) -> List[T]
-```
+<h3 id="List.with_capacity"><code>pub fn with_capacity(capacity: usize) -&gt; List[T]</code></h3>
 
 Returns an empty list with room for at least `capacity` elements before it grows.
-See [std-collections.list.with-capacity](../../../spec/std/collections.md#r-std-collections.list.with-capacity).
+See [std-collections.list.with-capacity](spec/std/collections.md#r-std-collections.list.with-capacity).
 
-<a id="List.len"></a>
-### `List.len`
-
-```hd
-pub fn len(&self) -> usize
-```
+<h3 id="List.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
 
 Returns the number of elements in the list.
-See [std-collections.list.len](../../../spec/std/collections.md#r-std-collections.list.len).
+See [std-collections.list.len](spec/std/collections.md#r-std-collections.list.len).
 
-<a id="List.is_empty"></a>
-### `List.is_empty`
-
-```hd
-pub fn is_empty(&self) -> bool
-```
+<h3 id="List.is_empty"><code>pub fn is_empty(&amp;self) -&gt; bool</code></h3>
 
 True exactly when the list has no elements.
-See [std-collections.list.len](../../../spec/std/collections.md#r-std-collections.list.len).
+See [std-collections.list.len](spec/std/collections.md#r-std-collections.list.len).
 
-<a id="List.capacity"></a>
-### `List.capacity`
-
-```hd
-pub fn capacity(&self) -> usize
-```
+<h3 id="List.capacity"><code>pub fn capacity(&amp;self) -&gt; usize</code></h3>
 
 Returns the number of elements the current buffer can hold without growing.
-See [std-collections.list.capacity](../../../spec/std/collections.md#r-std-collections.list.capacity).
+See [std-collections.list.capacity](spec/std/collections.md#r-std-collections.list.capacity).
 
-<a id="List.reserve"></a>
-### `List.reserve`
-
-```hd
-pub fn reserve(&mut self, additional: usize) -> void
-```
+<h3 id="List.reserve"><code>pub fn reserve(&amp;mut self, additional: usize) -&gt; void</code></h3>
 
 Reserves room for at least `additional` more elements without changing the length.
-See [std-collections.list.reserve](../../../spec/std/collections.md#r-std-collections.list.reserve).
+See [std-collections.list.reserve](spec/std/collections.md#r-std-collections.list.reserve).
 
-<a id="List.extend"></a>
-### `List.extend`
-
-```hd
-pub fn extend[I < Iterable[T]](&mut self, other: I) -> void
-```
+<h3 id="List.extend"><code>pub fn extend[I &lt; Iterable[T]](&amp;mut self, other: I) -&gt; void</code></h3>
 
 Moves every item from `other` onto the end, in iteration order.
-See [std-collections.access.extend](../../../spec/std/collections.md#r-std-collections.access.extend).
+See [std-collections.access.extend](spec/std/collections.md#r-std-collections.access.extend).
 
-<a id="List.reverse"></a>
-### `List.reverse`
-
-```hd
-pub fn reverse(&mut self) -> void
-```
+<h3 id="List.reverse"><code>pub fn reverse(&amp;mut self) -&gt; void</code></h3>
 
 Reverses the order of the elements in place.
-See [std-collections.list.reverse](../../../spec/std/collections.md#r-std-collections.list.reverse).
+See [std-collections.list.reverse](spec/std/collections.md#r-std-collections.list.reverse).
 Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
-<a id="List.split_off"></a>
-### `List.split_off`
-
-```hd
-pub fn split_off(&mut self, at: usize) -> List[T]
-```
+<h3 id="List.split_off"><code>pub fn split_off(&amp;mut self, at: usize) -&gt; List[T]</code></h3>
 
 Moves the suffix starting at `at` into a new list, preserving this list's capacity.
-See [std-collections.list.split-off](../../../spec/std/collections.md#r-std-collections.list.split-off).
+See [std-collections.list.split-off](spec/std/collections.md#r-std-collections.list.split-off).
 
-<a id="List.append"></a>
-### `List.append`
-
-```hd
-pub fn append(&mut self, other: &mut List[T]) -> void
-```
+<h3 id="List.append"><code>pub fn append(&amp;mut self, other: &amp;mut List[T]) -&gt; void</code></h3>
 
 Moves all of `other` after this list's elements, leaving `other` empty with its capacity.
-See [std-collections.list.append](../../../spec/std/collections.md#r-std-collections.list.append).
+See [std-collections.list.append](spec/std/collections.md#r-std-collections.list.append).
 
-<a id="List.drain"></a>
-### `List.drain`
-
-```hd
-pub fn drain['a](&'a mut self, range: Range[usize]) -> ListDrain[T, 'a]
-```
+<h3 id="List.drain"><code>pub fn drain['a](&amp;'a mut self, range: Range[usize]) -&gt; ListDrain[T, 'a]</code></h3>
 
 Borrows the list and moves the selected elements out through a cursor.
-See [std-collections.list.drain](../../../spec/std/collections.md#r-std-collections.list.drain).
+See [std-collections.list.drain](spec/std/collections.md#r-std-collections.list.drain).
 
-<a id="List.get_ref"></a>
-### `List.get_ref`
-
-```hd
-pub fn get_ref['a](&'a self, index: usize) -> (&'a T)?
-```
+<h3 id="List.get_ref"><code>pub fn get_ref['a](&amp;'a self, index: usize) -&gt; (&amp;'a T)?</code></h3>
 
 Returns a shared reference to the element at `index`, or `.None` outside the list.
-See [std-collections.list.get-ref](../../../spec/std/collections.md#r-std-collections.list.get-ref).
+See [std-collections.list.get-ref](spec/std/collections.md#r-std-collections.list.get-ref).
 
-<a id="List.get_mut"></a>
-### `List.get_mut`
-
-```hd
-pub fn get_mut['a](&'a mut self, index: usize) -> (&'a mut T)?
-```
+<h3 id="List.get_mut"><code>pub fn get_mut['a](&amp;'a mut self, index: usize) -&gt; (&amp;'a mut T)?</code></h3>
 
 Returns a mutable reference to the element at `index`, or `.None` outside the list.
-See [std-collections.list.get-mut](../../../spec/std/collections.md#r-std-collections.list.get-mut).
+See [std-collections.list.get-mut](spec/std/collections.md#r-std-collections.list.get-mut).
 
-<a id="List.first_ref"></a>
-### `List.first_ref`
-
-```hd
-pub fn first_ref['a](&'a self) -> (&'a T)?
-```
+<h3 id="List.first_ref"><code>pub fn first_ref['a](&amp;'a self) -&gt; (&amp;'a T)?</code></h3>
 
 Returns a shared reference to the first element, or `.None` for an empty list.
-See [std-collections.list.get-ref](../../../spec/std/collections.md#r-std-collections.list.get-ref).
+See [std-collections.list.get-ref](spec/std/collections.md#r-std-collections.list.get-ref).
 
-<a id="List.first_mut"></a>
-### `List.first_mut`
-
-```hd
-pub fn first_mut['a](&'a mut self) -> (&'a mut T)?
-```
+<h3 id="List.first_mut"><code>pub fn first_mut['a](&amp;'a mut self) -&gt; (&amp;'a mut T)?</code></h3>
 
 Returns a mutable reference to the first element, or `.None` for an empty list.
-See [std-collections.list.get-mut](../../../spec/std/collections.md#r-std-collections.list.get-mut).
+See [std-collections.list.get-mut](spec/std/collections.md#r-std-collections.list.get-mut).
 
-<a id="List.last_ref"></a>
-### `List.last_ref`
-
-```hd
-pub fn last_ref['a](&'a self) -> (&'a T)?
-```
+<h3 id="List.last_ref"><code>pub fn last_ref['a](&amp;'a self) -&gt; (&amp;'a T)?</code></h3>
 
 Returns a shared reference to the last element, or `.None` for an empty list.
-See [std-collections.list.get-ref](../../../spec/std/collections.md#r-std-collections.list.get-ref).
+See [std-collections.list.get-ref](spec/std/collections.md#r-std-collections.list.get-ref).
 
-<a id="List.last_mut"></a>
-### `List.last_mut`
-
-```hd
-pub fn last_mut['a](&'a mut self) -> (&'a mut T)?
-```
+<h3 id="List.last_mut"><code>pub fn last_mut['a](&amp;'a mut self) -&gt; (&amp;'a mut T)?</code></h3>
 
 Returns a mutable reference to the last element, or `.None` for an empty list.
-See [std-collections.list.get-mut](../../../spec/std/collections.md#r-std-collections.list.get-mut).
+See [std-collections.list.get-mut](spec/std/collections.md#r-std-collections.list.get-mut).
 
-<a id="List.iter"></a>
-### `List.iter`
-
-```hd
-pub fn iter['a](&'a self) -> ListIter[T, 'a]
-```
+<h3 id="List.iter"><code>pub fn iter['a](&amp;'a self) -&gt; ListIter[T, 'a]</code></h3>
 
 Returns a cursor that borrows and yields the list's elements in order.
-See [std-collections.list.iter](../../../spec/std/collections.md#r-std-collections.list.iter).
+See [std-collections.list.iter](spec/std/collections.md#r-std-collections.list.iter).
 
-<a id="List.iter_mut"></a>
-### `List.iter_mut`
-
-```hd
-pub fn iter_mut['a](&'a mut self) -> ListIterMut[T, 'a]
-```
+<h3 id="List.iter_mut"><code>pub fn iter_mut['a](&amp;'a mut self) -&gt; ListIterMut[T, 'a]</code></h3>
 
 Returns a cursor that borrows the list mutably and yields a writable reference to each element in order.
-See [std-collections.list.iter-mut](../../../spec/std/collections.md#r-std-collections.list.iter-mut).
+See [std-collections.list.iter-mut](spec/std/collections.md#r-std-collections.list.iter-mut).
 
-<a id="List.find_ref"></a>
-### `List.find_ref`
-
-```hd
-pub fn find_ref[F < FnMut(&T) -> bool, 'a](&'a self, mut test: F) -> (&'a T)?
-```
+<h3 id="List.find_ref"><code>pub fn find_ref[F &lt; FnMut(&amp;T) -&gt; bool, 'a](&amp;'a self, mut test: F) -&gt; (&amp;'a T)?</code></h3>
 
 Returns a reference to the first element for which `test` is true, or `.None`.
-See [std-collections.list.find-ref](../../../spec/std/collections.md#r-std-collections.list.find-ref).
+See [std-collections.list.find-ref](spec/std/collections.md#r-std-collections.list.find-ref).
 
-<a id="List.any"></a>
-### `List.any`
-
-```hd
-pub fn any[F < FnMut(&T) -> bool](&self, mut test: F) -> bool
-```
+<h3 id="List.any"><code>pub fn any[F &lt; FnMut(&amp;T) -&gt; bool](&amp;self, mut test: F) -&gt; bool</code></h3>
 
 True when `test` is true for at least one element, stopping at the first.
-See [std-collections.helper.any-all](../../../spec/std/collections.md#r-std-collections.helper.any-all).
+See [std-collections.helper.any-all](spec/std/collections.md#r-std-collections.helper.any-all).
 
-<a id="List.all"></a>
-### `List.all`
-
-```hd
-pub fn all[F < FnMut(&T) -> bool](&self, mut test: F) -> bool
-```
+<h3 id="List.all"><code>pub fn all[F &lt; FnMut(&amp;T) -&gt; bool](&amp;self, mut test: F) -&gt; bool</code></h3>
 
 True when `test` is true for every element, stopping at the first false.
-See [std-collections.helper.any-all](../../../spec/std/collections.md#r-std-collections.helper.any-all).
+See [std-collections.helper.any-all](spec/std/collections.md#r-std-collections.helper.any-all).
 
-<a id="List.push"></a>
-### `List.push`
-
-```hd
-pub fn push(&mut self, value: T) -> void
-```
+<h3 id="List.push"><code>pub fn push(&amp;mut self, value: T) -&gt; void</code></h3>
 
 Moves `value` onto the end of the list.
-See [std-collections.list.push](../../../spec/std/collections.md#r-std-collections.list.push).
+See [std-collections.list.push](spec/std/collections.md#r-std-collections.list.push).
 
-<a id="List.pop"></a>
-### `List.pop`
-
-```hd
-pub fn pop(&mut self) -> T?
-```
+<h3 id="List.pop"><code>pub fn pop(&amp;mut self) -&gt; T?</code></h3>
 
 Moves and returns the last element, or `.None` for an empty list.
-See [std-collections.list.push](../../../spec/std/collections.md#r-std-collections.list.push).
+See [std-collections.list.push](spec/std/collections.md#r-std-collections.list.push).
 
-<a id="List.insert"></a>
-### `List.insert`
-
-```hd
-pub fn insert(&mut self, index: usize, value: T) -> void
-```
+<h3 id="List.insert"><code>pub fn insert(&amp;mut self, index: usize, value: T) -&gt; void</code></h3>
 
 Moves `value` to `index` and shifts the later elements one place toward the end.
-See [std-collections.list.insert](../../../spec/std/collections.md#r-std-collections.list.insert).
+See [std-collections.list.insert](spec/std/collections.md#r-std-collections.list.insert).
 
-<a id="List.remove"></a>
-### `List.remove`
-
-```hd
-pub fn remove(&mut self, index: usize) -> T
-```
+<h3 id="List.remove"><code>pub fn remove(&amp;mut self, index: usize) -&gt; T</code></h3>
 
 Moves and returns the element at `index`, shifting later elements one place toward the start.
-See [std-collections.list.remove-indexed](../../../spec/std/collections.md#r-std-collections.list.remove-indexed).
+See [std-collections.list.remove-indexed](spec/std/collections.md#r-std-collections.list.remove-indexed).
 
-<a id="List.swap"></a>
-### `List.swap`
-
-```hd
-pub fn swap(&mut self, left: usize, right: usize) -> void
-```
+<h3 id="List.swap"><code>pub fn swap(&amp;mut self, left: usize, right: usize) -&gt; void</code></h3>
 
 Exchanges the elements at `left` and `right` without copying either one.
-See [std-collections.list.swap](../../../spec/std/collections.md#r-std-collections.list.swap).
+See [std-collections.list.swap](spec/std/collections.md#r-std-collections.list.swap).
 
-<a id="List.truncate"></a>
-### `List.truncate`
-
-```hd
-pub fn truncate(&mut self, len: usize) -> void
-```
+<h3 id="List.truncate"><code>pub fn truncate(&amp;mut self, len: usize) -&gt; void</code></h3>
 
 Drops every element at `len` and after; a larger `len` has no effect.
-See [std-collections.list.truncate](../../../spec/std/collections.md#r-std-collections.list.truncate).
+See [std-collections.list.truncate](spec/std/collections.md#r-std-collections.list.truncate).
 
-<a id="List.clear"></a>
-### `List.clear`
-
-```hd
-pub fn clear(&mut self) -> void
-```
+<h3 id="List.clear"><code>pub fn clear(&amp;mut self) -&gt; void</code></h3>
 
 Drops every element, leaving the list empty.
-See [std-collections.list.truncate](../../../spec/std/collections.md#r-std-collections.list.truncate).
+See [std-collections.list.truncate](spec/std/collections.md#r-std-collections.list.truncate).
 
-<a id="List.retain"></a>
-### `List.retain`
-
-```hd
-pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void
-```
+<h3 id="List.retain"><code>pub fn retain[F &lt; FnMut(&amp;T) -&gt; bool](&amp;mut self, mut keep: F) -&gt; void</code></h3>
 
 Keeps the elements for which `keep` is true, in order, and drops the rest.
-See [std-collections.list.retain](../../../spec/std/collections.md#r-std-collections.list.retain).
+See [std-collections.list.retain](spec/std/collections.md#r-std-collections.list.retain).
 
-<a id="List.sort_by"></a>
-### `List.sort_by`
-
-```hd
-pub fn sort_by[F < FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void
-```
+<h3 id="List.sort_by"><code>pub fn sort_by[F &lt; FnMut(&amp;T, &amp;T) -&gt; Ordering](&amp;mut self, compare: F) -&gt; void</code></h3>
 
 Stably sorts the elements in ascending order by `compare`, in place.
-See [std-collections.helper.sort](../../../spec/std/collections.md#r-std-collections.helper.sort).
+See [std-collections.helper.sort](spec/std/collections.md#r-std-collections.helper.sort).
 
-<a id="List.sort_by_key"></a>
-### `List.sort_by_key`
-
-```hd
-pub fn sort_by_key[K < Ord, F < FnMut(&T) -> K](&mut self, mut key: F) -> void
-```
+<h3 id="List.sort_by_key"><code>pub fn sort_by_key[K &lt; Ord, F &lt; FnMut(&amp;T) -&gt; K](&amp;mut self, mut key: F) -&gt; void</code></h3>
 
 Stably sorts the elements by `key(element)`, calling `key` once per element.
-See [std-collections.helper.sort](../../../spec/std/collections.md#r-std-collections.helper.sort).
+See [std-collections.helper.sort](spec/std/collections.md#r-std-collections.helper.sort).
 
-<a id="List.contains"></a>
-### `List.contains`
-
-```hd
-pub fn contains(&self, value: &T) -> bool
-```
+<h3 id="List.contains"><code>pub fn contains(&amp;self, value: &amp;T) -&gt; bool</code></h3>
 
 True exactly when an element equals `value`.
-See [std-collections.helper.contains-borrowed](../../../spec/std/collections.md#r-std-collections.helper.contains-borrowed).
+See [std-collections.helper.contains-borrowed](spec/std/collections.md#r-std-collections.helper.contains-borrowed).
 
-<a id="List.index_of"></a>
-### `List.index_of`
-
-```hd
-pub fn index_of(&self, value: &T) -> usize?
-```
+<h3 id="List.index_of"><code>pub fn index_of(&amp;self, value: &amp;T) -&gt; usize?</code></h3>
 
 Returns the index of the first equal element, or `.None`.
-See [std-collections.helper.contains-borrowed](../../../spec/std/collections.md#r-std-collections.helper.contains-borrowed).
+See [std-collections.helper.contains-borrowed](spec/std/collections.md#r-std-collections.helper.contains-borrowed).
 
-<a id="List.dedup"></a>
-### `List.dedup`
-
-```hd
-pub fn dedup(&mut self) -> void
-```
+<h3 id="List.dedup"><code>pub fn dedup(&amp;mut self) -&gt; void</code></h3>
 
 Removes consecutive equal elements, keeping the first in each run.
-See [std-collections.helper.dedup-in-place](../../../spec/std/collections.md#r-std-collections.helper.dedup-in-place).
+See [std-collections.helper.dedup-in-place](spec/std/collections.md#r-std-collections.helper.dedup-in-place).
 
-<a id="List.filled"></a>
-### `List.filled`
-
-```hd
-pub fn filled(count: usize, value: T) -> List[T]
-```
+<h3 id="List.filled"><code>pub fn filled(count: usize, value: T) -&gt; List[T]</code></h3>
 
 A new list of `count` copies of `value`: one allocation.
-See [std-collections.list.filled.clone-elements](../../../spec/std/collections.md#r-std-collections.list.filled.clone-elements).
+See [std-collections.list.filled.clone-elements](spec/std/collections.md#r-std-collections.list.filled.clone-elements).
 
-<a id="List.get"></a>
-### `List.get`
-
-```hd
-pub fn get(&self, index: usize) -> T?
-```
+<h3 id="List.get"><code>pub fn get(&amp;self, index: usize) -&gt; T?</code></h3>
 
 Returns `.Some` of a copy of the element at `index`, or `.None` outside the list.
-See [std-collections.access.get-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.access.get-copy.clone-elements).
+See [std-collections.access.get-copy.clone-elements](spec/std/collections.md#r-std-collections.access.get-copy.clone-elements).
 
-<a id="List.first"></a>
-### `List.first`
-
-```hd
-pub fn first(&self) -> T?
-```
+<h3 id="List.first"><code>pub fn first(&amp;self) -&gt; T?</code></h3>
 
 Returns a copy of the first element, or `.None` for an empty list.
-See [std-collections.access.first-last-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.access.first-last-copy.clone-elements).
+See [std-collections.access.first-last-copy.clone-elements](spec/std/collections.md#r-std-collections.access.first-last-copy.clone-elements).
 
-<a id="List.last"></a>
-### `List.last`
-
-```hd
-pub fn last(&self) -> T?
-```
+<h3 id="List.last"><code>pub fn last(&amp;self) -&gt; T?</code></h3>
 
 Returns a copy of the last element, or `.None` for an empty list.
-See [std-collections.access.first-last-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.access.first-last-copy.clone-elements).
+See [std-collections.access.first-last-copy.clone-elements](spec/std/collections.md#r-std-collections.access.first-last-copy.clone-elements).
 
-<a id="List.binary_search"></a>
-### `List.binary_search`
-
-```hd
-pub fn binary_search(&self, value: &T) -> Result[usize, usize]
-```
+<h3 id="List.binary_search"><code>pub fn binary_search(&amp;self, value: &amp;T) -&gt; Result[usize, usize]</code></h3>
 
 Searches a sorted list, returning a matching index or the insertion index.
-See [std-collections.list.binary-search](../../../spec/std/collections.md#r-std-collections.list.binary-search).
+See [std-collections.list.binary-search](spec/std/collections.md#r-std-collections.list.binary-search).
 
-<a id="List.sort"></a>
-### `List.sort`
-
-```hd
-pub fn sort(&mut self) -> void
-```
+<h3 id="List.sort"><code>pub fn sort(&amp;mut self) -&gt; void</code></h3>
 
 Stably sorts the elements in ascending order by `Ord`, in place.
-See [std-collections.helper.sort](../../../spec/std/collections.md#r-std-collections.helper.sort).
+See [std-collections.helper.sort](spec/std/collections.md#r-std-collections.helper.sort).
 
-<a id="List.swap_remove"></a>
-### `List.swap_remove`
-
-```hd
-pub fn swap_remove(&mut self, index: usize) -> T
-```
+<h3 id="List.swap_remove"><code>pub fn swap_remove(&amp;mut self, index: usize) -&gt; T</code></h3>
 
 Removes an element by moving the last one into its place; order is not preserved.
-See [std-collections.list.swap-remove](../../../spec/std/collections.md#r-std-collections.list.swap-remove).
+See [std-collections.list.swap-remove](spec/std/collections.md#r-std-collections.list.swap-remove).
 
-<a id="List.splice"></a>
-### `List.splice`
-
-```hd
-pub fn splice['a, I < Iterable[T]](
-    &'a mut self,
+<h3 id="List.splice"><code>pub fn splice['a, I &lt; Iterable[T]](
+    &amp;'a mut self,
     range: Range[usize],
     items: I,
-) -> ListSplice[T, I, 'a]
-```
+) -&gt; ListSplice[T, I, 'a]</code></h3>
 
 Replaces a range on drop and yields the removed elements in either direction.
-See [std-collections.list.splice](../../../spec/std/collections.md#r-std-collections.list.splice).
+See [std-collections.list.splice](spec/std/collections.md#r-std-collections.list.splice).
 
-<a id="List.resize_with"></a>
-### `List.resize_with`
-
-```hd
-pub fn resize_with[F < FnMut() -> T](&mut self, len: usize, mut make: F) -> void
-```
+<h3 id="List.resize_with"><code>pub fn resize_with[F &lt; FnMut() -&gt; T](&amp;mut self, len: usize, mut make: F) -&gt; void</code></h3>
 
 Grows by calling make for each appended element, or truncates to len.
-See [std-collections.list.resize-with](../../../spec/std/collections.md#r-std-collections.list.resize-with).
+See [std-collections.list.resize-with](spec/std/collections.md#r-std-collections.list.resize-with).
 
-<a id="List.binary_search_by"></a>
-### `List.binary_search_by`
-
-```hd
-pub fn binary_search_by[F < FnMut(&T) -> Ordering](
-    &self,
+<h3 id="List.binary_search_by"><code>pub fn binary_search_by[F &lt; FnMut(&amp;T) -&gt; Ordering](
+    &amp;self,
     mut compare: F,
-) -> Result[usize, usize]
-```
+) -&gt; Result[usize, usize]</code></h3>
 
 Finds a matching index or the insertion position, with logarithmic probes.
-See [std-collections.list.binary-search-by](../../../spec/std/collections.md#r-std-collections.list.binary-search-by).
+See [std-collections.list.binary-search-by](spec/std/collections.md#r-std-collections.list.binary-search-by).
 
-<a id="List.binary_search_by_key"></a>
-### `List.binary_search_by_key`
-
-```hd
-pub fn binary_search_by_key[K < Ord, F < FnMut(&T) -> K](
-    &self,
-    value: &K,
+<h3 id="List.binary_search_by_key"><code>pub fn binary_search_by_key[K &lt; Ord, F &lt; FnMut(&amp;T) -&gt; K](
+    &amp;self,
+    value: &amp;K,
     mut key: F,
-) -> Result[usize, usize]
-```
+) -&gt; Result[usize, usize]</code></h3>
 
 Searches an ascending key sequence using logarithmic key probes.
-See [std-collections.list.binary-search-by-key](../../../spec/std/collections.md#r-std-collections.list.binary-search-by-key).
+See [std-collections.list.binary-search-by-key](spec/std/collections.md#r-std-collections.list.binary-search-by-key).
 
-<a id="List.partition_point"></a>
-### `List.partition_point`
-
-```hd
-pub fn partition_point[F < FnMut(&T) -> bool](&self, mut test: F) -> usize
-```
+<h3 id="List.partition_point"><code>pub fn partition_point[F &lt; FnMut(&amp;T) -&gt; bool](&amp;self, mut test: F) -&gt; usize</code></h3>
 
 Returns the boundary between a true prefix and a false suffix.
-See [std-collections.list.partition-point](../../../spec/std/collections.md#r-std-collections.list.partition-point).
+See [std-collections.list.partition-point](spec/std/collections.md#r-std-collections.list.partition-point).
 
-<a id="List.position"></a>
-### `List.position`
-
-```hd
-pub fn position[F < FnMut(&T) -> bool](&self, mut test: F) -> usize?
-```
+<h3 id="List.position"><code>pub fn position[F &lt; FnMut(&amp;T) -&gt; bool](&amp;self, mut test: F) -&gt; usize?</code></h3>
 
 Returns the first matching index, stopping at that element.
-See [std-collections.list.position](../../../spec/std/collections.md#r-std-collections.list.position).
+See [std-collections.list.position](spec/std/collections.md#r-std-collections.list.position).
 
-<a id="List.dedup_by_key"></a>
-### `List.dedup_by_key`
-
-```hd
-pub fn dedup_by_key[K < Eq, F < FnMut(&T) -> K](&mut self, mut key: F) -> void
-```
+<h3 id="List.dedup_by_key"><code>pub fn dedup_by_key[K &lt; Eq, F &lt; FnMut(&amp;T) -&gt; K](&amp;mut self, mut key: F) -&gt; void</code></h3>
 
 Keeps the first of each consecutive equal-key run, caching the last kept key.
-See [std-collections.list.dedup-by-key](../../../spec/std/collections.md#r-std-collections.list.dedup-by-key).
+See [std-collections.list.dedup-by-key](spec/std/collections.md#r-std-collections.list.dedup-by-key).
 
-<a id="List.is_sorted_by_key"></a>
-### `List.is_sorted_by_key`
-
-```hd
-pub fn is_sorted_by_key[K < PartialOrd, F < FnMut(&T) -> K](&self, mut key: F) -> bool
-```
+<h3 id="List.is_sorted_by_key"><code>pub fn is_sorted_by_key[K &lt; PartialOrd, F &lt; FnMut(&amp;T) -&gt; K](&amp;self, mut key: F) -&gt; bool</code></h3>
 
 True when successive keys are nondecreasing; unordered pairs are false.
-See [std-collections.list.is-sorted-by-key](../../../spec/std/collections.md#r-std-collections.list.is-sorted-by-key).
+See [std-collections.list.is-sorted-by-key](spec/std/collections.md#r-std-collections.list.is-sorted-by-key).
 
-<a id="List.shrink_to_fit"></a>
-### `List.shrink_to_fit`
-
-```hd
-pub fn shrink_to_fit(&mut self) -> void
-```
+<h3 id="List.shrink_to_fit"><code>pub fn shrink_to_fit(&amp;mut self) -&gt; void</code></h3>
 
 Tries to release excess storage while preserving every element.
-See [std-collections.list.shrink-to-fit](../../../spec/std/collections.md#r-std-collections.list.shrink-to-fit).
+See [std-collections.list.shrink-to-fit](spec/std/collections.md#r-std-collections.list.shrink-to-fit).
 
-<a id="List.map"></a>
-### `List.map`
-
-```hd
-pub fn map[U, F < FnMut(&T) -> U](&self, mut transform: F) -> List[U]
-```
+<h3 id="List.map"><code>pub fn map[U, F &lt; FnMut(&amp;T) -&gt; U](&amp;self, mut transform: F) -&gt; List[U]</code></h3>
 
 Returns a new list with `transform` applied to each element, in order.
-See [std-collections.list.map](../../../spec/std/collections.md#r-std-collections.list.map).
+See [std-collections.list.map](spec/std/collections.md#r-std-collections.list.map).
 
-<a id="List.flat_map"></a>
-### `List.flat_map`
-
-```hd
-pub fn flat_map[U, I < Iterable[U], F < FnMut(&T) -> I](&self, mut transform: F) -> List[U]
-```
+<h3 id="List.flat_map"><code>pub fn flat_map[U, I &lt; Iterable[U], F &lt; FnMut(&amp;T) -&gt; I](&amp;self, mut transform: F) -&gt; List[U]</code></h3>
 
 Applies `transform` to each element and concatenates the results, in order.
-See [std-collections.list.flat-map](../../../spec/std/collections.md#r-std-collections.list.flat-map).
+See [std-collections.list.flat-map](spec/std/collections.md#r-std-collections.list.flat-map).
 
-<a id="List.chunks"></a>
-### `List.chunks`
-
-```hd
-pub fn chunks['a](&'a self, size: usize) -> List[Span[T, 'a]]
-```
+<h3 id="List.chunks"><code>pub fn chunks['a](&amp;'a self, size: usize) -&gt; List[Span[T, 'a]]</code></h3>
 
 Returns read-only spans of consecutive pieces of `size` elements; only the last may be shorter.
-See [std-collections.list.chunks-spans](../../../spec/std/collections.md#r-std-collections.list.chunks-spans).
+See [std-collections.list.chunks-spans](spec/std/collections.md#r-std-collections.list.chunks-spans).
 
-<a id="List.windows"></a>
-### `List.windows`
-
-```hd
-pub fn windows['a](&'a self, size: usize) -> List[Span[T, 'a]]
-```
+<h3 id="List.windows"><code>pub fn windows['a](&amp;'a self, size: usize) -&gt; List[Span[T, 'a]]</code></h3>
 
 Returns read-only spans of every run of `size` consecutive elements, each starting one index later.
-See [std-collections.list.windows](../../../spec/std/collections.md#r-std-collections.list.windows).
+See [std-collections.list.windows](spec/std/collections.md#r-std-collections.list.windows).
 
-<a id="List.chunks_exact"></a>
-### `List.chunks_exact`
-
-```hd
-pub fn chunks_exact['a](&'a self, size: usize) -> ChunksExact[T, 'a]
-```
+<h3 id="List.chunks_exact"><code>pub fn chunks_exact['a](&amp;'a self, size: usize) -&gt; ChunksExact[T, 'a]</code></h3>
 
 Lazily yields full-sized spans; `remainder` returns the short tail.
-See [std-collections.list.chunks-exact](../../../spec/std/collections.md#r-std-collections.list.chunks-exact).
+See [std-collections.list.chunks-exact](spec/std/collections.md#r-std-collections.list.chunks-exact).
 
-<a id="List.enumerate"></a>
-### `List.enumerate`
-
-```hd
-pub fn enumerate['a](&'a self) -> Enumerate[ListIter[T, 'a], &'a T]
-```
+<h3 id="List.enumerate"><code>pub fn enumerate['a](&amp;'a self) -&gt; Enumerate[ListIter[T, 'a], &amp;'a T]</code></h3>
 
 `(index, &item)` pairs, starting at zero.
-See [std-collections.list.enumerate](../../../spec/std/collections.md#r-std-collections.list.enumerate).
+See [std-collections.list.enumerate](spec/std/collections.md#r-std-collections.list.enumerate).
 
-<a id="List.span"></a>
-### `List.span`
-
-```hd
-pub fn span['a](&'a self) -> Span[T, 'a]
-```
+<h3 id="List.span"><code>pub fn span['a](&amp;'a self) -&gt; Span[T, 'a]</code></h3>
 
 Returns a read-only live view of this list. The span cannot outlive the list.
-See [std-collections.list.span](../../../spec/std/collections.md#r-std-collections.list.span).
+See [std-collections.list.span](spec/std/collections.md#r-std-collections.list.span).
 
-<a id="List.span_mut"></a>
-### `List.span_mut`
-
-```hd
-pub fn span_mut['a](&'a mut self) -> SpanMut[T, 'a]
-```
+<h3 id="List.span_mut"><code>pub fn span_mut['a](&amp;'a mut self) -&gt; SpanMut[T, 'a]</code></h3>
 
 Returns a mutable live view of this list. The span cannot outlive the list.
-See [std-collections.list.span-mut](../../../spec/std/collections.md#r-std-collections.list.span-mut).
+See [std-collections.list.span-mut](spec/std/collections.md#r-std-collections.list.span-mut).
 
-<a id="List.resize"></a>
-### `List.resize`
-
-```hd
-pub fn resize(&mut self, len: usize, value: T) -> void
-```
+<h3 id="List.resize"><code>pub fn resize(&amp;mut self, len: usize, value: T) -&gt; void</code></h3>
 
 Changes the length to `len`, copying `value` into new elements.
-See [std-collections.list.resize.clone-elements](../../../spec/std/collections.md#r-std-collections.list.resize.clone-elements).
+See [std-collections.list.resize.clone-elements](spec/std/collections.md#r-std-collections.list.resize.clone-elements).
 
-<a id="List.fill"></a>
-### `List.fill`
-
-```hd
-pub fn fill(&mut self, value: T) -> void
-```
+<h3 id="List.fill"><code>pub fn fill(&amp;mut self, value: T) -&gt; void</code></h3>
 
 Replaces every element with a copy of `value`.
-See [std-collections.list.fill.clone-elements](../../../spec/std/collections.md#r-std-collections.list.fill.clone-elements).
+See [std-collections.list.fill.clone-elements](spec/std/collections.md#r-std-collections.list.fill.clone-elements).
 
-<a id="List.slice"></a>
-### `List.slice`
-
-```hd
-pub fn slice(&self, start: usize, end: usize) -> List[T]
-```
+<h3 id="List.slice"><code>pub fn slice(&amp;self, start: usize, end: usize) -&gt; List[T]</code></h3>
 
 Returns a new list of copies of the elements from `start` up to `end`.
-See [std-collections.list.slice.clone-elements](../../../spec/std/collections.md#r-std-collections.list.slice.clone-elements).
+See [std-collections.list.slice.clone-elements](spec/std/collections.md#r-std-collections.list.slice.clone-elements).
 
-<a id="List.filter"></a>
-### `List.filter`
-
-```hd
-pub fn filter[F < FnMut(&T) -> bool](&self, mut keep: F) -> List[T]
-```
+<h3 id="List.filter"><code>pub fn filter[F &lt; FnMut(&amp;T) -&gt; bool](&amp;self, mut keep: F) -&gt; List[T]</code></h3>
 
 Returns a new list of copies of the elements for which `keep` is true, in list order.
-See [std-collections.list.filter.clone-elements](../../../spec/std/collections.md#r-std-collections.list.filter.clone-elements).
+See [std-collections.list.filter.clone-elements](spec/std/collections.md#r-std-collections.list.filter.clone-elements).
 
-<a id="List.take"></a>
-### `List.take`
-
-```hd
-pub fn take(&self, count: usize) -> List[T]
-```
+<h3 id="List.take"><code>pub fn take(&amp;self, count: usize) -&gt; List[T]</code></h3>
 
 Returns a new list of copies of the first `count` elements, or of every element when `count` is at least `len()`.
-See [std-collections.access.take.clone-elements](../../../spec/std/collections.md#r-std-collections.access.take.clone-elements).
+See [std-collections.access.take.clone-elements](spec/std/collections.md#r-std-collections.access.take.clone-elements).
 
-<a id="List.reversed"></a>
-### `List.reversed`
-
-```hd
-pub fn reversed(&self) -> List[T]
-```
+<h3 id="List.reversed"><code>pub fn reversed(&amp;self) -&gt; List[T]</code></h3>
 
 Returns a new list of copies of the elements in reverse order.
-See [std-collections.access.reversed.clone-elements](../../../spec/std/collections.md#r-std-collections.access.reversed.clone-elements).
+See [std-collections.access.reversed.clone-elements](spec/std/collections.md#r-std-collections.access.reversed.clone-elements).
 
-<a id="List.zip"></a>
-### `List.zip`
-
-```hd
-pub fn zip[U < Clone](&self, other: &List[U]) -> List[(T, U)]
-```
+<h3 id="List.zip"><code>pub fn zip[U &lt; Clone](&amp;self, other: &amp;List[U]) -&gt; List[(T, U)]</code></h3>
 
 Returns a new list of pairs `(self[i], other[i])` for each index `i` of both lists, stopping at the shorter one.
-See [std-collections.list.zip.clone-elements](../../../spec/std/collections.md#r-std-collections.list.zip.clone-elements).
+See [std-collections.list.zip.clone-elements](spec/std/collections.md#r-std-collections.list.zip.clone-elements).
 
-<a id="List.sorted_by_key"></a>
-### `List.sorted_by_key`
-
-```hd
-pub fn sorted_by_key[K < Ord, F < FnMut(&T) -> K](&self, mut key: F) -> List[T]
-```
+<h3 id="List.sorted_by_key"><code>pub fn sorted_by_key[K &lt; Ord, F &lt; FnMut(&amp;T) -&gt; K](&amp;self, mut key: F) -&gt; List[T]</code></h3>
 
 Returns copies of the elements in ascending order of `key(element)` by `Ord`, calling `key` once per element.
-See [std-collections.list.sorted-by-key.clone-elements](../../../spec/std/collections.md#r-std-collections.list.sorted-by-key.clone-elements).
+See [std-collections.list.sorted-by-key.clone-elements](spec/std/collections.md#r-std-collections.list.sorted-by-key.clone-elements).
 
-<a id="List.group_by"></a>
-### `List.group_by`
-
-```hd
-pub fn group_by[K < Copy & Eq & Hash, F < FnMut(&T) -> K](&self, mut key: F) -> Map[K, List[T]]
-```
+<h3 id="List.group_by"><code>pub fn group_by[K &lt; Copy &amp; Eq &amp; Hash, F &lt; FnMut(&amp;T) -&gt; K](&amp;self, mut key: F) -&gt; Map[K, List[T]]</code></h3>
 
 Groups copies of the elements by `key(element)`, each group in list order.
-See [std-collections.list.group-by.clone-elements](../../../spec/std/collections.md#r-std-collections.list.group-by.clone-elements).
+See [std-collections.list.group-by.clone-elements](spec/std/collections.md#r-std-collections.list.group-by.clone-elements).
 
-<a id="List.partition"></a>
-### `List.partition`
-
-```hd
-pub fn partition[F < FnMut(&T) -> bool](&self, mut keep: F) -> (List[T], List[T])
-```
+<h3 id="List.partition"><code>pub fn partition[F &lt; FnMut(&amp;T) -&gt; bool](&amp;self, mut keep: F) -&gt; (List[T], List[T])</code></h3>
 
 Splits copies of the elements into those for which `keep` is true and the rest, each in list order.
-See [std-collections.list.partition.clone-elements](../../../spec/std/collections.md#r-std-collections.list.partition.clone-elements).
+See [std-collections.list.partition.clone-elements](spec/std/collections.md#r-std-collections.list.partition.clone-elements).
 
-<a id="List.find"></a>
-### `List.find`
-
-```hd
-pub fn find[F < FnMut(&T) -> bool](&self, mut test: F) -> T?
-```
+<h3 id="List.find"><code>pub fn find[F &lt; FnMut(&amp;T) -&gt; bool](&amp;self, mut test: F) -&gt; T?</code></h3>
 
 Returns a copy of the first element for which `test` is true, in `.Some`, or `.None`.
-See [std-collections.list.find.clone-elements](../../../spec/std/collections.md#r-std-collections.list.find.clone-elements).
+See [std-collections.list.find.clone-elements](spec/std/collections.md#r-std-collections.list.find.clone-elements).
 
-<a id="List.sorted_by"></a>
-### `List.sorted_by`
-
-```hd
-pub fn sorted_by[F < FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]
-```
+<h3 id="List.sorted_by"><code>pub fn sorted_by[F &lt; FnMut(&amp;T, &amp;T) -&gt; Ordering](&amp;self, compare: F) -&gt; List[T]</code></h3>
 
 Returns a new list in ascending order by `compare`. The sort is stable.
-See [std-collections.list.sorted-by.clone-elements](../../../spec/std/collections.md#r-std-collections.list.sorted-by.clone-elements).
+See [std-collections.list.sorted-by.clone-elements](spec/std/collections.md#r-std-collections.list.sorted-by.clone-elements).
 
-<a id="List.min_by"></a>
-### `List.min_by`
-
-```hd
-pub fn min_by[F < FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
-```
+<h3 id="List.min_by"><code>pub fn min_by[F &lt; FnMut(&amp;T, &amp;T) -&gt; Ordering](&amp;self, mut compare: F) -&gt; T?</code></h3>
 
 Returns a copy of the first minimum under compare, or None for an empty list.
-See [std-collections.list.min-by.clone-elements](../../../spec/std/collections.md#r-std-collections.list.min-by.clone-elements).
+See [std-collections.list.min-by.clone-elements](spec/std/collections.md#r-std-collections.list.min-by.clone-elements).
 
-<a id="List.max_by"></a>
-### `List.max_by`
-
-```hd
-pub fn max_by[F < FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
-```
+<h3 id="List.max_by"><code>pub fn max_by[F &lt; FnMut(&amp;T, &amp;T) -&gt; Ordering](&amp;self, mut compare: F) -&gt; T?</code></h3>
 
 Returns a copy of the last maximum under compare, or None for an empty list.
-See [std-collections.list.max-by.clone-elements](../../../spec/std/collections.md#r-std-collections.list.max-by.clone-elements).
+See [std-collections.list.max-by.clone-elements](spec/std/collections.md#r-std-collections.list.max-by.clone-elements).
 
-<a id="List.min_by_key"></a>
-### `List.min_by_key`
-
-```hd
-pub fn min_by_key[K < Ord, F < FnMut(&T) -> K](&self, mut key: F) -> T?
-```
+<h3 id="List.min_by_key"><code>pub fn min_by_key[K &lt; Ord, F &lt; FnMut(&amp;T) -&gt; K](&amp;self, mut key: F) -&gt; T?</code></h3>
 
 Returns a copy of the first element with the smallest `key` by `Ord` in `.Some`, or `.None` for an empty list.
-See [std-collections.list.min-by-key.clone-elements](../../../spec/std/collections.md#r-std-collections.list.min-by-key.clone-elements).
+See [std-collections.list.min-by-key.clone-elements](spec/std/collections.md#r-std-collections.list.min-by-key.clone-elements).
 
-<a id="List.max_by_key"></a>
-### `List.max_by_key`
-
-```hd
-pub fn max_by_key[K < Ord, F < FnMut(&T) -> K](&self, mut key: F) -> T?
-```
+<h3 id="List.max_by_key"><code>pub fn max_by_key[K &lt; Ord, F &lt; FnMut(&amp;T) -&gt; K](&amp;self, mut key: F) -&gt; T?</code></h3>
 
 Returns a copy of the last element with the largest `key` by `Ord` in `.Some`, or `.None` for an empty list.
-See [std-collections.list.max-by-key.clone-elements](../../../spec/std/collections.md#r-std-collections.list.max-by-key.clone-elements).
+See [std-collections.list.max-by-key.clone-elements](spec/std/collections.md#r-std-collections.list.max-by-key.clone-elements).
 
-<a id="List.is_sorted"></a>
-### `List.is_sorted`
-
-```hd
-pub fn is_sorted(&self) -> bool
-```
+<h3 id="List.is_sorted"><code>pub fn is_sorted(&amp;self) -&gt; bool</code></h3>
 
 True when adjacent elements are nondecreasing, including empty lists.
-See [std-collections.list.is-sorted](../../../spec/std/collections.md#r-std-collections.list.is-sorted).
+See [std-collections.list.is-sorted](spec/std/collections.md#r-std-collections.list.is-sorted).
 
-<a id="List.starts_with"></a>
-### `List.starts_with`
-
-```hd
-pub fn starts_with(&self, prefix: &List[T]) -> bool
-```
+<h3 id="List.starts_with"><code>pub fn starts_with(&amp;self, prefix: &amp;List[T]) -&gt; bool</code></h3>
 
 Tests the prefix in list order, stopping at the first difference.
-See [std-collections.list.starts-with](../../../spec/std/collections.md#r-std-collections.list.starts-with).
+See [std-collections.list.starts-with](spec/std/collections.md#r-std-collections.list.starts-with).
 
-<a id="List.ends_with"></a>
-### `List.ends_with`
-
-```hd
-pub fn ends_with(&self, suffix: &List[T]) -> bool
-```
+<h3 id="List.ends_with"><code>pub fn ends_with(&amp;self, suffix: &amp;List[T]) -&gt; bool</code></h3>
 
 Tests the suffix in list order, stopping at the first difference.
-See [std-collections.list.ends-with](../../../spec/std/collections.md#r-std-collections.list.ends-with).
+See [std-collections.list.ends-with](spec/std/collections.md#r-std-collections.list.ends-with).
 
-<a id="List.sum"></a>
-### `List.sum`
-
-```hd
-pub fn sum(&self) -> T
-```
+<h3 id="List.sum"><code>pub fn sum(&amp;self) -&gt; T</code></h3>
 
 Returns the sum of the elements, left to right.
-See [std-collections.list.sum](../../../spec/std/collections.md#r-std-collections.list.sum).
+See [std-collections.list.sum](spec/std/collections.md#r-std-collections.list.sum).
 
-<a id="List.min"></a>
-### `List.min`
-
-```hd
-pub fn min(&self) -> T?
-```
+<h3 id="List.min"><code>pub fn min(&amp;self) -&gt; T?</code></h3>
 
 Returns a copy of the first smallest element by `Ord` in `.Some`, or `.None` for an empty list.
-See [std-collections.list.min.clone-elements](../../../spec/std/collections.md#r-std-collections.list.min.clone-elements).
+See [std-collections.list.min.clone-elements](spec/std/collections.md#r-std-collections.list.min.clone-elements).
 
-<a id="List.max"></a>
-### `List.max`
-
-```hd
-pub fn max(&self) -> T?
-```
+<h3 id="List.max"><code>pub fn max(&amp;self) -&gt; T?</code></h3>
 
 Returns a copy of the last largest element by `Ord` in `.Some`, or `.None` for an empty list.
-See [std-collections.list.max.clone-elements](../../../spec/std/collections.md#r-std-collections.list.max.clone-elements).
+See [std-collections.list.max.clone-elements](spec/std/collections.md#r-std-collections.list.max.clone-elements).
 
-<a id="List.sorted"></a>
-### `List.sorted`
-
-```hd
-pub fn sorted(&self) -> List[T]
-```
+<h3 id="List.sorted"><code>pub fn sorted(&amp;self) -&gt; List[T]</code></h3>
 
 Returns copies of the elements in ascending order by `Ord`.
-See [std-collections.list.sorted.clone-elements](../../../spec/std/collections.md#r-std-collections.list.sorted.clone-elements).
+See [std-collections.list.sorted.clone-elements](spec/std/collections.md#r-std-collections.list.sorted.clone-elements).
 
-<a id="List.unique"></a>
-### `List.unique`
-
-```hd
-pub fn unique(&self) -> List[T]
-```
+<h3 id="List.unique"><code>pub fn unique(&amp;self) -&gt; List[T]</code></h3>
 
 Returns clones of first occurrences, in list order.
-See [std-collections.list.unique.clone-elements](../../../spec/std/collections.md#r-std-collections.list.unique.clone-elements).
+See [std-collections.list.unique.clone-elements](spec/std/collections.md#r-std-collections.list.unique.clone-elements).
 
-<a id="List.join"></a>
-### `List.join`
-
-```hd
-pub fn join(&self, separator: string) -> string
-```
+<h3 id="List.join"><code>pub fn join(&amp;self, separator: string) -&gt; string</code></h3>
 
 Joins each element's Display text with `separator` between elements.
-See [std-collections.list.join](../../../spec/std/collections.md#r-std-collections.list.join).
+See [std-collections.list.join](spec/std/collections.md#r-std-collections.list.join).
 
 <a id="counts"></a>
 ## `counts`
@@ -890,7 +456,7 @@ pub fn counts[T < Copy & Eq & Hash](items: List[T]) -> Map[T, usize]
 ```
 
 The elements that occur in `items`, each with how many times it occurs.
-See [std-collections.list.counts](../../../spec/std/collections.md#r-std-collections.list.counts).
+See [std-collections.list.counts](spec/std/collections.md#r-std-collections.list.counts).
 
 <a id="ListSplice"></a>
 ## `ListSplice`
@@ -901,17 +467,14 @@ pub struct ListSplice[T, I < Iterable[T], 'a]:
 ```
 
 A cursor that drains a list range and, when dropped, puts the replacement items in its place.
-See [std-collections.list.splice](../../../spec/std/collections.md#r-std-collections.list.splice).
+See [std-collections.list.splice](spec/std/collections.md#r-std-collections.list.splice).
 
-<a id="ListSplice.rev"></a>
-### `ListSplice.rev`
+`impl ListSplice`
 
-```hd
-pub fn rev(self) -> Rev[Self, T]
-```
+<h3 id="ListSplice.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
 
 Reverses the removed sequence without changing the replacement order.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 <a id="ChunksExact"></a>
 ## `ChunksExact`
@@ -922,27 +485,19 @@ pub struct ChunksExact[T, 'a]:
 ```
 
 A cursor over full-sized spans of a list, with a separate short tail.
-See [std-collections.list.chunks-exact](../../../spec/std/collections.md#r-std-collections.list.chunks-exact).
+See [std-collections.list.chunks-exact](spec/std/collections.md#r-std-collections.list.chunks-exact).
 
-<a id="ChunksExact.remainder"></a>
-### `ChunksExact.remainder`
+`impl ChunksExact`
 
-```hd
-pub fn remainder(&self) -> Span[T, 'a]
-```
+<h3 id="ChunksExact.remainder"><code>pub fn remainder(&amp;self) -&gt; Span[T, 'a]</code></h3>
 
 Returns the incomplete tail, independently of cursor progress.
-See [std-collections.list.chunks-exact](../../../spec/std/collections.md#r-std-collections.list.chunks-exact).
+See [std-collections.list.chunks-exact](spec/std/collections.md#r-std-collections.list.chunks-exact).
 
-<a id="ChunksExact.rev"></a>
-### `ChunksExact.rev`
-
-```hd
-pub fn rev(self) -> Rev[Self, Span[T, 'a]]
-```
+<h3 id="ChunksExact.rev"><code>pub fn rev(self) -&gt; Rev[Self, Span[T, 'a]]</code></h3>
 
 Reverses only the full chunks, preserving their internal element order.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 <a id="ListIter"></a>
 ## `ListIter`
@@ -953,17 +508,14 @@ pub struct ListIter[T, 'a]:
 ```
 
 A cursor that borrows a `List` and yields its elements by reference.
-See [std-collections.list.iter](../../../spec/std/collections.md#r-std-collections.list.iter).
+See [std-collections.list.iter](spec/std/collections.md#r-std-collections.list.iter).
 
-<a id="ListIter.rev"></a>
-### `ListIter.rev`
+`impl ListIter`
 
-```hd
-pub fn rev(self) -> Rev[Self, (&'a T)]
-```
+<h3 id="ListIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, (&amp;'a T)]</code></h3>
 
 Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 <a id="ListIterMut"></a>
 ## `ListIterMut`
@@ -974,7 +526,7 @@ pub struct ListIterMut[T, 'a]:
 ```
 
 A cursor that borrows a `List` mutably and yields a writable reference to each element.
-See [std-collections.list.iter-mut](../../../spec/std/collections.md#r-std-collections.list.iter-mut).
+See [std-collections.list.iter-mut](spec/std/collections.md#r-std-collections.list.iter-mut).
 
 <a id="ListDrain"></a>
 ## `ListDrain`
@@ -985,17 +537,14 @@ pub struct ListDrain[T, 'a]:
 ```
 
 A borrowing cursor that moves a list range out and restores the remaining tail on drop.
-See [std-collections.list.drain](../../../spec/std/collections.md#r-std-collections.list.drain).
+See [std-collections.list.drain](spec/std/collections.md#r-std-collections.list.drain).
 
-<a id="ListDrain.rev"></a>
-### `ListDrain.rev`
+`impl ListDrain`
 
-```hd
-pub fn rev(self) -> Rev[Self, T]
-```
+<h3 id="ListDrain.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
 
 Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 <a id="ListIntoIter"></a>
 ## `ListIntoIter`
@@ -1006,17 +555,14 @@ pub struct ListIntoIter[T]:
 ```
 
 The consuming cursor of a `List`; it moves the elements out in order.
-See [std-collections.list.into-iter](../../../spec/std/collections.md#r-std-collections.list.into-iter).
+See [std-collections.list.into-iter](spec/std/collections.md#r-std-collections.list.into-iter).
 
-<a id="ListIntoIter.rev"></a>
-### `ListIntoIter.rev`
+`impl ListIntoIter`
 
-```hd
-pub fn rev(self) -> Rev[Self, T]
-```
+<h3 id="ListIntoIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
 
 Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 <a id="list_extend_run"></a>
 ## `list_extend_run`
@@ -1026,6 +572,10 @@ pub fn list_extend_run[T](items: &mut List[T], run: Run[T]) -> void
 ```
 
 Moves the run's items in at the end of `items` with one reservation and one copy.
-See [std-collections.list.literal](../../../spec/std/collections.md#r-std-collections.list.literal).
+See [std-collections.list.literal](spec/std/collections.md#r-std-collections.list.literal).
+
+## Functions
+
+- [`collection_capacity_sum`](spec/std/iter.md)
 
 Reference: [std.collections.list](spec/std/collections.md)

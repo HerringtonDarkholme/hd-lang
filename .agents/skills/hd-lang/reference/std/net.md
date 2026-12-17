@@ -2,32 +2,6 @@
 
 Networking: the host capability `Net`, socket traits, and scripted test providers.
 
-## Structs
-
-- [`Datagram`](#Datagram): One UDP datagram with its sender.
-- [`ScriptedStream`](#ScriptedStream): A scripted TCP stream: it returns its chunks in order and records what is written.
-- [`ScriptedListener`](#ScriptedListener): A scripted TCP listener: it accepts its streams in order.
-- [`ScriptedUdp`](#ScriptedUdp): A scripted UDP socket: it receives its datagrams in order and records what is sent.
-- [`ScriptedNet`](#ScriptedNet): The deterministic `Net` provider: it answers from what the test added, records every call, and opens no socket.
-
-## Enums
-
-- [`NetError`](#NetError): Every failure of a lookup or a socket, as one error enum.
-
-## Traits
-
-- [`Net`](#Net): The host capability trait: DNS lookup, TCP, and UDP.
-- [`TcpStream`](#TcpStream): A TCP stream: a closable handle that a `using!` binding disposes.
-- [`TcpListener`](#TcpListener): A TCP listener: a closable handle that a `using!` binding disposes.
-- [`UdpSocket`](#UdpSocket): A UDP socket: a closable handle that a `using!` binding disposes.
-
-## Functions
-
-- [`lookup`](#lookup): Resolves `host` through the covering `Net` provider.
-- [`connect`](#connect): Connects through the covering `Net` provider.
-- [`listen`](#listen): Listens through the covering `Net` provider.
-- [`bind_udp`](#bind_udp): Binds a UDP socket through the covering `Net` provider.
-
 <a id="NetError"></a>
 ## `NetError`
 
@@ -168,72 +142,39 @@ pub struct ScriptedStream:
 A scripted TCP stream: it returns its chunks in order and records what is written.
 See [std-net.scripted.decl](spec/std/net.md#r-std-net.scripted.decl).
 
-<a id="ScriptedStream.new"></a>
-### `ScriptedStream.new`
+`impl ScriptedStream`
 
-```hd
-pub fn new(reads: List[List[u8]]) -> *mut ScriptedStream
-```
+<h3 id="ScriptedStream.new"><code>pub fn new(reads: List[List[u8]]) -&gt; *mut ScriptedStream</code></h3>
 
 Returns a stream that returns the chunks of `reads` in order, one per `read!`.
 See [std-net.scripted.new-ref](spec/std/net.md#r-std-net.scripted.new-ref).
 
-<a id="ScriptedStream.failing"></a>
-### `ScriptedStream.failing`
-
-```hd
-pub fn failing(reads: List[List[u8]], error: NetError) -> *mut ScriptedStream
-```
+<h3 id="ScriptedStream.failing"><code>pub fn failing(reads: List[List[u8]], error: NetError) -&gt; *mut ScriptedStream</code></h3>
 
 Returns a stream that returns the chunks of `reads`, then fails every `read!` and `write!` with `error`.
 See [std-net.scripted.failing](spec/std/net.md#r-std-net.scripted.failing).
 
-<a id="ScriptedStream.written"></a>
-### `ScriptedStream.written`
-
-```hd
-pub fn written(&self) -> List[u8]
-```
+<h3 id="ScriptedStream.written"><code>pub fn written(&amp;self) -&gt; List[u8]</code></h3>
 
 Every byte written to the stream, in order.
 See [std-net.scripted.write](spec/std/net.md#r-std-net.scripted.write).
 
-<a id="ScriptedStream.timeout"></a>
-### `ScriptedStream.timeout`
-
-```hd
-pub fn timeout(&self) -> Duration?
-```
+<h3 id="ScriptedStream.timeout"><code>pub fn timeout(&amp;self) -&gt; Duration?</code></h3>
 
 The timeout that `set_timeout` stored last, or `.None` before any call.
 See [std-net.scripted.timeout](spec/std/net.md#r-std-net.scripted.timeout).
 
-<a id="ScriptedStream.nodelay"></a>
-### `ScriptedStream.nodelay`
-
-```hd
-pub fn nodelay(&self) -> bool
-```
+<h3 id="ScriptedStream.nodelay"><code>pub fn nodelay(&amp;self) -&gt; bool</code></h3>
 
 Whether `set_nodelay` last turned nodelay on; `false` before any call.
 See [std-net.scripted.options](spec/std/net.md#r-std-net.scripted.options).
 
-<a id="ScriptedStream.keepalive"></a>
-### `ScriptedStream.keepalive`
-
-```hd
-pub fn keepalive(&self) -> Duration?
-```
+<h3 id="ScriptedStream.keepalive"><code>pub fn keepalive(&amp;self) -&gt; Duration?</code></h3>
 
 The idle time `set_keepalive` stored last, or `.None` before any call or after `.None`.
 See [std-net.scripted.options](spec/std/net.md#r-std-net.scripted.options).
 
-<a id="ScriptedStream.is_closed"></a>
-### `ScriptedStream.is_closed`
-
-```hd
-pub fn is_closed(&self) -> bool
-```
+<h3 id="ScriptedStream.is_closed"><code>pub fn is_closed(&amp;self) -&gt; bool</code></h3>
 
 Whether the stream is closed.
 See [std-net.scripted.closed-error](spec/std/net.md#r-std-net.scripted.closed-error).
@@ -249,55 +190,32 @@ pub struct ScriptedListener:
 A scripted TCP listener: it accepts its streams in order.
 See [std-net.scripted.decl](spec/std/net.md#r-std-net.scripted.decl).
 
-<a id="ScriptedListener.new"></a>
-### `ScriptedListener.new`
+`impl ScriptedListener`
 
-```hd
-pub fn new(connections: List[*mut ScriptedStream]) -> *mut ScriptedListener
-```
+<h3 id="ScriptedListener.new"><code>pub fn new(connections: List[*mut ScriptedStream]) -&gt; *mut ScriptedListener</code></h3>
 
 Returns a listener that accepts the streams of `connections` in order.
 See [std-net.scripted.new-ref](spec/std/net.md#r-std-net.scripted.new-ref).
 
-<a id="ScriptedListener.failing"></a>
-### `ScriptedListener.failing`
-
-```hd
-pub fn failing(
+<h3 id="ScriptedListener.failing"><code>pub fn failing(
     connections: List[*mut ScriptedStream],
     error: NetError,
-) -> *mut ScriptedListener
-```
+) -&gt; *mut ScriptedListener</code></h3>
 
 Returns a listener that accepts the streams of `connections`, then fails every `accept!` with `error`.
 A test scripts an `accept!` that times out with `NetError.Timeout`.
 
-<a id="ScriptedListener.timeout"></a>
-### `ScriptedListener.timeout`
-
-```hd
-pub fn timeout(&self) -> Duration?
-```
+<h3 id="ScriptedListener.timeout"><code>pub fn timeout(&amp;self) -&gt; Duration?</code></h3>
 
 The timeout that `set_timeout` stored last, or `.None` before any call.
 See [std-net.scripted.timeout](spec/std/net.md#r-std-net.scripted.timeout).
 
-<a id="ScriptedListener.set_local_address"></a>
-### `ScriptedListener.set_local_address`
-
-```hd
-pub fn set_local_address(&mut self, host: string, port: u16) -> void
-```
+<h3 id="ScriptedListener.set_local_address"><code>pub fn set_local_address(&amp;mut self, host: string, port: u16) -&gt; void</code></h3>
 
 Makes `local_address()` return `.Ok((host, port))`.
 See [std-net.scripted.local-address](spec/std/net.md#r-std-net.scripted.local-address).
 
-<a id="ScriptedListener.is_closed"></a>
-### `ScriptedListener.is_closed`
-
-```hd
-pub fn is_closed(&self) -> bool
-```
+<h3 id="ScriptedListener.is_closed"><code>pub fn is_closed(&amp;self) -&gt; bool</code></h3>
 
 Whether the listener is closed.
 See [std-net.scripted.closed-error](spec/std/net.md#r-std-net.scripted.closed-error).
@@ -313,62 +231,34 @@ pub struct ScriptedUdp:
 A scripted UDP socket: it receives its datagrams in order and records what is sent.
 See [std-net.scripted.decl](spec/std/net.md#r-std-net.scripted.decl).
 
-<a id="ScriptedUdp.new"></a>
-### `ScriptedUdp.new`
+`impl ScriptedUdp`
 
-```hd
-pub fn new(incoming: List[Datagram]) -> *mut ScriptedUdp
-```
+<h3 id="ScriptedUdp.new"><code>pub fn new(incoming: List[Datagram]) -&gt; *mut ScriptedUdp</code></h3>
 
 Returns a socket that receives the datagrams of `incoming` in order.
 See [std-net.scripted.new-ref](spec/std/net.md#r-std-net.scripted.new-ref).
 
-<a id="ScriptedUdp.failing"></a>
-### `ScriptedUdp.failing`
-
-```hd
-pub fn failing(incoming: List[Datagram], error: NetError) -> *mut ScriptedUdp
-```
+<h3 id="ScriptedUdp.failing"><code>pub fn failing(incoming: List[Datagram], error: NetError) -&gt; *mut ScriptedUdp</code></h3>
 
 Returns a socket that receives the datagrams of `incoming`, then fails every `receive!` with `error`; `send_to!` still works.
 A test scripts a `receive!` that times out with `NetError.Timeout`.
 
-<a id="ScriptedUdp.timeout"></a>
-### `ScriptedUdp.timeout`
-
-```hd
-pub fn timeout(&self) -> Duration?
-```
+<h3 id="ScriptedUdp.timeout"><code>pub fn timeout(&amp;self) -&gt; Duration?</code></h3>
 
 The timeout that `set_timeout` stored last, or `.None` before any call.
 See [std-net.scripted.timeout](spec/std/net.md#r-std-net.scripted.timeout).
 
-<a id="ScriptedUdp.set_local_address"></a>
-### `ScriptedUdp.set_local_address`
-
-```hd
-pub fn set_local_address(&mut self, host: string, port: u16) -> void
-```
+<h3 id="ScriptedUdp.set_local_address"><code>pub fn set_local_address(&amp;mut self, host: string, port: u16) -&gt; void</code></h3>
 
 Makes `local_address()` return `.Ok((host, port))`.
 See [std-net.scripted.local-address](spec/std/net.md#r-std-net.scripted.local-address).
 
-<a id="ScriptedUdp.sent"></a>
-### `ScriptedUdp.sent`
-
-```hd
-pub fn sent(&self) -> List[Datagram]
-```
+<h3 id="ScriptedUdp.sent"><code>pub fn sent(&amp;self) -&gt; List[Datagram]</code></h3>
 
 Every datagram sent, with its destination, in order.
 See [std-net.scripted.udp](spec/std/net.md#r-std-net.scripted.udp).
 
-<a id="ScriptedUdp.is_closed"></a>
-### `ScriptedUdp.is_closed`
-
-```hd
-pub fn is_closed(&self) -> bool
-```
+<h3 id="ScriptedUdp.is_closed"><code>pub fn is_closed(&amp;self) -&gt; bool</code></h3>
 
 Whether the socket is closed.
 See [std-net.scripted.closed-error](spec/std/net.md#r-std-net.scripted.closed-error).
@@ -384,72 +274,39 @@ pub struct ScriptedNet:
 The deterministic `Net` provider: it answers from what the test added, records every call, and opens no socket.
 See [std-net.scripted.decl](spec/std/net.md#r-std-net.scripted.decl).
 
-<a id="ScriptedNet.new"></a>
-### `ScriptedNet.new`
+`impl ScriptedNet`
 
-```hd
-pub fn new() -> *mut ScriptedNet
-```
+<h3 id="ScriptedNet.new"><code>pub fn new() -&gt; *mut ScriptedNet</code></h3>
 
 Returns a provider with nothing scripted.
 See [std-net.scripted.new-ref](spec/std/net.md#r-std-net.scripted.new-ref).
 
-<a id="ScriptedNet.add_host"></a>
-### `ScriptedNet.add_host`
-
-```hd
-pub fn add_host(&mut self, host: string, addresses: List[string]) -> void
-```
+<h3 id="ScriptedNet.add_host"><code>pub fn add_host(&amp;mut self, host: string, addresses: List[string]) -&gt; void</code></h3>
 
 Answers each `lookup!(host)` with `addresses`.
 See [std-net.scripted.setup-ref](spec/std/net.md#r-std-net.scripted.setup-ref).
 
-<a id="ScriptedNet.add_connection"></a>
-### `ScriptedNet.add_connection`
-
-```hd
-pub fn add_connection(&mut self, address: string, stream: *mut ScriptedStream) -> void
-```
+<h3 id="ScriptedNet.add_connection"><code>pub fn add_connection(&amp;mut self, address: string, stream: *mut ScriptedStream) -&gt; void</code></h3>
 
 Queues `stream` for one `connect!` of `address` (`host:port`).
 See [std-net.scripted.setup-ref](spec/std/net.md#r-std-net.scripted.setup-ref).
 
-<a id="ScriptedNet.fail_connection"></a>
-### `ScriptedNet.fail_connection`
-
-```hd
-pub fn fail_connection(&mut self, address: string, error: NetError) -> void
-```
+<h3 id="ScriptedNet.fail_connection"><code>pub fn fail_connection(&amp;mut self, address: string, error: NetError) -&gt; void</code></h3>
 
 Queues `error` for one `connect!` of `address` (`host:port`).
 See [std-net.scripted.setup-ref](spec/std/net.md#r-std-net.scripted.setup-ref).
 
-<a id="ScriptedNet.add_listener"></a>
-### `ScriptedNet.add_listener`
-
-```hd
-pub fn add_listener(&mut self, address: string, listener: *mut ScriptedListener) -> void
-```
+<h3 id="ScriptedNet.add_listener"><code>pub fn add_listener(&amp;mut self, address: string, listener: *mut ScriptedListener) -&gt; void</code></h3>
 
 Queues `listener` for one `listen!` of `address` (`host:port`).
 See [std-net.scripted.setup-ref](spec/std/net.md#r-std-net.scripted.setup-ref).
 
-<a id="ScriptedNet.add_udp"></a>
-### `ScriptedNet.add_udp`
-
-```hd
-pub fn add_udp(&mut self, address: string, socket: *mut ScriptedUdp) -> void
-```
+<h3 id="ScriptedNet.add_udp"><code>pub fn add_udp(&amp;mut self, address: string, socket: *mut ScriptedUdp) -&gt; void</code></h3>
 
 Queues `socket` for one `bind_udp!` of `address` (`host:port`).
 See [std-net.scripted.setup-ref](spec/std/net.md#r-std-net.scripted.setup-ref).
 
-<a id="ScriptedNet.received"></a>
-### `ScriptedNet.received`
-
-```hd
-pub fn received(&self) -> List[string]
-```
+<h3 id="ScriptedNet.received"><code>pub fn received(&amp;self) -&gt; List[string]</code></h3>
 
 The address of every call, in order, the failed ones included; a lookup records the host alone.
 See [std-net.scripted.received-connect](spec/std/net.md#r-std-net.scripted.received-connect).

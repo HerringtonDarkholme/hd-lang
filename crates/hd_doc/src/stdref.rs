@@ -102,7 +102,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         let lines = impls::impl_lines(p.root, &[]);
         let (page, _) = module_page(&doc, p, ex, &lines, None, false, true);
         // The sources link the specification from `lib/std`.
-        let mut out = page.md.replace("](../../spec/", "](spec/");
+        let mut out = spec_paths(&page.md);
         if let Some(link) = module_link(&items) {
             let _ = writeln!(out, "Reference: [{shown}]({link})");
         }
@@ -141,6 +141,35 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         }
     }
     Ok(out)
+}
+
+/// Normalize links from any depth under lib/std. Keep examples verbatim.
+/// cost: scan each line and each link destination once.
+fn spec_paths(md: &str) -> String {
+    let mut out = String::with_capacity(md.len());
+    let mut fenced = false;
+    for line in md.split_inclusive('\n') {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            out.push_str(line);
+        } else if fenced {
+            out.push_str(line);
+        } else {
+            let mut rest = line;
+            while let Some((prefix, target)) = rest.split_once("](") {
+                out.push_str(prefix);
+                out.push_str("](");
+                let path = target.trim_start_matches("../");
+                rest = if path.starts_with("spec/") {
+                    path
+                } else {
+                    target
+                };
+            }
+            out.push_str(rest);
+        }
+    }
+    out
 }
 
 /// Package pages are standalone. The CLI prints source references, but

@@ -1,5 +1,5 @@
 //! The HTML pages: the same content as the Markdown pages under the same
-//! anchors (`cli.doc.html`), in a minimal self-contained template. Doc
+//! anchors (`cli.doc.html.content`), in a minimal self-contained template. Doc
 //! text is rendered by a small subset of Markdown (paragraphs, fenced
 //! blocks, headings, list items, code spans, links); anything else shows
 //! as its text.
@@ -185,12 +185,14 @@ pub(crate) struct Shell<'a> {
 }
 
 /// The heading a kind of item is listed under, in sidebar order.
-const GROUPS: [(&str, &str); 5] = [
+const GROUPS: [(&str, &str); 7] = [
     ("module", "Modules"),
-    ("type", "Types"),
+    ("struct", "Structs"),
+    ("enum", "Enums"),
     ("trait", "Traits"),
+    ("type", "Type Aliases"),
     ("fn", "Functions"),
-    ("let", "Bindings"),
+    ("let", "Constants"),
 ];
 
 /// A whole page: a top bar, a sidebar of modules and of this page's items,
@@ -359,6 +361,9 @@ pre code { font-size: inherit; }
 .entries li > * { padding: 8px 12px; }
 .entries .summary { border-left: 1px solid var(--border); }
 .member { margin-left: 0; }
+h3.method { font-size: 1.05rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+h3.method .anchor { color: var(--text-soft); }
+.inherent { margin-top: 2em; font-weight: 600; }
 .kind { margin-right: 0.45em; color: var(--text-soft); font-family: var(--font-body); font-size: 0.6em; font-weight: 500; letter-spacing: 0; vertical-align: 0.15em; }
 .anchor { color: inherit; }
 .anchor:hover { color: var(--accent); text-decoration: none; }

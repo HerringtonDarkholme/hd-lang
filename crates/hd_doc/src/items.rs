@@ -1,6 +1,6 @@
 //! The documented items of one module, read from its source: each
 //! declaration's documentation through `hd_syntax::doc_text`, and its
-//! signature sliced from the source as written (`cli.doc.signature.links`), with
+//! signature sliced from the source as written (`cli.doc.signature.format`), with
 //! no body (`cli.doc.concise`) and the members the items table lists.
 
 use hd_base::{HashMap, TokenIdx};
@@ -14,8 +14,9 @@ pub(crate) struct Section {
     pub anchor: String,
     pub signature: Signature,
     pub doc: String,
-    /// The implementation heads of a type (`cli.doc.impls`).
+    /// The implementation heads of a type (`cli.doc.impls.order`).
     pub impls: Vec<String>,
+    pub method: bool,
 }
 
 /// An item with its member sections.
@@ -248,6 +249,7 @@ fn collect(
                         signature,
                         doc,
                         impls: Vec::new(),
+                        method: false,
                     },
                     type_name: Some(owner),
                     members: Vec::new(),
@@ -297,6 +299,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
                 signature: text,
                 doc,
                 impls: Vec::new(),
+                method: m.kind() == SyntaxKind::FnDecl,
             });
         }
     }
@@ -327,6 +330,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             signature,
             doc: s.doc(node),
             impls: Vec::new(),
+            method: false,
         },
         type_name: is_type.then_some(name),
         members: member_sections,
@@ -355,6 +359,7 @@ fn inherent_methods(s: &Src<'_>, node: NodeRef<'_>, private: bool) -> Vec<(Strin
                     signature: s.signature(m, false),
                     doc: s.doc(m),
                     impls: Vec::new(),
+                    method: true,
                 },
             ))
         })

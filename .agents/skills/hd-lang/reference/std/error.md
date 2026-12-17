@@ -2,19 +2,6 @@
 
 Errors: the trait `Error`, its source chain, `ErrorReport`, and `Result.context`.
 
-## Structs
-
-- [`ErrorReport`](#ErrorReport): A boundary-safe report of an error: its message and the messages of its sources.
-
-## Traits
-
-- [`Error`](#Error): The standard error trait: a displayable, inspectable failure that may name its source.
-
-## Functions
-
-- [`report_of`](#report_of): Builds the boundary-safe report of `error`: its message, and its sources' messages.
-- [`message`](#message): Makes an error whose `Display` text is `text` and that has no source.
-
 <a id="Error"></a>
 ## `Error`
 
@@ -26,12 +13,7 @@ pub trait Error < Display & Inspectable:
 The standard error trait: a displayable, inspectable failure that may name its source.
 See [trait.error.module](spec/lang/09-traits.md#r-trait.error.module).
 
-<a id="Error.source"></a>
-### `Error.source`
-
-```hd
-fn source(&self) -> (&dyn Error)?
-```
+<h3 id="Error.source"><code>fn source(&amp;self) -&gt; (&amp;dyn Error)?</code></h3>
 
 The error this one wraps, borrowed from it, or `.None`.
 See [trait.error.reference-source](spec/lang/09-traits.md#r-trait.error.reference-source).

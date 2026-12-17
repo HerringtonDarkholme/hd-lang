@@ -2,28 +2,6 @@
 
 The Windows path prefix and component parser behind `std.path`.
 
-## Structs
-
-- [`Prefix`](#Prefix)
-
-## Functions
-
-- [`separator`](#separator)
-- [`prefix`](#prefix)
-- [`ranges`](#ranges)
-- [`parts`](#parts)
-- [`prefix_key`](#prefix_key)
-- [`is_absolute`](#is_absolute)
-- [`join`](#join)
-- [`parent`](#parent)
-- [`file_name`](#file_name)
-- [`extension`](#extension)
-- [`file_stem`](#file_stem)
-- [`with_extension`](#with_extension)
-- [`normalize`](#normalize)
-- [`strip_prefix`](#strip_prefix)
-- [`relative_to`](#relative_to)
-
 <a id="Prefix"></a>
 ## `Prefix`
 

@@ -29,10 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
-- `hd doc` groups module entries by kind and shows re-export summaries
-  (#3189). Markdown signatures with linked types use `<pre><code>`.
-  Readers that extract signatures should accept both HTML code blocks
-  and fenced `hd` blocks and use item anchors to find declarations.
+- `hd doc` module pages open with declarations. The HTML sidebar groups
+  items by kind, and re-export summaries follow the declarations (#3189,
+  #3203). Inherent methods precede written and derived trait implementations.
+  Find a method by its existing anchor on the new signature heading
+  (`<h3 id="Type.method"><code>…</code></h3>` in Markdown). For other
+  signatures, accept both linked `<pre><code>` blocks and fenced `hd` blocks.
 
 - Assigning through an alias of a Map with an exclusively borrowed
   element can now report “was read” instead of “was written” (#3188).

@@ -2,14 +2,6 @@
 
 The DEFLATE decoder (RFC 1951) behind `std.compress`.
 
-## Structs
-
-- [`Inflater`](#Inflater): The DEFLATE decoder: unread input, the bit buffer, the window, and the current block's tables.
-
-## Enums
-
-- [`Stop`](#Stop): Why `Inflater.run` returned: the input ran out, the limit was reached, or the stream ended.
-
 <a id="Stop"></a>
 ## `Stop`
 
@@ -32,93 +24,45 @@ pub struct Inflater:
 
 The DEFLATE decoder: unread input, the bit buffer, the window, and the current block's tables.
 
-<a id="Inflater.new"></a>
-### `Inflater.new`
+`impl Inflater`
 
-```hd
-pub fn new() -> Inflater
-```
+<h3 id="Inflater.new"><code>pub fn new() -&gt; Inflater</code></h3>
 
 A decoder that has seen no input.
 
-<a id="Inflater.done"></a>
-### `Inflater.done`
-
-```hd
-pub fn done(&self) -> bool
-```
+<h3 id="Inflater.done"><code>pub fn done(&amp;self) -&gt; bool</code></h3>
 
 Whether the final block has ended.
 
-<a id="Inflater.pending"></a>
-### `Inflater.pending`
-
-```hd
-pub fn pending(&self) -> usize
-```
+<h3 id="Inflater.pending"><code>pub fn pending(&amp;self) -&gt; usize</code></h3>
 
 The number of decoded bytes not yet taken.
 
-<a id="Inflater.drained"></a>
-### `Inflater.drained`
-
-```hd
-pub fn drained(&self) -> bool
-```
+<h3 id="Inflater.drained"><code>pub fn drained(&amp;self) -&gt; bool</code></h3>
 
 Whether every input byte is read and every decoded byte taken.
 
-<a id="Inflater.unread"></a>
-### `Inflater.unread`
-
-```hd
-pub fn unread(&self) -> usize
-```
+<h3 id="Inflater.unread"><code>pub fn unread(&amp;self) -&gt; usize</code></h3>
 
 The number of input bytes the decoder has not read.
 
-<a id="Inflater.unused"></a>
-### `Inflater.unused`
-
-```hd
-pub fn unused(&self) -> List[u8]
-```
+<h3 id="Inflater.unused"><code>pub fn unused(&amp;self) -&gt; List[u8]</code></h3>
 
 The input bytes the decoder has not read, after the end of the stream.
 
-<a id="Inflater.offset"></a>
-### `Inflater.offset`
-
-```hd
-pub fn offset(&self) -> u64
-```
+<h3 id="Inflater.offset"><code>pub fn offset(&amp;self) -&gt; u64</code></h3>
 
 The offset in the whole input of the next unread byte.
 
-<a id="Inflater.feed"></a>
-### `Inflater.feed`
-
-```hd
-pub fn feed(&mut self, bytes: &List[u8]) -> void
-```
+<h3 id="Inflater.feed"><code>pub fn feed(&amp;mut self, bytes: &amp;List[u8]) -&gt; void</code></h3>
 
 Adds `bytes` after the unread input.
 
-<a id="Inflater.take"></a>
-### `Inflater.take`
-
-```hd
-pub fn take(&mut self, out: &mut List[u8], max: usize) -> void
-```
+<h3 id="Inflater.take"><code>pub fn take(&amp;mut self, out: &amp;mut List[u8], max: usize) -&gt; void</code></h3>
 
 Moves up to `max` decoded bytes to the end of `out`.
 
-<a id="Inflater.run"></a>
-### `Inflater.run`
-
-```hd
-pub fn run(&mut self, want: usize) -> Result[Stop, u64]
-```
+<h3 id="Inflater.run"><code>pub fn run(&amp;mut self, want: usize) -&gt; Result[Stop, u64]</code></h3>
 
 Decodes until `want` bytes are pending, the window is full, the input runs out, or the stream ends.
 An error is the input offset of the corrupt data.

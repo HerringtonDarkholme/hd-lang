@@ -1,13 +1,5 @@
 # Module `pkg`
 
-## Structs
-
-- [`Order`](#Order)
-
-## Functions
-
-- [`order`](#order)
-
 <a id="order"></a>
 ## `order`
 

@@ -126,9 +126,12 @@ fn a_std_name_prints_the_lib_std_declaration() {
     let page = text(&out.stdout);
     assert!(page.starts_with("# Module `std.text`\n"), "{page}");
     assert!(
-        page.contains("- [`process_escapes`](#process_escapes): "),
+        page.contains("<a id=\"process_escapes\"></a>\n## `process_escapes`")
+            && page.contains("<h3 id=\"string.split\"><code>pub fn split("),
         "{page}"
     );
+    let out = hd_cached(&root, &cache, &["doc", "std.collections.list"]);
+    assert!(text(&out.stdout).contains("](spec/std/collections.md#r-std-collections.list.type)"));
     let out = hd_cached(&root, &cache, &["doc", "std.text.nope"]);
     assert_eq!(out.status.code(), Some(101));
     assert_eq!(text(&out.stdout), "");

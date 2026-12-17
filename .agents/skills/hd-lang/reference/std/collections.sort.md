@@ -2,16 +2,6 @@
 
 The stable sort behind `List.sort`: Rust's driftsort.
 
-## Traits
-
-- [`DriftOrder`](#DriftOrder)
-
-## Functions
-
-- [`sort_storage`](#sort_storage)
-- [`sort_storage_by`](#sort_storage_by)
-- [`drift_sort`](#drift_sort)
-
 <a id="DriftOrder"></a>
 ## `DriftOrder`
 

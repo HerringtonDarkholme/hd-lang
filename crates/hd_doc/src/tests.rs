@@ -220,11 +220,10 @@ fn items_signatures_members_impls_and_examples() {
     let pkg = file(&files, "pkg.md");
     let want = [
         "# Module `pkg`\n\nTools for the shop.\n\n",
-        "## Structs\n\n- [`Line`](#Line): A cart's line.\n\n## Traits\n\n- [`Show`](#Show): Shows a line.\n\n## Type Aliases\n\n- [`Price`](#Price)\n\n## Functions\n\n- [`total`](#total): Adds the prices of a cart.\n\n",
         "<a id=\"Line\"></a>\n## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",
-        "- `impl Eq for Line` (derived)\n- `impl Show for Line`\n\n",
         "<a id=\"Line.name\"></a>\n### `Line.name`\n\n```hd\npub name: string\n```\n\nThe product.\n\n",
-        "<a id=\"Line.new\"></a>\n### `Line.new`\n\n<pre><code class=\"language-hd\">pub fn new(name: string) -&gt; <a href=\"#Line\">Line</a></code></pre>\n\nMakes a line.\n\nExample `doc pkg.Line.new[0]`:\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
+        "`impl Line`\n\n<h3 id=\"Line.new\"><code>pub fn new(name: string) -&gt; <a href=\"#Line\">Line</a></code></h3>\n\nMakes a line.\n\nExample `doc pkg.Line.new[0]`:\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
+        "- `impl Show for Line`\n- `impl Eq for Line` (derived)\n\n",
         "## `Show`\n\n```hd\npub trait Show:\n    fn show(self) -> string\n```\n",
         "<pre><code class=\"language-hd\">pub fn total(\n    prices: <a href=\"https://herringtondarkholme.github.io/hd-lang/spec/std/collections.html#r-std-collections.list.type\">List</a>[i32],\n) -&gt; i32</code></pre>\n\nAdds the prices\nof a cart. Then rounds.\n\nExample `doc pkg.total[0]`, Does not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
         "```hd\npub type Price = i32\n```\n",
@@ -245,9 +244,7 @@ fn items_signatures_members_impls_and_examples() {
         "{html}"
     );
     assert!(
-        html.contains(
-            "<h3 id=\"Line.new\"><a class=\"anchor\" href=\"#Line.new\"><code>Line.new</code></a></h3>"
-        ),
+        html.contains("<h3 id=\"Line.new\" class=\"method\"><code>"),
         "{html}"
     );
     assert!(html.contains("<code>doc pkg.Line.new[0]</code>"), "{html}");
@@ -262,7 +259,7 @@ fn private_items_and_members() {
         "{pkg}"
     );
     assert!(pkg.contains("    price: i32\n```"), "{pkg}");
-    assert!(pkg.contains("### `Line.secret`"), "{pkg}");
+    assert!(pkg.contains("<h3 id=\"Line.secret\"><code>"), "{pkg}");
     assert!(!pkg.contains("private fields omitted"), "{pkg}");
 }
 
@@ -306,11 +303,14 @@ fn name_prints_an_item_section() {
     // An item's section holds its members, and stops at the next item.
     let line = name(false, "pkg.Line").unwrap();
     assert!(line.starts_with("## `Line`\n"), "{line}");
-    assert!(line.contains("### `Line.new`"), "{line}");
+    assert!(line.contains("<h3 id=\"Line.new\"><code>"), "{line}");
     assert!(!line.contains("## `Show`"), "{line}");
     // A member's section stops at the next heading of its level.
     let new = name(false, "pkg.Line.new").unwrap();
-    assert!(new.starts_with("### `Line.new`\n"), "{new}");
+    assert!(
+        new.starts_with("<h3 id=\"Line.new\"><code>pub fn new("),
+        "{new}"
+    );
     assert!(new.contains("Makes a line."), "{new}");
     assert!(
         !new.contains("## `Show`") && !new.contains("<a id"),
@@ -376,11 +376,8 @@ fn name_prints_a_std_entry() {
 fn name_prints_a_std_module_page() {
     let page = name(false, "std.text").unwrap();
     assert!(page.starts_with("# Module `std.text`\n"), "{page}");
-    assert!(
-        page.contains("- [`process_escapes`](#process_escapes): "),
-        "{page}"
-    );
-    assert!(page.contains("### `string.split`"), "{page}");
+    assert!(page.contains("## `process_escapes`"), "{page}");
+    assert!(page.contains("<h3 id=\"string.split\"><code>"), "{page}");
     assert!(
         page.ends_with("Reference: [std.text](spec/std/text.md)\n"),
         "{page}"
@@ -860,7 +857,26 @@ fn type_offsets_follow_members_and_skip_shadowed_parameters() {
 }
 
 #[test]
-fn kind_headings_are_not_named_items() {
-    let headings = super::lookup::headings("## Structs\n\n## `Structs`\n");
-    assert_eq!(headings, [(2, "Structs".to_owned(), 2)]);
+fn methods_are_single_headings_and_impls_follow_members() {
+    let files = site(false);
+    let html = file(&files, "pkg.html");
+    assert!(!html.contains("<ul class=\"entries\">"), "{html}");
+    assert_eq!(html.matches("id=\"Line.new\"").count(), 1);
+    let mut rest = html;
+    for part in [
+        "impl Line",
+        "<h3 id=\"Line.new\"",
+        "Makes a line.",
+        "impl Show for Line",
+        "impl Eq for Line",
+        "(derived)",
+        "On this page",
+        ">Structs<",
+        ">Traits<",
+        ">Type Aliases<",
+        ">Functions<",
+    ] {
+        assert!(rest.contains(part), "missing {part}");
+        rest = rest.split_once(part).map_or("", |(_, tail)| tail);
+    }
 }

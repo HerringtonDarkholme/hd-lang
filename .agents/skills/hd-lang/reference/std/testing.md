@@ -2,33 +2,6 @@
 
 Testing: `it`, `it_each`, `it_prop`, assertions, snapshots, and the runner capabilities.
 
-## Structs
-
-- [`CaseRequest`](#CaseRequest): The case an execution instance runs, which the property engine chose.
-- [`Choices`](#Choices): The source of one case's drawn values, which the runner records so it can replay and shrink the case.
-- [`With`](spec/std/testing.md#r-std-testing.arbitrary.with.module-typed-struct.generic): The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
-
-## Traits
-
-- [`TestRunner`](#TestRunner): The host capability of the test runner: it reports the run and answers the checks of a test case.
-- [`TestExecution`](#TestExecution): The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
-- [`Arbitrary`](#Arbitrary): A type's default generator, which `it_prop` and `Choices.draw` use.
-
-## Functions
-
-- [`it_each`](#it_each): Registers one test case for each element of `rows`, named `name[i]`, which runs `body` with that element.
-- [`it_prop`](#it_prop): Registers one property test case, whose inputs `T`'s `Arbitrary` draws.
-- [`it_prop_with`](#it_prop_with): Registers one property test case, whose inputs `gen` draws.
-- [`assert`](#assert): A false `condition` is a failed assertion: a checked runtime panic that shows a nonempty `reason`.
-- [`assert_equal`](#assert_equal): Compares two values and fails the assertion when they are unequal.
-- [`snapshot`](#snapshot): Compares `text` with `expect`, the expected text written in the source; a difference is a failed assertion.
-- [`snapshot_file`](#snapshot_file): Compares `text` with the snapshot file the runner names from the running test case; a mismatch or a missing file is a failed assertion.
-- [`hd_run`](#hd_run): Runs `command` and returns the program's output and exit status.
-- [`temp_dir`](#temp_dir): Returns the absolute path of a fresh, empty directory that belongs to the running test case alone.
-- [`skip`](#skip): Ends the running test with an ignored outcome and the given reason.
-- [`commands`](#commands): Draws a bounded command history while advancing a pure model.
-- [`with`](spec/std/testing.md#r-std-testing.arbitrary.with.capture-free): Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.
-
 <a id="TestRunner"></a>
 ## `TestRunner`
 
@@ -139,97 +112,54 @@ After half the draw limit, recursive members and their containers stop growing.
 The limit cannot be changed through `Choices`.
 See [std-testing.choices.declare-ref](spec/std/testing.md#r-std-testing.choices.declare-ref).
 
-<a id="Choices.int"></a>
-### `Choices.int`
+`impl Choices`
 
-```hd
-pub fn int[N < Integer](&mut self, range: Range[N]) -> N
-```
+<h3 id="Choices.int"><code>pub fn int[N &lt; Integer](&amp;mut self, range: Range[N]) -&gt; N</code></h3>
 
 Draws an integer of `range`.
 See [std-testing.choices.int-range](spec/std/testing.md#r-std-testing.choices.int-range).
 
-<a id="Choices.float"></a>
-### `Choices.float`
-
-```hd
-pub fn float[F < Float](&mut self, range: Range[F]) -> F
-```
+<h3 id="Choices.float"><code>pub fn float[F &lt; Float](&amp;mut self, range: Range[F]) -&gt; F</code></h3>
 
 Draws a finite float of `range`.
 See [std-testing.choices.float-range](spec/std/testing.md#r-std-testing.choices.float-range).
 
-<a id="Choices.bool"></a>
-### `Choices.bool`
-
-```hd
-pub fn bool(&mut self) -> bool
-```
+<h3 id="Choices.bool"><code>pub fn bool(&amp;mut self) -&gt; bool</code></h3>
 
 Draws a `bool`.
 See [std-testing.choices.bool](spec/std/testing.md#r-std-testing.choices.bool).
 
-<a id="Choices.choose"></a>
-### `Choices.choose`
-
-```hd
-pub fn choose[T](&mut self, mut items: List[T]) -> T
-```
+<h3 id="Choices.choose"><code>pub fn choose[T](&amp;mut self, mut items: List[T]) -&gt; T</code></h3>
 
 Draws one of `items`; earlier items shrink first.
 See [std-testing.choices.choose](spec/std/testing.md#r-std-testing.choices.choose).
 
-<a id="Choices.list"></a>
-### `Choices.list`
-
-```hd
-pub fn list[T](&mut self, max: usize, item: fn(&mut Choices) -> T) -> List[T]
-```
+<h3 id="Choices.list"><code>pub fn list[T](&amp;mut self, max: usize, item: fn(&amp;mut Choices) -&gt; T) -&gt; List[T]</code></h3>
 
 Draws at most `max` items, each drawn by `item`.
 See [std-testing.choices.list-max-ref](spec/std/testing.md#r-std-testing.choices.list-max-ref).
 
-<a id="Choices.map"></a>
-### `Choices.map`
-
-```hd
-pub fn map[K < Copy & Eq & Hash, V](
-    &mut self,
+<h3 id="Choices.map"><code>pub fn map[K &lt; Copy &amp; Eq &amp; Hash, V](
+    &amp;mut self,
     max: usize,
-    key: fn(&mut Choices) -> K,
-    value: fn(&mut Choices) -> V,
-) -> Map[K, V]
-```
+    key: fn(&amp;mut Choices) -&gt; K,
+    value: fn(&amp;mut Choices) -&gt; V,
+) -&gt; Map[K, V]</code></h3>
 
 Draws at most `max` entries, each key drawn by `key` and its value by `value`.
 See [std-testing.choices.map-max-ref](spec/std/testing.md#r-std-testing.choices.map-max-ref).
 
-<a id="Choices.string"></a>
-### `Choices.string`
-
-```hd
-pub fn string(&mut self, max_chars: usize) -> string
-```
+<h3 id="Choices.string"><code>pub fn string(&amp;mut self, max_chars: usize) -&gt; string</code></h3>
 
 Draws a string of at most `max_chars` chars.
 See [std-testing.choices.string-max-chars](spec/std/testing.md#r-std-testing.choices.string-max-chars).
 
-<a id="Choices.assume"></a>
-### `Choices.assume`
-
-```hd
-pub fn assume(&mut self, ok: bool) -> bool
-```
+<h3 id="Choices.assume"><code>pub fn assume(&amp;mut self, ok: bool) -&gt; bool</code></h3>
 
 Discards the case when `ok` is false, and returns `ok`.
 See [std-testing.choices.assume](spec/std/testing.md#r-std-testing.choices.assume).
 
-<a id="Choices.draw"></a>
-### `Choices.draw`
-
-```hd
-pub fn draw[T < Arbitrary](&mut self) -> T
-```
+<h3 id="Choices.draw"><code>pub fn draw[T &lt; Arbitrary](&amp;mut self) -&gt; T</code></h3>
 
 Draws `T::arbitrary(self)`, the type's default generator.
 See [std-testing.choices.draw](spec/std/testing.md#r-std-testing.choices.draw).
@@ -418,5 +348,13 @@ tests:
             assert_equal(system, expected, reason="the command's expected count")
     )
 ```
+
+## Structs
+
+- [`With`](spec/std/testing.md#r-std-testing.arbitrary.with.module-typed-struct.generic): The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
+
+## Functions
+
+- [`with`](spec/std/testing.md#r-std-testing.arbitrary.with.capture-free): Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.
 
 Reference: [std.testing](spec/std/testing.md)

@@ -2,16 +2,6 @@
 
 Scoped threads on one heap.
 
-## Structs
-
-- [`Scope`](#Scope): The threads of one `scope` call, whose closures may borrow for `'s`.
-- [`Handle`](#Handle): A thread a `Scope` started, which gives the value its closure returned.
-
-## Functions
-
-- [`scope`](#scope): Calls `code` with a new `Scope`, then waits for every thread it started, and gives what `code` returned.
-- [`background`](#background): Runs `code` on a new thread and gives the value it returned: the task waits for the thread, not the thread it runs on.
-
 <a id="Scope"></a>
 ## `Scope`
 
@@ -23,12 +13,9 @@ pub struct Scope['s]:
 The threads of one `scope` call, whose closures may borrow for `'s`.
 See [std-thread.scope](spec/std/thread.md#r-std-thread.scope).
 
-<a id="Scope.spawn"></a>
-### `Scope.spawn`
+`impl Scope`
 
-```hd
-pub fn spawn[T < Send](&mut self, code: fn() -> T + Send & 's) -> Handle[T]
-```
+<h3 id="Scope.spawn"><code>pub fn spawn[T &lt; Send](&amp;mut self, code: fn() -&gt; T + Send &amp; 's) -&gt; Handle[T]</code></h3>
 
 Starts a thread that runs `code`, which may borrow for `'s`, and gives its handle.
 See [std-thread.spawn](spec/std/thread.md#r-std-thread.spawn).
@@ -44,12 +31,9 @@ pub struct Handle[T < Send]:
 A thread a `Scope` started, which gives the value its closure returned.
 See [std-thread.join](spec/std/thread.md#r-std-thread.join).
 
-<a id="Handle.join"></a>
-### `Handle.join`
+`impl Handle`
 
-```hd
-pub fn join(self) -> T
-```
+<h3 id="Handle.join"><code>pub fn join(self) -&gt; T</code></h3>
 
 Waits for the thread to end and gives the value its closure returned.
 See [std-thread.join](spec/std/thread.md#r-std-thread.join).

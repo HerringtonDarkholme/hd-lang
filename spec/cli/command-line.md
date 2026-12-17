@@ -1294,7 +1294,7 @@ hd doc --private     # the private items and members too
 6. r[cli.doc.root-page] The root module's pages are named `pkg`, as [`module.path.reserved-pkg`](../lang/10-modules.md#r-module.path.reserved-pkg) reserves the name, so no user module's page takes their file names.
 7. r[cli.doc.index-module] A top-level module named `index` has its pages at `index/index.html` and `index/index.md`, so the entry page keeps the names `index.html` and `index.md`.
 8. r[cli.doc.relative] A link between the output's files is a relative path, so the output works from any base path.
-9. r[cli.doc.html] A module's HTML page holds everything its Markdown page holds, under the same anchors. Its styling and navigation are not specified.
+9. r[cli.doc.html.content] A module's HTML page holds everything its Markdown page holds, under the same anchors. Apart from the [page outline](#r-cli.doc.outline), its styling and navigation are not specified.
 
 | Files | Hold |
 | --- | --- |
@@ -1313,16 +1313,16 @@ build/doc/llms.txt        # the index for agents
 
 ### Pages
 
-1. r[cli.doc.page] A module's Markdown page starts with the heading `` # Module `PATH` ``, which reads `` # Module `pkg` `` for the root module. Then come the module's documentation and a list of its items. Each list entry links to the item's anchor and ends with the item's summary.
+1. r[cli.doc.page.content] A module's Markdown page starts with the heading `` # Module `PATH` ``, which reads `` # Module `pkg` `` for the root module. The module's documentation leads directly into the item sections. [Re-export and child module summaries](#r-cli.doc.reexport.summary) follow the items.
 2. r[cli.doc.summary] An item's **summary** is the first sentence of its documentation, or empty when it has none. The sentence ends at the first `.`, `!` or `?` followed by whitespace or the end of the first paragraph, outside any code span. A backtick run that no later run of the same length closes is plain text, as in CommonMark.
-3. r[cli.doc.item] Each item has a second-level heading with its name in code, and each member a third-level heading with `Type.member` in code. Below the heading come the signature, the documentation, and the examples.
+3. r[cli.doc.item.headings] Each item has a second-level heading with its name in code, and each member has a third-level heading. A method's heading is its signature in code, with the [anchor](#r-cli.doc.anchor) on the heading itself. Other members have `Type.member` in code as the heading. Except for methods, the signature follows the heading. Documentation and examples follow the signature.
 4. r[cli.doc.anchor] An item's anchor is its item name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms `<item>`, such as `slugify` or `Slug.new`.
-5. r[cli.doc.signature.links] A signature copies the declaration as written and links each type name that resolves in the [item's scope](#r-cli.doc.link.scope) in both Markdown and HTML, by [Links](#r-cli.doc.link.resolved). [Dependency names](#r-cli.doc.link.external) and names without a documented target stay plain. Markdown uses a `<pre><code class="language-hd">` block for a signature with links and a fenced `hd` block otherwise.
-6. r[cli.doc.impls] A type lists the traits it implements, one line for each implementation head. That includes implementations in other modules of the package. A derived implementation is marked `(derived)`.
+5. r[cli.doc.signature.format] A signature copies the declaration as written and links each type name that resolves in the [item's scope](#r-cli.doc.link.scope) in both Markdown and HTML, by [Links](#r-cli.doc.link.resolved). [Dependency names](#r-cli.doc.link.external) and names without a documented target stay plain. Outside method headings, Markdown uses a `<pre><code class="language-hd">` block for a signature with links and a fenced `hd` block otherwise.
+6. r[cli.doc.impls.order] A type groups its inherent methods under one `impl Type` line. Written trait implementations follow the methods, then derived implementations, one line for each implementation head. That includes implementations in other modules of the package. A derived implementation is marked `(derived)`.
 7. r[cli.doc.concise] A page holds no function body and no navigation text.
 8. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block. The word `Example` and the doc test's name in code, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, come before the block.
 9. r[cli.doc.example.compile-fail] A compile-fail doc test is labelled `Does not compile (CODE)`, with its error code, and its block keeps the `# error: CODE` line.
-10. r[cli.doc.sections] A module's item list groups entries under these headings in order, skipping empty groups: Re-exports, Modules, Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`).
+10. r[cli.doc.outline] The HTML sidebar links to the module's item sections under **On this page**. The groups appear in the order Structs, Enums, Traits, Type Aliases, Functions and Constants (`pub let`), skipping empty groups.
 
 Here `Cart` comes from a dependency.
 

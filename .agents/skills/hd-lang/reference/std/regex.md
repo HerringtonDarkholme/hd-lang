@@ -2,27 +2,6 @@
 
 Regular expressions in the RE2 subset.
 
-## Structs
-
-- [`Regex`](#Regex): A compiled regular expression: immutable, and every match runs in time linear in the text.
-- [`Match`](#Match): One match of a regex in a text.
-- [`Captures`](#Captures): The capture groups of one match: group 0 is the whole match.
-- [`Matches`](#Matches): A lazy cursor over non-overlapping matches, in source order.
-- [`CaptureMatches`](#CaptureMatches): A lazy cursor over capture groups, in source order.
-- [`Split`](#Split): A lazy cursor over the pieces between non-overlapping matches.
-
-## Enums
-
-- [`RegexError`](#RegexError): Why a pattern failed to compile, a match was absent, or a group could not be decoded.
-
-## Traits
-
-- [`Replacer`](#Replacer): A template string or a stateful callback that appends a match's replacement.
-
-## Functions
-
-- [`escape`](#escape): Quote text for literal use in a regular expression.
-
 <a id="escape"></a>
 ## `escape`
 
@@ -44,142 +23,74 @@ pub struct Regex:
 A compiled regular expression: immutable, and every match runs in time linear in the text.
 See [std-regex.regex.decl-struct](spec/std/regex.md#r-std-regex.regex.decl-struct).
 
-<a id="Regex.new"></a>
-### `Regex.new`
+`impl Regex`
 
-```hd
-pub fn new(pattern: string) -> Result[Regex, RegexError]
-```
+<h3 id="Regex.new"><code>pub fn new(pattern: string) -&gt; Result[Regex, RegexError]</code></h3>
 
 Compiles `pattern`, or returns the first error it holds.
 See [std-regex.regex.new](spec/std/regex.md#r-std-regex.regex.new).
 
-<a id="Regex.capture_names"></a>
-### `Regex.capture_names`
-
-```hd
-pub fn capture_names(&self) -> List[string?]
-```
+<h3 id="Regex.capture_names"><code>pub fn capture_names(&amp;self) -&gt; List[string?]</code></h3>
 
 Capture names by group index, including the unnamed whole match at zero.
 See [std-regex.regex.capture-names](spec/std/regex.md#r-std-regex.regex.capture-names).
 
-<a id="Regex.pattern"></a>
-### `Regex.pattern`
-
-```hd
-pub fn pattern(&self) -> string
-```
+<h3 id="Regex.pattern"><code>pub fn pattern(&amp;self) -&gt; string</code></h3>
 
 The pattern the regex was compiled from.
 See [std-regex.regex.pattern](spec/std/regex.md#r-std-regex.regex.pattern).
 
-<a id="Regex.is_match"></a>
-### `Regex.is_match`
-
-```hd
-pub fn is_match(&self, text: string) -> bool
-```
+<h3 id="Regex.is_match"><code>pub fn is_match(&amp;self, text: string) -&gt; bool</code></h3>
 
 True when the regex matches anywhere in `text`.
 See [std-regex.is-match](spec/std/regex.md#r-std-regex.is-match).
 
-<a id="Regex.find"></a>
-### `Regex.find`
-
-```hd
-pub fn find(&self, text: string) -> Match?
-```
+<h3 id="Regex.find"><code>pub fn find(&amp;self, text: string) -&gt; Match?</code></h3>
 
 The leftmost match in `text`; of several starting there, the first the pattern's alternation order prefers.
 See [std-regex.find](spec/std/regex.md#r-std-regex.find).
 
-<a id="Regex.find_at"></a>
-### `Regex.find_at`
-
-```hd
-pub fn find_at(&self, text: string, start: usize) -> Match?
-```
+<h3 id="Regex.find_at"><code>pub fn find_at(&amp;self, text: string, start: usize) -&gt; Match?</code></h3>
 
 The first match at or after byte `start`, retaining the whole text's context.
 See [std-regex.find-at](spec/std/regex.md#r-std-regex.find-at).
 
-<a id="Regex.find_all"></a>
-### `Regex.find_all`
-
-```hd
-pub fn find_all(&self, text: string) -> Matches
-```
+<h3 id="Regex.find_all"><code>pub fn find_all(&amp;self, text: string) -&gt; Matches</code></h3>
 
 Every non-overlapping match in `text`, from left to right.
 See [std-regex.find-all.iterator](spec/std/regex.md#r-std-regex.find-all.iterator).
 
-<a id="Regex.captures"></a>
-### `Regex.captures`
-
-```hd
-pub fn captures(&self, text: string) -> Captures?
-```
+<h3 id="Regex.captures"><code>pub fn captures(&amp;self, text: string) -&gt; Captures?</code></h3>
 
 The capture groups of the leftmost match, or `.None`.
 See [std-regex.captures](spec/std/regex.md#r-std-regex.captures).
 
-<a id="Regex.captures_at"></a>
-### `Regex.captures_at`
-
-```hd
-pub fn captures_at(&self, text: string, start: usize) -> Captures?
-```
+<h3 id="Regex.captures_at"><code>pub fn captures_at(&amp;self, text: string, start: usize) -&gt; Captures?</code></h3>
 
 The first capture groups at or after byte `start`, retaining the whole text's context.
 See [std-regex.captures-at](spec/std/regex.md#r-std-regex.captures-at).
 
-<a id="Regex.decode"></a>
-### `Regex.decode`
-
-```hd
-pub fn decode[T < Deserialize](self, text: string) -> Result[T, RegexError]
-```
+<h3 id="Regex.decode"><code>pub fn decode[T &lt; Deserialize](self, text: string) -&gt; Result[T, RegexError]</code></h3>
 
 Decodes the first match as a record through its Deserialize implementation.
 See [std-regex.decode.regex](spec/std/regex.md#r-std-regex.decode.regex).
 
-<a id="Regex.captures_all"></a>
-### `Regex.captures_all`
-
-```hd
-pub fn captures_all(&self, text: string) -> CaptureMatches
-```
+<h3 id="Regex.captures_all"><code>pub fn captures_all(&amp;self, text: string) -&gt; CaptureMatches</code></h3>
 
 The capture groups of every non-overlapping match, from left to right.
 See [std-regex.captures-all.iterator](spec/std/regex.md#r-std-regex.captures-all.iterator).
 
-<a id="Regex.replace"></a>
-### `Regex.replace`
-
-```hd
-pub fn replace[R < Replacer](&self, text: string, replacement: R) -> string
-```
+<h3 id="Regex.replace"><code>pub fn replace[R &lt; Replacer](&amp;self, text: string, replacement: R) -&gt; string</code></h3>
 
 The text with its leftmost match replaced by a template or capture callback.
 See [std-regex.replace.replacer](spec/std/regex.md#r-std-regex.replace.replacer).
 
-<a id="Regex.replace_all"></a>
-### `Regex.replace_all`
-
-```hd
-pub fn replace_all[R < Replacer](&self, text: string, replacement: R) -> string
-```
+<h3 id="Regex.replace_all"><code>pub fn replace_all[R &lt; Replacer](&amp;self, text: string, replacement: R) -&gt; string</code></h3>
 
 The text with every non-overlapping match replaced by a template or capture callback.
 See [std-regex.replace-all.replacer](spec/std/regex.md#r-std-regex.replace-all.replacer).
 
-<a id="Regex.split"></a>
-### `Regex.split`
-
-```hd
-pub fn split(&self, text: string) -> Split
-```
+<h3 id="Regex.split"><code>pub fn split(&amp;self, text: string) -&gt; Split</code></h3>
 
 The text's pieces between the matches, in order.
 See [std-regex.split.iterator](spec/std/regex.md#r-std-regex.split.iterator).
@@ -238,42 +149,24 @@ pub struct Captures:
 The capture groups of one match: group 0 is the whole match.
 See [std-regex.captures.decl-struct](spec/std/regex.md#r-std-regex.captures.decl-struct).
 
-<a id="Captures.len"></a>
-### `Captures.len`
+`impl Captures`
 
-```hd
-pub fn len(&self) -> usize
-```
+<h3 id="Captures.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
 
 The number of capture groups, the whole match included.
 See [std-regex.captures.len](spec/std/regex.md#r-std-regex.captures.len).
 
-<a id="Captures.get"></a>
-### `Captures.get`
-
-```hd
-pub fn get(&self, index: usize) -> Match?
-```
+<h3 id="Captures.get"><code>pub fn get(&amp;self, index: usize) -&gt; Match?</code></h3>
 
 The match of group `index`, or `.None` when it took no part or is out of range.
 See [std-regex.captures.get](spec/std/regex.md#r-std-regex.captures.get).
 
-<a id="Captures.name"></a>
-### `Captures.name`
-
-```hd
-pub fn name(&self, name: string) -> Match?
-```
+<h3 id="Captures.name"><code>pub fn name(&amp;self, name: string) -&gt; Match?</code></h3>
 
 The match of the group named `name`, or `.None` when there is no such group or it took no part.
 See [std-regex.captures.name](spec/std/regex.md#r-std-regex.captures.name).
 
-<a id="Captures.decode"></a>
-### `Captures.decode`
-
-```hd
-pub fn decode[T < Deserialize](self) -> Result[T, RegexError]
-```
+<h3 id="Captures.decode"><code>pub fn decode[T &lt; Deserialize](self) -&gt; Result[T, RegexError]</code></h3>
 
 Decodes this capture set as a record through its Deserialize implementation.
 See [std-regex.decode.captures](spec/std/regex.md#r-std-regex.decode.captures).
@@ -314,22 +207,12 @@ pub trait Replacer:
 A template string or a stateful callback that appends a match's replacement.
 See [std-regex.replacer.decl](spec/std/regex.md#r-std-regex.replacer.decl).
 
-<a id="Replacer.replace_append"></a>
-### `Replacer.replace_append`
-
-```hd
-fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void
-```
+<h3 id="Replacer.replace_append"><code>fn replace_append(&amp;mut self, captures: &amp;Captures, output: &amp;mut StringBuilder) -&gt; void</code></h3>
 
 Appends the replacement for `captures`; group zero is the whole match.
 See [std-regex.replacer.append](spec/std/regex.md#r-std-regex.replacer.append).
 
-<a id="Replacer.no_expansion"></a>
-### `Replacer.no_expansion`
-
-```hd
-fn no_expansion(&mut self) -> string?
-```
+<h3 id="Replacer.no_expansion"><code>fn no_expansion(&amp;mut self) -&gt; string?</code></h3>
 
 A fixed literal replacement that needs no capture groups, or `.None`.
 See [std-regex.replacer.no-expansion](spec/std/regex.md#r-std-regex.replacer.no-expansion).

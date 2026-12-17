@@ -2,56 +2,6 @@
 
 What the compiler knows about code: domain markers, function facts, type identity and derivation.
 
-## Structs
-
-- [`Annotate`](#Annotate)
-- [`TypeId`](#TypeId): The runtime identity of an inspectable type.
-- [`Facts`](#Facts): The facts attached to one type, member, variant, or module-level function, in source order.
-- [`Member`](#Member): What the compiler tells a template about one member: name, position, facts, doc comment, and shape.
-- [`VariantInfo`](#VariantInfo): What the compiler tells a template about one variant.
-- [`FieldRecord`](#FieldRecord): What a member's handle refers to: its `Member` information plus the calls a template needs.
-- [`VariantRecord`](#VariantRecord): What a variant's handle refers to: its `VariantInfo` plus the check that a value holds it.
-- [`KeyRecord`](#KeyRecord): What a member's key refers to: the member's information and target type.
-- [`MembersRecord`](#MembersRecord): What a member directory refers to: the members, which a template looks up by position or by a match.
-- [`FillsDefaults`](#FillsDefaults): A source implementation's fact: `build` fills each member that declares a default from that default.
-- [`Skips`](#Skips): A walker's, describer's, or source's fact: a member that carries a fact of type `F` is omitted.
-- [`Location`](#Location): Where a call begins in source: the file as diagnostics name it, and the 1-based line and column, counted in characters.
-- [`CallArg`](#CallArg): One argument of a call: its source text, where it starts and ends, and its name when it is a named argument.
-- `Cold`: Marks a function unlikely to be called: never copied, and called through the function table.
-
-## Enums
-
-- [`Target`](#Target): The kind of declaration a fact value may be attached to.
-- [`SelfRef`](#SelfRef): How a member or variant refers to the type being derived: `Absent`, `Optional`, or `Required`.
-- `InlineHint`: How the compiler copies calls of a function: `.Auto` prefers a copy, `.Always` asks for one at every call, `.Never` copies none.
-
-## Traits
-
-- [`Marker`](#Marker): A trait with no members that says what may cross into one kind of domain.
-- [`Send`](#Send): A value that may be copied, moved or lent to another thread of the same memory.
-- [`Sync`](#Sync): A value that threads may read at once: it holds no counted buffer, so reading it changes no count.
-- [`Wire`](#Wire): A value that crosses into separate memory as a self-contained tree.
-- [`Inspectable`](#Inspectable): The sealed trait of types with a runtime identity, which the compiler supplies.
-- [`Walker`](#Walker): The protocol that walks a value variant and member by member.
-- [`Describer`](#Describer): The protocol that describes a type variant and member by member, without a value.
-- [`Source`](#Source): The protocol that builds a value: it chooses a variant and supplies each member.
-
-## Type Aliases
-
-- [`Field`](#Field): A member's handle: a reference to its `FieldRecord`, which holds its `Member` information plus the calls a template needs.
-- [`Variant`](#Variant): A variant's handle: a reference to its `VariantRecord`, which holds its `VariantInfo` plus the check that a value holds it.
-- [`Key`](#Key): A found member's key: a reference to its `KeyRecord`.
-- [`Members`](#Members): The members of the type being derived: a reference to their `MembersRecord`.
-
-## Functions
-
-- [`facts_of`](#facts_of): The facts attached to the module-level function `f`; a compiler intrinsic.
-- [`annotate`](#annotate): The `@annotate` decorator: it attaches an `Annotate` fact listing the target `kinds`.
-- [`fills_defaults`](#fills_defaults): Marks a source implementation whose `build` fills each member that declares a default from it.
-- [`skips`](#skips): Marks a walker, describer, or source implementation that omits each member carrying a fact of type `F`.
-- `inline`: The `@inline` decorator: a bare `@inline` is `@inline(.Auto)`.
-- `cold`: The `@cold` decorator.
-
 <a id="Marker"></a>
 ## `Marker`
 
@@ -174,12 +124,9 @@ pub struct TypeId:
 The runtime identity of an inspectable type.
 See [module.prelude.inspect-reference-api](spec/lang/10-modules.md#r-module.prelude.inspect-reference-api).
 
-<a id="TypeId.of"></a>
-### `TypeId.of`
+`impl TypeId`
 
-```hd
-pub fn of[T < Inspectable]() -> TypeId
-```
+<h3 id="TypeId.of"><code>pub fn of[T &lt; Inspectable]() -&gt; TypeId</code></h3>
 
 The `TypeId` of `T`.
 
@@ -204,22 +151,14 @@ pub items: *List[*dyn Inspectable]
 The fact values, shared by every copy of this `Facts`.
 See [annot.structure.reference-facts](spec/lang/14-annotations.md#r-annot.structure.reference-facts).
 
-<a id="Facts.find"></a>
-### `Facts.find`
+`impl Facts`
 
-```hd
-pub fn find[F < Copy & Inspectable](&self) -> F?
-```
+<h3 id="Facts.find"><code>pub fn find[F &lt; Copy &amp; Inspectable](&amp;self) -&gt; F?</code></h3>
 
 Returns the fact whose concrete type is `F`, or `.None`.
 See [annot.structure.find-exact](spec/lang/14-annotations.md#r-annot.structure.find-exact).
 
-<a id="Facts.find_ref"></a>
-### `Facts.find_ref`
-
-```hd
-pub fn find_ref[F < Inspectable](&self) -> (&F)?
-```
+<h3 id="Facts.find_ref"><code>pub fn find_ref[F &lt; Inspectable](&amp;self) -&gt; (&amp;F)?</code></h3>
 
 Returns a reference to the fact whose concrete type is `F`, or `.None`.
 See [annot.structure.find-exact](spec/lang/14-annotations.md#r-annot.structure.find-exact).
@@ -486,42 +425,24 @@ pub info: Member
 The member's information.
 See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 
-<a id="FieldRecord.get"></a>
-### `FieldRecord.get`
+`impl FieldRecord`
 
-```hd
-pub fn get['a](&self, s: &'a HdS) -> &'a HdF
-```
+<h3 id="FieldRecord.get"><code>pub fn get['a](&amp;self, s: &amp;'a HdS) -&gt; &amp;'a HdF</code></h3>
 
 Reads the member's value from `s`.
 See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 
-<a id="FieldRecord.has_default"></a>
-### `FieldRecord.has_default`
-
-```hd
-pub fn has_default(&self) -> bool
-```
+<h3 id="FieldRecord.has_default"><code>pub fn has_default(&amp;self) -&gt; bool</code></h3>
 
 Whether the member has a default value.
 See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 
-<a id="FieldRecord.default"></a>
-### `FieldRecord.default`
-
-```hd
-pub fn default(&self) -> HdF?
-```
+<h3 id="FieldRecord.default"><code>pub fn default(&amp;self) -&gt; HdF?</code></h3>
 
 The member's default value, in `.Some`, or `.None`.
 See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 
-<a id="FieldRecord.fact"></a>
-### `FieldRecord.fact`
-
-```hd
-pub fn fact[HdM < Copy & Inspectable](&self) -> HdM?
-```
+<h3 id="FieldRecord.fact"><code>pub fn fact[HdM &lt; Copy &amp; Inspectable](&amp;self) -&gt; HdM?</code></h3>
 
 The member's fact whose concrete type is `HdM`, or `.None`.
 See [annot.structure.find-exact](spec/lang/14-annotations.md#r-annot.structure.find-exact).
@@ -558,12 +479,9 @@ pub info: VariantInfo
 The variant's information.
 See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 
-<a id="VariantRecord.holds"></a>
-### `VariantRecord.holds`
+`impl VariantRecord`
 
-```hd
-pub fn holds(&self, s: &HdS) -> bool
-```
+<h3 id="VariantRecord.holds"><code>pub fn holds(&amp;self, s: &amp;HdS) -&gt; bool</code></h3>
 
 Whether `s` holds this variant.
 See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
@@ -622,32 +540,19 @@ pub infos: List[Member]
 The members' information, in order.
 See [annot.structure.members.at-option](spec/lang/14-annotations.md#r-annot.structure.members.at-option).
 
-<a id="MembersRecord.id"></a>
-### `MembersRecord.id`
+`impl MembersRecord`
 
-```hd
-pub fn id(&self) -> usize
-```
+<h3 id="MembersRecord.id"><code>pub fn id(&amp;self) -&gt; usize</code></h3>
 
 The directory's id: one `usize` per member directory in the program, the same at every use of it, which a reader keys its per-type tables by.
 See [annot.structure.members.id](spec/lang/14-annotations.md#r-annot.structure.members.id).
 
-<a id="MembersRecord.at"></a>
-### `MembersRecord.at`
-
-```hd
-pub fn at(&self, position: usize) -> Key[HdS]?
-```
+<h3 id="MembersRecord.at"><code>pub fn at(&amp;self, position: usize) -&gt; Key[HdS]?</code></h3>
 
 The key of the member at `position`, or `.None`.
 See [annot.structure.members.at-option](spec/lang/14-annotations.md#r-annot.structure.members.at-option).
 
-<a id="MembersRecord.find"></a>
-### `MembersRecord.find`
-
-```hd
-pub fn find(&self, matches: fn(Member) -> bool) -> Key[HdS]?
-```
+<h3 id="MembersRecord.find"><code>pub fn find(&amp;self, matches: fn(Member) -&gt; bool) -&gt; Key[HdS]?</code></h3>
 
 The key of the first member that `matches` accepts, or `.None`.
 See [annot.structure.members.find-option](spec/lang/14-annotations.md#r-annot.structure.members.find-option).
@@ -753,33 +658,20 @@ Where a call begins in source: the file as diagnostics name it, and the
 1-based line and column, counted in characters.
 See [fn.caller.location](spec/lang/07-functions.md#r-fn.caller.location).
 
-<a id="Location.caller"></a>
-### `Location.caller`
+`impl Location`
 
-```hd
-pub fn caller() -> Location
-```
+<h3 id="Location.caller"><code>pub fn caller() -&gt; Location</code></h3>
 
 The location of the call of the enclosing `@track_caller` function.
 See [fn.caller.accessor.location](spec/lang/07-functions.md#r-fn.caller.accessor.location).
 
-<a id="Location.caller_args"></a>
-### `Location.caller_args`
-
-```hd
-pub fn caller_args() -> List[CallArg]
-```
+<h3 id="Location.caller_args"><code>pub fn caller_args() -&gt; List[CallArg]</code></h3>
 
 The source text and span of each argument of the call of the
 enclosing `@track_caller` function; empty when they are unknown.
 See [fn.caller.accessor.args](spec/lang/07-functions.md#r-fn.caller.accessor.args).
 
-<a id="Location.in_root_package"></a>
-### `Location.in_root_package`
-
-```hd
-pub fn in_root_package(self) -> bool
-```
+<h3 id="Location.in_root_package"><code>pub fn in_root_package(self) -&gt; bool</code></h3>
 
 Whether the call site is in the user's own code.
 See [fn.caller.root-package](spec/lang/07-functions.md#r-fn.caller.root-package).
@@ -807,4 +699,17 @@ pub name: string?
 ```
 
 See [fn.caller.accessor.args.name](spec/lang/07-functions.md#r-fn.caller.accessor.args.name).
+
+## Structs
+
+- `Cold`: Marks a function unlikely to be called: never copied, and called through the function table.
+
+## Enums
+
+- `InlineHint`: How the compiler copies calls of a function: `.Auto` prefers a copy, `.Always` asks for one at every call, `.Never` copies none.
+
+## Functions
+
+- `inline`: The `@inline` decorator: a bare `@inline` is `@inline(.Auto)`.
+- `cold`: The `@cold` decorator.
 

@@ -2,19 +2,6 @@
 
 Authenticated encryption over AES: AES-GCM.
 
-## Structs
-
-- [`Gcm`](#Gcm): Galois/Counter Mode with a fixed nonce size and authentication tag size.
-- [`Ctr`](#Ctr): Counter mode, retaining unused keystream bytes across calls.
-
-## Enums
-
-- [`CipherError`](#CipherError): A rejected GCM configuration, or a message that did not authenticate.
-
-## Traits
-
-- [`Block`](#Block): An immutable block cipher writing into caller-provided storage.
-
 <a id="Block"></a>
 ## `Block`
 
@@ -25,7 +12,7 @@ pub trait Block:
 ```
 
 An immutable block cipher writing into caller-provided storage.
-See [std-crypto-cipher.block](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.block).
+See [std-crypto-cipher.block](spec/std/crypto-cipher.md#r-std-crypto-cipher.block).
 
 <a id="CipherError"></a>
 ## `CipherError`
@@ -39,7 +26,7 @@ pub enum CipherError:
 ```
 
 A rejected GCM configuration, or a message that did not authenticate.
-See [std-crypto-cipher.error](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.error).
+See [std-crypto-cipher.error](spec/std/crypto-cipher.md#r-std-crypto-cipher.error).
 
 <a id="Gcm"></a>
 ## `Gcm`
@@ -50,82 +37,49 @@ pub struct Gcm[B < Block]:
 ```
 
 Galois/Counter Mode with a fixed nonce size and authentication tag size.
-See [std-crypto-cipher.gcm](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm).
+See [std-crypto-cipher.gcm](spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm).
 
-<a id="Gcm.new"></a>
-### `Gcm.new`
+`impl Gcm`
 
-```hd
-pub fn new(block: B) -> Result[Gcm[B], CipherError]
-```
+<h3 id="Gcm.new"><code>pub fn new(block: B) -&gt; Result[Gcm[B], CipherError]</code></h3>
 
 Uses 12-byte nonces and 16-byte tags, as Go's NewGCM does.
-See [std-crypto-cipher.gcm.new](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.new).
+See [std-crypto-cipher.gcm.new](spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.new).
 
-<a id="Gcm.with_nonce_size"></a>
-### `Gcm.with_nonce_size`
-
-```hd
-pub fn with_nonce_size(block: B, size: usize) -> Result[Gcm[B], CipherError]
-```
+<h3 id="Gcm.with_nonce_size"><code>pub fn with_nonce_size(block: B, size: usize) -&gt; Result[Gcm[B], CipherError]</code></h3>
 
 Uses the given positive nonce size and 16-byte tags.
-See [std-crypto-cipher.gcm.nonce](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.nonce).
+See [std-crypto-cipher.gcm.nonce](spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.nonce).
 
-<a id="Gcm.with_tag_size"></a>
-### `Gcm.with_tag_size`
-
-```hd
-pub fn with_tag_size(block: B, size: usize) -> Result[Gcm[B], CipherError]
-```
+<h3 id="Gcm.with_tag_size"><code>pub fn with_tag_size(block: B, size: usize) -&gt; Result[Gcm[B], CipherError]</code></h3>
 
 Uses 12-byte nonces and tags between 12 and 16 bytes.
-See [std-crypto-cipher.gcm.tag](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.tag).
+See [std-crypto-cipher.gcm.tag](spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.tag).
 
-<a id="Gcm.nonce_size"></a>
-### `Gcm.nonce_size`
-
-```hd
-pub fn nonce_size(&self) -> usize
-```
+<h3 id="Gcm.nonce_size"><code>pub fn nonce_size(&amp;self) -&gt; usize</code></h3>
 
 The nonce size selected at construction.
-See [std-crypto-cipher.gcm.nonce-size](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.nonce-size).
+See [std-crypto-cipher.gcm.nonce-size](spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.nonce-size).
 
-<a id="Gcm.overhead"></a>
-### `Gcm.overhead`
-
-```hd
-pub fn overhead(&self) -> usize
-```
+<h3 id="Gcm.overhead"><code>pub fn overhead(&amp;self) -&gt; usize</code></h3>
 
 The number of authentication bytes appended by seal.
-See [std-crypto-cipher.gcm.overhead](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.overhead).
+See [std-crypto-cipher.gcm.overhead](spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.overhead).
 
-<a id="Gcm.seal"></a>
-### `Gcm.seal`
-
-```hd
-pub fn seal(&self, nonce: List[u8], plaintext: List[u8], associated: List[u8]) -> List[u8]
-```
+<h3 id="Gcm.seal"><code>pub fn seal(&amp;self, nonce: List[u8], plaintext: List[u8], associated: List[u8]) -&gt; List[u8]</code></h3>
 
 Encrypts plaintext and appends its authentication tag.
-See [std-crypto-cipher.gcm.seal](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.seal).
+See [std-crypto-cipher.gcm.seal](spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.seal).
 
-<a id="Gcm.open"></a>
-### `Gcm.open`
-
-```hd
-pub fn open(
-    &self,
+<h3 id="Gcm.open"><code>pub fn open(
+    &amp;self,
     nonce: List[u8],
     sealed: List[u8],
     associated: List[u8],
-) -> Result[List[u8], CipherError]
-```
+) -&gt; Result[List[u8], CipherError]</code></h3>
 
 Authenticates before allocating or decrypting any plaintext.
-See [std-crypto-cipher.gcm.open](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.open).
+See [std-crypto-cipher.gcm.open](spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.open).
 
 <a id="Ctr"></a>
 ## `Ctr`
@@ -136,26 +90,18 @@ pub struct Ctr[B < Block]:
 ```
 
 Counter mode, retaining unused keystream bytes across calls.
-See [std-crypto-cipher.ctr](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr).
+See [std-crypto-cipher.ctr](spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr).
 
-<a id="Ctr.new"></a>
-### `Ctr.new`
+`impl Ctr`
 
-```hd
-pub fn new(block: B, iv: List[u8]) -> *mut Ctr[B]
-```
+<h3 id="Ctr.new"><code>pub fn new(block: B, iv: List[u8]) -&gt; *mut Ctr[B]</code></h3>
 
 Starts with the given full-width big-endian counter.
-See [std-crypto-cipher.ctr.new](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr.new).
+See [std-crypto-cipher.ctr.new](spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr.new).
 
-<a id="Ctr.xor_key_stream"></a>
-### `Ctr.xor_key_stream`
-
-```hd
-pub fn xor_key_stream(*mut self, bytes: List[u8]) -> List[u8]
-```
+<h3 id="Ctr.xor_key_stream"><code>pub fn xor_key_stream(*mut self, bytes: List[u8]) -&gt; List[u8]</code></h3>
 
 XORs the next keystream bytes with input and advances the stream.
-See [std-crypto-cipher.ctr.xor](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr.xor).
+See [std-crypto-cipher.ctr.xor](spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr.xor).
 
 Reference: [std.crypto.cipher](spec/std/crypto-cipher.md)

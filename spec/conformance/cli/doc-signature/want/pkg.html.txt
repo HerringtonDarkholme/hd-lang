@@ -79,6 +79,9 @@ pre code { font-size: inherit; }
 .entries li > * { padding: 8px 12px; }
 .entries .summary { border-left: 1px solid var(--border); }
 .member { margin-left: 0; }
+h3.method { font-size: 1.05rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+h3.method .anchor { color: var(--text-soft); }
+.inherent { margin-top: 2em; font-weight: 600; }
 .kind { margin-right: 0.45em; color: var(--text-soft); font-family: var(--font-body); font-size: 0.6em; font-weight: 500; letter-spacing: 0; vertical-align: 0.15em; }
 .anchor { color: inherit; }
 .anchor:hover { color: var(--accent); text-decoration: none; }
@@ -113,14 +116,6 @@ pre code { font-size: inherit; }
 </nav>
 <main class="doc">
 <h1>Module <code>pkg</code></h1>
-<h2>Structs</h2>
-<ul class="entries">
-<li><a href="#Order"><code>Order</code></a><span class="summary"></span></li>
-</ul>
-<h2>Functions</h2>
-<ul class="entries">
-<li><a href="#order"><code>order</code></a><span class="summary"></span></li>
-</ul>
 <section class="item">
 <h2 id="order"><span class="kind fn">fn</span><a class="anchor" href="#order"><code>order</code></a></h2>
 <pre class="sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">fn</span> <span class="hl-function">order</span>(link: <a href="https://herringtondarkholme.github.io/hd-lang/spec/std/url.html"><span class="hl-type">Url</span></a>, price: <span class="hl-type">Price</span>) -&gt; <a href="#Order"><span class="hl-type">Order</span></a></code></pre>
@@ -134,7 +129,7 @@ pre code { font-size: inherit; }
 </main>
 <aside class="outline" aria-label="On this page">
 <div class="outline-title">On this page</div>
-<div class="outline-group">Types</div>
+<div class="outline-group">Structs</div>
 <ul class="outline-list">
 <li><a href="#Order">Order</a></li>
 </ul>

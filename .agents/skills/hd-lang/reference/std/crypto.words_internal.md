@@ -2,11 +2,6 @@
 
 Word helpers that the hash functions share.
 
-## Functions
-
-- [`rotl`](#rotl)
-- [`word_be`](#word_be)
-
 <a id="rotl"></a>
 ## `rotl`
 

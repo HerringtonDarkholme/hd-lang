@@ -2,10 +2,6 @@
 
 Arenas: values of any types that live and die together.
 
-## Structs
-
-- [`Arena`](#Arena): Values of any types that live and die together: each `alloc` result lives while the arena is lent, and `reset` or the arena's drop drops them all at once.
-
 <a id="Arena"></a>
 ## `Arena`
 
@@ -19,33 +15,20 @@ lives while the arena is lent, and `reset` or the arena's drop drops
 them all at once. The arena is neither `Send` nor `Sync`.
 See [std-arena.type](spec/std/arena.md#r-std-arena.type).
 
-<a id="Arena.new"></a>
-### `Arena.new`
+`impl Arena`
 
-```hd
-pub fn new() -> Arena
-```
+<h3 id="Arena.new"><code>pub fn new() -&gt; Arena</code></h3>
 
 An empty arena; its first chunk is taken by the first `alloc`.
 See [std-arena.new](spec/std/arena.md#r-std-arena.new).
 
-<a id="Arena.alloc"></a>
-### `Arena.alloc`
-
-```hd
-pub fn alloc[T](&self, val: T) -> &mut T
-```
+<h3 id="Arena.alloc"><code>pub fn alloc[T](&amp;self, val: T) -&gt; &amp;mut T</code></h3>
 
 Moves `val` into the arena and lends it writable while the arena is
 lent. Each call lends a value no other result shares.
 See [std-arena.alloc](spec/std/arena.md#r-std-arena.alloc).
 
-<a id="Arena.reset"></a>
-### `Arena.reset`
-
-```hd
-pub fn reset(&mut self) -> void
-```
+<h3 id="Arena.reset"><code>pub fn reset(&amp;mut self) -&gt; void</code></h3>
 
 Drops every value, newest first, and frees every chunk but the
 newest, which the next values reuse.

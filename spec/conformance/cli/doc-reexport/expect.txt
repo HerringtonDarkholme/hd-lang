@@ -22,9 +22,7 @@ stdout: ```
 stdout:
 stdout: The end of a re-export chain.
 run: hd doc pkg.Thing.new
-stdout: ### `Thing.new`
-stdout:
-stdout: <pre><code class="language-hd">pub fn new(name: string) -&gt; <a href="#Thing">Thing</a></code></pre>
+stdout: <h3 id="Thing.new"><code>pub fn new(name: string) -&gt; <a href="#Thing">Thing</a></code></h3>
 stdout:
 stdout: Makes a thing from its name.
 run: hd doc pkg.Deep

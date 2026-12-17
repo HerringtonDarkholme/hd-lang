@@ -2,15 +2,6 @@
 
 Conversion: the trait `From`, which postfix `?` uses, and `TryFrom`.
 
-## Structs
-
-- [`CharTryFromError`](#CharTryFromError): A scalar conversion failed because the number is not a Unicode scalar value.
-
-## Traits
-
-- [`From`](#From): The general conversion trait: `from(value)` builds a `Self` from a `T`, and postfix `?` finds it without an import.
-- [`TryFrom`](#TryFrom): An explicit conversion that returns an error when the source cannot be represented.
-
 <a id="From"></a>
 ## `From`
 

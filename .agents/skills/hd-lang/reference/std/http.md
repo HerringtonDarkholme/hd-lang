@@ -2,67 +2,6 @@
 
 HTTP: the host capability `Http`, `get!`, `Request`, `Response`, and the test provider `ScriptedHttp`.
 
-## Structs
-
-- [`Body`](#Body): A shared read-once message body: whole bytes, or a stream read in chunks.
-- [`BodySink`](#BodySink): The writing end of a pipe body.
-- [`BodyReader`](#BodyReader): A body read chunk by chunk: an upload, or a pipe body read by a test or a client.
-- [`Headers`](#Headers): Ordered header pairs.
-- [`MultipartPart`](#MultipartPart): One named part of a buffered multipart/form-data message.
-- [`Multipart`](#Multipart): Ordered buffered multipart/form-data parts.
-- [`Cookie`](#Cookie): A response cookie.
-- [`Request`](#Request): A request used for both incoming and outgoing messages.
-- [`CookieJar`](#CookieJar): Plain cookie data; time is supplied explicitly rather than read implicitly.
-- [`Client`](#Client): Sends through Http with one serializable jar and one Clock read per send.
-- [`Response`](#Response): A response used for both incoming and outgoing messages.
-- [`DnsResolver`](#DnsResolver): A validated list of literal DNS server addresses for a derived host provider.
-- [`Certificate`](#Certificate): One PEM certificate that extends the host's trusted roots.
-- [`Identity`](#Identity): A PEM client certificate chain and its PEM private key, for mutual TLS.
-- [`ScriptedHttp`](#ScriptedHttp): A deterministic Http provider with queued replies and a log of received requests.
-- [`WireIdentity`](#WireIdentity): A wire request's PEM certificate chain and PEM private key.
-- [`WireRequest`](#WireRequest): The request bytes and transport settings exchanged with a host.
-- [`WireResponse`](#WireResponse): The response bytes exchanged with a host.
-- [`ServerLimits`](#ServerLimits): The server's bounds.
-- [`RequestId`](#RequestId): One request's identity: the provider's generation and a sequence number, so a late answer never reaches a later request.
-- [`Incoming`](#Incoming): An admitted request.
-- [`RequestProviders`](#RequestProviders): The outgoing providers a host binds for one request.
-- [`WireIncoming`](#WireIncoming): An admitted request in wire form.
-- [`ScriptedServer`](#ScriptedServer): The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
-
-## Enums
-
-- [`HttpStatus`](#HttpStatus): A standard HTTP status or another numeric code.
-- [`HeaderName`](#HeaderName): A header name; equality and hashing use its lowercase wire name.
-- [`HeaderError`](#HeaderError)
-- [`BodyError`](#BodyError): A typed message-body read failure.
-- [`MultipartError`](#MultipartError): Why a buffered multipart message could not be built or read.
-- [`SameSite`](#SameSite): The SameSite policy of a response cookie.
-- [`Method`](#Method): An HTTP method: a standard one, or `Other(name)`.
-- [`HttpError`](#HttpError): Why a request failed, including transport, content-decoding and response-size failures.
-- [`HttpConfigError`](#HttpConfigError): Why a transport setting could not be constructed.
-- [`WireHttpError`](#WireHttpError): A host transport failure, including its typed payload.
-- [`ServerError`](#ServerError): Why `serve!` stopped, or why a provider could not answer.
-- [`CancelReason`](#CancelReason): Why the provider asks a request to stop.
-- [`RequestEnd`](#RequestEnd): How a request ended: `Failed` tells the provider to cut a streamed body short, and `Abandoned` that a cleanup was cut short.
-- [`FormError`](spec/std/http.md): A typed query or form conversion failure.
-
-## Traits
-
-- [`Http`](#Http): The host capability to send an HTTP request and complete with the whole response.
-- [`WireHttp`](#WireHttp): The host-supplied HTTP transport over wire request and response values.
-- [`HttpServer`](#HttpServer): The server capability that `serve!` drives.
-- [`RequestInfo`](#RequestInfo): The context of the request being handled, which `serve!` provides to each handler call.
-- [`WireServer`](#WireServer): What a host implements so `serve!` runs on it.
-
-## Functions
-
-- [`dns_servers`](#dns_servers): Validates each server as a literal IPv4 or IPv6 address.
-- [`request_from_wire`](#request_from_wire): Host adapter: builds a public incoming message from its byte DTO.
-- [`response_to_wire`](#response_to_wire): Host adapter: validates fields, then claims the outgoing body once.
-- [`get`](#get): Sends a GET and checks its response for a 400–599 failure.
-- [`post`](#post)
-- [`serve`](#serve): Serves requests with `handler` until the provider stops: at most `limits.concurrency` at once, each with its own `RequestInfo`.
-
 <a id="HttpStatus"></a>
 ## `HttpStatus`
 
@@ -102,26 +41,13 @@ pub enum HttpStatus:
 
 A standard HTTP status or another numeric code.
 
-<a id="HttpStatus.code"></a>
-### `HttpStatus.code`
+`impl HttpStatus`
 
-```hd
-pub fn code(&self) -> u16
-```
+<h3 id="HttpStatus.code"><code>pub fn code(&amp;self) -&gt; u16</code></h3>
 
-<a id="HttpStatus.from_code"></a>
-### `HttpStatus.from_code`
+<h3 id="HttpStatus.from_code"><code>pub fn from_code(code: u16) -&gt; HttpStatus</code></h3>
 
-```hd
-pub fn from_code(code: u16) -> HttpStatus
-```
-
-<a id="HttpStatus.is_success"></a>
-### `HttpStatus.is_success`
-
-```hd
-pub fn is_success(&self) -> bool
-```
+<h3 id="HttpStatus.is_success"><code>pub fn is_success(&amp;self) -&gt; bool</code></h3>
 
 <a id="HeaderName"></a>
 ## `HeaderName`
@@ -179,12 +105,9 @@ pub enum HeaderName:
 
 A header name; equality and hashing use its lowercase wire name.
 
-<a id="HeaderName.wire_name"></a>
-### `HeaderName.wire_name`
+`impl HeaderName`
 
-```hd
-pub fn wire_name(&self) -> string
-```
+<h3 id="HeaderName.wire_name"><code>pub fn wire_name(&amp;self) -&gt; string</code></h3>
 
 <a id="HeaderError"></a>
 ## `HeaderError`
@@ -205,60 +128,27 @@ pub struct Body:
 
 A shared read-once message body: whole bytes, or a stream read in chunks. Copying the value shares consumption.
 
-<a id="Body.from_bytes"></a>
-### `Body.from_bytes`
+`impl Body`
 
-```hd
-pub fn from_bytes(bytes: List[u8]) -> Body
-```
+<h3 id="Body.from_bytes"><code>pub fn from_bytes(bytes: List[u8]) -&gt; Body</code></h3>
 
-<a id="Body.pipe"></a>
-### `Body.pipe`
-
-```hd
-pub fn pipe(capacity: usize = 16) -> (BodySink, Body)
-```
+<h3 id="Body.pipe"><code>pub fn pipe(capacity: usize = 16) -&gt; (BodySink, Body)</code></h3>
 
 A body whose bytes are what the returned sink writes, sent as they are written; each `write!` waits while `capacity` chunks are unread.
 See [std-http.body.pipe](spec/std/http.md#r-std-http.body.pipe).
 
-<a id="Body.reader"></a>
-### `Body.reader`
-
-```hd
-pub fn reader(&self) -> Result[BodyReader, BodyError]
-```
+<h3 id="Body.reader"><code>pub fn reader(&amp;self) -&gt; Result[BodyReader, BodyError]</code></h3>
 
 Claims the body and reads it in chunks, with no size limit; any copy's later read returns `BodyError.Used`.
 See [std-http.body.reader](spec/std/http.md#r-std-http.body.reader).
 
-<a id="Body.bytes"></a>
-### `Body.bytes`
+<h3 id="Body.bytes"><code>pub fn bytes(&amp;self) -&gt; Result[List[u8], BodyError]</code></h3>
 
-```hd
-pub fn bytes(&self) -> Result[List[u8], BodyError]
-```
+<h3 id="Body.text"><code>pub fn text(&amp;self) -&gt; Result[string, BodyError]</code></h3>
 
-<a id="Body.text"></a>
-### `Body.text`
+<h3 id="Body.json"><code>pub fn json[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
 
-```hd
-pub fn text(&self) -> Result[string, BodyError]
-```
-
-<a id="Body.json"></a>
-### `Body.json`
-
-```hd
-pub fn json[T < Deserialize](&self) -> Result[T, BodyError]
-```
-
-<a id="Body.form"></a>
-### `Body.form`
-
-```hd
-pub fn form[T < Deserialize](&self) -> Result[T, BodyError]
-```
+<h3 id="Body.form"><code>pub fn form[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
 
 <a id="BodySink"></a>
 ## `BodySink`
@@ -271,12 +161,9 @@ pub struct BodySink:
 The writing end of a pipe body. Each `write!` waits while `capacity` chunks are unread, so a slow client slows the writer.
 See [std-http.body.sink](spec/std/http.md#r-std-http.body.sink).
 
-<a id="BodySink.close"></a>
-### `BodySink.close`
+`impl BodySink`
 
-```hd
-pub fn close(&mut self) -> void
-```
+<h3 id="BodySink.close"><code>pub fn close(&amp;mut self) -&gt; void</code></h3>
 
 Ends the body. A pipe body in a response also ends when every `wait_until` work of its request has ended.
 See [std-http.body.sink-close](spec/std/http.md#r-std-http.body.sink-close).
@@ -317,87 +204,39 @@ pub struct Headers:
 
 Ordered header pairs. Repeated names retain their individual values.
 
-<a id="Headers.new"></a>
-### `Headers.new`
+`impl Headers`
 
-```hd
-pub fn new() -> Headers
-```
+<h3 id="Headers.new"><code>pub fn new() -&gt; Headers</code></h3>
 
-<a id="Headers.get"></a>
-### `Headers.get`
-
-```hd
-pub fn get(&self, name: HeaderName) -> string?
-```
+<h3 id="Headers.get"><code>pub fn get(&amp;self, name: HeaderName) -&gt; string?</code></h3>
 
 Joins repeated values, except Set-Cookie, whose first line is returned.
 
-<a id="Headers.set"></a>
-### `Headers.set`
-
-```hd
-pub fn set(&mut self, name: HeaderName, value: string) -> void
-```
+<h3 id="Headers.set"><code>pub fn set(&amp;mut self, name: HeaderName, value: string) -&gt; void</code></h3>
 
 Replaces all values for this name. Wire validation happens at send.
 
-<a id="Headers.remove"></a>
-### `Headers.remove`
+<h3 id="Headers.remove"><code>pub fn remove(&amp;mut self, name: HeaderName) -&gt; void</code></h3>
 
-```hd
-pub fn remove(&mut self, name: HeaderName) -> void
-```
+<h3 id="Headers.entries"><code>pub fn entries(&amp;self) -&gt; List[(HeaderName, string)]</code></h3>
 
-<a id="Headers.entries"></a>
-### `Headers.entries`
-
-```hd
-pub fn entries(&self) -> List[(HeaderName, string)]
-```
-
-<a id="Headers.request_cookie"></a>
-### `Headers.request_cookie`
-
-```hd
-pub fn request_cookie(&self, name: string) -> string?
-```
+<h3 id="Headers.request_cookie"><code>pub fn request_cookie(&amp;self, name: string) -&gt; string?</code></h3>
 
 The first value for this request cookie name.
 
-<a id="Headers.request_cookies"></a>
-### `Headers.request_cookies`
-
-```hd
-pub fn request_cookies(&self) -> List[(string, string)]
-```
+<h3 id="Headers.request_cookies"><code>pub fn request_cookies(&amp;self) -&gt; List[(string, string)]</code></h3>
 
 Cookie header pairs in received order, including repeated names.
 
-<a id="Headers.set_request_cookie"></a>
-### `Headers.set_request_cookie`
-
-```hd
-pub fn set_request_cookie(&mut self, name: string, value: string) -> void
-```
+<h3 id="Headers.set_request_cookie"><code>pub fn set_request_cookie(&amp;mut self, name: string, value: string) -&gt; void</code></h3>
 
 Merges request cookies into one Cookie field, replacing this name.
 
-<a id="Headers.response_cookies"></a>
-### `Headers.response_cookies`
-
-```hd
-pub fn response_cookies(&self) -> List[Cookie]
-```
+<h3 id="Headers.response_cookies"><code>pub fn response_cookies(&amp;self) -&gt; List[Cookie]</code></h3>
 
 Parses all Set-Cookie lines without combining them.
 
-<a id="Headers.set_response_cookie"></a>
-### `Headers.set_response_cookie`
-
-```hd
-pub fn set_response_cookie(&mut self, cookie: Cookie) -> void
-```
+<h3 id="Headers.set_response_cookie"><code>pub fn set_response_cookie(&amp;mut self, cookie: Cookie) -&gt; void</code></h3>
 
 Replaces earlier Set-Cookie lines for exactly this cookie name.
 
@@ -424,43 +263,25 @@ pub struct Multipart:
 
 Ordered buffered multipart/form-data parts.
 
-<a id="Multipart.new"></a>
-### `Multipart.new`
+`impl Multipart`
 
-```hd
-pub fn new() -> Multipart
-```
+<h3 id="Multipart.new"><code>pub fn new() -&gt; Multipart</code></h3>
 
-<a id="Multipart.add"></a>
-### `Multipart.add`
-
-```hd
-pub fn add(mut self, part: MultipartPart) -> Multipart
-```
+<h3 id="Multipart.add"><code>pub fn add(mut self, part: MultipartPart) -&gt; Multipart</code></h3>
 
 Adds an arbitrary part without changing its headers or body.
 
-<a id="Multipart.text"></a>
-### `Multipart.text`
-
-```hd
-pub fn text(mut self, name: string, value: string) -> Multipart
-```
+<h3 id="Multipart.text"><code>pub fn text(mut self, name: string, value: string) -&gt; Multipart</code></h3>
 
 Adds one UTF-8 text field.
 
-<a id="Multipart.file"></a>
-### `Multipart.file`
-
-```hd
-pub fn file(
+<h3 id="Multipart.file"><code>pub fn file(
     mut self,
     name: string,
     filename: string,
     content_type: string,
     bytes: List[u8],
-) -> Multipart
-```
+) -&gt; Multipart</code></h3>
 
 Adds one in-memory file field. The caller supplies its media type.
 
@@ -513,12 +334,9 @@ pub struct Cookie:
 
 A response cookie. Outgoing defaults are secure; parsed defaults reflect the wire.
 
-<a id="Cookie.expired"></a>
-### `Cookie.expired`
+`impl Cookie`
 
-```hd
-pub fn expired(name: string) -> Cookie
-```
+<h3 id="Cookie.expired"><code>pub fn expired(name: string) -&gt; Cookie</code></h3>
 
 <a id="Method"></a>
 ## `Method`
@@ -551,149 +369,51 @@ pub struct Request:
 
 A request used for both incoming and outgoing messages.
 
-<a id="Request.new"></a>
-### `Request.new`
+`impl Request`
 
-```hd
-pub fn new(method: Method, url: Url) -> Request
-```
+<h3 id="Request.new"><code>pub fn new(method: Method, url: Url) -&gt; Request</code></h3>
 
-<a id="Request.get"></a>
-### `Request.get`
+<h3 id="Request.get"><code>pub fn get(url: Url) -&gt; Request</code></h3>
 
-```hd
-pub fn get(url: Url) -> Request
-```
+<h3 id="Request.post"><code>pub fn post(url: Url) -&gt; Request</code></h3>
 
-<a id="Request.post"></a>
-### `Request.post`
+<h3 id="Request.set_json"><code>pub fn set_json[T &lt; Serialize](mut self, value: T) -&gt; Request</code></h3>
 
-```hd
-pub fn post(url: Url) -> Request
-```
+<h3 id="Request.set_text"><code>pub fn set_text(mut self, text: string) -&gt; Request</code></h3>
 
-<a id="Request.set_json"></a>
-### `Request.set_json`
+<h3 id="Request.set_bytes"><code>pub fn set_bytes(mut self, bytes: List[u8]) -&gt; Request</code></h3>
 
-```hd
-pub fn set_json[T < Serialize](mut self, value: T) -> Request
-```
+<h3 id="Request.set_form"><code>pub fn set_form[T &lt; Serialize](mut self, value: T) -&gt; Request</code></h3>
 
-<a id="Request.set_text"></a>
-### `Request.set_text`
-
-```hd
-pub fn set_text(mut self, text: string) -> Request
-```
-
-<a id="Request.set_bytes"></a>
-### `Request.set_bytes`
-
-```hd
-pub fn set_bytes(mut self, bytes: List[u8]) -> Request
-```
-
-<a id="Request.set_form"></a>
-### `Request.set_form`
-
-```hd
-pub fn set_form[T < Serialize](mut self, value: T) -> Request
-```
-
-<a id="Request.set_multipart"></a>
-### `Request.set_multipart`
-
-```hd
-pub fn set_multipart(mut self, form: Multipart) -> Result[Request, MultipartError]
-```
+<h3 id="Request.set_multipart"><code>pub fn set_multipart(mut self, form: Multipart) -&gt; Result[Request, MultipartError]</code></h3>
 
 Encodes ordered multipart parts once, replacing this request's body and Content-Type.
 
-<a id="Request.set_query_as"></a>
-### `Request.set_query_as`
+<h3 id="Request.set_query_as"><code>pub fn set_query_as[T &lt; Serialize](mut self, value: T) -&gt; Request</code></h3>
 
-```hd
-pub fn set_query_as[T < Serialize](mut self, value: T) -> Request
-```
+<h3 id="Request.set_header"><code>pub fn set_header(mut self, name: HeaderName, value: string) -&gt; Request</code></h3>
 
-<a id="Request.set_header"></a>
-### `Request.set_header`
+<h3 id="Request.set_cookie"><code>pub fn set_cookie(mut self, name: string, value: string) -&gt; Request</code></h3>
 
-```hd
-pub fn set_header(mut self, name: HeaderName, value: string) -> Request
-```
+<h3 id="Request.json"><code>pub fn json[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
 
-<a id="Request.set_cookie"></a>
-### `Request.set_cookie`
+<h3 id="Request.text"><code>pub fn text(&amp;self) -&gt; Result[string, BodyError]</code></h3>
 
-```hd
-pub fn set_cookie(mut self, name: string, value: string) -> Request
-```
+<h3 id="Request.bytes"><code>pub fn bytes(&amp;self) -&gt; Result[List[u8], BodyError]</code></h3>
 
-<a id="Request.json"></a>
-### `Request.json`
+<h3 id="Request.form"><code>pub fn form[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
 
-```hd
-pub fn json[T < Deserialize](&self) -> Result[T, BodyError]
-```
-
-<a id="Request.text"></a>
-### `Request.text`
-
-```hd
-pub fn text(&self) -> Result[string, BodyError]
-```
-
-<a id="Request.bytes"></a>
-### `Request.bytes`
-
-```hd
-pub fn bytes(&self) -> Result[List[u8], BodyError]
-```
-
-<a id="Request.form"></a>
-### `Request.form`
-
-```hd
-pub fn form[T < Deserialize](&self) -> Result[T, BodyError]
-```
-
-<a id="Request.multipart"></a>
-### `Request.multipart`
-
-```hd
-pub fn multipart(&self) -> Result[Multipart, MultipartError]
-```
+<h3 id="Request.multipart"><code>pub fn multipart(&amp;self) -&gt; Result[Multipart, MultipartError]</code></h3>
 
 Claims this request body and parses its multipart/form-data parts.
 
-<a id="Request.query_as"></a>
-### `Request.query_as`
+<h3 id="Request.query_as"><code>pub fn query_as[T &lt; Deserialize](&amp;self) -&gt; Result[T, FormError]</code></h3>
 
-```hd
-pub fn query_as[T < Deserialize](&self) -> Result[T, FormError]
-```
+<h3 id="Request.header"><code>pub fn header(&amp;self, name: HeaderName) -&gt; string?</code></h3>
 
-<a id="Request.header"></a>
-### `Request.header`
+<h3 id="Request.cookie"><code>pub fn cookie(&amp;self, name: string) -&gt; string?</code></h3>
 
-```hd
-pub fn header(&self, name: HeaderName) -> string?
-```
-
-<a id="Request.cookie"></a>
-### `Request.cookie`
-
-```hd
-pub fn cookie(&self, name: string) -> string?
-```
-
-<a id="Request.send"></a>
-### `Request.send`
-
-```hd
-pub fn send!(&self, redirects: usize = 10) -> Result[Response, HttpError] $ Http
-```
+<h3 id="Request.send"><code>pub fn send!(&amp;self, redirects: usize = 10) -&gt; Result[Response, HttpError] $ Http</code></h3>
 
 <a id="CookieJar"></a>
 ## `CookieJar`
@@ -705,33 +425,15 @@ pub struct CookieJar:
 
 Plain cookie data; time is supplied explicitly rather than read implicitly.
 
-<a id="CookieJar.new"></a>
-### `CookieJar.new`
+`impl CookieJar`
 
-```hd
-pub fn new() -> CookieJar
-```
+<h3 id="CookieJar.new"><code>pub fn new() -&gt; CookieJar</code></h3>
 
-<a id="CookieJar.cookies_for"></a>
-### `CookieJar.cookies_for`
+<h3 id="CookieJar.cookies_for"><code>pub fn cookies_for(&amp;self, url: &amp;Url, now: Timestamp) -&gt; List[(string, string)]</code></h3>
 
-```hd
-pub fn cookies_for(&self, url: &Url, now: Timestamp) -> List[(string, string)]
-```
+<h3 id="CookieJar.store"><code>pub fn store(&amp;mut self, url: &amp;Url, response: &amp;Response, now: Timestamp) -&gt; void</code></h3>
 
-<a id="CookieJar.store"></a>
-### `CookieJar.store`
-
-```hd
-pub fn store(&mut self, url: &Url, response: &Response, now: Timestamp) -> void
-```
-
-<a id="CookieJar.clear_expired"></a>
-### `CookieJar.clear_expired`
-
-```hd
-pub fn clear_expired(&mut self, now: Timestamp) -> void
-```
+<h3 id="CookieJar.clear_expired"><code>pub fn clear_expired(&amp;mut self, now: Timestamp) -&gt; void</code></h3>
 
 <a id="Client"></a>
 ## `Client`
@@ -743,30 +445,17 @@ pub struct Client:
 
 Sends through Http with one serializable jar and one Clock read per send.
 
-<a id="Client.new"></a>
-### `Client.new`
+`impl Client`
 
-```hd
-pub fn new() -> Client
-```
+<h3 id="Client.new"><code>pub fn new() -&gt; Client</code></h3>
 
-<a id="Client.with_jar"></a>
-### `Client.with_jar`
+<h3 id="Client.with_jar"><code>pub fn with_jar(jar: CookieJar) -&gt; Client</code></h3>
 
-```hd
-pub fn with_jar(jar: CookieJar) -> Client
-```
-
-<a id="Client.send"></a>
-### `Client.send`
-
-```hd
-pub fn send!(
-    &mut self,
-    request: &Request,
+<h3 id="Client.send"><code>pub fn send!(
+    &amp;mut self,
+    request: &amp;Request,
     redirects: usize = 10,
-) -> Result[Response, HttpError] $ Http + Clock
-```
+) -&gt; Result[Response, HttpError] $ Http + Clock</code></h3>
 
 <a id="Response"></a>
 ## `Response`
@@ -781,89 +470,31 @@ pub struct Response:
 
 A response used for both incoming and outgoing messages.
 
-<a id="Response.status"></a>
-### `Response.status`
+`impl Response`
 
-```hd
-pub fn status(code: HttpStatus) -> Response
-```
+<h3 id="Response.status"><code>pub fn status(code: HttpStatus) -&gt; Response</code></h3>
 
-<a id="Response.set_json"></a>
-### `Response.set_json`
+<h3 id="Response.set_json"><code>pub fn set_json[T &lt; Serialize](mut self, value: T) -&gt; Response</code></h3>
 
-```hd
-pub fn set_json[T < Serialize](mut self, value: T) -> Response
-```
+<h3 id="Response.set_text"><code>pub fn set_text(mut self, text: string) -&gt; Response</code></h3>
 
-<a id="Response.set_text"></a>
-### `Response.set_text`
+<h3 id="Response.set_bytes"><code>pub fn set_bytes(mut self, bytes: List[u8]) -&gt; Response</code></h3>
 
-```hd
-pub fn set_text(mut self, text: string) -> Response
-```
+<h3 id="Response.set_header"><code>pub fn set_header(mut self, name: HeaderName, value: string) -&gt; Response</code></h3>
 
-<a id="Response.set_bytes"></a>
-### `Response.set_bytes`
+<h3 id="Response.set_cookie"><code>pub fn set_cookie(mut self, cookie: Cookie) -&gt; Response</code></h3>
 
-```hd
-pub fn set_bytes(mut self, bytes: List[u8]) -> Response
-```
+<h3 id="Response.json"><code>pub fn json[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
 
-<a id="Response.set_header"></a>
-### `Response.set_header`
+<h3 id="Response.text"><code>pub fn text(&amp;self) -&gt; Result[string, BodyError]</code></h3>
 
-```hd
-pub fn set_header(mut self, name: HeaderName, value: string) -> Response
-```
+<h3 id="Response.bytes"><code>pub fn bytes(&amp;self) -&gt; Result[List[u8], BodyError]</code></h3>
 
-<a id="Response.set_cookie"></a>
-### `Response.set_cookie`
+<h3 id="Response.header"><code>pub fn header(&amp;self, name: HeaderName) -&gt; string?</code></h3>
 
-```hd
-pub fn set_cookie(mut self, cookie: Cookie) -> Response
-```
+<h3 id="Response.cookies"><code>pub fn cookies(&amp;self) -&gt; List[Cookie]</code></h3>
 
-<a id="Response.json"></a>
-### `Response.json`
-
-```hd
-pub fn json[T < Deserialize](&self) -> Result[T, BodyError]
-```
-
-<a id="Response.text"></a>
-### `Response.text`
-
-```hd
-pub fn text(&self) -> Result[string, BodyError]
-```
-
-<a id="Response.bytes"></a>
-### `Response.bytes`
-
-```hd
-pub fn bytes(&self) -> Result[List[u8], BodyError]
-```
-
-<a id="Response.header"></a>
-### `Response.header`
-
-```hd
-pub fn header(&self, name: HeaderName) -> string?
-```
-
-<a id="Response.cookies"></a>
-### `Response.cookies`
-
-```hd
-pub fn cookies(&self) -> List[Cookie]
-```
-
-<a id="Response.ok"></a>
-### `Response.ok`
-
-```hd
-pub fn ok(&self) -> Result[Response, HttpError]
-```
+<h3 id="Response.ok"><code>pub fn ok(&amp;self) -&gt; Result[Response, HttpError]</code></h3>
 
 <a id="HttpError"></a>
 ## `HttpError`
@@ -889,12 +520,9 @@ pub enum HttpError:
 Why a request failed, including transport, content-decoding and response-size failures.
 See [std-http.error.decl-unsupported-setting](spec/std/http.md#r-std-http.error.decl-unsupported-setting).
 
-<a id="HttpError.is_transient"></a>
-### `HttpError.is_transient`
+`impl HttpError`
 
-```hd
-pub fn is_transient(&self) -> bool
-```
+<h3 id="HttpError.is_transient"><code>pub fn is_transient(&amp;self) -&gt; bool</code></h3>
 
 Whether a timeout, connection failure or retryable status may succeed on retry.
 See [std-http.error.transient-borrowed](spec/std/http.md#r-std-http.error.transient-borrowed).
@@ -931,12 +559,9 @@ pub struct Certificate:
 One PEM certificate that extends the host's trusted roots.
 See [std-http.settings.certificate](spec/std/http.md#r-std-http.settings.certificate).
 
-<a id="Certificate.from_pem"></a>
-### `Certificate.from_pem`
+`impl Certificate`
 
-```hd
-pub fn from_pem(pem: string) -> Result[Certificate, HttpConfigError]
-```
+<h3 id="Certificate.from_pem"><code>pub fn from_pem(pem: string) -&gt; Result[Certificate, HttpConfigError]</code></h3>
 
 Checks that the text is exactly one PEM `CERTIFICATE` block.
 See [std-http.settings.certificate](spec/std/http.md#r-std-http.settings.certificate).
@@ -952,15 +577,12 @@ pub struct Identity:
 A PEM client certificate chain and its PEM private key, for mutual TLS.
 See [std-http.settings.identity](spec/std/http.md#r-std-http.settings.identity).
 
-<a id="Identity.from_pem"></a>
-### `Identity.from_pem`
+`impl Identity`
 
-```hd
-pub fn from_pem(
+<h3 id="Identity.from_pem"><code>pub fn from_pem(
     certificate_chain: string,
     private_key: string,
-) -> Result[Identity, HttpConfigError]
-```
+) -&gt; Result[Identity, HttpConfigError]</code></h3>
 
 Checks a PEM certificate chain and one PEM private key.
 See [std-http.settings.identity](spec/std/http.md#r-std-http.settings.identity).
@@ -995,62 +617,32 @@ pub trait Http:
 The host capability to send an HTTP request and complete with the whole response.
 See [std-http.trait.decl-borrowed-request](spec/std/http.md#r-std-http.trait.decl-borrowed-request).
 
-<a id="Http.resolver"></a>
-### `Http.resolver`
-
-```hd
-fn resolver(&self, _resolver: DnsResolver) -> *mut dyn Http
-```
+<h3 id="Http.resolver"><code>fn resolver(&amp;self, _resolver: DnsResolver) -&gt; *mut dyn Http</code></h3>
 
 A new provider that resolves host names with these DNS servers.
 See [std-http.settings.resolver](spec/std/http.md#r-std-http.settings.resolver).
 
-<a id="Http.tls"></a>
-### `Http.tls`
-
-```hd
-fn tls(&self, roots: List[Certificate] = [], identity: Identity? = .None) -> *mut dyn Http
-```
+<h3 id="Http.tls"><code>fn tls(&amp;self, roots: List[Certificate] = [], identity: Identity? = .None) -&gt; *mut dyn Http</code></h3>
 
 A new provider whose TLS adds these trusted roots and presents this client identity.
 See [std-http.settings.tls.extend](spec/std/http.md#r-std-http.settings.tls.extend).
 
-<a id="Http.connect_timeout"></a>
-### `Http.connect_timeout`
-
-```hd
-fn connect_timeout(&self, _limit: Duration) -> *mut dyn Http
-```
+<h3 id="Http.connect_timeout"><code>fn connect_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
 
 A new provider that bounds DNS lookup and TCP connection on each redirect hop.
 See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
 
-<a id="Http.tls_handshake_timeout"></a>
-### `Http.tls_handshake_timeout`
-
-```hd
-fn tls_handshake_timeout(&self, _limit: Duration) -> *mut dyn Http
-```
+<h3 id="Http.tls_handshake_timeout"><code>fn tls_handshake_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
 
 A new provider that bounds the TLS handshake on each HTTPS redirect hop.
 See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
 
-<a id="Http.response_header_timeout"></a>
-### `Http.response_header_timeout`
-
-```hd
-fn response_header_timeout(&self, _limit: Duration) -> *mut dyn Http
-```
+<h3 id="Http.response_header_timeout"><code>fn response_header_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
 
 A new provider that bounds the wait for complete response headers on each redirect hop.
 See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
 
-<a id="Http.body_read_timeout"></a>
-### `Http.body_read_timeout`
-
-```hd
-fn body_read_timeout(&self, _limit: Duration) -> *mut dyn Http
-```
+<h3 id="Http.body_read_timeout"><code>fn body_read_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
 
 A new provider that bounds reading the whole response body on each redirect hop.
 See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
@@ -1103,32 +695,19 @@ pub struct ScriptedHttp:
 A deterministic Http provider with queued replies and a log of received requests.
 See [std-http.scripted.decl](spec/std/http.md#r-std-http.scripted.decl).
 
-<a id="ScriptedHttp.new"></a>
-### `ScriptedHttp.new`
+`impl ScriptedHttp`
 
-```hd
-pub fn new() -> *mut ScriptedHttp
-```
+<h3 id="ScriptedHttp.new"><code>pub fn new() -&gt; *mut ScriptedHttp</code></h3>
 
 Returns a new provider with no replies or received requests.
 See [std-http.scripted.new-empty](spec/std/http.md#r-std-http.scripted.new-empty).
 
-<a id="ScriptedHttp.reply"></a>
-### `ScriptedHttp.reply`
-
-```hd
-pub fn reply(&mut self, url: string, result: Result[Response, HttpError]) -> void
-```
+<h3 id="ScriptedHttp.reply"><code>pub fn reply(&amp;mut self, url: string, result: Result[Response, HttpError]) -&gt; void</code></h3>
 
 Appends a result to this URL's reply queue.
 See [std-http.scripted.reply-captured](spec/std/http.md#r-std-http.scripted.reply-captured).
 
-<a id="ScriptedHttp.received"></a>
-### `ScriptedHttp.received`
-
-```hd
-pub fn received(&self) -> List[Request]
-```
+<h3 id="ScriptedHttp.received"><code>pub fn received(&amp;self) -&gt; List[Request]</code></h3>
 
 The received requests in order, including requests without a reply.
 See [std-http.scripted.received-bodies](spec/std/http.md#r-std-http.scripted.received-bodies).
@@ -1403,75 +982,35 @@ pub trait HttpServer:
 The server capability that `serve!` drives. Node and Wasmtime provide it; `ScriptedServer` is the fake.
 See [std-http.server.trait](spec/std/http.md#r-std-http.server.trait).
 
-<a id="HttpServer.start"></a>
-### `HttpServer.start`
-
-```hd
-fn start!(&mut self) -> Result[ServerLimits, ServerError]
-```
+<h3 id="HttpServer.start"><code>fn start!(&amp;mut self) -&gt; Result[ServerLimits, ServerError]</code></h3>
 
 Starts listening and returns the limits in force.
 
-<a id="HttpServer.accept"></a>
-### `HttpServer.accept`
-
-```hd
-fn accept!(&mut self) -> Result[Incoming?, ServerError]
-```
+<h3 id="HttpServer.accept"><code>fn accept!(&amp;mut self) -&gt; Result[Incoming?, ServerError]</code></h3>
 
 The next admitted request, or `.None` once a graceful stop has begun.
 
-<a id="HttpServer.respond"></a>
-### `HttpServer.respond`
-
-```hd
-fn respond!(&mut self, id: RequestId, response: Response) -> Result[void, ServerError]
-```
+<h3 id="HttpServer.respond"><code>fn respond!(&amp;mut self, id: RequestId, response: Response) -&gt; Result[void, ServerError]</code></h3>
 
 Sends the response head, then its body; a pipe body is sent chunk by chunk as it is written.
 
-<a id="HttpServer.cancelled"></a>
-### `HttpServer.cancelled`
-
-```hd
-fn cancelled!(&mut self, id: RequestId) -> CancelReason
-```
+<h3 id="HttpServer.cancelled"><code>fn cancelled!(&amp;mut self, id: RequestId) -&gt; CancelReason</code></h3>
 
 Completes when the request must stop: the client left, the deadline passed, or the server is stopping.
 
-<a id="HttpServer.finish"></a>
-### `HttpServer.finish`
-
-```hd
-fn finish(&mut self, id: RequestId, end: RequestEnd) -> void
-```
+<h3 id="HttpServer.finish"><code>fn finish(&amp;mut self, id: RequestId, end: RequestEnd) -&gt; void</code></h3>
 
 Releases the request once its response and its cleanup have ended.
 
-<a id="HttpServer.clock"></a>
-### `HttpServer.clock`
-
-```hd
-fn clock(&mut self, id: RequestId) -> *mut dyn Clock
-```
+<h3 id="HttpServer.clock"><code>fn clock(&amp;mut self, id: RequestId) -&gt; *mut dyn Clock</code></h3>
 
 The clock that times the request's deadline, cleanup and `after` bounds.
 
-<a id="HttpServer.providers"></a>
-### `HttpServer.providers`
-
-```hd
-fn providers(&mut self, id: RequestId) -> RequestProviders?
-```
+<h3 id="HttpServer.providers"><code>fn providers(&amp;mut self, id: RequestId) -&gt; RequestProviders?</code></h3>
 
 Request-scoped outgoing providers on a host that needs them (Cloudflare), else `.None`.
 
-<a id="HttpServer.with_limits"></a>
-### `HttpServer.with_limits`
-
-```hd
-fn with_limits(&self, limits: ServerLimits) -> *mut dyn HttpServer
-```
+<h3 id="HttpServer.with_limits"><code>fn with_limits(&amp;self, limits: ServerLimits) -&gt; *mut dyn HttpServer</code></h3>
 
 A provider that starts with `limits` instead of the host's defaults.
 
@@ -1488,30 +1027,15 @@ pub trait RequestInfo:
 The context of the request being handled, which `serve!` provides to each handler call.
 See [std-http.request-info.decl](spec/std/http.md#r-std-http.request-info.decl).
 
-<a id="RequestInfo.client_address"></a>
-### `RequestInfo.client_address`
-
-```hd
-fn client_address(&self) -> string?
-```
+<h3 id="RequestInfo.client_address"><code>fn client_address(&amp;self) -&gt; string?</code></h3>
 
 The peer's IP address as text, or `.None` when the host does not expose it.
 
-<a id="RequestInfo.deadline"></a>
-### `RequestInfo.deadline`
-
-```hd
-fn deadline(&self) -> Instant
-```
+<h3 id="RequestInfo.deadline"><code>fn deadline(&amp;self) -&gt; Instant</code></h3>
 
 When the provider answers 504 if the handler has not returned.
 
-<a id="RequestInfo.wait_until"></a>
-### `RequestInfo.wait_until`
-
-```hd
-fn wait_until(&mut self, work: Suspend[void]) -> void
-```
+<h3 id="RequestInfo.wait_until"><code>fn wait_until(&amp;mut self, work: Suspend[void]) -&gt; void</code></h3>
 
 Runs `work` beside the response; the request stays open until it ends, at most `limits.after` past the last byte sent (Cloudflare's `waitUntil`).
 
@@ -1589,54 +1113,35 @@ pub struct ScriptedServer:
 The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
 See [std-http.scripted-server.decl](spec/std/http.md#r-std-http.scripted-server.decl).
 
-<a id="ScriptedServer.new"></a>
-### `ScriptedServer.new`
+`impl ScriptedServer`
 
-```hd
-pub fn new() -> *mut ScriptedServer
-```
+<h3 id="ScriptedServer.new"><code>pub fn new() -&gt; *mut ScriptedServer</code></h3>
 
 A fake server whose limits run on a new `ManualClock` that starts at the Unix epoch.
 See [std-http.scripted-server.new](spec/std/http.md#r-std-http.scripted-server.new).
 
-<a id="ScriptedServer.with_clock"></a>
-### `ScriptedServer.with_clock`
-
-```hd
-pub fn with_clock(clock: *mut dyn Clock) -> *mut ScriptedServer
-```
+<h3 id="ScriptedServer.with_clock"><code>pub fn with_clock(clock: *mut dyn Clock) -&gt; *mut ScriptedServer</code></h3>
 
 A fake server whose limits run on `clock`; a test shares the clock it gives its handlers.
 See [std-http.scripted-server.new](spec/std/http.md#r-std-http.scripted-server.new).
 
-<a id="ScriptedServer.send"></a>
-### `ScriptedServer.send`
-
-```hd
-pub fn send(&mut self, request: Request, client_address: string? = .None) -> void
-```
+<h3 id="ScriptedServer.send"><code>pub fn send(&amp;mut self, request: Request, client_address: string? = .None) -&gt; void</code></h3>
 
 Sends one request, as if it came from `client_address`. Before `serve!` it waits in the queue; while serving, it gets 503 with `Retry-After: 1` when `concurrency` requests are admitted and unfinished, or a stop has begun.
 See [std-http.scripted-server.send](spec/std/http.md#r-std-http.scripted-server.send).
 
-<a id="ScriptedServer.stop"></a>
-### `ScriptedServer.stop`
-
-```hd
-pub fn stop(&mut self) -> void
-```
+<h3 id="ScriptedServer.stop"><code>pub fn stop(&amp;mut self) -&gt; void</code></h3>
 
 Begins a graceful stop, as SIGTERM does: `accept!` returns `.None`, queued requests get 503, and requests still in progress after `limits.drain` are cancelled with `Stopping`.
 See [std-http.scripted-server.stop](spec/std/http.md#r-std-http.scripted-server.stop).
 
-<a id="ScriptedServer.responses"></a>
-### `ScriptedServer.responses`
-
-```hd
-pub fn responses(&self) -> List[Response]
-```
+<h3 id="ScriptedServer.responses"><code>pub fn responses(&amp;self) -&gt; List[Response]</code></h3>
 
 The responses, in the order of the requests, each with a fresh body; a request with no response yet has none.
 See [std-http.scripted-server.responses](spec/std/http.md#r-std-http.scripted-server.responses).
+
+## Enums
+
+- [`FormError`](spec/std/http.md): A typed query or form conversion failure.
 
 Reference: [std.http](spec/std/http.md)

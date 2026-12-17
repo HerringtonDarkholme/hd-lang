@@ -2,31 +2,6 @@
 
 Shared ownership and shared state across threads.
 
-## Structs
-
-- [`Arc`](#Arc): An owner of a `T` that several threads may hold at once.
-- [`Weak`](#Weak): A reference to an `Arc`'s value that does not keep it alive.
-- [`Atomic`](#Atomic): A `T` that threads read and change in one step each.
-- [`Mutex`](#Mutex): A `T` that one thread at a time reads and writes, inside `lock`.
-- [`Condvar`](#Condvar): A condition that threads wait for with a `Mutex`, until another thread notifies it.
-- [`Barrier`](#Barrier): A point that `count` threads reach before any of them goes on.
-- [`BarrierWaitResult`](#BarrierWaitResult): What `Barrier.wait` tells a thread: whether it was the last to arrive.
-- [`AsyncMutex`](#AsyncMutex): A `T` that one task at a time reads and writes, inside `lock!`, whose body may suspend.
-- [`OnceLock`](#OnceLock): A value set at most once, then read in place.
-- [`LazyLock`](#LazyLock): A value that `init` makes on the first `get`.
-- [`RwLock`](#RwLock): A `T` that many threads read at once, or one thread writes.
-
-## Enums
-
-- [`LoadOrdering`](#LoadOrdering): The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
-- [`StoreOrdering`](#StoreOrdering): The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
-- [`UpdateOrdering`](#UpdateOrdering): The ordering of an atomic read-modify-write: each of Rust's five.
-
-## Traits
-
-- [`AtomicValue`](#AtomicValue): A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`.
-- [`AtomicInt`](#AtomicInt): An `AtomicValue` that is an integer.
-
 <a id="Arc"></a>
 ## `Arc`
 
@@ -38,82 +13,44 @@ pub struct Arc[T]:
 An owner of a `T` that several threads may hold at once. A clone shares the value and adds to its count; the drop of the last one drops the value.
 See [std-sync.arc.new](spec/std/sync.md#r-std-sync.arc.new).
 
-<a id="Arc.new"></a>
-### `Arc.new`
+`impl Arc`
 
-```hd
-pub fn new(value: T) -> Arc[T]
-```
+<h3 id="Arc.new"><code>pub fn new(value: T) -&gt; Arc[T]</code></h3>
 
 A new `Arc` that owns `value`, with a strong count of one.
 See [std-sync.arc.new](spec/std/sync.md#r-std-sync.arc.new).
 
-<a id="Arc.get"></a>
-### `Arc.get`
-
-```hd
-pub fn get(&self) -> &T
-```
+<h3 id="Arc.get"><code>pub fn get(&amp;self) -&gt; &amp;T</code></h3>
 
 The value, lent for as long as this `Arc` is.
 See [std-sync.arc.get](spec/std/sync.md#r-std-sync.arc.get).
 
-<a id="Arc.strong_count"></a>
-### `Arc.strong_count`
-
-```hd
-pub fn strong_count(this: &Arc[T]) -> usize
-```
+<h3 id="Arc.strong_count"><code>pub fn strong_count(this: &amp;Arc[T]) -&gt; usize</code></h3>
 
 How many `Arc`s own the value; another thread may change it at any time.
 See [std-sync.arc.counts](spec/std/sync.md#r-std-sync.arc.counts).
 
-<a id="Arc.weak_count"></a>
-### `Arc.weak_count`
-
-```hd
-pub fn weak_count(this: &Arc[T]) -> usize
-```
+<h3 id="Arc.weak_count"><code>pub fn weak_count(this: &amp;Arc[T]) -&gt; usize</code></h3>
 
 How many `Weak`s refer to the value; another thread may change it at any time.
 See [std-sync.arc.counts](spec/std/sync.md#r-std-sync.arc.counts).
 
-<a id="Arc.ptr_eq"></a>
-### `Arc.ptr_eq`
-
-```hd
-pub fn ptr_eq(a: &Arc[T], b: &Arc[T]) -> bool
-```
+<h3 id="Arc.ptr_eq"><code>pub fn ptr_eq(a: &amp;Arc[T], b: &amp;Arc[T]) -&gt; bool</code></h3>
 
 Whether `a` and `b` own the same value.
 See [std-sync.arc.ptr-eq](spec/std/sync.md#r-std-sync.arc.ptr-eq).
 
-<a id="Arc.downgrade"></a>
-### `Arc.downgrade`
-
-```hd
-pub fn downgrade(this: &Arc[T]) -> Weak[T]
-```
+<h3 id="Arc.downgrade"><code>pub fn downgrade(this: &amp;Arc[T]) -&gt; Weak[T]</code></h3>
 
 A `Weak` to the value.
 See [std-sync.weak.downgrade](spec/std/sync.md#r-std-sync.weak.downgrade).
 
-<a id="Arc.get_mut"></a>
-### `Arc.get_mut`
-
-```hd
-pub fn get_mut(this: &mut Arc[T]) -> (&mut T)?
-```
+<h3 id="Arc.get_mut"><code>pub fn get_mut(this: &amp;mut Arc[T]) -&gt; (&amp;mut T)?</code></h3>
 
 The value to change, when no other `Arc` or `Weak` holds it.
 See [std-sync.arc.get-mut](spec/std/sync.md#r-std-sync.arc.get-mut).
 
-<a id="Arc.try_unwrap"></a>
-### `Arc.try_unwrap`
-
-```hd
-pub fn try_unwrap(this: Arc[T]) -> Result[T, Arc[T]]
-```
+<h3 id="Arc.try_unwrap"><code>pub fn try_unwrap(this: Arc[T]) -&gt; Result[T, Arc[T]]</code></h3>
 
 The value, when this is the only `Arc` that owns it; else `.Err` gives the `Arc` back.
 See [std-sync.arc.try-unwrap](spec/std/sync.md#r-std-sync.arc.try-unwrap).
@@ -129,12 +66,9 @@ pub struct Weak[T]:
 A reference to an `Arc`'s value that does not keep it alive.
 See [std-sync.weak.downgrade](spec/std/sync.md#r-std-sync.weak.downgrade).
 
-<a id="Weak.upgrade"></a>
-### `Weak.upgrade`
+`impl Weak`
 
-```hd
-pub fn upgrade(&self) -> Arc[T]?
-```
+<h3 id="Weak.upgrade"><code>pub fn upgrade(&amp;self) -&gt; Arc[T]?</code></h3>
 
 A new `Arc` to the value while an `Arc` still owns it, and `.None` after the value was dropped.
 See [std-sync.weak.upgrade](spec/std/sync.md#r-std-sync.weak.upgrade).
@@ -192,21 +126,11 @@ pub trait AtomicValue < Copy:
 A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Sealed: only std implements it.
 See [std-sync.atomic.values](spec/std/sync.md#r-std-sync.atomic.values).
 
-<a id="AtomicValue.to_atomic_bits"></a>
-### `AtomicValue.to_atomic_bits`
-
-```hd
-fn to_atomic_bits(self) -> u64
-```
+<h3 id="AtomicValue.to_atomic_bits"><code>fn to_atomic_bits(self) -&gt; u64</code></h3>
 
 The value's bits, as the low bits of a `u64`.
 
-<a id="AtomicValue.from_atomic_bits"></a>
-### `AtomicValue.from_atomic_bits`
-
-```hd
-fn from_atomic_bits(bits: u64) -> Self
-```
+<h3 id="AtomicValue.from_atomic_bits"><code>fn from_atomic_bits(bits: u64) -&gt; Self</code></h3>
 
 The value whose bits are the low bits of `bits`.
 
@@ -231,138 +155,75 @@ pub struct Atomic[T < AtomicValue]:
 A `T` that threads read and change in one step each.
 See [std-sync.atomic.new](spec/std/sync.md#r-std-sync.atomic.new).
 
-<a id="Atomic.new"></a>
-### `Atomic.new`
+`impl Atomic`
 
-```hd
-pub fn new(value: T) -> Atomic[T]
-```
+<h3 id="Atomic.new"><code>pub fn new(value: T) -&gt; Atomic[T]</code></h3>
 
 An atomic that holds `value`.
 See [std-sync.atomic.new](spec/std/sync.md#r-std-sync.atomic.new).
 
-<a id="Atomic.load"></a>
-### `Atomic.load`
-
-```hd
-pub fn load(&self, order: LoadOrdering) -> T
-```
+<h3 id="Atomic.load"><code>pub fn load(&amp;self, order: LoadOrdering) -&gt; T</code></h3>
 
 The value now.
 See [std-sync.atomic.load](spec/std/sync.md#r-std-sync.atomic.load).
 
-<a id="Atomic.store"></a>
-### `Atomic.store`
-
-```hd
-pub fn store(&self, value: T, order: StoreOrdering) -> void
-```
+<h3 id="Atomic.store"><code>pub fn store(&amp;self, value: T, order: StoreOrdering) -&gt; void</code></h3>
 
 Writes `value`.
 See [std-sync.atomic.store](spec/std/sync.md#r-std-sync.atomic.store).
 
-<a id="Atomic.swap"></a>
-### `Atomic.swap`
-
-```hd
-pub fn swap(&self, value: T, order: UpdateOrdering) -> T
-```
+<h3 id="Atomic.swap"><code>pub fn swap(&amp;self, value: T, order: UpdateOrdering) -&gt; T</code></h3>
 
 Writes `value` and returns the value before.
 See [std-sync.atomic.swap](spec/std/sync.md#r-std-sync.atomic.swap).
 
-<a id="Atomic.compare_exchange"></a>
-### `Atomic.compare_exchange`
-
-```hd
-pub fn compare_exchange(
-    &self,
+<h3 id="Atomic.compare_exchange"><code>pub fn compare_exchange(
+    &amp;self,
     current: T,
     new: T,
     success: UpdateOrdering,
     failure: LoadOrdering,
-) -> Result[T, T]
-```
+) -&gt; Result[T, T]</code></h3>
 
 Writes `new` when the value is `current`, as one step: `.Ok` of the value before, or `.Err` of the value found.
 See [std-sync.atomic.compare-exchange](spec/std/sync.md#r-std-sync.atomic.compare-exchange).
 
-<a id="Atomic.fetch_and"></a>
-### `Atomic.fetch_and`
-
-```hd
-pub fn fetch_and(&self, value: T, order: UpdateOrdering) -> T
-```
+<h3 id="Atomic.fetch_and"><code>pub fn fetch_and(&amp;self, value: T, order: UpdateOrdering) -&gt; T</code></h3>
 
 Bitwise `&` with `value` (logical for `bool`); returns the value before.
 See [std-sync.atomic.bits](spec/std/sync.md#r-std-sync.atomic.bits).
 
-<a id="Atomic.fetch_or"></a>
-### `Atomic.fetch_or`
-
-```hd
-pub fn fetch_or(&self, value: T, order: UpdateOrdering) -> T
-```
+<h3 id="Atomic.fetch_or"><code>pub fn fetch_or(&amp;self, value: T, order: UpdateOrdering) -&gt; T</code></h3>
 
 Bitwise `|` with `value` (logical for `bool`); returns the value before.
 See [std-sync.atomic.bits](spec/std/sync.md#r-std-sync.atomic.bits).
 
-<a id="Atomic.fetch_xor"></a>
-### `Atomic.fetch_xor`
-
-```hd
-pub fn fetch_xor(&self, value: T, order: UpdateOrdering) -> T
-```
+<h3 id="Atomic.fetch_xor"><code>pub fn fetch_xor(&amp;self, value: T, order: UpdateOrdering) -&gt; T</code></h3>
 
 Bitwise `^` with `value` (logical for `bool`); returns the value before.
 See [std-sync.atomic.bits](spec/std/sync.md#r-std-sync.atomic.bits).
 
-<a id="Atomic.into_inner"></a>
-### `Atomic.into_inner`
-
-```hd
-pub fn into_inner(self) -> T
-```
+<h3 id="Atomic.into_inner"><code>pub fn into_inner(self) -&gt; T</code></h3>
 
 The value, with no other holder left.
 See [std-sync.atomic.into-inner](spec/std/sync.md#r-std-sync.atomic.into-inner).
 
-<a id="Atomic.fetch_add"></a>
-### `Atomic.fetch_add`
-
-```hd
-pub fn fetch_add(&self, value: T, order: UpdateOrdering) -> T
-```
+<h3 id="Atomic.fetch_add"><code>pub fn fetch_add(&amp;self, value: T, order: UpdateOrdering) -&gt; T</code></h3>
 
 Adds `value`, wrapping as `wrapping_add` does; returns the value before.
 See [std-sync.atomic.add](spec/std/sync.md#r-std-sync.atomic.add).
 
-<a id="Atomic.fetch_sub"></a>
-### `Atomic.fetch_sub`
-
-```hd
-pub fn fetch_sub(&self, value: T, order: UpdateOrdering) -> T
-```
+<h3 id="Atomic.fetch_sub"><code>pub fn fetch_sub(&amp;self, value: T, order: UpdateOrdering) -&gt; T</code></h3>
 
 Subtracts `value`, wrapping as `wrapping_sub` does; returns the value before.
 See [std-sync.atomic.add](spec/std/sync.md#r-std-sync.atomic.add).
 
-<a id="Atomic.fetch_max"></a>
-### `Atomic.fetch_max`
-
-```hd
-pub fn fetch_max(&self, value: T, order: UpdateOrdering) -> T
-```
+<h3 id="Atomic.fetch_max"><code>pub fn fetch_max(&amp;self, value: T, order: UpdateOrdering) -&gt; T</code></h3>
 
 Stores the larger of the value and `value`; returns the value before.
 See [std-sync.atomic.max](spec/std/sync.md#r-std-sync.atomic.max).
 
-<a id="Atomic.fetch_min"></a>
-### `Atomic.fetch_min`
-
-```hd
-pub fn fetch_min(&self, value: T, order: UpdateOrdering) -> T
-```
+<h3 id="Atomic.fetch_min"><code>pub fn fetch_min(&amp;self, value: T, order: UpdateOrdering) -&gt; T</code></h3>
 
 Stores the smaller of the value and `value`; returns the value before.
 See [std-sync.atomic.max](spec/std/sync.md#r-std-sync.atomic.max).
@@ -378,52 +239,29 @@ pub struct Mutex[T < Send & Sync]:
 A `T` that one thread at a time reads and writes, inside `lock`. `T` holds no counted buffer: integers, `bool`, `char`, and structs and enums of them, `List` and `Map` among them.
 See [std-sync.mutex.holds](spec/std/sync.md#r-std-sync.mutex.holds).
 
-<a id="Mutex.new"></a>
-### `Mutex.new`
+`impl Mutex`
 
-```hd
-pub fn new(value: T) -> Mutex[T]
-```
+<h3 id="Mutex.new"><code>pub fn new(value: T) -&gt; Mutex[T]</code></h3>
 
 A mutex that owns `value`, unlocked.
 See [std-sync.mutex.new](spec/std/sync.md#r-std-sync.mutex.new).
 
-<a id="Mutex.lock"></a>
-### `Mutex.lock`
-
-```hd
-pub fn lock[R](&self, body: fn(&mut T) -> R) -> R
-```
+<h3 id="Mutex.lock"><code>pub fn lock[R](&amp;self, body: fn(&amp;mut T) -&gt; R) -&gt; R</code></h3>
 
 Waits until no thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
 See [std-sync.mutex.lock](spec/std/sync.md#r-std-sync.mutex.lock).
 
-<a id="Mutex.try_lock"></a>
-### `Mutex.try_lock`
-
-```hd
-pub fn try_lock[R](&self, body: fn(&mut T) -> R) -> R?
-```
+<h3 id="Mutex.try_lock"><code>pub fn try_lock[R](&amp;self, body: fn(&amp;mut T) -&gt; R) -&gt; R?</code></h3>
 
 Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
 See [std-sync.mutex.try-lock](spec/std/sync.md#r-std-sync.mutex.try-lock).
 
-<a id="Mutex.get_mut"></a>
-### `Mutex.get_mut`
-
-```hd
-pub fn get_mut(&mut self) -> &mut T
-```
+<h3 id="Mutex.get_mut"><code>pub fn get_mut(&amp;mut self) -&gt; &amp;mut T</code></h3>
 
 The value, with no lock: `&mut self` already rules out every other holder.
 See [std-sync.mutex.get-mut](spec/std/sync.md#r-std-sync.mutex.get-mut).
 
-<a id="Mutex.into_inner"></a>
-### `Mutex.into_inner`
-
-```hd
-pub fn into_inner(self) -> T
-```
+<h3 id="Mutex.into_inner"><code>pub fn into_inner(self) -&gt; T</code></h3>
 
 The value, with no lock.
 See [std-sync.mutex.into-inner](spec/std/sync.md#r-std-sync.mutex.into-inner).
@@ -439,47 +277,29 @@ pub struct Condvar:
 A condition that threads wait for with a `Mutex`, until another thread notifies it.
 See [std-sync.condvar.new](spec/std/sync.md#r-std-sync.condvar.new).
 
-<a id="Condvar.new"></a>
-### `Condvar.new`
+`impl Condvar`
 
-```hd
-pub fn new() -> Condvar
-```
+<h3 id="Condvar.new"><code>pub fn new() -&gt; Condvar</code></h3>
 
 A condition variable with no waiter.
 See [std-sync.condvar.new](spec/std/sync.md#r-std-sync.condvar.new).
 
-<a id="Condvar.wait_while"></a>
-### `Condvar.wait_while`
-
-```hd
-pub fn wait_while[T < Send & Sync, R](
-    &self,
-    mutex: &Mutex[T],
-    condition: fn(&mut T) -> bool,
-    body: fn(&mut T) -> R,
-) -> R
-```
+<h3 id="Condvar.wait_while"><code>pub fn wait_while[T &lt; Send &amp; Sync, R](
+    &amp;self,
+    mutex: &amp;Mutex[T],
+    condition: fn(&amp;mut T) -&gt; bool,
+    body: fn(&amp;mut T) -&gt; R,
+) -&gt; R</code></h3>
 
 Locks `mutex`, waits while `condition` holds for its value, then calls `body` with the value and returns its result.
 See [std-sync.condvar.wait-while](spec/std/sync.md#r-std-sync.condvar.wait-while).
 
-<a id="Condvar.notify_one"></a>
-### `Condvar.notify_one`
-
-```hd
-pub fn notify_one(&self) -> void
-```
+<h3 id="Condvar.notify_one"><code>pub fn notify_one(&amp;self) -&gt; void</code></h3>
 
 Wakes one thread that waits on this condition variable, if any.
 See [std-sync.condvar.notify](spec/std/sync.md#r-std-sync.condvar.notify).
 
-<a id="Condvar.notify_all"></a>
-### `Condvar.notify_all`
-
-```hd
-pub fn notify_all(&self) -> void
-```
+<h3 id="Condvar.notify_all"><code>pub fn notify_all(&amp;self) -&gt; void</code></h3>
 
 Wakes every thread that waits on this condition variable.
 See [std-sync.condvar.notify](spec/std/sync.md#r-std-sync.condvar.notify).
@@ -495,22 +315,14 @@ pub struct Barrier:
 A point that `count` threads reach before any of them goes on.
 See [std-sync.barrier.new](spec/std/sync.md#r-std-sync.barrier.new).
 
-<a id="Barrier.new"></a>
-### `Barrier.new`
+`impl Barrier`
 
-```hd
-pub fn new(count: usize) -> Barrier
-```
+<h3 id="Barrier.new"><code>pub fn new(count: usize) -&gt; Barrier</code></h3>
 
 A barrier for `count` threads.
 See [std-sync.barrier.new](spec/std/sync.md#r-std-sync.barrier.new).
 
-<a id="Barrier.wait"></a>
-### `Barrier.wait`
-
-```hd
-pub fn wait(&self) -> BarrierWaitResult
-```
+<h3 id="Barrier.wait"><code>pub fn wait(&amp;self) -&gt; BarrierWaitResult</code></h3>
 
 Waits until `count` threads have called `wait` in this generation, then returns in each.
 See [std-sync.barrier.wait](spec/std/sync.md#r-std-sync.barrier.wait).
@@ -526,12 +338,9 @@ pub struct BarrierWaitResult:
 What `Barrier.wait` tells a thread: whether it was the last to arrive.
 See [std-sync.barrier.leader](spec/std/sync.md#r-std-sync.barrier.leader).
 
-<a id="BarrierWaitResult.is_leader"></a>
-### `BarrierWaitResult.is_leader`
+`impl BarrierWaitResult`
 
-```hd
-pub fn is_leader(&self) -> bool
-```
+<h3 id="BarrierWaitResult.is_leader"><code>pub fn is_leader(&amp;self) -&gt; bool</code></h3>
 
 True for the one thread of each generation that arrived last.
 See [std-sync.barrier.leader](spec/std/sync.md#r-std-sync.barrier.leader).
@@ -547,52 +356,29 @@ pub struct AsyncMutex[T]:
 A `T` that one task at a time reads and writes, inside `lock!`, whose body may suspend. A waiting task suspends, and the waiters take the lock in the order they asked for it.
 See [std-sync.async-mutex.lock](spec/std/sync.md#r-std-sync.async-mutex.lock).
 
-<a id="AsyncMutex.new"></a>
-### `AsyncMutex.new`
+`impl AsyncMutex`
 
-```hd
-pub fn new(value: T) -> AsyncMutex[T]
-```
+<h3 id="AsyncMutex.new"><code>pub fn new(value: T) -&gt; AsyncMutex[T]</code></h3>
 
 A lock that owns `value`, unlocked.
 See [std-sync.async-mutex.new](spec/std/sync.md#r-std-sync.async-mutex.new).
 
-<a id="AsyncMutex.lock"></a>
-### `AsyncMutex.lock`
-
-```hd
-pub fn lock![R, $ S](&self, body: fn!(&mut T) -> R $ S) -> R $ S
-```
+<h3 id="AsyncMutex.lock"><code>pub fn lock![R, $ S](&amp;self, body: fn!(&amp;mut T) -&gt; R $ S) -&gt; R $ S</code></h3>
 
 Suspends until the lock is this task's, then calls `body` with the value and returns its result. `body` may suspend; the lock ends when it returns or is cancelled.
 See [std-sync.async-mutex.lock](spec/std/sync.md#r-std-sync.async-mutex.lock).
 
-<a id="AsyncMutex.try_lock"></a>
-### `AsyncMutex.try_lock`
-
-```hd
-pub fn try_lock![R, $ S](&self, body: fn!(&mut T) -> R $ S) -> R? $ S
-```
+<h3 id="AsyncMutex.try_lock"><code>pub fn try_lock![R, $ S](&amp;self, body: fn!(&amp;mut T) -&gt; R $ S) -&gt; R? $ S</code></h3>
 
 Calls `body` as `lock!` does when no task holds the lock; else `.None` at once, without calling it.
 See [std-sync.async-mutex.try-lock](spec/std/sync.md#r-std-sync.async-mutex.try-lock).
 
-<a id="AsyncMutex.get_mut"></a>
-### `AsyncMutex.get_mut`
-
-```hd
-pub fn get_mut(&mut self) -> &mut T
-```
+<h3 id="AsyncMutex.get_mut"><code>pub fn get_mut(&amp;mut self) -&gt; &amp;mut T</code></h3>
 
 The value, with no lock: `&mut self` already rules out every other holder.
 See [std-sync.async-mutex.get-mut](spec/std/sync.md#r-std-sync.async-mutex.get-mut).
 
-<a id="AsyncMutex.into_inner"></a>
-### `AsyncMutex.into_inner`
-
-```hd
-pub fn into_inner(self) -> T
-```
+<h3 id="AsyncMutex.into_inner"><code>pub fn into_inner(self) -&gt; T</code></h3>
 
 The value, with no lock.
 See [std-sync.async-mutex.get-mut](spec/std/sync.md#r-std-sync.async-mutex.get-mut).
@@ -608,52 +394,29 @@ pub struct OnceLock[T]:
 A value set at most once, then read in place. `get_or_init` runs its function once, however many threads call it.
 See [std-sync.once.new](spec/std/sync.md#r-std-sync.once.new).
 
-<a id="OnceLock.new"></a>
-### `OnceLock.new`
+`impl OnceLock`
 
-```hd
-pub fn new() -> OnceLock[T]
-```
+<h3 id="OnceLock.new"><code>pub fn new() -&gt; OnceLock[T]</code></h3>
 
 An empty cell.
 See [std-sync.once.new](spec/std/sync.md#r-std-sync.once.new).
 
-<a id="OnceLock.get"></a>
-### `OnceLock.get`
-
-```hd
-pub fn get(&self) -> (&T)?
-```
+<h3 id="OnceLock.get"><code>pub fn get(&amp;self) -&gt; (&amp;T)?</code></h3>
 
 The value, once a `set` or `get_or_init` stored one; it never changes after.
 See [std-sync.once.get](spec/std/sync.md#r-std-sync.once.get).
 
-<a id="OnceLock.set"></a>
-### `OnceLock.set`
-
-```hd
-pub fn set(&self, value: T) -> Result[void, T]
-```
+<h3 id="OnceLock.set"><code>pub fn set(&amp;self, value: T) -&gt; Result[void, T]</code></h3>
 
 Stores `value` when the cell is empty, and gives `.Ok`; else `.Err` gives `value` back. Waits while another thread's `get_or_init` runs.
 See [std-sync.once.set](spec/std/sync.md#r-std-sync.once.set).
 
-<a id="OnceLock.get_or_init"></a>
-### `OnceLock.get_or_init`
-
-```hd
-pub fn get_or_init(&self, init: fn() -> T) -> &T
-```
+<h3 id="OnceLock.get_or_init"><code>pub fn get_or_init(&amp;self, init: fn() -&gt; T) -&gt; &amp;T</code></h3>
 
 The value, calling `init` first when the cell is empty. One caller runs `init`; the others wait for it.
 See [std-sync.once.get-or-init](spec/std/sync.md#r-std-sync.once.get-or-init).
 
-<a id="OnceLock.into_inner"></a>
-### `OnceLock.into_inner`
-
-```hd
-pub fn into_inner(self) -> T?
-```
+<h3 id="OnceLock.into_inner"><code>pub fn into_inner(self) -&gt; T?</code></h3>
 
 The value, if one was stored.
 See [std-sync.once.into-inner](spec/std/sync.md#r-std-sync.once.into-inner).
@@ -669,22 +432,14 @@ pub struct LazyLock[T]:
 A value that `init` makes on the first `get`. One thread only: it keeps a function value, which no thread may take.
 See [std-sync.lazy.new](spec/std/sync.md#r-std-sync.lazy.new).
 
-<a id="LazyLock.new"></a>
-### `LazyLock.new`
+`impl LazyLock`
 
-```hd
-pub fn new(init: fn() -> T) -> LazyLock[T]
-```
+<h3 id="LazyLock.new"><code>pub fn new(init: fn() -&gt; T) -&gt; LazyLock[T]</code></h3>
 
 A cell whose first `get` calls `init`.
 See [std-sync.lazy.new](spec/std/sync.md#r-std-sync.lazy.new).
 
-<a id="LazyLock.get"></a>
-### `LazyLock.get`
-
-```hd
-pub fn get(&self) -> &T
-```
+<h3 id="LazyLock.get"><code>pub fn get(&amp;self) -&gt; &amp;T</code></h3>
 
 The value, made by `init` on the first call.
 See [std-sync.lazy.get](spec/std/sync.md#r-std-sync.lazy.get).
@@ -700,52 +455,29 @@ pub struct RwLock[T]:
 A `T` that many threads read at once, or one thread writes.
 See [std-sync.rwlock.new](spec/std/sync.md#r-std-sync.rwlock.new).
 
-<a id="RwLock.new"></a>
-### `RwLock.new`
+`impl RwLock`
 
-```hd
-pub fn new(value: T) -> RwLock[T]
-```
+<h3 id="RwLock.new"><code>pub fn new(value: T) -&gt; RwLock[T]</code></h3>
 
 A lock that owns `value`, unlocked.
 See [std-sync.rwlock.new](spec/std/sync.md#r-std-sync.rwlock.new).
 
-<a id="RwLock.read"></a>
-### `RwLock.read`
-
-```hd
-pub fn read[R](&self, body: fn(&T) -> R) -> R
-```
+<h3 id="RwLock.read"><code>pub fn read[R](&amp;self, body: fn(&amp;T) -&gt; R) -&gt; R</code></h3>
 
 Waits until no thread writes, then calls `body` with the value and returns its result; other readers run at the same time.
 See [std-sync.rwlock.read](spec/std/sync.md#r-std-sync.rwlock.read).
 
-<a id="RwLock.write"></a>
-### `RwLock.write`
-
-```hd
-pub fn write[R](&self, body: fn(&mut T) -> R) -> R
-```
+<h3 id="RwLock.write"><code>pub fn write[R](&amp;self, body: fn(&amp;mut T) -&gt; R) -&gt; R</code></h3>
 
 Waits until no thread reads or writes, then calls `body` with the value and returns its result.
 See [std-sync.rwlock.write](spec/std/sync.md#r-std-sync.rwlock.write).
 
-<a id="RwLock.get_mut"></a>
-### `RwLock.get_mut`
-
-```hd
-pub fn get_mut(&mut self) -> &mut T
-```
+<h3 id="RwLock.get_mut"><code>pub fn get_mut(&amp;mut self) -&gt; &amp;mut T</code></h3>
 
 The value, with no lock: `&mut self` already rules out every other holder.
 See [std-sync.rwlock.get-mut](spec/std/sync.md#r-std-sync.rwlock.get-mut).
 
-<a id="RwLock.into_inner"></a>
-### `RwLock.into_inner`
-
-```hd
-pub fn into_inner(self) -> T
-```
+<h3 id="RwLock.into_inner"><code>pub fn into_inner(self) -&gt; T</code></h3>
 
 The value, with no lock.
 See [std-sync.rwlock.get-mut](spec/std/sync.md#r-std-sync.rwlock.get-mut).

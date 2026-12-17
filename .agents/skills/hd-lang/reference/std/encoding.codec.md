@@ -2,14 +2,6 @@
 
 The parts the hex and base64 codecs share, such as `DecodeError`.
 
-## Enums
-
-- [`DecodeError`](#DecodeError): Why decoding failed: the kind, and the byte position.
-
-## Functions
-
-- [`zeroes`](#zeroes)
-
 <a id="DecodeError"></a>
 ## `DecodeError`
 
@@ -21,7 +13,7 @@ pub enum DecodeError:
 ```
 
 Why decoding failed: the kind, and the byte position.
-See [std-encoding.error.declared](../../../spec/std/encoding.md#r-std-encoding.error.declared).
+See [std-encoding.error.declared](spec/std/encoding.md#r-std-encoding.error.declared).
 
 <a id="zeroes"></a>
 ## `zeroes`

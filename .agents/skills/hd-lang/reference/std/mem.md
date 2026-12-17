@@ -2,12 +2,6 @@
 
 Moving values in and out of places: `replace`, `swap` and `take`.
 
-## Functions
-
-- [`replace`](#replace): Puts `value` in the place `dest` refers to and gives back the value it held.
-- [`swap`](#swap): Exchanges the values of the two places.
-- [`take`](#take): Gives back the value of the place `dest` refers to, leaving `T::default()` there.
-
 <a id="replace"></a>
 ## `replace`
 

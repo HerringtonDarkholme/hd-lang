@@ -2,16 +2,6 @@
 
 Contracts: `require`, `ensure` and their guards.
 
-## Structs
-
-- [`EnsureGuard`](#EnsureGuard): A postcondition guard registered by `ensure`.
-
-## Functions
-
-- [`ensure`](#ensure): Registers a postcondition checked at every normal exit of the calling scope.
-- [`require`](#require): Panics unless `condition` returns true.
-- [`require`](#require)
-
 <a id="EnsureGuard"></a>
 ## `EnsureGuard`
 

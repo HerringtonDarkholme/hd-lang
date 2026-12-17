@@ -2,6 +2,15 @@
 
 The shop's public face: its names come from the modules below.
 
+<a id="count"></a>
+## `count`
+
+```hd
+pub fn count() -> i32
+```
+
+Counts the things.
+
 ## Modules
 
 - [`inner`](inner.md): Where the things are declared.
@@ -17,15 +26,5 @@ The shop's public face: its names come from the modules below.
 
 ## Functions
 
-- [`count`](#count): Counts the things.
 - [`build`](inner.md#make): Makes a thing called `thing`.
-
-<a id="count"></a>
-## `count`
-
-```hd
-pub fn count() -> i32
-```
-
-Counts the things.
 

@@ -2,13 +2,6 @@
 
 `Deque`, a double-ended queue in a ring buffer.
 
-## Structs
-
-- [`Deque`](#Deque): A double-ended queue: pushes and pops at both ends, in amortized constant time.
-- [`DequeDrain`](#DequeDrain): The cursor `Deque.drain` returns: the removed elements, front first.
-- [`DequeIter`](#DequeIter): The cursor of a deque's `into_iter`: its elements front to back.
-- [`DequeBorrowIter`](#DequeBorrowIter): A cursor borrowing a deque's elements from front to back.
-
 <a id="Deque"></a>
 ## `Deque`
 
@@ -18,281 +11,153 @@ pub struct Deque[T]:
 ```
 
 A double-ended queue: pushes and pops at both ends, in amortized constant time.
-See [std-collections.deque.collect-surface](../../../spec/std/collections.md#r-std-collections.deque.collect-surface).
+See [std-collections.deque.collect-surface](spec/std/collections.md#r-std-collections.deque.collect-surface).
 
-<a id="Deque.new"></a>
-### `Deque.new`
+`impl Deque`
 
-```hd
-pub fn new() -> Deque[T]
-```
+<h3 id="Deque.new"><code>pub fn new() -&gt; Deque[T]</code></h3>
 
 Returns an empty deque.
-See [std-collections.deque.order](../../../spec/std/collections.md#r-std-collections.deque.order).
+See [std-collections.deque.order](spec/std/collections.md#r-std-collections.deque.order).
 
-<a id="Deque.with_capacity"></a>
-### `Deque.with_capacity`
-
-```hd
-pub fn with_capacity(capacity: usize) -> Deque[T]
-```
+<h3 id="Deque.with_capacity"><code>pub fn with_capacity(capacity: usize) -&gt; Deque[T]</code></h3>
 
 Returns an empty deque with room for at least `capacity` elements.
-See [std-collections.deque.with-capacity](../../../spec/std/collections.md#r-std-collections.deque.with-capacity).
+See [std-collections.deque.with-capacity](spec/std/collections.md#r-std-collections.deque.with-capacity).
 
-<a id="Deque.reserve"></a>
-### `Deque.reserve`
-
-```hd
-pub fn reserve(&mut self, additional: usize) -> void
-```
+<h3 id="Deque.reserve"><code>pub fn reserve(&amp;mut self, additional: usize) -&gt; void</code></h3>
 
 Reserves room for `additional` elements without changing their order.
-See [std-collections.deque.reserve](../../../spec/std/collections.md#r-std-collections.deque.reserve).
+See [std-collections.deque.reserve](spec/std/collections.md#r-std-collections.deque.reserve).
 
-<a id="Deque.capacity"></a>
-### `Deque.capacity`
-
-```hd
-pub fn capacity(&self) -> usize
-```
+<h3 id="Deque.capacity"><code>pub fn capacity(&amp;self) -&gt; usize</code></h3>
 
 Returns the number of elements this ring can hold before growing.
-See [std-collections.deque.capacity](../../../spec/std/collections.md#r-std-collections.deque.capacity).
+See [std-collections.deque.capacity](spec/std/collections.md#r-std-collections.deque.capacity).
 
-<a id="Deque.len"></a>
-### `Deque.len`
-
-```hd
-pub fn len(&self) -> usize
-```
+<h3 id="Deque.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
 
 Returns the number of elements.
-See [std-collections.deque.len](../../../spec/std/collections.md#r-std-collections.deque.len).
+See [std-collections.deque.len](spec/std/collections.md#r-std-collections.deque.len).
 
-<a id="Deque.is_empty"></a>
-### `Deque.is_empty`
-
-```hd
-pub fn is_empty(&self) -> bool
-```
+<h3 id="Deque.is_empty"><code>pub fn is_empty(&amp;self) -&gt; bool</code></h3>
 
 True exactly when the deque has no elements.
-See [std-collections.deque.len](../../../spec/std/collections.md#r-std-collections.deque.len).
+See [std-collections.deque.len](spec/std/collections.md#r-std-collections.deque.len).
 
-<a id="Deque.iter"></a>
-### `Deque.iter`
-
-```hd
-pub fn iter['a](&'a self) -> DequeBorrowIter[T, 'a]
-```
+<h3 id="Deque.iter"><code>pub fn iter['a](&amp;'a self) -&gt; DequeBorrowIter[T, 'a]</code></h3>
 
 Borrows the elements from front to back without removing them.
-See [std-collections.deque.iter.borrow](../../../spec/std/collections.md#r-std-collections.deque.iter.borrow).
+See [std-collections.deque.iter.borrow](spec/std/collections.md#r-std-collections.deque.iter.borrow).
 
-<a id="Deque.push_back"></a>
-### `Deque.push_back`
-
-```hd
-pub fn push_back(&mut self, value: T) -> void
-```
+<h3 id="Deque.push_back"><code>pub fn push_back(&amp;mut self, value: T) -&gt; void</code></h3>
 
 Adds `value` after the back.
-See [std-collections.deque.push](../../../spec/std/collections.md#r-std-collections.deque.push).
+See [std-collections.deque.push](spec/std/collections.md#r-std-collections.deque.push).
 
-<a id="Deque.push_front"></a>
-### `Deque.push_front`
-
-```hd
-pub fn push_front(&mut self, value: T) -> void
-```
+<h3 id="Deque.push_front"><code>pub fn push_front(&amp;mut self, value: T) -&gt; void</code></h3>
 
 Adds `value` before the front.
-See [std-collections.deque.push](../../../spec/std/collections.md#r-std-collections.deque.push).
+See [std-collections.deque.push](spec/std/collections.md#r-std-collections.deque.push).
 
-<a id="Deque.pop_front"></a>
-### `Deque.pop_front`
-
-```hd
-pub fn pop_front(&mut self) -> T?
-```
+<h3 id="Deque.pop_front"><code>pub fn pop_front(&amp;mut self) -&gt; T?</code></h3>
 
 Removes the front element and returns it in `.Some`, or `.None` when the deque is empty.
-See [std-collections.deque.pop](../../../spec/std/collections.md#r-std-collections.deque.pop).
+See [std-collections.deque.pop](spec/std/collections.md#r-std-collections.deque.pop).
 
-<a id="Deque.pop_back"></a>
-### `Deque.pop_back`
-
-```hd
-pub fn pop_back(&mut self) -> T?
-```
+<h3 id="Deque.pop_back"><code>pub fn pop_back(&amp;mut self) -&gt; T?</code></h3>
 
 Removes the back element and returns it in `.Some`, or `.None` when the deque is empty.
-See [std-collections.deque.pop](../../../spec/std/collections.md#r-std-collections.deque.pop).
+See [std-collections.deque.pop](spec/std/collections.md#r-std-collections.deque.pop).
 
-<a id="Deque.front"></a>
-### `Deque.front`
-
-```hd
-pub fn front(&self) -> T?
-```
+<h3 id="Deque.front"><code>pub fn front(&amp;self) -&gt; T?</code></h3>
 
 Returns a copy of the front element without removing it, or `.None` when the deque is empty.
-See [std-collections.deque.ends-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.ends-copy.clone-elements).
+See [std-collections.deque.ends-copy.clone-elements](spec/std/collections.md#r-std-collections.deque.ends-copy.clone-elements).
 
-<a id="Deque.back"></a>
-### `Deque.back`
-
-```hd
-pub fn back(&self) -> T?
-```
+<h3 id="Deque.back"><code>pub fn back(&amp;self) -&gt; T?</code></h3>
 
 Returns a copy of the back element without removing it, or `.None` when the deque is empty.
-See [std-collections.deque.ends-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.ends-copy.clone-elements).
+See [std-collections.deque.ends-copy.clone-elements](spec/std/collections.md#r-std-collections.deque.ends-copy.clone-elements).
 
-<a id="Deque.get"></a>
-### `Deque.get`
-
-```hd
-pub fn get(&self, index: usize) -> T?
-```
+<h3 id="Deque.get"><code>pub fn get(&amp;self, index: usize) -&gt; T?</code></h3>
 
 Returns a copy of the element `index` places from the front in `.Some`, so `get(0)` is the front. An `index` that is not less than `len` gives `.None`.
-See [std-collections.deque.get-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.get-copy.clone-elements).
+See [std-collections.deque.get-copy.clone-elements](spec/std/collections.md#r-std-collections.deque.get-copy.clone-elements).
 
-<a id="Deque.resize"></a>
-### `Deque.resize`
-
-```hd
-pub fn resize(&mut self, len: usize, value: T) -> void
-```
+<h3 id="Deque.resize"><code>pub fn resize(&amp;mut self, len: usize, value: T) -&gt; void</code></h3>
 
 Changes the length to `len`: removes the elements after the first
 `len`, or adds copies of `value` after the back.
-See [std-collections.deque.resize.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.resize.clone-elements).
+See [std-collections.deque.resize.clone-elements](spec/std/collections.md#r-std-collections.deque.resize.clone-elements).
 
-<a id="Deque.insert"></a>
-### `Deque.insert`
-
-```hd
-pub fn insert(&mut self, index: usize, value: T) -> void
-```
+<h3 id="Deque.insert"><code>pub fn insert(&amp;mut self, index: usize, value: T) -&gt; void</code></h3>
 
 Inserts `value` at `index`, so `get(index)` gives it, moving the
 elements before it or those from it on, whichever are fewer, one
 place. `index == len()` adds it after the back; a greater `index`
 panics with `index-out-of-bounds`.
-See [std-collections.deque.insert](../../../spec/std/collections.md#r-std-collections.deque.insert).
+See [std-collections.deque.insert](spec/std/collections.md#r-std-collections.deque.insert).
 
-<a id="Deque.remove"></a>
-### `Deque.remove`
-
-```hd
-pub fn remove(&mut self, index: usize) -> T?
-```
+<h3 id="Deque.remove"><code>pub fn remove(&amp;mut self, index: usize) -&gt; T?</code></h3>
 
 Removes the element at `index` and returns it in `.Some`, moving
 the elements before it or after it, whichever are fewer, one place;
 an `index` that is not less than `len` gives `.None` and changes nothing.
-See [std-collections.deque.remove](../../../spec/std/collections.md#r-std-collections.deque.remove).
+See [std-collections.deque.remove](spec/std/collections.md#r-std-collections.deque.remove).
 
-<a id="Deque.clear"></a>
-### `Deque.clear`
-
-```hd
-pub fn clear(&mut self) -> void
-```
+<h3 id="Deque.clear"><code>pub fn clear(&amp;mut self) -&gt; void</code></h3>
 
 Removes every element, keeping the storage.
-See [std-collections.deque.clear](../../../spec/std/collections.md#r-std-collections.deque.clear).
+See [std-collections.deque.clear](spec/std/collections.md#r-std-collections.deque.clear).
 
-<a id="Deque.truncate"></a>
-### `Deque.truncate`
-
-```hd
-pub fn truncate(&mut self, len: usize) -> void
-```
+<h3 id="Deque.truncate"><code>pub fn truncate(&amp;mut self, len: usize) -&gt; void</code></h3>
 
 Removes the elements after the first `len`; a `len` that is not less
 than `len()` changes nothing.
-See [std-collections.deque.truncate](../../../spec/std/collections.md#r-std-collections.deque.truncate).
+See [std-collections.deque.truncate](spec/std/collections.md#r-std-collections.deque.truncate).
 
-<a id="Deque.extend"></a>
-### `Deque.extend`
-
-```hd
-pub fn extend[I < Iterable[T]](&mut self, other: I) -> void
-```
+<h3 id="Deque.extend"><code>pub fn extend[I &lt; Iterable[T]](&amp;mut self, other: I) -&gt; void</code></h3>
 
 Adds each element of `other` after the back, in iteration order.
-See [std-collections.deque.extend](../../../spec/std/collections.md#r-std-collections.deque.extend).
+See [std-collections.deque.extend](spec/std/collections.md#r-std-collections.deque.extend).
 
-<a id="Deque.append"></a>
-### `Deque.append`
-
-```hd
-pub fn append(&mut self, other: &mut Deque[T]) -> void
-```
+<h3 id="Deque.append"><code>pub fn append(&amp;mut self, other: &amp;mut Deque[T]) -&gt; void</code></h3>
 
 Moves every element of `other` after the back, front first, leaving
 `other` empty.
-See [std-collections.deque.append](../../../spec/std/collections.md#r-std-collections.deque.append).
+See [std-collections.deque.append](spec/std/collections.md#r-std-collections.deque.append).
 
-<a id="Deque.split_off"></a>
-### `Deque.split_off`
-
-```hd
-pub fn split_off(&mut self, at: usize) -> Deque[T]
-```
+<h3 id="Deque.split_off"><code>pub fn split_off(&amp;mut self, at: usize) -&gt; Deque[T]</code></h3>
 
 Moves the elements from `at` on into a new deque, front first, and
 keeps the first `at`; an `at` greater than `len` panics with
 `index-out-of-bounds`.
-See [std-collections.deque.split-off](../../../spec/std/collections.md#r-std-collections.deque.split-off).
+See [std-collections.deque.split-off](spec/std/collections.md#r-std-collections.deque.split-off).
 
-<a id="Deque.retain"></a>
-### `Deque.retain`
-
-```hd
-pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void
-```
+<h3 id="Deque.retain"><code>pub fn retain[F &lt; FnMut(&amp;T) -&gt; bool](&amp;mut self, mut keep: F) -&gt; void</code></h3>
 
 Keeps the elements for which `keep` is true, front to back, and
 removes the rest; `keep` runs once per element, from the front.
-See [std-collections.deque.retain](../../../spec/std/collections.md#r-std-collections.deque.retain).
+See [std-collections.deque.retain](spec/std/collections.md#r-std-collections.deque.retain).
 
-<a id="Deque.swap"></a>
-### `Deque.swap`
-
-```hd
-pub fn swap(&mut self, a: usize, b: usize) -> void
-```
+<h3 id="Deque.swap"><code>pub fn swap(&amp;mut self, a: usize, b: usize) -&gt; void</code></h3>
 
 Exchanges the elements at `a` and `b`; either index out of range
 panics with `index-out-of-bounds`.
-See [std-collections.deque.swap](../../../spec/std/collections.md#r-std-collections.deque.swap).
+See [std-collections.deque.swap](spec/std/collections.md#r-std-collections.deque.swap).
 
-<a id="Deque.drain"></a>
-### `Deque.drain`
-
-```hd
-pub fn drain(&mut self, range: Range[usize]) -> DequeDrain[T]
-```
+<h3 id="Deque.drain"><code>pub fn drain(&amp;mut self, range: Range[usize]) -&gt; DequeDrain[T]</code></h3>
 
 Removes the elements in `range` and returns a cursor over them,
 front first. They are removed at the call, whether or not the cursor
 runs; a range that does not fit panics with `index-out-of-bounds`.
-See [std-collections.deque.drain](../../../spec/std/collections.md#r-std-collections.deque.drain).
+See [std-collections.deque.drain](spec/std/collections.md#r-std-collections.deque.drain).
 
-<a id="Deque.contains"></a>
-### `Deque.contains`
-
-```hd
-pub fn contains(&self, value: &T) -> bool
-```
+<h3 id="Deque.contains"><code>pub fn contains(&amp;self, value: &amp;T) -&gt; bool</code></h3>
 
 True exactly when the deque has an element equal to `value`.
-See [std-collections.deque.contains](../../../spec/std/collections.md#r-std-collections.deque.contains).
+See [std-collections.deque.contains](spec/std/collections.md#r-std-collections.deque.contains).
 
 <a id="DequeDrain"></a>
 ## `DequeDrain`
@@ -303,17 +168,14 @@ pub struct DequeDrain[T]:
 ```
 
 The cursor `Deque.drain` returns: the removed elements, front first.
-See [std-collections.deque.drain](../../../spec/std/collections.md#r-std-collections.deque.drain).
+See [std-collections.deque.drain](spec/std/collections.md#r-std-collections.deque.drain).
 
-<a id="DequeDrain.rev"></a>
-### `DequeDrain.rev`
+`impl DequeDrain`
 
-```hd
-pub fn rev(self) -> Rev[Self, T]
-```
+<h3 id="DequeDrain.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
 
 Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 <a id="DequeIter"></a>
 ## `DequeIter`
@@ -324,17 +186,14 @@ pub struct DequeIter[T]:
 ```
 
 The cursor of a deque's `into_iter`: its elements front to back.
-See [std-collections.deque.iter](../../../spec/std/collections.md#r-std-collections.deque.iter).
+See [std-collections.deque.iter](spec/std/collections.md#r-std-collections.deque.iter).
 
-<a id="DequeIter.rev"></a>
-### `DequeIter.rev`
+`impl DequeIter`
 
-```hd
-pub fn rev(self) -> Rev[Self, T]
-```
+<h3 id="DequeIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
 
 Reverses the remaining sequence without advancing or buffering it.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 <a id="DequeBorrowIter"></a>
 ## `DequeBorrowIter`
@@ -345,16 +204,13 @@ pub struct DequeBorrowIter[T, 'a]:
 ```
 
 A cursor borrowing a deque's elements from front to back.
-See [std-collections.deque.iter.borrow](../../../spec/std/collections.md#r-std-collections.deque.iter.borrow).
+See [std-collections.deque.iter.borrow](spec/std/collections.md#r-std-collections.deque.iter.borrow).
 
-<a id="DequeBorrowIter.rev"></a>
-### `DequeBorrowIter.rev`
+`impl DequeBorrowIter`
 
-```hd
-pub fn rev(self) -> Rev[Self, &'a T]
-```
+<h3 id="DequeBorrowIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, &amp;'a T]</code></h3>
 
 Reverses the remaining borrowed elements without buffering them.
-See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 
 Reference: [std.collections.deque](spec/std/collections.md)

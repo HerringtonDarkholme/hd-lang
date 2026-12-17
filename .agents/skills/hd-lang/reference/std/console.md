@@ -2,36 +2,6 @@
 
 The console: `println`, `eprintln`, standard input, and a recording provider for tests.
 
-## Structs
-
-- [`MemoryConsole`](#MemoryConsole): The recording `Console` provider: it keeps lossless bytes and text chunks for tests.
-- [`ScriptedInput`](#ScriptedInput): The deterministic `ConsoleInput` provider: it answers from a list of lines, with no host access.
-- [`TerminalSize`](#TerminalSize): The terminal's dimensions in character cells.
-- [`Stdin`](#Stdin): Standard input as a `Read` source, returned by `stdin()`.
-
-## Enums
-
-- [`ConsoleStream`](#ConsoleStream): The standard output, standard error, and standard input streams.
-- [`ConsoleError`](#ConsoleError): The console's heap-free errors: closed, not granted, or another failure code.
-
-## Traits
-
-- [`Console`](#Console): The host capability to write unchanged output text and error text.
-- [`ConsoleInput`](#ConsoleInput): The host capability to read a line of input.
-- [`StdinHandle`](#StdinHandle): The input's byte reader, as a provider's `stdin` returns it.
-
-## Functions
-
-- [`read_line`](#read_line): Returns the next line of input without its line ending, or `.None` at the end of input.
-- [`read_all`](#read_all): Returns all remaining input as text without newline translation.
-- [`println`](#println): Writes `value`'s `Display` text and a line ending to the `Console` provider that covers the call; it panics when the write fails.
-- [`print`](#print): Writes Display text without a newline to the covering Console provider; it panics when the write fails.
-- [`eprintln`](#eprintln): Like `println`, but it writes the line as error output.
-- [`eprint`](#eprint): Writes Display text to stderr without adding a newline.
-- [`stdin`](#stdin): Returns the covering provider's input as a `Read` source of its exact bytes.
-- [`is_terminal`](#is_terminal): Whether the covering console stream is a terminal.
-- [`terminal_size`](#terminal_size): The covering provider's dimensions for the selected stream.
-
 <a id="Console"></a>
 ## `Console`
 
@@ -48,42 +18,22 @@ pub trait Console:
 The host capability to write unchanged output text and error text.
 See [module.console.host-trait](spec/lang/10-modules.md#r-module.console.host-trait).
 
-<a id="Console.stdout"></a>
-### `Console.stdout`
-
-```hd
-fn stdout(&mut self) -> *mut dyn Write
-```
+<h3 id="Console.stdout"><code>fn stdout(&amp;mut self) -&gt; *mut dyn Write</code></h3>
 
 The provider's byte writer for standard output.
 See [std-console.output.handle](spec/std/console.md#r-std-console.output.handle).
 
-<a id="Console.stderr"></a>
-### `Console.stderr`
-
-```hd
-fn stderr(&mut self) -> *mut dyn Write
-```
+<h3 id="Console.stderr"><code>fn stderr(&amp;mut self) -&gt; *mut dyn Write</code></h3>
 
 The provider's byte writer for standard error.
 See [std-console.output.handle](spec/std/console.md#r-std-console.output.handle).
 
-<a id="Console.is_terminal"></a>
-### `Console.is_terminal`
-
-```hd
-fn is_terminal(&self, stream: ConsoleStream) -> bool
-```
+<h3 id="Console.is_terminal"><code>fn is_terminal(&amp;self, stream: ConsoleStream) -&gt; bool</code></h3>
 
 Whether this stream is a terminal; custom providers default to false.
 See [std-console.terminal.query](spec/std/console.md#r-std-console.terminal.query).
 
-<a id="Console.terminal_size"></a>
-### `Console.terminal_size`
-
-```hd
-fn terminal_size(&self, stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError]
-```
+<h3 id="Console.terminal_size"><code>fn terminal_size(&amp;self, stream: ConsoleStream) -&gt; Result[TerminalSize?, ConsoleError]</code></h3>
 
 The requested stream's dimensions, when available.
 See [std-console.terminal.size](spec/std/console.md#r-std-console.terminal.size).
@@ -138,52 +88,29 @@ pub struct MemoryConsole:
 The recording `Console` provider: it keeps lossless bytes and text chunks for tests.
 See [std-console.buffer.recording-provider](spec/std/console.md#r-std-console.buffer.recording-provider).
 
-<a id="MemoryConsole.new"></a>
-### `MemoryConsole.new`
+`impl MemoryConsole`
 
-```hd
-pub fn new() -> *mut MemoryConsole
-```
+<h3 id="MemoryConsole.new"><code>pub fn new() -&gt; *mut MemoryConsole</code></h3>
 
 Returns an empty recording provider.
 See [std-console.buffer.install-ref](spec/std/console.md#r-std-console.buffer.install-ref).
 
-<a id="MemoryConsole.output"></a>
-### `MemoryConsole.output`
-
-```hd
-pub fn output(&self) -> List[string]
-```
+<h3 id="MemoryConsole.output"><code>pub fn output(&amp;self) -&gt; List[string]</code></h3>
 
 Text chunks in order; each raw byte write adds one lossily decoded chunk.
 See [std-console.buffer.output-text-sync](spec/std/console.md#r-std-console.buffer.output-text-sync).
 
-<a id="MemoryConsole.error_output"></a>
-### `MemoryConsole.error_output`
-
-```hd
-pub fn error_output(&self) -> List[string]
-```
+<h3 id="MemoryConsole.error_output"><code>pub fn error_output(&amp;self) -&gt; List[string]</code></h3>
 
 Error chunks in order; each raw byte write adds one lossily decoded chunk.
 See [std-console.buffer.error-text-sync](spec/std/console.md#r-std-console.buffer.error-text-sync).
 
-<a id="MemoryConsole.output_bytes"></a>
-### `MemoryConsole.output_bytes`
-
-```hd
-pub fn output_bytes(&self) -> List[u8]
-```
+<h3 id="MemoryConsole.output_bytes"><code>pub fn output_bytes(&amp;self) -&gt; List[u8]</code></h3>
 
 All standard-output bytes, in write order, without text decoding.
 See [std-console.buffer.byte-views](spec/std/console.md#r-std-console.buffer.byte-views).
 
-<a id="MemoryConsole.error_output_bytes"></a>
-### `MemoryConsole.error_output_bytes`
-
-```hd
-pub fn error_output_bytes(&self) -> List[u8]
-```
+<h3 id="MemoryConsole.error_output_bytes"><code>pub fn error_output_bytes(&amp;self) -&gt; List[u8]</code></h3>
 
 All standard-error bytes, in write order, without text decoding.
 See [std-console.buffer.byte-views](spec/std/console.md#r-std-console.buffer.byte-views).
@@ -239,12 +166,9 @@ pub struct ScriptedInput:
 The deterministic `ConsoleInput` provider: it answers from a list of lines, with no host access.
 See [std-console.scripted.decl](spec/std/console.md#r-std-console.scripted.decl).
 
-<a id="ScriptedInput.new"></a>
-### `ScriptedInput.new`
+`impl ScriptedInput`
 
-```hd
-pub fn new(lines: List[string]) -> *mut ScriptedInput
-```
+<h3 id="ScriptedInput.new"><code>pub fn new(lines: List[string]) -&gt; *mut ScriptedInput</code></h3>
 
 Returns the provider that answers `lines` in order, then the end of input.
 See [std-console.scripted.new-ref](spec/std/console.md#r-std-console.scripted.new-ref).

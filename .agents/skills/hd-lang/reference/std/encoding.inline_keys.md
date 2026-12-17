@@ -1,15 +1,5 @@
 # Module `std.encoding.inline_keys`
 
-## Structs
-
-- [`InlineFields`](#InlineFields)
-- [`InlineShape`](#InlineShape)
-- [`InlineCache`](#InlineCache)
-
-## Type Aliases
-
-- [`InlineFactory`](#InlineFactory)
-
 <a id="InlineFactory"></a>
 ## `InlineFactory`
 
@@ -44,17 +34,9 @@ pub struct InlineCache:
     # private fields omitted
 ```
 
-<a id="InlineCache.new"></a>
-### `InlineCache.new`
+`impl InlineCache`
 
-```hd
-pub fn new() -> InlineCache
-```
+<h3 id="InlineCache.new"><code>pub fn new() -&gt; InlineCache</code></h3>
 
-<a id="InlineCache.keys"></a>
-### `InlineCache.keys`
-
-```hd
-pub fn keys(&mut self, factory: InlineFactory, variant: usize?) -> (*Map[string, bool])?
-```
+<h3 id="InlineCache.keys"><code>pub fn keys(&amp;mut self, factory: InlineFactory, variant: usize?) -&gt; (*Map[string, bool])?</code></h3>
 

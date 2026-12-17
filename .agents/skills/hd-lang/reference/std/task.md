@@ -2,48 +2,6 @@
 
 Tasks: suspension, `join!`, `race!`, timeouts, retries, and channels.
 
-## Re-exports
-
-- [`Suspend`](#Suspend)
-
-## Structs
-
-- [`Backoff`](#Backoff): How many times to try, how long to wait, and the wait's cap.
-- [`TimedOut`](#TimedOut): The error when a TimeLimit deadline wins; cleanup says how the work’s cleanup ended.
-- [`TimeLimit`](#TimeLimit): A deadline configuration; wrapping Result work adds Clock and converts TimedOut into its error type.
-- [`Retry`](#Retry): A retry configuration whose error type is selected when work is applied.
-- [`SelectiveRetry`](#SelectiveRetry): A retry configuration with a predicate for one concrete error type.
-- [`Fallback`](#Fallback): A backup configuration that retains its concrete work function and row.
-- [`CircuitOpen`](#CircuitOpen): A marker converted into the work's error type when a guard refuses it.
-- [`Breaker`](#Breaker): Caller-owned state for a consecutive-failure circuit breaker.
-- [`Guard`](#Guard): A guard retaining shared mutable breaker state across applications.
-- [`Hedge`](#Hedge): A delay configuration for racing an immediate invocation against a later copy.
-- [`Sender`](#Sender): The sending handle of a channel; copies send into the same channel.
-- [`Receiver`](#Receiver): The receiving handle of a channel; copies receive from the same channel.
-
-## Enums
-
-- [`BlockOn`](#BlockOn): How a `block_on` drive ended: `Completed` with the suspension's value, or `Cancelled` or `Abandoned` when the suspension was cancelled and its cleanup ran to its end or was cut short.
-- [`CleanupEnd`](#CleanupEnd): How a job's cleanup ended: `Finished` when it ran to its end, `Abandoned` when a part of it was cut short.
-
-## Traits
-
-- [`Layer`](#Layer): A configuration that wraps work and declares the resulting type.
-
-## Functions
-
-- [`apply`](#apply): Wraps work with a policy and invokes the returned function once.
-- [`race`](#race): Drives the tasks together and returns the first one's value; the losers are cancelled.
-- [`block_on`](#block_on): Drives `s` from code that does not suspend, and returns how the drive ended.
-- [`retry`](#retry): Builds a retry configuration without acquiring a provider.
-- [`timeout`](#timeout): Builds a deadline configuration without starting work.
-- [`with_timeout`](#with_timeout): Places a deadline outside an inner policy.
-- [`fallback`](#fallback): Places a backup outside an inner policy without starting work.
-- [`guarded`](#guarded): Builds a guard retaining the caller's shared mutable breaker state.
-- [`hedged`](#hedged): Builds a hedge configuration without acquiring a clock or starting work.
-- [`map_join`](#map_join): Runs `work` on every item, at most `limit` at a time, and returns the values in item order.
-- [`channel`](#channel): A new channel that holds at most `capacity` items, as its two handles.
-
 <a id="Layer"></a>
 ## `Layer`
 
@@ -162,12 +120,9 @@ pub struct Retry:
 A retry configuration whose error type is selected when work is applied.
 See [std-task.policy.retry.decl](spec/std/task.md#r-std-task.policy.retry.decl).
 
-<a id="Retry.when"></a>
-### `Retry.when`
+`impl Retry`
 
-```hd
-pub fn when[E, F < FnMut(&E) -> bool](self, predicate: F) -> SelectiveRetry[E, F]
-```
+<h3 id="Retry.when"><code>pub fn when[E, F &lt; FnMut(&amp;E) -&gt; bool](self, predicate: F) -&gt; SelectiveRetry[E, F]</code></h3>
 
 Selects which errors allow another attempt.
 See [std-task.policy.retry.when.fn-mut-ref](spec/std/task.md#r-std-task.policy.retry.when.fn-mut-ref).
@@ -327,22 +282,14 @@ pub struct Sender[T < 'static]:
 The sending handle of a channel; copies send into the same channel.
 See [std-task.channel.make](spec/std/task.md#r-std-task.channel.make).
 
-<a id="Sender.send"></a>
-### `Sender.send`
+`impl Sender`
 
-```hd
-pub fn send!(&self, value: T) -> void
-```
+<h3 id="Sender.send"><code>pub fn send!(&amp;self, value: T) -&gt; void</code></h3>
 
 Puts `value` at the back of the channel, waiting while it is full.
 See [std-task.channel.send](spec/std/task.md#r-std-task.channel.send).
 
-<a id="Sender.close"></a>
-### `Sender.close`
-
-```hd
-pub fn close(&self) -> void
-```
+<h3 id="Sender.close"><code>pub fn close(&amp;self) -&gt; void</code></h3>
 
 Closes the channel: receivers drain what it holds, then get `.None`.
 See [std-task.channel.close](spec/std/task.md#r-std-task.channel.close).
@@ -358,12 +305,9 @@ pub struct Receiver[T < 'static]:
 The receiving handle of a channel; copies receive from the same channel.
 See [std-task.channel.make](spec/std/task.md#r-std-task.channel.make).
 
-<a id="Receiver.recv"></a>
-### `Receiver.recv`
+`impl Receiver`
 
-```hd
-pub fn recv!(&self) -> T?
-```
+<h3 id="Receiver.recv"><code>pub fn recv!(&amp;self) -&gt; T?</code></h3>
 
 The item at the front of the channel, waiting while it is empty and open; `.None` once it is closed and drained.
 See [std-task.channel.recv](spec/std/task.md#r-std-task.channel.recv).
@@ -385,22 +329,12 @@ See [std-task.channel.make](spec/std/task.md#r-std-task.channel.make).
 impl[T] Suspend[T]
 ```
 
-<a id="Suspend.cancel"></a>
-### `Suspend.cancel`
-
-```hd
-pub fn cancel!(self) -> CleanupEnd
-```
+<h3 id="Suspend.cancel"><code>pub fn cancel!(self) -&gt; CleanupEnd</code></h3>
 
 Stops the job, waits until its cleanup has ended, and returns how it ended.
 See [req.cancel.bang.v2](spec/lang/11-requirements-and-suspension.md#r-req.cancel.bang.v2).
 
-<a id="Suspend.abandon"></a>
-### `Suspend.abandon`
-
-```hd
-pub fn abandon(self) -> void
-```
+<h3 id="Suspend.abandon"><code>pub fn abandon(self) -&gt; void</code></h3>
 
 Stops the job and unwinds it at once: its `defer` blocks run, and each `dispose!` is cut short at its suspension point.
 See [req.abandon.unwind](spec/lang/11-requirements-and-suspension.md#r-req.abandon.unwind).

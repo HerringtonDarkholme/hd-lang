@@ -2,31 +2,6 @@
 
 The command line: the host capability `Args`, a declaration builder, and parsed options.
 
-## Structs
-
-- [`Arg`](#Arg): One declaration.
-- [`ArgParser`](#ArgParser): A command line's declarations, changed in place through its mutable reference.
-- [`Parsed`](#Parsed)
-- [`Short`](#Short): A field's short option spelling; its long name stays unchanged.
-- [`Positional`](#Positional): Marks a CLI-readable field as positional.
-- [`ScriptedArgs`](#ScriptedArgs): The deterministic `Args` provider: a fixed list of arguments, with no host access.
-
-## Enums
-
-- [`ArgKind`](#ArgKind)
-- [`CliError`](#CliError): Why parsing failed: an unknown option, a missing value or positional, an unexpected value, or a value that does not read as its type.
-
-## Traits
-
-- [`Cli`](#Cli): A type read from command-line declarations and parsed values.
-- [`Args`](#Args): The host capability to read the process's arguments.
-
-## Functions
-
-- [`short`](#short): Declares a short option for a CLI-readable field.
-- [`positional`](#positional): Declares a positional field, in declaration order.
-- [`args`](#args): The process's arguments after the program name.
-
 <a id="ArgKind"></a>
 ## `ArgKind`
 
@@ -63,49 +38,21 @@ pub struct ArgParser:
 
 A command line's declarations, changed in place through its mutable reference.
 
-<a id="ArgParser.new"></a>
-### `ArgParser.new`
+`impl ArgParser`
 
-```hd
-pub fn new(program: string, about: string = "") -> *mut ArgParser
-```
+<h3 id="ArgParser.new"><code>pub fn new(program: string, about: string = &quot;&quot;) -&gt; *mut ArgParser</code></h3>
 
-<a id="ArgParser.arg"></a>
-### `ArgParser.arg`
+<h3 id="ArgParser.arg"><code>pub fn arg(*mut self, arg: Arg) -&gt; *mut ArgParser</code></h3>
 
-```hd
-pub fn arg(*mut self, arg: Arg) -> *mut ArgParser
-```
-
-<a id="ArgParser.command"></a>
-### `ArgParser.command`
-
-```hd
-pub fn command(*mut self, name: string, parser: ArgParser) -> *mut ArgParser
-```
+<h3 id="ArgParser.command"><code>pub fn command(*mut self, name: string, parser: ArgParser) -&gt; *mut ArgParser</code></h3>
 
 Adds a command's parser by value; its options belong only to that command.
 
-<a id="ArgParser.parse"></a>
-### `ArgParser.parse`
+<h3 id="ArgParser.parse"><code>pub fn parse(&amp;self, arguments: List[string]) -&gt; Result[Parsed, CliError]</code></h3>
 
-```hd
-pub fn parse(&self, arguments: List[string]) -> Result[Parsed, CliError]
-```
+<h3 id="ArgParser.parse_args"><code>pub fn parse_args(&amp;self) -&gt; Result[Parsed, CliError] $ Args</code></h3>
 
-<a id="ArgParser.parse_args"></a>
-### `ArgParser.parse_args`
-
-```hd
-pub fn parse_args(&self) -> Result[Parsed, CliError] $ Args
-```
-
-<a id="ArgParser.usage"></a>
-### `ArgParser.usage`
-
-```hd
-pub fn usage(&self) -> string
-```
+<h3 id="ArgParser.usage"><code>pub fn usage(&amp;self) -&gt; string</code></h3>
 
 <a id="Parsed"></a>
 ## `Parsed`
@@ -115,59 +62,31 @@ pub struct Parsed:
     # private fields omitted
 ```
 
-<a id="Parsed.command"></a>
-### `Parsed.command`
+`impl Parsed`
 
-```hd
-pub fn command(&self) -> (string, Parsed)?
-```
+<h3 id="Parsed.command"><code>pub fn command(&amp;self) -&gt; (string, Parsed)?</code></h3>
 
 The selected command and a copy of its parsed arguments, when present.
 
-<a id="Parsed.positionals"></a>
-### `Parsed.positionals`
-
-```hd
-pub fn positionals(&self) -> List[string]
-```
+<h3 id="Parsed.positionals"><code>pub fn positionals(&amp;self) -&gt; List[string]</code></h3>
 
 A copy of every positional in input order, including extra positionals.
 
-<a id="Parsed.flag"></a>
-### `Parsed.flag`
-
-```hd
-pub fn flag(&self, name: string) -> bool
-```
+<h3 id="Parsed.flag"><code>pub fn flag(&amp;self, name: string) -&gt; bool</code></h3>
 
 True when the flag `name` was present.
 See [std-cli.parsed.flag-borrowed](spec/std/cli.md#r-std-cli.parsed.flag-borrowed).
 
-<a id="Parsed.value"></a>
-### `Parsed.value`
-
-```hd
-pub fn value(&self, name: string) -> string?
-```
+<h3 id="Parsed.value"><code>pub fn value(&amp;self, name: string) -&gt; string?</code></h3>
 
 The value of the option `name`, in `.Some`, or `.None` when it was absent.
 See [std-cli.parsed.named-value-borrowed](spec/std/cli.md#r-std-cli.parsed.named-value-borrowed).
 
-<a id="Parsed.values"></a>
-### `Parsed.values`
-
-```hd
-pub fn values(&self, name: string) -> List[string]
-```
+<h3 id="Parsed.values"><code>pub fn values(&amp;self, name: string) -&gt; List[string]</code></h3>
 
 A copy of every value of the named option or positional, in argument order.
 
-<a id="Parsed.value_as"></a>
-### `Parsed.value_as`
-
-```hd
-pub fn value_as[T < Parse[Error = E], E < Display](&self, name: string) -> Result[T?, CliError]
-```
+<h3 id="Parsed.value_as"><code>pub fn value_as[T &lt; Parse[Error = E], E &lt; Display](&amp;self, name: string) -&gt; Result[T?, CliError]</code></h3>
 
 The value of the option `name` read as a `T`: `.None` when absent, an error naming the option when unreadable.
 See [std-cli.parsed.value-as-borrowed](spec/std/cli.md#r-std-cli.parsed.value-as-borrowed).
@@ -191,22 +110,14 @@ Why parsing failed: an unknown option, a missing value or positional, an unexpec
 Help holds the command's usage text and stops parsing immediately.
 See [std-cli.error.required-argument](spec/std/cli.md#r-std-cli.error.required-argument).
 
-<a id="CliError.exit_code"></a>
-### `CliError.exit_code`
+`impl CliError`
 
-```hd
-pub fn exit_code(self) -> ExitCode
-```
+<h3 id="CliError.exit_code"><code>pub fn exit_code(self) -&gt; ExitCode</code></h3>
 
 Help exits successfully; a usage error exits with status 2.
 See [std-cli.error.exit-code-help](spec/std/cli.md#r-std-cli.error.exit-code-help).
 
-<a id="CliError.exit"></a>
-### `CliError.exit`
-
-```hd
-pub fn exit(self) -> ExitCode $ Console
-```
+<h3 id="CliError.exit"><code>pub fn exit(self) -&gt; ExitCode $ Console</code></h3>
 
 Writes help to stdout or a usage error to stderr, then returns its status.
 See [std-cli.error.exit-help](spec/std/cli.md#r-std-cli.error.exit-help).
@@ -300,12 +211,9 @@ pub struct ScriptedArgs:
 The deterministic `Args` provider: a fixed list of arguments, with no host access.
 See [std-cli.scripted-args.decl](spec/std/cli.md#r-std-cli.scripted-args.decl).
 
-<a id="ScriptedArgs.new"></a>
-### `ScriptedArgs.new`
+`impl ScriptedArgs`
 
-```hd
-pub fn new(program: string, values: List[string]) -> ScriptedArgs
-```
+<h3 id="ScriptedArgs.new"><code>pub fn new(program: string, values: List[string]) -&gt; ScriptedArgs</code></h3>
 
 Returns the provider whose arguments are `program` then `values`.
 See [std-cli.scripted-args.new](spec/std/cli.md#r-std-cli.scripted-args.new).

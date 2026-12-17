@@ -2,54 +2,6 @@
 
 Validation of values after decoding or construction.
 
-## Structs
-
-- [`Problem`](#Problem): A stable validation code and its human-facing explanation.
-- [`Violation`](#Violation): One validation problem at a structural path.
-- [`ValidationContext`](#ValidationContext): Mutable state passed to record-level validation callbacks.
-- [`Range`](#Range)
-- [`Min`](#Min)
-- [`Max`](#Max)
-- [`Length`](#Length)
-- [`MinLength`](#MinLength)
-- [`MaxLength`](#MaxLength)
-- [`ByteLength`](#ByteLength)
-- [`Pattern`](#Pattern)
-- [`Email`](#Email)
-- [`Url`](#Url)
-- [`Uuid`](#Uuid)
-- [`OneOf`](#OneOf)
-- [`Unique`](#Unique)
-- [`Check`](#Check)
-
-## Enums
-
-- [`PathStep`](#PathStep): One structural step in the path to an invalid value.
-- [`ValidationError`](#ValidationError)
-
-## Traits
-
-- [`Validate`](#Validate): A value that can validate itself and its nested values.
-- [`Rule`](#Rule): Applies one statically dispatched rule.
-- [`HasLength`](#HasLength): Strings count Unicode scalars; collections count elements or entries.
-
-## Functions
-
-- [`range`](#range): An inclusive lower and upper bound.
-- [`at_least`](#at_least): An inclusive lower bound.
-- [`max`](#max): An inclusive upper bound.
-- [`length`](#length): An inclusive character or collection length range.
-- [`min_length`](#min_length): An inclusive minimum character or collection length.
-- [`max_length`](#max_length): An inclusive maximum character or collection length.
-- [`byte_length`](#byte_length): An inclusive UTF-8 byte-length range.
-- [`pattern`](#pattern): A regular expression that must match the text.
-- [`email`](#email): A WHATWG HTML valid email address.
-- [`url`](#url): An absolute HTTP(S) URL accepted by `std.url.Url.parse`.
-- [`uuid`](#uuid): A hyphenated 8-4-4-4-12 hexadecimal UUID.
-- [`one_of`](#one_of): Membership in the listed values.
-- [`unique`](#unique): No two list elements compare equal.
-- [`check`](#check): A custom field check; it runs after every built-in fact on the field.
-
 <a id="PathStep"></a>
 ## `PathStep`
 
@@ -84,12 +36,9 @@ pub struct Violation:
 
 One validation problem at a structural path.
 
-<a id="Violation.display_with"></a>
-### `Violation.display_with`
+`impl Violation`
 
-```hd
-pub fn display_with(&self, name: fn(&PathStep) -> string) -> string
-```
+<h3 id="Violation.display_with"><code>pub fn display_with(&amp;self, name: fn(&amp;PathStep) -&gt; string) -&gt; string</code></h3>
 
 Renders this issue with names chosen by the reader that produced the value.
 
@@ -102,12 +51,9 @@ pub enum ValidationError:
     Definition(path: List[PathStep], reason: string)
 ```
 
-<a id="ValidationError.issues"></a>
-### `ValidationError.issues`
+`impl ValidationError`
 
-```hd
-pub fn issues(self) -> List[Violation]
-```
+<h3 id="ValidationError.issues"><code>pub fn issues(self) -&gt; List[Violation]</code></h3>
 
 The collected value violations; definition errors have none.
 
@@ -121,12 +67,9 @@ pub struct ValidationContext:
 
 Mutable state passed to record-level validation callbacks.
 
-<a id="ValidationContext.reject"></a>
-### `ValidationContext.reject`
+`impl ValidationContext`
 
-```hd
-pub fn reject(&mut self, code: string, message: string) -> void
-```
+<h3 id="ValidationContext.reject"><code>pub fn reject(&amp;mut self, code: string, message: string) -&gt; void</code></h3>
 
 Records one value problem at the current path.
 
@@ -149,21 +92,11 @@ pub trait Validate < Inspectable:
 
 A value that can validate itself and its nested values.
 
-<a id="Validate.record"></a>
-### `Validate.record`
-
-```hd
-fn record(&self, context: &mut ValidationContext) -> void
-```
+<h3 id="Validate.record"><code>fn record(&amp;self, context: &amp;mut ValidationContext) -&gt; void</code></h3>
 
 Runs checks that require the completed record. It is skipped after the positive issue cap.
 
-<a id="Validate.validated"></a>
-### `Validate.validated`
-
-```hd
-fn validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]
-```
+<h3 id="Validate.validated"><code>fn validated(self, max_errors: usize = 64) -&gt; Result[Self, ValidationError]</code></h3>
 
 Returns the same value when valid, without coercion or normalization.
 

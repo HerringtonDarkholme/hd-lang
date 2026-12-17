@@ -2,60 +2,6 @@
 
 Operators: the operator and index traits, and the range types.
 
-## Structs
-
-- [`NumSuffix`](#NumSuffix)
-- [`StrPrefix`](#StrPrefix)
-- [`Template`](#Template): The pieces of a string prefix's literal: the raw parts and the values between them, which the compiler recognizes by its qualified name.
-- [`DeferGuard`](#DeferGuard): A guard registered by `defer`; its action runs when the calling scope exits.
-- [`ScopeGuard`](#ScopeGuard): A guard that runs `action` when a `using` binding of it ends.
-- [`Range`](#Range): The range `a..b` or `a..=b`: a lower and an upper bound.
-- [`RangeFrom`](#RangeFrom): The range `a..`: a lower bound and no end.
-- [`RangeTo`](#RangeTo): The range `..b` or `..=b`: an upper bound and no start.
-- [`RangeFull`](#RangeFull): The range `..`: the whole extent.
-- [`RangeIter`](#RangeIter): The cursor of a range's `into_iter`: the integers from its start up to its end.
-- [`RangeFromIter`](#RangeFromIter): The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
-- [`RangeStepBy`](#RangeStepBy): The lazy cursor of `Range.step_by`: one value every `step` integers.
-- [`RangeFromStepBy`](#RangeFromStepBy): The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
-- [`DefaultVariant`](#DefaultVariant)
-
-## Traits
-
-- [`Add`](#Add): The trait of the `+` operator: `a + b` is the call `Add::add(a, b)`.
-- [`Sub`](#Sub): The trait of the binary `-` operator: `a - b` is the call `Sub::sub(a, b)`.
-- [`Mul`](#Mul): The trait of the `*` operator: `a * b` is the call `Mul::mul(a, b)`.
-- [`Div`](#Div): The trait of the `/` operator: `a / b` is the call `Div::div(a, b)`.
-- [`Rem`](#Rem): The trait of the `%` operator: `a % b` is the call `Rem::rem(a, b)`.
-- [`Neg`](#Neg): The trait of the unary `-` operator: `-a` is the call `Neg::neg(a)`.
-- [`BitAnd`](#BitAnd): The trait of the `&` operator: `a & b` is the call `BitAnd::bitand(a, b)`.
-- [`BitOr`](#BitOr): The trait of the `|` operator: `a | b` is the call `BitOr::bitor(a, b)`.
-- [`BitXor`](#BitXor): The trait of the `^` operator: `a ^ b` is the call `BitXor::bitxor(a, b)`.
-- [`Not`](#Not): The trait of the `!` operator: `!a` is the call `Not::not(a)`.
-- [`Shl`](#Shl): The trait of the `<<` operator: `a << b` is the call `Shl::shl(a, b)`.
-- [`Shr`](#Shr): The trait of the `>>` operator: `a >> b` is the call `Shr::shr(a, b)`.
-- [`Index`](#Index): Lends the element place of `r[k]`.
-- [`IndexMut`](#IndexMut): Lends a mutable element place for `&mut r[k]`, field writes, and compound assignment.
-- [`IndexSet`](#IndexSet): The trait of assigning `r[k] = v`: it is the call `IndexSet::[K, V]::index_set(r, k, v)`.
-- [`Apply`](#Apply): The trait of calling a value: `v()` is the call `Apply::apply(v)`.
-- [`Update`](#Update): The trait of assigning to a call: `v() = x` is the call `Update::[V]::update(v, x)`.
-- [`Disposable`](#Disposable): A value that releases what it holds synchronously when a `using` binding of it ends.
-- [`AsyncDisposable`](#AsyncDisposable): A value that releases what it holds when a `using!` binding of it ends.
-- [`AutoClosing`](#AutoClosing): Marks a guard-like value that an `@auto_closing` call registers immediately.
-- [`Default`](#Default): A type's default value, which `T::default()` returns.
-- [`Tuple`](#Tuple): The empty sealed marker trait that every tuple type implements, `()` and `(A,)` included.
-- [`FnMut`](#FnMut): The static-dispatch trait implemented by every function value, for a callee that may change its captures.
-- [`Fn`](#Fn): The static-dispatch trait for a function value that changes none of its captures; it extends `FnMut`.
-- [`Copy`](spec/std/ops.md): Marks a type whose values copy.
-- [`Clone`](spec/std/ops.md): A type whose values `clone` duplicates.
-
-## Functions
-
-- [`num_suffix`](#num_suffix): Returns the `@num_suffix` marker for a suffix function of that signature.
-- [`str_prefix`](#str_prefix): Returns the `@str_prefix` marker for a prefix function of that signature.
-- [`defer`](#defer): Registers `action` to run when the calling scope exits.
-- [`on_exit`](#on_exit): Builds a scope guard whose cleanup runs `action`.
-- [`default`](#default): The marker function of `@default`: it attaches a `DefaultVariant` fact to the variant.
-
 <a id="NumSuffix"></a>
 ## `NumSuffix`
 
@@ -440,12 +386,9 @@ pub inclusive: bool
 True for the `..=` form, false for the `..` form.
 See [expr.range.inclusive-field](spec/lang/05-expressions.md#r-expr.range.inclusive-field).
 
-<a id="Range.step_by"></a>
-### `Range.step_by`
+`impl Range`
 
-```hd
-pub fn step_by(self, step: usize) -> RangeStepBy[T]
-```
+<h3 id="Range.step_by"><code>pub fn step_by(self, step: usize) -&gt; RangeStepBy[T]</code></h3>
 
 Yields the start, then every `step`th integer; zero panics.
 
@@ -470,12 +413,9 @@ pub start: T
 The range's lower bound.
 See [expr.range.value.fields](spec/lang/05-expressions.md#r-expr.range.value.fields).
 
-<a id="RangeFrom.step_by"></a>
-### `RangeFrom.step_by`
+`impl RangeFrom`
 
-```hd
-pub fn step_by(self, step: usize) -> RangeFromStepBy[T]
-```
+<h3 id="RangeFrom.step_by"><code>pub fn step_by(self, step: usize) -&gt; RangeFromStepBy[T]</code></h3>
 
 Yields the start, then every `step`th integer; zero panics.
 
@@ -532,21 +472,13 @@ pub struct RangeIter[T]:
 The cursor of a range's `into_iter`: the integers from its start up to its end.
 See [flow.for.range.cursor](spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 
-<a id="RangeIter.step_by"></a>
-### `RangeIter.step_by`
+`impl RangeIter`
 
-```hd
-pub fn step_by(self, step: usize) -> RangeStepBy[T]
-```
+<h3 id="RangeIter.step_by"><code>pub fn step_by(self, step: usize) -&gt; RangeStepBy[T]</code></h3>
 
 Steps through the remaining range without visiting discarded integers.
 
-<a id="RangeIter.rev"></a>
-### `RangeIter.rev`
-
-```hd
-pub fn rev(self) -> Rev[Self, T]
-```
+<h3 id="RangeIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
 
 Reverses the remaining sequence without advancing or buffering it.
 See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
@@ -562,12 +494,9 @@ pub struct RangeFromIter[T]:
 The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
 See [flow.for.range.cursor](spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 
-<a id="RangeFromIter.step_by"></a>
-### `RangeFromIter.step_by`
+`impl RangeFromIter`
 
-```hd
-pub fn step_by(self, step: usize) -> RangeFromStepBy[T]
-```
+<h3 id="RangeFromIter.step_by"><code>pub fn step_by(self, step: usize) -&gt; RangeFromStepBy[T]</code></h3>
 
 Steps through the remaining unbounded integers in constant work per item.
 
@@ -640,12 +569,7 @@ pub trait FnMut[I < Tuple, O, $ R = $()]:
 The static-dispatch trait implemented by every function value, for a callee that may change its captures.
 See [fn.trait.mut.decl](spec/lang/07-functions.md#r-fn.trait.mut.decl).
 
-<a id="FnMut.call_mut"></a>
-### `FnMut.call_mut`
-
-```hd
-fn call_mut(&mut self, args: I) -> O $ R
-```
+<h3 id="FnMut.call_mut"><code>fn call_mut(&amp;mut self, args: I) -&gt; O $ R</code></h3>
 
 Calls this function with the parameter tuple `args`; the call may change its captures.
 
@@ -660,13 +584,13 @@ pub trait Fn[I < Tuple, O, $ R = $()] < FnMut[I, O, $ R]:
 The static-dispatch trait for a function value that changes none of its captures; it extends `FnMut`.
 See [fn.trait.decl](spec/lang/07-functions.md#r-fn.trait.decl).
 
-<a id="Fn.call"></a>
-### `Fn.call`
-
-```hd
-fn call(&self, args: I) -> O $ R
-```
+<h3 id="Fn.call"><code>fn call(&amp;self, args: I) -&gt; O $ R</code></h3>
 
 Calls this function with the parameter tuple `args`.
+
+## Traits
+
+- [`Copy`](spec/std/ops.md): Marks a type whose values copy.
+- [`Clone`](spec/std/ops.md): A type whose values `clone` duplicates.
 
 Reference: [std.ops](spec/std/ops.md)

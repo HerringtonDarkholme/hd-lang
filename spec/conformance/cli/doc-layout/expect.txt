@@ -1,0 +1,8 @@
+# Two inherent blocks share one heading. Named lookup stops before trait impls.
+run: hd doc --out site
+same-text: site/pkg.md want/pkg.md.txt
+same-text: site/pkg.html want/pkg.html.txt
+run: hd doc pkg.Line.price
+stdout: <h3 id="Line.price"><code>pub fn price(self) -&gt; i32</code></h3>
+stdout:
+stdout: The price.

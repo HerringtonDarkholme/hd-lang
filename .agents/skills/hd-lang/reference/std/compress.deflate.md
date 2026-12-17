@@ -2,10 +2,6 @@
 
 The DEFLATE encoder (RFC 1951) behind `std.compress`.
 
-## Structs
-
-- [`Deflater`](#Deflater): The DEFLATE encoder: the window, the match finder's tables, the pending block's tokens and the output bits.
-
 <a id="Deflater"></a>
 ## `Deflater`
 
@@ -16,48 +12,25 @@ pub struct Deflater:
 
 The DEFLATE encoder: the window, the match finder's tables, the pending block's tokens and the output bits.
 
-<a id="Deflater.new"></a>
-### `Deflater.new`
+`impl Deflater`
 
-```hd
-pub fn new(level: u8) -> Deflater
-```
+<h3 id="Deflater.new"><code>pub fn new(level: u8) -&gt; Deflater</code></h3>
 
 An encoder at `level`, 0 to 9, that has seen no input.
 
-<a id="Deflater.write"></a>
-### `Deflater.write`
-
-```hd
-pub fn write(&mut self, input: &List[u8]) -> void
-```
+<h3 id="Deflater.write"><code>pub fn write(&amp;mut self, input: &amp;List[u8]) -&gt; void</code></h3>
 
 Adds `input` and encodes every block it completes.
 
-<a id="Deflater.flush"></a>
-### `Deflater.flush`
-
-```hd
-pub fn flush(&mut self) -> void
-```
+<h3 id="Deflater.flush"><code>pub fn flush(&amp;mut self) -&gt; void</code></h3>
 
 Encodes every byte so far and ends on a byte boundary: the pending block, then an empty stored block (zlib's Z_SYNC_FLUSH).
 
-<a id="Deflater.finish"></a>
-### `Deflater.finish`
-
-```hd
-pub fn finish(&mut self) -> void
-```
+<h3 id="Deflater.finish"><code>pub fn finish(&amp;mut self) -&gt; void</code></h3>
 
 Encodes every byte so far as the last block and pads the last byte.
 
-<a id="Deflater.take"></a>
-### `Deflater.take`
-
-```hd
-pub fn take(&mut self) -> List[u8]
-```
+<h3 id="Deflater.take"><code>pub fn take(&amp;mut self) -&gt; List[u8]</code></h3>
 
 Moves the finished output bytes out.
 

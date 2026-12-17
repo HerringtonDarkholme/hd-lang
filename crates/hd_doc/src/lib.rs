@@ -211,6 +211,9 @@ struct Entry {
 struct Page {
     md: String,
     html: String,
+    /// Anchors and Markdown byte ranges for named lookup. Record a
+    /// type's range after its methods and each method's before impls.
+    sections: Vec<(String, std::ops::Range<usize>)>,
     /// The page's items for the sidebar: kind group and anchor.
     toc: Vec<(&'static str, String)>,
 }
@@ -219,8 +222,8 @@ struct Page {
 fn kind_of(signature: &str) -> (&'static str, &'static str) {
     for word in signature.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
         match word {
-            "struct" => return ("type", "struct"),
-            "enum" => return ("type", "enum"),
+            "struct" => return ("struct", "struct"),
+            "enum" => return ("enum", "enum"),
             "type" => return ("type", "type"),
             "trait" => return ("trait", "trait"),
             "fn" => return ("fn", "fn"),
@@ -244,10 +247,11 @@ impl Page {
         code: &str,
         anchor: Option<&str>,
         badge: Option<&str>,
-    ) {
+    ) -> usize {
         if let Some(a) = anchor {
             let _ = writeln!(self.md, "<a id=\"{}\"></a>", html::escape(a));
         }
+        let start = self.md.len();
         let _ = writeln!(self.md, "{} {prefix}`{code}`\n", "#".repeat(level));
         let id = anchor.map_or_else(String::new, |a| format!(" id=\"{}\"", html::escape(a)));
         let badge = badge.map_or_else(String::new, |b| {
@@ -266,6 +270,7 @@ impl Page {
             "<h{level}{id}>{badge}{}{name}</h{level}>",
             html::escape(prefix),
         );
+        start
     }
     /// Documentation text, in its Markdown form and in the form the HTML
     /// page renders (their links differ in the extension of the pages).
@@ -276,7 +281,7 @@ impl Page {
         let _ = writeln!(self.md, "{md}\n");
         self.html.push_str(&html::blocks(html));
     }
-    fn signature(&mut self, sig: &items::Signature, cx: &Cx<'_, '_>) {
+    fn signature(&mut self, sig: &items::Signature, method: Option<&str>, cx: &Cx<'_, '_>) {
         let mut at = 0;
         let mut md = String::new();
         let mut html = String::new();
@@ -304,7 +309,20 @@ impl Page {
                 at = range.end;
             }
         }
-        if at == 0 {
+        if let Some(anchor) = method {
+            let id = html::escape(anchor);
+            let rest = &sig.text[at..];
+            let _ = writeln!(
+                self.md,
+                "<h3 id=\"{id}\"><code>{md}{}</code></h3>\n",
+                html::escape(rest)
+            );
+            let _ = writeln!(
+                self.html,
+                "<h3 id=\"{id}\" class=\"method\"><code>{html}{}</code> <a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to {id}\">§</a></h3>",
+                html::highlight(rest)
+            );
+        } else if at == 0 {
             let _ = writeln!(self.md, "```hd\n{}\n```\n", sig.text);
             self.html
                 .push_str(&html::code_block(&sig.text, Some("hd"), "sig"));
@@ -323,7 +341,7 @@ impl Page {
         }
     }
 
-    /// Stable buckets in the order of cli.doc.sections. Keep detail
+    /// Stable buckets for re-export summaries. Keep detail
     /// headings and their anchors independent of the summary list.
     fn groups(&mut self, entries: impl Iterator<Item = (&'static str, Entry)>) {
         let mut groups = HashMap::<_, Vec<Entry>>::default();
@@ -398,18 +416,21 @@ impl Page {
         self.md.push('\n');
         self.html.push_str("</ul>\n");
     }
-    fn section(&mut self, level: usize, s: &Section, base: &str, cx: &mut Cx<'_, '_>) {
-        let badge = (level == 2).then(|| {
-            let (group, badge) = kind_of(&s.signature.text);
-            self.toc.push((group, s.anchor.clone()));
-            badge
-        });
-        self.heading_with(level, "", &s.anchor, Some(&s.anchor), badge);
-        self.signature(&s.signature, cx);
+    fn section(&mut self, level: usize, s: &Section, base: &str, cx: &mut Cx<'_, '_>) -> usize {
+        let mut start = self.md.len();
+        if !s.method {
+            let badge = (level == 2).then(|| {
+                let (group, badge) = kind_of(&s.signature.text);
+                self.toc.push((group, s.anchor.clone()));
+                badge
+            });
+            start = self.heading_with(level, "", &s.anchor, Some(&s.anchor), badge);
+        }
+        self.signature(&s.signature, s.method.then_some(&s.anchor), cx);
         let doc = with_examples(&s.doc, &format!("{base}.{}", s.anchor), cx.counts);
         let (md, html) = cx.both(&doc);
         self.text(&md, &html);
-        self.lines(&s.impls);
+        start
     }
 }
 
@@ -461,7 +482,7 @@ fn dir_of(stem: &str) -> String {
         .map_or_else(String::new, |(d, _)| d.to_owned())
 }
 
-/// One module's page (`cli.doc.page`, `cli.doc.item`), and its module
+/// One module's page (`cli.doc.page.content`, `cli.doc.item.headings`), and its module
 /// documentation's summary. `dir` is where the text is read from, which is
 /// the page's own directory unless the page is copied elsewhere
 /// (`llms-full.txt`); `links` resolves `` [`NAME`] ``. `foreign` marks a
@@ -526,31 +547,35 @@ fn module_page(
     let doc = with_examples(&module_doc, &base, cx.counts);
     let (md, html) = cx.both(&doc);
     page.text(&md, &html);
-    let entries = items.iter().map(|it| {
-        let a = &it.section.anchor;
-        let (md, html) = cx.both(&summary(&it.section.doc));
-        (
-            kind_of(&it.section.signature.text).1,
-            Entry {
-                code: a.clone(),
-                md_href: format!("#{a}"),
-                html_href: format!("#{a}"),
-                md,
-                html,
-            },
-        )
-    });
-    page.groups(entries.chain(reexports(p, ex, &cx, &full)));
     for it in &items {
         page.html.push_str("<section class=\"item\">\n");
-        page.section(2, &it.section, &base, &mut cx);
+        let start = page.section(2, &it.section, &base, &mut cx);
+        let mut inherent = it.type_name.is_some() && !it.section.signature.text.starts_with("impl");
         for member in &it.members {
+            if member.method && inherent {
+                inherent = false;
+                let name = &it.section.anchor;
+                let _ = writeln!(page.md, "`impl {name}`\n");
+                let _ = writeln!(
+                    page.html,
+                    "<p class=\"inherent\"><code>impl {}</code></p>",
+                    html::escape(name)
+                );
+            }
             page.html.push_str("<div class=\"member\">\n");
-            page.section(3, member, &base, &mut cx);
+            let at = page.section(3, member, &base, &mut cx);
+            page.sections
+                .push((member.anchor.clone(), at..page.md.len()));
             page.html.push_str("</div>\n");
         }
+        page.lines(&it.section.impls);
+        page.sections
+            .push((it.section.anchor.clone(), start..page.md.len()));
         page.html.push_str("</section>\n");
     }
+    // Re-exports have no local declaration. Keep their summaries after
+    // the content, without duplicating the module's own items.
+    page.groups(reexports(p, ex, &cx, &full).into_iter());
     (page, summary(&module_doc))
 }
 

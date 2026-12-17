@@ -2,39 +2,6 @@
 
 The host: the capabilities `Env`, `Sys` and `Signals`, their helpers, and test providers.
 
-## Structs
-
-- [`ScriptedSignals`](#ScriptedSignals): The deterministic Signals provider: each kind has its own scripted supply.
-- [`ScriptedEnv`](#ScriptedEnv): The deterministic `Env` provider: a fixed map of variables, with no host access.
-- [`ScriptedSys`](#ScriptedSys): The deterministic Sys provider: mapped facts and lexical absolute resolution.
-- [`SplitPaths`](#SplitPaths): The lazy cursor over a PATH string, retaining empty entries.
-
-## Enums
-
-- [`Signal`](#Signal): A portable operating-system notification.
-- [`HostError`](#HostError): Why a host read failed, including a variable that could not be parsed.
-
-## Traits
-
-- [`Signals`](#Signals): The host capability to await the next notification of one kind.
-- [`Env`](#Env): The host capability to read the process's environment variables.
-- [`Sys`](#Sys): The host capability to read system facts and instance locations.
-
-## Functions
-
-- [`env`](#env): The value of the environment variable `name`, in `.Some`, or `.None` when it is not set.
-- [`vars`](#vars): Returns the covering provider's current environment pairs as an owned list.
-- [`env_as`](#env_as): The value of the environment variable `name` read as a `T`: `.None` when unset, an error naming the variable when unreadable.
-- [`env_decode`](#env_decode): Reads a record from its declared environment variables through Deserialize.
-- [`current_dir`](#current_dir): Returns the guest instance's logical working directory.
-- [`current_exe`](#current_exe): Returns the native hd launcher's path, rather than a Node or guest module path.
-- [`home_dir`](#home_dir): Returns the user home directory selected by the covering Env and Sys providers.
-- [`config_dir`](#config_dir): Returns the user configuration root without creating it.
-- [`cache_dir`](#cache_dir): Returns the user cache root without creating it.
-- [`temp_dir`](#temp_dir): Returns the directory for temporary files, read from the environment, without creating or checking it.
-- [`split_paths`](#split_paths): Splits PATH using the runtime platform's delimiter and quoting rules.
-- [`join_paths`](#join_paths): Joins PATH entries, reporting components that cannot be represented.
-
 <a id="Signal"></a>
 ## `Signal`
 
@@ -70,12 +37,9 @@ pub struct ScriptedSignals:
 The deterministic Signals provider: each kind has its own scripted supply.
 See [std-host.signals.scripted](spec/std/host.md#r-std-host.signals.scripted).
 
-<a id="ScriptedSignals.new"></a>
-### `ScriptedSignals.new`
+`impl ScriptedSignals`
 
-```hd
-pub fn new(script: List[Signal]) -> *mut ScriptedSignals
-```
+<h3 id="ScriptedSignals.new"><code>pub fn new(script: List[Signal]) -&gt; *mut ScriptedSignals</code></h3>
 
 Returns a provider that consumes the supplied signals by requested kind.
 See [std-host.signals.scripted](spec/std/host.md#r-std-host.signals.scripted).
@@ -93,12 +57,7 @@ pub trait Env:
 The host capability to read the process's environment variables.
 See [std-host.env.decl](spec/std/host.md#r-std-host.env.decl).
 
-<a id="Env.vars"></a>
-### `Env.vars`
-
-```hd
-fn vars(&self) -> List[(string, string)]
-```
+<h3 id="Env.vars"><code>fn vars(&amp;self) -&gt; List[(string, string)]</code></h3>
 
 Returns the current name/value pairs; the compatibility default reads names then get.
 See [std-host.env.vars-default](spec/std/host.md#r-std-host.env.vars-default).
@@ -169,12 +128,9 @@ pub struct ScriptedEnv:
 The deterministic `Env` provider: a fixed map of variables, with no host access.
 See [std-host.map-env.decl](spec/std/host.md#r-std-host.map-env.decl).
 
-<a id="ScriptedEnv.new"></a>
-### `ScriptedEnv.new`
+`impl ScriptedEnv`
 
-```hd
-pub fn new(values: Map[string, string]) -> ScriptedEnv
-```
+<h3 id="ScriptedEnv.new"><code>pub fn new(values: Map[string, string]) -&gt; ScriptedEnv</code></h3>
 
 Returns the provider that answers from `values`.
 See [std-host.map-env.new](spec/std/host.md#r-std-host.map-env.new).
@@ -268,12 +224,9 @@ pub struct ScriptedSys:
 The deterministic Sys provider: mapped facts and lexical absolute resolution.
 See [std-host.sys.map.decl](spec/std/host.md#r-std-host.sys.map.decl).
 
-<a id="ScriptedSys.new"></a>
-### `ScriptedSys.new`
+`impl ScriptedSys`
 
-```hd
-pub fn new(values: Map[string, string]) -> ScriptedSys
-```
+<h3 id="ScriptedSys.new"><code>pub fn new(values: Map[string, string]) -&gt; ScriptedSys</code></h3>
 
 Returns the provider whose fact and location getters read their matching method-name keys.
 See [std-host.sys.map.reads](spec/std/host.md#r-std-host.sys.map.reads).
