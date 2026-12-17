@@ -1,0 +1,17 @@
+# @dump: wat stdout
+# @build: release
+# @helper: app/main/derive Eq for Row.eq
+# A closed walk beyond the aggregate hook copy budget still compares
+# fields directly and stops at the first mismatch (#3185).
+@derive(Eq)
+struct Row:
+    a: i64
+    b: i64
+    c: i64
+    d: i64
+    e: i64
+
+pub fn main() -> void $ Console:
+    row := Row { a: 1, b: 2, c: 3, d: 4, e: 5 }
+    println(row == row)
+    println(row == Row { a: 1, b: 2, c: 3, d: 4, e: 6 })

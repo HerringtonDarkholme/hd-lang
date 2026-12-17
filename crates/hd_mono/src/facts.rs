@@ -1,6 +1,6 @@
 //! Declaration-fact argument contexts, following LLVM `FunctionSpecialization`'s
 //! argument signatures and separate clones. Values and their initializers stay
-//! in the ordinary body. Only their immutable, exact-type shape travels here.
+//! in the ordinary body. Only their immutable, exact-type shape crosses calls.
 //!
 //! cost: shapes are hash-consed DAGs: `Pair(x, x)` adds one node, not two expanded
 //! trees. Each body is visited in topological order, O(instructions + operand
@@ -258,10 +258,12 @@ enum Node {
     Items(Vec<Origin>),
     Reference(Origin),
     Dynamic(u32),
+    Literal(u32, Ty, Vec<(Ty, u64)>),
 }
 
 #[derive(Default)]
 pub struct Origins {
+    local_literals: bool,
     nodes: Vec<Node>,
     ids: HashMap<Node, Origin>,
     hashes: Vec<Hash128>,
@@ -275,6 +277,61 @@ pub struct Origins {
 }
 
 impl Origins {
+    /// Only local folding tracks payloads. Mono context keys remain type-only.
+    #[must_use]
+    pub fn for_local_folding() -> Self {
+        Self {
+            local_literals: true,
+            ..Self::default()
+        }
+    }
+
+    /// A fully literal record from a declaration factory. Ignore strings:
+    /// their constant bits index a body-local table.
+    fn literal(
+        &mut self,
+        pool: &InternPool,
+        type_hash: &dyn Fn(Ty) -> Hash128,
+        body: &Body,
+        i: usize,
+    ) -> Option<Origin> {
+        let args = body.record(body.data[i][1]);
+        let mut fields = Vec::with_capacity(args.len());
+        for &arg in args {
+            if arg & Ref::CONST_BIT == 0 {
+                return None;
+            }
+            let &(ty, bits) = body.consts.get((arg & !Ref::CONST_BIT) as usize)?;
+            if ty == Ty::STRING || !matches!(pool.get(ty), TyData::Prim(_)) {
+                return None;
+            }
+            fields.push((ty, bits));
+        }
+        let ty = body.ty[i];
+        let id = self.type_identity(type_hash, ty);
+        let mut h = StableHasher::new("local-fact-literal-v1");
+        h.hash(self.type_hashes[id as usize]);
+        h.len(fields.len());
+        for &(t, bits) in &fields {
+            h.hash(type_hash(t));
+            h.u64(bits);
+        }
+        Some(self.intern(Node::Literal(id, ty, fields), h.finish()))
+    }
+
+    /// Borrow the exact payload at the first matching slot. Never use
+    /// the bits for another type, even one with the same erased identity.
+    #[must_use]
+    pub fn literal_fields(&self, origin: Origin, slot: usize, want: Ty) -> Option<&[(Ty, u64)]> {
+        let Node::Items(items) = self.nodes.get(self.shared_items(origin) as usize)? else {
+            return None;
+        };
+        let Node::Literal(_, ty, fields) = self.nodes.get(*items.get(slot)? as usize)? else {
+            return None;
+        };
+        (*ty == want).then_some(fields)
+    }
+
     fn intern(&mut self, node: Node, hash: Hash128) -> Origin {
         if self.nodes.is_empty() {
             self.nodes.push(Node::Unknown);
@@ -459,7 +516,7 @@ impl Origins {
     #[must_use]
     pub fn concrete(&self, origin: Origin) -> Option<u32> {
         match self.nodes.get(origin as usize)? {
-            Node::Dynamic(ty) => Some(*ty),
+            Node::Dynamic(ty) | Node::Literal(ty, ..) => Some(*ty),
             _ => None,
         }
     }
@@ -621,6 +678,14 @@ impl Origins {
                         origin
                     }
                 }
+                Tag::NewStruct
+                    if self.local_literals
+                        && factory
+                        && body.kind == hd_tir::BodyKind::Fact
+                        && let Some(lit) = self.literal(pool, type_hash, body, i) =>
+                {
+                    lit
+                }
                 Tag::NewStruct | Tag::NewTuple => {
                     self.parts(body.record(b).iter().map(|&v| value(v)).collect())
                 }
@@ -656,7 +721,13 @@ impl Origins {
                                 && !pool.has_assoc(inner)
                                 && !pool.has_opaque(inner) =>
                         {
-                            self.dynamic(type_hash, inner)
+                            let payload = self.dereference(value(a));
+                            if matches!(self.nodes.get(payload as usize),Some(Node::Literal(_,ty,_)) if *ty==inner)
+                            {
+                                payload
+                            } else {
+                                self.dynamic(type_hash, inner)
+                            }
                         }
                         _ => UNKNOWN,
                     }

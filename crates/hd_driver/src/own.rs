@@ -3539,6 +3539,7 @@ impl StructureEnv for Env<'_> {
         let runs = (0..b.len()).any(|i| {
             topo.sub[i] == 0
                 && !(b.tags[i] == Tag::Call && self.discardable_call(instance, b, i))
+                && !(b.tags[i] == Tag::DefaultCall && self.literal_fact_list(b, i))
                 && matches!(
                     b.tags[i],
                     Tag::Call
@@ -3552,14 +3553,91 @@ impl StructureEnv for Env<'_> {
         });
         // The answer now depends on summaries below the factory. Changing
         // a helper from an allocator to an observable call invalidates reuse.
-        let mut key = hd_base::StableHasher::new("handle-effects-v2");
+        let mut key = hd_base::StableHasher::new("handle-effects-v3");
         key.hash(hash);
         key.u8(u8::from(runs));
         Some((!runs, key.finish()))
     }
 }
 
+impl Env<'_> {
+    /// cost: one scan of the fact instructions and operands per distinct
+    /// handle factory in this walk. No callees are followed.
+    /// A declaration factory that only boxes literal Copy records and
+    /// builds their list has no user initializer to run. Check every row,
+    /// including other facts on the same handle and unused expressions.
+    fn literal_fact_list(&self, handle: &Body, call: usize) -> bool {
+        use hd_mono::facts::SourceEnv;
+        use hd_tir::ir::{Coercion, Ref};
+        let Some(&raw) = handle.record(handle.data[call][0]).first() else {
+            return false;
+        };
+        let def = DefId::from_raw(raw);
+        let Some((b, _)) = self.checked_body(def) else {
+            return false;
+        };
+        if b.kind != hd_tir::BodyKind::Fact {
+            return false;
+        }
+        let Some(items) = self.fact_items_type() else {
+            return false;
+        };
+        let Some(facts) = self.fact_value_type() else {
+            return false;
+        };
+        let Some(builder) = self.fact_builder() else {
+            return false;
+        };
+        let mut capacity = None;
+        let mut pushes = 0;
+        for (i, tag) in b.tags.iter().enumerate() {
+            let [a, data] = b.data[i];
+            let safe = match tag {
+                Tag::NewStruct => {
+                    b.ty[i] == facts
+                        || (hd_tir::own::OwnCx::copies(self, b.ty[i]) == hd_tir::own::Tri::Yes
+                            && b.record(data).iter().all(|v| v & Ref::CONST_BIT != 0))
+                }
+                Tag::Store => matches!(b.stored_local(i), Some((_, true))),
+                Tag::Ref | Tag::Read => b.local_in_place(a).is_some(),
+                Tag::Coerce => b.record(data).first() == Some(&(Coercion::RefToTraitValue as u32)),
+                Tag::Block | Tag::RefDyn => true,
+                Tag::Call => match b.callee(i) {
+                    Some(Callee::TraitMethod {
+                        method, self_ty, ..
+                    }) if self_ty == items && method == builder.start && capacity.is_none() => {
+                        let &[v] = b.call_args(i) else {
+                            return false;
+                        };
+                        if v & Ref::CONST_BIT == 0 {
+                            return false;
+                        }
+                        capacity = b.consts.get((v & !Ref::CONST_BIT) as usize).map(|c| c.1);
+                        capacity.is_some()
+                    }
+                    Some(Callee::TraitMethod {
+                        method, self_ty, ..
+                    }) if self_ty == items && method == builder.push && capacity.is_some() => {
+                        pushes += 1;
+                        true
+                    }
+                    _ => false,
+                },
+                _ => false,
+            };
+            if !safe {
+                return false;
+            }
+        }
+        capacity == Some(pushes)
+    }
+}
+
 impl FactEnv for Env<'_> {
+    fn reads_fact(&self, def: DefId) -> bool {
+        def == self.run.known.fact_find
+    }
+
     /// `List.is_empty`, by what it is rather than by its impl's header
     /// text, which a bound edit changes: the method `is_empty` of an
     /// inherent implementation for `List`. Cost: two item lookups and a
