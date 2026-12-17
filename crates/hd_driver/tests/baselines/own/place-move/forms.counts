@@ -45,10 +45,10 @@ impl Bump for Big:
 
 fn element(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
-> app/main/element
->   retain app.main.Big [name.0, items] (stored)
     c.a += 1
     xs[i] = c
+> app/main/element
+>   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
 
 fn map_value(m: &mut Map[string, Big], k: string) -> void:
@@ -83,13 +83,11 @@ fn local_field(n: i64) -> i64:
 
 fn payload(xs: &mut List[Shape], i: usize) -> void:
     match xs[i]:
-> app/main/payload
->   retain app.main.Shape (conservative: copy read)
->   release app.main.Shape (last use)
         .Circle(b) =>
             let mut c = b
             c.a += 1
             xs[i] = .Circle(c)
+> app/main/payload
 >   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Shape (last use)
         .Empty => ()
@@ -111,18 +109,18 @@ fn push_items(xs: &mut List[Big], i: usize) -> void:
 
 fn method(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
-> app/main/method
->   retain app.main.Big [name.0, items] (stored)
     c.bump()
     xs[i] = c
+> app/main/method
+>   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
 
 fn generic[T < Bump & Copy](xs: &mut List[T], i: usize) -> void:
     let mut c = xs[i]
-> app/main/generic
->   retain app.main.Big [name.0, items] (stored)
     c.bump()
     xs[i] = c
+> app/main/generic
+>   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
 
 fn generic_big(xs: &mut List[Big], i: usize) -> void:
@@ -130,9 +128,10 @@ fn generic_big(xs: &mut List[Big], i: usize) -> void:
 
 fn rebuild(xs: &mut List[Big], i: usize) -> void:
     c := xs[i]
-> app/main/rebuild
->   retain app.main.Big [name.0, items] (stored)
     xs[i] = Big { items: c.items, a: c.a + 1, name: c.name }
+> app/main/rebuild
+>   retain *mut List[string] (stored)
+>   retain string (stored)
 >   release app.main.Big [name.0, items] (last use)
 
 fn in_a_branch(xs: &mut List[Big], i: usize, up: bool) -> void:
@@ -150,10 +149,10 @@ fn in_a_branch(xs: &mut List[Big], i: usize, up: bool) -> void:
 fn in_a_loop(xs: &mut List[Big]) -> void:
     for i in 0..xs.len():
         let mut c = xs[i]
-> app/main/in_a_loop
->   retain app.main.Big [name.0, items] (stored)
         c.a += 1
         xs[i] = c
+> app/main/in_a_loop
+>   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
 
 fn through_a_local_reference(xs: &mut List[Big], i: usize) -> void:

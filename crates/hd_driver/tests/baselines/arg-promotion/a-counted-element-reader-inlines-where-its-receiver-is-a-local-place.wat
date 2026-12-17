@@ -236,10 +236,8 @@
     i32.add
     global.set $stack
   )
-  (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 33 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -277,25 +275,8 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $value
-        i32.load $heap
-        local.get $value
         i32.load $heap offset=4
         local.set $value
-        local.tee $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $retain
-        end
-        local.get $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
         local.get $total
         local.get $value
         i32.add
@@ -345,10 +326,8 @@
     local.get $key
     local.get $self
   )
-  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 18 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -386,25 +365,8 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $value
-        i32.load $heap
-        local.get $value
         i32.load $heap offset=4
         local.set $value
-        local.tee $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $retain
-        end
-        local.get $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
         local.get $total
         local.get $value
         i32.add
@@ -561,10 +523,8 @@
     i32.add
     global.set $stack
   )
-  (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 33 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -602,25 +562,8 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $value
-        i32.load $heap
-        local.get $value
         i32.load $heap offset=4
         local.set $value
-        local.tee $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $retain
-        end
-        local.get $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
         local.get $total
         local.get $value
         i32.add
@@ -670,10 +613,8 @@
     local.get $key
     local.get $self
   )
-  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 18 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -711,25 +652,8 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $value
-        i32.load $heap
-        local.get $value
         i32.load $heap offset=4
         local.set $value
-        local.tee $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $retain
-        end
-        local.get $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
         local.get $total
         local.get $value
         i32.add

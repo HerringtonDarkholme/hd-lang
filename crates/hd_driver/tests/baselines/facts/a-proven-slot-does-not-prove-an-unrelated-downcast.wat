@@ -7,10 +7,11 @@
   (func $read'1 (param $t1 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $t0 i32) (local $value i64)
     ;; ...
     ;; 10 |     value := facts.find::[i64]().unwrap()
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -74,10 +75,11 @@
   (func $read'1 (param $t1 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $t0 i32) (local $value i64)
     ;; ...
     ;; 10 |     value := facts.find::[i64]().unwrap()
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if

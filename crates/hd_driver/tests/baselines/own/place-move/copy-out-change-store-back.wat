@@ -4,7 +4,7 @@
   (import "fixture" "release_value[Big]" (func $"release_value[Big]" (param i64 i64 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $copy_out (param $xs i32) (param $i i32) (local $t0 i32) (local $value.a i64) (local $t3 i64) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $copy_out (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32)
     ;; 16 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -29,43 +29,41 @@
     i64.load $heap offset=8
     local.get $t0
     i64.load $heap offset=16
+    local.set $t1
     local.get $t0
     i32.load $heap
+    local.set $t2
     local.get $t0
     i32.load $heap offset=4
+    local.set $t3
     local.get $t0
     i32.load $heap offset=24
     local.set $t0
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.tee $value.a
-    local.get $t3
-    local.get $t2
-    local.get $t1
-    local.get $t0
-    call $"retain_value[Big]"
-    local.get $value.a
     ;; 17 |     c.a += 1
     i64.const 1
     i64.add
     ;; 18 |     xs[i] = c
-    local.set $value.a
+    local.tee $t4
+    local.get $t1
+    local.get $t2
+    local.get $t3
+    local.get $t0
+    call $"retain_value[Big]"
     local.get $xs
     i32.load $heap
     local.get $i
     i32.const 32
     i32.mul
     i32.add
-    local.tee $t4
+    local.tee $t5
     i64.load $heap offset=8
-    local.get $t4
+    local.get $t5
     i64.load $heap offset=16
-    local.get $t4
+    local.get $t5
     i32.load $heap
-    local.get $t4
+    local.get $t5
     i32.load $heap offset=4
-    local.get $t4
+    local.get $t5
     i32.load $heap offset=24
     call $"release_value[Big]"
     local.get $xs
@@ -75,27 +73,19 @@
     i32.mul
     i32.add
     local.tee $xs
-    local.get $value.a
+    local.get $t4
     i64.store $heap offset=8
     local.get $xs
-    ;; 16 |     let mut c = xs[i]
-    local.get $t3
-    ;; 18 |     xs[i] = c
+    local.get $t1
     i64.store $heap offset=16
     local.get $xs
-    ;; 16 |     let mut c = xs[i]
     local.get $t2
-    ;; 18 |     xs[i] = c
     i32.store $heap
     local.get $xs
-    ;; 16 |     let mut c = xs[i]
-    local.get $t1
-    ;; 18 |     xs[i] = c
+    local.get $t3
     i32.store $heap offset=4
     local.get $xs
-    ;; 16 |     let mut c = xs[i]
     local.get $t0
-    ;; 18 |     xs[i] = c
     i32.store $heap offset=24
   )
 )

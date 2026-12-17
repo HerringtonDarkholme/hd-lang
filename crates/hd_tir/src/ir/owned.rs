@@ -1337,16 +1337,26 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         .collect();
     let mut capture_drops = crate::own::capture_env::CaptureDrops::default();
     capture_drops.build(b, own, cx.topo);
-    let mut lent_drops = vec![false; n];
+    let mut silent_drops = vec![false; n];
     if crate::own::return_loan::borrowed_result(b)
         && let Some(k) = crate::own::return_loan::parameter(b)
         && let Some(&source) = crate::own::params(b).get(usize::from(k))
     {
         let starts = param_flag_starts(b);
-        for (i, lent) in lent_drops.iter_mut().enumerate() {
+        for (i, lent) in silent_drops.iter_mut().enumerate() {
             *lent = crate::own::return_loan::lent_drop(b, cx.topo, &starts, source, i);
         }
     }
+    let ends = crate::own::derive::silent_reference_ends(b, own);
+    for (silent, end) in silent_drops.iter_mut().zip(ends) {
+        *silent |= end;
+    }
+    let trivial = (0..n)
+        .map(|i| crate::own::derive::trivial_store(b, own, i))
+        .collect();
+    let single = (0..n)
+        .map(|r| b.tags[r] == Tag::Read && own.single_counted_address(b.ty[r]))
+        .collect();
     let carries = loan_carriers(b, own, &bit);
     // A root use that accesses no place uses the root through an operand,
     // which must carry a loan: an owned copy read out of it uses nothing.
@@ -1367,7 +1377,9 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         frame_uses,
         root_uses,
         capture_drops,
-        lent_drops,
+        silent_drops,
+        trivial,
+        single,
         may,
         excl,
         disjoint,
@@ -1550,9 +1562,16 @@ struct Live<'a> {
     /// (instruction, local), by instruction.
     root_uses: Vec<(u32, u32)>,
     capture_drops: crate::own::capture_env::CaptureDrops,
-    /// Per instruction: a `Drop` that never runs, as the forwarded
-    /// parameter of a borrowed result is lent (`return_loan::lent_drop`).
-    lent_drops: Vec<bool>,
+    /// Per instruction: a `Drop` that writes nothing: one that never runs,
+    /// as the forwarded parameter of a borrowed result is lent
+    /// (`return_loan::lent_drop`), or the end of a local reference, which
+    /// counts nothing (`own::derive::silent_reference_ends`).
+    silent_drops: Vec<bool>,
+    /// Per instruction: a `Store` that changes no read of one counted
+    /// address (`own::derive::trivial_store`), and a read of one counted
+    /// address ([`OwnCx::single_counted_address`]).
+    trivial: Vec<bool>,
+    single: Vec<bool>,
     /// Per instruction: a call that may write. Per local: a parameter
     /// whose referent exclusive mode lets a borrow live across such calls.
     may: Vec<bool>,
@@ -1804,9 +1823,10 @@ impl Backward for Live<'_> {
         let writes = match b.tags[i] {
             // A provider reference's `Drop` releases nothing: the provider
             // outlives the body (`Body::provider_ref`).
-            // Nor does the drop of a parameter its callers lend.
+            // Nor does the drop of a parameter its callers lend, or the end
+            // of a local reference.
             Tag::Drop => {
-                !self.lent_drops[i]
+                !self.silent_drops[i]
                     && !matches!(&self.cx.places[i], Some(Place { root: PlaceRoot::Value(v), proj })
                     if proj.is_empty() && b.provider_ref(v.0 as usize))
             }
@@ -1842,8 +1862,11 @@ impl Backward for Live<'_> {
             let apart = |m: u32| disjoint[m as usize];
             let through_param =
                 behind_param(cx, q).filter(|&m| apart(m) && !q.proj[1..].contains(&Proj::Deref));
+            let trivial = self.trivial[i];
+            let single = std::mem::take(&mut self.single);
             self.check(x, s, live, |r, p| {
-                q.root != PlaceRoot::Value(Ref(r))
+                (!trivial || !single[r as usize])
+                    && q.root != PlaceRoot::Value(Ref(r))
                     && !fixed(p)
                     // Behind a frozen reference through borrows, as below.
                     && !borrowed_param_chain(cx, p)
@@ -1871,6 +1894,7 @@ impl Backward for Live<'_> {
                     }
             });
             self.words = words;
+            self.single = single;
             self.copies = copies;
             self.disjoint = disjoint;
             self.capture_drops = drops;

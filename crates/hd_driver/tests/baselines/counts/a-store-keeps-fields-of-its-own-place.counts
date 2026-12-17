@@ -19,9 +19,10 @@ struct Outer:
 
 fn element(items: &mut List[Item], i: usize) -> void:
     previous := items[i]
-> app/main/element
->   retain app.main.Item [batches, depots] (stored)
     items[i] = Item { ...previous, r: previous.r + 1 }
+> app/main/element
+>   retain *List[i64] (stored)
+>   retain *Map[string, i64] (stored)
 >   release app.main.Item [batches, depots] (last use)
 
 fn through_reference(p: &mut Item) -> void:

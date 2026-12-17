@@ -1160,7 +1160,7 @@
     i32.add
     global.set $stack
   )
-  (func $element (param $items i32) (param $i i32) (local $t0 i32) (local $value.batches i32) (local $t1 i32) (local $t2 i32)
+  (func $element (param $items i32) (param $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 20 |     previous := items[i]
     local.get $i
     local.get $items
@@ -1185,32 +1185,52 @@
     i32.load $heap
     local.get $t0
     i32.load $heap offset=4
+    local.set $t1
     local.get $t0
     i32.load $heap offset=8
     local.set $t0
-    local.set $t1
-    local.tee $value.batches
+    ;; 21 |     items[i] = Item { ...previous, r: previous.r + 1 }
+    local.tee $t2
+    if
+      local.get $t2
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t2
+        call $retain_known
+      end
+    end
+    ;; 20 |     previous := items[i]
     local.get $t1
-    local.get $t0
-    call $"retain_value[Item]"
-    local.get $value.batches
+    ;; 21 |     items[i] = Item { ...previous, r: previous.r + 1 }
+    if
+      local.get $t1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $retain_known
+      end
+    end
+    ;; 20 |     previous := items[i]
     local.get $t0
     ;; 21 |     items[i] = Item { ...previous, r: previous.r + 1 }
     i32.const 1
     i32.add
     local.set $t0
-    local.set $value.batches
     local.get $items
     i32.load $heap
     local.get $i
     i32.const 12
     i32.mul
     i32.add
-    local.tee $t2
+    local.tee $t3
     i32.load $heap
-    local.get $t2
+    local.get $t3
     i32.load $heap offset=4
-    local.get $t2
+    local.get $t3
     i32.load $heap offset=8
     call $"release_value[Item]"
     local.get $items
@@ -1220,7 +1240,7 @@
     i32.mul
     i32.add
     local.tee $items
-    local.get $value.batches
+    local.get $t2
     i32.store $heap
     local.get $items
     ;; 20 |     previous := items[i]

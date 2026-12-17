@@ -375,10 +375,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -445,10 +446,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -497,10 +499,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -559,10 +562,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -687,10 +691,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -766,10 +771,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -834,10 +840,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -886,10 +893,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -944,10 +952,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -1072,10 +1081,11 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.set $t1
+    i32.const 0
+    local.get $t1
     i32.load $heap offset=8
     i32.ge_u
     if

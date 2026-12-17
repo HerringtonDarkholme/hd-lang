@@ -133,10 +133,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $"impl Node.child_value" (param $self i32) (result i32)
@@ -156,17 +153,6 @@
         local.get $self
         i32.eqz
         br_if 0
-        local.get $self
-        if
-          local.get $self
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          if
-            local.get $self
-            call $retain_known
-          end
-        end
         br 1
       end
       i32.const 640 ;; &"child"
@@ -187,30 +173,14 @@
     end
     local.get $self
     i32.load $heap
-    ;; 15 |         self.value += 1
-    local.get $self
-    if
-      local.get $self
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $self
-        call $rt:release_ref
-      end
-    end
   )
 )
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 9 funcref))
-  (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl Node.child_value" (param $self i32) (result i32)
     ;; 15 |         self.value += 1
     local.get $self
     local.get $self
@@ -227,24 +197,6 @@
         local.get $self
         i32.eqz
         br_if 0
-        block
-          local.get $self
-          i32.eqz
-          br_if 0
-          local.get $self
-          i32.const 8
-          i32.sub
-          local.tee $t0
-          i32.load $heap
-          local.tee $t1
-          i32.eqz
-          br_if 0
-          local.get $t0
-          local.get $t1
-          i32.const 1
-          i32.add
-          i32.store $heap
-        end
         br 1
       end
       i32.const 640 ;; &"child"
@@ -265,42 +217,5 @@
     end
     local.get $self
     i32.load $heap
-    ;; 15 |         self.value += 1
-    block
-      local.get $self
-      i32.eqz
-      br_if 0
-      local.get $self
-      i32.const 8
-      i32.sub
-      local.tee $t0
-      i32.load $heap
-      local.tee $t1
-      i32.const 1
-      i32.gt_u
-      global.get $tracing
-      i32.eqz
-      i32.and
-      local.get $t0
-      i32.load $heap offset=4
-      i32.const -1073741824
-      i32.ge_s
-      i32.and
-      if
-        local.get $t0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t1
-        global.get $tracing
-        i32.or
-        if
-          local.get $self
-          call $rt:release_ref
-        end
-      end
-    end
   )
 )

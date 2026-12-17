@@ -42,11 +42,10 @@ app/main/impl Reader.next
   %33 = Break L3 %32 : never
   %34 = Block - : &*mut Frame
   %35 = Scope %34 [] : &*mut Frame
-  %36 = Read copy [*%35] : *mut Frame
-  %37 = Retain %36 Value #0 : ()
-  %38 = LoanEnd [%35] : ()
-  %39 = Break L4 %36 : never
-  %40 = Block - : *mut Frame
-  %41 = Scope %40 [] : *mut Frame
-  %42 = Store [$1] %41 : ()
+  %36 = Read borrow [*%35] : *mut Frame
+  %37 = LoanEnd [%35] : ()
+  %38 = Break L4 %36 : never
+  %39 = Block - : *mut Frame
+  %40 = Scope %39 [] : *mut Frame
+  %41 = Store [$1] %40 : ()
   summary kept []

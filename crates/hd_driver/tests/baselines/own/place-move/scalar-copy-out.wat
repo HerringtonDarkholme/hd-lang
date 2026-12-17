@@ -256,7 +256,7 @@
     local.get $c.d
     i64.store $heap offset=24
   )
-  (func $counted (param $xs i32) (param $i i32) (local $value.name.1 i32) (local $value.name.0 i32) (local $c.b i64) (local $value.a i64) (local $index i32)
+  (func $counted (param $xs i32) (param $i i32) (local $value.name.1 i32) (local $value.b i64) (local $value.name.0 i32) (local $value.a i64) (local $index i32)
     ;; 35 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -281,23 +281,25 @@
     i64.load $heap offset=8
     local.get $value.name.1
     i64.load $heap offset=16
+    local.set $value.b
     local.get $value.name.1
     i32.load $heap
+    local.set $value.name.0
     local.get $value.name.1
     i32.load $heap offset=4
     local.set $value.name.1
-    local.tee $value.name.0
+    ;; 36 |     c.a += 1
+    i64.const 1
+    i64.add
+    ;; 35 |     let mut c = xs[i]
+    local.get $value.name.0
+    ;; 37 |     xs[i] = c
     global.get $heap_floor
     i32.ge_u
     if
       local.get $value.name.0
       call $retain
     end
-    local.set $c.b
-    ;; 36 |     c.a += 1
-    i64.const 1
-    i64.add
-    ;; 37 |     xs[i] = c
     local.set $value.a
     local.get $xs
     i32.load $heap
@@ -323,7 +325,7 @@
     local.get $value.a
     i64.store $heap offset=8
     local.get $xs
-    local.get $c.b
+    local.get $value.b
     i64.store $heap offset=16
     local.get $xs
     local.get $value.name.0
