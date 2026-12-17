@@ -415,7 +415,7 @@
         i32.const 19
         i32.const 2184 ;; &"list index out of bounds"
         i32.const 24
-        i32.const 17
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -433,7 +433,7 @@
         i32.const 19
         i32.const 2184 ;; &"list index out of bounds"
         i32.const 24
-        i32.const 17
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end

@@ -1553,13 +1553,16 @@ pub fn params(b: &Body) -> Vec<u32> {
 /// exclusive copy, which borrows through its parameters in `relies`
 /// across calls that may write. Each such argument must be one that stage
 /// 7 keeps exclusive for the call: `&` or `&mut` of a part of a local no
-/// closure captures, or a parameter of `b` in `own` (those its own
-/// exclusive copy relies on; none in a plain body) handed on
-/// ([`forwarded_local`]). Only fields and variant payloads may follow: no
-/// other dereference, no element, no top-level binding. A body with a
+/// closure captures, a parameter of `b` in `own` (those its own exclusive
+/// copy relies on; none in a plain body) handed on ([`forwarded_local`]),
+/// or a value in `loaned` ([`exclusive_loans`]), as a `*mut T` receiver
+/// of a `&mut self` method is: any other path that writes its object
+/// fails that loan's check until the call returns, as for a trait slot
+/// (#2948). After a local, only fields and variant payloads may follow:
+/// no other dereference, no element, no top-level binding. A body with a
 /// suspension point keeps the plain callee.
 #[must_use]
-pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
+pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64, loaned: &[u32]) -> bool {
     if b.tags[call] != Tag::Call || b.tags.iter().any(|&t| t.is_await()) {
         return false;
     }
@@ -1575,6 +1578,9 @@ pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
         else {
             return false;
         };
+        if loaned.binary_search(&args[k]).is_ok() {
+            return true;
+        }
         if let Some(l) = forwarded_local(b, i) {
             return exclusive_param(l);
         }
@@ -1587,6 +1593,22 @@ pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
             && p.steps(b)
                 .all(|s| matches!(s, crate::ir::Proj::Field(_) | crate::ir::Proj::Variant(_)))
     })
+}
+
+/// The values of `b` that a `LoanBegin` loans exclusively, sorted: a
+/// `&mut` place's (`loan_word::EXCL`) or a two-phase `&mut self`
+/// receiver's at its call (`loan_word::ACTIVATE`). The loan is on the last
+/// object the place crosses, and holds until the call returns
+/// (`ref.excl.alias.call-loan`). Cost: one pass over `b`.
+#[must_use]
+pub fn exclusive_loans(b: &Body) -> Vec<u32> {
+    use crate::ir::loan_word::{ACTIVATE, EXCL};
+    let mut out: Vec<u32> = (0..b.len())
+        .filter(|&i| b.tags[i] == Tag::LoanBegin && b.data[i][1] & (EXCL | ACTIVATE) != 0)
+        .map(|i| b.data[i][0])
+        .collect();
+    hd_base::SliceSort::sort_stable(&mut out[..]);
+    out
 }
 
 /// Whether the place at parameter `l`, with steps `s`, lies behind a `&T`

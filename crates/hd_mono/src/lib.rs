@@ -674,21 +674,6 @@ fn behind_mut_pointer(
     )
 }
 
-/// The values of `body` that a `LoanBegin` loans exclusively, sorted: a
-/// `&mut` place's (`loan_word::EXCL`) or a two-phase `&mut self`
-/// receiver's at its call (`loan_word::ACTIVATE`). The loan is on the last
-/// object the place crosses, and holds until the call returns
-/// (`ref.excl.alias.call-loan`). Cost: one pass over `body`.
-fn exclusively_loaned(body: &Body) -> Vec<u32> {
-    use hd_tir::ir::loan_word::{ACTIVATE, EXCL};
-    let mut out: Vec<u32> = (0..body.len())
-        .filter(|&i| body.tags[i] == Tag::LoanBegin && body.data[i][1] & (EXCL | ACTIVATE) != 0)
-        .map(|i| body.data[i][0])
-        .collect();
-    out.sort_stable();
-    out
-}
-
 /// Whether a fresh reference coercion reads an erased referent's data and
 /// vtable. Materialized supertrait coercions are handled by the caller.
 /// Identity erasure describes the immediate referent, including a reference
@@ -1955,7 +1940,7 @@ impl Cx<'_> {
     /// one of the instance body.
     fn exclusive_target(
         &mut self,
-        body: &Body,
+        (body, loans): (&Body, &std::cell::OnceCell<Vec<u32>>),
         at: usize,
         t: CallTarget,
         caller: InstId,
@@ -1966,7 +1951,9 @@ impl Cx<'_> {
         let Some((relies, copy)) = self.env.exclusive_body(t.item, t.args) else {
             return Ok(t);
         };
-        if !hd_tir::own::exclusive_call(body, at, relies, self.own_exclusive(body, caller)) {
+        let own = self.own_exclusive(body, caller);
+        let loaned = loans.get_or_init(|| hd_tir::own::exclusive_loans(body));
+        if !hd_tir::own::exclusive_call(body, at, relies, own, loaned) {
             return Ok(t);
         }
         let mark = [defaults::EXCLUSIVE];
@@ -2022,7 +2009,11 @@ impl Cx<'_> {
     /// instance body.
     fn promoted_target(
         &mut self,
-        (body, facts): (&Body, &std::cell::OnceCell<hd_tir::own::promote::Promotion>),
+        (body, facts, loans): (
+            &Body,
+            &std::cell::OnceCell<hd_tir::own::promote::Promotion>,
+            &std::cell::OnceCell<Vec<u32>>,
+        ),
         at: usize,
         t: &CallTarget,
         caller: InstId,
@@ -2037,7 +2028,8 @@ impl Cx<'_> {
             .exclusive_body(t.item, t.args)
             .is_some_and(|(relies, _)| {
                 let own = self.own_exclusive(body, caller);
-                hd_tir::own::exclusive_call(body, at, relies, own)
+                let loaned = loans.get_or_init(|| hd_tir::own::exclusive_loans(body));
+                hd_tir::own::exclusive_call(body, at, relies, own, loaned)
             });
         // The body's facts, made at its first call site that gets here.
         let facts = facts.get_or_init(|| hd_tir::own::promote::Promotion::new(body));
@@ -3891,7 +3883,7 @@ impl Cx<'_> {
         let mut seen = hd_base::HashSet::default();
         // Argument promotion's facts of `body`, made once for its calls.
         let promotion = std::cell::OnceCell::new();
-        // The values `body` loans exclusively, once a dynamic call asks.
+        // The values `body` loans exclusively, once a call asks.
         let exclusive_loans = std::cell::OnceCell::new();
         let s = |t: Ty| subst(pool, env, item, args, t);
         let mut signature = env.params(item).unwrap_or_default();
@@ -4093,8 +4085,8 @@ impl Cx<'_> {
                                 }
                                 reps.hash(env.path_hash(method));
                                 self.note_dyn(method)?;
-                                let loaned =
-                                    exclusive_loans.get_or_init(|| exclusively_loaned(body));
+                                let loaned = exclusive_loans
+                                    .get_or_init(|| hd_tir::own::exclusive_loans(body));
                                 let held = body.call_args(i).first().is_some_and(|&v| {
                                     loaned.binary_search(&v).is_ok()
                                         && behind_mut_pointer(pool, env, body, v, &s)
@@ -4186,9 +4178,14 @@ impl Cx<'_> {
                             }
                         }
                     };
-                    let t = match self.promoted_target((body, &promotion), i, &t, id)? {
+                    let t = match self.promoted_target(
+                        (body, &promotion, &exclusive_loans),
+                        i,
+                        &t,
+                        id,
+                    )? {
                         Some(p) => p,
-                        None => self.exclusive_target(body, i, t, id)?,
+                        None => self.exclusive_target((body, &exclusive_loans), i, t, id)?,
                     };
                     let mut t = t;
                     if matches!(&t.kind, TargetKind::Intrinsic(key) if key == "downcast_ref")
@@ -4931,12 +4928,13 @@ impl Cx<'_> {
     /// runs its target's exclusive copy when that copy relies on its
     /// receiver alone ([`ProgramEnv::exclusive_body`]) and every dynamic
     /// call of the method passes a receiver its caller loans exclusively
-    /// for the call ([`exclusively_loaned`]): a trait value behind a `*mut`
-    /// ([`behind_mut_pointer`]).
+    /// for the call (`hd_tir::own::exclusive_loans`): a trait value behind
+    /// a `*mut` ([`behind_mut_pointer`]).
     /// Any other path that writes the object then fails its loan check,
     /// or the program has no such path and the loan is elided. Nothing
-    /// else writes behind the receiver while the copy borrows there, as for a direct call that passes `&mut` of
-    /// a local (`hd_tir::own::exclusive_call`).
+    /// else writes behind the receiver while the copy borrows there, as
+    /// for a direct call that passes `&mut` of a local or a loaned `*mut`
+    /// receiver (`hd_tir::own::exclusive_call`).
     ///
     /// A target has its exclusive copy only once its instance is scanned,
     /// and the dynamic calls are all known only then, so this runs once
