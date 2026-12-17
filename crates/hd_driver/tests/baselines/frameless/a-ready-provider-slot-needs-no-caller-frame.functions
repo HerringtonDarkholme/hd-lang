@@ -184,7 +184,6 @@ rt:dec#2
 rt:dec#3
 == @build: release
 std/rt.alloc/init_classes#0
-std/rt.alloc/metadata#0
 std/rt.alloc/grown#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release_acyclic#0

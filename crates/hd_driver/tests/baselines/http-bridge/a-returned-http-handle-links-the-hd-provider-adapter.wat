@@ -557,9 +557,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
   (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32 i32 i32)))
-  (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
@@ -597,7 +595,10 @@
       local.get $t1
       call $retain
     end
-    call $HostSettings.tls_identity
+    i32.const 0
+    i32.const 0
+    i32.const 0
+    i32.const 0
     local.set $t1
     local.set $t2
     local.set $t3
@@ -614,21 +615,28 @@
     local.set $t5
     local.set $t6
     local.set $t7
-    call $HostSettings.tls_identity
+    i32.const 0
+    i32.const 0
+    i32.const 0
+    i32.const 0
     local.set $t8
     local.set $t9
     local.set $t10
     local.set $t11
-    call $HostSettings.response_header_timeout
+    i32.const 0
+    i64.const 0
     local.set $t12
     local.set $t13
-    call $HostSettings.response_header_timeout
+    i32.const 0
+    i64.const 0
     local.set $t14
     local.set $t15
-    call $HostSettings.response_header_timeout
+    i32.const 0
+    i64.const 0
     local.set $t16
     local.set $t17
-    call $HostSettings.response_header_timeout
+    i32.const 0
+    i64.const 0
     local.set $t18
     local.set $t19
     i32.const 224
@@ -784,9 +792,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
   (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32 i32 i32)))
-  (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
@@ -830,7 +836,10 @@
     else
       call $skipped_test
     end
-    call $HostSettings.tls_identity
+    i32.const 0
+    i32.const 0
+    i32.const 0
+    i32.const 0
     local.set $t1
     local.set $t2
     local.set $t3
@@ -847,21 +856,28 @@
     local.set $t5
     local.set $t6
     local.set $t7
-    call $HostSettings.tls_identity
+    i32.const 0
+    i32.const 0
+    i32.const 0
+    i32.const 0
     local.set $t8
     local.set $t9
     local.set $t10
     local.set $t11
-    call $HostSettings.response_header_timeout
+    i32.const 0
+    i64.const 0
     local.set $t12
     local.set $t13
-    call $HostSettings.response_header_timeout
+    i32.const 0
+    i64.const 0
     local.set $t14
     local.set $t15
-    call $HostSettings.response_header_timeout
+    i32.const 0
+    i64.const 0
     local.set $t16
     local.set $t17
-    call $HostSettings.response_header_timeout
+    i32.const 0
+    i64.const 0
     local.set $t18
     local.set $t19
     i32.const 224

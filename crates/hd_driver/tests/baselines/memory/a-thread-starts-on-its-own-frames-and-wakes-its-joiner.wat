@@ -8,7 +8,6 @@
   (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
   (import "fixture" "scope[bool, std.rt_tests.stage_case.run#closure1]" (func $"scope[bool, std.rt_tests.stage_case.run#closure1]" (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
-  (import "fixture" "init.init" (func $init.init))
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -259,10 +258,6 @@
       i32.const 1
       i32.add
       global.set $forbid
-      call $init.init
-      call $init.init
-      call $init.init
-      call $init.init
       global.get $forbid
       i32.const -1
       i32.add

@@ -49,7 +49,8 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
-    call $helper'1
+    i32.const 408
+    i32.const 6
     local.set $t1
     local.set $t3
     local.get $t0

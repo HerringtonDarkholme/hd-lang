@@ -80,7 +80,6 @@ rt:dec#3
 == @build: release
 std/console/println#0 [string]
 std/rt.alloc/init_classes#0
-std/rt.alloc/metadata#0
 std/rt.alloc/grown#0
 std/rt.alloc/alloc_class#0
 app/main/main#0

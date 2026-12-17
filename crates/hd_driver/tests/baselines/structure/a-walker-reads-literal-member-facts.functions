@@ -5,7 +5,6 @@ std/rt.cycle/push#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
-std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]

@@ -326,14 +326,12 @@ rt:entry_cancel#1
 rt:pending_cancel
 == @build: release
 std/rt.cycle/compact#0
-app/main/value#0
 app/main/value#0.poll
 app/main/value#0.drop
 app/main/value#0
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
-std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/release_known#0
@@ -445,7 +443,6 @@ rt:entry_cancel#1
 rt:pending_cancel
 == @build: release checked
 std/rt.cycle/compact#0
-app/main/value#0
 app/main/value#0.poll
 app/main/value#0.drop
 app/main/value#0

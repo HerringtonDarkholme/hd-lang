@@ -52,7 +52,6 @@ std/num/Integer.max_value#0 [usize]
 std/text/impl StringBuilder.signed_width#0
 std/rt.bytes/signed_magnitude#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
-std/num/impl Num for usize.zero#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/rt.alloc/allocation_pages#0
 std/collections.list/growth_capacity#0

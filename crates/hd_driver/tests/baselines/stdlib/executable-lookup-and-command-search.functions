@@ -189,7 +189,6 @@ std/meta/Structure.structure tuple.structure handle 0 6#2 [std.process.Command, 
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].reserve_for#0 [(string, string?)]
-std/encoding.json/impl TextLayout for CompactLayout.spaced#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/cli/args#0
@@ -424,7 +423,6 @@ std/process/ProcessOutput.structure handle 0 4#0
 std/format/dbg_nested#0 [string]
 std/format/impl DebugWriter.margin#0
 std/process/ProcessError.structure handle 0#0
-std/encoding.json/impl TextPolicy for TrustedText.trusted#0
 std/process/ProcessOutput.structure walk#0 [std.format.DebugFields[std.process.ProcessOutput]]
 std/meta/Structure.structure tuple.structure handle 0 2#2 [std.process.Command, List[(string, string?)]]
 std/rt.memory/impl[T] Buffer[T].take#0 [string]
@@ -896,7 +894,6 @@ std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [(string, string?
 std/process/impl Command.stdout#0
 std/format/dbg_nested#0 [&string]
 std/format/Display.write#0 [std.process.ProcessError]
-std/process/Command.stderr#0
 std/rt.entry/host_provider#0 [std.cli.Args]
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
@@ -913,7 +910,6 @@ std/format/dbg_nested#adapter
 std/rt.memory/run_of_room#0 [string]
 std/rt.loan/loan_unshare#0
 std/format/impl DebugWriter.cut#0
-std/process/ProcessError.structure name#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [(string, *std.meta.Inspectable)]
 std/rt.checked/released#0
 std/format/impl DebugWriter.debug_struct#0
@@ -934,7 +930,6 @@ std/process/impl Command.spawn#0.poll
 std/process/impl Command.spawn#0.cancel
 std/text/impl string.escape_debug#0
 std/process/Command.args#0
-std/process/Command.stdin_bytes#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/format/dbg_nested#adapter
@@ -955,7 +950,6 @@ std/text/slice_inside_character#0
 std/text/impl Iterator[(usize, char)] for CharIndices.next#0
 std/format/impl DebugWriter.tuple_item#0
 std/rt.checked/freeable#0
-std/process/Command.current_dir#0
 std/text/search_from#0
 std/collections.list/list_extend_run#0 [string]
 std/format/impl DebugTuple.named_part#0 [&std.process.ProcessOutput]

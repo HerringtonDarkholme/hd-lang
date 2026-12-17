@@ -5,8 +5,8 @@
   (import "fixture" "impl['s] Scope['s].spawn[bool]" (func $"impl['s] Scope['s].spawn[bool]" (param i32 i32) (result i32)))
   (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
-  (import "fixture" "metadata" (func $metadata (result i32)))
   (import "fixture" "free_block" (func $free_block (param i32)))
+  (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $run (param $n i32) (result i32)
@@ -127,12 +127,12 @@
     i32.and
     i32.eqz
     i32.and
-    call $metadata
+    global.get $std/rt.alloc/table
     i32.eqz
     i32.eqz
     i32.and
     if
-      call $metadata
+      global.get $std/rt.alloc/table
       local.get $t0
       i32.const 2
       i32.shl

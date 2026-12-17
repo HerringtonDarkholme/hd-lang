@@ -208,7 +208,6 @@ std/rt.memory/copy_bytes#0
 std/iter/Iterator.enumerate#0 [std.collections.list.ListIntoIter[u8], u8]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/core/impl[T < Eq] Eq for T?.eq#0 [usize]
-std/num/impl Num for usize.zero#0
 std/url/impl Display for Url.to_string#0
 std/text/impl string.from_utf8#0
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
@@ -383,7 +382,6 @@ std/rt.checked/notify#0
 std/url_internal/url_encoded_byte#0
 std/url_internal/url_prepare_path#0
 std/url/impl UrlWire for Url.escaped_path#0
-std/url/Url.query_error#0
 std/url_internal/client_url_parts#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/text/maximal_suffix#0

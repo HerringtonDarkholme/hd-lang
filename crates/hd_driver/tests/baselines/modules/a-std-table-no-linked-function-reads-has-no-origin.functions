@@ -48,7 +48,6 @@ std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/float_text_internal/shortest#0
 std/rt.alloc/block_of#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, usize]]
-std/encoding.json/sign_limit#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [usize, usize]
 std/collections.list/impl[T] List[T].with_capacity#0 [std.encoding.json.ObjectEntry]
 app/main/main#0
@@ -68,9 +67,7 @@ std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/impl Parser.word#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.Json]
-std/encoding.json/exact_limit#0
 std/rt.alloc/move_table#0
-std/encoding.json/impl TextLayout for CompactLayout.spaced#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
@@ -230,7 +227,6 @@ std/rt.alloc/take#0
 std/rt.alloc/set_head#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
-std/encoding.json/u64_max#0
 std/text/continuation_byte#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectIndex]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]

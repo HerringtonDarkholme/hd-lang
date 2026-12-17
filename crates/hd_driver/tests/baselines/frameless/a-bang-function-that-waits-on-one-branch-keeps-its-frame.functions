@@ -164,7 +164,6 @@ app/main/maybe#0.poll
 app/main/maybe#0.cancel
 app/main/maybe#0.drop
 std/rt.alloc/init_classes#0
-std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/release_known#0

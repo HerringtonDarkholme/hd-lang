@@ -14,7 +14,6 @@ std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [app.main.Row]
-std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0

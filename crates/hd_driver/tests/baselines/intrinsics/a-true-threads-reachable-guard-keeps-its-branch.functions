@@ -19,7 +19,6 @@ std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/collections.list/impl[T] Iterable[T] for List[T].into_iter#0 [usize]
 std/text/impl StringBuilder.value_at#0
-std/rt.loan/init.init#0
 std/collections.list/impl[T] List[T].len#0 [usize]
 std/rt.thread/exit#0
 std/rt.alloc/orphan_candidates#0
@@ -91,7 +90,6 @@ std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.memory/impl[T] Buffer[T].capacity#0 [usize]
 std/rt.thread/run#adapter
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [usize]
-std/num/impl Num for usize.zero#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/rt.alloc/allocation_pages#0
 std/rt.thread/run_here#0 [u32]
@@ -115,6 +113,7 @@ std/rt.alloc/release_value#0 [std.thread.Handle[u32]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
+rt:entry_init
 rt:entry_poll
 rt:collect_poll
 rt:panic#0
@@ -152,7 +151,6 @@ std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
 std/rt_tests.stage_case/main#0
 std/rt.alloc/grown#0
-std/rt.loan/init.init#0
 std/rt.thread/exit#0
 std/rt.thread/run#0 [u32]
 std/rt.cycle/defer_candidates#0
@@ -190,6 +188,7 @@ std/rt.alloc/release_value#0 [std.thread.Handle[u32]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
+rt:entry_init
 rt:entry_poll
 rt:collect_poll
 rt:panic#0

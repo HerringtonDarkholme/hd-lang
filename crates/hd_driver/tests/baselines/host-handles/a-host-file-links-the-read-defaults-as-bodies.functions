@@ -79,7 +79,6 @@ std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.Json]
 std/rt.alloc/move_table#0
-std/encoding.json/impl TextLayout for CompactLayout.spaced#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/text/scalar_value#0
@@ -155,7 +154,6 @@ std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].text#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/console/println#0 [usize]
-std/io/stream_chunk#0
 std/rt.alloc/span_pages#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/fs/error Display for FsError.to_string#0
@@ -181,7 +179,6 @@ std/encoding.json/impl Serializer for JsonWriter.text#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.list/impl[T] List[T].iter#0 [*std.meta.Inspectable]
 std/rt.cycle/trace_resolved#0
-std/encoding.json/impl TextPolicy for TrustedText.trusted#0
 std/rt.memory/impl[T] Buffer[T].new#0 [string]
 std/rt.memory/impl[T] Run[T].remaining#0 [u8]
 std/rt.cycle/clear#0
@@ -512,7 +509,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Member]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.Json]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
-std/encoding.json/impl TextLayout for CompactLayout.spaced#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/text/scalar_value#0
@@ -598,7 +594,6 @@ std/rt.bytes/impl TextRoom.grow#0
 std/rt.alloc/extend#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].text#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/console/println#0 [usize]
-std/io/stream_chunk#0
 std/rt.alloc/span_pages#0
 std/fs/error Display for FsError.to_string#0
 std/format/format_int#0 [usize]
@@ -629,7 +624,6 @@ std/rt.checked/release#0
 std/encoding.json/impl Serializer for JsonWriter.text#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.list/impl[T] List[T].iter#0 [*std.meta.Inspectable]
-std/encoding.json/impl TextPolicy for TrustedText.trusted#0
 std/rt.memory/impl[T] Buffer[T].new#0 [string]
 std/rt.memory/impl[T] Run[T].remaining#0 [u8]
 std/rt.cycle/clear#0
@@ -889,7 +883,6 @@ std/rt.cycle/push#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
-std/rt.alloc/metadata#0
 std/io/read_to_string#0 [std.fs.File]
 std/io/read_to_string#0.poll
 std/io/read_to_string#0.cancel

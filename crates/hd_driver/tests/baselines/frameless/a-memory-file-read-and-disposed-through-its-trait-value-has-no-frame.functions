@@ -166,7 +166,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/path_windows_internal/prefix#0
 std/rt.alloc/head#0
 std/rt.memory/impl[T] Buffer[T].new#0 [std.collections.map.MapSlot[string, std.time.Timestamp]]
-std/fs/memory_link_hops#0
 std/rt.cycle/sweep#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#0
 std/core/impl[T] Clone for T by Structure.clone#0 [std.fs.StoredFile]
@@ -321,7 +320,6 @@ std/rt.memory/copy_bytes#0
 std/meta/Source.data_member#0 [std.core.CloneSource[std.fs.StoredFile, &()], std.fs.StoredFile, std.time.Timestamp?]
 std/path_parts_internal/impl Cursor.separator#0
 std/core/impl[T < Eq] Eq for T?.eq#0 [usize]
-std/num/impl Num for usize.zero#0
 std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, string]]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.meta.Member, usize]
 std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, u64]]
@@ -515,10 +513,8 @@ std/rt.alloc/init_classes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, u64]
 std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.fs.StoredFile]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
-std/fs/StoredFile.accessed#0
 std/collections.list/impl[T < Clone] List[T].last#0 [string]
 std/path_parts_internal/impl Cursor.next_span#0
-std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/fs/open#0
 std/rt.alloc/grown#0
