@@ -644,25 +644,22 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $probe_range_sort (param $n i32) (result i32) (local $t0 i32) (local $capacity i32) (local $t1 i32) (local $sum i32)
+  (func $probe_range_sort (param $n i32) (result i32) (local $capacity i32) (local $t1 i32) (local $t0 i32) (local $sum i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     ;; ...
     local.get $t0
     i64.const 0
@@ -764,7 +761,7 @@
     ;; (no span)
     local.get $sum
     local.get $t0
-    i32.const 64
+    i32.const 56
     i32.add
     global.set $stack
   )

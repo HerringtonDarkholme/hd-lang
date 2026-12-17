@@ -214,9 +214,8 @@ impl Em<'_, '_, '_> {
     }
 
     /// Gives each local of `slots` (its `Storage::Slot` rows) a slot in the function's
-    /// frame on the local stack (§23.38): a zero count word, as a static
-    /// object's, then the value in its cell's layout, so a count update
-    /// through the slot's address does nothing.
+    /// frame on the local stack (§23.38). A captured or dynamically
+    /// dropped cell keeps its zero count and descriptor words.
     /// With `framed`, the slots are a suspending root's, in its frame
     /// object from `F_SAVED` on, before its save area (#1707).
     pub(super) fn plan_slots(&mut self, slots: &[usize], framed: bool) -> StageResult<()> {
@@ -227,10 +226,22 @@ impl Em<'_, '_, '_> {
         ls.sort_stable();
         let mut size = if framed { crate::task::F_SAVED } else { 0 };
         for l in ls {
-            let at = size + crate::module::HEADER;
+            // An unread stack slot has no drop reader or capture. Storage
+            // requires every address of its storage to be a local frame
+            // reference, which takes no count and can also point into a
+            // field. Only the value needs space, as in a regalloc2 spill.
+            // Keep distinct addresses even for zero-sized values.
+            let bare = !framed
+                && self.loop_slot(l)
+                && self.b.local_flags[l] & local_flags::UNREAD_SLOT != 0;
+            let at = if bare {
+                size
+            } else {
+                size + crate::module::HEADER
+            };
             self.slots.insert(l, at);
             let m = self.cell_mem(l)?;
-            size = (at + m.size).next_multiple_of(8);
+            size = (at + m.size.max(u32::from(bare))).next_multiple_of(8);
         }
         if framed {
             self.susp_slots = size;
@@ -295,19 +306,29 @@ impl Em<'_, '_, '_> {
         Ok(())
     }
 
-    /// A stack slot has the same address and balanced borrows each
-    /// time around a loop. Initialize its header once at frame entry.
+    /// Initialize each remaining unread stack slot header once at frame
+    /// entry. Loop-local unread slots have no header.
     /// cost: one walk in the storage table's local order.
     pub(super) fn init_slot_headers(&mut self, slots: &[usize]) {
         if self.susp_slots == 0 {
             for &l in slots {
                 if self.unread_slot(l)
+                    && !self.loop_slot(l)
                     && let Some(base) = self.frame_base()
                 {
                     self.slot_header(base, self.slots[&l]);
                 }
             }
         }
+    }
+
+    /// A slot materialized inside a loop (including a cold argument
+    /// spill). Use the existing declaration and innermost loop columns.
+    fn loop_slot(&self, l: usize) -> bool {
+        self.cells
+            .get(&l)
+            .and_then(|&i| self.topo.loop_of.get(i as usize))
+            .is_some_and(|&lp| lp != NONE)
     }
 
     fn slot_header(&mut self, base: u32, off: u32) {

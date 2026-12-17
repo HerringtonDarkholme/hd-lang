@@ -1291,40 +1291,22 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $t1 i32) (local $capacity i32) (local $t2 i32)
+  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $t1 i32) (local $capacity i32) (local $t2 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 384
+    i32.const 336
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 384
+    i32.const 336
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=240
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=264
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=288
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=312
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=336
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=360
     block
       ;; ...
       local.get $t0
@@ -1674,7 +1656,7 @@
     local.get $s4
     local.get $t1
     local.get $t0
-    i32.const 384
+    i32.const 336
     i32.add
     global.set $stack
   )

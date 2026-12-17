@@ -164,25 +164,22 @@
     i32.add
     global.set $stack
   )
-  (func $counted (param $n i32) (result i32) (local $t0 i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $counted (param $n i32) (result i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; 58 |     let mut total = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 80
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 80
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     block
       i32.const 0
       local.set $total
@@ -386,7 +383,7 @@
               local.set $t1
     ;; 59 |     for i in 0..n:
               local.get $t0
-              i32.const 32
+              i32.const 24
               i32.add
               local.set $t5
     ;; 60 |         let mut xs: List[string] = ["a"]
@@ -419,9 +416,9 @@
     ;; 59 |     for i in 0..n:
               local.get $t0
               i64.const 0
-              i64.store $heap offset=48
+              i64.store $heap offset=40
               local.get $t0
-              i32.const 56
+              i32.const 48
               i32.add
               local.set $t5
     ;; 60 |         let mut xs: List[string] = ["a"]
@@ -544,7 +541,7 @@
     end
     local.get $total
     local.get $t0
-    i32.const 88
+    i32.const 80
     i32.add
     global.set $stack
   )

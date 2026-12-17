@@ -67,22 +67,22 @@
           local.set $t1
           local.get $t2
           local.get $xs.buffer.ptr
-          i32.store $heap offset=32
+          i32.store $heap offset=24
           local.get $t2
           local.get $alignment
-          i32.store $heap offset=36
+          i32.store $heap offset=28
           local.get $t2
           local.get $xs.len
-          i32.store $heap offset=40
+          i32.store $heap offset=32
           local.get $t2
-          i32.const 32
+          i32.const 24
           i32.add
           local.get $t1
           call $"impl[T] List[T].reserve_for[i64]"
           local.get $t2
-          i32.load $heap offset=32
+          i32.load $heap offset=24
           local.get $t2
-          i32.load $heap offset=36
+          i32.load $heap offset=28
           local.set $alignment
           local.set $xs.buffer.ptr
           i32.const 1

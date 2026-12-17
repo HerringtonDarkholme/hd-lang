@@ -21,26 +21,20 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 104
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 104
     i32.sub
     local.tee $t0
     global.set $stack
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=96
     block
       block
         local.get $t1
@@ -153,22 +147,22 @@
           local.set $t3
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=80
+          i32.store $heap offset=72
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=84
+          i32.store $heap offset=76
           local.get $t0
           local.get $t2
-          i32.store $heap offset=88
+          i32.store $heap offset=80
           local.get $t0
-          i32.const 80
+          i32.const 72
           i32.add
           local.get $t3
           call $"impl[T] List[T].reserve_for[bool]"
           local.get $t0
-          i32.load $heap offset=80
+          i32.load $heap offset=72
           local.get $t0
-          i32.load $heap offset=84
+          i32.load $heap offset=76
           local.set $capacity'1
           local.set $alignment
         end
@@ -329,22 +323,22 @@
           local.set $t2
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=104
+          i32.store $heap offset=88
           local.get $t0
           local.get $capacity'3
-          i32.store $heap offset=108
+          i32.store $heap offset=92
           local.get $t0
           local.get $t5
-          i32.store $heap offset=112
+          i32.store $heap offset=96
           local.get $t0
-          i32.const 104
+          i32.const 88
           i32.add
           local.get $t2
           call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
-          i32.load $heap offset=104
+          i32.load $heap offset=88
           local.get $t0
-          i32.load $heap offset=108
+          i32.load $heap offset=92
           local.set $capacity'3
           local.set $capacity'1
         end
@@ -512,7 +506,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 120
+    i32.const 104
     i32.add
     global.set $stack
     return_call $"println[usize]"

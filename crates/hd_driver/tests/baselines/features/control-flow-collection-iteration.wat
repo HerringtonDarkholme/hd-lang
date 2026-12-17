@@ -11,25 +11,22 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32 i32 i32) (local $t0 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32)
+  (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32)
     ;; 19 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 112
+    i32.const 104
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 112
+    i32.const 104
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=88
     i32.const 4
     local.set $alignment
     block
@@ -132,22 +129,22 @@
           local.set $m.used
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=96
+          i32.store $heap offset=88
           local.get $t0
           local.get $out.buffer.capacity
-          i32.store $heap offset=100
+          i32.store $heap offset=92
           local.get $t0
           local.get $out.len
-          i32.store $heap offset=104
+          i32.store $heap offset=96
           local.get $t0
-          i32.const 96
+          i32.const 88
           i32.add
           local.get $m.used
           call $"impl[T] List[T].reserve_for[string]"
           local.get $t0
-          i32.load $heap offset=96
+          i32.load $heap offset=88
           local.get $t0
-          i32.load $heap offset=100
+          i32.load $heap offset=92
           local.set $out.buffer.capacity
           local.set $alignment
         end
@@ -193,7 +190,7 @@
     local.get $out.len
     ;; 19 |     let mut out: List[string] = []
     local.get $t0
-    i32.const 112
+    i32.const 104
     i32.add
     global.set $stack
   )

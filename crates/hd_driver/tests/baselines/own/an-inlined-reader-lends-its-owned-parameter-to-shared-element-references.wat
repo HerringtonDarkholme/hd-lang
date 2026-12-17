@@ -327,25 +327,22 @@
     i32.add
     global.set $stack
   )
-  (func $twice (param $n i32) (param $self'1 i32) (param $self'2 i32) (result i32) (local $t0 i32) (local $xs i32) (local $at i32) (local $t3 i32) (local $t4 i32) (local $self'3 i32) (local $self'4 i32) (local $t1 i64) (local $t2 i64) (local $self'5 i32)
+  (func $twice (param $n i32) (param $self'1 i32) (param $self'2 i32) (result i32) (local $xs i32) (local $t0 i32) (local $at i32) (local $t3 i32) (local $t4 i32) (local $self'3 i32) (local $self'4 i32) (local $t1 i64) (local $t2 i64) (local $self'5 i32)
     ;; 59 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 112
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 112
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -392,9 +389,9 @@
           local.set $self'3
           local.get $t0
           i64.const 0
-          i64.store $heap offset=96
+          i64.store $heap offset=88
           local.get $t0
-          i32.const 104
+          i32.const 96
           i32.add
           local.set $self'4
           local.get $self'4
@@ -543,7 +540,7 @@
               local.set $t3
               local.set $t4
               local.get $t0
-              i32.const 80
+              i32.const 72
               i32.add
               local.set $self'5
               local.get $self'5
@@ -762,7 +759,7 @@
     end
     local.get $n
     local.get $t0
-    i32.const 120
+    i32.const 112
     i32.add
     global.set $stack
   )
