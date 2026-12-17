@@ -1,0 +1,38 @@
+# @dump: wat
+# @build: wasmtime release program
+# Release (#3180): `Node.walk` is called on a `*mut Node`, which its call
+# loans exclusively, and through a `&mut Node` parameter whose caller
+# lends a list element, which no loan holds. So `walk_first` calls the
+# plain `walk`, which retains each child around its calls, and `run`
+# calls the exclusive copy, which borrows them.
+struct Node:
+    n: i64
+    left: (*mut Node)?
+    right: (*mut Node)?
+
+# subject
+impl Node:
+    fn walk(&mut self) -> void:
+        let .Some(left) = self.left else:
+            self.n = 1
+            return
+        let .Some(right) = self.right else: return
+        left.walk()
+        right.walk()
+        self.n = left.n + right.n
+
+fn leaf() -> *mut Node:
+    box(Node { n: 0, left: .None, right: .None })
+
+fn walk_first(node: &mut Node) -> void:
+    node.walk()
+
+fn run(nodes: List[Node]) -> i64:
+    let mut nodes = nodes
+    walk_first(&mut nodes[0])
+    t := box(Node { n: 0, left: .Some(leaf()), right: .Some(leaf()) })
+    t.walk()
+    nodes[0].n + t.n
+
+pub fn main() -> void:
+    _ := run([Node { n: 0, left: .Some(leaf()), right: .Some(leaf()) }])

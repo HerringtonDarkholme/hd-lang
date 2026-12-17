@@ -1,0 +1,36 @@
+# @dump: wat
+# @build: wasmtime release program
+# Release (#3180): every call of `Node.walk` passes a `*mut Node`
+# receiver, which its call loans exclusively, as a trait slot's (#2948).
+# So each runs `walk`'s exclusive copy: the bindings `left` and `right`
+# borrow `self.left` and `self.right` across both calls, with no `retain`
+# or `rt:release_ref`.
+struct Node:
+    n: i64
+    left: (*mut Node)?
+    right: (*mut Node)?
+
+# subject
+impl Node:
+    fn walk(&mut self) -> void:
+        let .Some(left) = self.left else:
+            self.n = 1
+            return
+        let .Some(right) = self.right else: return
+        left.walk()
+        right.walk()
+        self.n = left.n + right.n
+
+fn tree(depth: i32) -> *mut Node:
+    if depth > 0:
+        box(Node { n: 0, left: .Some(tree(depth - 1)), right: .Some(tree(depth - 1)) })
+    else:
+        box(Node { n: 0, left: .None, right: .None })
+
+fn run(depth: i32) -> i64:
+    t := tree(depth)
+    t.walk()
+    t.n
+
+pub fn main() -> void:
+    _ := run(3)
