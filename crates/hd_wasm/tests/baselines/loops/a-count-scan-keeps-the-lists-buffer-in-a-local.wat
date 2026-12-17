@@ -9,25 +9,22 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $top (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $best i32) (local $min_tags i32)
+  (func $top (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $best i32) (local $min_tags i32)
     ;; 12 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     block
       block
         local.get $t1
@@ -190,22 +187,22 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=48
+          i32.store $heap offset=40
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=52
+          i32.store $heap offset=44
           local.get $t0
           local.get $t2
-          i32.store $heap offset=56
+          i32.store $heap offset=48
           local.get $t0
-          i32.const 48
+          i32.const 40
           i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[u8]"
           local.get $t0
-          i32.load $heap offset=48
+          i32.load $heap offset=40
           local.get $t0
-          i32.load $heap offset=52
+          i32.load $heap offset=44
           local.set $capacity'1
           local.set $alignment
         end
@@ -378,7 +375,7 @@
     local.get $best
     ;; 12 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
-    i32.const 64
+    i32.const 56
     i32.add
     global.set $stack
   )

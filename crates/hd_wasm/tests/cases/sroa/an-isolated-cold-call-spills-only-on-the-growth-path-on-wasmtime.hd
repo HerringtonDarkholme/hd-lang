@@ -3,8 +3,8 @@
 # #3159: the loop has one builder and no other returning call.
 # Keep the fields in locals across its back edge. Only the growth
 # path materializes the address for the cold call to reserve_for.
-# The frame header is initialized once. Moving the fields back needs
-# neither flag writes nor payload clearing.
+# #3199: Save only the fields. No frame header initialization, flag
+# writes or payload clearing are needed for this loop-local spill.
 
 fn build(n: i64) -> List[i64]:
     let mut xs: List[i64] = List::[i64].new()

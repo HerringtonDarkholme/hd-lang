@@ -16,25 +16,22 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $sieve (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $count i32)
+  (func $sieve (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $count i32)
     ;; 14 |     let mut flags = [for _ in 0..n => true]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       block
         local.get $t1
@@ -197,22 +194,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[bool]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -382,29 +377,26 @@
     i32.sub
     ;; 14 |     let mut flags = [for _ in 0..n => true]
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )
-  (func $squares (param $n i32) (result i32) (local $t0 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $xs.len i32) (local $t1 i32) (local $t2 i32) (local $value i32) (local $s i32) (local $j i32)
+  (func $squares (param $n i32) (result i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $xs.len i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $xs i32) (local $s i32) (local $j i32)
     ;; 40 |     let mut xs: List[usize] = List::with_capacity(n)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
-    local.tee $t0
+    local.tee $xs
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $n
     local.set $capacity
     i32.const 4
@@ -449,19 +441,19 @@
     local.get $n
     local.set $capacity
     i32.const 1
-    local.set $t1
+    local.set $t0
     ;; 41 |     for k in 0..n:
     block
       loop
-        local.get $t2
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t2
+        local.get $t1
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t1
     ;; 42 |         xs.push(k * k)
         local.get $value
         local.get $value
@@ -488,29 +480,27 @@
           local.get $xs.len
           i32.const 1
           i32.add
-          local.set $t1
-          local.get $t0
+          local.set $t0
+          local.get $xs
           local.get $alignment
-          i32.store $heap offset=8
-          local.get $t0
+          i32.store $heap
+          local.get $xs
           local.get $capacity
-          i32.store $heap offset=12
-          local.get $t0
+          i32.store $heap offset=4
+          local.get $xs
           local.get $xs.len
-          i32.store $heap offset=16
+          i32.store $heap offset=8
+          local.get $xs
           local.get $t0
-          i32.const 8
-          i32.add
-          local.get $t1
           call $"impl[T] List[T].reserve_for[usize]"
-          local.get $t0
-          i32.load $heap offset=8
-          local.get $t0
-          i32.load $heap offset=12
+          local.get $xs
+          i32.load $heap
+          local.get $xs
+          i32.load $heap offset=4
           local.set $capacity
           local.set $alignment
           i32.const 1
-          local.set $t1
+          local.set $t0
         end
         local.get $alignment
         local.get $xs.len
@@ -599,7 +589,7 @@
       end
     end
     ;; 40 |     let mut xs: List[usize] = List::with_capacity(n)
-    local.get $t1
+    local.get $t0
     if
       local.get $alignment
       local.get $capacity
@@ -609,30 +599,27 @@
     ;; 48 |     s
     local.get $s
     ;; 40 |     let mut xs: List[usize] = List::with_capacity(n)
-    local.get $t0
-    i32.const 24
+    local.get $xs
+    i32.const 16
     i32.add
     global.set $stack
   )
-  (func $drained (param $posts.buffer.ptr i32) (param $posts.buffer.capacity i32) (param $posts.len i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t3 i32) (local $s i32)
+  (func $drained (param $posts.buffer.ptr i32) (param $posts.buffer.capacity i32) (param $posts.len i32) (result i32) (local $t2 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t3 i32) (local $t0 i32) (local $s i32)
     ;; 30 |     n := posts.len()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     ;; 31 |     let mut counts = [for _ in 0..n => 1]
     i32.const 0
     ;; 30 |     n := posts.len()
@@ -747,22 +734,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t3
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[usize]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -916,7 +901,7 @@
     local.get $s
     ;; 30 |     n := posts.len()
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )

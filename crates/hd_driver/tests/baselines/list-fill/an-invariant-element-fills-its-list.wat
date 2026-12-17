@@ -26,25 +26,22 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $zeros (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32)
+  (func $zeros (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 33 |     [for _ in 0..n => 0.0]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 0
     local.set $t1
     block
@@ -211,22 +208,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[Shade]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -248,29 +243,26 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )
-  (func $bytes (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32)
+  (func $bytes (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 21 |     [for _ in 0..n => 7]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 0
     local.set $t1
     block
@@ -437,22 +429,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[bool]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -472,7 +462,7 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )
@@ -762,25 +752,22 @@
     global.set $stack
     return_call $"println[usize]"
   )
-  (func $shades (param $n i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32)
+  (func $shades (param $n i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 45 |     [for _ in 0..n => .Named(s)]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 0
     local.set $t1
     block
@@ -899,22 +886,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[Shade]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -940,29 +925,26 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )
-  (func $halves (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $bytes i64) (local $t2 i32)
+  (func $halves (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $bytes i64) (local $t2 i32) (local $t0 i32)
     ;; 36 |     [for x in xs => 0.5]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     i32.const 0
@@ -1047,22 +1029,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[Shade]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -1089,29 +1069,26 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )
-  (func $names (param $n i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32)
+  (func $names (param $n i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 39 |     [for _ in 0..n => s]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 0
     local.set $t1
     block
@@ -1223,22 +1200,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[Shade]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -1272,29 +1247,26 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )
-  (func $wide (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32)
+  (func $wide (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 30 |     [for _ in 0..n => 1_099_511_627_776]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 0
     local.set $t1
     block
@@ -1406,22 +1378,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[Shade]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -1443,29 +1413,26 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )
-  (func $plains (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32)
+  (func $plains (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 48 |     [for _ in 0..n => .Plain]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 0
     local.set $t1
     block
@@ -1579,22 +1546,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[Shade]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -1620,29 +1585,26 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )
-  (func $flags (param $n i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32)
+  (func $flags (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 18 |     [for _ in 0..n => true]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 0
     local.set $t1
     block
@@ -1809,22 +1771,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[bool]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -1844,29 +1804,26 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )
-  (func $points (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $bytes i64) (local $t2 i32)
+  (func $points (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $bytes i64) (local $t2 i32) (local $t0 i32)
     ;; 42 |     [for _ in xs => Point { x: 7, label: s }]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     i32.const 0
@@ -1960,22 +1917,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[Point]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -2016,7 +1971,7 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )
@@ -2025,20 +1980,17 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -2159,22 +2111,22 @@
               local.set $t2
               local.get $t0
               local.get $xs.len
-              i32.store $heap offset=56
+              i32.store $heap offset=48
               local.get $t0
               local.get $xs.buffer.ptr
-              i32.store $heap offset=60
+              i32.store $heap offset=52
               local.get $t0
               local.get $t1
-              i32.store $heap offset=64
+              i32.store $heap offset=56
               local.get $t0
-              i32.const 56
+              i32.const 48
               i32.add
               local.get $t2
               call $"impl[T] List[T].reserve_for[i32]"
               local.get $t0
-              i32.load $heap offset=56
+              i32.load $heap offset=48
               local.get $t0
-              i32.load $heap offset=60
+              i32.load $heap offset=52
               local.set $xs.buffer.ptr
               local.set $xs.len
             end
@@ -2211,29 +2163,26 @@
     local.get $xs.buffer.ptr
     local.get $t1
     local.get $t0
-    i32.const 72
+    i32.const 64
     i32.add
     global.set $stack
   )
-  (func $ones (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32)
+  (func $ones (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32)
     ;; 24 |     [for _ in 0..xs.len() => -1]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 0
     local.set $t1
     block
@@ -2400,22 +2349,20 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=8
+          i32.store $heap
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=12
+          i32.store $heap offset=4
           local.get $t0
           local.get $t2
-          i32.store $heap offset=16
+          i32.store $heap offset=8
           local.get $t0
-          i32.const 8
-          i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
-          i32.load $heap offset=8
+          i32.load $heap
           local.get $t0
-          i32.load $heap offset=12
+          i32.load $heap offset=4
           local.set $capacity'1
           local.set $alignment
         end
@@ -2441,7 +2388,7 @@
     local.get $capacity'1
     local.get $t2
     local.get $t0
-    i32.const 24
+    i32.const 16 ;; &"heap-exhausted"
     i32.add
     global.set $stack
   )

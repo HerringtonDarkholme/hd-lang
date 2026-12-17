@@ -508,7 +508,7 @@
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $probe_changed (param $n i32) (result i32) (local $t0 i32) (local $capacity i32) (local $t1 i32) (local $sum i32)
+  (func $probe_changed (param $n i32) (result i32) (local $capacity i32) (local $t1 i32) (local $t0 i32) (local $sum i32)
     ;; ...
     ;; 15 |     for i in 0..n:
     i32.const 0

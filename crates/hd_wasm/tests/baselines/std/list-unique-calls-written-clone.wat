@@ -11,25 +11,22 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"impl[T < Clone & Eq & Hash] List[T].unique[Token]" (param $t7 i32) (result i32 i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t8 i32) (local $t9 i32)
+  (func $"impl[T < Clone & Eq & Hash] List[T].unique[Token]" (param $t7 i32) (result i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 104
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 104
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=80
     i32.const 0
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]"
@@ -149,22 +146,22 @@
                 local.set $t5
                 local.get $t0
                 local.get $t2
-                i32.store $heap offset=88
+                i32.store $heap offset=80
                 local.get $t0
                 local.get $t8
-                i32.store $heap offset=92
+                i32.store $heap offset=84
                 local.get $t0
                 local.get $t9
-                i32.store $heap offset=96
+                i32.store $heap offset=88
                 local.get $t0
-                i32.const 88
+                i32.const 80
                 i32.add
                 local.get $t5
                 call $"impl[T] List[T].reserve_for[Token]"
                 local.get $t0
-                i32.load $heap offset=88
+                i32.load $heap offset=80
                 local.get $t0
-                i32.load $heap offset=92
+                i32.load $heap offset=84
                 local.set $t8
                 local.set $t2
               end
@@ -194,7 +191,7 @@
     local.get $t8
     local.get $t9
     local.get $t0
-    i32.const 104
+    i32.const 96
     i32.add
     global.set $stack
   )
