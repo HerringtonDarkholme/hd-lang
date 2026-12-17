@@ -3906,32 +3906,25 @@ impl StreamReader:
         if self.inline_object(at).is_some():
             self.store_inline(at, .None)
         if at < self.kinds.len():
+            # Save the old frame in undo order before reusing any slot.
             if at < self.frame_limit:
                 self.trail.push(.Kinds(at, self.kinds[at]))
-            self.kinds[at] = kind
-            if at < self.frame_limit:
                 self.trail.push(.Firsts(at, self.firsts[at]))
-            self.firsts[at] = true
-            if at < self.frame_limit:
                 self.trail.push(.Counts(at, self.counts[at]))
-            self.counts[at] = 0
-            if at < self.frame_limit:
                 self.trail.push(.Steps(at, self.steps[at]))
-            self.steps[at] = -1
-            if at < self.frame_limit:
                 self.trail.push(.Names(at, self.names[at]))
-            self.names[at] = ""
-            if at < self.frame_limit:
                 self.trail.push(.Variants(at, self.variants[at]))
-            self.variants[at] = ""
-            if at < self.frame_limit:
                 self.trail.push(.Arities(at, self.arities[at]))
-            self.arities[at] = 0
-            if at < self.frame_limit:
                 self.trail.push(.FrameTables(at, self.frame_tables[at]))
-            self.frame_tables[at] = no_offset()
-            if at < self.frame_limit:
                 self.trail.push(.TagAts(at, self.tag_ats[at]))
+            self.kinds[at] = kind
+            self.firsts[at] = true
+            self.counts[at] = 0
+            self.steps[at] = -1
+            self.names[at] = ""
+            self.variants[at] = ""
+            self.arities[at] = 0
+            self.frame_tables[at] = no_offset()
             self.tag_ats[at] = no_offset()
         else:
             self.kinds.push(kind)
@@ -4002,15 +3995,19 @@ impl StreamReader:
             self.pass_value()?
         .Ok(())
 
-    # The comma before every member or item of frame `top` but its first.
-    fn next_slot(&mut self, top: usize) -> Result[void, JsonError]:
-        self.settle()?
+    # Callers settle any pending value and check for the closing delimiter
+    # first. Reuse that byte for the comma without scanning whitespace twice.
+    @inline(.Always)
+    fn begin_slot(&mut self, top: usize, byte: u8) -> Result[void, JsonError]:
         if self.firsts[top]:
             if top < self.frame_limit:
-                self.trail.push(.Firsts(top, self.firsts[top]))
+                self.trail.push(.Firsts(top, true))
             self.firsts[top] = false
-            return .Ok(())
-        self.expect(44)
+        else if byte == 44:
+            self.parser.at += 1
+        else:
+            return .Err(self.unexpected())
+        .Ok(())
 
     # The quote offset of frame `top`'s next key, with the cursor after the
     # key's closing quote, or `.None` at the closing brace. It passes over
@@ -4019,9 +4016,10 @@ impl StreamReader:
     fn next_quote(&mut self, top: usize) -> Result[usize?, JsonError]:
         while true:
             self.settle()?
-            if self.byte() == 125:
+            byte := self.byte()
+            if byte == 125:
                 return .Ok(.None)
-            self.next_slot(top)?
+            self.begin_slot(top, byte)?
             if self.byte() != 34:
                 return .Err(self.unexpected())
             quote := self.parser.at
@@ -4278,11 +4276,12 @@ impl StreamReader:
         start := self.parser.at
         let first = true
         while true:
-            if self.byte() == 125:
+            byte := self.byte()
+            if byte == 125:
                 self.at_key(top, self.tags[top])
                 self.absent = true
                 return .Err(self.fail("variant tag"))
-            self.next_slot(top)?
+            self.begin_slot(top, byte)?
             if self.byte() != 34:
                 return .Err(self.unexpected())
             quote := self.parser.at
@@ -4311,9 +4310,10 @@ impl StreamReader:
         let content = no_offset()
         let first = true
         while true:
-            if self.byte() == 125:
+            byte := self.byte()
+            if byte == 125:
                 break
-            self.next_slot(top)?
+            self.begin_slot(top, byte)?
             if self.byte() != 34:
                 return .Err(self.unexpected())
             quote := self.parser.at
@@ -4589,19 +4589,21 @@ impl Deserializer for StreamReader:
                 self.end_variant()?
                 return .Ok(false)
         self.settle()?
-        if self.byte() == 93:
+        byte := self.byte()
+        if byte == 93:
             if !list:
                 return .Err(self.tuple_error(top))
-            self.close(93)?
+            self.parser.at += 1
+            self.nest -= 1
             self.open = top
             return .Ok(false)
-        self.next_slot(top)?
+        self.begin_slot(top, byte)?
+        count := self.counts[top]
         if top < self.frame_limit:
             self.trail.push(.Steps(top, self.steps[top]))
-        self.steps[top] = i64(self.counts[top])
-        if top < self.frame_limit:
-            self.trail.push(.Counts(top, self.counts[top]))
-        self.counts[top] = self.counts[top] + 1
+            self.trail.push(.Counts(top, count))
+        self.steps[top] = i64(count)
+        self.counts[top] = count + 1
         self.pending = true
         .Ok(true)
 
@@ -4775,6 +4777,14 @@ impl Deserializer for StreamReader:
             _ =>
                 if !self.record_frame(top)?:
                     return .Ok(.None)
+        # A closing brace without a pending value needs neither key lookup
+        # nor a frame change. The record close still consumes the brace.
+        if (
+            !self.pending
+            && self.parser.at < self.parser.size
+            && bytes_at(self.parser.text, self.parser.at) == 125
+        ):
+            return .Ok(.None)
         if self.take_expected(top, members, facts.items.is_empty(), guess):
             # A hit has no frame to undo and no name overrides.
             self.steps[top] = -1
@@ -4860,9 +4870,10 @@ impl Deserializer for StreamReader:
             .Items =>
                 while true:
                     self.settle()?
-                    if self.byte() == 93:
+                    byte := self.byte()
+                    if byte == 93:
                         break
-                    self.next_slot(top)?
+                    self.begin_slot(top, byte)?
                     self.pass_value()?
                 self.close(93)?
             .Entries => self.close_record(top)?
