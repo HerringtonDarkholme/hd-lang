@@ -2,6 +2,8 @@
 
 `Map`, a uniquely owned hash map whose values may be non-copyable.
 
+## Structs
+
 - [`Map`](#Map): A uniquely owned hash map whose values may be non-copyable.
 - [`MapIter`](#MapIter): A cursor that borrows a `Map` and yields its keys and value references.
 - [`MapIterMut`](#MapIterMut): A cursor that borrows a `Map` mutably and yields its keys and writable value references.

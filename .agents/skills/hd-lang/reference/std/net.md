@@ -2,20 +2,31 @@
 
 Networking: the host capability `Net`, socket traits, and scripted test providers.
 
-- [`NetError`](#NetError): Every failure of a lookup or a socket, as one error enum.
-- [`Net`](#Net): The host capability trait: DNS lookup, TCP, and UDP.
-- [`lookup`](#lookup): Resolves `host` through the covering `Net` provider.
-- [`connect`](#connect): Connects through the covering `Net` provider.
-- [`listen`](#listen): Listens through the covering `Net` provider.
-- [`bind_udp`](#bind_udp): Binds a UDP socket through the covering `Net` provider.
-- [`TcpStream`](#TcpStream): A TCP stream: a closable handle that a `using!` binding disposes.
-- [`TcpListener`](#TcpListener): A TCP listener: a closable handle that a `using!` binding disposes.
+## Structs
+
 - [`Datagram`](#Datagram): One UDP datagram with its sender.
-- [`UdpSocket`](#UdpSocket): A UDP socket: a closable handle that a `using!` binding disposes.
 - [`ScriptedStream`](#ScriptedStream): A scripted TCP stream: it returns its chunks in order and records what is written.
 - [`ScriptedListener`](#ScriptedListener): A scripted TCP listener: it accepts its streams in order.
 - [`ScriptedUdp`](#ScriptedUdp): A scripted UDP socket: it receives its datagrams in order and records what is sent.
 - [`ScriptedNet`](#ScriptedNet): The deterministic `Net` provider: it answers from what the test added, records every call, and opens no socket.
+
+## Enums
+
+- [`NetError`](#NetError): Every failure of a lookup or a socket, as one error enum.
+
+## Traits
+
+- [`Net`](#Net): The host capability trait: DNS lookup, TCP, and UDP.
+- [`TcpStream`](#TcpStream): A TCP stream: a closable handle that a `using!` binding disposes.
+- [`TcpListener`](#TcpListener): A TCP listener: a closable handle that a `using!` binding disposes.
+- [`UdpSocket`](#UdpSocket): A UDP socket: a closable handle that a `using!` binding disposes.
+
+## Functions
+
+- [`lookup`](#lookup): Resolves `host` through the covering `Net` provider.
+- [`connect`](#connect): Connects through the covering `Net` provider.
+- [`listen`](#listen): Listens through the covering `Net` provider.
+- [`bind_udp`](#bind_udp): Binds a UDP socket through the covering `Net` provider.
 
 <a id="NetError"></a>
 ## `NetError`

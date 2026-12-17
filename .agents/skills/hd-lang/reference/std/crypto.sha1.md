@@ -2,8 +2,13 @@
 
 The SHA-1 digest of bytes, per FIPS 180-4.
 
-- [`sha1`](#sha1): The 20-byte SHA-1 (FIPS 180-4) digest of `bytes`.
+## Structs
+
 - [`Sha1`](#Sha1): A SHA-1 computation fed in pieces: `update` adds bytes and `finish` returns the digest.
+
+## Functions
+
+- [`sha1`](#sha1): The 20-byte SHA-1 (FIPS 180-4) digest of `bytes`.
 
 <a id="sha1"></a>
 ## `sha1`

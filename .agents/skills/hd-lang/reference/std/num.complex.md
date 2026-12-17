@@ -1,6 +1,11 @@
 # Module `std.num.complex`
 
+## Structs
+
 - [`Complex`](#Complex): A complex number with real and imaginary components.
+
+## Functions
+
 - [`i`](#i): The imaginary literal suffix: 2i is a Complex[f64] with real part zero.
 
 <a id="Complex"></a>

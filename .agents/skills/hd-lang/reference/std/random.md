@@ -2,10 +2,18 @@
 
 Random numbers: the host capability `Random` and its deterministic provider.
 
-- [`Random`](#Random): The host capability to fill bytes from the system random source.
-- [`fill`](#fill): `count` random bytes of the covering `Random` provider.
+## Structs
+
 - [`SeededRandom`](#SeededRandom): The deterministic `Random` provider: a seeded generator for tests, with no host access.
 - [`Rng`](#Rng): A random generator: seeded, so its draws repeat for one seed.
+
+## Traits
+
+- [`Random`](#Random): The host capability to fill bytes from the system random source.
+
+## Functions
+
+- [`fill`](#fill): `count` random bytes of the covering `Random` provider.
 - [`rng`](#rng): Returns a generator seeded from the `Random` provider that covers the call.
 
 <a id="Random"></a>

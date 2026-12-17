@@ -1,11 +1,11 @@
-//! The re-export index (`cli.doc.reexport`, `module.pub-use.identity`):
+//! The re-export index (`cli.doc.reexport.summary`, `module.pub-use.identity`):
 //! each module's `pub use` names, read once per command through
 //! `hd_resolve::use_decls`, and the declaration a public name reaches.
 //! Item lookup, links and module pages all follow it, so a module's names
 //! are its own declarations and its re-exports, never its child modules'
 //! items. Precedent: rustdoc inlines a `pub use` of a private item and
 //! lists the others under "Re-exports"; hd inlines none, and lists every
-//! re-export with a link and no copied signature or doc.
+//! re-export under the kind of its target, with its summary.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -13,19 +13,30 @@ use std::rc::Rc;
 use hd_base::{FileId, HashMap, HashSet};
 use hd_resolve::{Src, use_decls};
 
-use crate::{Package, items, module_path};
+use crate::{Package, items, module_path, stdref};
+
+#[derive(Default)]
+struct Descriptions {
+    module: String,
+    summaries: HashMap<String, (&'static str, String)>,
+    references: stdref::References,
+}
 
 /// One module's declared names, its re-exports in source order (public
 /// name, module, name as written), and each public name's index.
 type Facts = (HashSet<String>, Vec<Export>, HashMap<String, usize>);
+type Target = (String, String);
 type Export = (String, String, String);
 
 /// The modules of one command by full path (`shop.text`, `std.url`), and
 /// the facts read from each so far.
 pub(crate) struct Exports<'a> {
     texts: HashMap<String, &'a str>,
+    descriptions: RefCell<HashMap<String, Descriptions>>,
+    expand: Option<&'a dyn Fn(&str) -> String>,
     root: &'a str,
     deps: &'a [(String, String)],
+    resolved: RefCell<HashMap<Target, Option<Target>>>,
     read: RefCell<HashMap<String, Rc<Facts>>>,
 }
 
@@ -45,9 +56,65 @@ impl<'a> Exports<'a> {
         Self {
             texts: package.chain(std).collect(),
             root: p.root,
+            expand: p.documentation,
+            descriptions: RefCell::default(),
             deps: p.deps,
             read: RefCell::default(),
+            resolved: RefCell::default(),
         }
+    }
+
+    /// Cost: one parse and linear indexing per target module per command.
+    /// Index each target module once, even for a facade with many aliases
+    /// or a common std type used in every signature.
+    fn describe<T>(&self, module: &str, get: impl FnOnce(&Descriptions) -> Option<T>) -> Option<T> {
+        let mut cache = self.descriptions.borrow_mut();
+        if let Some(d) = cache.get(module) {
+            return get(d);
+        }
+        let text = *self.texts.get(module)?;
+        let std = module.split('.').next() == Some("std");
+        let parse = hd_syntax::parse(text.as_bytes());
+        let items = items::items(text, &parse, false, std);
+        let summary = |doc: String| match self.expand {
+            Some(expand) if !std => crate::summary(&expand(&doc)),
+            _ => crate::summary(&doc),
+        };
+        let mut d = Descriptions {
+            module: summary(hd_syntax::module_doc_text(text, &parse.tokens)),
+            ..Default::default()
+        };
+        if std {
+            d.references = stdref::References::new(&items);
+        }
+        for it in items {
+            let s = it.section;
+            d.summaries.insert(
+                s.anchor,
+                (crate::kind_of(&s.signature.text).1, summary(s.doc)),
+            );
+        }
+        let result = get(&d);
+        cache.insert(module.to_owned(), d);
+        result
+    }
+
+    pub(crate) fn summary(&self, module: &str, name: &str) -> Option<(&'static str, String)> {
+        self.describe(module, |d| d.summaries.get(name).cloned())
+    }
+
+    pub(crate) fn reference(&self, module: &str, name: &str) -> Option<String> {
+        let (home, local) = self
+            .resolve_item(module, name)
+            .unwrap_or_else(|| (module.to_owned(), name.to_owned()));
+        // Only a known item can fall back to the facade's reference.
+        let target = self.describe(&home, |d| {
+            d.references
+                .names
+                .get(&local)
+                .map(|url| url.clone().or_else(|| d.references.module.clone()))
+        })?;
+        target.or_else(|| self.describe(module, |d| d.references.module.clone()))
     }
 
     /// The facts of `module`, parsed at its first use; `None` without its
@@ -107,21 +174,35 @@ impl<'a> Exports<'a> {
     pub(crate) fn resolve(&self, module: &str, name: &str) -> Option<(String, String)> {
         let mut at = (module.to_owned(), name.to_owned());
         let mut seen = HashSet::default();
-        loop {
-            let facts = self.facts(&at.0)?;
+        // Cost: compress the path so all signatures and summaries together
+        // walk each alias edge at most once, including missing targets.
+        let mut resolved = self.resolved.borrow_mut();
+        let target = loop {
+            if let Some(hit) = resolved.get(&at) {
+                break hit.clone();
+            }
+            let Some(facts) = self.facts(&at.0) else {
+                break None;
+            };
             if facts.0.contains(&at.1) {
-                return Some(at);
+                break Some(at);
             }
             if self.texts.contains_key(&format!("{}.{}", at.0, at.1)) {
-                return None;
+                break None;
             }
-            let e = &facts.1[*facts.2.get(&at.1)?];
-            let next = (e.1.clone(), e.2.clone());
+            let Some(&index) = facts.2.get(&at.1) else {
+                break None;
+            };
+            let e = &facts.1[index];
             if !seen.insert(at) {
-                return None;
+                break None;
             }
-            at = next;
+            at = (e.1.clone(), e.2.clone());
+        };
+        for alias in seen {
+            resolved.insert(alias, target.clone());
         }
+        target
     }
 
     /// `resolve` for `name` or `Type.name`: the declaring module, and the
@@ -135,6 +216,28 @@ impl<'a> Exports<'a> {
             m,
             tail.map_or_else(|| name.clone(), |t| format!("{name}.{t}")),
         ))
+    }
+
+    /// A module exposed by its parent has its own page, no item anchor.
+    pub(crate) fn modules(&self, module: &str) -> Vec<(String, String, String)> {
+        let Some(facts) = self.facts(module) else {
+            return Vec::new();
+        };
+        if module.split('.').next() == Some("std") {
+            // The std reference lists items, with no package pages for children.
+            return Vec::new();
+        }
+        let mut modules = Vec::new();
+        for (public, parent, name) in &facts.1 {
+            if parent != module {
+                continue;
+            }
+            let path = format!("{parent}.{name}");
+            if let Some(summary) = self.describe(&path, |d| Some(d.module.clone())) {
+                modules.push((public.clone(), path, summary));
+            }
+        }
+        modules
     }
 
     /// The items `module` re-exports, in source order: each public name

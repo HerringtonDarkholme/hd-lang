@@ -2,8 +2,13 @@
 
 The SHA-512 hash of bytes, per FIPS 180-4.
 
-- [`sha512`](#sha512): The 64-byte SHA-512 digest of bytes, as FIPS 180-4 defines it.
+## Structs
+
 - [`Sha512`](#Sha512): A SHA-512 computation that accepts its message in chunks.
+
+## Functions
+
+- [`sha512`](#sha512): The 64-byte SHA-512 digest of bytes, as FIPS 180-4 defines it.
 
 <a id="sha512"></a>
 ## `sha512`

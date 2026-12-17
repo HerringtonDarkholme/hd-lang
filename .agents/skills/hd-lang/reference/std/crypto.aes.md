@@ -2,8 +2,13 @@
 
 The AES block cipher, in constant time.
 
-- [`AesError`](#AesError): Why an AES key was rejected.
+## Structs
+
 - [`Aes`](#Aes): An immutable expanded AES key for encryption and decryption.
+
+## Enums
+
+- [`AesError`](#AesError): Why an AES key was rejected.
 
 <a id="AesError"></a>
 ## `AesError`

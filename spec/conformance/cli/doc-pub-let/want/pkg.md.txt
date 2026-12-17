@@ -2,6 +2,8 @@
 
 Fixed values of the shop.
 
+## Constants
+
 - [`ANSWER`](#ANSWER): The answer to every question.
 - [`SEPARATOR`](#SEPARATOR): The separator between path segments.
 

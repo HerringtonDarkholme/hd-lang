@@ -1,6 +1,7 @@
 ## The shop's public face: its names come from the modules below.
 
-pub use pkg.inner.{Thing, make as build}
+pub use pkg.{inner}
+pub use pkg.inner.{Thing, make as build, Label}
 pub use pkg.mid.{Deep as Chained}
 
 ## Counts the things.

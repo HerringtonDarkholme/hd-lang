@@ -2,13 +2,21 @@
 
 Hashing: `Hash`, `Hasher`, `DefaultHasher`, and checksums.
 
+## Structs
+
 - [`Fnv1a`](#Fnv1a): A hasher computing 64-bit FNV-1a over the bytes written to it.
-- [`hash_of`](#hash_of): `value`'s hash under a fresh `DefaultHasher`.
 - [`DefaultHasher`](#DefaultHasher): The standard hasher.
+
+## Traits
+
+- [`Hash`](spec/std/hash.md): A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
+- [`Hasher`](spec/std/hash.md): A sink that hashes the bytes written to it; its methods change it through `&mut self`.
+
+## Functions
+
+- [`hash_of`](#hash_of): `value`'s hash under a fresh `DefaultHasher`.
 - [`crc32`](#crc32): The CRC-32 of `bytes`, continuing from `start`: gzip's, zip's and PNG's checksum.
 - [`adler32`](#adler32): The Adler-32 of `bytes`, continuing from `start`: zlib's checksum.
-- [`Hash`](spec/std/hash.md): re-export of `std.core.Hash`
-- [`Hasher`](spec/std/hash.md): re-export of `std.core.Hasher`
 
 <a id="Fnv1a"></a>
 ## `Fnv1a`

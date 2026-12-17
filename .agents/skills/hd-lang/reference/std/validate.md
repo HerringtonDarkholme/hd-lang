@@ -2,14 +2,11 @@
 
 Validation of values after decoding or construction.
 
-- [`PathStep`](#PathStep): One structural step in the path to an invalid value.
+## Structs
+
 - [`Problem`](#Problem): A stable validation code and its human-facing explanation.
 - [`Violation`](#Violation): One validation problem at a structural path.
-- [`ValidationError`](#ValidationError)
 - [`ValidationContext`](#ValidationContext): Mutable state passed to record-level validation callbacks.
-- [`Validate`](#Validate): A value that can validate itself and its nested values.
-- [`Rule`](#Rule): Applies one statically dispatched rule.
-- [`HasLength`](#HasLength): Strings count Unicode scalars; collections count elements or entries.
 - [`Range`](#Range)
 - [`Min`](#Min)
 - [`Max`](#Max)
@@ -24,6 +21,20 @@ Validation of values after decoding or construction.
 - [`OneOf`](#OneOf)
 - [`Unique`](#Unique)
 - [`Check`](#Check)
+
+## Enums
+
+- [`PathStep`](#PathStep): One structural step in the path to an invalid value.
+- [`ValidationError`](#ValidationError)
+
+## Traits
+
+- [`Validate`](#Validate): A value that can validate itself and its nested values.
+- [`Rule`](#Rule): Applies one statically dispatched rule.
+- [`HasLength`](#HasLength): Strings count Unicode scalars; collections count elements or entries.
+
+## Functions
+
 - [`range`](#range): An inclusive lower and upper bound.
 - [`at_least`](#at_least): An inclusive lower bound.
 - [`max`](#max): An inclusive upper bound.

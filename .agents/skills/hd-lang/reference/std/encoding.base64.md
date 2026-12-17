@@ -2,6 +2,8 @@
 
 Bytes as base64 text, and back.
 
+## Enums
+
 - [`Base64`](#Base64): A base64 encoding: the standard or URL-safe alphabet, with or without `=` padding.
 
 <a id="Base64"></a>

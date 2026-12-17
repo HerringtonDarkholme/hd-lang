@@ -116,6 +116,7 @@ pre code { font-size: inherit; }
 <p>Included package summary. More detail.</p>
 <p>See <a href="#answer"><code>answer</code></a>.</p>
 <p>@include(&quot;docs/nested.md&quot;)</p>
+<h2>Functions</h2>
 <ul class="entries">
 <li><a href="#answer"><code>answer</code></a><span class="summary">Included answer summary.</span></li>
 </ul>

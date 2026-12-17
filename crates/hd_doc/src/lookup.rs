@@ -1,7 +1,7 @@
 //! `hd doc NAME` (`cli.doc.name`): one item, one module, or one standard
 //! library entry, as Markdown.
 
-use super::exports::Exports;
+use super::Links;
 use super::{Module, Package, impls, module_page, module_path, shown_name, stdref};
 use hd_base::SliceSort as _;
 
@@ -34,6 +34,9 @@ pub(crate) fn headings(md: &str) -> Vec<(usize, String, usize)> {
             let level = line.bytes().take_while(|b| *b == b'#').count();
             let text = line[level..].trim();
             let text = text.strip_prefix("Module ").unwrap_or(text);
+            if !text.starts_with('`') {
+                continue;
+            }
             out.push((level, text.trim_matches('`').to_owned(), i));
         }
     }
@@ -68,12 +71,13 @@ fn section(md: &str, heading: usize) -> String {
 /// `Err` holds the names to suggest when NAME names nothing documented
 /// (`cli.doc.name.missing`).
 pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>> {
-    let ex = Exports::new(p);
+    let all = Links::new(p);
+    let ex = all.exports();
     if name == "std" {
-        return stdref::page(p, &ex, "");
+        return stdref::page(p, ex, "");
     }
     if let Some(rest) = name.strip_prefix("std.") {
-        return stdref::page(p, &ex, rest);
+        return stdref::page(p, ex, rest);
     }
     let parts: Vec<&str> = name.split('.').collect();
     let found: Option<(usize, &Module<'_>)> = (1..=parts.len()).rev().find_map(|k| {
@@ -88,7 +92,19 @@ pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>>
         return Err(rank(modules.collect(), name));
     };
     let lines = impls::impl_lines(p.root, p.ifaces);
-    let page = |m: &Module<'_>| module_page(m, p, &ex, &lines, None, true, false).0.md;
+    let page = |m: &Module<'_>| {
+        module_page(
+            m,
+            p,
+            ex,
+            &lines,
+            (!p.scopes.is_empty()).then_some(&all),
+            true,
+            false,
+        )
+        .0
+        .md
+    };
     let md = page(module);
     if k == parts.len() {
         return Ok(md);

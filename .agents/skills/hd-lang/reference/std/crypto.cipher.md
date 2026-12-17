@@ -2,10 +2,18 @@
 
 Authenticated encryption over AES: AES-GCM.
 
-- [`Block`](#Block): An immutable block cipher writing into caller-provided storage.
-- [`CipherError`](#CipherError): A rejected GCM configuration, or a message that did not authenticate.
+## Structs
+
 - [`Gcm`](#Gcm): Galois/Counter Mode with a fixed nonce size and authentication tag size.
 - [`Ctr`](#Ctr): Counter mode, retaining unused keystream bytes across calls.
+
+## Enums
+
+- [`CipherError`](#CipherError): A rejected GCM configuration, or a message that did not authenticate.
+
+## Traits
+
+- [`Block`](#Block): An immutable block cipher writing into caller-provided storage.
 
 <a id="Block"></a>
 ## `Block`

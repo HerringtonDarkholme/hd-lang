@@ -168,7 +168,10 @@ fn module_summary(page: string) -> string:
         if line.trim().is_empty():
             if !lines.is_empty():
                 break
-        else if lines.is_empty() && (line.starts_with("- ") || line.starts_with("<a id=")):
+        else if (
+            lines.is_empty()
+            && (line.starts_with("## ") || line.starts_with("- ") || line.starts_with("<a id="))
+        ):
             break
         else:
             lines.push(line.trim())
@@ -286,7 +289,7 @@ pub fn write!(root: Path, output: &List[Artifact]) -> Result[void, ToolError] $ 
     .Ok(())
 
 # A module page as `hd doc` prints one, for the tests.
-PAGE := "# Module `std.sample`\n\nSamples: one answer.\n\n- [`answer`](#answer): Returns the answer.\n\n<a id=\"answer\"></a>\n## `answer`\n\n```hd\npub fn answer() -> i32\n```\n\nReturns the answer. Details.\n"
+PAGE := "# Module `std.sample`\n\nSamples: one answer.\n\n## Functions\n\n- [`answer`](#answer): Returns the answer.\n\n<a id=\"answer\"></a>\n## `answer`\n\n```hd\npub fn answer() -> i32\n```\n\nReturns the answer. Details.\n"
 
 tests:
     use std.host.ScriptedEnv
@@ -351,6 +354,7 @@ tests:
         )
 
     it("std api: a module's summary is its documentation's first paragraph, or empty"):
+        assert_equal(module_summary("# Module `std.x`\n\n## Structs\n\n- [`X`](#X)\n"), "")
         assert_equal(module_summary(PAGE), "Samples: one answer.")
         assert_equal(module_summary("# Module `std.x`\n\nOne\nline.\n\nMore.\n"), "One line.")
         assert_equal(module_summary("# Module `std.x`\n\n- [`a`](#a): A.\n"), "")

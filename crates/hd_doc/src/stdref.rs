@@ -128,7 +128,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         if i > 0 {
             out.push('\n');
         }
-        let _ = write!(out, "```hd\n{}\n```\n\n", s.signature);
+        let _ = write!(out, "```hd\n{}\n```\n\n", s.signature.text);
         let summary = crate::summary(&s.doc);
         if !summary.is_empty() {
             let _ = write!(out, "{summary}\n\n");
@@ -143,15 +143,36 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
     Ok(out)
 }
 
-/// The reference link of a standard library item (`cli.doc.link.external`):
-/// the link `hd doc std.MODULE.ITEM` prints. `path` is the full module path
-/// (`std.text`), `item` is `name` or `Type.name`.
-pub(crate) fn link(p: &Package<'_>, ex: &Exports<'_>, path: &str, item: &str) -> Option<String> {
-    let m = module(p, path)?;
-    let (items, local) = home(p, ex, m, item);
-    let first = *named(&items, &local).first()?;
-    let link = spec_link(&first.doc).or_else(|| module_link(&items));
-    link.map(str::to_owned).or_else(|| public_link(m))
+/// Package pages are standalone. The CLI prints source references, but
+/// a browser needs the published page with the same rule anchor.
+pub(crate) fn published(reference: &str) -> String {
+    let path = reference.replacen(".md", ".html", 1);
+    format!("https://herringtondarkholme.github.io/hd-lang/{path}")
+}
+
+/// Index exact names and the first member of each short name, matching
+/// `named` without rescanning the module for every signature.
+#[derive(Default)]
+pub(crate) struct References {
+    pub module: Option<String>,
+    pub names: hd_base::HashMap<String, Option<String>>,
+}
+
+impl References {
+    pub fn new(items: &[Item]) -> Self {
+        let mut names = hd_base::HashMap::default();
+        for s in sections(items) {
+            let url = spec_link(&s.doc).map(str::to_owned);
+            if let Some((_, short)) = s.anchor.split_once('.') {
+                names.entry(short.to_owned()).or_insert_with(|| url.clone());
+            }
+            names.insert(s.anchor.clone(), url);
+        }
+        Self {
+            module: module_link(items).map(str::to_owned),
+            names,
+        }
+    }
 }
 
 /// The reference of the module an item is named through, for a

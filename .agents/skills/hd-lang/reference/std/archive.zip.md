@@ -2,13 +2,18 @@
 
 Zip archives, read through their central directory and written entry by entry.
 
-- [`Method`](#Method): How an entry's bytes are stored: as they are, DEFLATE, or a method this module does not read, by its number.
+## Structs
+
 - [`Entry`](#Entry): One entry of the central directory.
 - [`FileOptions`](#FileOptions): How `Writer.start_file!` stores an entry.
-- [`ZipError`](#ZipError): Why a zip could not be read or written.
 - [`Archive`](#Archive): A zip read through its central directory: any entry can be read, in any order, without reading the others.
 - [`EntryReader`](#EntryReader): The bytes of one entry.
 - [`Writer`](#Writer): A zip written as a stream: each entry's sizes and CRC-32 follow its data, and `finish!` writes the central directory.
+
+## Enums
+
+- [`Method`](#Method): How an entry's bytes are stored: as they are, DEFLATE, or a method this module does not read, by its number.
+- [`ZipError`](#ZipError): Why a zip could not be read or written.
 
 <a id="Method"></a>
 ## `Method`

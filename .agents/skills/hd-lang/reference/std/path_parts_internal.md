@@ -2,20 +2,28 @@
 
 The component cursor that the path APIs share.
 
-- [`Component`](#Component): One lexical path component, with UTF-8 text for prefixes and names.
-- [`ranges`](#ranges)
+## Structs
+
 - [`Components`](#Components): A lazy double-ended iterator over one path's lexical components.
+- [`Ancestors`](#Ancestors): A lazy path/parent sequence sharing one canonical text after the first value.
+- [`GlobError`](#GlobError): A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
+
+## Enums
+
+- [`Component`](#Component): One lexical path component, with UTF-8 text for prefixes and names.
+- [`GlobPiece`](#GlobPiece)
+
+## Functions
+
+- [`ranges`](#ranges)
 - [`components`](#components)
 - [`starts_with`](#starts_with)
 - [`ends_with`](#ends_with)
 - [`file_prefix`](#file_prefix)
 - [`filename_parent`](#filename_parent)
 - [`add_extension`](#add_extension)
-- [`Ancestors`](#Ancestors): A lazy path/parent sequence sharing one canonical text after the first value.
 - [`ancestors`](#ancestors)
-- [`GlobPiece`](#GlobPiece)
 - [`glob_component_matches`](#glob_component_matches)
-- [`GlobError`](#GlobError): A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
 - [`parse_glob_component`](#parse_glob_component)
 - [`glob_matches`](#glob_matches)
 

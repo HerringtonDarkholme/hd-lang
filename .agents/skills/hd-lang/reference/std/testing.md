@@ -2,11 +2,20 @@
 
 Testing: `it`, `it_each`, `it_prop`, assertions, snapshots, and the runner capabilities.
 
-- [`TestRunner`](#TestRunner): The host capability of the test runner: it reports the run and answers the checks of a test case.
+## Structs
+
 - [`CaseRequest`](#CaseRequest): The case an execution instance runs, which the property engine chose.
-- [`TestExecution`](#TestExecution): The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
 - [`Choices`](#Choices): The source of one case's drawn values, which the runner records so it can replay and shrink the case.
+- [`With`](spec/std/testing.md#r-std-testing.arbitrary.with.module-typed-struct.generic): The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
+
+## Traits
+
+- [`TestRunner`](#TestRunner): The host capability of the test runner: it reports the run and answers the checks of a test case.
+- [`TestExecution`](#TestExecution): The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
 - [`Arbitrary`](#Arbitrary): A type's default generator, which `it_prop` and `Choices.draw` use.
+
+## Functions
+
 - [`it_each`](#it_each): Registers one test case for each element of `rows`, named `name[i]`, which runs `body` with that element.
 - [`it_prop`](#it_prop): Registers one property test case, whose inputs `T`'s `Arbitrary` draws.
 - [`it_prop_with`](#it_prop_with): Registers one property test case, whose inputs `gen` draws.
@@ -18,8 +27,7 @@ Testing: `it`, `it_each`, `it_prop`, assertions, snapshots, and the runner capab
 - [`temp_dir`](#temp_dir): Returns the absolute path of a fresh, empty directory that belongs to the running test case alone.
 - [`skip`](#skip): Ends the running test with an ignored outcome and the given reason.
 - [`commands`](#commands): Draws a bounded command history while advancing a pure model.
-- [`With`](spec/std/testing.md#r-std-testing.arbitrary.with.module-typed-struct.generic): re-export of `std.testing.arbitrary.With`
-- [`with`](spec/std/testing.md#r-std-testing.arbitrary.with.capture-free): re-export of `std.testing.arbitrary.with`
+- [`with`](spec/std/testing.md#r-std-testing.arbitrary.with.capture-free): Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.
 
 <a id="TestRunner"></a>
 ## `TestRunner`

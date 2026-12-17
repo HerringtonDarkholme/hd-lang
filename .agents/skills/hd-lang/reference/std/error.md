@@ -2,8 +2,16 @@
 
 Errors: the trait `Error`, its source chain, `ErrorReport`, and `Result.context`.
 
-- [`Error`](#Error): The standard error trait: a displayable, inspectable failure that may name its source.
+## Structs
+
 - [`ErrorReport`](#ErrorReport): A boundary-safe report of an error: its message and the messages of its sources.
+
+## Traits
+
+- [`Error`](#Error): The standard error trait: a displayable, inspectable failure that may name its source.
+
+## Functions
+
 - [`report_of`](#report_of): Builds the boundary-safe report of `error`: its message, and its sources' messages.
 - [`message`](#message): Makes an error whose `Display` text is `text` and that has no source.
 

@@ -2,6 +2,8 @@
 
 The Unicode property and case-folding tables of regex classes.
 
+## Functions
+
 - [`unicode_property`](#unicode_property)
 - [`unicode_folds`](#unicode_folds)
 

@@ -2,13 +2,10 @@
 
 Shared ownership and shared state across threads.
 
+## Structs
+
 - [`Arc`](#Arc): An owner of a `T` that several threads may hold at once.
 - [`Weak`](#Weak): A reference to an `Arc`'s value that does not keep it alive.
-- [`LoadOrdering`](#LoadOrdering): The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
-- [`StoreOrdering`](#StoreOrdering): The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
-- [`UpdateOrdering`](#UpdateOrdering): The ordering of an atomic read-modify-write: each of Rust's five.
-- [`AtomicValue`](#AtomicValue): A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`.
-- [`AtomicInt`](#AtomicInt): An `AtomicValue` that is an integer.
 - [`Atomic`](#Atomic): A `T` that threads read and change in one step each.
 - [`Mutex`](#Mutex): A `T` that one thread at a time reads and writes, inside `lock`.
 - [`Condvar`](#Condvar): A condition that threads wait for with a `Mutex`, until another thread notifies it.
@@ -18,6 +15,17 @@ Shared ownership and shared state across threads.
 - [`OnceLock`](#OnceLock): A value set at most once, then read in place.
 - [`LazyLock`](#LazyLock): A value that `init` makes on the first `get`.
 - [`RwLock`](#RwLock): A `T` that many threads read at once, or one thread writes.
+
+## Enums
+
+- [`LoadOrdering`](#LoadOrdering): The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
+- [`StoreOrdering`](#StoreOrdering): The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
+- [`UpdateOrdering`](#UpdateOrdering): The ordering of an atomic read-modify-write: each of Rust's five.
+
+## Traits
+
+- [`AtomicValue`](#AtomicValue): A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`.
+- [`AtomicInt`](#AtomicInt): An `AtomicValue` that is an integer.
 
 <a id="Arc"></a>
 ## `Arc`

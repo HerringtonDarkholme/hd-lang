@@ -2,7 +2,8 @@
 
 Pure Windows paths, whatever the host's dialect.
 
-- [`MAIN_SEPARATOR`](#MAIN_SEPARATOR): The preferred separator of this explicit dialect.
+## Functions
+
 - [`is_separator`](#is_separator): Whether the character is a separator in this dialect.
 - [`components`](#components): Returns a lazy double-ended cursor over the path components.
 - [`ancestors`](#ancestors): Returns the original path followed by its canonical parent chain.
@@ -12,16 +13,20 @@ Pure Windows paths, whatever the host's dialect.
 - [`file_prefix`](#file_prefix): The file name before its first non-leading dot, or none without a file name.
 - [`with_file_name`](#with_file_name): Returns a path with its file name replaced through the dialect joining rules.
 - [`add_extension`](#add_extension): Appends an extension to the complete file name, accepting the extension text verbatim.
-- [`is_absolute`](spec/std/path.md): re-export of `std.path_windows_internal.is_absolute`
-- [`join`](spec/std/path.md): re-export of `std.path_windows_internal.join`
-- [`parent`](spec/std/path.md): re-export of `std.path_windows_internal.parent`
-- [`file_name`](spec/std/path.md): re-export of `std.path_windows_internal.file_name`
-- [`extension`](spec/std/path.md): re-export of `std.path_windows_internal.extension`
-- [`file_stem`](spec/std/path.md): re-export of `std.path_windows_internal.file_stem`
-- [`with_extension`](spec/std/path.md): re-export of `std.path_windows_internal.with_extension`
-- [`normalize`](spec/std/path.md): re-export of `std.path_windows_internal.normalize`
-- [`strip_prefix`](spec/std/path.md): re-export of `std.path_windows_internal.strip_prefix`
-- [`relative_to`](spec/std/path.md): re-export of `std.path_windows_internal.relative_to`
+- [`is_absolute`](spec/std/path.md)
+- [`join`](spec/std/path.md)
+- [`parent`](spec/std/path.md)
+- [`file_name`](spec/std/path.md)
+- [`extension`](spec/std/path.md)
+- [`file_stem`](spec/std/path.md)
+- [`with_extension`](spec/std/path.md)
+- [`normalize`](spec/std/path.md)
+- [`strip_prefix`](spec/std/path.md)
+- [`relative_to`](spec/std/path.md)
+
+## Constants
+
+- [`MAIN_SEPARATOR`](#MAIN_SEPARATOR): The preferred separator of this explicit dialect.
 
 <a id="MAIN_SEPARATOR"></a>
 ## `MAIN_SEPARATOR`

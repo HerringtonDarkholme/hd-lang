@@ -2,13 +2,21 @@
 
 Formatting: `Display`, `Debug`, `debug`, `dbg` and `DebugWriter`.
 
-- [`Display`](#Display): The canonical text trait: string interpolation writes a value through it.
-- [`Debug`](#Debug): The debug-text trait: `debug(value)` and `dbg` write a value through it, field by field.
+## Structs
+
 - [`DebugWriter`](#DebugWriter): What a `Debug` implementation writes to: one of the builders, or custom text.
 - [`DebugStruct`](#DebugStruct): The builder `debug_struct` returns: `field` per field, then `finish`.
 - [`DebugTuple`](#DebugTuple): The builder `debug_tuple` returns: `field` per field, then `finish`.
 - [`DebugList`](#DebugList): The builder `debug_list` returns: `entry` per item, then `finish`.
 - [`DebugMap`](#DebugMap): The builder `debug_map` returns: `entry` per pair, then `finish`.
+
+## Traits
+
+- [`Display`](#Display): The canonical text trait: string interpolation writes a value through it.
+- [`Debug`](#Debug): The debug-text trait: `debug(value)` and `dbg` write a value through it, field by field.
+
+## Functions
+
 - [`debug`](#debug): Returns the text that `Debug` writes for `value`: stable, field by field, multi-line, and consistently indented.
 - [`dbg`](#dbg): Prints each value's debug text with its call site, for troubleshooting.
 

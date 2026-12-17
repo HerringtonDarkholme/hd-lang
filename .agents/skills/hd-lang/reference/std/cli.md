@@ -2,19 +2,30 @@
 
 The command line: the host capability `Args`, a declaration builder, and parsed options.
 
-- [`ArgKind`](#ArgKind)
+## Structs
+
 - [`Arg`](#Arg): One declaration.
 - [`ArgParser`](#ArgParser): A command line's declarations, changed in place through its mutable reference.
 - [`Parsed`](#Parsed)
-- [`CliError`](#CliError): Why parsing failed: an unknown option, a missing value or positional, an unexpected value, or a value that does not read as its type.
-- [`Cli`](#Cli): A type read from command-line declarations and parsed values.
 - [`Short`](#Short): A field's short option spelling; its long name stays unchanged.
-- [`short`](#short): Declares a short option for a CLI-readable field.
 - [`Positional`](#Positional): Marks a CLI-readable field as positional.
-- [`positional`](#positional): Declares a positional field, in declaration order.
-- [`Args`](#Args): The host capability to read the process's arguments.
-- [`args`](#args): The process's arguments after the program name.
 - [`ScriptedArgs`](#ScriptedArgs): The deterministic `Args` provider: a fixed list of arguments, with no host access.
+
+## Enums
+
+- [`ArgKind`](#ArgKind)
+- [`CliError`](#CliError): Why parsing failed: an unknown option, a missing value or positional, an unexpected value, or a value that does not read as its type.
+
+## Traits
+
+- [`Cli`](#Cli): A type read from command-line declarations and parsed values.
+- [`Args`](#Args): The host capability to read the process's arguments.
+
+## Functions
+
+- [`short`](#short): Declares a short option for a CLI-readable field.
+- [`positional`](#positional): Declares a positional field, in declaration order.
+- [`args`](#args): The process's arguments after the program name.
 
 <a id="ArgKind"></a>
 ## `ArgKind`

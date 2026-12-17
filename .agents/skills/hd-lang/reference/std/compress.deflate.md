@@ -2,6 +2,8 @@
 
 The DEFLATE encoder (RFC 1951) behind `std.compress`.
 
+## Structs
+
 - [`Deflater`](#Deflater): The DEFLATE encoder: the window, the match finder's tables, the pending block's tokens and the output bits.
 
 <a id="Deflater"></a>

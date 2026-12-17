@@ -2,14 +2,22 @@
 
 SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together.
 
+## Structs
+
+- [`Simd`](#Simd): `N` lanes of `T`, operated on together; `N` is 1, 2, 4, 8, 16, 32 or 64 (`simd-lane-count` otherwise).
+- [`Mask`](#Mask): One `bool` per lane, the result of a lane-wise compare.
+- [`MaskLanes`](#MaskLanes): The true lanes of a mask, in order.
+
+## Traits
+
 - [`Lane`](#Lane): A type a vector lane holds: an `IntLane` or a `FloatLane`.
 - [`IntLane`](#IntLane): An integer lane, `i8` to `u64`.
 - [`FloatLane`](#FloatLane): A float lane, `f32` or `f64`.
 - [`SignedLane`](#SignedLane): A lane unary `-` accepts, as the scalar rule `expr.arith.unary-minus` does: `i8` to `i64`, `f32` and `f64`.
-- [`Simd`](#Simd): `N` lanes of `T`, operated on together; `N` is 1, 2, 4, 8, 16, 32 or 64 (`simd-lane-count` otherwise).
-- [`Mask`](#Mask): One `bool` per lane, the result of a lane-wise compare.
+
+## Functions
+
 - [`lookup16`](#lookup16): Lane `i` is `table[indices[i]]`, or zero when that index is 16 or more: Wasm's `i8x16.swizzle`, NEON's `tbl`, and `pshufb` per 16 bytes on x86-64-v2 and later.
-- [`MaskLanes`](#MaskLanes): The true lanes of a mask, in order.
 
 <a id="Lane"></a>
 ## `Lane`

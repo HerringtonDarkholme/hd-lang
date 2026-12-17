@@ -2,15 +2,26 @@
 
 File system paths: `Path`, and the pure POSIX and Windows dialects.
 
+## Structs
+
+- [`Components`](spec/std/path.md#r-std-path.components.iterator): A lazy double-ended iterator over one path's lexical components.
+- [`Ancestors`](spec/std/path.md#r-std-path.ancestors.iterator): A lazy path/parent sequence sharing one canonical text after the first value.
+- [`GlobError`](spec/std/path.md#r-std-path.glob-error.decl): A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
+
+## Enums
+
 - [`Dialect`](#Dialect): An explicit lexical path dialect for deterministic filesystem providers.
+- [`Component`](spec/std/path.md#r-std-path.components.variants): One lexical path component, with UTF-8 text for prefixes and names.
+
+## Type Aliases
+
 - [`Path`](#Path): A file system path whose lexical operations use the runtime host dialect.
+
+## Functions
+
 - [`absolute`](#absolute): Resolves a path against the covering Sys provider without filesystem access.
 - [`main_separator`](#main_separator): The host's preferred separator, selected lazily for a portable module.
 - [`is_separator`](#is_separator): Whether a character is a path separator in the host dialect.
-- [`Component`](spec/std/path.md#r-std-path.components.variants): re-export of `std.path_parts_internal.Component`
-- [`Components`](spec/std/path.md#r-std-path.components.iterator): re-export of `std.path_parts_internal.Components`
-- [`Ancestors`](spec/std/path.md#r-std-path.ancestors.iterator): re-export of `std.path_parts_internal.Ancestors`
-- [`GlobError`](spec/std/path.md#r-std-path.glob-error.decl): re-export of `std.path_parts_internal.GlobError`
 
 <a id="Dialect"></a>
 ## `Dialect`

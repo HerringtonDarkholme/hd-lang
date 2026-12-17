@@ -132,32 +132,36 @@ fn heading(line: &str) -> Option<(usize, &str)> {
     (1..=6).contains(&level).then_some((level, text.trim()))
 }
 
+pub(crate) fn highlight(code: &str) -> String {
+    let mut out = String::with_capacity(code.len() * 2);
+    for (k, line) in code.split('\n').enumerate() {
+        if k > 0 {
+            out.push('\n');
+        }
+        let mut at = 0;
+        for (lo, hi, c) in hd_syntax::highlight::spans(line) {
+            if lo < at || hi <= lo {
+                continue;
+            }
+            out.push_str(&escape(&line[at..lo]));
+            let _ = write!(
+                out,
+                "<span class=\"hl-{}\">{}</span>",
+                c.name(),
+                escape(&line[lo..hi])
+            );
+            at = hi;
+        }
+        out.push_str(&escape(&line[at..]));
+    }
+    out
+}
+
 /// A code block; an `hd` block's tokens carry the website's `hl-`
 /// classes (`hd_syntax::highlight`), one line at a time.
 pub(crate) fn code_block(code: &str, lang: Option<&str>, class: &str) -> String {
     let body = if lang == Some("hd") {
-        let mut out = String::with_capacity(code.len() * 2);
-        for (k, line) in code.split('\n').enumerate() {
-            if k > 0 {
-                out.push('\n');
-            }
-            let mut at = 0;
-            for (lo, hi, c) in hd_syntax::highlight::spans(line) {
-                if lo < at || hi <= lo {
-                    continue;
-                }
-                out.push_str(&escape(&line[at..lo]));
-                let _ = write!(
-                    out,
-                    "<span class=\"hl-{}\">{}</span>",
-                    c.name(),
-                    escape(&line[lo..hi])
-                );
-                at = hi;
-            }
-            out.push_str(&escape(&line[at..]));
-        }
-        out
+        highlight(code)
     } else {
         escape(code)
     };

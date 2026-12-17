@@ -2,21 +2,29 @@
 
 JSON: the untyped `Json` value, its parser and writers, and typed `encode` and `decode`.
 
-- [`Json`](#Json): A JSON value: `null`, `Bool`, `Number`, `Text`, `Array`, or `Object`.
+## Structs
+
 - [`JsonObject`](#JsonObject): The members of a JSON object, in insertion order.
 - [`JsonObjectIter`](#JsonObjectIter): A cursor over the members of a JSON object, in insertion order.
 - [`Number`](#Number): A JSON number, exact for 64-bit integers: integers in the `i64` and `u64` ranges are exact, and every other number is an `f64`.
+- [`JsonStream`](#JsonStream): The JSON texts of a `Read` source, separated by optional whitespace; `next!` decodes the next one.
+
+## Enums
+
+- [`Json`](#Json): A JSON value: `null`, `Bool`, `Number`, `Text`, `Array`, or `Object`.
 - [`JsonError`](#JsonError): The error that `parse` and `decode` return: seven parse errors at a byte position, and four decode errors at a path.
 - [`JsonWriteError`](#JsonWriteError): A value that cannot be represented by the JSON writer.
+- [`StreamError`](#StreamError): The error of a JSON stream: a read of its source failed, or a value did not decode.
+
+## Functions
+
 - [`parse`](#parse): Reads one JSON text, strictly as RFC 8259 defines it, and returns `.Ok` of the value or `.Err` of the first error.
 - [`to_json`](#to_json): The `Json` that `value`'s `serialize` writes, or its first write error.
 - [`from_json`](#from_json): The `T` that `T::deserialize` reads from `value`, or the first error it finds.
 - [`encode`](#encode): The compact JSON text of `value`, or its first write error.
 - [`encode_pretty`](#encode_pretty): The pretty JSON text of `value`, with `indent` spaces per level (two by default), or its first write error.
 - [`decode`](#decode): Reads a typed value from JSON text in one pass.
-- [`StreamError`](#StreamError): The error of a JSON stream: a read of its source failed, or a value did not decode.
 - [`decode_stream`](#decode_stream): Returns the cursor that decodes the JSON texts of `source` one at a time.
-- [`JsonStream`](#JsonStream): The JSON texts of a `Read` source, separated by optional whitespace; `next!` decodes the next one.
 
 <a id="Json"></a>
 ## `Json`

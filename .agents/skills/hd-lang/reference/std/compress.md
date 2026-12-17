@@ -2,15 +2,23 @@
 
 DEFLATE data, raw or in its zlib or gzip container: whole buffers or streamed.
 
-- [`Format`](#Format): The container around the DEFLATE data: none, zlib (RFC 1950) or gzip (RFC 1952).
+## Structs
+
 - [`Level`](#Level): How hard the encoder looks for matches: 0 stores, 1 is fastest, 9 is smallest.
-- [`CompressError`](#CompressError): Why compressed data could not be decoded.
-- [`compress`](#compress): `bytes` compressed in `format` at `level`.
-- [`decompress`](#decompress): `bytes` decompressed from `format`; `.Err(.TooLarge(max_size))` once the output would pass `max_size` bytes.
 - [`Decompressor`](#Decompressor): A DEFLATE decoder fed in pieces.
 - [`Compressor`](#Compressor): A DEFLATE encoder fed in pieces.
 - [`Encoder`](#Encoder): A `Write` sink that compresses into `inner`.
 - [`Decoder`](#Decoder): A `Read` source that decompresses `inner`.
+
+## Enums
+
+- [`Format`](#Format): The container around the DEFLATE data: none, zlib (RFC 1950) or gzip (RFC 1952).
+- [`CompressError`](#CompressError): Why compressed data could not be decoded.
+
+## Functions
+
+- [`compress`](#compress): `bytes` compressed in `format` at `level`.
+- [`decompress`](#decompress): `bytes` decompressed from `format`; `.Err(.TooLarge(max_size))` once the output would pass `max_size` bytes.
 
 <a id="Format"></a>
 ## `Format`

@@ -2,7 +2,12 @@
 
 The Windows path prefix and component parser behind `std.path`.
 
+## Structs
+
 - [`Prefix`](#Prefix)
+
+## Functions
+
 - [`separator`](#separator)
 - [`prefix`](#prefix)
 - [`ranges`](#ranges)

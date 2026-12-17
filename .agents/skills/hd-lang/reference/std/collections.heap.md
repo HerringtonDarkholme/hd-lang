@@ -2,6 +2,8 @@
 
 `Heap`, a binary max-heap, as Rust's `BinaryHeap`.
 
+## Structs
+
 - [`Heap`](#Heap): A max-heap: `pop` and `peek` see a largest element.
 - [`HeapDrain`](#HeapDrain): The cursor `Heap.drain` returns: the removed elements, in an unspecified order.
 

@@ -2,8 +2,13 @@
 
 The MD5 digest of bytes, per RFC 1321.
 
-- [`md5`](#md5): The 16-byte MD5 (RFC 1321) digest of `bytes`.
+## Structs
+
 - [`Md5`](#Md5): An MD5 computation fed in pieces: `update` adds bytes and `finish` returns the digest.
+
+## Functions
+
+- [`md5`](#md5): The 16-byte MD5 (RFC 1321) digest of `bytes`.
 
 <a id="md5"></a>
 ## `md5`

@@ -1,0 +1,9 @@
+use dep.money.{Price}
+use std.url.{Url}
+
+pub fn order(link: Url, price: Price) -> Order:
+    Order { link: link, price: price }
+
+pub struct Order:
+    pub link: Url
+    pub price: Price
