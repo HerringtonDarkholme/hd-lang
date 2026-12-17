@@ -149,7 +149,7 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
 >   %89 = Prim Ge [%83 %88] : bool
 >   %90 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
 >   %91 = Block - : never
->   %92 = If %89 [%91 -] : ()
+>   %92 = If 0:bool [%91 -] : ()
 >   %93 = Block - : ()
 >   %94 = Read copy [$44] : usize
 >   %95 = Store [$46] %94 : ()

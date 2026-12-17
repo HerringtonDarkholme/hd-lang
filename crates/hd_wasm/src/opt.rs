@@ -142,7 +142,8 @@ pub(crate) mod threads;
 /// Rule 22: an innermost loop's invariant element base, the header's
 /// offset folded in, in a local of its own ([`bases`]).
 pub fn loop_bases(f: &mut Func, arity: &Arity) -> bool {
-    bases::run(f, arity)
+    let changed = bases::run(f, arity);
+    bases::strides::run(f) || changed
 }
 
 /// Select a checked or range-proven copy of an innermost counted loop

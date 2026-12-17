@@ -25,7 +25,7 @@
 //! rather than a whole-call no-write promise for every shared reference.
 //!
 //! A loop whose only writers write the room of one header object `*$p`
-//! (a `Store` through `ptr_mut`, or a `ptr_write`, of a pointer offset
+//! (a direct store, a store through `ptr_mut`, or a `ptr_write`, offset
 //! from a room pointer read out of `*$p`) keeps the loads of `*$p`
 //! itself, `&mut` included: std offsets a room pointer only within its
 //! allocation (`module.rt.ptr.offset.in-room`), and a room never holds the
@@ -301,23 +301,53 @@ fn pointer_access(lists: &Lists<'_>, facts: &super::BodyFacts, i: usize) -> bool
 /// `*$p` (`Cx::room_pointer`), through copies and aliases. Each step goes
 /// to an earlier instruction, so the walk ends within the body.
 fn room_object(
+    origins: &mut HashMap<u32, Option<u32>>,
     lists: &Lists<'_>,
     defs: &Defs<'_>,
     facts: &super::BodyFacts,
     i: usize,
 ) -> Option<u32> {
     let b = lists.b;
-    let mut v = match b.tags[i] {
+    let v = match b.tags[i] {
         Tag::Store => {
-            let hd_tir::ir::Root::Value(value) = b.view(b.data[i][0]).root else {
-                return None;
-            };
-            let address = facts.counters(b).source(value);
-            *b.call_args(Ref(address).as_inst()?.0 as usize).first()?
+            let dest = b.view(b.data[i][0]);
+            match dest.root {
+                // A dereference of a pointer stored in the room could
+                // write the header itself. Allow only field projections.
+                hd_tir::ir::Root::Ptr(value)
+                    if dest.steps(b).all(|step| matches!(step, Proj::Field(_))) =>
+                {
+                    value
+                }
+                hd_tir::ir::Root::Value(value) => {
+                    let address = facts.counters(b).source(value);
+                    *b.call_args(Ref(address).as_inst()?.0 as usize).first()?
+                }
+                _ => return None,
+            }
         }
         Tag::Call => *b.call_args(i).first()?,
         _ => return None,
     };
+    // cost: memoize successes and misses, visiting each ptr_offset
+    // at most once across writers sharing a chain.
+    let mut path = Vec::new();
+    let result = room_base(lists, defs, i, v, origins, &mut path);
+    for row in path {
+        origins.insert(row, result);
+    }
+    result
+}
+
+fn room_base(
+    lists: &Lists<'_>,
+    defs: &Defs<'_>,
+    i: usize,
+    mut v: u32,
+    origins: &HashMap<u32, Option<u32>>,
+    path: &mut Vec<u32>,
+) -> Option<u32> {
+    let b = lists.b;
     let mut before = i;
     loop {
         v = lists.source(v);
@@ -325,6 +355,10 @@ fn room_object(
         if j >= before {
             return None;
         }
+        if let Some(cached) = origins.get(&v) {
+            return *cached;
+        }
+        path.push(v);
         before = j;
         match b.tags[j] {
             Tag::Call if lists.intrinsic(u32_of(j)).as_deref() == Some("ptr_offset") => {
@@ -412,6 +446,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         }
         let mut pointer_places = HashMap::default();
         // Each pointer writer's room header ([`room_object`]).
+        let mut origins = HashMap::default();
         let mut rooms: HashMap<u32, u32> = HashMap::default();
         // Cost: classify once per writer, fold into the existing room
         // census. Each load tests one bit regardless of the writer count.
@@ -467,7 +502,14 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                         scalars.insert(x, bit);
                     }
                 }
-                if pointer && let Some(p) = room_object(&lists, &defs, &f, i) {
+                // A raw store is still an unscoped writer. Prove only
+                // disjointness from the header that owns this allocation.
+                let raw = in_loop
+                    && b.tags[i] == Tag::Store
+                    && matches!(b.view(b.data[i][0]).root, hd_tir::ir::Root::Ptr(_));
+                if (pointer || raw)
+                    && let Some(p) = room_object(&mut origins, &lists, &defs, &f, i)
+                {
                     rooms.insert(x, p);
                 }
             } else if in_loop && load_through_ref(&lists, &defs, x) {
@@ -482,6 +524,10 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         loads.sort_stable();
         guards.sort_stable();
         let mut claimed = vec![false; b.len()];
+        // cost: one guard and two definitions per distinct inner loop.
+        // No recursive search through nested counters. Each candidate
+        // reuses the body's source and dominance indexes.
+        let mut descending = HashMap::default();
         // Outer loops first (a loop follows its body), so a load leaves
         // the outermost read-only loop it is invariant in.
         for l in (0..b.len()).rev().filter(|&l| b.tags[l] == Tag::Loop) {
@@ -525,7 +571,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 conditional: &conditional,
                 cell: &cell,
             };
-            decided.extend(facts.guards(&guards));
+            decided.extend(facts.guards(&guards, &mut descending));
             let at = (f.topo.blk[l], f.topo.pos[l]);
             for (key, ty, loads) in facts.invariant_loads(&body, &mut claimed) {
                 let place = (defs.local(key), defs.proj(key));
@@ -897,7 +943,7 @@ impl LoopFacts<'_, '_> {
     /// The loop's guards `if i >= n: panic` that its test `i < m` decides,
     /// `n` and `m` the same value or loads of one unchanged place: each
     /// guard's `If`, of the body's `marked` ones ([`guard_shape`]).
-    fn guards(&self, marked: &[(u32, u32)]) -> Vec<u32> {
+    fn guards(&self, marked: &[(u32, u32)], desc: &mut HashMap<u32, Option<Down>>) -> Vec<u32> {
         let lists = self.lists;
         if marked.is_empty() || !lists.nest.loop_holds(self.l, marked) {
             return Vec::new();
@@ -919,7 +965,16 @@ impl LoopFacts<'_, '_> {
                 (self.first, len)
             };
             let key = self.load_key(ind.len, lo)?;
-            (self.read_only && self.kills[lo as usize] == self.kills[hi as usize + 1]
+            // A bound saved before entry must be from this enclosing
+            // trip with no intervening writer. Room stores inside this
+            // loop cannot change the owning header.
+            let room = self.room_frozen(key)
+                && (lists.in_loop(len, self.l)
+                    || (lists.topo.loop_of[len as usize] == lists.topo.loop_of[self.l as usize]
+                        && lists.computed_before(len, self.l)
+                        && self.kills[len as usize] == self.kills[self.first as usize]));
+            (room
+                || self.read_only && self.kills[lo as usize] == self.kills[hi as usize + 1]
                 || self.frozen(key)
                     && self.unscoped_kills[lo as usize] == self.unscoped_kills[hi as usize + 1])
                 .then_some(key)
@@ -935,18 +990,31 @@ impl LoopFacts<'_, '_> {
             return Vec::new();
         }
         (lists.loop_members(self.l, marked).into_iter())
-            .filter(|&x| lists.guarded_by(&ind, x) && self.decides(&ind, bound.as_ref(), x))
+            .filter(|&x| lists.guarded_by(&ind, x) && self.decides(&ind, bound.as_ref(), x, desc))
             .collect()
     }
 
     /// Whether `If` `x` is a guard `if i >= n: panic` that `ind` and the
     /// bound's key decide.
-    fn decides(&self, ind: &Induction, bound: Option<&Key>, x: u32) -> bool {
+    fn decides(
+        &self,
+        ind: &Induction,
+        bound: Option<&Key>,
+        x: u32,
+        desc: &mut HashMap<u32, Option<Down>>,
+    ) -> bool {
         let lists = self.lists;
         let Some([i, n]) = guard_shape(lists, x) else {
             return false;
         };
-        if !lists.induction_index(ind, i) {
+        if lists.induction_index(ind, i) {
+            // A nested traversal's outer index is invariant there. Leave
+            // its room check to Wasm rotation, which checks once at entry
+            // and moves the traversal test onto the backedge.
+            if self.room_writes.is_some() && lists.topo.loop_of[x as usize] != self.l {
+                return false;
+            }
+        } else if !self.descends(ind, i, desc) {
             return false;
         }
         let n = lists.source(n);
@@ -954,4 +1022,93 @@ impl LoopFacts<'_, '_> {
             || bound
                 .is_some_and(|k| self.load_key(n, self.first.saturating_sub(1)).as_ref() == Some(k))
     }
+
+    /// LLVM `IndVarSimplify`'s monotone range argument: a private usize
+    /// initialized from the outer trip's checked index can only shrink by
+    /// one on a positive edge. Its upper bound also holds after the loop.
+    /// The predecessor additionally needs that edge before the update.
+    fn descends(
+        &self,
+        outer: &Induction,
+        index: u32,
+        cache: &mut HashMap<u32, Option<Down>>,
+    ) -> bool {
+        let ls = self.lists;
+        let b = ls.b;
+        let counters = ls.facts.counters(b);
+        let x = counters.source(index);
+        let Some(row) = Ref(x).as_inst() else {
+            return false;
+        };
+        let prev = ls.minus_one_of(x).map(|a| counters.source(a));
+        let read = prev.unwrap_or(x);
+        let Some(super::Counter::Local(k)) = counters.place(b, read) else {
+            return false;
+        };
+        let &[(init, seed), (step, _)] = &ls.sets.stores[k] else {
+            return false;
+        };
+        let inner = ls.topo.loop_of[step as usize];
+        if inner == NONE
+            || ls.topo.loop_of[inner as usize] != self.l
+            || ls.topo.loop_of[init as usize] != self.l
+            || !ls.dominates(init, inner)
+            || !ls.guarded_by(outer, init)
+            || !ls.induction_index(outer, seed)
+            || !ls.dominates(init, read)
+        {
+            return false;
+        }
+        let Some(down) = cache
+            .entry(inner)
+            .or_insert_with(|| down_counter(ls, inner))
+        else {
+            return false;
+        };
+        if down.local != k {
+            return false;
+        }
+        prev.is_none()
+            || (ls.topo.loop_of[row.0 as usize] == inner
+                && ls.topo.loop_of[read as usize] == inner
+                && ls.after_test(down.test, down.outcome, read)
+                && ls.dominates(read, step))
+    }
+}
+
+struct Down {
+    local: usize,
+    test: u32,
+    outcome: bool,
+}
+
+/// The only update reads the counter after the positive test and
+/// before the store. Both are in the same loop, so no other execution
+/// of that store can invalidate the positive fact on this path.
+fn down_counter(ls: &Lists<'_>, inner: u32) -> Option<Down> {
+    let b = ls.b;
+    let (test, exit) = ls.loop_guard(inner)?;
+    let c = ls.facts.counters(b);
+    let current = c.source(ls.positive_operand(b.data[test as usize][0], !exit)?);
+    let super::Counter::Local(k) = c.place(b, current)? else {
+        return None;
+    };
+    let &[_, (step, value)] = &ls.sets.stores[k] else {
+        return None;
+    };
+    let sub = c.source(value);
+    let read = c.source(ls.minus_one_of(sub)?);
+    (ls.plain_index_local(k)
+        && ls.topo.loop_of[current as usize] == inner
+        && ls.topo.loop_of[step as usize] == inner
+        && ls.topo.loop_of[read as usize] == inner
+        && c.place(b, read) == Some(super::Counter::Local(k))
+        && ls.after_test(test, !exit, read)
+        && ls.dominates(read, sub)
+        && ls.dominates(sub, step))
+    .then_some(Down {
+        local: k,
+        test,
+        outcome: !exit,
+    })
 }

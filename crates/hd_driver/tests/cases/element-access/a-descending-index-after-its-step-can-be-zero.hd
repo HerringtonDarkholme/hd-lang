@@ -1,0 +1,16 @@
+# @dump: stdout
+# @build: dev | release | wasmtime release
+# The positive test protects the old value only. The wrapping predecessor
+# of the new value must still trip the bounds check.
+fn read(items: &mut List[i32]) -> i32:
+    let sum = +0
+    for i in 1..items.len():
+        let j: usize = i
+        while j > 0:
+            j = j - 1
+            sum += items[j.wrapping_sub(1)]
+    sum
+
+pub fn main() -> void $ Console:
+    let mut items: List[i32] = [3, 2]
+    println(read(&mut items))

@@ -2,19 +2,23 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $direct (param $buf i32) (local $i i32) (local $value f64)
+  (func $direct (param $buf i32) (local $i i32) (local $t0 i32) (local $value f64)
     ;; 17 |     while i < buf.len():
+    local.get $buf
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $buf
+    i32.load $heap
+    local.set $buf
     block
       loop
         local.get $i
-        local.get $buf
-        i32.load $heap offset=8
+        local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
     ;; 18 |         buf[i] = buf[i] * 0.5 + 1.0
         local.get $buf
-        i32.load $heap
         local.get $i
         i32.const 8
         i32.mul
@@ -26,7 +30,6 @@
         f64.add
         local.set $value
         local.get $buf
-        i32.load $heap
         local.get $i
         i32.const 8
         i32.mul
