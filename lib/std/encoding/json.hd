@@ -3973,6 +3973,7 @@ impl StreamReader:
         self.push(kind)
         .Ok(())
 
+    @inline(.Always)
     fn top(&mut self) -> Result[usize, JsonError]:
         if self.open == 0:
             return .Err(self.fail("open container"))
@@ -4065,7 +4066,7 @@ impl StreamReader:
         &mut self,
         top: usize,
         members: &List[Member],
-        facts: &Facts,
+        plain_names: bool,
         guess: usize,
     ) -> bool:
         if (
@@ -4073,7 +4074,7 @@ impl StreamReader:
             || self.pending
             || top < self.frame_limit
             || self.tag_ats[top] != no_offset()
-            || !facts.items.is_empty()
+            || !plain_names
         ):
             return false
         member := &members[guess]
@@ -4100,6 +4101,47 @@ impl StreamReader:
         self.plain = true
         self.parser.at = end + 2
         true
+
+    # Keep key matching, unknown values and their scratch storage off
+    # the expected-field path. Each iteration consumes one key and value
+    # or returns at a known field, a closing brace or an error.
+    fn other_field(
+        &mut self,
+        top: usize,
+        members: &List[Member],
+        id: usize,
+        facts: Facts,
+        guess: usize,
+    ) -> Result[usize?, JsonError]:
+        while true:
+            quote := match self.next_quote(top)?:
+                .Some(at) => at
+                .None => return .Ok(.None)
+            k := self.match_key(quote, members, id, &facts, guess)?
+            self.expect(58)?
+            if k >= members.len():
+                match self.inline_object(top):
+                    .Some(buffer) =>
+                        let mut pending = buffer
+                        end := self.parser.at
+                        key := self.parser.key_at(quote)?
+                        self.parser.at = end
+                        self.at_key(top, key)
+                        self.pending = true
+                        value := Json::deserialize(self)?
+                        pending.add(key, value)
+                        self.store_inline(top, .Some(pending))
+                    .None => self.pass_value()?
+                continue
+            if top < self.frame_limit:
+                self.trail.push(.Steps(top, self.steps[top]))
+            self.steps[top] = -1
+            if top < self.frame_limit:
+                self.trail.push(.Names(top, self.names[top]))
+            self.names[top] = json_member_name(&members[k], &facts)
+            self.pending = true
+            return .Ok(.Some(k))
+        .Ok(.None)
 
     # The index of the member whose wire name the validated key at `quote`
     # spells: `guess` first, then each member whose name has the key's
@@ -4718,6 +4760,7 @@ impl Deserializer for StreamReader:
     fn keyed(&self) -> bool:
         true
 
+    @inline(.Always)
     fn next_field(
         &mut self,
         members: &List[Member],
@@ -4732,37 +4775,13 @@ impl Deserializer for StreamReader:
             _ =>
                 if !self.record_frame(top)?:
                     return .Ok(.None)
-        while true:
-            let k = guess
-            if !self.take_expected(top, members, &facts, guess):
-                quote := match self.next_quote(top)?:
-                    .Some(at) => at
-                    .None => return .Ok(.None)
-                k = self.match_key(quote, members, id, &facts, guess)?
-                self.expect(58)?
-                if k >= members.len():
-                    match self.inline_object(top):
-                        .Some(buffer) =>
-                            let mut pending = buffer
-                            end := self.parser.at
-                            key := self.parser.key_at(quote)?
-                            self.parser.at = end
-                            self.at_key(top, key)
-                            self.pending = true
-                            value := Json::deserialize(self)?
-                            pending.add(key, value)
-                            self.store_inline(top, .Some(pending))
-                        .None => self.pass_value()?
-                    continue
-            if top < self.frame_limit:
-                self.trail.push(.Steps(top, self.steps[top]))
+        if self.take_expected(top, members, facts.items.is_empty(), guess):
+            # A hit has no frame to undo and no name overrides.
             self.steps[top] = -1
-            if top < self.frame_limit:
-                self.trail.push(.Names(top, self.names[top]))
-            self.names[top] = json_member_name(&members[k], &facts)
+            self.names[top] = members[guess].name
             self.pending = true
-            return .Ok(.Some(k))
-        .Ok(.None)
+            return .Ok(.Some(guess))
+        self.other_field(top, members, id, facts, guess)
 
     fn prepare_fields(&mut self, members: &List[Member], facts: Facts) -> Result[void, JsonError]:
         if has_inline(members):
