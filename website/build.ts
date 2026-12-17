@@ -11,7 +11,7 @@ import { buildOptions, buildPlayground } from "./playground/build.ts";
 import { renderHome } from "./src/home.ts";
 import { renderLayout, REPL_SCRIPT } from "./src/layout.ts";
 import { checkHdBlocksParse, checkTourSnippets, LEARN_PAGE } from "./src/learn-check.ts";
-import { stdPages, apiLink } from "./src/std-doc.ts";
+import { stdPages, apiLink, type StdPage } from "./src/std-doc.ts";
 import { checkLinks } from "./src/links.ts";
 import { buildGrammarIndex, type GrammarIndex } from "./src/ebnf.ts";
 import { createMarkdown, fencedBlocks, type Heading, type RenderEnv } from "./src/markdown.ts";
@@ -86,7 +86,9 @@ function linkResolver(
     const target = posix.normalize(posix.join(posix.dirname(source), path)).replace(/\/$/, "");
     if (source.startsWith("website/guide/") || source.startsWith("website/tour/")) {
       const api = apiLink(target, fragment, modules);
-      if (api) return siteLink(base, api);
+      if (api) {
+        return siteLink(base, api);
+      }
     }
     const output = pageBySource.get(target)?.output ?? tourOutputs.get(target);
     if (output) {
@@ -109,6 +111,34 @@ function linkResolver(
 function playgroundUrl(base: string): (code: string) => string {
   return (code) =>
     `${siteLink(base, PLAYGROUND_PAGE)}#code=${Buffer.from(code, "utf8").toString("base64url")}`;
+}
+
+async function writeStdPages(
+  std: StdPage[],
+  base: string,
+  playground: boolean,
+  write: (output: string, html: string) => Promise<void>,
+): Promise<SearchEntry[]> {
+  const search: SearchEntry[] = [];
+  for (const entry of std) {
+    const title = entry.navTitle === "Overview" ? "Standard library" : "std." + entry.navTitle;
+    search.push({ title, page: "Std", url: siteLink(base, entry.output) });
+    await write(
+      entry.output,
+      renderLayout({
+        base,
+        output: entry.output,
+        title,
+        description: title,
+        body: entry.body,
+        headings: [],
+        stdPages: std,
+        stdOutline: entry.outline,
+        repl: playground,
+      }),
+    );
+  }
+  return search;
 }
 
 /**
@@ -303,24 +333,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
     );
   }
   assertLinks(linkErrors, "source");
-  for (const entry of std) {
-    const title = entry.navTitle === "Overview" ? "Standard library" : "std." + entry.navTitle;
-    search.push({ title, page: "Std", url: siteLink(base, entry.output) });
-    await write(
-      entry.output,
-      renderLayout({
-        base,
-        output: entry.output,
-        title,
-        description: title,
-        body: entry.body,
-        headings: [],
-        stdPages: std,
-        stdOutline: entry.outline,
-        repl: playground,
-      }),
-    );
-  }
+  search.push(...(await writeStdPages(std, base, playground, write)));
 
   await write(
     PLAYGROUND_PAGE,

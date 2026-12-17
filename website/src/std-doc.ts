@@ -29,9 +29,13 @@ export function apiLink(
   modules: ReadonlySet<string>,
 ): string | undefined {
   const name = /^spec\/std\/([^/]+)\.md$/.exec(target)?.[1];
-  if (!name || !modules.has(name)) return undefined;
+  if (!name || !modules.has(name)) {
+    return undefined;
+  }
   const item = items.get(name + fragment);
-  if (fragment && !item) return undefined;
+  if (fragment && !item) {
+    return undefined;
+  }
   return "std/" + name + ".html" + (item ? "#" + item : "");
 }
 
@@ -39,12 +43,18 @@ export function apiLink(
 // replace the standalone shell and rebase URLs under the site's base.
 function content(html: string, output: string, base: string) {
   const body = html.split('<main class="doc">\n')[1]?.split("</main>")[0];
-  if (!body) throw new Error("missing hd doc main in " + output);
+  if (!body) {
+    throw new Error("missing hd doc main in " + output);
+  }
   const outline = html.match(/<aside class="outline"[^>]*>[\s\S]*?<\/aside>/)?.[0] ?? "";
   const links = body.replace(/href="([^"]+)"/g, (original, href: string) => {
     const published = "https://herringtondarkholme.github.io/hd-lang/";
-    if (href.startsWith(published)) return 'href="' + base + href.slice(published.length) + '"';
-    if (/^(?:[a-z]+:|#|\/\/)/i.test(href)) return original;
+    if (href.startsWith(published)) {
+      return 'href="' + base + href.slice(published.length) + '"';
+    }
+    if (/^(?:[a-z]+:|#|\/\/)/i.test(href)) {
+      return original;
+    }
     const local = posix.join(posix.dirname(output), href);
     return 'href="' + base + local + '"';
   });
@@ -63,9 +73,14 @@ export async function stdPages(base: string): Promise<StdPage[]> {
     // cost: use the compiler's own module index and read each HTML page once.
     const index = await readFile(join(dir, "llms.txt"), "utf8");
     const modules = [...index.matchAll(/^- \[([^\]]+)\]\(([^)]+)\.md\)/gm)];
-    if (!modules.length) throw new Error("empty hd doc std index");
+    if (!modules.length) {
+      throw new Error("empty hd doc std index");
+    }
     const pages: StdPage[] = [];
-    for (const [name, stem] of [["Overview", "index"], ...modules.map((m) => [m[1]!, m[2]!])]) {
+    for (const [name, stem] of [
+      ["Overview", "index"],
+      ...modules.map((match) => [match[1]!, match[2]!]),
+    ]) {
       const output = "std/" + stem + ".html";
       const html = await readFile(join(dir, stem + ".html"), "utf8");
       pages.push({

@@ -187,7 +187,7 @@ export function navSections(std: readonly PageSource[] = []): NavSection[] {
     }
   }
   if (std.length) {
-    const spec = sections.findIndex((s) => s.title === "Spec");
+    const spec = sections.findIndex((section) => section.title === "Spec");
     sections.splice(spec, 0, { title: "Std", pages: std });
   }
   return sections;
