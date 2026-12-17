@@ -950,7 +950,7 @@ pub fn pairs(a: i64, b: i64) -> i64:
 >   %158 = Drop [$3] : ()
 >   %159 = Drop [$2] : ()
 >   storage sub 0: $2 slot
->   summary kept [] writes
+>   summary kept []
 
 # expected: the eager shared element argument checks larger before the copy;
 # release reuses that same bound for the following element copy in each instance.

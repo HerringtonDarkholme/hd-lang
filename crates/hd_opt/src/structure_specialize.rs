@@ -28,10 +28,23 @@ pub trait StructureEnv: InlineEnv {
     fn directory_method(&self, def: DefId, name: &str, receiver: Ty) -> bool;
     /// The Index trait method.
     fn index_method(&self) -> DefId;
-    /// Whether the selected Source method is next.
-    fn next_method(&self, method: DefId) -> bool;
+    /// Whether a constructed variant needs no cleanup.
+    fn inert_variant(&self, body: &Body, i: usize) -> bool;
+    /// The private template selected by collection for a closed receiver.
+    fn private_template(&self, callee: &Callee) -> Option<(DefId, TyList)>;
+    /// The selected Source operation.
+    fn source_method(&self, method: DefId, name: &str) -> bool;
+    /// `Iterable.into_iter` and `Iterator.next`.
+    fn list_iteration(&self) -> (DefId, DefId);
     /// The dense supplied traversal with its proven source cursor.
-    fn counted_build(&self, method: DefId, args: TyList, cursor: u32) -> Option<Body>;
+    fn counted_build(
+        &self,
+        method: DefId,
+        args: TyList,
+        cursor: u32,
+        sequential: bool,
+        subject: Option<u32>,
+    ) -> Option<Body>;
     /// A compiler-supplied traversal, with the same generated family used
     /// by collection. User Structure implementations do not satisfy this.
     fn supplied_traversal(
@@ -156,6 +169,12 @@ pub fn drop_unread_records(env: &dyn StructureEnv, body: &mut Body, hash: Hash12
 /// Open targets and custom `Structure` implementations never satisfy the
 /// generator predicate and remain calls.
 pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+    specialize(env, body, hash, true)
+}
+
+// Cost: one extra level, never a fixpoint. A nested copy cannot
+// request its own nested expansion, even for recursive derives.
+fn specialize(env: &dyn FactEnv, body: &mut Body, hash: Hash128, allow_nested: bool) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
@@ -194,9 +213,11 @@ pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Ha
             continue;
         };
         let mut ordered = None;
+        let mut sequential = false;
         if kind == Some(Traversal::Build) {
-            if let Some((compact, h)) = counted_build(env, &copy, targs) {
+            if let Some((compact, h, direct)) = counted_build(env, &copy, targs, body, call) {
                 ordered = Some(h);
+                sequential = direct;
                 copy = compact;
             } else if crate::inline::bounded_inline_metadata(&copy).is_none() {
                 continue;
@@ -237,7 +258,11 @@ pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Ha
         nested_hashes.extend(inline_selected_methods_with(
             env,
             &mut copy,
-            Phase::Hook,
+            if sequential && allow_nested {
+                Phase::Nested
+            } else {
+                Phase::Hook
+            },
             &|_| true,
         ));
         // `DeriveInstance` is a function for ownership but intentionally not
@@ -284,7 +309,9 @@ fn inline_source_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Ve
     )
 }
 
-/// Deletes the generated handle records whose accessors all folded
+/// Cost: one row visit and one check per constructor operand. A known
+/// variant uses the active payload alone, as in rustc drop elaboration.
+/// Also deletes the generated handle records whose accessors all folded
 /// ([`unused::drop_unused`]), when building them has no observable effects
 /// ([`StructureEnv::inert_handle`]); returns the hashes of the handle
 /// bodies that decided it. Each factory is asked once: linear in the
@@ -294,6 +321,10 @@ fn drop_unused_records(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128> 
     let mut hashes = Vec::new();
     let mut inert = vec![false; body.len()];
     for (i, inert) in inert.iter_mut().enumerate() {
+        if body.tags[i] == Tag::NewVariant {
+            *inert = env.inert_variant(body, i);
+            continue;
+        }
         if body.tags[i] != Tag::Call {
             continue;
         }
@@ -367,6 +398,8 @@ enum Phase {
     /// One selection after the generated bridges. Each hook copy
     /// is charged separately, with no retry on the newly exposed calls.
     Hook,
+    /// The same hook budget with one level of concrete derivation.
+    Nested,
 }
 
 /// Leave nested derivations to their own specialization. A method
@@ -390,7 +423,7 @@ fn inline_selected_methods_with(
     // COPY_METADATA_BUDGET per input call. Shared traversals are built
     // once. The last phase budgets only the additional hook bodies.
     let mut remaining = match phase {
-        Phase::Counted | Phase::Hook => crate::inline::COPY_METADATA_BUDGET,
+        Phase::Counted | Phase::Hook | Phase::Nested => crate::inline::COPY_METADATA_BUDGET,
         Phase::Shared => usize::MAX,
         Phase::Caller => {
             let Some(remaining) = crate::inline::bounded_inline_metadata(body)
@@ -415,19 +448,35 @@ fn inline_selected_methods_with(
         if !selected(&callee) {
             continue;
         }
-        let Some((def, args)) = env.impl_target(&callee) else {
+        let Some((def, args)) = env.impl_target(&callee).or_else(|| {
+            if matches!(phase, Phase::Nested) {
+                env.private_template(&callee)
+            } else {
+                None
+            }
+        }) else {
             continue;
         };
         let Some((template, hash, cost)) = prepared.entry((def, args)).or_insert_with(|| {
-            if matches!(phase, Phase::Hook)
-                && (env.derived_method(def)
+            if matches!(phase, Phase::Hook | Phase::Nested)
+                && ((matches!(phase, Phase::Hook) && env.derived_method(def))
                     || env.inline_hint(def) == InlineHint::Never
                     || !closed(env, args))
             {
                 return None;
             }
             let (mut copy, hash, left) = instance(env, def, args, remaining)?;
-            if matches!(phase, Phase::Hook)
+            if matches!(phase, Phase::Nested) && env.derived_method(def) {
+                let next = specialize(env, &mut copy, hash, false);
+                if next == hash || copy.tags.contains(&Tag::Loop) {
+                    return None;
+                }
+                let next = env.simplify(&mut copy, true, next)?;
+                let price = crate::inline::bounded_inline_metadata(&copy)?;
+                copy.kind = BodyKind::Fn;
+                return Some((copy, next, price));
+            }
+            if matches!(phase, Phase::Hook | Phase::Nested)
                 && (copy.kind != BodyKind::Fn
                     // Keep loops out of the caller's inline budget so the
                     // generated field lookup can still fold away (#3103).
@@ -445,7 +494,7 @@ fn inline_selected_methods_with(
         }) else {
             continue;
         };
-        if matches!(phase, Phase::Counted | Phase::Hook) && *cost > remaining {
+        if matches!(phase, Phase::Counted | Phase::Hook | Phase::Nested) && *cost > remaining {
             // A partially unrolled walk keeps the shared method and
             // its copies. Keep the shared calls when repetitions overflow.
             return Vec::new();
@@ -455,7 +504,7 @@ fn inline_selected_methods_with(
         if !fits_call(env, body, call, &mut copy) {
             continue;
         }
-        if matches!(phase, Phase::Counted | Phase::Hook) {
+        if matches!(phase, Phase::Counted | Phase::Hook | Phase::Nested) {
             remaining -= *cost;
         }
         sites.push(Site {
@@ -573,16 +622,34 @@ fn source_cursor(env: &dyn FactEnv, b: &Body) -> Option<(u32, Hash128)> {
         .filter_map(|i| hd_tir::inline::known_call(b, i))
         .find(|callee| {
             matches!(callee, Callee::TraitMethod { trait_, method, .. }
-                if *trait_ == env.source_trait() && env.next_method(*method))
+                if *trait_ == env.source_trait() && env.source_method(*method,"next"))
         })?;
     let (def, targs) = env.impl_target(&callee)?;
     let (next, hash, _) = instance(env, def, targs, crate::inline::COPY_METADATA_BUDGET)?;
     Some((ordered::cursor(env, &next)?, hash))
 }
 
-fn counted_build(env: &dyn FactEnv, b: &Body, args: TyList) -> Option<(Body, Hash128)> {
+fn counted_build(
+    env: &dyn FactEnv,
+    b: &Body,
+    args: TyList,
+    caller: &Body,
+    call: usize,
+) -> Option<(Body, Hash128, bool)> {
     let (cursor, hash) = source_cursor(env, b)?;
-    let compact = env.counted_build(b.item, args, cursor)?;
+    let mut key = StableHasher::new("ordered-source-v2");
+    key.hash(hash);
+    if ordered::starts_at_zero(caller, call, cursor)
+        && let Some((subject, hooks)) =
+            ordered::sequence(env, b, *env.pool().list_items(args).first()?)
+        && let Some(compact) = env.counted_build(b.item, args, cursor, true, subject)
+        && crate::inline::bounded_inline_metadata(&compact).is_some()
+    {
+        key.hash(hooks);
+        return instantiate(env, compact, key.finish(), b.item, args)
+            .map(|(copy, h)| (copy, h, true));
+    }
+    let compact = env.counted_build(b.item, args, cursor, false, None)?;
     crate::inline::bounded_inline_metadata(&compact)?;
-    instantiate(env, compact, hash, b.item, args)
+    instantiate(env, compact, hash, b.item, args).map(|(copy, h)| (copy, h, false))
 }

@@ -172,3 +172,270 @@ pub(super) fn cursor(env: &dyn StructureEnv, b: &Body) -> Option<u32> {
     }
     (values.get(result as usize) == Some(&Some(Success))).then_some(cursor?)
 }
+
+use hd_base::{Hash128, StableHasher};
+
+fn local(b: &Body, row: u32) -> Option<u32> {
+    let p = b.decode_place(b.data[row as usize][0])?;
+    if let (PlaceRoot::Local(l), []) = (p.root, p.proj.as_slice()) {
+        Some(l.raw())
+    } else {
+        None
+    }
+}
+
+fn field(b: &Body, row: u32) -> Option<u32> {
+    let p = b.decode_place(b.data[row as usize][0])?;
+    if let (PlaceRoot::Local(l), [Proj::Deref, Proj::Field(f)]) = (p.root, p.proj.as_slice())
+        && l.raw() == 0
+    {
+        Some(*f)
+    } else {
+        None
+    }
+}
+
+/// Constructor, assignment, loan and call must be adjacent. No intervening
+/// code can set the cursor or redirect the mutable loan.
+pub(super) fn starts_at_zero(b: &Body, call: usize, cursor: u32) -> bool {
+    if call < 3 || b.tags[call - 3..call] != [Tag::NewStruct, Tag::Store, Tag::Ref] {
+        return false;
+    }
+    let Some(&at) = b.record(b.data[call - 3][1]).get(cursor as usize) else {
+        return false;
+    };
+    let Some(l) = local(b, hd_tir::ir::u32_of(call - 2)) else {
+        return false;
+    };
+    at & Ref::CONST_BIT != 0
+        && b.consts[(at & !Ref::CONST_BIT) as usize] == (Ty::prim(Prim::Usize), 0)
+        && b.data[call - 2][1] as usize == call - 3
+        && local(b, hd_tir::ir::u32_of(call - 1)) == Some(l)
+        && b.call_args(call) == [hd_tir::ir::u32_of(call - 1)]
+}
+
+/// An input borrowed only for field reads cannot change its cursor.
+/// Handle a forwarding data hook by checking the method it delegates to.
+fn reads_only(b: &Body) -> bool {
+    // Keep the slot-based cleanup on every path that may return an
+    // error after earlier members have already been initialized.
+    let &[root] = b.sub_root.as_slice() else {
+        return false;
+    };
+    let result = b.data[root as usize][1] as usize;
+    b.tags[root as usize] == Tag::Block
+        && b.tags.get(result) == Some(&Tag::NewVariant)
+        && b.data[result][0] == 0
+        && b.tags.iter().enumerate().all(|(i, &tag)| match tag {
+            Tag::Read | Tag::Store | Tag::Ref => {
+                let Some(p) = b.decode_place(b.data[i][0]) else {
+                    return false;
+                };
+                !matches!(p.root, PlaceRoot::Local(l) if l.raw()==0)
+                    || tag == Tag::Read
+                        && matches!(p.proj.as_slice(), [Proj::Deref, Proj::Field(_)])
+            }
+            Tag::LoanBegin
+            | Tag::LoanClose
+            | Tag::Call
+            | Tag::Coerce
+            | Tag::NewVariant
+            | Tag::Block => true,
+            _ => false,
+        })
+}
+
+fn forward(b: &Body) -> Option<Callee> {
+    let &[root] = b.sub_root.as_slice() else {
+        return None;
+    };
+    if b.tags[root as usize] != Tag::Block {
+        return None;
+    }
+    let [rows, value] = b.data[root as usize];
+    let &[receiver, handle, coerce, previous, call] = b.record(rows) else {
+        return None;
+    };
+    let plain = |r: u32| b.local_read(r as usize).map(hd_base::LocalId::raw);
+    if value != call
+        || plain(receiver) != Some(0)
+        || plain(handle) != Some(1)
+        || plain(previous) != Some(2)
+        || b.tags[coerce as usize] != Tag::Coerce
+        || b.data[coerce as usize][0] != handle
+        || b.tags[call as usize] != Tag::Call
+        || b.call_args(call as usize) != [receiver, coerce, previous]
+    {
+        return None;
+    }
+    b.callee(call as usize)
+}
+
+/// Cost: inspect each selected method once per closed argument list.
+/// Both bridge and delegate charge the same fixed metadata allowance.
+pub(super) fn sequence(
+    env: &dyn super::FactEnv,
+    b: &Body,
+    target: Ty,
+) -> Option<(Option<u32>, Hash128)> {
+    let mut key = StableHasher::new("structure-sequence-v1");
+    let mut budget = crate::inline::COPY_METADATA_BUDGET;
+    let mut seen = hd_base::HashSet::default();
+    let mut subject = None;
+    for i in 0..b.len() {
+        let Some(callee @ Callee::TraitMethod { trait_, method, .. }) =
+            hd_tir::inline::known_call(b, i)
+        else {
+            continue;
+        };
+        if trait_ != env.source_trait()
+            || env.source_method(method, "next")
+            || env.source_method(method, "missing")
+        {
+            continue;
+        }
+        let (def, args) = env.impl_target(&callee)?;
+        if !seen.insert((def, args)) {
+            continue;
+        }
+        let (hook, h, left) = super::instance(env, def, args, budget)?;
+        budget = left;
+        key.hash(h);
+        if env.source_method(method, "variant") {
+            subject = Some(held(env, &hook, target)?);
+        } else if !reads_only(&hook) {
+            let forwarded = forward(&hook)?;
+            if !env.source_method(method, "data_member")
+                || !matches!(forwarded, Callee::TraitMethod{trait_,method,..}
+                    if trait_ == env.source_trait() && env.source_method(method,"member"))
+            {
+                return None;
+            }
+            let (def, args) = env.impl_target(&forwarded)?;
+            let (inner, h, left) = super::instance(env, def, args, budget)?;
+            if !reads_only(&inner) {
+                return None;
+            }
+            budget = left;
+            key.hash(h);
+        }
+    }
+    Some((subject, key.finish()))
+}
+
+/// A for loop over the supplied list, returning the first handle that
+/// holds a borrowed field. The list contains every tag exactly once, so
+/// no code after exhaustion can run. Match the lowered iterator protocol
+/// and both arms, including the origin of the returned handle.
+fn held(env: &dyn StructureEnv, b: &Body, target: Ty) -> Option<u32> {
+    let &[root] = b.sub_root.as_slice() else {
+        return None;
+    };
+    let tag = |i: u32| b.tags[i as usize];
+    let data = |i: u32| b.data[i as usize];
+    let block = |i: u32| (tag(i) == Tag::Block).then(|| b.record(data(i)[0]));
+    let &[choices, into, init, loan, save, body, lp, _exit] = block(root)? else {
+        return None;
+    };
+    let (start, step) = env.list_iteration();
+    let call = |r: u32, m, arg| {
+        tag(r) == Tag::Call
+            && matches!(b.callee(r as usize),Some(Callee::TraitMethod{method,..}) if method==m)
+            && b.call_args(r as usize) == [arg]
+    };
+    let set = |r: u32, val| {
+        (tag(r) == Tag::Store && data(r)[1] == val)
+            .then(|| local(b, r))
+            .flatten()
+    };
+    let read = |r: u32, l| tag(r) == Tag::Read && local(b, r) == Some(l);
+    if !read(choices, 1)
+        || !call(into, start, choices)
+        || tag(loan) != Tag::Ref
+        || local(b, loan)? != set(init, into)?
+        || tag(lp) != Tag::Loop
+        || data(lp)[0] != body
+    {
+        return None;
+    }
+    let &[it, next, some, none, decision, branch] = block(body)? else {
+        return None;
+    };
+    if !read(it, set(save, loan)?)
+        || !call(next, step, it)
+        || tag(branch) != Tag::Match
+        || data(branch)[0] != next
+        || b.record(data(branch)[1]) != [decision, some, none]
+    {
+        return None;
+    }
+    let &[yes, no, switch] = block(decision)? else {
+        return None;
+    };
+    let &[payload, store, first] = block(yes)? else {
+        return None;
+    };
+    let &[second] = block(no)? else { return None };
+    let &[exit_loop] = block(none)? else {
+        return None;
+    };
+    if tag(switch) != Tag::SwitchTag
+        || data(switch)[0] != next
+        || b.record(data(switch)[1]) != [1, yes, no]
+        || tag(first) != Tag::ToArm
+        || data(first)[0] != 0
+        || tag(second) != Tag::ToArm
+        || data(second)[0] != 1
+        || tag(exit_loop) != Tag::Break
+        || tag(payload) != Tag::Read
+    {
+        return None;
+    }
+    let place = b.decode_place(data(payload)[0])?;
+    if place.root != PlaceRoot::Value(Ref(next)) || place.proj != [Proj::Variant(1), Proj::Field(0)]
+    {
+        return None;
+    }
+    let item = set(store, payload)?;
+    let &[handle, begin, subject, holds, end, found, test] = block(some)? else {
+        return None;
+    };
+    let &[value, ok, ret] = block(found)? else {
+        return None;
+    };
+    let deref = |r: u32| {
+        tag(r) == Tag::Read
+            && b.decode_place(data(r)[0]).is_some_and(|p| {
+                matches!(p.root,PlaceRoot::Local(l) if l.raw()==item) && p.proj == [Proj::Deref]
+            })
+    };
+    if !deref(handle)
+        || !deref(value)
+        || tag(begin) != Tag::LoanBegin
+        || tag(end) != Tag::LoanClose
+        || tag(subject) != Tag::Read
+        || tag(holds) != Tag::Call
+        || b.call_args(holds as usize) != [handle, subject]
+        || tag(test) != Tag::If
+        || data(test)[0] != holds
+        || b.record(data(test)[1]) != [found, NONE]
+        || tag(ok) != Tag::NewVariant
+        || data(ok)[0] != 0
+        || b.record(data(ok)[1]) != [value]
+        || tag(ret) != Tag::Return
+        || data(ret)[0] != ok
+    {
+        return None;
+    }
+    let Callee::Item { def, .. } = b.callee(holds as usize)? else {
+        return None;
+    };
+    if !matches!(env.pool().get(b.ty[subject as usize]), hd_types::TyData::Ref {
+        mutable: false, counted: false, inner
+    } if inner == target)
+        || !env.directory_method(def, "holds", b.ty[handle as usize])
+    {
+        return None;
+    }
+    field(b, subject)
+}

@@ -378,11 +378,8 @@ std/rt.alloc/release_value#0 [std.encoding.serde.InlineFieldNames]
 std/rt.alloc/release_value#0 [std.encoding.serde.InlineFieldNames]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[(usize, usize?), *Map[string, bool]]]
-std/rt.alloc/release_value#0 [Map[usize, usize]?]
-std/rt.alloc/release_value#0 [Map[string, usize]?]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject?]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
-std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]?]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]?]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
@@ -473,9 +470,6 @@ rt:release_spilled#20
 rt:release_spilled#21
 rt:release_spilled#22
 rt:release_spilled#23
-rt:release_spilled#24
-rt:release_spilled#25
-rt:release_spilled#26
 rt:drop
 rt:map_seed
 rt:dyn_slot#0

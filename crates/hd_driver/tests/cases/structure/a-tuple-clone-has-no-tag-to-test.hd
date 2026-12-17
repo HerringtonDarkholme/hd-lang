@@ -1,0 +1,10 @@
+# @dump: wat stdout
+# @build: release
+# @helper: std/core/impl[T] Clone for T by Structure.clone
+# A tuple offers one structural choice without an enum tag.
+pub fn main() -> void $ Console:
+    pair := ([3, 4], 5)
+    let mut other = pair.clone()
+    other._0[0] += other._1
+    println(pair._0[0])
+    println(other._0[0])

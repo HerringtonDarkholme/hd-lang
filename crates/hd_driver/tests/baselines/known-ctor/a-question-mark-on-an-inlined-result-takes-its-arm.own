@@ -687,8 +687,6 @@ pub fn main() -> void $ Console:
 >   local $22 at: usize [read]
 >   local $24 text: string [read]
 >   local $25 result: string [read]
->   local $27 h: i64 [:= read assigned]
->   local $30 $payload: i64 [read assigned]
 >   local $32 h: i64 [:= read assigned]
 >   local $35 $payload: i64 [read assigned]
 >   local $37 h: i64 [:= read assigned]
@@ -1020,19 +1018,19 @@ pub fn main() -> void $ Console:
 >   %310 = Scope %309 [] : never
 >   %311 = Block - : ()
 >   %312 = Scope %311 [] : ()
->   %313 = Read copy [$30] : i64
->   %314 = Block %313 : i64
->   %315 = Scope %314 [] : i64
->   %316 = Break L12 %315 : never
+>   %313 = Block - : ()
+>   %314 = Block - : ()
+>   %315 = Scope %314 [] : ()
+>   %316 = Break L12 - : never
 >   %317 = Block - : ()
 >   %318 = Scope %317 [] : ()
 >   %319 = NewVariant #0 [] : i64?
 >   %320 = Break L13 %319 : never
 >   %321 = Block - : never
 >   %322 = Scope %321 [] : never
->   %323 = Block - : i64
->   %324 = Scope %323 [] : i64
->   %325 = Store [$27] %324 : ()
+>   %323 = Block - : ()
+>   %324 = Scope %323 [] : ()
+>   %325 = Block - : ()
 >   %326 = Block - : ()
 >   %327 = Block - : ()
 >   %328 = Block - : ()

@@ -1,0 +1,33 @@
+# @dump: wat stdout
+# @build: std, release, checked
+# A known quiet case needs no count shim. Its argument still runs,
+# and a destructor on the enum itself can observe even the empty case.
+use std.rt.Drop
+
+let effects: usize = 0
+
+enum Value:
+    Number(usize)
+    Owned(List[i64])
+
+enum Guard:
+    Empty
+    Owned(List[i64])
+
+impl !Copy for Guard
+
+impl Drop for Guard:
+    fn drop(&mut self) -> void:
+        effects += 10
+
+fn tick() -> usize:
+    effects += 1
+    effects
+
+fn discard() -> void:
+    value := Value.Number(tick())
+    guard := Guard.Empty
+
+pub fn main() -> void $ Console:
+    discard()
+    println(effects)
