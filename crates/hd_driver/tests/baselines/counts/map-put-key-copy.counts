@@ -4,6 +4,10 @@
 # expected: put copies its string key after the probe; bump replaces only the value and copies no key.
 fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
     items[key] = value
+> app/main/put
+>   retain string (second owner)
+>   release string (last use)
+>   release string (last use)
 
 fn bump(items: &mut Map[string, i32], key: string) -> void:
     items[&key] += 1

@@ -35,7 +35,6 @@ std/text/read_float64#0
 std/text/impl StringBuilder.value_at#0
 std/encoding.json/exact_float#0
 std/collections.list/impl[T] Iterable[T] for List[T].into_iter#0 [string]
-std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [usize, usize]
 std/float_text_internal/div_wide#0
 std/rt.bytes/string_from_bytes#0
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity#0 [usize, usize]
@@ -167,7 +166,6 @@ std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0
 std/rt.alloc/lower_hint#0
 std/rt.bytes/impl TextRoom.new#0
-std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [string, usize]
 std/float_text_internal/exact_decimal#0
 std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [string]
 std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [std.encoding.json.ObjectEntry]
@@ -316,7 +314,6 @@ std/rt.alloc/grown#0
 std/encoding.json/impl Parser.hex4#0
 std/encoding.json/push_escaped_from#0
 std/text/read_float64#0
-std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [usize, usize]
 std/float_text_internal/div_wide#0
 std/encoding.json/impl JsonObject.position#0
 std/rt.alloc/release_acyclic#0
@@ -384,7 +381,6 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0
-std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [string, usize]
 std/float_text_internal/scan#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/rt.bytes/concat_all#0
@@ -412,7 +408,6 @@ std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
-std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectIndex]]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]

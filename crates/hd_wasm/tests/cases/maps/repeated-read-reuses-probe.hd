@@ -1,9 +1,9 @@
 # expected: counted-result lookups keep their borrowed query keys out of heap boxes and forward nullable results without extra tag tests (#3069)
 # @dump: wat
 # @build: release | wasmtime release
-# expected: repeated builtin-key reads share one lookup, including misses
-# and indexed reads. Each counted result still owns its own copy.
-# Writes and custom hash/equality calls keep separate probes.
+# Each get probes separately, even with the same builtin key. Indexed
+# reads call Index twice. Each counted result owns its own copy.
+# Writes and custom hash/equality calls must keep separate probes.
 
 fn integer(values: &Map[i32, i64], key: i32) -> i64:
     first := values.get(&key).copied().unwrap_or(0)

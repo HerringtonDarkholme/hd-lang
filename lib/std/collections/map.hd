@@ -580,6 +580,7 @@ impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V]:
             .None => panic_with("index-out-of-bounds", "map key is absent")
 
 impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V]:
+    @inline(.Always)
     fn index_set(&mut self, key: K, value: V) -> void:
         _ := self.insert_entry(key, value, true)
 

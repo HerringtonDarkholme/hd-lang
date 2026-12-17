@@ -23,11 +23,20 @@ fn rewrite(m: &mut Map[string, string], k: string) -> usize:
 >   release string (last use)
         .Some(v) =>
             m[k] = "x"
+>   retain string (second owner)
+>   release string (last use)
+>   retain string (stored)
+>   release (usize, string?) [1.0] (last use)
             v.len()
         .None => 0
 
 fn fill(m: &mut Map[string, string]) -> void:
     m["k"] = "x"
+> app/main/fill
+>   retain string (second owner)
+>   release string (last use)
+>   release (usize, string?) [1.0] (last use)
+>   release string (last use)
 
 fn grow(m: &mut Map[string, string], k: string) -> usize:
     match m.get(&k).copied():
@@ -39,5 +48,9 @@ fn grow(m: &mut Map[string, string], k: string) -> usize:
 >   release string? (last use)
         .Some(v) =>
             fill(m)
+>   retain string (second owner)
+>   release string (last use)
+>   release (usize, string?) [1.0] (last use)
+>   release string (last use)
             v.len()
         .None => 0

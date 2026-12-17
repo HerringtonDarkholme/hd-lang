@@ -9,4 +9,8 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   release string (last use)
 >   retain string (stored)
     values[key] = value
+>   retain string (second owner)
+>   release string (last use)
+>   release (usize, string?) [1.0] (last use)
+>   release string (last use)
     previous
