@@ -3898,7 +3898,10 @@ impl StreamReader:
     fn bracket(&mut self, byte: u8) -> Result[void, JsonError]:
         if self.nest >= 128:
             return .Err(JsonError.NestingTooDeep(self.parser.at))
-        self.expect(byte)?
+        if self.parser.at < self.parser.size && bytes_at(self.parser.text, self.parser.at) == byte:
+            self.parser.at += 1
+        else:
+            self.expect(byte)?
         self.nest = self.nest + 1
         .Ok(())
 

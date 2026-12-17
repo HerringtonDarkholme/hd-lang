@@ -1527,6 +1527,7 @@ impl['a, S, R < Deserializer] DeserializeSource[S, R, 'a]:
 
     # Positions the reader at member `m`'s value: a keyed reader already
     # sits there, or reads it as absent; any other reader is asked.
+    @inline(.Always)
     fn position(&mut self, m: &Member) -> Result[void, R::Error]:
         if self.keyed:
             if self.walk.absent:
