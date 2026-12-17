@@ -1,0 +1,44 @@
+# @dump: stdout wat
+# @build: std checked | std release checked
+# Borrow the receiver through a field, forward it twice, and read a
+# different box of the same type. Only the receiver owns its loan.
+use std.meta.inline
+use std.rt.Drop
+
+trait Update:
+    fn put(&mut self, key: string, value: i64, other: *mut Map[string, i64]) -> void
+    fn assign(&mut self, key: string, value: i64, other: *mut Map[string, i64]) -> void
+    fn record(&mut self, key: string, value: i64, other: *mut Map[string, i64]) -> void
+
+impl Update for Map[string, i64]:
+    @inline(.Always)
+    fn put(&mut self, key: string, value: i64, other: *mut Map[string, i64]) -> void:
+        self.assign(key, value, other)
+
+    @inline(.Always)
+    fn assign(&mut self, key: string, value: i64, other: *mut Map[string, i64]) -> void:
+        self.record(key, value, other)
+
+    @inline(.Always)
+    fn record(&mut self, key: string, value: i64, other: *mut Map[string, i64]) -> void:
+        if self.len() != other.len():
+            self[key] = value
+
+struct WriteOnDrop:
+    values: *mut Map[string, i64]
+    other: *mut Map[string, i64]
+
+impl !Copy for WriteOnDrop
+
+impl Drop for WriteOnDrop:
+    fn drop(&mut self) -> void:
+        self.values.put("other", 9, self.other)
+
+pub fn main() -> void $ Console:
+    let initial: Map[string, i64] = { "present": 3 }
+    let empty: Map[string, i64] = {}
+    values := box(initial)
+    if true:
+        _ := WriteOnDrop { values: values, other: box(empty) }
+    println(values[&"present"])
+    println(values[&"other"])
