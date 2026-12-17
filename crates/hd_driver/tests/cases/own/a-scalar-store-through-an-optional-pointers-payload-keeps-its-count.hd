@@ -1,0 +1,38 @@
+# @dump: own counts
+# @build: release checked
+# A store of a scalar to a field passes a read of one counted address
+# (#3170), but only when what that read reads through passes too. `vm`
+# is the payload of `self.vm`, a `*mut Vm?` read the verifier holds to
+# its own type, so `finish` keeps a count on `vm` across `vm.busy =
+# false` once `give` inlines. std's `SearchCursor.finish` has this shape;
+# without the rule its checked build failed invariant 23.
+struct Vm:
+    busy: bool
+    text: string
+
+struct Pool:
+    idle: *mut Vm
+
+impl Pool:
+    fn give(&self, vm: *mut Vm) -> void:
+        vm.busy = false
+        vm.text = ""
+
+struct Cursor:
+    pool: Pool
+    text: string
+    vm: (*mut Vm)?
+    finished: bool
+
+impl Cursor:
+    fn finish(&mut self) -> void:
+        match self.vm:
+            .Some(vm) => self.pool.give(vm)
+            .None => pass
+        self.vm = .None
+        self.finished = true
+
+pub fn main() -> void:
+    vm := box(Vm { busy: true, text: "t" })
+    let mut c = Cursor { pool: Pool { idle: vm }, text: "x", vm: .Some(vm), finished: false }
+    c.finish()

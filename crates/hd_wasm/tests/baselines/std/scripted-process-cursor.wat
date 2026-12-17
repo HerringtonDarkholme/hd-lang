@@ -22,9 +22,10 @@
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
-  (import "fixture" "retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (func $"retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "retain_value[std.process.ProcessOutput]" (func $"retain_value[std.process.ProcessOutput]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -2465,38 +2466,7 @@
         local.set $t34
         local.set $t3
         local.set $t5
-        local.tee $t6
-        local.tee $t7
-        i32.const 1
-        i32.lt_u
-        local.set $t8
-        local.get $t7
-        i32.const 1
-        i32.eq
-        if
-          i64.const 239
-          local.get $t5
-          i64.extend_i32_u
-          i64.shr_u
-          i32.wrap_i64
-          i32.const 1
-          i32.and
-          local.set $t8
-        end
-        local.get $t8
-        if
-          local.get $t6
-          local.get $t5
-          local.get $t3
-          local.get $t34
-          local.get $t47
-          local.get $t46
-          local.get $t45
-          local.get $t44
-          local.get $t43
-          local.get $t39
-          call $"retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]"
-        end
+        local.set $t6
         block
           block
             block
@@ -2505,6 +2475,16 @@
               br 0
               unreachable
             end
+            local.get $t34
+            local.get $t47
+            local.get $t46
+            local.get $t45
+            local.get $t39
+            local.get $t5
+            local.get $t3
+            local.get $t44
+            local.get $t43
+            call $"retain_value[std.process.ProcessOutput]"
             local.get $t4
             i32.load $heap
             local.get $t4
@@ -2573,6 +2553,25 @@
             i32.const 0
             local.set $t2
             br 1
+          end
+          i64.const 239
+          local.get $t5
+          i64.extend_i32_u
+          i64.shr_u
+          i32.wrap_i64
+          i32.const 1
+          i32.and
+          if
+            local.get $t5
+            local.get $t3
+            local.get $t34
+            local.get $t47
+            local.get $t46
+            local.get $t45
+            local.get $t44
+            local.get $t43
+            local.get $t39
+            call $"retain_value[std.process.ProcessError]"
           end
           i32.const 1
           local.set $t2
@@ -2648,9 +2647,10 @@
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
-  (import "fixture" "retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (func $"retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "retain_value[std.process.ProcessOutput]" (func $"retain_value[std.process.ProcessOutput]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -5207,38 +5207,7 @@
         local.set $t34
         local.set $t3
         local.set $t5
-        local.tee $t1
-        local.tee $t37
-        i32.const 1
-        i32.lt_u
-        local.set $t38
-        local.get $t37
-        i32.const 1
-        i32.eq
-        if
-          i64.const 239
-          local.get $t5
-          i64.extend_i32_u
-          i64.shr_u
-          i32.wrap_i64
-          i32.const 1
-          i32.and
-          local.set $t38
-        end
-        local.get $t38
-        if
-          local.get $t1
-          local.get $t5
-          local.get $t3
-          local.get $t34
-          local.get $t47
-          local.get $t46
-          local.get $t45
-          local.get $t44
-          local.get $t43
-          local.get $t39
-          call $"retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]"
-        end
+        local.set $t1
         block
           block
             block
@@ -5247,6 +5216,16 @@
               br 0
               unreachable
             end
+            local.get $t34
+            local.get $t47
+            local.get $t46
+            local.get $t45
+            local.get $t39
+            local.get $t5
+            local.get $t3
+            local.get $t44
+            local.get $t43
+            call $"retain_value[std.process.ProcessOutput]"
             local.get $t4
             i32.load $heap
             local.get $t4
@@ -5315,6 +5294,25 @@
             i32.const 0
             local.set $t2
             br 1
+          end
+          i64.const 239
+          local.get $t5
+          i64.extend_i32_u
+          i64.shr_u
+          i32.wrap_i64
+          i32.const 1
+          i32.and
+          if
+            local.get $t5
+            local.get $t3
+            local.get $t34
+            local.get $t47
+            local.get $t46
+            local.get $t45
+            local.get $t44
+            local.get $t43
+            local.get $t39
+            call $"retain_value[std.process.ProcessError]"
           end
           i32.const 1
           local.set $t2

@@ -1493,6 +1493,16 @@ fn sources(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         }
     }
     t.stack = stack;
+    // A trivial store passes a read of one counted address only when what
+    // it reads through passes too: a payload `*T` read out of a `*T?`
+    // borrows that option, a read the verifier holds to its own type.
+    for &bit in &t.order {
+        let bit = bit as usize;
+        let parent = t.bits[bit].value;
+        if parent != NONE && t.single[parent as usize / 64] & (1 << (parent % 64)) == 0 {
+            t.single[bit / 64] &= !(1 << (bit % 64));
+        }
+    }
     // Only a source that every binding on the way borrows reaches a
     // parameter an exclusive reference holds; the walk below then sees
     // each bit's own source as far as its first binding.
