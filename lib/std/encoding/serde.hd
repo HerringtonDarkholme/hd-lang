@@ -1636,22 +1636,15 @@ impl['a, S, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
             .Some(k) => .Ok(members.at(members.infos[k].position))
             .None => .Ok(.None)
 
-    # An absent member that declares a default takes it, and is not read
-    # (r-std-serde.derive.deserialize.unskipped-default).
+    # Like the writer, inline the plain field path so a concrete walk can
+    # drop the metadata hooks. data_variant sets the form to Data, so the
+    # regular member hook positions annotated and defaulted fields too.
+    @inline(.Always)
     fn data_member[F < Deserialize](&mut self, h: Field[S, F], previous: F?) -> Result[F, R::Error]:
-        if inline_kind(&h.info) != 0:
-            return self.input.inline_field::[F](h.fact::[Rest]().is_some())
-        self.position(&h.info)?
-        if h.has_default() && self.input.is_absent():
-            match h.default():
-                .Some(value) => return .Ok(value)
-                .None => pass
-        # No field facts means no scalar-form override, matching the writer.
-        if h.info.facts.items.is_empty():
-            F::deserialize(&mut *self.input)
-        else:
-            # The hook owns its metadata while reflection retains the original.
-            F::deserialize_field(&mut *self.input, h.info.facts.clone())
+        if h.info.facts.items.is_empty() && !h.has_default():
+            self.position(&h.info)?
+            return F::deserialize(&mut *self.input)
+        self.member(h, previous)
 
     fn member[F < Deserialize](&mut self, h: Field[S, F], previous: F?) -> Result[F, R::Error]:
         if inline_kind(&h.info) != 0:
