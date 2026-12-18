@@ -5934,10 +5934,8 @@ impl Run<'_> {
         }
         let same_deep = |(path, deep): &(String, Hash128)| {
             self.table
-                .units
-                .iter()
-                .find(|f| f.path == *path)
-                .and_then(|f| self.iface_of(f.id))
+                .unit_at(path)
+                .and_then(|id| self.iface_of(id))
                 .is_some_and(|i| i.deep_hash == *deep)
         };
         if !kept.mentions.iter().all(same_deep) {

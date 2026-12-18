@@ -561,7 +561,7 @@ struct Repl {
     /// Where the session started, which `:reload` loads its scope from.
     cwd: PathBuf,
     program: disk::Program,
-    store: crate::work::Store,
+    compiler: Compiler,
     /// Source/check entries and initialized code ABI of completed inputs.
     metadata: hd_driver::Session,
     /// The number of the last input read (`repl#N`).
@@ -579,6 +579,21 @@ struct Repl {
 pub(crate) const PIPELINE: crate::Pipeline =
     crate::Pipeline::of(crate::engine::EngineKind::Wasmtime, false);
 
+/// Reuse validated non-input interfaces until the session reloads.
+struct Compiler {
+    store: crate::work::Store,
+    reuse: hd_driver::Reuse,
+}
+
+impl Compiler {
+    fn new() -> Self {
+        Self {
+            store: crate::disk_store(),
+            reuse: hd_driver::Reuse::default(),
+        }
+    }
+}
+
 /// Builds the session program: every input among `program`'s sources up
 /// to `number` as one module, the `failed` ones hidden from later inputs
 /// (`hd_driver::Packages::failed_inputs`). The diagnostics, named
@@ -588,7 +603,7 @@ pub(crate) const PIPELINE: crate::Pipeline =
 /// earlier ones; a rebuild over an empty session builds them all from 1.
 fn build_session(
     program: &disk::Program,
-    store: &crate::work::Store,
+    compiler: &Compiler,
     failed: &[u32],
     from: u32,
     number: u32,
@@ -604,7 +619,7 @@ fn build_session(
         std: program.std,
         render_tir: &[],
         sources: &program.sources,
-        store,
+        store: &compiler.store,
         clock: &clock,
         executor: crate::executor(),
     };
@@ -612,6 +627,7 @@ fn build_session(
         target,
         level: OptLevel::Dev,
         session: Some(metadata),
+        reuse: Some(&compiler.reuse),
         inputs_from: Some(from),
         failed_inputs: failed,
         ..program.packages()
@@ -642,7 +658,7 @@ impl Repl {
             session: session.into(),
             cwd,
             program,
-            store: crate::disk_store(),
+            compiler: Compiler::new(),
             metadata: hd_driver::Session::linked(),
             next: 0,
             inputs: BTreeMap::new(),
@@ -696,7 +712,7 @@ impl Repl {
         let target = self.session.kind().target();
         let (wasm, added, found) = build_session(
             &self.program,
-            &self.store,
+            &self.compiler,
             &self.failed(),
             number,
             number,
@@ -837,6 +853,7 @@ impl Repl {
                 .add_synthetic(&hd_project::repl_file(*n), &kept.text);
         }
         self.program = program;
+        self.compiler.reuse = hd_driver::Reuse::default();
         self.publish_package_names();
         self.rebuild(diags);
     }
@@ -863,8 +880,15 @@ impl Repl {
                 .into_iter()
                 .filter(|n| before(&cut, *n))
                 .collect();
-            let (wasm, added, found) =
-                build_session(&self.program, &self.store, &failed, 1, last, target, &start);
+            let (wasm, added, found) = build_session(
+                &self.program,
+                &self.compiler,
+                &failed,
+                1,
+                last,
+                target,
+                &start,
+            );
             if let Some(wasm) = wasm {
                 break (Some(wasm), added);
             }

@@ -219,3 +219,51 @@ fn facade_redirects_refresh_private_import_fixes_in_both_directions() -> Result<
     }
     Ok(())
 }
+
+/// Across changing REPL source sets, only the package interfaces carry
+/// over. A build without shared interners must emit the same linked input.
+#[test]
+fn session_interface_reuse_saves_decodes_and_preserves_linked_inputs() -> Result<(), String> {
+    let store = crate::warm_store();
+    let mut src = MemorySources::named("repl-reuse");
+    let mut session = hd_driver::Session::linked();
+    let reuse = Reuse::default();
+    let (mut reused_records, mut fresh_records) = (0, 0);
+    for input in 1..=12 {
+        let text = if input % 2 == 1 {
+            format!("w{input} := +{input}\n")
+        } else {
+            format!("w{} + 1\n", input - 1)
+        };
+        src.insert(&hd_project::repl_file(input), &text);
+        let host = hd_testkit::serial_host(&src, &store);
+        let build_input = |reuse| {
+            build_packages(
+                &host,
+                "app",
+                &Packages {
+                    session: Some(&session),
+                    inputs_from: Some(input),
+                    reuse,
+                    ..Packages::default()
+                },
+                &Goal::ReplInput { input },
+            )
+        };
+        let kept = build_input(Some(&reuse));
+        assert!(kept.wasm.is_some(), "{}", kept.render());
+        if input > 1 {
+            let fresh = build_input(None);
+            assert_eq!(kept.render(), fresh.render());
+            assert!(kept.wasm == fresh.wasm, "input {input}");
+            reused_records += kept.counters.iface_records;
+            fresh_records += fresh.counters.iface_records;
+        }
+        session.add(kept.session_added.ok_or("missing linked input")?);
+    }
+    assert!(
+        reused_records < fresh_records,
+        "{reused_records} vs {fresh_records}"
+    );
+    Ok(())
+}
