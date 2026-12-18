@@ -642,11 +642,9 @@ jobs:
   # release 6). Local gates stay in the dev profile, where debug
   # assertions and overflow checks are on.
   #
-  # CLI and host run in separate shards (2026-12-16: together they took
-  # 12 min, over the 10-minute job budget; hd_run_wasmtime's unit binary
-  # alone is about 5 min and hd_command's all binary 3.5). Balance the
-  # measured driver all/conformance binaries against the workspace
-  # remainder (including driver stages).
+  # Driver all took 489 s, conformance 111 s and stages 174 s
+  # (#3217). Split all on a complementary libtest filter, and pair
+  # stages with conformance. No shard recompiles a test.
   # The inverted remainder also covers future workspace test targets.
   # Conformance's suite runs in its own jobs below.
   test:
@@ -667,10 +665,18 @@ jobs:
             pattern: "^crates/hd_run_wasmtime/"
           - shard: driver workloads
             invert: ""
-            pattern: "^crates/hd_driver/(all|conformance)$"
+            pattern: "^crates/hd_driver/all$"
+            filter: "--skip pathological::"
+          - shard: driver pathological
+            invert: ""
+            pattern: "^crates/hd_driver/all$"
+            filter: "pathological::"
+          - shard: driver stages and conformance
+            invert: ""
+            pattern: "^crates/hd_driver/(stages|conformance)$"
           - shard: workspace remainder
             invert: "-v"
-            pattern: "^crates/(hd_command|hd_run_wasmtime)/|^crates/hd_driver/(all|conformance)$"
+            pattern: "^crates/(hd_command|hd_run_wasmtime)/|^crates/hd_driver/(all|stages|conformance)$"
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -704,7 +710,7 @@ jobs:
       - name: Test
         env:
           HD: hd
-        run: scripts/ci-tests.sh ${{ matrix.invert }} '${{ matrix.pattern }}' --skip specification_conformance_passes_except_known_failures
+        run: scripts/ci-tests.sh ${{ matrix.invert }} '${{ matrix.pattern }}' ${{ matrix.filter }} --skip specification_conformance_passes_except_known_failures
 
       - name: Keep CLI resource diagnostics
         if: always() && matrix.shard == 'cli'
@@ -839,13 +845,11 @@ jobs:
   # checked and tested on Windows and macOS. Linux is covered above; the
   # Test step says which tests a push runs here.
   #
-  # One job per system, and one feature set, the shipped one (`dist`), so
-  # every crate builds once. Run 45186991942 split Windows in two jobs and
-  # built with three feature sets (`wasmtime` for the CLI, `dist` for its
-  # conformance cases, none for the wasmtime host's tests): 470 s of
-  # Windows' 765 and 263 s of its other job were builds.
-  hosts:
-    name: Host crates on ${{ matrix.os }}
+  # One dist build per OS. Share the binaries as on Linux. The
+  # runner checkout paths are stable within each OS, including the
+  # paths Cargo embeds in CARGO_BIN_EXE_hd and CARGO_MANIFEST_DIR.
+  host-build:
+    name: Build host crates on ${{ matrix.os }}
     needs: host-scope
     if: needs.host-scope.outputs.run == 'true'
     strategy:
@@ -853,12 +857,6 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # A green push run took 8 to 16 minutes with a warm cache before the Test
-    # step ran only the OS-specific tests on a push (#2559). A hung test held
-    # this job for its full 30 minutes (run 46247631554), so a hang stops at
-    # 25. Only main writes sccache, so a branch that changes the toolchain or
-    # dependencies builds cold (about 12 minutes, run 46992705909), and 20
-    # minutes cut its tests off.
     timeout-minutes: 25
     steps:
       - name: Check out
@@ -916,14 +914,6 @@ jobs:
       - name: Lint host crates
         run: cargo clippy -p hd_run_wasmtime -p hd_command --features hd_command/dist --all-targets -- -D warnings
 
-      # The disk cache's file locks and rejected-query handoff, the dependency
-      # cache, the runtime's process paths and signals, the wasmtime host
-      # (whose process parity tests run the release `hd` this builds), and
-      # the CLI with its conformance cases, in one cargo run.
-      # --no-fail-fast: one run reports every failing test binary.
-      # .github/cargo-host-tests.toml builds the host crates at opt-level 1;
-      # the Test step must pass the same packages, features and config, or
-      # cargo builds again.
       - name: Build host test binaries and the matching std manifest
         shell: bash
         env:
@@ -943,6 +933,70 @@ jobs:
         env:
           HD: hd
         run: bash scripts/hd-tools.sh release-workflow smoke-native target/ci-host-build.json
+
+      # Rustdoc still needs Cargo and the built dependencies.
+      - name: Test host documentation
+        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command
+
+      - name: Pack host tests
+        shell: bash
+        env:
+          HD: hd
+        run: |
+          set -euo pipefail
+          # Normalize Cargo's Windows paths before writing the same
+          # checkout-relative manifest scripts/ci-tests.sh uses on Linux.
+          root=$(node -p 'process.cwd().split(require("node:path").sep).join("/")')
+          jq -r --arg root "$root/" '
+            def relative: gsub("\\\\"; "/") | ltrimstr($root);
+            select(.reason == "compiler-artifact" and .executable != null)
+            | [(.manifest_path | relative | rtrimstr("/Cargo.toml")), .target.name,
+               (.executable | relative), .profile.test] | @tsv
+          ' target/ci-host-build.json | tr -d '\r' > target/ci-build.tsv
+          awk -F'\t' -v OFS='\t' '$4 == "true" { print $1, $2, $3 }' target/ci-build.tsv > target/ci-tests.tsv
+          {
+            cut -f3 target/ci-build.tsv | sort -u
+            echo target/ci-tests.tsv
+            echo target/release/lib/std
+            bash scripts/hd-tools.sh std-assets artifacts target/ci-host-build.json
+          } | tr -d '\r' > target/ci-files.txt
+          tar -cf target/host-tests.tar -T target/ci-files.txt
+
+      - name: Share host tests
+        uses: actions/upload-artifact@v7
+        with:
+          name: host-tests-${{ matrix.os }}
+          path: target/host-tests.tar
+          overwrite: true
+          retention-days: 3
+          compression-level: 1
+          if-no-files-found: error
+
+  hosts:
+    name: Host tests on ${{ matrix.os }} (${{ matrix.shard }})
+    needs: host-build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        shard: [command, runtime]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-tests-${{ matrix.os }}
+          path: target
+      - name: Unpack host tests
+        shell: bash
+        run: |
+          tar -xf target/host-tests.tar
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
 
       # A push runs here only what can differ by OS, since the Rust tests job
       # runs every test of these crates on Linux (#2559). The twice-daily
@@ -992,7 +1046,10 @@ jobs:
             echo "CLI cases run here: $(echo "$cases" | wc -l | tr -d ' ') of $(ls spec/conformance/cli | wc -l | tr -d ' ')"
             export HD_CONFORMANCE_ONLY="$(echo "$cases" | paste -sd, -)"
           fi
-          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command -- ${args[@]+"${args[@]}"}
+          # An inverted selector includes future non-command test targets.
+          invert=()
+          if [ "${{ matrix.shard }}" = runtime ]; then invert=(-v); fi
+          bash scripts/ci-tests.sh ${invert[@]+"${invert[@]}"} '^crates/hd_command/' ${args[@]+"${args[@]}"}
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
