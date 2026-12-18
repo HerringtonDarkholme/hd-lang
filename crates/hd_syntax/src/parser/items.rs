@@ -826,34 +826,13 @@ impl Parser<'_> {
             SuiteKind::Indented => {
                 self.eat_layout(Layout::Newline);
                 self.eat_layout(Layout::Indent);
-                loop {
-                    match self.layout() {
-                        Some(Layout::Dedent) => break,
-                        Some(Layout::Indent) => {
-                            self.stray_indent();
-                            continue;
-                        }
-                        // ruled out: the opening NEWLINE is consumed above;
-                        // statement_end and stray_indent drain later NEWLINEs
-                        // before this backedge. LayoutCursor queues at most
-                        // one NEWLINE before any DEDENTs at a token position.
-                        Some(Layout::Newline) | None => {}
-                    }
-                    if self.at_eof() {
-                        break;
-                    }
-                    let before = self.pos();
-                    self.stmt_errored = false;
-                    if self.at(TokenKind::KwPass) {
-                        self.token_node(SyntaxKind::LiteralExpr);
+                self.suite_items(false, |parser| {
+                    if parser.at(TokenKind::KwPass) {
+                        parser.token_node(SyntaxKind::LiteralExpr);
                     } else {
-                        member(self);
+                        member(parser);
                     }
-                    self.statement_end();
-                    if self.pos() == before && self.layout().is_none() && !self.at_eof() {
-                        self.junk();
-                    }
-                }
+                });
                 self.eat_layout(Layout::Dedent);
                 self.suite_inline = false;
             }
