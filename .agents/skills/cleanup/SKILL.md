@@ -23,10 +23,14 @@ removed, renamed APIs and anything parked.
 
 ## 1. Build directories
 
-- `cargo clean` at the repo root, only when no agent job and no gate is
-  building. If one is running, clean right after it reports and before
-  the next one starts.
-- Measure before and after (`du -sh target`) and report the space freed.
+- Never `cargo clean` the main checkout. The owner's installed `hd` can
+  read std from its `target/` (a dev-profile install), and a clean breaks
+  it with "cannot read std manifest". Clean finished agent worktrees'
+  targets only, never one a running job builds in.
+- If `strings ~/.cargo/bin/hd | grep hd-std.manifest` points into a
+  `target/`, reinstall it as a release build, which keeps std in
+  `~/.hd/std`: `cargo install --locked --force --path crates/hd-lang`.
+- Report the space freed (`du -sh` before and after).
 - Delete scratch hd caches of finished jobs (`/tmp/claude-501/gate-cache.*`,
   each lane's `HD_CACHE`). Report the shared default cache's size and pack
   count (`~/Library/Caches/hd/obj`). Gates, lanes and scale runs never use

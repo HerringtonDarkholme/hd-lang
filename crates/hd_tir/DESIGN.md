@@ -1056,8 +1056,8 @@ The verifier checks each of these:
     A local function's default is a closure, and its `CallValue` lends
     the same way: bit `k` of `Body::call_lends` marks argument `k`, which
     the closure's parameter views (`local_flags::VIEW`). The view owns
-    nothing; the call that follows consumes the argument. The inliners
-    leave such a call a call, since a copy binds each parameter by a
+    nothing; the call that follows consumes the argument. The inliner
+    leaves such a call a call, since a copy binds each parameter by a
     `Store` that would take the argument.
 16. **Call-loan rows name calls** (`Body::loan_slots`): each row names
     a `Call`, `CallValue` or awaited call, and one of its argument
