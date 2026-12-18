@@ -60,5 +60,5 @@ app/main/scoped
   exit sub 0 nodes: %74 -> out
   exit sub 0 entries: %59 -> %74, %71 -> %74
   summary none
-  cancel %17 releases [%15 %200 %57 %4294967295]
-  cancel %28 releases [%26 %220 %69 %4294967295]
+  cancel %17 releases [%15 %224 %57 %4294967295]
+  cancel %28 releases [%26 %244 %69 %4294967295]

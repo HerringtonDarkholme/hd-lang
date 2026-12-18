@@ -146,13 +146,11 @@
     local.set $b
     ;; 46 |     evaluate(fn(x: &i64, y: &i64) -> Ordering: x.cmp(y), a, b)
     local.set $t3
-    ;; (no span)
     i32.const 1
     local.get $t3
-    ;; 44 |     a := forwarded(&left)
     local.get $b
-    ;; (no span)
     call $"evaluate[callback_less#closure1]"
+    ;; (no span)
     local.get $t0
     i32.const 32
     i32.add
@@ -312,13 +310,11 @@
     local.set $b
     ;; 46 |     evaluate(fn(x: &i64, y: &i64) -> Ordering: x.cmp(y), a, b)
     local.set $t3
-    ;; (no span)
     i32.const 1
     local.get $t3
-    ;; 44 |     a := forwarded(&left)
     local.get $b
-    ;; (no span)
     call $"evaluate[callback_less#closure1]"
+    ;; (no span)
     local.get $t0
     i32.const 32
     i32.add

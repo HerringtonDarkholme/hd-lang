@@ -98,20 +98,18 @@ fn first(xs: &List[string]) -> usize:
 >   %30 = Block - : &string
 >   %31 = Scope %30 [] : &string
 >   %32 = Ref local [*%31] : &string
->   %33 = LoanBegin %32 #0 : ()
->   %34 = Store [$1] %32 : ()
->   %35 = LoanEnd [%31] : ()
->   %45 = Block %42 : usize
+>   %33 = Store [$1] %32 : ()
+>   %34 = LoanEnd [%31] : ()
+>   %43 = Block %41 : usize
     a.len()
->   %36 = Read move [$1] : &string
->   %37 = Intrinsic Empty [] : ()
->   %38 = Read borrow [*%36] : string
->   %39 = Call std/core/bytes_len[] (%38) : usize
->   %40 = Break L0 %39 : never
->   %41 = Block - : usize
->   %42 = Scope %41 [] : usize
->   %43 = LoanClose %33 : ()
->   %44 = Drop [%36] : ()
+>   %35 = Read move [$1] : &string
+>   %36 = Intrinsic Empty [] : ()
+>   %37 = Read borrow [*%35] : string
+>   %38 = Call std/core/bytes_len[] (%37) : usize
+>   %39 = Break L0 %38 : never
+>   %40 = Block - : usize
+>   %41 = Scope %40 [] : usize
+>   %42 = Drop [%35] : ()
 >   summary kept []
 
 fn slot() -> i32:

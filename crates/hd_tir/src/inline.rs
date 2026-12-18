@@ -71,7 +71,7 @@ pub fn plain_call(b: &Body, i: usize) -> Option<Callee> {
 /// in a suspending forwarder), its callee item and type arguments. A
 /// forwarder's root gives that call's result, through blocks only, and
 /// the call passes the parameters in order, each read whole once, with
-/// no provider and no other row in the body. A call of a forwarder can
+/// no provider and at most an identity guard transfer. A forwarder can
 /// call its callee directly, as LLVM resolves a call of an alias to its
 /// aliasee (`GlobalAlias::getAliaseeObject`). `None` for any other body.
 #[must_use]
@@ -104,7 +104,19 @@ pub fn forwarder(b: &Body) -> Option<(usize, Tag, DefId, TyList)> {
                 .and_then(|a| b.local_read(a.0 as usize))
                 .is_some_and(|l| l.idx() == k)
         });
-    (passed && b.len() == wrappers + 1 + args.len()).then_some((call, b.tags[call], def, targs))
+    // Taking and immediately returning the very same guard is an
+    // identity, too. Calling the target directly leaves its guard in
+    // the return channel for the original caller. No other loan is inert.
+    let guard = b.tags.get(call + 1) == Some(&Tag::LoanBegin)
+        && b.data[call + 1] == [u32_of(call), crate::ir::loan_word::RESULT]
+        && b.tags.get(call + 2) == Some(&Tag::LoanClose)
+        && b.data[call + 2] == [u32_of(call + 1), crate::ir::loan_word::TRANSFER];
+    (passed && b.len() == wrappers + 1 + args.len() + 2 * usize::from(guard)).then_some((
+        call,
+        b.tags[call],
+        def,
+        targs,
+    ))
 }
 
 /// Makes call `c` of `b` call `target` in place of the forwarders

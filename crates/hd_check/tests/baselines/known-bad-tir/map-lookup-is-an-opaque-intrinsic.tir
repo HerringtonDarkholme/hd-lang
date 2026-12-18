@@ -5,5 +5,7 @@ app/main/lookup
   %0 = Ref local [$0] : &Map[string, i32]
   %1 = Ref local [$1] : &string
   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i32] (%0, %1) : &i32?
-  %3 = Call std/option/impl['a, T < Copy] (&'a T)?.copied[i32] (%2) : i32?
-  %4 = Block %3 : i32?
+  %3 = LoanBegin %2 result : ()
+  %4 = Call std/option/impl['a, T < Copy] (&'a T)?.copied[i32] (%2) : i32?
+  %5 = LoanClose %3 : ()
+  %6 = Block %4 : i32?

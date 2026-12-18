@@ -19,7 +19,7 @@ impl Parser:
 >   local $3 word: usize [read assigned mutated]
 >   %0 = Read copy [*$0 .held] : usize
 >   %1 = Store [$2] %0 : ()
->   %24 = Block - : ()
+>   %26 = Block - : ()
         let word = mark
 >   %2 = Read copy [$1] : usize
 >   %3 = Store [$3] %2 : ()
@@ -27,26 +27,28 @@ impl Parser:
 >   %4 = Read copy [$3] : usize
 >   %5 = Read copy [$2] : usize
 >   %6 = Prim Lt [%4 %5] : bool
->   %17 = Break L0 - : never
->   %18 = Block - : ()
->   %19 = If %6 [%16 %18] : ()
+>   %19 = Break L0 - : never
 >   %20 = Block - : ()
->   %21 = Loop %20 - : ()
+>   %21 = If %6 [%18 %20] : ()
+>   %22 = Block - : ()
+>   %23 = Loop %22 - : ()
             self.index.push(self.pending[word])
 >   %7 = Ref mut local [*$0 .index] : &mut List[usize]
 >   %8 = Ref local [*$0 .pending] : &List[usize]
 >   %9 = Read copy [$3] : usize
 >   %10 = Call std/ops/Index.index for List[usize] [usize] via Impl (%8, %9) : &usize
->   %11 = Read copy [*%10] : usize
->   %12 = Call std/collections.list/impl[T] List[T].push[usize] (%7, %11) : ()
->   %16 = Block - : ()
+>   %11 = LoanBegin %10 result : ()
+>   %12 = Read copy [*%10] : usize
+>   %13 = LoanClose %11 : ()
+>   %14 = Call std/collections.list/impl[T] List[T].push[usize] (%7, %12) : ()
+>   %18 = Block - : ()
             word = word + 1
->   %13 = Read copy [$3] : usize
->   %14 = Prim Add [%13 1:usize] : usize
->   %15 = Store [$3] %14 : ()
+>   %15 = Read copy [$3] : usize
+>   %16 = Prim Add [%15 1:usize] : usize
+>   %17 = Store [$3] %16 : ()
         self.held = mark
->   %22 = Read copy [$1] : usize
->   %23 = Store [*$0 .held] %22 : ()
+>   %24 = Read copy [$1] : usize
+>   %25 = Store [*$0 .held] %24 : ()
 
     fn refill(&mut self, n: usize) -> void:
         for i in 0..n:

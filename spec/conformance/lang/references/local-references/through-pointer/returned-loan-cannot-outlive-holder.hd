@@ -1,0 +1,21 @@
+# test: returned loan cannot outlive holder
+# Spec 13 Local References: ref.local.pointer-root.
+struct Node:
+    v: i32
+
+struct Holder:
+    n: *Node
+
+impl Holder:
+    fn get(&self) -> &Node:
+        &*self.n
+
+pub fn main() -> void $ Console:
+    writer := box(Node { v: 1 })
+    let mut r: (&Node)? = .None
+    if true:
+        h := Holder { n: writer }
+        r = .Some(h.get())
+    match r: # diagnostic: local-reference-outlives-local
+        .Some(n) => println(n.v)
+        .None => println(0)

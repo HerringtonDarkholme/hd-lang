@@ -33,11 +33,13 @@ fn left_or_right(pair: &Pair, left: bool) -> &User:
 >   %5 = Block %4 : &User?
 >   %6 = If %0 [%3 %5] : &User?
 >   %7 = Store [$2] %6 : ()
->   %11 = Block %10 : &User
+>   %13 = Block %10 : &User
     o.unwrap_or(&pair.right)
 >   %8 = Read copy [$2] : &User?
 >   %9 = Ref local [*$0 .right] : &User
 >   %10 = Call std/option/impl[T] T?.unwrap_or[&User] (%8, %9) : &User
+>   %11 = LoanBegin %10 result : ()
+>   %12 = LoanClose %11 transfer : ()
 
 fn demo(u: &User) -> usize:
     n := id(&u.name)
@@ -45,11 +47,13 @@ fn demo(u: &User) -> usize:
 >   local $1 n: &string [:= read assigned]
 >   %0 = Ref local [*$0 .name] : &string
 >   %1 = Call app/main/id[&string] (%0) : &string
->   %2 = Store [$1] %1 : ()
->   %5 = Block %4 : usize
+>   %2 = LoanBegin %1 result : ()
+>   %3 = Store [$1] %1 : ()
+>   %7 = Block %5 : usize
     n.len()
->   %3 = Read copy [$1] : &string
->   %4 = Call std/text/impl string.len[] (%3) : usize
+>   %4 = Read copy [$1] : &string
+>   %5 = Call std/text/impl string.len[] (%4) : usize
+>   %6 = LoanClose %2 : ()
 
 fn keep[T < 'static](value: T) -> *mut T:
     box(value)

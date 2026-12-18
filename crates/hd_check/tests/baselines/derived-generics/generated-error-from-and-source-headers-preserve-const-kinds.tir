@@ -11,7 +11,7 @@ struct Inner[N < const i32]:
 > app/main/error Display for Outer.to_string
 >   %2 = Block %1 : string
 > app/main/error Error for Outer.source
->   %2 = Block %1 : &dyn Error?
+>   %4 = Block %1 : &dyn Error?
 > app/main/error From 0.0 for Outer.from
 >   local $0 value: Inner[N] [param]
 >   %0 = Read copy [$0] : Inner[N]
@@ -25,6 +25,8 @@ enum Outer[N < const i32]:
 >   %1 = Call std/format/Display.to_string for Inner[N] [] via Impl (%0) : string
 >   %0 = Ref local [*$0 as #0 .0] : &Inner[N]
 >   %1 = Call std/error/Error.source for Inner[N] [] via Impl (%0) : &dyn Error?
+>   %2 = LoanBegin %1 result : ()
+>   %3 = LoanClose %2 transfer : ()
         value: Inner[N],
     )
 fn convert(value: Inner[2]) -> Outer[2]:

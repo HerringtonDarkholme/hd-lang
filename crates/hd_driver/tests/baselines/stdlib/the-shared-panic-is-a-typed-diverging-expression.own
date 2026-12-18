@@ -114,7 +114,7 @@ pub fn main() -> void:
 >   %2 = DefaultCall [std/testing/assert_equal.reason [i64]] [%1 7:i64] : string
 >   %3 = Call std/testing/assert_equal[i64] (%1, 7:i64, %2) : ()
 >   %40 = Box #0 #0 : ()
->   %52 = Block - : ()
+>   %54 = Block - : ()
     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
 >   %4 = NewStruct ["kept"] : Packet
 >   %5 = NewVariant #1 [%4] : Packet?
@@ -161,14 +161,16 @@ pub fn main() -> void:
 >   %42 = Ref local frame [$0] : &i64
 >   %43 = NewVariant #1 [%42] : &i64?
 >   %44 = Call std/rt_tests.stage_case/reference[] (%43) : &i64
->   %45 = Read copy [*%44] : i64
->   %46 = Drop [%44] : ()
->   %47 = DefaultCall [std/testing/assert_equal.reason [i64]] [%45 13:i64] : string
->   %48 = Call std/testing/assert_equal[i64] (%45, 13:i64, %47) : ()
->   %49 = Drop [$0] : ()
+>   %45 = LoanBegin %44 result : ()
+>   %46 = Read copy [*%44] : i64
+>   %47 = LoanClose %45 : ()
+>   %48 = Drop [%44] : ()
+>   %49 = DefaultCall [std/testing/assert_equal.reason [i64]] [%46 13:i64] : string
+>   %50 = Call std/testing/assert_equal[i64] (%46, 13:i64, %49) : ()
+>   %51 = Drop [$0] : ()
     _ := scalar(.None)
->   %50 = NewVariant #0 [] : i64?
->   %51 = Call std/rt_tests.stage_case/scalar[] (%50) : i64
+>   %52 = NewVariant #0 [] : i64?
+>   %53 = Call std/rt_tests.stage_case/scalar[] (%52) : i64
 >   storage sub 0: $0 slot
 == @build: std checked
 # @dump: own wat stdout
@@ -285,7 +287,7 @@ pub fn main() -> void:
 >   %2 = DefaultCall [std/testing/assert_equal.reason [i64]] [%1 7:i64] : string
 >   %3 = Call std/testing/assert_equal[i64] (%1, 7:i64, %2) : ()
 >   %40 = Box #0 #0 : ()
->   %52 = Block - : ()
+>   %54 = Block - : ()
     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
 >   %4 = NewStruct ["kept"] : Packet
 >   %5 = NewVariant #1 [%4] : Packet?
@@ -332,14 +334,16 @@ pub fn main() -> void:
 >   %42 = Ref local frame [$0] : &i64
 >   %43 = NewVariant #1 [%42] : &i64?
 >   %44 = Call std/rt_tests.stage_case/reference[] (%43) : &i64
->   %45 = Read copy [*%44] : i64
->   %46 = Drop [%44] : ()
->   %47 = DefaultCall [std/testing/assert_equal.reason [i64]] [%45 13:i64] : string
->   %48 = Call std/testing/assert_equal[i64] (%45, 13:i64, %47) : ()
->   %49 = Drop [$0] : ()
+>   %45 = LoanBegin %44 result : ()
+>   %46 = Read copy [*%44] : i64
+>   %47 = LoanClose %45 : ()
+>   %48 = Drop [%44] : ()
+>   %49 = DefaultCall [std/testing/assert_equal.reason [i64]] [%46 13:i64] : string
+>   %50 = Call std/testing/assert_equal[i64] (%46, 13:i64, %49) : ()
+>   %51 = Drop [$0] : ()
     _ := scalar(.None)
->   %50 = NewVariant #0 [] : i64?
->   %51 = Call std/rt_tests.stage_case/scalar[] (%50) : i64
+>   %52 = NewVariant #0 [] : i64?
+>   %53 = Call std/rt_tests.stage_case/scalar[] (%52) : i64
 >   storage sub 0: $0 slot
 == @build: std release
 # @dump: own wat stdout

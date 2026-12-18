@@ -1,0 +1,7 @@
+# test: a counted pointer passed by value supplies no reference lifetime for a result
+# Spec 13 Dependent Results: ref.dep.elide.none.
+struct Node:
+    value: i32
+
+fn bad(node: *Node) -> &Node: # diagnostic: reference-result-without-source
+    &*node

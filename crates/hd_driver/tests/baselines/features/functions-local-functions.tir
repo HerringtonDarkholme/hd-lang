@@ -73,10 +73,10 @@ fn local_plain(xs: List[string]) -> usize:
 >   %2 = Prim Gt [%1 0:usize] : bool
 >   %3 = Ref local [$1] : &List[string]
 >   %4 = Call std/ops/Index.index for List[string] [usize] via Impl (%3, 0:usize) : &string
->   %5 = Ref local [*%4] : &string
->   %6 = LoanBegin %5 #0 : ()
->   %7 = Call std/text/impl string.len[] (%5) : usize
->   %8 = LoanClose %6 : ()
+>   %5 = LoanBegin %4 result : ()
+>   %6 = Ref local [*%4] : &string
+>   %7 = Call std/text/impl string.len[] (%6) : usize
+>   %8 = LoanClose %5 : ()
 >   %9 = Block %7 : usize
 >   %10 = Block 0:usize : usize
 >   %11 = If %2 [%9 %10] : usize

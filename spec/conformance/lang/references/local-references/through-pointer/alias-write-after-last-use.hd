@@ -1,0 +1,20 @@
+# test: alias write after last use
+# Spec 13 Local References: ref.local.pointer-root.
+# expect-stdout: 1 2
+struct Node:
+    v: i32
+
+struct Holder:
+    n: *Node
+
+impl Holder:
+    fn get(&self) -> &Node:
+        &*self.n
+
+pub fn main() -> void $ Console:
+    writer := box(Node { v: 1 })
+    h := Holder { n: writer }
+    r := h.get()
+    old := r.v
+    writer.v = 2
+    println("${old} ${writer.v}")

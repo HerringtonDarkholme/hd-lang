@@ -19,10 +19,10 @@ fn first_name(us: &List[User]) -> &string:
 >   local $0 us: &List[User] [param read]
 >   %0 = Read copy [$0] : &List[User]
 >   %1 = Call std/ops/Index.index for List[User] [usize] via Impl (%0, 0:usize) : &User
->   %2 = Ref local [*%1 .name] : &string
->   %3 = LoanBegin %2 #0 : ()
->   %4 = LoanClose %3 : ()
->   %5 = Block %2 : &string
+>   %2 = LoanBegin %1 result : ()
+>   %3 = Ref local [*%1 .name] : &string
+>   %4 = LoanClose %2 transfer : ()
+>   %5 = Block %3 : &string
 
 fn read(u: User) -> usize:
     name_of(&u).len()
@@ -30,8 +30,10 @@ fn read(u: User) -> usize:
 >   local $0 u: User [param read captured]
 >   %0 = Ref local [$0] : &User
 >   %1 = Call app/main/name_of[] (%0) : &string
->   %2 = Call std/text/impl string.len[] (%1) : usize
->   %3 = Block %2 : usize
+>   %2 = LoanBegin %1 result : ()
+>   %3 = Call std/text/impl string.len[] (%1) : usize
+>   %4 = LoanClose %2 : ()
+>   %5 = Block %3 : usize
 
 fn read_list(us: List[User]) -> usize:
     first_name(&us).len()
@@ -39,8 +41,10 @@ fn read_list(us: List[User]) -> usize:
 >   local $0 us: List[User] [param read captured]
 >   %0 = Ref local [$0] : &List[User]
 >   %1 = Call app/main/first_name[] (%0) : &string
->   %2 = Call std/text/impl string.len[] (%1) : usize
->   %3 = Block %2 : usize
+>   %2 = LoanBegin %1 result : ()
+>   %3 = Call std/text/impl string.len[] (%1) : usize
+>   %4 = LoanClose %2 : ()
+>   %5 = Block %3 : usize
 
 fn through_ptr(u: *User) -> usize:
     name_of(u).len()
@@ -48,6 +52,8 @@ fn through_ptr(u: *User) -> usize:
 >   %0 = Ref local [*$0] : &User
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call app/main/name_of[] (%0) : &string
->   %3 = Call std/text/impl string.len[] (%2) : usize
->   %4 = LoanClose %1 : ()
->   %5 = Block %3 : usize
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Call std/text/impl string.len[] (%2) : usize
+>   %5 = LoanClose %1 : ()
+>   %6 = LoanClose %3 : ()
+>   %7 = Block %4 : usize

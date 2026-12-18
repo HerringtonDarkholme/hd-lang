@@ -1,0 +1,18 @@
+# test: alias write under returned loan
+# Spec 13 Local References: ref.local.pointer-root.
+struct Node:
+    v: i32
+
+struct Holder:
+    n: *Node
+
+impl Holder:
+    fn get(&self) -> &Node:
+        &*self.n
+
+pub fn main() -> void $ Console:
+    writer := box(Node { v: 1 })
+    h := Holder { n: writer }
+    r := h.get()
+    writer.v = 2 # panic: borrow-conflict
+    println(r.v)

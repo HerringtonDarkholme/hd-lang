@@ -355,9 +355,9 @@ fn demo(h: Holder) -> i32:
 4. r[ref.local.holding.counted] A counted reference type, `*T` or `*mut T`, holds a local reference when `T` holds one.
 5. r[ref.local.self.keep] A `&self` or `&mut self` receiver is a local reference, so these rules apply to `self` in such a method. A method that keeps `self` takes `*self` or `*mut self` ([Reference Receivers](07-functions.md#reference-receivers)). A `&self` method may still return a value that depends on `self` ([Dependent Results](#dependent-results)).
 6. r[ref.local.escape.counted] A local reference never converts to a counted one. Using one where a counted reference is expected, as for a `*T` parameter or field, is an error. Error: `local-reference-escapes`.
-7. r[ref.local.pointer] A reference made through a counted reference is local to the function that makes it, as a temporary is. That is a `&p` or `&mut p` whose place's path dereferences a `*T` or `*mut T`, and a `*T` or `*mut T` lent as a `&T` or `&mut T`.
+7. r[ref.local.pointer-root] A reference made through a `*T` or `*mut T` borrows the place the pointer was read from. This includes a pointer lent as a `&T` or `&mut T`. A function may return the reference when that place has the result's source ([`ref.dep.return`](#r-ref.dep.return)). The result holds each run-time loan on the path until its last use ([`ref.excl.alias.loan`](#r-ref.excl.alias.loan)).
 
-   It is never the function's result, never stored into a place the caller reaches, and never captured by a closure that outlives the call. A function that hands out the object returns the counted reference instead. Error: `local-reference-escapes`, with a fix-it that returns the counted reference where the result is `&*p` or `&mut *p`.
+   The function may neither store the reference into a place the caller reaches nor capture it in a closure that outlives the call. Error: `local-reference-escapes`.
 
 ```text
 struct Node:
@@ -368,16 +368,14 @@ struct Holder:
 
 impl Holder:
     fn get(&self) -> &mut Node:
-        &mut *self.item    # error: local-reference-escapes
+        &mut *self.item    # the result holds the exclusive loan
     fn get_ptr(&self) -> *mut Node:
         self.item          # valid: the caller takes its own loan
 ```
 
-> **Why.** A reference through a `*mut` holds a run-time loan on the
-> object, as Rust's `RefCell::borrow_mut()` guard does. Rust's guard is a
-> temporary, so returning a reference into it is E0515. Here too the loan
-> ends in the function that took it, so a reference past it would alias
-> another holder's `&mut` with no loan to catch it.
+> **Why.** The source keeps the pointer alive. Another pointer may still
+> reach the same object. The loan travels with the result so a conflicting
+> access through that alias panics until the result's last use.
 
 A local reference escapes when it reaches one of these positions, and each is an error:
 
@@ -568,8 +566,8 @@ An **origin** is a storage root that a local reference may point into. It is wha
 | r[ref.dep.origin.place] Place | `&x` or `&x.f.g`, or the automatic address a method call takes of such a place, for a local or a parameter `x` | `x`'s own storage |
 | r[ref.dep.origin.element] Element place | `&xs[i]`, `&m[k]`, or an element reference loop binding | the origin of the collection's root place |
 | r[ref.dep.origin.reborrow] Reborrow | `&r.f`, `&*r`, or an automatic address through a reference value `r` | the origins of `r` |
-| r[ref.dep.origin.counted] Counted crossing | a place reached through a counted reference, as `&h.p.x` with `p: *mut P` | a local of the function ([`ref.local.pointer`](#r-ref.local.pointer)), and the origins of the place the counted reference was read from |
-| r[ref.dep.origin.lend] Lent counted reference | a counted reference read from a place and lent as a source argument | a local of the function ([`ref.local.pointer`](#r-ref.local.pointer)), and that place's origins |
+| r[ref.dep.origin.pointer-root] Counted crossing | a place reached through a counted reference, as `&h.p.x` with `p: *mut P` | the origins of the place the counted reference was read from ([`ref.local.pointer-root`](#r-ref.local.pointer-root)) |
+| r[ref.dep.origin.lent-root] Lent counted reference | a counted reference read from a place and lent as a source argument | that place's origins ([`ref.local.pointer-root`](#r-ref.local.pointer-root)) |
 | r[ref.dep.origin.temporary] Temporary | `&e` on a value, and a `&self` call on a temporary | a hidden local |
 | r[ref.dep.origin.binding] Binding | a read of a binding `b` | the union of every value stored into `b` anywhere in the function |
 | r[ref.dep.origin.parts] Construction | a tuple, `.Some(a)`, or a struct or enum literal | the union of its parts, each in its positions |
@@ -748,13 +746,9 @@ fn early(bag: Bag) -> usize:
 > Rust's: make the change after the last use, copy the value out first
 > (`name := *u.name()`), or borrow only the field the code reads (`&u.name`).
 >
-> A `&mut T` result of a `&self` call keeps its source shared, as in Rust,
-> since safe code cannot make one that aliases. A reference made through a
-> `*mut` is local to the function that makes it
-> ([`ref.local.pointer`](#r-ref.local.pointer)). Only the standard
-> library makes one from a shared receiver, through `Ptr.as_mut`
-> ([`module.rt.ptr.as-ref`](10-modules.md#r-module.rt.ptr.as-ref)), whose
-> caller keeps the value unshared.
+> A `&mut T` result of a `&self` call keeps its source shared. When it
+> reaches the object through a `*mut` field, the exclusive run-time loan
+> on that object catches a conflicting access through another pointer.
 
 ### Conflicts Through Aliases
 
@@ -778,7 +772,7 @@ fn rename(t: &Team, alias: *mut User) -> void $ Console:
 
    The loan holds each object that a dereference of a `*mut` or a `*T` in `p`'s path reaches. A `&mut p` holds the last such object exclusively; every other object, and every object of a `&p`, is held shared.
 
-   A `*mut` that a call takes for a `&self` or `&mut self` receiver lends the whole object it refers to. The loan is live until the last use of every binding that holds it and the release of every value that contains it ([`ref.excl.live`](#r-ref.excl.live)). It never outlives the function that takes it, since a reference made through a counted reference is local to it ([`ref.local.pointer`](#r-ref.local.pointer)).
+   A `*mut` that a call takes for a `&self` or `&mut self` receiver lends the whole object it refers to. The loan is live until the last use of every binding that holds it and the release of every value that contains it ([`ref.excl.live`](#r-ref.excl.live)). When the function returns a reference through a counted pointer, the caller holds the loan for the lifetime of the result. Returning that result again passes the loan on.
 2. r[ref.excl.alias.counted-access] An **access through a counted reference** is a use of a place whose path dereferences a `*mut` or a `*T`. An assignment, a `&mut` and a built-in change of the place write the object its last dereference reaches; a read and a `&` read it. Every earlier object on the path is read. Passing a `*mut` or a `*T` to a call is no access at run time; the callee's uses of it are.
 3. r[ref.excl.alias.conflict] An access through a counted reference panics when it writes an object a live run-time loan holds, or reads an object a live loan holds exclusively. A loan that the accessing function took through the same pointer, with the same root and path, does not conflict with it. [`ref.excl.place`](#r-ref.excl.place) already checks that pair. Panic: `borrow-conflict`.
 
@@ -990,8 +984,8 @@ struct Crew:
     lead: *mut User
     size: i32
 
-fn lead_name(c: &Crew) -> &'c.lead.name Name:  # error: local-reference-escapes
-    &c.lead.name                   # through the `*mut`: local to `lead_name`
+fn lead_name(c: &Crew) -> &'c.lead.name Name:
+    &c.lead.name                   # holds the loan on the lead
 
 fn birthday(u: &mut User, t: &mut Team) -> void $ Console:
     n := u.first()     # n borrows only u.name
@@ -1012,7 +1006,7 @@ fn birthday(u: &mut User, t: &mut Team) -> void $ Console:
 2. r[ref.result.path.position] A result path is written only in a function's result type. Anywhere else it is an error. Error: `unknown-lifetime`.
 3. r[ref.result.path.param] The name is a `&` or `&mut` parameter's, `self` included. Any other name is an error. Error: `unknown-lifetime`.
 4. r[ref.result.path.fields] Each step names a field of the struct the previous step reaches, starting from the parameter's referent. Any other step is an error. Error: `unknown-field`.
-5. r[ref.result.path.counted] A step never crosses a `*T` or `*mut T` field, as `'c.lead.name` with `lead: *mut User` would, since a reference made through it is local to the function ([`ref.local.pointer`](#r-ref.local.pointer)). Error: `local-reference-escapes`.
+5. r[ref.result.path.pointer] A step across a `*T` or `*mut T` field dereferences the pointer, as in `'c.lead.name` with `lead: *mut User`. The result borrows the field on the path and holds the loan on its referent ([`ref.local.pointer-root`](#r-ref.local.pointer-root)).
 6. r[ref.result.path.not-yet] A step through a local reference (`&T` or `&mut T`), and a result path on a reference inside another reference of the result, are not checked yet, so they are errors. Error: `references-not-yet-checked`.
 7. r[ref.result.path.visible] Each field must be visible where the signature is written. Error: `private-member`.
 8. r[ref.result.path.public] A `pub` signature names only public fields, so private layout never enters an API. Error: `private-type-leak`.

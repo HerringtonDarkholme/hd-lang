@@ -60,7 +60,7 @@ fn all!(keys: List[string]) -> usize:
 >   %30 = Loop %29 - : ()
 >   %31 = Read move [$1] : List[Suspend[string]]
 >   %32 = Store [$5] %31 : ()
->   %64 = Block %63 : usize
+>   %75 = Block %74 : usize
     results := join!(tasks...)
 >   %33 = Read move [$5] : List[Suspend[string]]
 >   %34 = Await std/task/all_list[string] (%33) : List[string]
@@ -70,28 +70,35 @@ fn all!(keys: List[string]) -> usize:
     for r in &results:
 >   %37 = Ref local [$6] : &List[string]
 >   %38 = Call std/iter/Iterable.into_iter for &List[string] [&string] via Impl (%37) : ListIter[string]
->   %39 = Store [$8] %38 : ()
->   %40 = Ref mut local [$8] : &mut ListIter[string]
->   %41 = Store [$9] %40 : ()
->   %42 = Read borrow [$9] : &mut ListIter[string]
->   %43 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%42) : &string?
->   %49 = Block - : ()
->   %50 = Break L1 - : never
->   %51 = Block - : ()
->   %52 = Read copy [%43 as #1 .0] : &string
->   %53 = Store [$10] %52 : ()
->   %59 = Block - : never
->   %60 = Match %43 [%59 %49 %51] : ()
->   %61 = Block - : ()
->   %62 = Loop %61 - : ()
+>   %39 = LoanBegin %38 result : ()
+>   %40 = Store [$8] %38 : ()
+>   %41 = Ref mut local [$8] : &mut ListIter[string]
+>   %42 = Store [$9] %41 : ()
+>   %43 = Read borrow [$9] : &mut ListIter[string]
+>   %44 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%43) : &string?
+>   %45 = LoanBegin %44 result : ()
+>   %52 = Block - : ()
+>   %53 = LoanClose %39 : ()
+>   %54 = LoanClose %45 : ()
+>   %55 = Break L1 - : never
+>   %56 = Block - : ()
+>   %57 = Read copy [%44 as #1 .0] : &string
+>   %58 = Store [$10] %57 : ()
+>   %68 = Block - : never
+>   %69 = Match %44 [%68 %52 %56] : ()
+>   %70 = LoanClose %45 : ()
+>   %71 = Block - : ()
+>   %72 = Loop %71 - : ()
+>   %73 = LoanClose %39 : ()
         n += r.len()
->   %44 = Read copy [$7] : usize
->   %45 = Read copy [$10] : &string
->   %46 = Call std/text/impl string.len[] (%45) : usize
->   %47 = Prim Add [%44 %46] : usize
->   %48 = Store [$7] %47 : ()
+>   %46 = Read copy [$7] : usize
+>   %47 = Read copy [$10] : &string
+>   %48 = Call std/text/impl string.len[] (%47) : usize
+>   %49 = LoanClose %45 : ()
+>   %50 = Prim Add [%46 %48] : usize
+>   %51 = Store [$7] %50 : ()
     n
->   %63 = Read copy [$7] : usize
+>   %74 = Read copy [$7] : usize
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

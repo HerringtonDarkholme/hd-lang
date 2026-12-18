@@ -54,10 +54,8 @@ impl Index[usize] for Names:
 >   %31 = Block - : &string
 >   %32 = Scope %31 [] : &string
 >   %33 = Ref local [*%32] : &string
->   %34 = LoanBegin %33 #0 : ()
->   %35 = LoanClose %34 : ()
->   %36 = LoanEnd [%32] : ()
->   %37 = Block %33 : &string
+>   %34 = LoanEnd [%32] : ()
+>   %35 = Block %33 : &string
 >   summary kept []
 
 impl IndexSet[usize, string] for Names:
@@ -175,29 +173,25 @@ fn read_len(n: Names, i: usize) -> usize:
 >   %33 = Block - : &string
 >   %34 = Scope %33 [] : &string
 >   %35 = Ref local [*%34] : &string
->   %36 = LoanBegin %35 #0 : ()
->   %37 = LoanClose %36 : ()
->   %38 = LoanEnd [%34] : ()
->   %39 = Break L5 %35 : never
->   %40 = Block - : &string
->   %41 = Scope %40 [] : &string
->   %42 = Ref local [*%41] : &string
->   %43 = LoanBegin %42 #0 : ()
->   %44 = Store [$2] %42 : ()
->   %45 = Drop [%41] : ()
->   %46 = Read borrow [*$2] : string
->   %47 = Call std/core/bytes_len[] (%46) : usize
->   %48 = Break L0 %47 : never
->   %49 = Block - : usize
->   %50 = Scope %49 [] : usize
->   %51 = LoanClose %43 : ()
->   %52 = Drop [$2] : ()
->   %53 = Intrinsic ParamOwned [0:i32] : bool
->   %54 = Drop [$0] : ()
->   %55 = Block - : ()
->   %56 = If %53 [%55 -] : ()
->   %57 = Release %58 Exit local $0 #2 : ()
->   %58 = Block %50 : usize
+>   %36 = LoanEnd [%34] : ()
+>   %37 = Break L5 %35 : never
+>   %38 = Block - : &string
+>   %39 = Scope %38 [] : &string
+>   %40 = Ref local [*%39] : &string
+>   %41 = Store [$2] %40 : ()
+>   %42 = Drop [%39] : ()
+>   %43 = Read borrow [*$2] : string
+>   %44 = Call std/core/bytes_len[] (%43) : usize
+>   %45 = Break L0 %44 : never
+>   %46 = Block - : usize
+>   %47 = Scope %46 [] : usize
+>   %48 = Drop [$2] : ()
+>   %49 = Intrinsic ParamOwned [0:i32] : bool
+>   %50 = Drop [$0] : ()
+>   %51 = Block - : ()
+>   %52 = If %49 [%51 -] : ()
+>   %53 = Release %54 Exit local $0 #2 : ()
+>   %54 = Block %47 : usize
 >   summary kept [$0]
 
 fn write(n: &mut Names, i: usize, s: string) -> void:
@@ -277,7 +271,7 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
 > app/main/first
 >   local $0 items: C [param read captured]
->   %0 = Retain %11 Entry local $0 #0 : ()
+>   %0 = Retain %13 Entry local $0 #0 : ()
     items[0]
 >   %1 = Box #0 #0 : ()
 >   %2 = Ref local frame [$0] : &C
@@ -285,11 +279,13 @@ fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
 >   %4 = Retain %3 Operation dynamic receiver #1 : ()
 >   %5 = Release %3 Operation dynamic receiver #2 : ()
 >   %6 = Drop [%2] : ()
->   %7 = Read copy [*%3] : T
->   %8 = Retain %7 Value #0 : ()
->   %9 = Drop [%3] : ()
->   %10 = Drop [$0] : ()
->   %11 = Block %7 : T
+>   %7 = LoanBegin %3 result : ()
+>   %8 = Read copy [*%3] : T
+>   %9 = Retain %8 Value #0 : ()
+>   %10 = LoanClose %7 : ()
+>   %11 = Drop [%3] : ()
+>   %12 = Drop [$0] : ()
+>   %13 = Block %8 : T
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
 >   summary kept [$0] writes

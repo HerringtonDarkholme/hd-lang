@@ -1,0 +1,17 @@
+# test: returning a list of boxes releases the exclusive receiver
+# Spec 13 Local References: ref.local.pointer-root.
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+fn append[T](xs: *mut List[*mut T], x: *mut T) -> *mut List[*mut T]:
+    xs.push(x)
+    xs
+
+pub fn main() -> void $ Console:
+    xs := box([box(Item { n: 1 })])
+    returned := append(xs, box(Item { n: 2 }))
+    xs.push(box(Item { n: 3 }))
+    item := returned[1]
+    item.n = 39
+    println(xs[1].n + i32(xs.len()))

@@ -57,10 +57,10 @@ fn lens(xs: List[string]) -> usize:
 >   %11 = Ref local [$0] : &List[string]
 >   %12 = Read copy [$4] : usize
 >   %13 = Call std/ops/Index.index for List[string] [usize] via Impl (%11, %12) : &string
->   %14 = Ref local [*%13] : &string
->   %15 = LoanBegin %14 #0 : ()
->   %16 = Call std/text/impl string.len[] (%14) : usize
->   %17 = LoanClose %15 : ()
+>   %14 = LoanBegin %13 result : ()
+>   %15 = Ref local [*%13] : &string
+>   %16 = Call std/text/impl string.len[] (%15) : usize
+>   %17 = LoanClose %14 : ()
 >   %18 = Prim Add [%10 %16] : usize
 >   %19 = Store [$1] %18 : ()
     n

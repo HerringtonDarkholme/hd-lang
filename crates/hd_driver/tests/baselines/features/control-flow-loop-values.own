@@ -69,12 +69,12 @@ fn first_index(xs: List[string]) -> usize:
 >   local $8 index: usize [read]
 >   local $10 self: usize [read]
 >   %0 = Store [$1] 0:usize : ()
->   %68 = Intrinsic ParamOwned [0:i32] : bool
->   %69 = Drop [$0] : ()
->   %70 = Block - : ()
->   %71 = If %68 [%70 -] : ()
->   %72 = Release %73 Exit local $0 #2 : ()
->   %73 = Block %67 : usize
+>   %66 = Intrinsic ParamOwned [0:i32] : bool
+>   %67 = Drop [$0] : ()
+>   %68 = Block - : ()
+>   %69 = If %66 [%68 -] : ()
+>   %70 = Release %71 Exit local $0 #2 : ()
+>   %71 = Block %65 : usize
     while i < xs.len():
 >   %1 = Read copy [$1] : usize
 >   %2 = Read copy [$0 .len] : usize
@@ -82,11 +82,11 @@ fn first_index(xs: List[string]) -> usize:
 >   %4 = Block - : usize
 >   %5 = Scope %4 [] : usize
 >   %6 = Prim Lt [%1 %5] : bool
->   %63 = Break L0 %62 : never
+>   %61 = Break L0 %60 : never
+>   %62 = Block - : ()
+>   %63 = If %6 [%56 %62] : ()
 >   %64 = Block - : ()
->   %65 = If %6 [%58 %64] : ()
->   %66 = Block - : ()
->   %67 = Loop %66 - : usize
+>   %65 = Loop %64 - : usize
         if xs[i].len() > 3:
 >   %7 = Read copy [$1] : usize
 >   %8 = Store [$5] %7 : ()
@@ -121,33 +121,31 @@ fn first_index(xs: List[string]) -> usize:
 >   %37 = Block - : &string
 >   %38 = Scope %37 [] : &string
 >   %39 = Ref local [*%38] : &string
->   %40 = LoanBegin %39 #0 : ()
->   %41 = Store [$3] %39 : ()
->   %42 = LoanEnd [%38] : ()
->   %43 = Read borrow [*$3] : string
->   %44 = Call std/core/bytes_len[] (%43) : usize
->   %45 = Break L2 %44 : never
->   %46 = Block - : usize
->   %47 = Scope %46 [] : usize
->   %48 = LoanClose %40 : ()
->   %49 = Drop [$3] : ()
->   %50 = Prim Gt [%47 3:usize] : bool
->   %54 = If %50 [%53 -] : ()
->   %58 = Block - : ()
+>   %40 = Store [$3] %39 : ()
+>   %41 = LoanEnd [%38] : ()
+>   %42 = Read borrow [*$3] : string
+>   %43 = Call std/core/bytes_len[] (%42) : usize
+>   %44 = Break L2 %43 : never
+>   %45 = Block - : usize
+>   %46 = Scope %45 [] : usize
+>   %47 = Drop [$3] : ()
+>   %48 = Prim Gt [%46 3:usize] : bool
+>   %52 = If %48 [%51 -] : ()
+>   %56 = Block - : ()
             break i
->   %51 = Read copy [$1] : usize
->   %52 = Break L0 %51 : never
->   %53 = Block - : never
+>   %49 = Read copy [$1] : usize
+>   %50 = Break L0 %49 : never
+>   %51 = Block - : never
         i += 1
->   %55 = Read copy [$1] : usize
->   %56 = Prim Add [%55 1:usize] : usize
->   %57 = Store [$1] %56 : ()
+>   %53 = Read copy [$1] : usize
+>   %54 = Prim Add [%53 1:usize] : usize
+>   %55 = Store [$1] %54 : ()
     else:
         xs.len()
->   %59 = Read copy [$0 .len] : usize
->   %60 = Break L1 %59 : never
->   %61 = Block - : usize
->   %62 = Scope %61 [] : usize
+>   %57 = Read copy [$0 .len] : usize
+>   %58 = Break L1 %57 : never
+>   %59 = Block - : usize
+>   %60 = Scope %59 [] : usize
 >   summary kept [$0]
 
 fn forever(s: string) -> string:

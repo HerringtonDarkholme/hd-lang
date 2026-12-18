@@ -57,8 +57,11 @@ site (a `Ref`, a `*T` a call lends as `&T` or `&mut T`, or a call whose
 result points into an object the callee reached through a pointer) and
 closes where the last value or local whose region holds it dies, on every
 path (`hd_tir/src/own/loans.rs`, a backward liveness walk over holders).
-Inlining, mono and the passes copy them; the inliner moves a callee's
-closes of the loans its result carries to where the caller closes them.
+A return transfers the guards the result holds. The caller consumes
+them at the call's result begin and releases them at last use, or passes
+them on at its own return. Inlining and mono preserve these statements.
+The guard carries the crossed headers, including intermediate pointers
+whose replacement would invalidate the reference.
 A whole-program link pass (`hd_tir/src/own/pointer.rs`) keeps the loans an
 access in their statement range may meet. One exception (owner): a `Suspend` value holds no run-time loan, so a suspending
 call's argument loans end with the call that makes the task

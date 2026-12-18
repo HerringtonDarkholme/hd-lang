@@ -1,0 +1,19 @@
+# test: a returned counted queue of callables releases its push loan
+# Spec 13 Local References: ref.local.pointer-root.
+# expect-stdout: 42
+struct Queue[T]:
+    jobs: List[fn() -> T]
+
+fn enqueue[T](q: *mut Queue[T], job: fn() -> T) -> *mut Queue[T]:
+    q.jobs.push(job)
+    return q
+
+fn answer() -> i32:
+    42
+
+pub fn main() -> void $ Console:
+    q := box(Queue::[i32] { jobs: [answer] })
+    alias := enqueue(q, answer)
+    job := q.jobs[1]
+    alias.jobs.push(answer)
+    println(job())

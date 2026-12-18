@@ -1,5 +1,5 @@
-# test: a place reached through a counted reference is a local of the function, so a reference to it is not returned
-# Spec 13 Origins: ref.dep.origin.counted; Spec 13 Local References: ref.local.pointer.
+# test: a reference through a counted field borrows the source parameter
+# Spec 13 Origins: ref.dep.origin.pointer-root; Spec 13 Local References: ref.local.pointer-root.
 struct P:
     x: i32
 
@@ -7,4 +7,4 @@ struct H:
     p: *mut P
 
 fn through(h: &H) -> &i32:
-    &h.p.x # diagnostic: local-reference-escapes
+    &h.p.x

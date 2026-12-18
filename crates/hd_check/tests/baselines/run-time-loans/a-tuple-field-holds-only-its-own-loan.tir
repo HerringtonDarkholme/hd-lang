@@ -13,10 +13,10 @@ impl Slots:
 >   %0 = Ref local [*$0 .items] : &List[string]
 >   %1 = Read copy [$1] : usize
 >   %2 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, %1) : &string
->   %3 = Ref local [*%2] : &string
->   %4 = LoanBegin %3 #0 : ()
->   %5 = LoanClose %4 : ()
->   %6 = Block %3 : &string
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Ref local [*%2] : &string
+>   %5 = LoanClose %3 transfer : ()
+>   %6 = Block %4 : &string
 
 fn pick(p: *mut Slots, q: *mut Slots) -> string:
     first := (p.at(0), q.at(0))._0
@@ -28,21 +28,25 @@ fn pick(p: *mut Slots, q: *mut Slots) -> string:
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Coerce %0 [Weaken -] : *Slots
 >   %3 = Call app/main/impl Slots.at[] (%2, 0:usize) : &string
->   %4 = Read copy [$1] : *mut Slots
->   %5 = LoanBegin %4 #0 : ()
->   %6 = Coerce %4 [Weaken -] : *Slots
->   %7 = Call app/main/impl Slots.at[] (%6, 0:usize) : &string
->   %8 = NewTuple - [%3 %7] : (&string, &string)
->   %9 = Read copy [%8 .0] : &string
->   %10 = LoanClose %5 : ()
->   %11 = Store [$2] %9 : ()
->   %19 = Block %17 : string
+>   %4 = LoanBegin %3 result : ()
+>   %5 = Read copy [$1] : *mut Slots
+>   %6 = LoanBegin %5 #0 : ()
+>   %7 = Coerce %5 [Weaken -] : *Slots
+>   %8 = Call app/main/impl Slots.at[] (%7, 0:usize) : &string
+>   %9 = LoanBegin %8 result : ()
+>   %10 = NewTuple - [%3 %8] : (&string, &string)
+>   %11 = Read copy [%10 .0] : &string
+>   %12 = LoanClose %6 : ()
+>   %13 = LoanClose %9 : ()
+>   %14 = Store [$2] %11 : ()
+>   %23 = Block %20 : string
     q.items.push("x")
->   %12 = Ref mut local [*$1 .items] : &mut List[string]
->   %13 = LoanBegin %12 #0 : ()
->   %14 = LoanBegin %12 #2 : ()
->   %15 = Call std/collections.list/impl[T] List[T].push[string] (%12, "x") : ()
->   %16 = LoanClose %13 : ()
+>   %15 = Ref mut local [*$1 .items] : &mut List[string]
+>   %16 = LoanBegin %15 #0 : ()
+>   %17 = LoanBegin %15 #2 : ()
+>   %18 = Call std/collections.list/impl[T] List[T].push[string] (%15, "x") : ()
+>   %19 = LoanClose %16 : ()
     *first
->   %17 = Read copy [*$2] : string
->   %18 = LoanClose %1 : ()
+>   %20 = Read copy [*$2] : string
+>   %21 = LoanClose %1 : ()
+>   %22 = LoanClose %4 : ()

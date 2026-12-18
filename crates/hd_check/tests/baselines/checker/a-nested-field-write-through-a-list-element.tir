@@ -5,6 +5,8 @@ app/main/nudge
   %0 = Read copy [$1] : usize
   %1 = Read borrow [$0] : &mut List[Pos]
   %2 = Call std/ops/IndexMut.index_mut for List[Pos] [usize] via Impl (%1, %0) : &mut Pos
-  %3 = Coerce 0.5:f64 [Weaken -] : f64
-  %4 = Store [*%2 .at .vx] %3 : ()
-  %5 = Block - : ()
+  %3 = LoanBegin %2 result : ()
+  %4 = Coerce 0.5:f64 [Weaken -] : f64
+  %5 = Store [*%2 .at .vx] %4 : ()
+  %6 = LoanClose %3 : ()
+  %7 = Block - : ()

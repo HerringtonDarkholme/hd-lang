@@ -323,6 +323,33 @@ pub(super) fn sequence(
     Some((subject, key.finish()))
 }
 
+/// Match the fixed list traversal below independently of implicit result
+/// guards. Both iterator calls disappear with the traversal. Their result
+/// markers only transport guards and cannot be the handle borrow checked
+/// by held. Keep all ordinary loans and every other instruction visible.
+/// One visit per statement in the matched blocks, fixed stack space.
+fn protocol<const N: usize>(b: &Body, block: u32) -> Option<[u32; N]> {
+    use hd_tir::ir::loan_word;
+
+    if b.tags[block as usize] != Tag::Block {
+        return None;
+    }
+    let result = |i: usize| b.tags[i] == Tag::LoanBegin && b.data[i][1] == loan_word::RESULT;
+    let mut rows = b
+        .record(b.data[block as usize][0])
+        .iter()
+        .copied()
+        .filter(|&row| {
+            let i = row as usize;
+            !(result(i) || b.tags[i] == Tag::LoanClose && result(b.data[i][0] as usize))
+        });
+    let mut matched = [0; N];
+    for item in &mut matched {
+        *item = rows.next()?;
+    }
+    rows.next().is_none().then_some(matched)
+}
+
 /// A for loop over the supplied list, returning the first handle that
 /// holds a borrowed field. The list contains every tag exactly once, so
 /// no code after exhaustion can run. Match the lowered iterator protocol
@@ -333,10 +360,7 @@ fn held(env: &dyn StructureEnv, b: &Body, target: Ty) -> Option<u32> {
     };
     let tag = |i: u32| b.tags[i as usize];
     let data = |i: u32| b.data[i as usize];
-    let block = |i: u32| (tag(i) == Tag::Block).then(|| b.record(data(i)[0]));
-    let &[choices, into, init, loan, save, body, lp, _exit] = block(root)? else {
-        return None;
-    };
+    let [choices, into, init, loan, save, body, lp, _exit] = protocol::<8>(b, root)?;
     let (start, step) = env.list_iteration();
     let call = |r: u32, m, arg| {
         tag(r) == Tag::Call
@@ -358,9 +382,7 @@ fn held(env: &dyn StructureEnv, b: &Body, target: Ty) -> Option<u32> {
     {
         return None;
     }
-    let &[it, next, some, none, decision, branch] = block(body)? else {
-        return None;
-    };
+    let [it, next, some, none, decision, branch] = protocol::<6>(b, body)?;
     if !read(it, set(save, loan)?)
         || !call(next, step, it)
         || tag(branch) != Tag::Match
@@ -369,16 +391,10 @@ fn held(env: &dyn StructureEnv, b: &Body, target: Ty) -> Option<u32> {
     {
         return None;
     }
-    let &[yes, no, switch] = block(decision)? else {
-        return None;
-    };
-    let &[payload, store, first] = block(yes)? else {
-        return None;
-    };
-    let &[second] = block(no)? else { return None };
-    let &[exit_loop] = block(none)? else {
-        return None;
-    };
+    let [yes, no, switch] = protocol::<3>(b, decision)?;
+    let [payload, store, first] = protocol::<3>(b, yes)?;
+    let [second] = protocol::<1>(b, no)?;
+    let [exit_loop] = protocol::<1>(b, none)?;
     if tag(switch) != Tag::SwitchTag
         || data(switch)[0] != next
         || b.record(data(switch)[1]) != [1, yes, no]
@@ -397,12 +413,8 @@ fn held(env: &dyn StructureEnv, b: &Body, target: Ty) -> Option<u32> {
         return None;
     }
     let item = set(store, payload)?;
-    let &[handle, begin, subject, holds, end, found, test] = block(some)? else {
-        return None;
-    };
-    let &[value, ok, ret] = block(found)? else {
-        return None;
-    };
+    let [handle, begin, subject, holds, end, found, test] = protocol::<7>(b, some)?;
+    let [value, ok, ret] = protocol::<3>(b, found)?;
     let deref = |r: u32| {
         tag(r) == Tag::Read
             && b.decode_place(data(r)[0]).is_some_and(|p| {

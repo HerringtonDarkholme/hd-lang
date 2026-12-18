@@ -34,8 +34,10 @@ fn pick(xs: List[*mut Node], i: usize) -> *mut Node:
 >   %0 = Ref local [$0] : &List[*mut Node]
 >   %1 = Read copy [$1] : usize
 >   %2 = Call std/ops/Index.index for List[*mut Node] [usize] via Impl (%0, %1) : &*mut Node
->   %3 = Read copy [*%2] : *mut Node
->   %4 = Block %3 : *mut Node
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Read copy [*%2] : *mut Node
+>   %5 = LoanClose %3 : ()
+>   %6 = Block %4 : *mut Node
 
 fn call_receiver(xs: List[*mut Node], s: string) -> void:
     pick(xs, 0).name = s

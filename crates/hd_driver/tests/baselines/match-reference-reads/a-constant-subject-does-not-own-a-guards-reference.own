@@ -20,25 +20,23 @@ fn choose(value: &Guard) -> usize:
 > app/main/choose
 >   local $0 value: &Guard [param read]
 >   local $1 number: usize [read assigned]
->   %19 = Block - : never
->   %20 = Match 7:usize [%19 %11 %12] : usize
->   %21 = Block %20 : usize
+>   %17 = Block - : never
+>   %18 = Match 7:usize [%17 %9 %10] : usize
+>   %19 = Block %18 : usize
         number if view(value).text.len() > 0 => number
 >   %0 = Read borrow [$0] : &Guard
 >   %1 = Call app/main/view[] (%0) : &Guard
 >   %2 = Ref local [*%1 .text] : &string
->   %3 = LoanBegin %2 #0 : ()
->   %4 = Call std/text/impl string.len[] (%2) : usize
->   %5 = LoanClose %3 : ()
->   %6 = Drop [%2] : ()
->   %7 = Drop [%1] : ()
->   %8 = Prim Gt [%4 0:usize] : bool
->   %9 = Block %8 : bool
->   %10 = Read copy [$1] : usize
->   %11 = Block %10 : usize
->   %13 = Store [$1] 7:usize : ()
+>   %3 = Call std/text/impl string.len[] (%2) : usize
+>   %4 = Drop [%2] : ()
+>   %5 = Drop [%1] : ()
+>   %6 = Prim Gt [%3 0:usize] : bool
+>   %7 = Block %6 : bool
+>   %8 = Read copy [$1] : usize
+>   %9 = Block %8 : usize
+>   %11 = Store [$1] 7:usize : ()
         _ => 0
->   %12 = Block 0:usize : usize
+>   %10 = Block 0:usize : usize
 
 pub fn main() -> void $ Console:
     guard := Guard { text: "guard" }
@@ -76,25 +74,23 @@ fn choose(value: &Guard) -> usize:
 > app/main/choose
 >   local $0 value: &Guard [param read]
 >   local $1 number: usize [read assigned]
->   %19 = Block - : never
->   %20 = Match 7:usize [%19 %11 %12] : usize
->   %21 = Block %20 : usize
+>   %17 = Block - : never
+>   %18 = Match 7:usize [%17 %9 %10] : usize
+>   %19 = Block %18 : usize
         number if view(value).text.len() > 0 => number
 >   %0 = Read borrow [$0] : &Guard
 >   %1 = Call app/main/view[] (%0) : &Guard
 >   %2 = Ref local [*%1 .text] : &string
->   %3 = LoanBegin %2 #0 : ()
->   %4 = Call std/text/impl string.len[] (%2) : usize
->   %5 = LoanClose %3 : ()
->   %6 = Drop [%2] : ()
->   %7 = Drop [%1] : ()
->   %8 = Prim Gt [%4 0:usize] : bool
->   %9 = Block %8 : bool
->   %10 = Read copy [$1] : usize
->   %11 = Block %10 : usize
->   %13 = Store [$1] 7:usize : ()
+>   %3 = Call std/text/impl string.len[] (%2) : usize
+>   %4 = Drop [%2] : ()
+>   %5 = Drop [%1] : ()
+>   %6 = Prim Gt [%3 0:usize] : bool
+>   %7 = Block %6 : bool
+>   %8 = Read copy [$1] : usize
+>   %9 = Block %8 : usize
+>   %11 = Store [$1] 7:usize : ()
         _ => 0
->   %12 = Block 0:usize : usize
+>   %10 = Block 0:usize : usize
 
 pub fn main() -> void $ Console:
     guard := Guard { text: "guard" }
@@ -134,9 +130,9 @@ fn choose(value: &Guard) -> usize:
 >   local $1 number: usize [read assigned]
 >   local $2 self: &string [read]
 >   local $3 value: &Guard [read]
->   %27 = Block - : never
->   %28 = Match 7:usize [%27 %19 %20] : usize
->   %29 = Block %28 : usize
+>   %25 = Block - : never
+>   %26 = Match 7:usize [%25 %17 %18] : usize
+>   %27 = Block %26 : usize
         number if view(value).text.len() > 0 => number
 >   %0 = Read borrow [$0] : &Guard
 >   %1 = Store [$3] %0 : ()
@@ -145,22 +141,20 @@ fn choose(value: &Guard) -> usize:
 >   %4 = Block - : &Guard
 >   %5 = Scope %4 [] : &Guard
 >   %6 = Ref local [*%5 .text] : &string
->   %7 = LoanBegin %6 #0 : ()
->   %8 = Store [$2] %6 : ()
->   %9 = Read borrow [*$2] : string
->   %10 = Call std/core/bytes_len[] (%9) : usize
->   %11 = Break L0 %10 : never
->   %12 = Block - : usize
->   %13 = Scope %12 [] : usize
->   %14 = LoanClose %7 : ()
->   %15 = Drop [$2] : ()
->   %16 = Prim Gt [%13 0:usize] : bool
->   %17 = Block %16 : bool
->   %18 = Read copy [$1] : usize
->   %19 = Block %18 : usize
->   %21 = Store [$1] 7:usize : ()
+>   %7 = Store [$2] %6 : ()
+>   %8 = Read borrow [*$2] : string
+>   %9 = Call std/core/bytes_len[] (%8) : usize
+>   %10 = Break L0 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
+>   %13 = Drop [$2] : ()
+>   %14 = Prim Gt [%12 0:usize] : bool
+>   %15 = Block %14 : bool
+>   %16 = Read copy [$1] : usize
+>   %17 = Block %16 : usize
+>   %19 = Store [$1] 7:usize : ()
         _ => 0
->   %20 = Block 0:usize : usize
+>   %18 = Block 0:usize : usize
 >   summary kept []
 
 pub fn main() -> void $ Console:
@@ -174,7 +168,7 @@ pub fn main() -> void $ Console:
 >   %0 = NewStruct ["guard"] : Guard
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
->   %40 = Block - : ()
+>   %38 = Block - : ()
     println(choose(&guard))
 >   %3 = Ref local frame [$0] : &Guard
 >   %4 = Store [$1] %3 : ()
@@ -185,28 +179,26 @@ pub fn main() -> void $ Console:
 >   %9 = Block - : &Guard
 >   %10 = Scope %9 [] : &Guard
 >   %11 = Ref local [*%10 .text] : &string
->   %12 = LoanBegin %11 #0 : ()
->   %13 = Store [$3] %11 : ()
->   %14 = Read borrow [*$3] : string
->   %15 = Call std/core/bytes_len[] (%14) : usize
->   %16 = Break L0 %15 : never
->   %17 = Block - : usize
->   %18 = Scope %17 [] : usize
->   %19 = LoanClose %12 : ()
->   %20 = Drop [$3] : ()
->   %21 = Prim Gt [%18 0:usize] : bool
->   %22 = Block %21 : bool
->   %23 = Read copy [$2] : usize
->   %24 = Block %23 : usize
->   %25 = Block 0:usize : usize
->   %26 = Store [$2] 7:usize : ()
->   %32 = Block - : never
->   %33 = Match 7:usize [%32 %24 %25] : usize
->   %34 = Break L2 %33 : never
->   %35 = Block - : usize
->   %36 = Scope %35 [] : usize
->   %37 = LoanEnd [$1] : ()
->   %38 = Drop [$0] : ()
->   %39 = Call std/console/println[usize] (%36) tail : ()
+>   %12 = Store [$3] %11 : ()
+>   %13 = Read borrow [*$3] : string
+>   %14 = Call std/core/bytes_len[] (%13) : usize
+>   %15 = Break L0 %14 : never
+>   %16 = Block - : usize
+>   %17 = Scope %16 [] : usize
+>   %18 = Drop [$3] : ()
+>   %19 = Prim Gt [%17 0:usize] : bool
+>   %20 = Block %19 : bool
+>   %21 = Read copy [$2] : usize
+>   %22 = Block %21 : usize
+>   %23 = Block 0:usize : usize
+>   %24 = Store [$2] 7:usize : ()
+>   %30 = Block - : never
+>   %31 = Match 7:usize [%30 %22 %23] : usize
+>   %32 = Break L2 %31 : never
+>   %33 = Block - : usize
+>   %34 = Scope %33 [] : usize
+>   %35 = LoanEnd [$1] : ()
+>   %36 = Drop [$0] : ()
+>   %37 = Call std/console/println[usize] (%34) tail : ()
 >   storage sub 0: $0 slot
 >   summary kept [] writes

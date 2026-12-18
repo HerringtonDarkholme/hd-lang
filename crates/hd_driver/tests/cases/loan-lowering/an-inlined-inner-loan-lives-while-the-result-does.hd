@@ -1,8 +1,6 @@
 # @dump: stdout
 # @build: dev | release
-# A callee hands out the pointer to the object it reached (a reference
-# through it would be local to the callee, `ref.local.pointer`); the
-# caller's reference through it keeps that object's loan after inlining,
+# The caller borrows a returned pointer's referent across inlining,
 # so the alias write panics borrow-conflict in both builds (#2339).
 struct Cell:
     value: string

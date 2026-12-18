@@ -1,7 +1,5 @@
 # @dump: wat
-# `slot` hands out the `*mut Cell` behind `p.next` (a reference through it
-# would be local to `slot`, `ref.local.pointer`), and `r`, the caller's own
-# `&mut` through it, takes an exclusive loan on that `Cell` until its last
+# The caller borrows the returned pointer exclusively until its last
 # use. The write through `alias` in its live range keeps the loan.
 struct Cell:
     value: string

@@ -392,7 +392,15 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                             |&d| names.path(hd_base::DefId::from_raw(d)),
                         ));
                     }
-                    Op::Meta if tag == Tag::Return && word == NONE => {}
+                    Op::Meta if matches!(tag, Tag::Return | Tag::LoanClose) && word == NONE => {}
+                    Op::Meta
+                        if tag == Tag::LoanClose && word == hd_tir::ir::loan_word::TRANSFER =>
+                    {
+                        ops.push("transfer".into());
+                    }
+                    Op::Meta if tag == Tag::LoanBegin && word == hd_tir::ir::loan_word::RESULT => {
+                        ops.push("result".into());
+                    }
                     Op::Meta if tag == Tag::Return && word == hd_tir::ir::return_word::BORROWED => {
                         ops.push("borrowed".into());
                     }

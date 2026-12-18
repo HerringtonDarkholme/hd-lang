@@ -7,7 +7,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Outer.slot" (param $self i32) (result i32)
-    ;; 14 |         self.next
+    ;; 12 |         self.next
     block
       local.get $self
       i32.load $heap
@@ -18,7 +18,7 @@
     local.get $self
   )
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t2 i32) (local $t0 i32) (local $r i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
-    ;; 17 |     r := &mut p.slot().value
+    ;; 15 |     r := &mut p.slot().value
     block
       local.get $p
       call $"impl Outer.slot"
@@ -64,7 +64,7 @@
       local.set $t1
       local.get $t0
       local.set $r
-    ;; 18 |     alias.value = "b"
+    ;; 16 |     alias.value = "b"
       local.get $alias
       i32.const 4
       i32.sub
@@ -97,7 +97,7 @@
       i32.store $heap offset=4
       local.get $t5
       call $rt:release_ref'1
-    ;; 19 |     *r
+    ;; 17 |     *r
       local.get $r
       i32.load $heap
       local.set $t3
@@ -121,7 +121,7 @@
         i32.const 0
         local.set $t2
       end
-    ;; 17 |     r := &mut p.slot().value
+    ;; 15 |     r := &mut p.slot().value
       i32.const 0
       local.set $r
       local.get $t0

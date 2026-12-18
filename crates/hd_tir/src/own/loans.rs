@@ -51,11 +51,16 @@ pub enum Holder {
 }
 
 /// Places the loans of `sites` in `b`; `rows` pairs each holder with an
-/// index into `sites`.
+/// index into `sites`. `transfers` names returned values that carry a guard.
 ///
 /// # Errors
 /// A malformed insertion, which is a compiler bug.
-pub fn place(b: &mut Body, sites: &[Site], rows: &[(Holder, u32)]) -> Result<(), String> {
+pub fn place(
+    b: &mut Body,
+    sites: &[Site],
+    rows: &[(Holder, u32)],
+    transfers: &hd_base::HashSet<u32>,
+) -> Result<(), String> {
     if sites.is_empty() {
         return Ok(());
     }
@@ -72,10 +77,10 @@ pub fn place(b: &mut Body, sites: &[Site], rows: &[(Holder, u32)]) -> Result<(),
             && bit != NONE
         {
             let none = vec![0; flow.arena.words];
-            walk.close(At::End(r), [bit], &none);
+            walk.close(At::End(r), [bit], &none, bit);
         }
     }
-    let inserts = walk.inserts(b, &topo);
+    let inserts = walk.inserts(b, &topo, transfers);
     insert_batch(b, &topo, &inserts).map(|_| ())
 }
 
@@ -150,7 +155,7 @@ pub(crate) fn share_counters(b: &mut Body, temporary: hd_base::Symbol) -> Result
     let mut begins = Vec::new();
     for i in 0..b.len() {
         let [site, word] = b.data[i];
-        if b.tags[i] != Tag::LoanBegin || word & loan_word::ACTIVATE != 0 {
+        if b.tags[i] != Tag::LoanBegin || word & (loan_word::ACTIVATE | loan_word::RESULT) != 0 {
             continue;
         }
         if let Some(local) = site_pointer(b, site, true) {
@@ -306,7 +311,7 @@ struct Walk<'t> {
     starts: hd_base::HashMap<u32, Vec<u64>>,
     /// The sites a live holder makes their loan begin.
     begun: Vec<bool>,
-    closes: Vec<(At, u32)>,
+    closes: Vec<(At, u32, bool)>,
     /// Per loan, the last [`Walk::close`] call that tested it.
     stamp: Vec<u32>,
     epoch: u32,
@@ -368,7 +373,7 @@ impl<'t> Walk<'t> {
 
     /// Closes at `at` each loan of the holders `from` that no holder in
     /// `to` keeps.
-    fn close(&mut self, at: At, from: impl IntoIterator<Item = u32>, to: &[u64]) {
+    fn close(&mut self, at: At, from: impl IntoIterator<Item = u32>, to: &[u64], result: u32) {
         self.epoch += 1;
         for h in from {
             for k in self.loans_at[h as usize]..self.loans_at[h as usize + 1] {
@@ -376,7 +381,7 @@ impl<'t> Walk<'t> {
                 if self.stamp[s as usize] != self.epoch {
                     self.stamp[s as usize] = self.epoch;
                     if !self.held(s, to) {
-                        self.closes.push((at, s));
+                        self.closes.push((at, s, h == result));
                     }
                 }
             }
@@ -459,7 +464,12 @@ impl<'t> Walk<'t> {
 
     /// The batch: each begin, its activation, and each close of a begun
     /// loan, closes first at one position.
-    fn inserts(&self, b: &Body, topo: &Topology) -> Vec<BatchInsert> {
+    fn inserts(
+        &self,
+        b: &Body,
+        topo: &Topology,
+        transfers: &hd_base::HashSet<u32>,
+    ) -> Vec<BatchInsert> {
         let n = u32_of(b.len());
         let pos = |at: At| match at {
             At::After(x) => (topo.blk[x as usize], topo.pos[x as usize] + 1),
@@ -473,7 +483,7 @@ impl<'t> Walk<'t> {
             At::Start(blk) | At::End(blk) => topo.sub[blk as usize],
         };
         let mut closes = self.closes.clone();
-        closes.retain(|&(at, s)| {
+        closes.retain(|&(at, s, _)| {
             self.begun[s as usize] && sub_at(at) == topo.sub[self.sites[s as usize].at as usize]
         });
         closes.sort_stable();
@@ -481,14 +491,15 @@ impl<'t> Walk<'t> {
         // A close before a begin at one position runs first (the batch's
         // order is the position's): a close where a loan's site runs again
         // ends its last run. A close at a block's end runs after a begin
-        // there, of a site that is the block's last statement. So the
-        // batch is the other closes, the begins, then the block-end closes,
-        // and begin `k` is insertion `early + k`.
-        closes.sort_stable_by_key(|&(at, _)| matches!(at, At::End(_)));
-        let early = closes
-            .iter()
-            .filter(|(at, _)| !matches!(at, At::End(_)))
-            .count();
+        // there, of a site that is the block's last statement. Likewise
+        // a return immediately after its site transfers the new loan.
+        // Compare insertion positions: Before(return) and After(site)
+        // may name the same gap. Begin `k` is insertion `early + k`.
+        let late = |&(at, s, _): &(At, u32, bool)| {
+            matches!(at, At::End(_)) || pos(at) == pos(At::After(self.sites[s as usize].at))
+        };
+        closes.sort_stable_by_key(late);
+        let early = closes.partition_point(|c| !late(c));
         let mut begins = vec![NONE; self.sites.len()];
         let mut k = u32_of(early);
         for (s, site) in self.sites.iter().enumerate() {
@@ -527,7 +538,7 @@ impl<'t> Walk<'t> {
         }
         let mut placed: Vec<BatchInsert> = closes
             .into_iter()
-            .map(|(at, s)| {
+            .map(|(at, s, transfer)| {
                 let (blk, p) = pos(at);
                 // A close names the line of the statement it follows or
                 // precedes, of the branch whose block it starts, or of
@@ -541,7 +552,14 @@ impl<'t> Walk<'t> {
                     At::End(blk) => (b.record(b.data[blk as usize][0]).last())
                         .map_or(NodeIdx::NONE, |&x| b.syn[x as usize]),
                 };
-                insert(blk, p, Tag::LoanClose, [begins[s as usize], NONE], syn)
+                let transfer = transfer
+                    && match at {
+                        At::End(root) => transfers.contains(&b.data[root as usize][1]),
+                        At::Before(ret) => transfers.contains(&b.data[ret as usize][0]),
+                        _ => false,
+                    };
+                let mode = if transfer { loan_word::TRANSFER } else { NONE };
+                insert(blk, p, Tag::LoanClose, [begins[s as usize], mode], syn)
             })
             .collect();
         let late = placed.split_off(early);
@@ -578,7 +596,14 @@ impl crate::ir::flow::Backward for Walk<'_> {
         if self.record {
             let row = s.row(live);
             let site = self.site_of[i];
-            if site != NONE && self.held(site, row) {
+            if site != NONE
+                && self.sites[site as usize].word & loan_word::RESULT != 0
+                && !self.held(site, row)
+            {
+                // Even a discarded call result must consume its guard.
+                self.begun[site as usize] = true;
+                self.closes.push((At::After(x), site, false));
+            } else if site != NONE && self.held(site, row) {
                 self.begun[site as usize] = true;
             }
             if Self::compound(b, i) {
@@ -624,7 +649,7 @@ impl crate::ir::flow::Backward for Walk<'_> {
         for &blk in &blocks {
             if let Some(start) = self.starts.remove(&blk) {
                 let dropped: Vec<u32> = Self::dropped(&decided, &start).collect();
-                self.close(At::Start(blk), dropped, &start);
+                self.close(At::Start(blk), dropped, &start, NONE);
             }
         }
         // What an arm's tail or a fallthrough held, dead after it.
@@ -640,7 +665,7 @@ impl crate::ir::flow::Backward for Walk<'_> {
             }
         }
         if !after.is_empty() {
-            self.close(At::After(x), from, &after);
+            self.close(At::After(x), from, &after, NONE);
         }
     }
 
@@ -668,11 +693,28 @@ impl crate::ir::flow::Backward for Walk<'_> {
             Tag::Break | Tag::Continue | Tag::Return => {
                 let before = s.row(live).to_vec();
                 let dropped: Vec<u32> = Self::dropped(&before, &after).collect();
-                self.close(At::Before(x), dropped, &after);
+                let result = if b.tags[i] == Tag::Return {
+                    self.vbit
+                        .get(b.data[i][0] as usize)
+                        .copied()
+                        .unwrap_or(NONE)
+                } else {
+                    NONE
+                };
+                // Visit the result first so a second holder of the same
+                // loan cannot close it before the transfer.
+                self.close(
+                    At::Before(x),
+                    std::iter::once(result)
+                        .filter(|&h| h != NONE)
+                        .chain(dropped),
+                    &after,
+                    result,
+                );
             }
             _ => {
                 let gone: Vec<u32> = used.iter().copied().filter(|&h| !bit(&after, h)).collect();
-                self.close(At::After(x), gone, &after);
+                self.close(At::After(x), gone, &after, NONE);
             }
         }
         self.after = after;
@@ -741,7 +783,9 @@ mod tests {
 
     fn placed(n: u32, branchy: bool) -> (Body, usize) {
         let (mut b, sites, rows) = body(n, branchy);
-        let ((), work) = work::measure(|| place(&mut b, &sites, &rows).expect("placed"));
+        let ((), work) = work::measure(|| {
+            place(&mut b, &sites, &rows, &hd_base::HashSet::default()).expect("placed");
+        });
         (b, work)
     }
 
@@ -838,7 +882,9 @@ mod tests {
 
     fn work(loans: u32, ifs: u32, breaks: u32) -> usize {
         let (mut b, sites, rows) = shape(loans, ifs, breaks);
-        let ((), work) = work::measure(|| place(&mut b, &sites, &rows).expect("placed"));
+        let ((), work) = work::measure(|| {
+            place(&mut b, &sites, &rows, &hd_base::HashSet::default()).expect("placed");
+        });
         // Every loan begins, and every close names a begin.
         assert_eq!(count(&b, Tag::LoanBegin), loans as usize);
         for i in 0..b.len() {

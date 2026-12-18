@@ -12,13 +12,17 @@ fn through(source: &List[*mut User]) -> void:
 >   local $0 source: &List[*mut User] [param read]
 >   %0 = Read copy [$0] : &List[*mut User]
 >   %1 = Call std/ops/Index.index for List[*mut User] [usize] via Impl (%0, 0:usize) : &*mut User
->   %2 = Coerce 9:i32 [Weaken -] : i32
->   %3 = Store [**%1 .age] %2 : ()
->   %10 = Block - : ()
+>   %2 = LoanBegin %1 result : ()
+>   %3 = LoanClose %2 : ()
+>   %4 = Coerce 9:i32 [Weaken -] : i32
+>   %5 = Store [**%1 .age] %4 : ()
+>   %14 = Block - : ()
     source[0].age += +1
->   %4 = Read copy [$0] : &List[*mut User]
->   %5 = Call std/ops/Index.index for List[*mut User] [usize] via Impl (%4, 0:usize) : &*mut User
->   %6 = Read copy [*%5] : *mut User
->   %7 = Read copy [*%6 .age] : i32
->   %8 = Prim Add [%7 1:i32] : i32
->   %9 = Store [**%5 .age] %8 : ()
+>   %6 = Read copy [$0] : &List[*mut User]
+>   %7 = Call std/ops/Index.index for List[*mut User] [usize] via Impl (%6, 0:usize) : &*mut User
+>   %8 = LoanBegin %7 result : ()
+>   %9 = Read copy [*%7] : *mut User
+>   %10 = LoanClose %8 : ()
+>   %11 = Read copy [*%9 .age] : i32
+>   %12 = Prim Add [%11 1:i32] : i32
+>   %13 = Store [**%7 .age] %12 : ()

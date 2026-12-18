@@ -36,11 +36,11 @@ app/main/probe
   %30 = Call std/ops/Index.index for Map[string, u32] [&string] via Impl (%28, %29) : &u32
   %31 = Drop [%29] : ()
   %32 = LoanEnd [%28] : ()
-  %33 = Ref local [*%30] : &u32
-  %34 = LoanBegin %33 #0 : ()
-  %35 = Call app/main/read[] (%33) : u32
-  %36 = LoanClose %34 : ()
-  %37 = Drop [%33] : ()
+  %33 = LoanBegin %30 result : ()
+  %34 = Ref local [*%30] : &u32
+  %35 = Call app/main/read[] (%34) : u32
+  %36 = LoanClose %33 : ()
+  %37 = Drop [%34] : ()
   %38 = Drop [%30] : ()
   %39 = Drop [$0] : ()
   %40 = Block %35 : u32

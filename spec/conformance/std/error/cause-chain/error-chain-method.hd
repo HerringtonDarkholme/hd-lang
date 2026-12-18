@@ -10,8 +10,7 @@ enum SaveError:
     @error("cannot save $path")
     Write(path: string, @source error: DiskError)
 
-# A wrapper keeps its cause generically, so `source` lends it from `&self`
-# (trait.error.reference-source.counted).
+# A generic wrapper lends its cause from `&self`.
 struct ManualError[E]:
     inner: E
 

@@ -157,7 +157,7 @@ fn first_len(xs: &List[string]) -> usize:
 >   %6 = Scope %5 [] : usize
 >   %7 = Prim Eq [%6 0:usize] : bool
 >   %10 = If %7 [%9 -] : ()
->   %54 = Block %51 : usize
+>   %52 = Block %50 : usize
         return 0
 >   %8 = Return 0:usize : never
 >   %9 = Block - : never
@@ -195,16 +195,14 @@ fn first_len(xs: &List[string]) -> usize:
 >   %41 = Block - : &string
 >   %42 = Scope %41 [] : &string
 >   %43 = Ref local [*%42] : &string
->   %44 = LoanBegin %43 #0 : ()
->   %45 = Store [$1] %43 : ()
->   %46 = LoanEnd [%42] : ()
->   %47 = Read borrow [*$1] : string
->   %48 = Call std/core/bytes_len[] (%47) : usize
->   %49 = Break L0 %48 : never
->   %50 = Block - : usize
->   %51 = Scope %50 [] : usize
->   %52 = LoanClose %44 : ()
->   %53 = Drop [$1] : ()
+>   %44 = Store [$1] %43 : ()
+>   %45 = LoanEnd [%42] : ()
+>   %46 = Read borrow [*$1] : string
+>   %47 = Call std/core/bytes_len[] (%46) : usize
+>   %48 = Break L0 %47 : never
+>   %49 = Block - : usize
+>   %50 = Scope %49 [] : usize
+>   %51 = Drop [$1] : ()
 >   summary kept []
 
 fn use_first(xs: List[string]) -> usize:
@@ -258,29 +256,27 @@ fn use_first(xs: List[string]) -> usize:
 >   %40 = Block - : &string
 >   %41 = Scope %40 [] : &string
 >   %42 = Ref local [*%41] : &string
->   %43 = LoanBegin %42 #0 : ()
->   %44 = Store [$2] %42 : ()
->   %45 = LoanEnd [%41] : ()
->   %46 = Read borrow [*$2] : string
->   %47 = Call std/core/bytes_len[] (%46) : usize
->   %48 = Break L0 %47 : never
->   %49 = Block - : usize
->   %50 = Scope %49 [] : usize
->   %51 = LoanClose %43 : ()
->   %52 = Drop [$2] : ()
->   %53 = Break L6 %50 : never
->   %54 = Block - : usize
->   %55 = Scope %54 [] : usize
->   %56 = Ref local frame [$0] : &List[string]
->   %57 = Call app/main/checksum[] (%56) : usize
->   %58 = LoanEnd [%56] : ()
->   %59 = Prim Add [%55 %57] : usize
->   %60 = Intrinsic ParamOwned [0:i32] : bool
->   %61 = Drop [$0] : ()
->   %62 = Block - : ()
->   %63 = If %60 [%62 -] : ()
->   %64 = Release %65 Exit local $0 #2 : ()
->   %65 = Block %59 : usize
+>   %43 = Store [$2] %42 : ()
+>   %44 = LoanEnd [%41] : ()
+>   %45 = Read borrow [*$2] : string
+>   %46 = Call std/core/bytes_len[] (%45) : usize
+>   %47 = Break L0 %46 : never
+>   %48 = Block - : usize
+>   %49 = Scope %48 [] : usize
+>   %50 = Drop [$2] : ()
+>   %51 = Break L6 %49 : never
+>   %52 = Block - : usize
+>   %53 = Scope %52 [] : usize
+>   %54 = Ref local frame [$0] : &List[string]
+>   %55 = Call app/main/checksum[] (%54) : usize
+>   %56 = LoanEnd [%54] : ()
+>   %57 = Prim Add [%53 %55] : usize
+>   %58 = Intrinsic ParamOwned [0:i32] : bool
+>   %59 = Drop [$0] : ()
+>   %60 = Block - : ()
+>   %61 = If %58 [%60 -] : ()
+>   %62 = Release %63 Exit local $0 #2 : ()
+>   %63 = Block %57 : usize
 >   storage sub 0: $0 slot
 >   summary kept [$0]
 

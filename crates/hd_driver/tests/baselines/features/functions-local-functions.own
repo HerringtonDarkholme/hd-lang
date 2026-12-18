@@ -84,12 +84,12 @@ fn local_plain(xs: List[string]) -> usize:
 >   local $5 key: usize [:= read assigned]
 >   local $7 index: usize [read]
 >   local $9 self: usize [read]
->   %53 = Intrinsic ParamOwned [0:i32] : bool
->   %54 = Drop [$0] : ()
->   %55 = Block - : ()
->   %56 = If %53 [%55 -] : ()
->   %57 = Release %58 Exit local $0 #2 : ()
->   %58 = Block %52 : usize
+>   %51 = Intrinsic ParamOwned [0:i32] : bool
+>   %52 = Drop [$0] : ()
+>   %53 = Block - : ()
+>   %54 = If %51 [%53 -] : ()
+>   %55 = Release %56 Exit local $0 #2 : ()
+>   %56 = Block %50 : usize
         if ys.len() > 0: ys[0].len() else: 0
     first_len(xs)
 >   %0 = Read copy [$0 .len] : usize
@@ -129,20 +129,18 @@ fn local_plain(xs: List[string]) -> usize:
 >   %34 = Block - : &string
 >   %35 = Scope %34 [] : &string
 >   %36 = Ref local [*%35] : &string
->   %37 = LoanBegin %36 #0 : ()
->   %38 = Store [$2] %36 : ()
->   %39 = LoanEnd [%35] : ()
->   %40 = Read borrow [*$2] : string
->   %41 = Call std/core/bytes_len[] (%40) : usize
->   %42 = Break L1 %41 : never
->   %43 = Block - : usize
->   %44 = Scope %43 [] : usize
->   %45 = LoanClose %37 : ()
->   %46 = Drop [$2] : ()
->   %47 = Block %44 : usize
->   %48 = Block 0:usize : usize
->   %49 = If %4 [%47 %48] : usize
->   %50 = Break L0 %49 : never
->   %51 = Block - : usize
->   %52 = Scope %51 [] : usize
+>   %37 = Store [$2] %36 : ()
+>   %38 = LoanEnd [%35] : ()
+>   %39 = Read borrow [*$2] : string
+>   %40 = Call std/core/bytes_len[] (%39) : usize
+>   %41 = Break L1 %40 : never
+>   %42 = Block - : usize
+>   %43 = Scope %42 [] : usize
+>   %44 = Drop [$2] : ()
+>   %45 = Block %43 : usize
+>   %46 = Block 0:usize : usize
+>   %47 = If %4 [%45 %46] : usize
+>   %48 = Break L0 %47 : never
+>   %49 = Block - : usize
+>   %50 = Scope %49 [] : usize
 >   summary kept [$0]

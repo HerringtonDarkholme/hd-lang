@@ -7665,10 +7665,10 @@ impl Ck<'_, '_> {
         }
         // The run-time loans, in the body as the checks left it, before
         // the places are rooted (`ref.excl.alias.loan`).
-        if let Some((sites, rows)) = self.run_loans.take()
+        if let Some((sites, rows, transfers)) = self.run_loans.take()
             && !errors
         {
-            hd_tir::own::loans::place(body, &sites, &rows)
+            hd_tir::own::loans::place(body, &sites, &rows, &transfers)
                 .map_err(|e| NotImplemented::bug(Stage::Body, format!("loan placement: {e}")))?;
         }
         // No call is known pure here: the driver roots again across the

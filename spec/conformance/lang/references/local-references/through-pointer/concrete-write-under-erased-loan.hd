@@ -1,0 +1,28 @@
+# test: concrete write under erased loan
+# Spec 13 Local References: ref.local.pointer-root.
+use std.error.Error
+
+struct Wrapper:
+    inner: *dyn Error
+
+impl Display for Wrapper:
+    fn to_string(&self) -> string:
+        "wrapper"
+
+impl Error for Wrapper:
+    fn source(&self) -> (&dyn Error)?:
+        .Some(&*self.inner)
+
+@error("disk full")
+struct DiskError:
+    free: i64
+
+pub fn main() -> void $ Console:
+    writer := box(DiskError { free: 0 })
+    let cause: *dyn Error = writer
+    w := Wrapper { inner: cause }
+    r := w.source()
+    writer.free = 2 # panic: borrow-conflict
+    match r:
+        .Some(e) => println(e.to_string())
+        .None => println("missing")

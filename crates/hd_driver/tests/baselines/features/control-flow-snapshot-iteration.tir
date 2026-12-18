@@ -53,7 +53,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   local $6 first: &string [read assigned]
 >   %0 = Read move [$0] : List[string]
 >   %1 = Store [$2] %0 : ()
->   %40 = Block %39 : usize
+>   %52 = Block %51 : usize
     snapshot := items.clone()
 >   %2 = Ref local [$2] : &List[string]
 >   %3 = Call std/core/Clone.clone for List[string] [] via Impl (%2) : List[string]
@@ -61,35 +61,43 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
     for first in snapshot.iter():
 >   %5 = Ref local [$3] : &List[string]
 >   %6 = Call std/collections.list/impl[T] List[T].iter[string] (%5) : ListIter[string]
->   %7 = Store [$4] %6 : ()
->   %8 = Ref mut local [$4] : &mut ListIter[string]
->   %9 = Store [$5] %8 : ()
->   %10 = Read borrow [$5] : &mut ListIter[string]
->   %11 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%10) : &string?
->   %21 = Block - : ()
->   %22 = Break L0 - : never
->   %23 = Block - : ()
->   %24 = Read copy [%11 as #1 .0] : &string
->   %25 = Store [$6] %24 : ()
->   %31 = Block - : never
->   %32 = Match %11 [%31 %21 %23] : ()
->   %33 = Block - : ()
->   %34 = Loop %33 - : ()
+>   %7 = LoanBegin %6 result : ()
+>   %8 = Store [$4] %6 : ()
+>   %9 = Ref mut local [$4] : &mut ListIter[string]
+>   %10 = Store [$5] %9 : ()
+>   %11 = Read borrow [$5] : &mut ListIter[string]
+>   %12 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%11) : &string?
+>   %13 = LoanBegin %12 result : ()
+>   %25 = Block - : ()
+>   %26 = LoanClose %7 : ()
+>   %27 = LoanClose %13 : ()
+>   %28 = Break L0 - : never
+>   %29 = Block - : ()
+>   %30 = Read copy [%12 as #1 .0] : &string
+>   %31 = Store [$6] %30 : ()
+>   %41 = Block - : never
+>   %42 = Match %12 [%41 %25 %29] : ()
+>   %43 = LoanClose %13 : ()
+>   %44 = Block - : ()
+>   %45 = Loop %44 - : ()
+>   %46 = LoanClose %7 : ()
         items.push(s)
->   %12 = Ref mut local [$2] : &mut List[string]
->   %13 = Read copy [$1] : string
->   %14 = Call std/collections.list/impl[T] List[T].push[string] (%12, %13) : ()
+>   %14 = Ref mut local [$2] : &mut List[string]
+>   %15 = Read copy [$1] : string
+>   %16 = Call std/collections.list/impl[T] List[T].push[string] (%14, %15) : ()
         return first.len() + items.len()
->   %15 = Read copy [$6] : &string
->   %16 = Call std/text/impl string.len[] (%15) : usize
->   %17 = Ref local [$2] : &List[string]
->   %18 = Call std/collections.list/impl[T] List[T].len[string] (%17) : usize
->   %19 = Prim Add [%16 %18] : usize
->   %20 = Return %19 : never
+>   %17 = Read copy [$6] : &string
+>   %18 = Call std/text/impl string.len[] (%17) : usize
+>   %19 = LoanClose %7 : ()
+>   %20 = LoanClose %13 : ()
+>   %21 = Ref local [$2] : &List[string]
+>   %22 = Call std/collections.list/impl[T] List[T].len[string] (%21) : usize
+>   %23 = Prim Add [%18 %22] : usize
+>   %24 = Return %23 : never
     items.push(s)
->   %35 = Ref mut local [$2] : &mut List[string]
->   %36 = Read copy [$1] : string
->   %37 = Call std/collections.list/impl[T] List[T].push[string] (%35, %36) : ()
+>   %47 = Ref mut local [$2] : &mut List[string]
+>   %48 = Read copy [$1] : string
+>   %49 = Call std/collections.list/impl[T] List[T].push[string] (%47, %48) : ()
     items.len()
->   %38 = Ref local [$2] : &List[string]
->   %39 = Call std/collections.list/impl[T] List[T].len[string] (%38) : usize
+>   %50 = Ref local [$2] : &List[string]
+>   %51 = Call std/collections.list/impl[T] List[T].len[string] (%50) : usize

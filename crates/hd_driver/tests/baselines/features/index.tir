@@ -15,10 +15,10 @@ fn list_read(xs: List[string], i: usize) -> usize:
 >   %0 = Ref local [$0] : &List[string]
 >   %1 = Read copy [$1] : usize
 >   %2 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, %1) : &string
->   %3 = Ref local [*%2] : &string
->   %4 = LoanBegin %3 #0 : ()
->   %5 = Call std/text/impl string.len[] (%3) : usize
->   %6 = LoanClose %4 : ()
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Ref local [*%2] : &string
+>   %5 = Call std/text/impl string.len[] (%4) : usize
+>   %6 = LoanClose %3 : ()
 >   %7 = Block %5 : usize
 
 fn list_take(xs: List[string], i: usize) -> string:
@@ -29,8 +29,10 @@ fn list_take(xs: List[string], i: usize) -> string:
 >   %0 = Ref local [$0] : &List[string]
 >   %1 = Read copy [$1] : usize
 >   %2 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, %1) : &string
->   %3 = Read copy [*%2] : string
->   %4 = Block %3 : string
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Read copy [*%2] : string
+>   %5 = LoanClose %3 : ()
+>   %6 = Block %4 : string
 
 fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
     xs[i] = s
@@ -53,19 +55,25 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %0 = Ref local [$0] : &Map[string, string]
 >   %1 = Ref local [$1] : &string
 >   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string] (%0, %1) : &string?
->   %14 = Block - : never
->   %15 = Match %2 [%14 %5 %6] : usize
->   %16 = Block %15 : usize
+>   %3 = LoanBegin %2 result : ()
+>   %8 = LoanClose %3 : ()
+>   %19 = Block - : never
+>   %20 = Match %2 [%19 %7 %9] : usize
+>   %21 = LoanClose %3 : ()
+>   %22 = Block %20 : usize
         .Some(v) => v.len()
->   %3 = Read copy [$2] : &string
->   %4 = Call std/text/impl string.len[] (%3) : usize
->   %5 = Block %4 : usize
->   %7 = Read copy [%2 as #1 .0] : &string
->   %8 = Store [$2] %7 : ()
->   %10 = Block - : never
->   %13 = SwitchTag %2 [#1 %10 %12] : never
+>   %4 = Read copy [$2] : &string
+>   %5 = Call std/text/impl string.len[] (%4) : usize
+>   %6 = LoanClose %3 : ()
+>   %7 = Block %5 : usize
+>   %10 = Read copy [%2 as #1 .0] : &string
+>   %11 = Store [$2] %10 : ()
+>   %13 = Block - : never
+>   %14 = LoanClose %3 : ()
+>   %17 = SwitchTag %2 [#1 %13 %16] : never
+>   %18 = LoanClose %3 : ()
         .None => 0
->   %6 = Block 0:usize : usize
+>   %9 = Block 0:usize : usize
 
 fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
     m[k] = v
@@ -88,19 +96,25 @@ fn uniq_read(xs: &List[string], i: usize) -> usize:
 >   %0 = Read copy [$0] : &List[string]
 >   %1 = Read copy [$1] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].get_ref[string] (%0, %1) : &string?
->   %14 = Block - : never
->   %15 = Match %2 [%14 %5 %6] : usize
->   %16 = Block %15 : usize
+>   %3 = LoanBegin %2 result : ()
+>   %8 = LoanClose %3 : ()
+>   %19 = Block - : never
+>   %20 = Match %2 [%19 %7 %9] : usize
+>   %21 = LoanClose %3 : ()
+>   %22 = Block %20 : usize
         .Some(s) => s.len()
->   %3 = Read copy [$2] : &string
->   %4 = Call std/text/impl string.len[] (%3) : usize
->   %5 = Block %4 : usize
->   %7 = Read copy [%2 as #1 .0] : &string
->   %8 = Store [$2] %7 : ()
->   %10 = Block - : never
->   %13 = SwitchTag %2 [#1 %10 %12] : never
+>   %4 = Read copy [$2] : &string
+>   %5 = Call std/text/impl string.len[] (%4) : usize
+>   %6 = LoanClose %3 : ()
+>   %7 = Block %5 : usize
+>   %10 = Read copy [%2 as #1 .0] : &string
+>   %11 = Store [$2] %10 : ()
+>   %13 = Block - : never
+>   %14 = LoanClose %3 : ()
+>   %17 = SwitchTag %2 [#1 %13 %16] : never
+>   %18 = LoanClose %3 : ()
         .None => 0
->   %6 = Block 0:usize : usize
+>   %9 = Block 0:usize : usize
 
 fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
     match xs.get_mut(i):
@@ -112,17 +126,23 @@ fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   %0 = Read borrow [$0] : &mut List[string]
 >   %1 = Read copy [$1] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].get_mut[string] (%0, %1) : &mut string?
->   %15 = Block - : never
->   %16 = Match %2 [%15 %5 %7] : ()
->   %17 = Block - : ()
+>   %3 = LoanBegin %2 result : ()
+>   %8 = LoanClose %3 : ()
+>   %20 = Block - : never
+>   %21 = Match %2 [%20 %7 %10] : ()
+>   %22 = LoanClose %3 : ()
+>   %23 = Block - : ()
         .Some(r) => *r = s
->   %3 = Read copy [$2] : string
->   %4 = Store [*$3] %3 : ()
->   %5 = Block - : ()
->   %8 = Read move [%2 as #1 .0] : &mut string
->   %9 = Store [$3] %8 : ()
->   %11 = Block - : never
->   %14 = SwitchTag %2 [#1 %11 %13] : never
+>   %4 = Read copy [$2] : string
+>   %5 = Store [*$3] %4 : ()
+>   %6 = LoanClose %3 : ()
+>   %7 = Block - : ()
+>   %11 = Read move [%2 as #1 .0] : &mut string
+>   %12 = Store [$3] %11 : ()
+>   %14 = Block - : never
+>   %15 = LoanClose %3 : ()
+>   %18 = SwitchTag %2 [#1 %14 %17] : never
+>   %19 = LoanClose %3 : ()
         .None => panic("index")
->   %6 = Call std/core/panic[] ("index") : never
->   %7 = Block - : never
+>   %9 = Call std/core/panic[] ("index") : never
+>   %10 = Block - : never

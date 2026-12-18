@@ -16,10 +16,12 @@ fn map_add(m: &mut Map[string, i64], k: string) -> void:
 >   %0 = Ref local [$1] : &string
 >   %1 = Read borrow [$0] : &mut Map[string, i64]
 >   %2 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%1, %0) : &mut i64
->   %3 = Read copy [*%2] : i64
->   %4 = Prim Add [%3 1:i64] : i64
->   %5 = Store [*%2] %4 : ()
->   %6 = Block - : ()
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Read copy [*%2] : i64
+>   %5 = Prim Add [%4 1:i64] : i64
+>   %6 = Store [*%2] %5 : ()
+>   %7 = LoanClose %3 : ()
+>   %8 = Block - : ()
 
 fn list_append(xs: &mut List[string], i: usize) -> void:
     xs[i] += "!"
@@ -29,10 +31,12 @@ fn list_append(xs: &mut List[string], i: usize) -> void:
 >   %0 = Read copy [$1] : usize
 >   %1 = Read borrow [$0] : &mut List[string]
 >   %2 = Call std/ops/IndexMut.index_mut for List[string] [usize] via Impl (%1, %0) : &mut string
->   %3 = Read copy [*%2] : string
->   %4 = Intrinsic StrConcat [%3 "!"] : string
->   %5 = Store [*%2] %4 : ()
->   %6 = Block - : ()
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Read copy [*%2] : string
+>   %5 = Intrinsic StrConcat [%4 "!"] : string
+>   %6 = Store [*%2] %5 : ()
+>   %7 = LoanClose %3 : ()
+>   %8 = Block - : ()
 
 fn field_append(t: &mut Tally, s: string) -> void:
     t.log += s

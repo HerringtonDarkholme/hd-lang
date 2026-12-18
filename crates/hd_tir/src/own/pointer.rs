@@ -74,6 +74,8 @@ pub trait Context {
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Decisions {
     pub kept: HashSet<LoanSite>,
+    /// Some live loan leaves its defining function.
+    pub returned: bool,
     /// Per instance and access instruction, the objects its place crosses
     /// ([`place_crossings`]), where it crosses any: the accesses the
     /// backend checks, each with the binding its root object is.
@@ -315,8 +317,22 @@ fn accesses(
                     Tag::Ref => mutable(cx, b.ty[i]),
                     _ => false,
                 };
+                let erased = if b.tags[i] == Tag::Ref {
+                    cx.dyn_receiver(id, i)
+                } else {
+                    None
+                };
                 let last = crossed.steps.len().wrapping_sub(1);
                 let acc = out.entry(iu).or_default();
+                if let Some(payloads) = erased.and_then(|tr| types.get(&tr)) {
+                    let (seen, owned) = if write {
+                        (&mut acc.w, &mut acc.owned_w)
+                    } else {
+                        (&mut acc.r, &mut acc.owned_r)
+                    };
+                    seen.extend_from_slice(payloads);
+                    owned.resize(seen.len(), 0);
+                }
                 acc.crossed = crossed.clone();
                 for (n, &(step, object)) in crossed.steps.iter().enumerate() {
                     let owner = if step == 0 {
@@ -324,7 +340,7 @@ fn accesses(
                     } else {
                         0
                     };
-                    if write && n == last {
+                    if write && n == last && erased.is_none() {
                         acc.w.push(object);
                         acc.owned_w.push(owner);
                     } else {
@@ -493,7 +509,7 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     let cx_out = &out;
     let kept = cx.map(&bodies, |&(id, b)| {
         if !loans(id, b) {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         let topo = &topos[lent_at[&std::ptr::from_ref(b).addr()]];
         let own_accs = &accs[&id];
@@ -509,9 +525,12 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
             &|| EffectIndex::new(own_accs, &sums),
         )
     });
-    for (site, object, excl) in kept.into_iter().flatten() {
-        out.kept.insert(site);
-        *out.lent.entry(object).or_insert(false) |= excl;
+    for (rows, returned) in kept {
+        out.returned |= returned;
+        for (site, object, excl) in rows {
+            out.kept.insert(site);
+            *out.lent.entry(object).or_insert(false) |= excl;
+        }
     }
     out
 }
@@ -543,7 +562,9 @@ fn kept_loans<'a>(
     accs: &HashMap<u32, Acc>,
     program: &dyn Fn(Ty, bool, Option<&Acc>) -> bool,
     effects: &dyn Fn() -> EffectIndex<'a>,
-) -> Vec<(LoanSite, Ty, bool)> {
+) -> (Vec<(LoanSite, Ty, bool)>, bool) {
+    let mut returned = false;
+    let mut transfers = HashSet::default();
     let mut kept = Vec::new();
     // ruled out: instruction ids are u32 (`Ref`), so a body has fewer than
     // 2^32 instructions.
@@ -568,6 +589,9 @@ fn kept_loans<'a>(
     let mut activated: HashSet<u32> = HashSet::default();
     for &i in cx.instructions(id) {
         if b.tags[i] == Tag::LoanClose {
+            if b.data[i][1] == loan_word::TRANSFER {
+                transfers.insert(b.data[i][0]);
+            }
             let end = last_close.entry(b.data[i][0]).or_insert(0);
             *end = (*end).max(u32::try_from(i).expect("insts") + 1);
         }
@@ -580,10 +604,11 @@ fn kept_loans<'a>(
             continue;
         }
         let [v, word] = b.data[i];
-        if word & loan_word::ACTIVATE != 0 {
+        if word & (loan_word::ACTIVATE | loan_word::RESULT) != 0 {
             continue;
         }
         let iu = crate::ir::u32_of(i);
+        let escapes = transfers.contains(&iu);
         let hi = last_close.get(&iu).copied().unwrap_or(n);
         let mut lo = v;
         let mut l = topo.loop_of[v as usize];
@@ -599,7 +624,7 @@ fn kept_loans<'a>(
         let mut last = None;
         ref_sites(cx, b, id, v, r, |site, object, x| {
             last = Some((site, object, x));
-            if program(object, x, own) && meets(lo, hi, &[v], object, x) {
+            if program(object, x, own) && (escapes || meets(lo, hi, &[v], object, x)) {
                 kept.push((site, object, x));
             }
         });
@@ -611,7 +636,7 @@ fn kept_loans<'a>(
         if b.tags[v as usize] == Tag::Ref && partial {
             kept.extend(last);
         }
-        if b.tags[v as usize] != Tag::Ref {
+        if b.tags[v as usize] != Tag::Ref || cx.dyn_receiver(id, v as usize).is_some() {
             // A lent `*T` (read, or forwarded to its value): its whole
             // object, or a `*dyn` receiver's payload types.
             let whole = match cx.reference(b.ty[v as usize]) {
@@ -627,13 +652,14 @@ fn kept_loans<'a>(
                     .unwrap_or_default(),
             };
             for t in whole {
-                if partial || (program(t, excl, own) && meets(lo, hi, &[v], t, excl)) {
+                if partial || (program(t, excl, own) && (escapes || meets(lo, hi, &[v], t, excl))) {
                     kept.push(((id, v, u32::MAX), t, excl));
                 }
             }
         }
+        returned |= escapes && before != kept.len();
     }
-    kept
+    (kept, returned)
 }
 
 /// Each instance's summary: its own accesses with those of every instance
@@ -776,7 +802,9 @@ fn ref_sites(
         return;
     };
     let crossed = place_crossings(cx, b, roots, &p);
-    let exclusive = b.tags[v as usize] == Tag::Ref && mutable(cx, b.ty[v as usize]);
+    let exclusive = b.tags[v as usize] == Tag::Ref
+        && mutable(cx, b.ty[v as usize])
+        && cx.dyn_receiver(id, v as usize).is_none();
     let last = crossed.steps.len().wrapping_sub(1);
     for (n, (k, object)) in crossed.steps.into_iter().enumerate() {
         f(

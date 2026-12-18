@@ -42,35 +42,31 @@ fn step(w: &mut World, i: usize, j: usize, dt: f64) -> i32:
 >   %18 = LoanEnd [%16] : ()
 >   %19 = Store [*%17 .x] %15 : ()
 >   %20 = Drop [%17] : ()
->   %48 = Block %47 : i32
+>   %44 = Block %43 : i32
     w.grid[i][j] + w.grid[j][i]
 >   %21 = Ref local [*$0 .grid] : &List[List[i32]]
 >   %22 = Read copy [$1] : usize
 >   %23 = Call std/ops/Index.index for List[List[i32]] [usize] via Impl (%21, %22) : &List[i32]
 >   %24 = LoanEnd [%21] : ()
 >   %25 = Ref local [*%23] : &List[i32]
->   %26 = LoanBegin %25 #0 : ()
->   %27 = Read copy [$2] : usize
->   %28 = Call std/ops/Index.index for List[i32] [usize] via Impl (%25, %27) : &i32
->   %29 = Drop [%25] : ()
->   %30 = Drop [%23] : ()
->   %31 = Read copy [*%28] : i32
->   %32 = LoanClose %26 : ()
->   %33 = Drop [%28] : ()
->   %34 = Ref local [*$0 .grid] : &List[List[i32]]
->   %35 = Read copy [$2] : usize
->   %36 = Call std/ops/Index.index for List[List[i32]] [usize] via Impl (%34, %35) : &List[i32]
->   %37 = LoanEnd [%34] : ()
->   %38 = Ref local [*%36] : &List[i32]
->   %39 = LoanBegin %38 #0 : ()
->   %40 = Read copy [$1] : usize
->   %41 = Call std/ops/Index.index for List[i32] [usize] via Impl (%38, %40) : &i32
+>   %26 = Read copy [$2] : usize
+>   %27 = Call std/ops/Index.index for List[i32] [usize] via Impl (%25, %26) : &i32
+>   %28 = Drop [%25] : ()
+>   %29 = Drop [%23] : ()
+>   %30 = Read copy [*%27] : i32
+>   %31 = Drop [%27] : ()
+>   %32 = Ref local [*$0 .grid] : &List[List[i32]]
+>   %33 = Read copy [$2] : usize
+>   %34 = Call std/ops/Index.index for List[List[i32]] [usize] via Impl (%32, %33) : &List[i32]
+>   %35 = LoanEnd [%32] : ()
+>   %36 = Ref local [*%34] : &List[i32]
+>   %37 = Read copy [$1] : usize
+>   %38 = Call std/ops/Index.index for List[i32] [usize] via Impl (%36, %37) : &i32
+>   %39 = Drop [%36] : ()
+>   %40 = Drop [%34] : ()
+>   %41 = Read copy [*%38] : i32
 >   %42 = Drop [%38] : ()
->   %43 = Drop [%36] : ()
->   %44 = Read copy [*%41] : i32
->   %45 = LoanClose %39 : ()
->   %46 = Drop [%41] : ()
->   %47 = Prim Add [%31 %44] : i32
+>   %43 = Prim Add [%30 %41] : i32
 
 fn first(xs: List[Option[Body]]) -> f64:
     match xs[0]:

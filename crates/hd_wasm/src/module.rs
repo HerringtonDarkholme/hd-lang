@@ -883,6 +883,8 @@ pub enum Global {
     /// Dead blocks awaiting their payload release, linked through their
     /// no-longer-counted header word (#625).
     ReleaseHead,
+    /// Chain of guards passed from callee to caller.
+    LoanResult,
     /// One outer release drains `ReleaseHead`; nested releases only enqueue.
     Releasing,
     /// Set while the cycle collector traces an object, so that a release
@@ -939,6 +941,7 @@ impl Global {
             | Global::Waker
             | Global::WakeBit
             | Global::AllPolls
+            | Global::LoanResult
             | Global::ReleaseHead
             | Global::Releasing
             | Global::Tracing
@@ -1995,6 +1998,8 @@ pub struct Facts {
     /// The pointer loans elision keeps (`hd_tir::own::pointer`): by instance,
     /// the instruction that takes the loan, and the dereference it lies at.
     pub kept: hd_base::HashSet<crate::emit::LoanSite>,
+    /// At least one retained loan can cross a return boundary.
+    pub returned_loans: bool,
     /// The sites of [`Module::kept`], by instance: a `LoanBegin` whose
     /// site keeps no loan lowers to nothing.
     pub kept_sites: hd_base::HashSet<(hd_base::InstId, u32)>,
@@ -2200,6 +2205,7 @@ impl Module {
                 threads: false,
                 lent: hd_base::HashMap::default(),
                 kept: hd_base::HashSet::default(),
+                returned_loans: false,
                 kept_sites: hd_base::HashSet::default(),
                 crossed: hd_base::HashMap::default(),
                 dyn_types: hd_base::HashMap::default(),

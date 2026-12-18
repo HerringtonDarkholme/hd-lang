@@ -278,13 +278,14 @@ tags! {
     Release = 58: Inst, Record, inert;
     // Run-time pointer loans (`docs/compiler/ownership.md`, "Pointer
     // Loans"), which the checker places from its lifetime regions:
-    // `LoanBegin` takes the loans of site a (a `Ref` or a lent argument),
+    // `LoanBegin` takes the loans of site a (a `Ref`, a lent argument or a call result),
     // named as an instruction, not used as a value, so no pass counts it
     // as a use; b a [`loan_word`];
     // `LoanClose` ends the loans of the `LoanBegin` a names, after the
     // last use of every value and local whose region holds them.
+    // b is NONE to release, loan_word::TRANSFER to pass to the caller.
     LoanBegin = 60: Inst, Meta, inert;
-    LoanClose = 61: Inst, None, inert;
+    LoanClose = 61: Inst, Meta, inert;
     // `OwnLoans` uses the own-loan counter local its place a names
     // ([`loan_word::COUNTER_SHIFT`]) where a loan through its pointer
     // begins or closes or an access through it is checked, so the passes
@@ -453,6 +454,10 @@ pub mod loan_word {
     /// call: the shared loan the site's own `LoanBegin` reserved becomes
     /// exclusive. Its `a` is that `LoanBegin`'s site.
     pub const ACTIVATE: u32 = 2;
+    /// A begin taking the guard of a dependent call result.
+    pub const RESULT: u32 = 4;
+    /// A close handing its active guard to the caller, instead of ending it.
+    pub const TRANSFER: u32 = 8;
     /// Above the flags: the local plus one that counts the function's own
     /// loans through the site's pointer, where a closure shares that
     /// pointer (`own::loans::share_counters`); 0 for none.

@@ -21,13 +21,15 @@ fn first[T < Copy](xs: List[T]) -> T?:
 >   %2 = Prim Gt [%1 0:usize] : bool
 >   %3 = Ref local [$0] : &List[T]
 >   %4 = Call std/ops/Index.index for List[T] [usize] via Impl (%3, 0:usize) : &T
->   %5 = Read copy [*%4] : T
->   %6 = NewVariant #1 [%5] : T?
->   %7 = Block %6 : T?
->   %8 = NewVariant #0 [] : T?
+>   %5 = LoanBegin %4 result : ()
+>   %6 = Read copy [*%4] : T
+>   %7 = LoanClose %5 : ()
+>   %8 = NewVariant #1 [%6] : T?
 >   %9 = Block %8 : T?
->   %10 = If %2 [%7 %9] : T?
+>   %10 = NewVariant #0 [] : T?
 >   %11 = Block %10 : T?
+>   %12 = If %2 [%9 %11] : T?
+>   %13 = Block %12 : T?
 
 fn size[T](xs: &List[T]) -> usize:
     xs.len()

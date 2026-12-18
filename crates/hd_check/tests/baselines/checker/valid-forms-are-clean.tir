@@ -14,7 +14,7 @@ struct DiskError:
 >   local $1 $ref: &DiskError [read assigned captured]
 >   local $2 $ref: &DiskError [read assigned captured]
 >   local $3 $ref: &DiskError [read assigned captured]
->   %40 = Block %39 : &dyn Error?
+>   %42 = Block %40 : &dyn Error?
 > app/main/error From 0.0 for SaveError.from
 >   local $0 value: DiskError [param]
 >   %0 = Read copy [$0] : DiskError
@@ -27,9 +27,10 @@ enum SaveError[E]:
 >   %12 = Read borrow [*$0] : SaveError[E]
 >   %13 = SwitchTag %12 [#0 %0 %11] : string
 >   %7 = Block %6 : &dyn Error?
->   %37 = Block %36 : &dyn Error?
->   %38 = Read borrow [*$0] : SaveError[E]
->   %39 = SwitchTag %38 [#0 %7 %37] : &dyn Error?
+>   %38 = Block %37 : &dyn Error?
+>   %39 = Read borrow [*$0] : SaveError[E]
+>   %40 = SwitchTag %39 [#0 %7 %38] : &dyn Error?
+>   %41 = LoanClose %10 transfer : ()
     Write(@from error: DiskError)
 >   %0 = Ref local [*$0 as #0 .0] : &DiskError
 >   %1 = Store [$1] %0 : ()
@@ -43,43 +44,44 @@ enum SaveError[E]:
 >   %8 = Block %7 : string
 >   %9 = Read borrow [*$0] : SaveError[E]
 >   %10 = SwitchTag %9 [#1 %3 %8] : string
->   %10 = Block %9 : &dyn Error?
->   %34 = Block %33 : &dyn Error?
->   %35 = Read borrow [*$0] : SaveError[E]
->   %36 = SwitchTag %35 [#1 %10 %34] : &dyn Error?
+>   %11 = Block %9 : &dyn Error?
+>   %35 = Block %34 : &dyn Error?
+>   %36 = Read borrow [*$0] : SaveError[E]
+>   %37 = SwitchTag %36 [#1 %11 %35] : &dyn Error?
     Wrap(@source inner: E)
 >   %1 = Ref local [*$0 as #1 .0] : &E
 >   %2 = Call std/format/Display.to_string for E [] via Bound (%1) : string
 >   %8 = Ref local [*$0 as #1 .0] : &E
 >   %9 = Call std/error/Error.source for E [] via Bound (%8) : &dyn Error?
+>   %10 = LoanBegin %9 result : ()
     @error("two")
 >   %4 = Block "two" : string
 >   %5 = Block "opt" : string
 >   %6 = Read borrow [*$0] : SaveError[E]
 >   %7 = SwitchTag %6 [#2 %4 %5] : string
->   %18 = Block %17 : &dyn Error?
->   %31 = Block %30 : &dyn Error?
->   %32 = Read borrow [*$0] : SaveError[E]
->   %33 = SwitchTag %32 [#2 %18 %31] : &dyn Error?
+>   %19 = Block %18 : &dyn Error?
+>   %32 = Block %31 : &dyn Error?
+>   %33 = Read borrow [*$0] : SaveError[E]
+>   %34 = SwitchTag %33 [#2 %19 %32] : &dyn Error?
     Pair(a: string, @source b: DiskError)
->   %11 = Ref local [*$0 as #2 .1] : &DiskError
->   %12 = Store [$2] %11 : ()
->   %13 = Read copy [$2] : &DiskError
->   %14 = Coerce %13 [RefToTraitValue -] : Error
->   %15 = Block %14 : Error
->   %16 = RefDyn %15 : &dyn Error
->   %17 = Coerce %16 [WrapSome -] : &dyn Error?
+>   %12 = Ref local [*$0 as #2 .1] : &DiskError
+>   %13 = Store [$2] %12 : ()
+>   %14 = Read copy [$2] : &DiskError
+>   %15 = Coerce %14 [RefToTraitValue -] : Error
+>   %16 = Block %15 : Error
+>   %17 = RefDyn %16 : &dyn Error
+>   %18 = Coerce %17 [WrapSome -] : &dyn Error?
     @error("opt")
     Opt(@source c: DiskError?)
->   %19 = Read copy [*$0 as #3 .0] : DiskError?
->   %20 = Ref local [*$0 as #3 .0 as #1 .0] : &DiskError
->   %21 = Store [$3] %20 : ()
->   %22 = Read copy [$3] : &DiskError
->   %23 = Coerce %22 [RefToTraitValue -] : Error
->   %24 = Block %23 : Error
->   %25 = RefDyn %24 : &dyn Error
->   %26 = Coerce %25 [WrapSome -] : &dyn Error?
->   %27 = Block %26 : &dyn Error?
->   %28 = NewVariant #0 [] : &dyn Error?
->   %29 = Block %28 : &dyn Error?
->   %30 = SwitchTag %19 [#1 %27 %29] : &dyn Error?
+>   %20 = Read copy [*$0 as #3 .0] : DiskError?
+>   %21 = Ref local [*$0 as #3 .0 as #1 .0] : &DiskError
+>   %22 = Store [$3] %21 : ()
+>   %23 = Read copy [$3] : &DiskError
+>   %24 = Coerce %23 [RefToTraitValue -] : Error
+>   %25 = Block %24 : Error
+>   %26 = RefDyn %25 : &dyn Error
+>   %27 = Coerce %26 [WrapSome -] : &dyn Error?
+>   %28 = Block %27 : &dyn Error?
+>   %29 = NewVariant #0 [] : &dyn Error?
+>   %30 = Block %29 : &dyn Error?
+>   %31 = SwitchTag %20 [#1 %28 %30] : &dyn Error?
