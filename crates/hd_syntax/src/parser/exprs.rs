@@ -563,30 +563,7 @@ impl Parser<'_> {
 
     fn match_arms(&mut self) {
         let errored = self.stmt_errored;
-        loop {
-            match self.layout() {
-                Some(Layout::Dedent) => break,
-                Some(Layout::Newline) => {
-                    self.bump();
-                    continue;
-                }
-                Some(Layout::Indent) => {
-                    self.stray_indent();
-                    continue;
-                }
-                None => {}
-            }
-            if self.at_eof() {
-                break;
-            }
-            let before = self.pos();
-            self.stmt_errored = false;
-            self.match_arm();
-            self.statement_end();
-            if self.pos() == before && self.layout().is_none() && !self.at_eof() {
-                self.junk();
-            }
-        }
+        self.suite_items(false, Self::match_arm);
         self.stmt_errored = errored;
     }
 

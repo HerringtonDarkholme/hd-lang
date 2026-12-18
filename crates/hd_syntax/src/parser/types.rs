@@ -416,8 +416,17 @@ impl Parser<'_> {
     fn ty_fn_inputs(&mut self) -> Done {
         let marker = self.start();
         self.bump(); // (
+        self.parameter_types();
+        self.complete(marker, SyntaxKind::TupleType)
+    }
+
+    /// After the opening parenthesis in a function type or an Fn trait.
+    fn parameter_types(&mut self) {
         let mut rest_seen = false;
-        while !self.at(TokenKind::RParen) && self.current().is_some() {
+        while let Some(kind) = self.current() {
+            if kind == TokenKind::RParen {
+                break;
+            }
             if rest_seen {
                 self.error(
                     Code::SyntaxError,
@@ -436,7 +445,6 @@ impl Parser<'_> {
             }
         }
         self.expect_token(TokenKind::RParen, "')'");
-        self.complete(marker, SyntaxKind::TupleType)
     }
 
     /// `[ type_argument, ..., Name = type, ... ]`.
@@ -709,26 +717,7 @@ impl Parser<'_> {
             self.bump();
         }
         if self.expect_token(TokenKind::LParen, "'('") {
-            let mut rest_seen = false;
-            while !self.at(TokenKind::RParen) && self.current().is_some() {
-                if rest_seen {
-                    self.error(
-                        Code::SyntaxError,
-                        "a rest element must be the last parameter type",
-                    );
-                }
-                let element = self.ty();
-                if self.at(TokenKind::Ellipsis) {
-                    let rest = self.precede(element);
-                    self.bump();
-                    self.complete(rest, SyntaxKind::RestType);
-                    rest_seen = true;
-                }
-                if !self.eat(TokenKind::Comma) {
-                    break;
-                }
-            }
-            self.expect_token(TokenKind::RParen, "')'");
+            self.parameter_types();
         }
         // Only the parameter's whole type takes a marker bound, so a
         // nested function type never sees the flag.
