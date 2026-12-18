@@ -1,15 +1,54 @@
 # Fixed-size arrays
 
-Proposal, 2026-12-15 · standard library and aggregate layout · awaiting approval ([#3057](https://github.com/HerringtonDarkholme/hd-lang/issues/3057))
+Proposal, 2026-12-17 · standard library and aggregate layout · awaiting approval ([#3057](https://github.com/HerringtonDarkholme/hd-lang/issues/3057))
 
 ## Proposal
 
-Store a known number of elements directly in their enclosing value.
-Give any library the same storage primitive. The optimizer sees a product
-of equal fields and needs no knowledge of the name `Array`.
+Write the elements once. The expected type decides whether the literal
+builds a list or stores a fixed number of elements inline. Write just
+`Array` on a local to infer both the element type and the count.
 
-This is the proposed literal form of [#3053](https://github.com/HerringtonDarkholme/hd-lang/issues/3053)
-for a contiguous vector. The shape and stride travel with the header.
+```hd
+# hypothetical syntax
+values := [1, 2, 3]                  # List[usize]
+let a: Array = [1, 2, 3]             # Array[i32, 3]
+let bins: Array[usize, 8] = Array::filled(0)  # eight zeros
+
+struct Pixel:
+    rgb: Array[u8, 3]
+
+fn pixel(rgb: Array[u8, 3]) -> Pixel:
+    Pixel { rgb: rgb }
+
+red := Pixel { rgb: [255, 0, 0] }
+green := pixel([0, 255, 0])
+
+fn blue_channels() -> Array[u8, 3]:
+    [0, 0, 255]
+
+fn identity() -> Array[Array[f64, 3], 3]:
+    [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+
+bad := pixel([255, 0])  # array-length-mismatch: expected 3 elements, found 2
+```
+
+The parameter gives each channel its `u8` type. The matrix result gives
+each row its own expected type. A short row gets the diagnostic on that
+row. A missing row gets it on the outer literal.
+
+## Questions for the owner
+
+1. How should libraries request fixed storage? Approve a general repeated product with checked projections.
+2. How should callers supply the size? Infer it from literal arity or the expected result of a static call.
+3. Which integer default should bare `Array` use? The requested `i32` differs from hd’s [usual `usize` default](../../spec/lang/04-type-system.md#r-types.literal.local.default) for unsigned literals.
+4. When can an array be copied implicitly? Follow the element's Copy bound, even at length zero.
+
+## Where the size matters
+
+In [#3053](https://github.com/HerringtonDarkholme/hd-lang/issues/3053)
+each rank-one header allocates two lists to hold two numbers. The field
+types below carry the extent. A caller can supply a literal or compute
+each element by index.
 
 ```hd
 struct RankOne:
@@ -18,38 +57,22 @@ struct RankOne:
     steps: Array[i64, 1]
     start: usize
 
-fn plus_one(source: &RankOne) -> RankOne:
-    RankOne {
-        data: [for value in &source.data => *value + 1.0],
-        dims: source.dims,
-        steps: [1i64],
-        start: 0,
-    }
+fn rank_one(data: List[f64]) -> RankOne:
+    count := data.len()
+    RankOne { data: data, dims: Array::from_fn(fn(i): count), steps: Array::filled(1), start: 0 }
+
+fn accept_batch(jobs: List[Job]) -> Result[Array[Job, 4], List[Job]]:
+    Array::from_list(jobs)
 ```
 
-The [signature package](array/src/array.hd) and [examples](array/src/examples.hd)
-use today's language. Its empty stub explicitly forbids copying, so it can
-check borrowing without promising that an empty value models the layout.
-The checked version uses `from_fn` for both fields. Exact literals and
-conditional copying need implementation.
-From `docs/future-work/array`, run `hd check` and `hd fmt --check`.
+The batch conversion checks the list length once. Failure returns every
+job. Success guarantees four. Existing list literals and builders keep
+their behavior.
 
-## Questions for the owner
-
-1. How should libraries request fixed storage? Approve a general repeated product with checked projections.
-2. How should a literal build it? Use the expected fixed type and require exactly N explicit elements.
-3. When can an array be copied implicitly? Follow the element's Copy bound, even at length zero.
-
-## Where the size matters
-
-| Task | Today | With a fixed extent |
-| --- | --- | --- |
-| Return a vector header | Allocate fresh shape and stride lists or hand-write scalar fields | Keep both words inline and share rank-generic code |
-| Accept a batch of four owned jobs | Every consumer checks a list length | Check once at the boundary. On failure return the original list |
-| Read a subrange | A list span needs a list owner | Borrow the selected array region with its owner's lifetime |
-
-Rank selected at runtime still needs dynamic storage. The proposal changes
-no existing literal, List API, conversion or copy rule for existing types.
+The [signatures](array/src/array.hd) and [examples](array/src/examples.hd)
+check with `hd check` and `hd fmt --check` in `docs/future-work/array`.
+All three static calls type-check today. The empty stub forbids copying.
+Examples marked `# hypothetical syntax` need literal support.
 
 ## Construction and access
 
@@ -59,21 +82,37 @@ no existing literal, List API, conversion or copy rule for existing types.
 | `ArrayView[T, 'a]` | Borrow a contiguous range, erasing N |
 | `ArrayIter[T, 'a]` | Yield ordered shared references with an exact remaining length |
 
-The one compiler addition is a repeated product in the type and layout
-layer. Store one such product as the private field of Array. Its type
-descriptor holds one element type and one extent. It supplies the extent,
-indexed initialization, checked shared and exclusive projections, and
-consuming traversal. Those operations need owner approval. A fixed vector
-or a cryptographic block can use them without importing Array. Keep safe
-construction in std and expose no uninitialized element.
+Give Array one private repeated product field. Its descriptor holds an
+element type and extent. Libraries can reuse the same indexed initialization,
+checked shared and exclusive projections, and consuming traversal for any
+fixed vector. These operations need approval. Only fully initialized values
+leave the constructor.
 
-Allow a transparent single-field wrapper to opt into exact literals by
-providing a constructor from the complete product. The expected type fixes T and N. Check arity before evaluating
-elements. Evaluate once, left to right, directly into the destination.
-A spread of unknown length needs explicit conversion. Unconstrained
-literals still produce List. As in [Rust’s from_fn](https://doc.rust-lang.org/std/array/fn.from_fn.html),
-`from_fn` calls the initializer once per index in ascending order. Preserve the initialized prefix for cleanup if construction exits
-early. At N = 0 call no initializer and form no element address.
+**Literal construction.** A single-field wrapper opts in by accepting a
+complete repeated product. With a bare wrapper annotation on a local,
+count the elements for N and join their types for T. The proposed bare
+annotation defaults otherwise unconstrained integer elements to `i32`.
+A specified element type always wins.
+An empty literal needs an element type, so write `let empty: Array[u8, 0] = []`.
+A fixed expected type supplies both parameters. Check arity before
+evaluation, then initialize in order, once per element. A spread with
+unknown length needs explicit conversion.
+
+**One extension to static call inference.** Match the declared result of
+a generic associated function against the expected type, including nested
+arguments. Use the same type and const variables as for the call inputs.
+In `accept_batch`, matching the success type inside `Result` fixes N to 4.
+For `dims`, the field fixes T to `usize` and N to 1 before the closure is checked.
+Document this existing checker behavior by extending [const inference](../../spec/lang/04-type-system.md#r-types.generic.const.infer-argument-type)
+and its [unsolved case](../../spec/lang/04-type-system.md#r-types.generic.const.infer-unsolved)
+to consider both sources. Conflicting constraints are errors.
+A runtime value never determines N. With no expected extent,
+`bins := Array::filled(0)` still reports `cannot-infer-type`.
+
+**Repeated values.** `filled` evaluates its argument once even at N = 0
+and requires Copy. Use `from_fn` for independent owned values. It calls
+the initializer once per index in ascending order and skips it at zero.
+On early exit release just the initialized prefix.
 
 `from_list` checks length before moving anything. On success consume the
 iterator into successive slots. `into_list` reserves once and moves in
@@ -91,18 +130,16 @@ error. A containing struct derives through these ordinary implementations.
 
 ## Cost
 
-Under the Design Cost Order the highest-cost change is an exact-length
-typing rule for an existing literal. The repeated product also needs a
-compiler-known layout and initialization operation. No new syntax is
-needed. Lower to ordinary aggregates, checked offsets and loops before
-optimization. No optimizer pass names Array or the repeated product.
+Exact literals and static inference reuse the grammar. Choosing a different
+integer default for bare fixed literals adds a semantic exception. Lower repeated storage to ordinary aggregates, checked
+offsets and loops. The optimizer needs no knowledge of Array.
 
 Let S be the aligned element stride. These are implementation targets.
 
 | Component | Work or space |
 | --- | --- |
 | Source | Add one storage form, construction and projection lowering, and a std module. Remove no APIs |
-| Checking | One interned descriptor per distinct type and extent. O(1) layout arithmetic per new closed type after element layout, O(k) to check k written elements |
+| Checking | One interned descriptor per distinct type and extent. O(1) layout arithmetic per new closed type after element layout, O(k) to check k written elements. Match each expected result once in the existing call inference pass, linear in the matched type structure |
 | Storage | Checked N × S bytes with element alignment. No length word, backing allocation or container reference count |
 | Access | One unsigned bounds comparison and scaled offset. O(1) views. The normal optimizer can remove proven checks |
 | Transfer | Up to N × S bytes per materialized copy or move. Clone and drop also pay the sum of element costs. Borrow large arrays |
@@ -118,6 +155,7 @@ also allows dynamic rank. A transpose of a 3 × 2 row-major matrix can
 reuse the data by swapping the two pairs of header fields.
 
 ```hd
+# hypothetical syntax
 let dims: Array[usize, 2] = [3, 2]
 let steps: Array[i64, 2] = [2, 1]
 let transposed_dims: Array[usize, 2] = [dims[1], dims[0]]
@@ -129,7 +167,7 @@ both map to offset 5. A reversed axis needs a signed stride and a shifted
 origin. Rank zero has one scalar, while an axis of length zero has no
 elements. The caller still checks shape multiplication for overflow.
 
-For rank one, compare the header above with the scalar `Vec1` in #3053.
+For rank one, compare [plus_one](array/src/examples.hd) with the scalar `Vec1` in #3053.
 The ceiling for dimensions and strides together is **zero extra allocations,
 zero retains and zero releases**. Count the numeric data separately.
 This ceiling follows from the two primitive fields. Timing remains unmeasured. The old experiment
@@ -148,7 +186,9 @@ These examples illustrate the linked language references.
 ```rust
 fn fixed_shape() {
     let dims: [usize; 2] = [3, 4];
-    let strides: [isize; 2] = [4, 1];
+    let strides: [isize; 2] = std::array::from_fn(|i| if i == 0 { 4 } else { 1 });
+    let bins = [0usize; 8];
+    assert_eq!(bins.len(), 8);
     let mut independent = dims;
     independent[0] = 5;
     let view: &[usize] = &dims;
@@ -159,12 +199,16 @@ fn fixed_shape() {
 [Rust arrays](https://doc.rust-lang.org/reference/types/array.html) supply
 the [contiguous layout](https://doc.rust-lang.org/reference/type-layout.html#array-layout)
 and [conditional Copy](https://doc.rust-lang.org/std/primitive.array.html) model.
+[`from_fn`](https://doc.rust-lang.org/std/array/fn.from_fn.html) takes its
+length from the result here. hd uses `filled` for the common Copy case of
+[Rust repetition](https://doc.rust-lang.org/reference/expressions/array-expr.html#array-expressions)
+and keeps the existing literal grammar.
 
 ### Swift
 
 ```swift
 func fixedShape() {
-    var dims: InlineArray<2, Int> = [3, 4]
+    var dims: InlineArray = [3, 4]
     let strides: InlineArray<2, Int> = [4, 1]
     dims[0] = 5
     precondition(dims.count == 2)
@@ -237,7 +281,7 @@ An array therefore needs a view independent of List ownership.
 Each step is a separate first-hour checkpoint after approval.
 
 1. Intern a repeated product keyed by element and extent. Check size overflow before layout. Test zero, huge and nested extents without expanding N fields.
-2. Type exact literals at use sites. Reuse the grammar and formatter. Diagnose length mismatches with expected and actual counts. Check that untyped literals and existing builders keep their meaning.
+2. Infer exact literals and pin the existing static call inference with tests. Test nested results and missing or contradictory extents. Reuse the grammar and formatter. Diagnose length mismatches with expected and actual counts. Check that untyped literals and existing builders keep their meaning.
 3. Lower initialization and projection before ordinary ownership analysis. Test early exit, captured loans, replacement and drop on both engines. Preserve ordinary struct patterns and module visibility.
 4. Implement the borrowed API and conversions. Test empty and end slices, constant and dynamic indices, and failure returning the original jobs.
 5. Add trait implementations and derive, JSON and conformance cases. Measure header counts, large-copy code size and compressed compiler size before enabling the feature. Keep the proposal isolated until the measurements pass.

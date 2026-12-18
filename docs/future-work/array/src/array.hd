@@ -9,6 +9,11 @@ pub struct Array[T, N < const usize]: pass
 # establish the future element-dependent Copy rule.
 impl[T, N < const usize] !Copy for Array[T, N]
 
+impl[T < Copy, N < const usize] Array[T, N]:
+    # Evaluate the argument once and copy it into each slot.
+    pub fn filled(value: T) -> Array[T, N]:
+        panic("signature-only proposal")
+
 impl[T, N < const usize] Array[T, N]:
     # Calls make once per index in ascending order, without a temporary list.
     pub fn from_fn[F < FnMut(usize) -> T](mut make: F) -> Array[T, N]:

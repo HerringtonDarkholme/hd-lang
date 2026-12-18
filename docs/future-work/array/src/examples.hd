@@ -1,6 +1,44 @@
 use pkg.array.{Array, ArrayView}
 use std.iter.{Iterator, ExactSizeIterator}
 
+# A local with no expected type keeps the usual List default.
+fn samples() -> List[usize]:
+    values := [1, 2, 3]
+    values
+
+# hypothetical syntax
+# fn sample_triple() -> Array[i32, 3]:
+#     let a: Array = [1, 2, 3]
+#     a
+
+struct Pixel:
+    rgb: Array[u8, 3]
+
+# hypothetical syntax
+# fn red() -> Pixel:
+#     Pixel { rgb: [255, 0, 0] }
+
+fn pixel(rgb: Array[u8, 3]) -> Pixel:
+    Pixel { rgb: rgb }
+
+# hypothetical syntax
+# fn green() -> Pixel:
+#     pixel([0, 255, 0])
+
+# hypothetical syntax
+# fn blue_channels() -> Array[u8, 3]:
+#     [0, 0, 255]
+
+# hypothetical syntax
+# fn identity() -> Array[Array[f64, 3], 3]:
+#     [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+
+# hypothetical syntax
+# pixel([255, 0])  # array-length-mismatch: expected 3 elements, found 2
+
+fn empty_bins() -> Array[usize, 8]:
+    Array::filled(0)
+
 # #3053's rank-one header: fixed shape/stride words, owned numeric data.
 struct RankOne:
     data: List[f64]
@@ -8,22 +46,18 @@ struct RankOne:
     steps: Array[i64, 1]
     start: usize
 
-fn plus_one(source: &RankOne) -> RankOne:
-    RankOne {
-        data: [for value in &source.data => *value + 1.0],
-        dims: Array::[usize, 1]::from_fn(fn(index): source.dims[index]),
-        steps: Array::[i64, 1]::from_fn(fn(index): 1i64),
-        start: 0,
-    }
+# hypothetical syntax
+# fn plus_one(source: &RankOne) -> RankOne:
+#     RankOne {
+#         data: [for value in &source.data => *value + 1.0],
+#         dims: [source.dims[0]],
+#         steps: [1],
+#         start: 0,
+#     }
 
 fn rank_one(data: List[f64]) -> RankOne:
     count := data.len()
-    RankOne {
-        data: data,
-        dims: Array::[usize, 1]::from_fn(fn(index): count),
-        steps: Array::[i64, 1]::from_fn(fn(index): 1i64),
-        start: 0,
-    }
+    RankOne { data: data, dims: Array::from_fn(fn(i): count), steps: Array::filled(1), start: 0 }
 
 fn rank(source: &RankOne) -> usize:
     source.dims.len()
@@ -43,7 +77,7 @@ struct Job:
 
 # An incorrect batch size returns every original job to the caller.
 fn accept_batch(jobs: List[Job]) -> Result[Array[Job, 4], List[Job]]:
-    Array::[Job, 4]::from_list(jobs)
+    Array::from_list(jobs)
 
 fn prepare_first(batch: &mut Array[Job, 4], replacement: Job) -> void:
     batch[0] = replacement
