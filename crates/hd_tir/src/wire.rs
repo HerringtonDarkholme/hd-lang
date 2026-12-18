@@ -315,11 +315,19 @@ fn call_ids(b: &Body, at: usize, id: &mut dyn FnMut(IdWord)) -> StageResult<()> 
 /// Every ID word of a body, in first-reach order, each position once:
 /// instructions may share a place record, whose IDs are remapped once.
 fn body_id_words(b: &Body) -> StageResult<Vec<IdWord>> {
+    collect_words(b, |_, _, _| {})
+}
+
+/// Visit spans alongside the ID words so writing needs one walk of the
+/// instruction records. A reader only needs the IDs.
+fn collect_words(b: &Body, mut span: impl FnMut(Holder, u32, u32)) -> StageResult<Vec<IdWord>> {
     let mut seen = vec![false; b.extra.len()];
     let mut out = Vec::new();
     references(b, &mut |r| {
         // A word out of range is kept: the caller's lookup refuses it.
-        if let Reach::Id(w) = r
+        if let Reach::Span { at, start, end } = r {
+            span(at, start, end);
+        } else if let Reach::Id(w) = r
             && !seen.get(w.at()).is_some_and(|&s| s)
         {
             if let Some(s) = seen.get_mut(w.at()) {
@@ -337,13 +345,18 @@ fn body_id_words(b: &Body) -> StageResult<Vec<IdWord>> {
 /// record, whose IDs no remapping sees; dropping them makes the wire form
 /// a function of the body's content (#1423). Overlapping spans, a record
 /// shared or a range inside one, move together.
-fn compact(b: &Body) -> StageResult<std::borrow::Cow<'_, Body>> {
-    let mut spans: Vec<(Holder, u32, u32)> = Vec::new();
-    references(b, &mut |r| {
-        if let Reach::Span { at, start, end } = r {
-            spans.push((at, start, end));
-        }
+fn compact(b: &Body) -> StageResult<(std::borrow::Cow<'_, Body>, Vec<IdWord>)> {
+    let mut spans = Vec::new();
+    let mut prefix = Some(0);
+    let mut words = collect_words(b, |at, start, end| {
+        spans.push((at, start, end));
+        // Every span extends or lies inside the prefix reached so far.
+        // Even overlapping runs are then already in first-reach order.
+        prefix = prefix.filter(|&n| start <= n).map(|n| n.max(end));
     })?;
+    if prefix.is_some_and(|n| n as usize == b.extra.len()) {
+        return Ok((std::borrow::Cow::Borrowed(b), words));
+    }
     // The reached intervals, by start: (start, end, first reach).
     let mut by_start: Vec<usize> = (0..spans.len()).collect();
     by_start.sort_stable_by_key(|&k| spans[k].1);
@@ -361,22 +374,33 @@ fn compact(b: &Body) -> StageResult<std::borrow::Cow<'_, Body>> {
     // Each interval's new start, in first-reach order.
     let mut order: Vec<usize> = (0..runs.len()).collect();
     order.sort_stable_by_key(|&r| runs[r].2);
-    let mut base = vec![0; runs.len()];
+    // cost: disjoint runs visit at most extra.len() words. The same
+    // relocation table serves pointers and IDs, including shared records.
+    let mut offsets = vec![crate::ir::NONE; b.extra.len()];
     let mut extra = Vec::with_capacity(b.extra.len());
     let mut next = 0;
     for &r in &order {
         let (start, end, _) = runs[r];
-        base[r] = next;
+        for (old, new) in (start..end).zip(next..) {
+            offsets[old as usize] = new;
+        }
         next += end - start;
         extra.extend_from_slice(&b.extra[start as usize..end as usize]);
     }
     if extra == b.extra {
-        return Ok(std::borrow::Cow::Borrowed(b));
+        return Ok((std::borrow::Cow::Borrowed(b), words));
     }
-    let moved = |p: u32| {
-        let r = runs.partition_point(|run| run.0 <= p) - 1;
-        base[r] + (p - runs[r].0)
-    };
+    let moved = |p: u32| offsets[p as usize];
+    for word in &mut words {
+        let (IdWord::Def(at) | IdWord::Ty(at) | IdWord::List(at)) = word;
+        *at = offsets
+            .get(*at)
+            .copied()
+            .filter(|&to| to != crate::ir::NONE)
+            .ok_or_else(|| {
+                NotImplemented::bug(Stage::ModuleFinish, "a TIR ID outside the reached records")
+            })? as usize;
+    }
     let mut out = b.clone();
     out.extra = extra;
     for (at, start, _) in spans {
@@ -388,7 +412,7 @@ fn compact(b: &Body) -> StageResult<std::borrow::Cow<'_, Body>> {
             Holder::Const(c) => out.consts[c].1 = u64::from(to),
         }
     }
-    Ok(std::borrow::Cow::Owned(out))
+    Ok((std::borrow::Cow::Owned(out), words))
 }
 
 fn u32s(w: &mut Writer, v: impl ExactSizeIterator<Item = u32>) {
@@ -419,10 +443,13 @@ pub fn write_body_named(
     paths: &PathTable,
     syms: &ShardedInterner,
 ) -> StageResult<(Vec<u8>, Vec<PathId>)> {
-    let out = encode(compact(b)?.as_ref(), pool, paths, syms)?;
+    let (body, words) = compact(b)?;
+    let out = encode(&body, words, pool, paths, syms)?;
     debug_assert!(
         matches!(
-            read_body(&out.0, pool, paths, syms).map(|back| encode(&back, pool, paths, syms)),
+            read_body(&out.0, pool, paths, syms).map(|back| {
+                encode(&back, body_id_words(&back)?, pool, paths, syms)
+            }),
             Some(Ok(again)) if again.0 == out.0
         ),
         "item {}: a decoded body encodes differently",
@@ -437,6 +464,7 @@ pub fn write_body_named(
 /// columns.
 fn encode(
     b: &Body,
+    words: Vec<IdWord>,
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
@@ -457,12 +485,15 @@ fn encode(
             }
         }
     }
-    for w in body_id_words(b)? {
-        match w {
-            IdWord::Def(at) => extra[at] = t.def(DefId::from_raw(extra[at])),
-            IdWord::Ty(at) => extra[at] = t.ty(Ty(extra[at]))?,
-            IdWord::List(at) => extra[at] = t.list(TyList(extra[at]))?,
-        }
+    for w in words {
+        let slot = extra
+            .get_mut(w.at())
+            .ok_or_else(|| NotImplemented::bug(Stage::ModuleFinish, "a TIR ID past `extra`"))?;
+        *slot = match w {
+            IdWord::Def(_) => t.def(DefId::from_raw(*slot)),
+            IdWord::Ty(_) => t.ty(Ty(*slot))?,
+            IdWord::List(_) => t.list(TyList(*slot))?,
+        };
     }
     let item = t.def(b.item);
     let mut columns = Writer::default();
@@ -1534,6 +1565,61 @@ mod tests {
                 "263179e19f819eaaca70f6fccf0ec1ec".to_owned()
             )
         );
+    }
+
+    #[test]
+    fn compact_preserves_first_reach_of_shared_ids() -> Result<(), String> {
+        let paths = PathTable::new();
+        let f = paths.item("app", "main", "f");
+        let n = NodeIdx::from_raw(0);
+        for width in [1, 64, 1024] {
+            for reverse in [false, true] {
+                let mut b = TirBuilder::new(f, BodyKind::Fn);
+                let block = b.open_block();
+                let mut places = Vec::new();
+                for i in 0..width {
+                    let def = paths.item("app", "main", &format!("global{i}"));
+                    let place = Place {
+                        root: PlaceRoot::Global(def, Ty::I32),
+                        proj: vec![],
+                    };
+                    if reverse {
+                        b.place(&place); // leave a gap before each reached record
+                    }
+                    places.push((b.place(&place), def));
+                }
+                if reverse {
+                    places.reverse();
+                }
+                for &(at, _) in &places {
+                    let value = b.emit(Tag::Read, at, ReadMode::Use as u32, Ty::I32, n);
+                    b.emit(Tag::Store, at, value.0, Ty::VOID, n);
+                }
+                let root = b.close_block(block, None, Ty::VOID, n);
+                let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+                let (packed, words) = super::compact(&body).map_err(|e| format!("{e:?}"))?;
+                assert_eq!(matches!(packed, std::borrow::Cow::Borrowed(_)), !reverse);
+                assert_eq!(words.len(), 2 * width);
+                let fresh = super::body_id_words(&packed).map_err(|e| format!("{e:?}"))?;
+                assert_eq!(fresh.len(), words.len());
+                for ((pair, expected), (_, def)) in words
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .zip(fresh.as_chunks::<2>().0)
+                    .zip(places)
+                {
+                    assert!(matches!(
+                        pair,
+                        [super::IdWord::Def(_), super::IdWord::Ty(_)]
+                    ));
+                    assert_eq!(pair[0].at(), expected[0].at());
+                    assert_eq!(pair[1].at(), expected[1].at());
+                    assert_eq!(packed.extra[pair[0].at()], def.raw());
+                }
+            }
+        }
+        Ok(())
     }
 
     /// A record nothing reaches, such as an inlined call's callee record,
