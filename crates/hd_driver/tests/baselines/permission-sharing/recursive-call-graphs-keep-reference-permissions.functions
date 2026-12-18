@@ -21,7 +21,6 @@ std/rt.alloc/span_pages#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.alloc/lower_hint#0
-std/rt.alloc/release_known_acyclic#0
 std/rt.alloc/allocation_pages#0
 std/rt.alloc/set#0
 std/rt.alloc/take#0

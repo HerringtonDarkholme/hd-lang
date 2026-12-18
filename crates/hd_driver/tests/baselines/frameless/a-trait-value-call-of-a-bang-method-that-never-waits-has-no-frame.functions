@@ -34,7 +34,6 @@ std/rt.bytes/unsigned_width#0
 std/format/impl Display for string.to_string#0
 std/text/impl StringBuilder.room_signed#0
 std/rt.alloc/lower_hint#0
-std/rt.alloc/release_known_acyclic#0
 std/text/impl StringBuilder.signed_width#0
 std/rt.bytes/signed_magnitude#0
 std/rt.alloc/allocation_pages#0
@@ -90,7 +89,6 @@ std/rt.alloc/alloc#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.alloc/release_known_acyclic#0
 app/main/impl Closer for Mem.close#0
 std/rt.alloc/take#0
 app/main/close_it#0

@@ -26,7 +26,6 @@ std/rt.bytes/unsigned_width#0
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/format/debug#0 [usize]
-std/rt.alloc/release_known_acyclic#0
 std/collections.list/growth_capacity#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0

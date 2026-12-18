@@ -85,7 +85,6 @@ std/rt.alloc/lower_hint#0
 std/rt.alloc/publish#0
 std/rt.thread/produce#0 [u32]
 std/num/Integer.max_value#0 [usize]
-std/rt.alloc/release_known_acyclic#0
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.memory/impl[T] Buffer[T].capacity#0 [usize]
 std/rt.thread/run#adapter
@@ -174,7 +173,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.cycle/hold_room#0
 std/rt.thread/exit#adapter
 std/rt.alloc/publish#0
-std/rt.alloc/release_known_acyclic#0
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.thread/run#adapter
 std/rt.thread/run_here#0 [u32]
