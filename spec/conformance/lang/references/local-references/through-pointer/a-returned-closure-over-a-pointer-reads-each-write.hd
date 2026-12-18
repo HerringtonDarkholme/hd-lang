@@ -1,0 +1,16 @@
+# test: a returned closure that captures a pointer takes a new loan at each call and reads each write
+# Spec 13 Local References: ref.local.fn-static, ref.excl.alias.untracked-path.
+# expect-stdout: 1
+# expect-stdout: 2
+struct Node:
+    v: i32
+
+fn reader(p: *mut Node) -> fn() -> i32:
+    fn() -> i32: p.v
+
+pub fn main() -> void $ Console:
+    node := box(Node { v: 1 })
+    read := reader(node)
+    println(read())
+    node.v = 2
+    println(read())

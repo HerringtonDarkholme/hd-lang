@@ -1,0 +1,22 @@
+# test: moving a holder that is not Copy while a reference returned through its pointer is live is rejected
+# Spec 13 Local References: ref.local.pointer-root, ref.excl.move.
+struct Node:
+    v: i32
+
+struct Holder:
+    n: *Node
+
+impl !Copy for Holder
+
+impl Holder:
+    fn get(&self) -> &Node:
+        &*self.n
+
+fn consume(h: Holder) -> void:
+    _ := h
+
+pub fn main() -> void $ Console:
+    h := Holder { n: box(Node { v: 1 }) }
+    r := h.get()
+    consume(h) # diagnostic: conflicting-access
+    println(r.v)

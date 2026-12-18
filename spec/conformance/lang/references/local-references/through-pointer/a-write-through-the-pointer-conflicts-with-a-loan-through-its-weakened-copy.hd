@@ -1,0 +1,19 @@
+# test: a write through a `*mut` conflicts with a loan taken through a `*T` weakened from it
+# Spec 13 Local References: ref.convert.weaken, ref.excl.alias.shared-counted-loan.
+struct Node:
+    v: i32
+
+struct View:
+    n: *Node
+
+impl View:
+    fn get(&self) -> &i32:
+        &self.n.v
+
+pub fn main() -> void $ Console:
+    writer := box(Node { v: 1 })
+    let reader: *Node = writer
+    view := View { n: reader }
+    r := view.get()
+    writer.v = 2 # panic: borrow-conflict
+    println(*r)

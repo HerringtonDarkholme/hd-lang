@@ -1,0 +1,19 @@
+# test: a read through a `*T` weakened from a `*mut` conflicts with an exclusive loan taken through the `*mut`
+# Spec 13 Local References: ref.convert.weaken, ref.excl.alias.conflict.
+struct Node:
+    v: i32
+
+struct Edit:
+    n: *mut Node
+
+impl Edit:
+    fn get(&self) -> &mut i32:
+        &mut self.n.v
+
+pub fn main() -> void $ Console:
+    writer := box(Node { v: 1 })
+    let reader: *Node = writer
+    edit := Edit { n: writer }
+    w := edit.get()
+    println(reader.v) # panic: borrow-conflict
+    *w = 3

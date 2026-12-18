@@ -1,0 +1,23 @@
+# test: a reference through a pointer that `?` unwraps from an optional result keeps its run-time loan
+# Spec 13 Local References: ref.local.pointer-root, ref.excl.alias.loan.
+struct Node:
+    v: i32
+
+struct Holder:
+    n: *Node
+
+impl Holder:
+    fn find(&self, ok: bool) -> (&Node)?:
+        if !ok:
+            return .None
+        .Some(&*self.n)
+
+fn probe(h: &Holder, writer: *mut Node) -> i32?:
+    r := h.find(true)?
+    writer.v = 2 # panic: borrow-conflict
+    .Some(r.v)
+
+pub fn main() -> void $ Console:
+    writer := box(Node { v: 1 })
+    h := Holder { n: writer }
+    println(probe(&h, writer).unwrap_or(0))

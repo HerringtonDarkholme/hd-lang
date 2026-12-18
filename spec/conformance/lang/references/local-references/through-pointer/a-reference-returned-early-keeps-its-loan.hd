@@ -1,0 +1,21 @@
+# test: a reference through a pointer returned by an early `return` keeps its run-time loan
+# Spec 13 Local References: ref.local.pointer-root.
+struct Node:
+    v: i32
+
+struct Holder:
+    a: *Node
+    b: *Node
+
+impl Holder:
+    fn pick(&self, first: bool) -> &Node:
+        if first:
+            return &*self.a
+        &*self.b
+
+pub fn main() -> void $ Console:
+    writer := box(Node { v: 1 })
+    h := Holder { a: writer, b: box(Node { v: 9 }) }
+    r := h.pick(true)
+    writer.v = 2 # panic: borrow-conflict
+    println(r.v)
