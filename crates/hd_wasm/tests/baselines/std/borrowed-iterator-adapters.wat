@@ -2,9 +2,13 @@
 (module
   ;; @helper std/collections.list/impl[T, 'a] DoubleEndedIterator[(&'a T)] for ListIter[T, 'a].next_back: inlined or removed by this build
   ;; @helper std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next: inlined or removed by this build
-  ;; @helper std/iter/impl[U < Clone, 'a] CloneItem[U] for &'a U.cloned_item: inlined or removed by this build
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
+  (func $"impl[U < Clone, 'a] CloneItem[U] for &'a U.cloned_item[Token]" (param $t0 i32) (result i32 i32 i32 i32)
+    ;; (no span)
+    local.get $t0
+    return_call $"impl Clone for Token.clone"
+  )
   (func $cloned_last (param $source i32) (result i32 i32 i32 i32 i32) (local $cursor.source.source.front i32) (local $cursor.source.source.remaining i32)
     ;; 33 |     let mut cursor = source.iter().cloned().rev()
     local.get $source
@@ -30,7 +34,7 @@
       local.set $source
       i32.const 1
       local.get $source
-      call $"impl Clone for Token.clone"
+      call $"impl[U < Clone, 'a] CloneItem[U] for &'a U.cloned_item[Token]"
       return
     end
     i32.const 0
@@ -116,7 +120,7 @@
       end
       i32.const 1
       local.get $cursor.source.front
-      call $"impl Clone for Token.clone"
+      call $"impl[U < Clone, 'a] CloneItem[U] for &'a U.cloned_item[Token]"
       return
     end
     i32.const 0

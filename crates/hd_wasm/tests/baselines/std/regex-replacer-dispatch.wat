@@ -17,7 +17,7 @@
   (import "fixture" "impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (func $"impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
-  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
   (import "fixture" "impl Replacer for string.no_expansion" (func $"impl Replacer for string.no_expansion" (param i32) (result i32 i32)))
   (import "fixture" "expand_append" (func $expand_append (param i32 i32 i32)))
   (import "fixture" "impl Captures.get" (func $"impl Captures.get" (param i32 i32) (result i32 i32 i32 i32)))
@@ -751,7 +751,7 @@
           call $rt:release_ref'1
         end
         local.get $t12
-        call $"impl ByteBuffer for TextBuffer.take_text"
+        call $"impl StringBuilder.build"
         local.get $t12
         local.set $t11
         block
@@ -1574,7 +1574,7 @@
             call $rt:release_ref'1
           end
           local.get $t12
-          call $"impl ByteBuffer for TextBuffer.take_text"
+          call $"impl StringBuilder.build"
           local.get $t12
           local.set $t11
           block

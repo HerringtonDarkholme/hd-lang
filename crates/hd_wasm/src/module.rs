@@ -3269,11 +3269,17 @@ impl Module {
     ///   becomes that body after the `drop` of the call's arguments: a
     ///   `Drop` hook with nothing left to do, or `rt.cycle.hold_room`
     ///   where nothing is collected (#3216);
-    /// - a forwarder, a function of no locals whose body passes its
-    ///   parameters, in order, to leaves that give nothing and then to
-    ///   one last call whose results it gives, becomes a call of that
-    ///   last callee, or of the last of a chain of forwarders: a count
-    ///   shim whose `Drop` hook did nothing (#3216).
+    /// - a forwarder, a count shim or cell glue of no locals whose body
+    ///   passes its parameters, in order, to leaves that give nothing
+    ///   and then to one last call whose results it gives, becomes a
+    ///   call of that last callee, or of the last of a chain of
+    ///   forwarders: a count shim whose `Drop` hook did nothing (#3216).
+    ///   Only the compiler's glue forwards, as a source function's frame
+    ///   is a line of a panic's backtrace; a leaf is never on the stack
+    ///   when a panic unwinds, as it neither calls nor traps.
+    ///
+    /// A leaf that is a count operation keeps its calls, which are the
+    /// sites the count views read.
     ///
     /// The TIR inliner has run before the backend writes its helpers'
     /// calls into std (`std.rt.alloc.metadata` from the allocator's fast
@@ -3290,7 +3296,7 @@ impl Module {
     /// one over the F forwarders' chains that visits each function on
     /// them once and keeps four last functions for each, one per count
     /// action and one for none: O(F).
-    fn inline_leaves(&mut self) {
+    fn inline_leaves(&mut self, original: &crate::Runtime) {
         type Leaf = (Vec<Ins>, Vec<DataAddr>, Option<BTreeSet<DataAddr>>);
         // A body without the returns that close it.
         let closed = |body: &[Ins]| -> usize {
@@ -3302,12 +3308,20 @@ impl Module {
         // A function marked `@inline(.Never)` or `@cold` keeps its calls
         // (`annot.inline.never`).
         let kept = |id: SymId| matches!(&*self.symbols.get(id), Sym::Inst(k) if self.never_insts.contains(k));
+        // As the count views read it: the link relinks `runtime` to the
+        // acyclic instances, so a call may name either.
+        let action = |id: SymId| {
+            let sym = self.symbols.get(id);
+            crate::views::count_action(&sym, &self.runtime)
+                .or_else(|| crate::views::count_action(&sym, original))
+        };
         let leaves: hd_base::HashMap<SymId, Leaf> = (0..=u32::MAX)
             .map(SymId)
             .zip(&self.funcs)
             .filter_map(|(id, f)| {
                 let f = f.as_ref()?;
-                if kept(id) {
+                // A count operation's call is a site the count views read.
+                if kept(id) || action(id).is_some() {
                     return None;
                 }
                 let body = &f.body[..closed(&f.body)];
@@ -3340,11 +3354,11 @@ impl Module {
             .zip(&self.funcs)
             .filter_map(|(id, f)| {
                 let f = f.as_ref()?;
+                // Only the compiler's glue, which no backtrace names.
                 if !f.locals.is_empty()
                     || f.raw.is_some()
                     || leaves.contains_key(&id)
-                    || kept(id)
-                    || matches!(&*self.symbols.get(id), Sym::Helper(_))
+                    || !matches!(&*self.symbols.get(id), Sym::Shim(..) | Sym::CellDrop(_))
                 {
                     return None;
                 }
@@ -3388,7 +3402,6 @@ impl Module {
         if leaves.is_empty() && forwards.is_empty() {
             return;
         }
-        let action = |id: SymId| crate::views::count_action(&self.symbols.get(id), &self.runtime);
         // A forwarder's calls go to the last function along its chain
         // that is the same count operation. The chains form a graph of
         // one edge per forwarder, resolved in one pass: `lasts` holds,
@@ -4201,7 +4214,7 @@ impl Module {
             self.call_retains_directly();
         }
         if !session {
-            self.inline_leaves();
+            self.inline_leaves(&original_runtime);
         }
         #[cfg(feature = "checked-report")]
         let mut count_sites = hd_base::wire::Writer::default();

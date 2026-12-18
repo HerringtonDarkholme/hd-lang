@@ -77,6 +77,7 @@ std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/rt.cycle/trace_resolved#0
+std/text/impl StringBuilder.build#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIndex]
 std/rt.cycle/mark#0

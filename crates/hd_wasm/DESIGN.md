@@ -2271,10 +2271,14 @@ references, and open values.
   callee of no locals whose body is one constant or global read per
   result, and reads no parameter, costs no more than its call, so every
   call of it becomes the drop of its arguments and its body, as LLVM's
-  inline cost always inlines such a callee. A forwarder, a callee of no
-  locals that passes its parameters in order to leaves that give
-  nothing and then to one last call, is a call of that last callee, as
-  Binaryen always copies such a trivial function. A forwarder's call
+  inline cost always inlines such a callee; a leaf that is a count
+  operation keeps its calls, the count views' sites. A forwarder, a
+  count shim or cell glue of no locals that passes its parameters in
+  order to leaves that give nothing and then to one last call, is a
+  call of that last callee, as Binaryen always copies such a trivial
+  function. Only the compiler's glue forwards, since a source
+  function's frame is a line of a panic's backtrace; a leaf neither
+  calls nor traps, so it is never on the stack at a panic. A forwarder's call
   moves only where both callees are the same count operation, so the
   count views read the same sites, and never past a runtime helper.
   After the link's passes a `Drop` hook with nothing to do, such as

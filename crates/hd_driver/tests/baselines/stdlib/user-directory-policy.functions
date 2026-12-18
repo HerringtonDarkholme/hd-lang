@@ -106,6 +106,7 @@ std/rt.checked/release_known_acyclic#0
 std/path_windows_internal/is_absolute#0
 std/option/impl[T] T?.map#0 [std.path.Path, std.path.Path, std.host.user_directory#closure1]
 std/text/bytes_match#0
+std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, string]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, string]
 std/rt.alloc/allocation_pages#0

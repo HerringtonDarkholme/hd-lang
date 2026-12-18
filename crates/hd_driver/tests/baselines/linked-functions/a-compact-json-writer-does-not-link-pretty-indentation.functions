@@ -658,6 +658,7 @@ std/encoding.serde/impl[S, W < Serializer, 'a] Walker[S] for RestWriter[S, W, 'a
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/float_text_internal/put_zeros#0
 std/text/bytes_match#0
+std/rt.memory/copy_bytes#0
 app/main/Row.structure describe#0 [std.encoding.serde.RegularProbe]
 std/meta/Structure.structure tuple.structure members 0#0 [std.encoding.json.ObjectIndex]
 std/meta/Structure.structure tuple.structure handle 0#0 [(usize, usize?)]

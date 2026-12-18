@@ -153,6 +153,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].clear_index#0 [string, List
 std/rt.loan/loan_shared#0
 std/collections.list/impl[T] Iterable[T] for List[T].into_iter#0 [u8]
 std/rt.cycle/mark#0
+std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[u8]]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
@@ -455,6 +456,7 @@ std/rt.loan/loan_shared#0
 std/collections.list/impl[T] Iterable[T] for List[T].into_iter#0 [u8]
 std/rt.cycle/mark#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, std.collections.deque.Deque[*std.net.ScriptedUdp]]
+std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[u8]]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]

@@ -173,6 +173,7 @@ std/rt.cycle/mark#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].is_empty#0 [string, usize]
 std/rt.bytes/string_from_buffer#0
 std/rt.memory/impl[T] Run[T].hand_over#0 [u8]
+std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/rt.memory/impl[T] Run[T].rest#0 [u8]
 std/encoding.json/key_print#0
@@ -376,6 +377,7 @@ std/fs/impl OpenOptions.open#0
 std/fs/impl OpenOptions.open#0.poll
 std/fs/impl OpenOptions.open#0.cancel
 std/fs/impl OpenOptions.open#0.drop
+std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]

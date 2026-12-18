@@ -75,7 +75,6 @@
 )
 == @build: release program
 (module
-  ;; @helper app/main/caller: inlined or removed by this build
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (func $ready (param $x i32) (result i32)
     ;; 9 |     x + 1
@@ -86,9 +85,14 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 16 |     println(caller!(41))
     i32.const 41
-    call $ready
+    call $caller
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
+  )
+  (func $caller (param $x i32) (result i32)
+    ;; 13 |     ready!(x)
+    local.get $x
+    call $ready
   )
 )

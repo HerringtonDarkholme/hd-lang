@@ -309,6 +309,7 @@ std/rt.cycle/mark#0
 std/rt.bytes/string_from_buffer#0
 std/text/bytes_match#0
 std/fs/impl MemoryFs.resolve#0
+std/rt.memory/copy_bytes#0
 std/meta/Source.data_member#0 [std.core.CloneSource[std.fs.StoredFile, &()], std.fs.StoredFile, std.time.Timestamp?]
 std/path_parts_internal/impl Cursor.separator#0
 std/core/impl[T < Eq] Eq for T?.eq#0 [usize]

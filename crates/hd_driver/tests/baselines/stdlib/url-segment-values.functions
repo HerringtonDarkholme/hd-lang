@@ -204,6 +204,7 @@ std/text/reverse_searcher#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [usize]
 std/url/header_ascii_lower#0
 std/text/bytes_match#0
+std/rt.memory/copy_bytes#0
 std/iter/Iterator.enumerate#0 [std.collections.list.ListIntoIter[u8], u8]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/core/impl[T < Eq] Eq for T?.eq#0 [usize]

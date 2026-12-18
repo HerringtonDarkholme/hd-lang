@@ -8,7 +8,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
-  (import "fixture" "compress" (func $compress (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "impl BlockState for Sha256State.compress" (func $"impl BlockState for Sha256State.compress" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -441,7 +441,7 @@
         i32.const 8
         i32.add
         i32.const 0
-        call $compress
+        call $"impl BlockState for Sha256State.compress"
         local.set $t2
         local.set $t3
         local.set $t4
@@ -486,7 +486,7 @@
         local.get $t2
         local.get $t13
         local.get $t14
-        call $compress
+        call $"impl BlockState for Sha256State.compress"
         local.set $t2
         local.set $t3
         local.set $t4

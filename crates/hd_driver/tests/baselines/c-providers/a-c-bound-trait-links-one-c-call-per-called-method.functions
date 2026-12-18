@@ -100,6 +100,7 @@ std/text/impl StringBuilder.signed_width#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
 std/rt.memory/impl[T] Run[T].hand_over#0 [u8]
+std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Run[T].rest#0 [u8]
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
 std/option/impl[T] T?.unwrap_or#0 [usize]
