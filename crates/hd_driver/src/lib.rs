@@ -911,13 +911,6 @@ struct ProgramTables {
     /// never shared with a library-role context, nor one of theirs used
     /// here. Empty outside a test run.
     test_impls: hd_types::solver::ImplTable,
-    /// How each enum's declaration lays out its instances
-    /// (`hd_mono::layout::enum_boxing`), found once on the first layout
-    /// that asks, sharing reached declarations and held-parameter facts.
-    recursive_enums: Mutex<hd_mono::layout::EnumBoxingCache>,
-    /// Whether each instance of an enum that holds a projection is boxed
-    /// (`hd_mono::layout::recursive_instance`), found once per instance.
-    recursive_instances: Mutex<HashMap<(DefId, TyList), bool>>,
     /// Each closure type's run-time tuple (`LayoutEnv::closure_repr`),
     /// made once from its item's decoded body.
     closure_reprs: Mutex<HashMap<Ty, Option<Ty>>>,
@@ -11137,8 +11130,6 @@ impl Run<'_> {
             universe,
             extra,
             test_impls,
-            recursive_enums: Mutex::new(hd_mono::layout::EnumBoxingCache::default()),
-            recursive_instances: Mutex::new(HashMap::default()),
             closure_reprs: Mutex::new(HashMap::default()),
             drop_defs: OnceLock::new(),
             probes: Mutex::default(),
@@ -15483,27 +15474,6 @@ impl LayoutEnv for Env<'_> {
                     .collect(),
             ),
             _ => None,
-        }
-    }
-    fn enum_boxing(&self, def: DefId) -> hd_mono::layout::EnumBoxing {
-        // Declaration reads only decode items and erase function dependencies;
-        // they cannot reenter enum classification. Keep one shared query under
-        // the lock, so concurrent bodies never duplicate graph discovery.
-        lock(&self.p.recursive_enums).classify(&self.run.pool, self, def)
-    }
-    fn recursive_enum(&self, def: DefId, args: TyList) -> bool {
-        use hd_mono::layout::EnumBoxing;
-        match self.enum_boxing(def) {
-            EnumBoxing::Value => false,
-            EnumBoxing::Boxed => true,
-            EnumBoxing::ByInstance => {
-                if let Some(known) = lock(&self.p.recursive_instances).get(&(def, args)) {
-                    return *known;
-                }
-                let boxed = hd_mono::layout::recursive_instance(&self.run.pool, self, def, args);
-                lock(&self.p.recursive_instances).insert((def, args), boxed);
-                boxed
-            }
         }
     }
     /// The closure's `Closure` instruction in its item's body after the
