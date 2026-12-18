@@ -44,7 +44,12 @@ async function checkStdPages() {
     .filter((name) => name.endsWith(".html") && name !== "index.html")
     .map((name) => name.replaceAll("\\", "/"))
     .sort();
-  assert.deepEqual(actual, expected);
+  assert.deepEqual(
+    actual.filter((path) => !path.includes("/")),
+    expected,
+  );
+  assert.doesNotMatch(index, /<li><a href="[^"]+"><code>[^<]*\./);
+  assert.match(index, /class="module-heading">[^]*?<h1>std<\/h1>/);
   assert.ok(!actual.some((name) => name.includes("_internal") || name.startsWith("rt/")));
   assert.ok(!actual.includes("archive/names.html"));
   assert.ok(!actual.includes("collections/list.html"));

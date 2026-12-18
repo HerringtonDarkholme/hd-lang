@@ -898,7 +898,7 @@ fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
     assert!(
         pkg.contains(
             "<div class=\"outline-group\">Traits</div>\n<ul class=\"outline-list\">\n\
-<li><a href=\"#Show\">Show</a></li>"
+<li><details class=\"outline-type\"><summary><a href=\"#Show\">Show</a></summary><a href=\"#Show.show\">show</a></details></li>"
         ),
         "{pkg}"
     );
@@ -907,7 +907,10 @@ fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
         "{pkg}"
     );
     assert!(
-        pkg.contains("<script>") && pkg.contains(".outline a"),
+        pkg.contains("src=\"static/doc.js\"")
+            && pkg.contains("href=\"static/doc.css\"")
+            && !pkg.contains("<style>")
+            && !pkg.contains("<script>"),
         "{pkg}"
     );
     // Signatures are highlighted with the website's token classes.
@@ -963,4 +966,64 @@ fn methods_are_single_headings_and_impls_follow_members() {
         assert!(rest.contains(part), "missing {part}");
         rest = rest.split_once(part).map_or("", |(_, tail)| tail);
     }
+}
+
+#[test]
+fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> {
+    let sources = [
+        (
+            "src/lib.hd",
+            include_str!("../tests/fixtures/navigation/src/lib.hd"),
+        ),
+        (
+            "src/a/mod.hd",
+            include_str!("../tests/fixtures/navigation/src/a/mod.hd"),
+        ),
+        (
+            "src/a/b.hd",
+            include_str!("../tests/fixtures/navigation/src/a/b.hd"),
+        ),
+        (
+            "src/c.hd",
+            include_str!("../tests/fixtures/navigation/src/c.hd"),
+        ),
+    ];
+    let (ifaces, scopes, pages) = built(&sources);
+    let modules: Vec<_> = ["", "a", "a.b", "c"]
+        .into_iter()
+        .zip(sources)
+        .map(|(path, (_, text))| Module { path, text })
+        .collect();
+    let files = render(&Package {
+        name: "shop",
+        root: "shop",
+        modules: &modules,
+        ifaces: &ifaces,
+        private: false,
+        doc_pages: &pages,
+        scopes: &scopes,
+        deps: &[],
+        std: &[],
+        documentation: None,
+    })
+    .files;
+    let md = file(&files, "index.md");
+    assert!(
+        md.contains("(a.md): Tools for `a.b`.") && md.contains("(c.md)"),
+        "{md}"
+    );
+    assert!(!md.contains("(a/b.md)"));
+    let main = file(&files, "index.html")
+        .split_once("<main ")
+        .ok_or("no entry page")?
+        .1;
+    assert!(main.contains("href=\"a.html\"") && main.contains("href=\"c.html\""));
+    assert!(!main.contains("href=\"a/b.html\""));
+    assert!(file(&files, "llms.txt").contains("[a.b](a/b.md)"));
+    let nested = file(&files, "a/b.html");
+    assert!(nested.contains("href=\"../static/doc.css\""));
+    assert!(nested.contains("src=\"../static/doc.js\""));
+    assert!(nested.contains("<body class=\"doc-page\">"));
+    assert!(file(&files, "a.html").contains("href=\"a/b.html\""));
+    Ok(())
 }
