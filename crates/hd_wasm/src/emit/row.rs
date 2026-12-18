@@ -13,17 +13,9 @@ impl Em<'_, '_, '_> {
         if supplier == required {
             return Ok(Vec::new());
         }
-        if !self.m.row_key_graphs.contains_key(&supplier) {
-            let graph = hd_mono::dyn_graph::DynPaths::new(
-                self.pool(),
-                self.env(),
-                self.input.collected,
-                supplier,
-            );
-            self.m.row_key_graphs.insert(supplier, graph);
-        }
-        self.m.row_key_graphs[&supplier]
-            .key_path(self.pool(), required)
+        let pool = self.input.pool;
+        self.dyn_paths(supplier)
+            .key_path(pool, required)
             .ok_or_else(|| {
                 hd_base::NotImplemented::bug(
                     hd_base::Stage::Emit,
