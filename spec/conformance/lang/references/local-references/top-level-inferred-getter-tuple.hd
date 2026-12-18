@@ -1,0 +1,12 @@
+# test: a tuple returned by a getter keeps its local reference slot
+# Spec 13 Local References: ref.local.escape.top-level.
+struct Holder:
+    inner: *mut usize
+
+impl Holder:
+    fn pair(&self) -> (&usize, usize):
+        (&*self.inner, 4)
+
+holder := Holder { inner: box(1) }
+both := holder.pair() # diagnostic: local-reference-escapes
+println(*both._0)

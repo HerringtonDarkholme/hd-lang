@@ -1,0 +1,6 @@
+# test: a chain of views keeps its immutable global source
+# Spec 13 Static References: ref.static.place.
+# expect-stdout: 20 30
+items := [10, 20, 30, 40]
+part := items.span().slice(1..4).slice(0..2)
+println("${part[0]} ${part[1]}")

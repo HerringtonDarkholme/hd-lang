@@ -5852,8 +5852,11 @@ lang/references/reference-types/counted-reference-storage.hd	type	accept	lang/13
 lang/references/local-references/local-reference-escapes-field.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.field
 lang/references/local-references/local-reference-escapes-element.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.element
 lang/references/local-references/local-reference-escapes-top-level.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-static-chain.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.place
+lang/references/local-references/top-level-inferred-box-chain.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
 lang/references/local-references/top-level-inferred-box-borrow.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
 lang/references/local-references/top-level-inferred-getter-borrow.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-inferred-getter-tuple.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
 lang/references/local-references/top-level-inferred-pattern-borrow.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
 lang/references/local-references/top-level-inferred-mutable-borrow.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
 lang/references/local-references/top-level-inferred-reassignment.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level

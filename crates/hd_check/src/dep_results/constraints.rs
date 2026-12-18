@@ -851,9 +851,10 @@ impl Gen<'_, '_> {
                     self.flow(c, to);
                 }
             }
-            // A getter can borrow through a pointer inside a static
-            // receiver. Its declared result lifetime still limits the
-            // borrow (ref.static.value). One mark per dependent slot.
+            // A returned &T is itself a local reference even if its
+            // receiver is static (ref.static.value). A view instead
+            // carries the origins of its lifetime arguments through
+            // each call. Do not invent a local origin for the view.
             let mut dependent = false;
             for &v in sig.outs.get(k).into_iter().flatten() {
                 dependent |= matches!(v, Var::Life(l) if l != STATIC);
@@ -864,7 +865,13 @@ impl Gen<'_, '_> {
                     self.flow(r, to);
                 }
             }
-            if self.check_globals && dependent {
+            if self.check_globals
+                && dependent
+                && !lay
+                    .slots
+                    .get(k)
+                    .is_some_and(|slot| hd_resolve::iface::is_lifetime_arg(pool, slot.ty))
+            {
                 self.seed(to, Origin::Dependent);
             }
         }

@@ -1,0 +1,5 @@
+# test: a chain of views cannot extend a borrow through a box
+# Spec 13 Local References: ref.local.escape.top-level.
+items := box([10, 20, 30, 40])
+part := (*items).span().slice(1..4).slice(0..2) # diagnostic: local-reference-escapes
+println(part[0])
