@@ -44,7 +44,12 @@ impl Session {
         missing()
     }
 
-    pub(crate) fn prepare(&self, _wasm: &[u8], _integration: bool) -> Result<Prepared, String> {
+    pub(crate) fn prepare(
+        &self,
+        _wasm: &[u8],
+        _integration: bool,
+        _program: hd_base::Hash128,
+    ) -> Result<Prepared, String> {
         match *self {}
     }
 

@@ -103,6 +103,42 @@ impl ModuleCache {
         engine: &wasmtime::Engine,
         wasm: &[u8],
     ) -> Result<Arc<wasmtime::Module>, wasmtime::Error> {
+        self.get_or_build(wasm, || self.compile(engine, wasm))
+    }
+
+    pub(crate) fn test_program(
+        &self,
+        engine: &wasmtime::Engine,
+        wasm: &[u8],
+        program: hd_base::Hash128,
+    ) -> wasmtime::Result<Arc<wasmtime::Module>> {
+        self.get_or_build(wasm, || {
+            let Some((salt, packs)) = self.code.zip(crate::code_cache::installed()) else {
+                return self.compile(engine, wasm);
+            };
+            let (module, stats) = crate::code_cache::compile_test_with(
+                &*packs,
+                engine,
+                salt,
+                program,
+                wasm,
+                self.compilation_jobs,
+            );
+            let _trace = hd_base::trace::span("phase", || {
+                format!(
+                    "wasmtime test: compiled {}, reused {}",
+                    stats.compiled, stats.hits
+                )
+            });
+            module.map(Arc::new)
+        })
+    }
+
+    fn get_or_build(
+        &self,
+        wasm: &[u8],
+        build: impl FnOnce() -> wasmtime::Result<Arc<wasmtime::Module>>,
+    ) -> wasmtime::Result<Arc<wasmtime::Module>> {
         {
             let mut state = self.modules.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(hit) = state.map.get(wasm).map(Arc::clone) {
@@ -110,7 +146,7 @@ impl ModuleCache {
                 return Ok(hit);
             }
         }
-        let compiled = self.compile(engine, wasm)?;
+        let compiled = build()?;
         let mut state = self.modules.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(hit) = state.map.get(wasm).map(Arc::clone) {
             Self::touch(&mut state.order, wasm);

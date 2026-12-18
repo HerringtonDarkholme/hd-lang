@@ -127,6 +127,18 @@ impl TestEngine {
         })
     }
 
+    /// Compile a test program whose Cranelift pack can span source edits.
+    /// In-process module reuse still requires identical Wasm bytes.
+    pub fn compile_test(
+        &self,
+        wasm: &[u8],
+        program: hd_base::Hash128,
+    ) -> Result<TestModule, String> {
+        self.module(wasm, |inner| {
+            inner.cache.test_program(&inner.engine, wasm, program)
+        })
+    }
+
     /// [`TestEngine::compile`] for a module hd built itself, the property
     /// engine (`std.testing.engine`): a warm run loads its whole image and
     /// translates no function (`code_cache::compile_image`).

@@ -78,9 +78,14 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   `Engine::precompile_compatibility_hash` (target, Cranelift flags,
   tunables, features, wasmtime version). Each function inside is found by
   Cranelift's own key. A warm `hd run`, `hd test` or REPL session
-  compiles no function; a module that changed misses whole, so an edit
-  recompiles every function of its module (functions identical within a
-  module still compile once).
+  compiles no function. A change to a module keyed by its bytes misses
+  the whole pack.
+- **One pack per test chunk.** For the test programs it prepares,
+  `hd test` finds the pack by package directory, program path, chunk
+  index and engine settings. Each edit still goes through Wasmtime
+  validation. Cranelift reuses functions whose keys match, even if the
+  module bytes changed. A different chunk order can cost hits. The
+  in-process module cache still compares the complete Wasm bytes.
 - **One pack per release artifact.** `hd build --release` compiles
   its `.cwasm` through a pack keyed by the output path instead, so a
   rebuild after an edit compiles only the functions whose CLIF changed;

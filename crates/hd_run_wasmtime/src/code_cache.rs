@@ -17,7 +17,11 @@
 //!   (`Engine::precompile_compatibility_hash`: the target, Cranelift's
 //!   flags, the tunables, the Wasm features and wasmtime's version).
 //!   Inside a pack, Cranelift's key finds each function: a hash of its
-//!   CLIF with the target and flags. A module that changed misses whole.
+//!   CLIF with the target and flags. A module that changed misses whole
+//!   unless the caller supplies a stable artifact identity.
+//! - **Test programs** use one pack per package and test chunk. The
+//!   identity selects a set of candidates only. Wasmtime validates the
+//!   current bytes and Cranelift checks each function's key on every edit.
 //! - **A release artifact's pack** ([`precompile_with`], #2826) is keyed
 //!   by the artifact instead, its output path, so an edit's rebuild finds
 //!   the pack of the build before and compiles only the functions whose
@@ -336,6 +340,20 @@ pub fn compile_with_jobs(
     jobs: usize,
 ) -> (wasmtime::Result<wasmtime::Module>, CodeCacheStats) {
     let key = pack_key("clpack", salt, wasm);
+    with_pack(packs, key, salt, || compile_module(engine, wasm, jobs))
+}
+
+/// Like a release rebuild, use the previous test program's pack even
+/// after an edit. The pack name has no say in whether a function hits.
+pub fn compile_test_with(
+    packs: &dyn Packs,
+    engine: &wasmtime::Engine,
+    salt: Hash128,
+    program: Hash128,
+    wasm: &[u8],
+    jobs: usize,
+) -> (wasmtime::Result<wasmtime::Module>, CodeCacheStats) {
+    let key = pack_key("test-program", salt, &program.0.to_le_bytes());
     with_pack(packs, key, salt, || compile_module(engine, wasm, jobs))
 }
 

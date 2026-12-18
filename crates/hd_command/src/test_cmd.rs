@@ -1838,7 +1838,12 @@ fn run(
         )
         .map_err(|error| report.rep.fail(&error))?;
         let mut prepared = Vec::with_capacity(built.len());
-        for (program, running) in built.iter().zip(&running) {
+        // Stable across body edits. A chunk move can change which pack
+        // we search, never which native code Cranelift accepts.
+        let mut package = hd_base::StableHasher::new("test-package");
+        package.bytes(env.root.as_os_str().as_encoded_bytes());
+        let package = package.finish();
+        for (chunk, (program, running)) in built.iter().zip(&running).enumerate() {
             if running.is_empty() {
                 prepared.push(None);
                 continue;
@@ -1847,9 +1852,13 @@ fn run(
                 .wasm
                 .as_deref()
                 .ok_or_else(|| report.rep.fail("internal: a test program was not built"))?;
+            let mut id = hd_base::StableHasher::new("test-chunk");
+            id.hash(package);
+            id.str(&program.program);
+            id.u64(chunk as u64);
             prepared.push(Some(
                 session
-                    .prepare(wasm, program.cwd.is_some())
+                    .prepare(wasm, program.cwd.is_some(), id.finish())
                     .map_err(|error| report.rep.fail(&error))?,
             ));
         }
