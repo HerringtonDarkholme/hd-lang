@@ -9,25 +9,25 @@
 
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f7fafa, #0b0f14);
-  --bg-soft: light-dark(#edf3f3, #121920);
-  --bg-raised: light-dark(#ffffff, #10161d);
-  --sidebar-bg: light-dark(#f7fafa, #0b0f14);
-  --topbar-bg: light-dark(rgb(247 250 250 / 0.82), rgb(11 15 20 / 0.78));
+  --bg: light-dark(#fff, #11191e);
+  --bg-soft: light-dark(#f8fafb, #162229);
+  --bg-raised: var(--bg);
+  --sidebar-bg: var(--bg-soft);
+  --topbar-bg: var(--bg);
   /* Code blocks sit on their own panel, a clear step from the page in both themes. */
-  --bg-code: light-dark(#ffffff, #0f151c);
-  --code-border: light-dark(#dce6e6, #1c2731);
+  --bg-code: var(--bg-soft);
+  --code-border: var(--border);
   --bg-inline-code: light-dark(#e3f1ef, #16222a);
   --inline-code: light-dark(#0a6a62, #8ff3e8);
-  --border: light-dark(#dfe8e8, #1a232c);
+  --border: light-dark(#e2e9ec, #293942);
   --border-strong: light-dark(#c6d4d4, #2a3742);
-  --text: light-dark(#18222b, #dbe6e8);
-  --heading: light-dark(#0b141b, #f4fbfb);
-  --text-soft: light-dark(#53636b, #8d9ea5);
-  --accent: light-dark(#087f75, #2ee6d4);
+  --text: light-dark(#41515e, #c1cfd6);
+  --heading: light-dark(#142530, #edf6fa);
+  --text-soft: light-dark(#647480, #96aeb9);
+  --accent: light-dark(#007b69, #63ddc7);
   --accent-strong: light-dark(#066a62, #8ff3e8);
   --accent-contrast: light-dark(#ffffff, #04211e);
-  --accent-soft: light-dark(#dff3f0, rgb(46 230 212 / 0.1));
+  --accent-soft: light-dark(#ddf6f0, #153b37);
   /* The logo's two colors: mint fills, rose tints. */
   --mint: #2ee6d4;
   --mint-deep: #1cc4b6;
@@ -38,7 +38,7 @@
   --button-bg: light-dark(#1cc4b6, #2ee6d4);
   --button-bg-hover: light-dark(#2ee6d4, #7ff3e6);
   --button-text: #04211e;
-  --link: light-dark(#087f75, #5eeedf);
+  --link: var(--accent);
   /*
    * The logo (website/src/logo.ts). Its ribbon is shaded on a tone ramp from
    * a fold's shadow (tone-0) to a highlight (tone-3). The light theme takes
@@ -60,10 +60,10 @@
   --logo-ring-core-opacity: 0.35;
   --logo-glow: 0.2;
   --mark-bg: light-dark(rgb(28 196 182 / 0.1), rgb(46 230 212 / 0.08));
-  --hl-keyword: light-dark(#b4387a, #ff9fcc);
+  --hl-keyword: light-dark(#94509f, #e3a0ea);
   --hl-literal: light-dark(#a15a0a, #ffc27d);
-  --hl-type: light-dark(#087f75, #5eeedf);
-  --hl-function: light-dark(#1f66c2, #86bfff);
+  --hl-type: light-dark(#007c71, #62d6bd);
+  --hl-function: light-dark(#265fae, #88baff);
   --hl-number: light-dark(#a15a0a, #ffc27d);
   --hl-string: light-dark(#3b7a1e, #b7e58a);
   --hl-interpolation: light-dark(#2a5a14, #d8f5b8);
@@ -3356,7 +3356,6 @@ body.repl-open .repl-toggle {
   fill: var(--text-soft);
 }
 
-.doc-page .layout { max-width: 1530px; margin-inline: auto; }
 .doc-page .sidebar { border-right: 1px solid var(--border); padding: 25px 18px 40px; }
 .doc-page .nav-section { border-top: 1px solid var(--border); margin: 8px 0 0; padding-top: 12px; }
 .doc-page .sidebar li a { padding-block: 5px; margin-block: 2px; }

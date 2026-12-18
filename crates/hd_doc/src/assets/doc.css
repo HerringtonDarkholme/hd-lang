@@ -81,23 +81,6 @@
 }
 
 .doc-page {
-  --bg: light-dark(#fff, #11191e);
-  --bg-soft: light-dark(#f8fafb, #162229);
-  --bg-raised: var(--bg);
-  --bg-code: var(--bg-soft);
-  --code-border: var(--border);
-  --sidebar-bg: var(--bg-soft);
-  --topbar-bg: var(--bg);
-  --heading: light-dark(#142530, #edf6fa);
-  --text: light-dark(#41515e, #c1cfd6);
-  --text-soft: light-dark(#647480, #96aeb9);
-  --border: light-dark(#e2e9ec, #293942);
-  --accent: light-dark(#007b69, #63ddc7);
-  --link: var(--accent);
-  --accent-soft: light-dark(#ddf6f0, #153b37);
-  --hl-keyword: light-dark(#94509f, #e3a0ea);
-  --hl-function: light-dark(#265fae, #88baff);
-  --hl-type: light-dark(#007c71, #62d6bd);
   --sidebar-width: clamp(218px, 18.5vw, 290px);
   --toc-width: 220px;
   --measure: 820px;
