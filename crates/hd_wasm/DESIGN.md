@@ -784,7 +784,11 @@ shims of the parts that have their own. A heap object's release glue
   An address below the heap's first page (null, or static data, which
   precedes every page the allocator takes) returns before the lookup.
   `release` hands back the block at its last count; `rt:release_ref` then
-  calls the descriptor's glue on the payload and frees the block.
+  calls the descriptor's glue on the payload and frees the block. A
+  block whose descriptor names no glue (a string's bytes, a box of
+  numbers) is freed in `rt:release_ref` itself, with no drain call; in
+  an acyclic module a known address's count is inline there too, with
+  no call of std's `release_known` (#3216).
 - **Which values count.** `hd_layout::counted` says whether counting a
   value of a type does anything: a counted address in it, through inline
   structs, tuples and enum payloads, or a `Drop` hook. Its shims retain

@@ -385,7 +385,6 @@ std/collections.list/impl[T] List[T].push#0 [std.encoding.json.ObjectIndex]
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.ObjectEntry]
 std/collections.list/impl List[u8].grow_bytes#0
 std/rt.hash/impl FoldHasher.write_long_str#0
-std/rt.alloc/release_known_acyclic#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIndex]
 std/encoding.json/float_number#0

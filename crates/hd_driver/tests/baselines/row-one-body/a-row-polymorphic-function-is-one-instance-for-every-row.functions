@@ -136,7 +136,6 @@ std/rt.alloc/alloc#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.alloc/release_known_acyclic#0
 std/rt.alloc/take#0
 rt:memory_copy/0/0
 rt:memory_copy/0/1

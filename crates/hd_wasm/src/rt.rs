@@ -4396,6 +4396,43 @@ fn take_last_count(
         f.op(Instruction::End);
         f.op(Instruction::End);
     }
+    if known && m.acyclic && r.checked.is_none() {
+        // std's acyclic known release, inline: no collector reads the
+        // count, so the last one is a count of 1 and any other nonzero
+        // count loses one. Null and a static object (count 0) are kept.
+        let count = f.local(Val::I32);
+        f.i32(0);
+        f.set(block);
+        f.get(value);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(value);
+        f.u32(HEADER);
+        f.op(Instruction::I32Sub);
+        f.op(Instruction::LocalTee(block));
+        f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+        f.op(Instruction::LocalTee(count));
+        f.i32(1);
+        f.op(Instruction::I32Ne);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(count);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(block);
+        f.get(count);
+        f.sub(1);
+        f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
+        f.op(Instruction::End);
+        f.i32(0);
+        f.set(block);
+        f.op(Instruction::End);
+        f.op(Instruction::End);
+        f.get(block);
+        f.op(Instruction::I32Eqz);
+        f.op(Instruction::If(BlockType::Empty));
+        on_retained(f);
+        f.op(Instruction::Return);
+        f.op(Instruction::End);
+        return;
+    }
     let release = if known { r.release_known } else { r.release };
     if shared_owner {
         f.global_get(Global::Releasing);
@@ -4448,6 +4485,20 @@ fn release_ref(m: &Module, h: &Helper) -> Func {
     f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
     f.get(block);
     f.global_set(Global::ReleaseHead);
+    f.op(Instruction::Return);
+    f.op(Instruction::End);
+    // An object with no glue and no address mask (a string's bytes, a
+    // box of numbers) releases nothing more: it is freed here, as the
+    // drain would free it, with no drain call (Swift's and Lean's
+    // deallocation of a leaf object at its last release).
+    let desc = f.local(Val::I32);
+    f.get(block);
+    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
+    f.op(Instruction::LocalTee(desc));
+    glue_of(&mut f);
+    f.op(Instruction::I32Eqz);
+    f.op(Instruction::If(BlockType::Empty));
+    free_loaded_object(&mut f, m, block, desc);
     f.op(Instruction::Return);
     f.op(Instruction::End);
     f.get(block);

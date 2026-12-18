@@ -1,0 +1,21 @@
+# @dump: wat stdout
+# @build: std release | std wasmtime release | std release checked
+# @helpers: release_ref
+# A box of numbers holds no reference: its descriptor names no glue, so
+# the last release frees it in `rt:release_ref` itself, with the
+# acyclic count inline and no call of std's release or of the drain
+# (#3216). The output checks the freed blocks come back.
+struct P3:
+    a: f64
+    b: f64
+    c: f64
+
+fn make(x: f64) -> *mut P3:
+    box(P3 { a: x, b: x + 1.0, c: x + 2.0 })
+
+pub fn main() -> void $ Console:
+    let total = 0.0
+    for i in 0..1000:
+        v := make(f64(i))
+        total = total + v.a + v.b + v.c
+    println(i64(total))
