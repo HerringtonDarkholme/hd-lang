@@ -42,6 +42,21 @@ struct Metadata:
 fn publishable(crate: &Crate) -> bool:
     crate.publish.as_ref().map(fn(registries): !registries.is_empty()).unwrap_or(true)
 
+# `manifest` without its `[patch.crates-io]` table. crates.io ignores a
+# published manifest's `[patch]`, so the staged workspace drops it too:
+# the packages build against the dependencies their users get. One pass
+# over the lines.
+pub fn without_registry_patches(manifest: string) -> string:
+    let mut kept: List[string] = []
+    let mut patched = false
+    for line in manifest.split("\n"):
+        header := line.trim()
+        if header.starts_with("["):
+            patched = header == "[patch.crates-io]"
+        if !patched:
+            kept.push(line)
+    kept.join("\n")
+
 # Iterative postorder DFS with adjacency computed once: O(crates + edges).
 pub fn order(packages: List[Crate]) -> Result[List[Crate], ToolError]:
     let mut by_name: Map[string, &Crate] = {}
@@ -283,6 +298,11 @@ pub fn run!(
         files!(root, ["Cargo.toml", "Cargo.lock", "README.md", "rust-toolchain.toml", "crates"])?,
         stage,
     )?
+    write_text!(
+        manifest,
+        without_registry_patches(read_text!(manifest).map_err(fn(error): ToolError.Host("$error"))?)
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
     std_files := files!(root, ["lib/std"])?
     if !std_files.any(fn(file): file.ends_with(".hd")):
         return .Err(.Host("lib/std holds no .hd files"))
@@ -470,3 +490,10 @@ tests:
         assert_equal(index_path("AB"), "2/ab")
         assert_equal(index_path("ABC"), "3/a/abc")
         assert_equal(index_path("HD-LANG"), "hd/-l/hd-lang")
+
+    it("the staged manifest drops only its crates.io patches"):
+        manifest := "[workspace]\nresolver = \"2\"\n\n[patch.crates-io]\ncranelift-codegen = { path = \"vendor\" }\n\n[profile.web]\nlto = true\n"
+        assert_equal(
+            without_registry_patches(manifest),
+            "[workspace]\nresolver = \"2\"\n\n[profile.web]\nlto = true\n",
+        )
