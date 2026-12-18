@@ -446,7 +446,8 @@ pub struct TestProgram {
     pub file: Option<String>,
     /// The files its build links: FILE's module or the integration test
     /// file with what it uses (`cli.package.file`), else every file but
-    /// those under `tests/`.
+    /// those under `tests/`. A joined CLI program adds the integration roots
+    /// and the shared test modules they reach.
     pub keep: Vec<String>,
     /// The module whose cases it selects ([`Goal::Tests`]).
     pub module: Option<String>,
@@ -494,6 +495,69 @@ pub fn test_programs(
                 module: Some(hd_project::module_path(package, p)),
             });
         }
+    }
+    out
+}
+
+/// A plain CLI test run joins all integration tests to the unit program.
+/// Doc tests still build alone, since e.g. a compile-fail test must fail
+/// independently. A file selection and the web runner use [`test_programs`].
+#[must_use]
+pub fn joined_test_programs(
+    package: &str,
+    sources: &dyn SourceSet,
+    doc: &dyn Fn(&str) -> bool,
+    store: &dyn CacheStore,
+) -> Vec<TestProgram> {
+    let mut keep = Vec::new();
+    let mut separate = Vec::new();
+    let mut integration = false;
+    let mut nested = false;
+    for entry in sources.list() {
+        let path = entry.path;
+        if !path.starts_with("tests/") {
+            keep.push(path);
+        } else if !integration_test_file(&path) {
+            nested = true;
+        } else if doc(&path) {
+            separate.push(path);
+        } else {
+            integration = true;
+            keep.push(path);
+        }
+    }
+    // Without helpers every possible file is already included. Otherwise
+    // seed a single worklist with all integration roots (rustc_passes'
+    // reachable). Walk through source modules as well, but append only
+    // reached helpers. Cost: one discovery, one visit per reached module
+    // and use, regardless of how many integration files share them.
+    if integration && nested {
+        let table = one_package(package, sources);
+        let roots = table
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| integration_test_file(p) && !doc(p))
+            .map(|(i, _)| i)
+            .collect();
+        walk_uses(&table, sources, store, roots, |path| {
+            if path.starts_with("tests/") && !integration_test_file(path) {
+                keep.push(path.to_owned());
+            }
+        });
+        keep.sort_stable();
+    }
+    let mut out = vec![TestProgram {
+        file: None,
+        keep,
+        module: None,
+    }];
+    for path in separate {
+        out.push(TestProgram {
+            keep: use_closure(package, sources, &path, store),
+            module: Some(hd_project::module_path(package, &path)),
+            file: Some(path),
+        });
     }
     out
 }
@@ -4392,24 +4456,33 @@ pub fn use_closure(
     let Some(start) = table.files.iter().position(|f| f == file) else {
         return vec![file.to_owned()];
     };
-    let files = package_skims(store, sources, &table);
-    let mut seen = vec![false; table.modules.len()];
     let mut order = Vec::new();
-    let mut stack = vec![start];
+    walk_uses(&table, sources, store, vec![start], |path| {
+        order.push(path.to_owned());
+    });
+    order
+}
+
+fn walk_uses(
+    table: &ModuleTable,
+    sources: &dyn SourceSet,
+    store: &dyn CacheStore,
+    mut stack: Vec<usize>,
+    mut visit: impl FnMut(&str),
+) {
+    let files = package_skims(store, sources, table);
+    let mut seen = vec![false; table.modules.len()];
     while let Some(m) = stack.pop() {
         if std::mem::replace(&mut seen[m], true) {
             continue;
         }
-        order.push(table.files[m].clone());
+        visit(&table.files[m]);
         let roots = table.use_roots(ModuleId::from_raw(u32_of(m)));
-        let file = files.get(&table, m, || read_text(sources, &table.sources[m].1));
-        let uses: Vec<String> = written_refs(&file, &roots)
-            .0
-            .into_iter()
-            .map(|r| r.path)
-            .collect();
+        let file = files.get(table, m, || read_text(sources, &table.sources[m].1));
+        let uses = written_refs(&file, &roots).0;
         for u in uses
             .iter()
+            .map(|r| &r.path)
             .chain(&written_test_uses(&file.test_uses, &roots))
         {
             if let Some(id) = table.module_of_use(u) {
@@ -4417,10 +4490,9 @@ pub fn use_closure(
             }
         }
         // The module above decides whether this one is visible.
-        stack.extend(module_above(&table, m).map(ModuleId::idx));
+        stack.extend(module_above(table, m).map(ModuleId::idx));
     }
-    files.finish(&table);
-    order
+    files.finish(table);
 }
 
 /// What a tool asks of a source file before it builds: whether the text
