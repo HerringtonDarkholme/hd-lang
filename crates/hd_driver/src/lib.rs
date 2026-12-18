@@ -5772,7 +5772,7 @@ impl Run<'_> {
         let items = if input {
             all
         } else {
-            hd_resolve::interface_items(&self.pool, &all)
+            hd_resolve::interface_items(&self.pool, all)
         };
         let blob = match hd_resolve::encode_items(&names, &items, &out.exports) {
             Ok(b) => b,
@@ -5784,24 +5784,11 @@ impl Run<'_> {
         };
         // What a dependent reads leaves out the impls of private types
         // (`crates/hd_resolve/DESIGN.md` §4.10, "Two hashes, two readers").
-        let api_items: Vec<Item> = if hidden.is_empty() {
-            Vec::new()
-        } else {
-            items
-                .iter()
-                .filter(|i| !hidden.contains(&i.def))
-                .cloned()
-                .collect()
-        };
-        let api_read = if hidden.is_empty() {
-            &items
-        } else {
-            &api_items
-        };
+        let api_read = items.iter().filter(|item| !hidden.contains(&item.def));
         let api_blob = if hidden.is_empty() {
             Ok(None)
         } else {
-            hd_resolve::encode_items(&names, api_read, &out.exports)
+            hd_resolve::encode_items(&names, api_read.clone(), &out.exports)
                 .map(|b| Some(hd_base::hash128(&b)))
         };
         // The part of that a unit reads without naming this one (#2986).
