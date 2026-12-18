@@ -325,6 +325,32 @@ fn header_size_is_exact_and_rejects_before_admission() -> TestResult {
 }
 
 #[test]
+fn rejected_upload_can_continue_after_response() -> TestResult {
+    let mut bound = limits();
+    bound.headers = 128;
+    bound.body = 65536;
+    let server = server(bound)?;
+    let mut client = client(&server)?;
+    let request = format!(
+        "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 32768\r\nX-Large: {}\r\n\r\n",
+        "a".repeat(200)
+    );
+    let socket = client.get_mut();
+    socket.write_all(request.as_bytes())?;
+    socket.write_all(&[1; 16384])?;
+    // Wait until the response is on the wire, then finish the upload
+    // before consuming the status line.
+    assert_eq!(socket.peek(&mut [0])?, 1);
+    socket.write_all(&[2; 16384])?;
+    socket.shutdown(std::net::Shutdown::Write)?;
+    let mut status = String::new();
+    client.read_line(&mut status)?;
+    assert_eq!(status, "HTTP/1.1 431 Request Header Fields Too Large\r\n");
+    assert_eq!(server.active(), 0);
+    Ok(())
+}
+
+#[test]
 fn deadline_cancels_and_answers_504() -> TestResult {
     let mut bound = limits();
     bound.deadline = Duration::from_millis(100);

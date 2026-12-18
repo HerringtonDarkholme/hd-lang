@@ -579,13 +579,60 @@ impl Server {
 async fn connection_task(
     shared: Arc<Shared>,
     control: Arc<Connection>,
-    stream: tokio::net::TcpStream,
+    mut stream: tokio::net::TcpStream,
     peer: SocketAddr,
 ) {
+    let completed = serve(&shared, &control, &mut stream, peer).await;
+    // cost: only jobs of this connection, each visited once on close.
+    let jobs: Vec<_> = lock(&control.jobs)
+        .values()
+        .filter_map(Weak::upgrade)
+        .collect();
+    for job in jobs {
+        if !lock(&job.state).response_ended {
+            cancel(&job, CancelReason::Disconnected);
+        }
+    }
+    if completed {
+        linger(stream, &shared.limits).await;
+    }
+}
+
+// Hyper flushes and shuts down writes before reporting even a pending
+// parse error (h1::Dispatcher::poll_inner). Keep the read half alive like
+// nginx's lingering close: dropping unread uploads can reset the connection
+// and erase the response on Windows. Never delay a forced cancellation.
+async fn linger(stream: tokio::net::TcpStream, limits: &Limits) {
+    // Reuse the server's drain window and one header plus body allowance.
+    // The scratch size controls read granularity only, not request size.
+    const READ_BYTES: usize = 4096;
+    let mut remaining = limits.headers.saturating_add(limits.body);
+    let _ = tokio::time::timeout(limits.drain, async {
+        // cost: at most remaining bytes, one absolute timer. Keep scratch
+        // on the stack between awaits, out of every live connection future.
+        while remaining > 0 && stream.readable().await.is_ok() {
+            let mut buffer = [0; READ_BYTES];
+            match stream.try_read(&mut buffer[..remaining.min(READ_BYTES)]) {
+                Ok(0) => break,
+                Ok(n) => remaining -= n,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(_) => break,
+            }
+        }
+    })
+    .await;
+}
+
+async fn serve(
+    shared: &Arc<Shared>,
+    control: &Arc<Connection>,
+    stream: &mut tokio::net::TcpStream,
+    peer: SocketAddr,
+) -> bool {
     let mut stopped = shared.stop.subscribe();
     let mut killed = control.kill.subscribe();
-    let service_shared = Arc::clone(&shared);
-    let service_control = Arc::clone(&control);
+    let service_shared = Arc::clone(shared);
+    let service_control = Arc::clone(control);
     let mut builder = http1::Builder::new();
     // A field needs at least four bytes ("a:\r\n"); this derived count
     // adds no independent header-count limit. Hyper enforces exact bytes.
@@ -614,19 +661,16 @@ async fn connection_task(
         changed(&mut killed),
     )
     .await;
-    if matches!(ending, Either::Left(Either::Right(()))) {
-        connection.as_mut().graceful_shutdown();
-        let _ = race(connection.as_mut(), changed(&mut killed)).await;
-    }
-    // cost: only jobs of this connection, each visited once on close.
-    let jobs: Vec<_> = lock(&control.jobs)
-        .values()
-        .filter_map(Weak::upgrade)
-        .collect();
-    for job in jobs {
-        if !lock(&job.state).response_ended {
-            cancel(&job, CancelReason::Disconnected);
+    match ending {
+        Either::Left(Either::Left(_)) => true,
+        Either::Left(Either::Right(())) => {
+            connection.as_mut().graceful_shutdown();
+            matches!(
+                race(connection.as_mut(), changed(&mut killed)).await,
+                Either::Left(_)
+            )
         }
+        Either::Right(()) => false,
     }
 }
 async fn incoming(
