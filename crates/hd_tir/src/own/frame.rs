@@ -1680,16 +1680,23 @@ fn used_at(
     {
         access |= t.fact(Column::Held, l as usize);
         let lives = t.fact(Column::LocalDependency, l as usize);
-        if raw_address(cx, b.local_ty[l as usize]) {
-            raw |= lives;
-        } else {
-            access |= lives;
+        // Read the fact even when empty so the worklist sees the dependency.
+        // Only a nonempty set needs a type query to choose its destination.
+        if !lives.is_empty() {
+            if raw_address(cx, b.local_ty[l as usize]) {
+                raw |= lives;
+            } else {
+                access |= lives;
+            }
         }
     }
     operands(b, i, ops);
     for op in ops.iter() {
         access |= t.of(op.value);
         let lives = t.fact(Column::Dependency, op.value as usize);
+        if lives.is_empty() {
+            continue;
+        }
         if Ref(op.value).as_inst().is_some()
             && (op.value as usize) < b.len()
             && !matches!(b.tags[op.value as usize], Tag::Ref | Tag::Coerce)
@@ -1699,6 +1706,9 @@ fn used_at(
         } else {
             access |= lives;
         }
+    }
+    if raw.is_empty() {
+        return (access, raw);
     }
     let only = raw.without(&access);
     (access | raw, only)

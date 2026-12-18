@@ -11,6 +11,7 @@ const MIXED: Ty = Ty(102);
 
 #[derive(Default)]
 struct Cx {
+    tracking_queries: Cell<usize>,
     classifications: Cell<usize>,
     transfers: Cell<usize>,
 }
@@ -20,6 +21,10 @@ crate::own::test_cx::own_cx!(
     [temporary_owner_name, parts, received],
     lent = [pass, pass_value, may_write, holds_coll],
     {
+        fn tracked(&self, ty: Ty) -> bool {
+            self.tracking_queries.set(self.tracking_queries.get() + 1);
+            self.counted(ty)
+        }
         fn counted(&self, ty: Ty) -> bool {
             ty == Ty::STRING || ty == COUNTED || ty == MIXED
         }
@@ -84,6 +89,29 @@ fn body(width: usize, depth: usize, extra: Option<Ty>) -> (Body, u32, u32) {
         used,
         last,
     )
+}
+
+#[test]
+fn only_nonempty_dependencies_need_address_classification() {
+    for width in [1, 64, 1024] {
+        let (b, used, _) = body(width, 1, None);
+        let cx = Cx::default();
+        let mut t = Tables::default();
+        t.dep.resize(b.len(), Origins::default());
+        let mut ops = Vec::new();
+        let at = used as usize;
+        let (access, raw) = used_at(&b, &cx, &t, at, &mut ops);
+        assert!(access.is_empty() && raw.is_empty());
+        assert_eq!(cx.tracking_queries.get(), 0);
+
+        let dependency = Origins::bit(width);
+        let arg = b.call_args(at)[0] as usize;
+        t.dep[arg] = dependency.clone();
+        let (access, raw) = used_at(&b, &cx, &t, at, &mut ops);
+        assert_eq!(access, dependency);
+        assert!(raw.is_empty());
+        assert_eq!(cx.tracking_queries.get(), 1);
+    }
 }
 
 #[test]
