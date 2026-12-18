@@ -1,0 +1,37 @@
+# @dump: wat stdout
+# @build: std release | std wasmtime release
+# Each `hopN` only passes its argument on, a chain of eight forwarders
+# ending at `last`, which the link resolves once: `main` calls `last`
+# directly, and each hop that stays calls `last` too (#3216).
+use std.meta.inline
+
+@inline(.Never)
+fn last(x: i32) -> i32:
+    x * 3
+
+fn hop1(x: i32) -> i32:
+    hop2(x)
+
+fn hop2(x: i32) -> i32:
+    hop3(x)
+
+fn hop3(x: i32) -> i32:
+    hop4(x)
+
+fn hop4(x: i32) -> i32:
+    hop5(x)
+
+fn hop5(x: i32) -> i32:
+    hop6(x)
+
+fn hop6(x: i32) -> i32:
+    hop7(x)
+
+fn hop7(x: i32) -> i32:
+    hop8(x)
+
+fn hop8(x: i32) -> i32:
+    last(x)
+
+pub fn main() -> void $ Console:
+    println(hop1(2) + hop5(3))

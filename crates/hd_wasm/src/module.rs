@@ -3287,7 +3287,9 @@ impl Module {
     /// the same sites, and never past a runtime helper, which a checked
     /// build's audit reads by name. A function marked `@inline(.Never)`
     /// or `@cold` keeps its calls. Cost: one pass over the bodies, and
-    /// each forwarder walks its chain once, at most once per function.
+    /// one over the F forwarders' chains that visits each function on
+    /// them once and keeps four last functions for each, one per count
+    /// action and one for none: O(F).
     fn inline_leaves(&mut self) {
         type Leaf = (Vec<Ins>, Vec<DataAddr>, Option<BTreeSet<DataAddr>>);
         // A body without the returns that close it.
@@ -3387,26 +3389,55 @@ impl Module {
             return;
         }
         let action = |id: SymId| crate::views::count_action(&self.symbols.get(id), &self.runtime);
-        // The last function of each forwarder's chain that is its count
-        // operation.
-        let targets: hd_base::HashMap<SymId, SymId> = (forwards.iter())
-            .filter_map(|(&from, &first)| {
-                let mut to = first;
-                let mut last = None;
-                for _ in 0..forwards.len() {
-                    if to == from {
-                        break;
-                    }
-                    if action(from) == action(to) {
-                        last = Some(to);
-                    }
-                    match forwards.get(&to) {
-                        Some(&next) => to = next,
-                        None => break,
-                    }
+        // A forwarder's calls go to the last function along its chain
+        // that is the same count operation. The chains form a graph of
+        // one edge per forwarder, resolved in one pass: `lasts` holds,
+        // for each function on a chain, the last function of each count
+        // action from it on, itself included, and a function on a cycle
+        // has none, so calls along a cycle stay.
+        let slot = |id: SymId| match action(id) {
+            None => 0,
+            Some(crate::views::CountAction::Retain) => 1,
+            Some(crate::views::CountAction::Release) => 2,
+            Some(crate::views::CountAction::Free) => 3,
+        };
+        let mut lasts: hd_base::HashMap<SymId, [Option<SymId>; 4]> = hd_base::HashMap::default();
+        let mut path: Vec<SymId> = Vec::new();
+        let mut on_path: hd_base::HashMap<SymId, usize> = hd_base::HashMap::default();
+        for &start in forwards.keys() {
+            let mut at = start;
+            // Walk to a resolved function, one that forwards nowhere, or
+            // back onto the walk, whose functions from there are a cycle.
+            let mut tail = loop {
+                if let Some(last) = lasts.get(&at) {
+                    break *last;
                 }
-                last.map(|to| (from, to))
-            })
+                if let Some(&k) = on_path.get(&at) {
+                    for &c in &path[k..] {
+                        lasts.insert(c, [None; 4]);
+                    }
+                    path.truncate(k);
+                    break [None; 4];
+                }
+                let Some(&next) = forwards.get(&at) else {
+                    let mut last = [None; 4];
+                    last[slot(at)] = Some(at);
+                    lasts.insert(at, last);
+                    break last;
+                };
+                on_path.insert(at, path.len());
+                path.push(at);
+                at = next;
+            };
+            for &f in path.iter().rev() {
+                tail[slot(f)].get_or_insert(f);
+                lasts.insert(f, tail);
+            }
+            path.clear();
+            on_path.clear();
+        }
+        let targets: hd_base::HashMap<SymId, SymId> = (forwards.iter())
+            .filter_map(|(&from, next)| Some((from, lasts.get(next)?[slot(from)]?)))
             .collect();
         #[cfg(debug_assertions)]
         let leaf_holds: hd_base::HashMap<SymId, BTreeSet<Held>> = leaves
