@@ -5,7 +5,7 @@
 //! paths. Unlike rustc's segmented vtable, hd keeps its direct-parent ABI.
 //! <https://github.com/rust-lang/rust/blob/main/compiler/rustc_trait_selection/src/traits/vtable.rs>
 
-use hd_base::{DefId, HashMap, HashSet};
+use hd_base::{DefId, HashMap, hash::hash_map::Entry};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 use crate::{Collected, ProgramEnv, subst};
@@ -35,6 +35,11 @@ pub fn direct_supers(
         .collect()
 }
 
+struct Supplier {
+    index: usize,
+    bindings: HashMap<DefId, Ty>,
+}
+
 /// First DFS paths from one erased source. Keep predecessor links, not a
 /// copied path per node: storage/build work is O(V + E + method slots), and
 /// each lookup costs the length of the emitted path. Exact arguments win;
@@ -42,9 +47,8 @@ pub fn direct_supers(
 #[derive(Default)]
 pub struct DynPaths {
     predecessors: Vec<Option<(usize, u32)>>,
-    exact: HashMap<(DefId, TyList), usize>,
+    exact: HashMap<(DefId, TyList), Supplier>,
     whole: HashMap<Ty, usize>,
-    bindings: HashMap<(DefId, TyList), HashMap<DefId, Ty>>,
     fallback: HashMap<DefId, usize>,
 }
 
@@ -54,12 +58,11 @@ impl DynPaths {
     #[must_use]
     pub fn new(pool: &InternPool, env: &dyn ProgramEnv, program: &Collected, root: Ty) -> Self {
         let mut out = Self::default();
-        let mut seen = HashSet::default();
         let mut stack = vec![(root, None)];
         while let Some((at, predecessor)) = stack.pop() {
-            if !seen.insert(at) {
+            let Entry::Vacant(slot) = out.whole.entry(at) else {
                 continue;
-            }
+            };
             let TyData::TraitValue {
                 def,
                 args,
@@ -71,11 +74,11 @@ impl DynPaths {
             crate::work::dyn_path(1);
             let index = out.predecessors.len();
             out.predecessors.push(predecessor);
-            out.exact.entry((def, args)).or_insert(index);
-            out.whole.entry(at).or_insert(index);
-            out.bindings
-                .entry((def, args))
-                .or_insert_with(|| bindings.into_iter().collect());
+            slot.insert(index);
+            out.exact.entry((def, args)).or_insert_with(|| Supplier {
+                index,
+                bindings: bindings.into_iter().collect(),
+            });
             out.fallback.entry(def).or_insert(index);
             let own = program.slots(env, def).len();
             let supers = direct_supers(pool, env, def, args, at);
@@ -120,11 +123,13 @@ impl DynPaths {
         else {
             return None;
         };
-        let have = self.bindings.get(&(def, args))?;
-        if bindings.iter().any(|(name, ty)| have.get(name) != Some(ty)) {
-            return None;
+        let supplier = self.exact.get(&(def, args))?;
+        for (name, ty) in bindings {
+            if supplier.bindings.get(&name) != Some(&ty) {
+                return None;
+            }
         }
-        Some(self.path_from_index(*self.exact.get(&(def, args))?))
+        Some(self.path_from_index(supplier.index))
     }
 
     /// Every trait the root reaches through its supertraits, the root
@@ -144,7 +149,11 @@ impl DynPaths {
 
     #[must_use]
     pub fn path(&self, to: (DefId, TyList)) -> Option<Vec<u32>> {
-        Some(self.path_from_index(*self.exact.get(&to).or_else(|| self.fallback.get(&to.0))?))
+        let index = match self.exact.get(&to) {
+            Some(supplier) => supplier.index,
+            None => *self.fallback.get(&to.0)?,
+        };
+        Some(self.path_from_index(index))
     }
 
     fn path_from_index(&self, mut index: usize) -> Vec<u32> {
