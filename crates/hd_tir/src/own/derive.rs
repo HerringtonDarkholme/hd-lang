@@ -1951,22 +1951,18 @@ fn reference_origins(b: &Body, rooms: &[u32]) -> ReferenceOrigins {
         .iter()
         .map(|f| f & local_flags::PARAM != 0)
         .collect();
-    for i in 0..n {
+    // Only a `Store` fills a local and only a `Ref` addresses one.
+    for i in (0..n).filter(|&i| matches!(b.tags[i], Tag::Store | Tag::Ref)) {
         let a = b.data[i][0];
-        match b.tags[i] {
-            Tag::Store => {
-                if let Some(l) = b.local_in_place(a).map(hd_base::LocalId::idx) {
-                    stores[l] = stores[l].saturating_add(1);
-                    held[l] = b.data[i][1];
-                    addressed[l] |= !b.view(a).whole();
-                }
-            }
-            Tag::Ref => {
-                if let Some(l) = b.local_in_place(a) {
-                    addressed[l.idx()] = true;
-                }
-            }
-            _ => {}
+        let Some(l) = b.local_in_place(a).map(hd_base::LocalId::idx) else {
+            continue;
+        };
+        if b.tags[i] == Tag::Store {
+            stores[l] = stores[l].saturating_add(1);
+            held[l] = b.data[i][1];
+            addressed[l] |= !b.view(a).whole();
+        } else {
+            addressed[l] = true;
         }
     }
     for c in &b.cap_local {

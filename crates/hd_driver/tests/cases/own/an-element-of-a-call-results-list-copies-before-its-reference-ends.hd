@@ -1,4 +1,4 @@
-# @dump: own stdout
+# @dump: own wat stdout
 # @build: release,checked
 # `m[&"b"]` is a call whose result points into the map; `[0]` inlines to
 # a reference into that list's room. The room's owner is the map, which

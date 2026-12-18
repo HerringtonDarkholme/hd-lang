@@ -1,4 +1,4 @@
-# @dump: own stdout
+# @dump: own wat stdout
 # @build: release,checked
 # `xs[1]` inlines to a reference into the list's room, made from the
 # buffer pointer read through the moved `self`. The element read keeps a
