@@ -60,7 +60,7 @@ mod tests {
     use crate::ir::{
         BodyKind, Providers, ReadMode, TirBuilder, Topology, count, local_flags, verify_owned,
     };
-    use crate::own::{Pass, splice};
+    use crate::own::Pass;
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 
@@ -186,26 +186,6 @@ mod tests {
         let mut wrong = b.clone();
         wrong.data[i][0] = u32_of(b.tags.iter().rposition(|&t| t == Tag::Call).unwrap());
         assert!(!verify_owned(&wrong, &Facts).is_empty());
-        for mode in 0..3 {
-            let mut wrong = b.clone();
-            let topo = Topology::new(&wrong);
-            let target = wrong.data[i][0] as usize;
-            let mut edits = splice::Tables::default();
-            if mode != 1 {
-                edits.remove(u32_of(i));
-            }
-            if mode != 0 {
-                edits.insert(
-                    topo.blk[target],
-                    if mode == 2 { 0 } else { topo.pos[target] + 1 },
-                    wrong.tags[i],
-                    wrong.data[i],
-                    Ty::VOID,
-                    wrong.syn[i],
-                );
-            }
-            splice::apply(&mut wrong, &topo, &mut edits).unwrap();
-            assert!(!verify_owned(&wrong, &Facts).is_empty(), "mode {mode}");
-        }
+        crate::own::tests::check_packet_position(&b, i, &Facts);
     }
 }
