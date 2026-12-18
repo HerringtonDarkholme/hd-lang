@@ -1,17 +1,17 @@
 # Fixed-size arrays
 
-Proposal, 2026-12-17 · standard library and aggregate layout · awaiting approval ([#3057](https://github.com/HerringtonDarkholme/hd-lang/issues/3057))
+[Accepted by the owner, 2026-12-18](https://github.com/HerringtonDarkholme/hd-lang/issues/3057#issuecomment-7830489480) · standard library and aggregate layout · implementation pending
 
-## Proposal
+## Creating an array
 
-Write the elements once. The expected type decides whether the literal
-builds a list or stores a fixed number of elements inline. Write just
-`Array` on a local to infer both the element type and the count.
+Write the length once in a type. A binding, field, parameter or return
+type supplies the element type and length to a literal or constructor.
+Without an array context, a literal still creates a list.
 
 ```hd
 # hypothetical syntax
 values := [1, 2, 3]                  # List[usize]
-let a: Array = [1, 2, 3]             # Array[usize, 3]
+let a: Array[usize, 3] = [1, 2, 3]
 let bins: Array[usize, 8] = Array::filled(0)  # eight zeros
 
 struct Pixel:
@@ -36,11 +36,14 @@ The parameter gives each channel its `u8` type. The matrix result gives
 each row its own expected type. A short row gets the diagnostic on that
 row. A missing row gets it on the outer literal.
 
-## Questions for the owner
+## Accepted design
 
-1. How should libraries request fixed storage? Approve a general repeated product with checked projections.
-2. How should callers supply the size? Infer it from literal arity or the expected result of a static call.
-3. When can an array be copied implicitly? Follow the element's Copy bound, even at length zero.
+- **Storage.** A general repeated product in the type and layout layers
+  provides inline storage and checked projections for any fixed-size type.
+- **Size.** The written type supplies N. The element count checks that
+  size and never determines it. A bare `Array` annotation is incomplete.
+- **Copy.** `Array[T, N]` implements `Copy` exactly when T does. This
+  also applies to `Array[T, 0]`.
 
 ## Where the size matters
 
@@ -84,20 +87,15 @@ Examples marked `# hypothetical syntax` need literal support.
 Give Array one private repeated product field. Its descriptor holds an
 element type and extent. Libraries can reuse the same indexed initialization,
 checked shared and exclusive projections, and consuming traversal for any
-fixed vector. These operations need approval. Only fully initialized values
-leave the constructor.
+fixed vector. Only fully initialized values leave the constructor.
 
 **Literal construction.** A single-field wrapper opts in by accepting a
-complete repeated product. With a bare wrapper annotation on a local,
-count the elements for N and join their types for T. Use the [usual literal
-defaults](../../spec/lang/04-type-system.md#r-types.literal.local.default).
-A specified element type always wins.
-An empty literal needs an element type, so write `let empty: Array[u8, 0] = []`.
-A fixed expected type supplies both parameters. Check arity before
-evaluation, then initialize in order, once per element. A spread with
-unknown length needs explicit conversion.
+complete repeated product. Check the number of elements against the
+written extent before evaluation, then initialize in order, once per
+element. For an empty array write `let empty: Array[u8, 0] = []`.
+A spread of unknown length needs explicit conversion.
 
-**One extension to static call inference.** Match the declared result of
+**Static call inference.** Match the declared result of
 a generic associated function against the expected type, including nested
 arguments. Use the same type and const variables as for the call inputs.
 In `accept_batch`, matching the success type inside `Result` fixes N to 4.
@@ -143,7 +141,7 @@ Let S be the aligned element stride. These are implementation targets.
 | Access | One unsigned bounds comparison and scaled offset. O(1) views. The normal optimizer can remove proven checks |
 | Transfer | Up to N × S bytes per materialized copy or move. Clone and drop also pay the sum of element costs. Borrow large arrays |
 | Wasm | Keep construction and destruction as counted loops for large N. Code size then depends on the element operation, independent of N |
-| Web compiler | Measure compressed before and after against the 2 MB cap. No compiler change is included in this proposal |
+| Web compiler | Measure compressed before and after against the 2 MB cap. This design record changes no compiler code |
 
 ## A. Stress test
 
@@ -207,7 +205,7 @@ and keeps the existing literal grammar.
 
 ```swift
 func fixedShape() {
-    var dims: InlineArray = [3, 4]
+    var dims: InlineArray<2, Int> = [3, 4]
     let strides: InlineArray<2, Int> = [4, 1]
     dims[0] = 5
     precondition(dims.count == 2)
@@ -277,10 +275,10 @@ An array therefore needs a view independent of List ownership.
 
 ## E. Implementation details
 
-Each step is a separate first-hour checkpoint after approval.
+Start with the shared representation, then implement its callers.
 
 1. Intern a repeated product keyed by element and extent. Check size overflow before layout. Test zero, huge and nested extents without expanding N fields.
-2. Infer exact literals and pin the existing static call inference with tests. Test nested results and missing or contradictory extents. Reuse the grammar and formatter. Diagnose length mismatches with expected and actual counts. Check that untyped literals and existing builders keep their meaning.
+2. Check literals against written extents and pin the existing static call inference with tests. Test nested results and missing or contradictory extents. Reuse the grammar and formatter. Diagnose length mismatches with expected and actual counts. Check that untyped literals and existing builders keep their meaning.
 3. Lower initialization and projection before ordinary ownership analysis. Test early exit, captured loans, replacement and drop on both engines. Preserve ordinary struct patterns and module visibility.
 4. Implement the borrowed API and conversions. Test empty and end slices, constant and dynamic indices, and failure returning the original jobs.
-5. Add trait implementations and derive, JSON and conformance cases. Measure header counts, large-copy code size and compressed compiler size before enabling the feature. Keep the proposal isolated until the measurements pass.
+5. Add trait implementations and derive, JSON and conformance cases. Measure header counts, large-copy code size and compressed compiler size before enabling the feature. Keep the feature isolated until the measurements pass.
