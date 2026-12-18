@@ -187,7 +187,8 @@ changing one never changes the other. A field may have a default, and `...`
 copies a value with changes. `let mut` marks a variable whose fields change
 in place. Sharing is written: `&T` reads a value where it lives with no
 copy, `&mut T` also writes it, and `&mut draft` lends a `let mut` variable
-to a callee for the length of the call, whose writes the caller sees.
+to a callee. If the callee [returns a reference](WORKING_WITH_DATA.md#returning-a-reference-through-a-box)
+into the variable, the borrow lasts through the result’s last use.
 `box(User { ... })` makes a new object that every holder of the reference
 shares
 ([tour: structs](../tour/06-structs.md),

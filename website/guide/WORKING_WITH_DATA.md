@@ -32,6 +32,9 @@ pub struct Team:
     owner: *mut User
 
 impl Team:
+    pub fn completed(&self) -> &usize:
+        &self.owner.completed
+
     pub fn lead(&self) -> *User:
         self.owner
 
@@ -48,12 +51,32 @@ pub fn main() -> void $ Console:
     copied := view.owner
     copied.complete_task()
     reader := view.lead()
-    println("${view.name}: ${reader.name}, ${reader.completed} jobs")
+    count := view.completed()
+    # ada.complete_task()      # panics: borrow-conflict
+    println("${view.name}: ${reader.name}, ${*count} jobs")
+    ada.complete_task()
+    println(reader.completed)
 ```
 
 ```output
 Shipping: Ada, 3 jobs
+4
 ```
+
+### Returning a reference through a box
+
+`lead()` returns another pointer to Ada. `completed()` borrows a field
+through `self.owner`, so its result keeps the box borrowed even after
+the getter returns. The first `println` is the last use of `count`.
+After that, `ada.complete_task()` can change the count and `reader` sees 4.
+
+Uncomment the call before `println` and the write through `ada` panics
+with `borrow-conflict`. Finish using `count` before making the call.
+For Rust programmers, think of `*mut T` as `Rc<RefCell<T>>` and a
+[reference returned through a pointer](../../spec/lang/13-values-and-references.md#r-ref.local.pointer-root)
+as a `Ref` or `RefMut` guard.
+
+### Controlling write access
 
 To hand out read-only access to a user, declare the field `*User`. Another
 option is a private `*mut User` field with the getter pair above:

@@ -33,8 +33,8 @@ object.
 
 | Type | Made with | Use it for |
 | --- | --- | --- |
-| `&T` | `&x` | reading a value in place for one call, with no copy |
-| `&mut T` | `&mut x` | letting one call change the caller's variable |
+| `&T` | `&x` | reading a value in place without copying it |
+| `&mut T` | `&mut x` | changing a value in place |
 | `*T`, `*mut T` | `box(value)` | an object that is shared or kept: a field, a list element, a return value |
 
 ## Local references: `&T` and `&mut T`
@@ -73,8 +73,9 @@ println("${units(&local)} ${numbers.len()}")
   `*r = value` replaces a value through a mutable reference.
 - Operators read through a reference: with `x: &i32`, `x + 1` and `x > 0`
   use the value.
-- A local reference lasts for the call. It cannot be put in a field or a
-  collection, or captured by a closure that is kept
+- A function can return a local reference borrowed from an argument.
+  The result cannot outlive its source. You cannot store it in a field
+  or collection or capture it in a closure that is kept
   (`local-reference-escapes`).
 - While a reference into a variable is still used, the variable cannot be
   changed another way (`conflicting-access`): finish with the reference
@@ -121,6 +122,40 @@ println("${ada.cents} ${alias.owner} ${ada is alias}")
 
 Standard builders and fakes return boxes for you: `StringBuilder::new()`,
 `MemoryConsole::new()`, `Command::new("git")`.
+
+A getter can return a reference through a `*T` or `*mut T` field.
+Finish reading through the result before writing through another alias
+of the box. Uncomment the first write to see why.
+
+```hd
+struct Stock:
+    units: i32
+
+struct Shelf:
+    inner: *mut Stock
+
+impl Shelf:
+    fn units(&self) -> &i32:
+        &self.inner.units
+
+pub fn main() -> void $ Console:
+    stock := box(Stock { units: 5 })
+    shelf := Shelf { inner: stock }
+    count := shelf.units()
+    # stock.units = 4             # panics: borrow-conflict
+    println(*count)               # last use of count
+    stock.units = 4
+    println(stock.units)
+```
+
+```output
+5
+4
+```
+
+- For Rust programmers, `*mut T` behaves like `Rc<RefCell<T>>`. A returned
+  `&T` or `&mut T` acts like a `Ref` or `RefMut` guard. The run-time
+  borrow lasts until the result's last use.
 
 ## Keeping a closure
 

@@ -286,7 +286,8 @@ in a test names.
 | `index-out-of-bounds` | an index past the end of a list |
 | `integer-overflow` | an arithmetic result that does not fit its type |
 | `integer-division-by-zero` | `/` or `%` by zero |
+| `borrow-conflict` | conflicting access through an alias, such as writing to a [shared object](../reference/references.md#shared-objects-box) while a getter’s result still borrows it |
 
 Others are `invalid-shift`, `stack-exhausted`, `heap-exhausted`,
-`borrow-conflict`, `time-limit` and the `suspension-*` family. A panic
+`time-limit` and the `suspension-*` family. A panic
 prints as `panic: CATEGORY: message`, then the call stack.

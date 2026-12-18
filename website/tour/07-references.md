@@ -24,7 +24,7 @@ fn restock(stock: &mut Stock, added: i32) -> void:
 ```
 
 `&mut Stock` may **change the caller's value**. The call writes `&mut` too, as
-in `restock(&mut local, 3)`. These local references cannot escape the call.
+in `restock(&mut local, 3)`. Here the borrow ends when `restock` returns.
 
 ## Stored references
 
@@ -46,6 +46,10 @@ shared := box(Stock { units: local.units })
 `box` puts a value in a new **shared object** and gives a `*mut Stock`. The
 object stays alive while a stored reference points to it. Both fields of `holder` point to it, so a
 write through `editable` shows through `view`.
+
+A getter can [return a reference through a box](../guide/WORKING_WITH_DATA.md#returning-a-reference-through-a-box).
+Writing through `editable` while that shared borrow is live panics with
+`borrow-conflict`. Finish reading through the result first.
 
 **Run it.** It prints `local: 2` before the restock. The shared stock starts
 at 5 and loses 1, so it then prints `shared: 4`.

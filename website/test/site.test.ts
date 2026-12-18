@@ -629,11 +629,23 @@ describe("read-only data guide", () => {
     const file = join(scratch, "read-only-data.hd");
     await writeFile(file, code);
     const [program, ...args] = compilerCommand();
-    const checked = spawnSync(program!, [...args, "check", file], { encoding: "utf8" });
+    // cost: one check and two runs of this one guide example, each time bounded.
+    const options = { encoding: "utf8", timeout: 120_000 } as const;
+    const checked = spawnSync(program!, [...args, "check", file], options);
     assert.equal(checked.status, 0, checked.stderr);
-    const ran = spawnSync(program!, [...args, file], { encoding: "utf8" });
+    const ran = spawnSync(program!, [...args, file], options);
     assert.equal(ran.status, 0, ran.stderr);
-    assert.equal(ran.stdout.trim(), "Shipping: Ada, 3 jobs");
+    const output = /```output\n([^]*?)```/.exec(section ?? "")?.[1];
+    assert.equal(output, "Shipping: Ada, 3 jobs\n4\n");
+    assert.equal(ran.stdout.replaceAll("\r\n", "\n"), output);
+
+    // Uncomment the early write shown in the guide.
+    const early = code.replace("# ada.complete_task()", "ada.complete_task()");
+    assert.notEqual(early, code);
+    await writeFile(file, early);
+    const conflict = spawnSync(program!, [...args, file], options);
+    assert.equal(conflict.status, 3, conflict.stderr);
+    assert.match(conflict.stderr, /panic: borrow-conflict/);
   });
 });
 
