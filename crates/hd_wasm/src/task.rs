@@ -122,11 +122,6 @@ pub fn host_frame_capacity(values: usize) -> u32 {
     LEAF_ARGS + u32::try_from(values).expect("host arguments") * 8
 }
 
-/// The size of a `v` in memory.
-fn size_of(v: Val) -> u32 {
-    v.bytes()
-}
-
 /// Sets bits `bits` in the flags of the task in local `t`.
 pub fn flags_or(f: &mut Func, t: u32, bits: i32) {
     f.get(t);
@@ -2941,7 +2936,7 @@ fn race_area(results: &[Val]) -> (Vec<(u32, Val)>, u32) {
     let mut at = RACE_WIN;
     let mut out = Vec::new();
     for v in results {
-        let size = size_of(*v);
+        let size = v.bytes();
         at = at.div_ceil(size) * size;
         out.push((at, *v));
         at += size;
