@@ -182,45 +182,68 @@ function moduleItems(input: LayoutInput, pages: readonly PageSource[]): string {
   return html.join("");
 }
 
-function sidebar(input: LayoutInput): string {
+const navIcons: Record<string, string> = {
+  Start: "M4 12 12 4l8 8v8h-6v-6h-4v6H4z",
+  Guide: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+  Std: "m12 2 9 5-9 5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5",
+  Spec: "M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5",
+  Project: "M3 6h7l2 3h9v11H3z",
+};
+
+function navIcon(section: string): string {
+  return `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="${navIcons[section]}"/></svg>`;
+}
+
+function groupedPages(input: LayoutInput, pages: readonly PageSource[]): string {
   const item = (href: string, label: string, active: boolean): string =>
     `<li><a href="${href}"${active ? ' aria-current="page"' : ""}>${inlineCode(label)}</a></li>`;
+  const entryItem = (entry: PageSource): string =>
+    item(link(input.base, entry.output), entry.navTitle, entry.output === input.output);
+  // Consecutive pages of one group nest in their own closed list,
+  // opened when it holds the current page.
+  const items: string[] = [];
+  for (let i = 0; i < pages.length;) {
+    const group = pages[i]?.group;
+    if (group === undefined) {
+      items.push(entryItem(pages[i] as PageSource));
+      i += 1;
+      continue;
+    }
+    let end = i;
+    while (end < pages.length && pages[end]?.group === group) {
+      end += 1;
+    }
+    const members = pages.slice(i, end);
+    const here = members.some((entry) => entry.output === input.output);
+    items.push(
+      `<li><details class="nav-group"${here ? " open" : ""}><summary>${escapeHtml(group)}</summary><ul>${members.map(entryItem).join("")}</ul></details></li>`,
+    );
+    i = end;
+  }
+  return items.join("");
+}
+
+function sidebar(input: LayoutInput): string {
+  const std = input.output.startsWith("std/");
   const sections = input.nav
     ? [input.nav]
     : navSections(input.stdPages).map((section) => {
         const pages = section.pages.filter((entry) => !TOP_BAR_ONLY.has(entry.output));
+        const icon = std ? navIcon(section.title) : "";
+        if (std && section.title === "Start") {
+          return `<a class="nav-start" href="${link(input.base, pages[0].output)}">${icon}Getting started</a>`;
+        }
         if (section.title === "Std") {
-          return `<details class="nav-section" open><summary>Std</summary><ul>${moduleItems(input, pages)}</ul></details>`;
+          return `<details class="nav-section" open><summary>${icon}${std ? "Standard library" : "Std"}</summary><ul>${moduleItems(input, pages)}</ul></details>`;
         }
         const current = pages.some((entry) => entry.output === input.output);
         const open =
-          current || (!CLOSED_SECTIONS.has(section.title) && pages.length <= OPEN_SECTION_LIMIT);
-        const entryItem = (entry: PageSource): string =>
-          item(link(input.base, entry.output), entry.navTitle, entry.output === input.output);
-        // Consecutive pages of one group nest in their own closed list,
-        // opened when it holds the current page.
-        const items: string[] = [];
-        for (let i = 0; i < pages.length;) {
-          const group = pages[i]?.group;
-          if (group === undefined) {
-            items.push(entryItem(pages[i] as PageSource));
-            i += 1;
-            continue;
-          }
-          let end = i;
-          while (end < pages.length && pages[end]?.group === group) {
-            end += 1;
-          }
-          const members = pages.slice(i, end);
-          const here = members.some((entry) => entry.output === input.output);
-          items.push(
-            `<li><details class="nav-group"${here ? " open" : ""}><summary>${escapeHtml(group)}</summary><ul>${members.map(entryItem).join("")}</ul></details></li>`,
-          );
-          i = end;
-        }
-        return `<details class="nav-section"${open ? " open" : ""}><summary>${escapeHtml(section.title)}</summary><ul>${items.join("")}</ul></details>`;
+          current ||
+          (!std && !CLOSED_SECTIONS.has(section.title) && pages.length <= OPEN_SECTION_LIMIT);
+        return `<details class="nav-section"${open ? " open" : ""}><summary>${icon}${escapeHtml(section.title)}</summary><ul>${groupedPages(input, pages)}</ul></details>`;
       });
   return `<nav class="sidebar" id="sidebar" aria-label="Site">
+${std ? '<noscript><a href="#content">Close navigation</a></noscript>' : ""}
 <div class="sidebar-primary">${primaryLinks(input)}<a href="${REPOSITORY_URL}">GitHub</a><a href="${DISCORD_URL}">Discord</a></div>
 ${sections.join("")}</nav>`;
 }
@@ -296,6 +319,9 @@ ${shape === "wide" ? "" : (input.stdOutline ?? outline(input.headings))}`;
 export function renderLayout(input: LayoutInput): string {
   const { base } = input;
   const shape = input.shape ?? "docs";
+  const std = input.output.startsWith("std/");
+  const search =
+    std && input.title.startsWith("std.") ? "Search " + escapeHtml(input.title.slice(4)) : "Search";
   const pageTitle = input.output === "index.html" ? "hd-lang" : `${input.title} · hd-lang`;
   return `<!doctype html>
 <html lang="en">
@@ -309,9 +335,13 @@ export function renderLayout(input: LayoutInput): string {
 <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f7fafa" media="(prefers-color-scheme: light)">
 <script>try{var t=localStorage.getItem("${THEME_KEY}");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
+${
+  std
+    ? ""
+    : `<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="${FONTS_URL}">
+<link rel="stylesheet" href="${FONTS_URL}">`
+}
 <link rel="stylesheet" href="${base}assets/style.css?v=${STYLE_VERSION}">
 <link rel="icon" href="${base}assets/favicon.svg" type="image/svg+xml">
 <script src="${base}assets/site.js?v=${SCRIPT_VERSION}" defer></script>${[
@@ -321,7 +351,7 @@ export function renderLayout(input: LayoutInput): string {
     .map((script) => `\n<script type="module" src="${base}${script}"></script>`)
     .join("")}
 </head>
-<body data-base="${escapeHtml(base)}"${
+<body${std ? ' class="std-page"' : ""} data-base="${escapeHtml(base)}"${
     input.repl
       ? ` data-repl-worker="${escapeHtml(`${base}${PLAYGROUND_APP_DIR}/assets/worker.js`)}"`
       : ""
@@ -329,19 +359,32 @@ export function renderLayout(input: LayoutInput): string {
 <a class="skip-link" href="#content">Skip to content</a>
 <header class="topbar">
   <div class="topbar-inner">
+  ${std ? '<noscript><a class="menu-button" href="#sidebar" aria-label="Open navigation">☰</a></noscript>' : ""}
   <button class="menu-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
     <span></span><span></span><span></span>
   </button>
   <a class="brand" href="${base}" aria-label="hd-lang home">${BRAND_MARK}<span class="brand-name">hd-lang</span></a>
   <nav class="topnav" aria-label="Primary">${primaryLinks(input)}</nav>
-  <div class="search" role="search">
+  ${
+    std && input.title.startsWith("std.")
+      ? `
+  <button type="button" class="search module-search" aria-haspopup="dialog" disabled>
+    ${SEARCH_ICON}${search}<kbd class="search-key" aria-hidden="true">/</kbd>
+  </button>
+  <dialog class="module-dialog" aria-label="${search}">
+    <input type="search" id="search-input" placeholder="${search}" aria-label="${search}" autocomplete="off" autofocus>
+    <ul id="search-results" hidden></ul>
+  </dialog>`
+      : `
+<div class="search" role="search">
     ${SEARCH_ICON}
-    <input type="search" id="search-input" placeholder="Search" aria-label="Search the documentation" autocomplete="off">
+    <input type="search" id="search-input" placeholder="${search}" aria-label="${std ? search : "Search the documentation"}" autocomplete="off">
     <kbd class="search-key" aria-hidden="true">/</kbd>
     <ul id="search-results" hidden></ul>
-  </div>
+  </div>`
+  }
   <button class="theme-toggle" type="button" aria-label="Toggle dark theme" title="Toggle dark theme">${THEME_ICON}</button>
-  <a class="icon-link" href="${DISCORD_URL}" aria-label="hd-lang on Discord" title="Discord">${DISCORD_ICON}</a>
+  ${std ? "" : `<a class="icon-link" href="${DISCORD_URL}" aria-label="hd-lang on Discord" title="Discord">${DISCORD_ICON}</a>`}
   <a class="icon-link" href="${REPOSITORY_URL}" aria-label="hd-lang on GitHub" title="GitHub">${GITHUB_ICON}</a>
   </div>
 </header>

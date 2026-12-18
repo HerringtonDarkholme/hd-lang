@@ -119,6 +119,95 @@ try {
     assert.equal(await signature.locator(":scope > pre").isVisible(), true);
     await page.context().close();
   });
+  await step("std methods filter independently and search reveals hidden targets", async () => {
+    const { page } = await openPage("std/collections.html", { width: 1440 });
+    const list = page.locator(".item").filter({ has: page.locator("h2#List") });
+    const rows = list.locator("[data-method]");
+    const count = await rows.count();
+    assert.ok(count > 5);
+    const loaded = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const names = [];
+      for (const face of document.fonts) {
+        if (face.status === "loaded") {
+          names.push(face.family.replaceAll('"', ""));
+        }
+      }
+      return names;
+    });
+    assert.ok(loaded.includes("Std Inter") && loaded.includes("DM Mono"));
+    assert.ok(await list.locator(".sig + .code-actions .copy-button").isVisible());
+    assert.equal(await list.locator(".method-tools span").innerText(), String(count));
+    const outline = page.locator(".outline-type").first();
+    assert.equal(await outline.locator(":scope > a:visible").count(), 5);
+    await outline.getByText(`All ${count} methods`).click();
+    assert.equal(await outline.locator(".all-methods a:visible").count(), count - 5);
+    assert.ok(await outline.locator('.related a[href="#ListIter"]').isVisible());
+    const filter = list.getByPlaceholder("Filter methods");
+    await filter.fill("PuSH");
+    assert.ok(await list.locator('[data-method="push"]').isVisible());
+    assert.ok(!(await list.locator('[data-method="len"]').isVisible()));
+    assert.ok(await page.locator('[id="Map.len"]').isVisible());
+    assert.equal(
+      await list.locator(".method-tools span").textContent(),
+      String(await list.locator("[data-method]:visible").count()),
+    );
+    await filter.fill("no such method");
+    assert.ok(await list.getByRole("status").isVisible());
+    await filter.blur();
+    await page.keyboard.press("/");
+    const search = page.getByPlaceholder("Search collections");
+    assert.ok(await search.evaluate((input) => input === document.activeElement));
+    await search.fill("List.push");
+    await page.locator("#search-results a").first().click();
+    await page.waitForURL("**/collections.html#List.push");
+    await list.locator('[data-method="push"]').waitFor();
+    assert.equal(await filter.inputValue(), "");
+    assert.equal(await page.locator("dialog.module-dialog").isVisible(), false);
+    assert.equal(await list.locator(".method-tools span").textContent(), String(count));
+    await page.locator(".module-search").click();
+    await search.fill("Map.len");
+    await search.press("Enter");
+    await page.waitForURL("**/collections.html#Map.len");
+    await page.locator('.outline-type[open] summary a[href="#Map"]').waitFor();
+    await page.context().close();
+  });
+  await step("std module pages fit both themes and phone navigation", async () => {
+    for (const colorScheme of ["light", "dark"] as const) {
+      const { page } = await openPage("std/path.html", { colorScheme, width: 1440 });
+      for (const name of ["path", "archive", "collections"]) {
+        await page.goto(`${origin}${PAGES_BASE}std/${name}.html`);
+        assert.equal(await page.locator(".module-heading h1").textContent(), "std." + name);
+        assert.ok(await page.locator(".std-outline").isVisible());
+        await page.setViewportSize({ width: 390, height: 800 });
+        assert.ok(!(await page.locator(".std-outline").isVisible()));
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.getByRole("button", { name: "Toggle navigation" }).click();
+        assert.equal(await page.locator('#sidebar li [aria-current="page"]').textContent(), name);
+        await page.setViewportSize({ width: 1440, height: 800 });
+      }
+      await page.context().close();
+    }
+  });
+  await step("std remains navigable without scripting", async () => {
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      viewport: { width: 390, height: 800 },
+    });
+    const page = await context.newPage();
+    await page.goto(`${origin}${PAGES_BASE}std/collections.html`);
+    await page.getByRole("link", { name: "Open navigation" }).click();
+    await page.locator("#sidebar").waitFor();
+    await page.getByRole("link", { name: "Close navigation" }).click();
+    await page.locator("#sidebar").waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 1440, height: 800 });
+    const more = page.locator(".all-methods").first();
+    await more.locator("summary").click();
+    await more.locator("a").first().click();
+    await page.locator(".member :target").waitFor();
+    assert.equal(await page.locator(".method-tools input:visible").count(), 0);
+    await context.close();
+  });
   await step("Std opens the current module branch and keeps the parent link", async () => {
     const { page } = await openPage("std/index.html");
     const sidebar = page.locator("#sidebar");

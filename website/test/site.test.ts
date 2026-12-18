@@ -73,11 +73,30 @@ async function checkStdPages() {
   assert.ok(tar.includes('<a href="/hd-lang/std/collections.html">collections</a>'));
   assert.doesNotMatch(tar, /_internal\.html/);
   const time = await readFile(join(dir, "std/time.html"), "utf8");
-  assert.match(time, /<details class="nav-section" open><summary>Std<\/summary>/);
-  assert.match(time, /<details class="nav-section"><summary>Spec<\/summary>/);
-  // Project is the last section, closed unless it holds the page.
-  const sections = [...time.matchAll(/<details class="nav-section"( open)?><summary>([^<]+)</g)];
-  assert.deepEqual(sections.at(-1)?.slice(1), [undefined, "Project"]);
+  const sections = [
+    ...time.matchAll(/<details class="nav-section"( open)?><summary><svg[^]*?<\/svg>([^<]+)</g),
+  ];
+  assert.deepEqual(
+    sections.map((entry) => entry.slice(1)),
+    [
+      [undefined, "Guide"],
+      [" open", "Standard library"],
+      [undefined, "Spec"],
+      [undefined, "Project"],
+    ],
+  );
+  assert.match(time, /class="nav-start"[^>]*>.*Getting started<\/a>/);
+  const collections = await readFile(join(dir, "std/collections.html"), "utf8");
+  assert.match(collections, /<h1><span>std\.<\/span>collections<\/h1>/);
+  assert.doesNotMatch(
+    collections,
+    /fonts\.googleapis|fonts\.gstatic|spec-link|type-links|module\.svg/,
+  );
+  const related = collections.match(/class="related">([\s\S]*?)<\/div>/)?.[1] ?? "";
+  for (const type of ["ListIter", "ListIterMut", "ListDrain", "ListIntoIter"]) {
+    assert.ok(related.includes(`href="#${type}"`), type);
+  }
+  assert.match(collections, /<span class="hl-comment"># private fields omitted/);
   assert.match(time, /<h3 id="Duration\.milliseconds"/);
   assert.match(time, /impl Add\[Duration\] for Timestamp/);
   assert.match(time, /impl Eq for Date<\/code> \(derived\)/);

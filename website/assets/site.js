@@ -77,7 +77,7 @@ function setupCopy() {
   if (!navigator.clipboard) {
     return;
   }
-  for (const pre of document.querySelectorAll("main pre.code")) {
+  for (const pre of document.querySelectorAll("main pre.code, .std-doc .trait-sig")) {
     if (pre.closest(".code-window, .claim")) {
       continue;
     }
@@ -97,7 +97,10 @@ function setupCopy() {
     copy.setAttribute("aria-label", "Copy the code");
     copy.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(pre.textContent ?? "");
+        const text = pre.matches(".trait-sig")
+          ? [...pre.querySelectorAll("pre")].map((block) => block.textContent).join("\n")
+          : pre.textContent;
+        await navigator.clipboard.writeText(text ?? "");
         copy.textContent = "Copied";
         copy.dataset.copied = "";
       } catch {
@@ -123,7 +126,16 @@ function setupSearch() {
   if (!input || !results) {
     return;
   }
-  let entries = null;
+  const dialog = input.closest("dialog");
+  let entries = dialog
+    ? [...document.querySelectorAll(".std-doc h2[id], .std-doc h3[id], .std-doc .entries a")].map(
+        (heading) => {
+          const title =
+            heading.id === "module-list" ? "Modules" : heading.id || heading.textContent;
+          return { title, page: title, url: heading.href || "#" + heading.id };
+        },
+      )
+    : null;
   let active = -1;
   const load = async () => {
     if (entries) {
@@ -148,7 +160,7 @@ function setupSearch() {
     const query = input.value.trim().toLowerCase();
     results.replaceChildren();
     active = -1;
-    if (query === "") {
+    if (!dialog && query === "") {
       results.hidden = true;
       return;
     }
@@ -163,7 +175,7 @@ function setupSearch() {
         const rightStarts = right.title.toLowerCase().startsWith(query) ? 0 : 1;
         return leftStarts - rightStarts;
       })
-      .slice(0, 20);
+      .slice(0, dialog ? undefined : 20);
     for (const entry of matches) {
       const item = document.createElement("li");
       const link = document.createElement("a");
@@ -185,6 +197,25 @@ function setupSearch() {
     }
     results.hidden = false;
   };
+  const openSearch = () => {
+    if (dialog) {
+      input.value = "";
+      dialog.showModal();
+      void render();
+    }
+    input.focus();
+  };
+  if (dialog) {
+    const trigger = document.querySelector(".module-search");
+    trigger.disabled = false;
+    trigger.addEventListener("click", openSearch);
+    results.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) {
+        dialog.close();
+      }
+    });
+  }
   input.addEventListener("input", render);
   input.addEventListener("focus", () => void load());
   input.addEventListener("keydown", (event) => {
@@ -198,11 +229,12 @@ function setupSearch() {
     } else if (event.key === "Enter") {
       const target = items[active] ?? items[0];
       if (target) {
-        window.location.href = target.href;
+        target.click();
       }
     } else if (event.key === "Escape") {
       input.value = "";
       results.hidden = true;
+      dialog?.close();
       input.blur();
     }
   });
@@ -215,7 +247,7 @@ function setupSearch() {
     const typing = event.target instanceof HTMLElement && event.target.matches("input, textarea");
     if (event.key === "/" && !typing) {
       event.preventDefault();
-      input.focus();
+      openSearch();
     }
   });
 }
@@ -260,12 +292,58 @@ function setupPlayground() {
   window.addEventListener("hashchange", sync);
 }
 
+function setupMethods() {
+  for (const input of document.querySelectorAll(".method-tools input")) {
+    const section = input.closest(".item");
+    const rows = [...section.querySelectorAll("[data-method]")];
+    const empty = section.querySelector(".no-methods");
+    input.hidden = false;
+    const filter = () => {
+      const query = input.value.trim().toLowerCase();
+      let count = 0;
+      for (const row of rows) {
+        row.hidden = !row.dataset.method.toLowerCase().includes(query);
+        if (!row.hidden) {
+          count++;
+        }
+      }
+      section.querySelector(".method-tools span").textContent = String(count);
+      empty.hidden = count !== 0;
+    };
+    input.addEventListener("input", filter);
+    filter();
+  }
+
+  // A search result or an outline link can point into a filtered list.
+  const reveal = (target) => {
+    if (!target) {
+      return;
+    }
+    if (target.closest("[data-method][hidden]")) {
+      const input = target.closest(".item").querySelector(".method-tools input");
+      input.value = "";
+      input.dispatchEvent(new Event("input"));
+      target.scrollIntoView();
+    }
+  };
+  document.addEventListener("click", (event) => {
+    const hash = event.target.closest("a")?.hash;
+    if (hash) {
+      reveal(document.getElementById(hash.slice(1)));
+    }
+  });
+  const revealHash = () => reveal(document.querySelector(".std-doc :target"));
+  window.addEventListener("hashchange", revealHash);
+  revealHash();
+}
+
 function setupOutline() {
   const links = [...document.querySelectorAll(".toc a")];
   if (links.length === 0 || !("IntersectionObserver" in window)) {
     return;
   }
-  const byId = new Map(links.map((link) => [decodeURIComponent(link.hash.slice(1)), link]));
+  const byId = new Map(links.map((link, index) => [decodeURIComponent(link.hash.slice(1)), index]));
+  let active;
   const visible = new Set();
   const observer = new IntersectionObserver(
     (records) => {
@@ -276,9 +354,31 @@ function setupOutline() {
           visible.delete(record.target.id);
         }
       }
-      const current = links.find((link) => visible.has(decodeURIComponent(link.hash.slice(1))));
-      if (current) {
-        links.forEach((link) => link.classList.toggle("active", link === current));
+      // cost: inspect just the headings in the observer band, in outline order.
+      let first = links.length;
+      for (const id of visible) {
+        first = Math.min(first, byId.get(id));
+      }
+      const current = links[first];
+      if (current && current !== active) {
+        active?.classList.remove("active");
+        active = current;
+        current.classList.add("active");
+        const group = current.closest(".outline-type");
+        if (group && !group.open) {
+          for (const other of document.querySelectorAll(".outline-type[open]")) {
+            other.open = other.contains(group);
+          }
+          group.open = true;
+          const parent = group.parentElement.closest(".outline-type");
+          if (parent) {
+            parent.open = true;
+          }
+        }
+        const more = current.closest(".all-methods");
+        if (more) {
+          more.open = true;
+        }
       }
     },
     { rootMargin: "0px 0px -70% 0px" },
@@ -1002,6 +1102,9 @@ setupMenu();
 setupTheme();
 setupCopy();
 setupSearch();
+if (document.querySelector(".std-doc")) {
+  setupMethods();
+}
 setupPlayground();
 setupOutline();
 setupExplorer();

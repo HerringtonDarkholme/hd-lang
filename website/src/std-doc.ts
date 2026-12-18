@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
+import { moduleContent } from "./std-module.ts";
 import { compilerCommand } from "./learn-check.ts";
 import type { PageSource } from "./pages.ts";
 
@@ -58,9 +59,10 @@ function content(html: string, output: string, base: string) {
     const local = posix.join(posix.dirname(output), href);
     return 'href="' + base + local + '"';
   });
+  const page = moduleContent(links, outline);
   return {
-    body: '<div class="std-doc">' + links + "</div>",
-    outline: outline.replace('class="outline"', 'class="toc std-outline"'),
+    body: '<div class="std-doc">' + page.body + "</div>",
+    outline: page.outline.replace('class="outline"', 'class="toc std-outline"'),
   };
 }
 
