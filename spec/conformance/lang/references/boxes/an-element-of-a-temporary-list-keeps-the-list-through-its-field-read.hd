@@ -1,0 +1,11 @@
+# test: a boxed element read by index from a list a call returns keeps that list alive through the read of its field
+# Spec 13 Boxes: ref.box.root.
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+fn make() -> List[*mut Item]:
+    [box(Item { n: 1 }), box(Item { n: 42 })]
+
+pub fn main() -> void $ Console:
+    println(make()[1].n)

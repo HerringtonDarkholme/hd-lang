@@ -1,0 +1,20 @@
+# @dump: own stdout
+# @build: release,checked
+# `xs[1]` inlines to a reference into the list's room, made from the
+# buffer pointer read through the moved `self`. The element read keeps a
+# count (`Read copy`, `Retain`): `self` is released before `.n` reads
+# through the element, so a borrow would read freed memory (#3206). The
+# read's source goes through the room pointer's place to `self`, whose
+# `Drop` is a change of it. In `kept`, the list lives on past the field
+# read, so the same read borrows.
+struct Item:
+    n: i32
+
+fn kept(xs: *mut List[*mut Item]) -> i32:
+    n := xs[1].n
+    n + i32(xs.len())
+
+pub fn main() -> void $ Console:
+    xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
+    println(xs[1].n)
+    println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))

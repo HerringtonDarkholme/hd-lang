@@ -1,0 +1,12 @@
+# test: an element reference a function returns, taken at its list's last use, keeps the list alive through the read of its field
+# Spec 13 Boxes: ref.box.root.
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+fn second(xs: &List[*mut Item]) -> &*mut Item:
+    &xs[1]
+
+pub fn main() -> void $ Console:
+    xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
+    println(second(xs).n)

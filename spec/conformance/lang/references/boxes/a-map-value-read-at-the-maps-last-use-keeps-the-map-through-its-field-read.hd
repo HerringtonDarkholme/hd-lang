@@ -1,0 +1,9 @@
+# test: a boxed map value read by key at the map's last use keeps the map alive through the read of its field
+# Spec 13 Boxes: ref.box.root.
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+pub fn main() -> void $ Console:
+    m := box({ "a": box(Item { n: 1 }), "b": box(Item { n: 42 }) })
+    println(m[&"b"].n)

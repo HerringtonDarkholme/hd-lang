@@ -1,0 +1,10 @@
+# test: a struct element read by index at its list's last use keeps the list alive through the read of its string field
+# Spec 13 Boxes: ref.box.root.
+# expect-stdout: b2
+struct Item:
+    n: i32
+    name: string
+
+pub fn main() -> void $ Console:
+    xs := box([Item { n: 1, name: "a${1}" }, Item { n: 2, name: "b${2}" }])
+    println(xs[1].name)

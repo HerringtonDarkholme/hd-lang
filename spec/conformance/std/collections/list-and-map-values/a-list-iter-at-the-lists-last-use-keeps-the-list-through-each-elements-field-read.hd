@@ -1,0 +1,11 @@
+# test: an iter loop at the list's last use keeps the list alive through each yielded element's field read
+# Spec std/collections List: std-collections.list.iter.
+# expect-stdout: 1
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+pub fn main() -> void $ Console:
+    xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
+    for it in xs.iter():
+        println(it.n)

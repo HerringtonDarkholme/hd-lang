@@ -1,0 +1,13 @@
+# test: a boxed element read by index from a struct's list field at the struct's last use keeps the struct alive through the read of its field
+# Spec 13 Boxes: ref.box.root.
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+struct Holder:
+    items: List[*mut Item]
+    tag: string
+
+pub fn main() -> void $ Console:
+    h := Holder { items: [box(Item { n: 1 }), box(Item { n: 42 })], tag: "t${3}" }
+    println(h.items[1].n)
