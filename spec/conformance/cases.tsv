@@ -6349,6 +6349,11 @@ lang/references/static-references/static-reference-through-a-counted-reference.h
 lang/references/static-references/static-reference-from-a-plain-reference.hd	type	reject:static-reference-source	lang/13-values-and-references.md#r-ref.static.source.error
 lang/references/static-references/static-reference-from-a-mut-binding.hd	type	reject:static-reference-source	lang/13-values-and-references.md#r-ref.static.source.error
 lang/references/static-references/static-reference-from-a-call-result.hd	type	reject:static-reference-source	lang/13-values-and-references.md#r-ref.static.source.error
+lang/references/static-references/static-reference-getter-argument.hd	type	reject:static-reference-source	lang/13-values-and-references.md#r-ref.static.source.error
+lang/references/static-references/static-reference-getter-binding.hd	type	reject:static-reference-source	lang/13-values-and-references.md#r-ref.static.source.error
+lang/references/static-references/static-reference-getter-field.hd	type	reject:static-reference-source	lang/13-values-and-references.md#r-ref.static.source.error
+lang/references/static-references/static-reference-getter-return.hd	type	reject:static-reference-source	lang/13-values-and-references.md#r-ref.static.source.error
+lang/references/static-references/static-reference-getter-valid.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.value
 lang/references/static-references/static-reference-from-a-parameter.hd	type	reject:static-reference-source	lang/13-values-and-references.md#r-ref.static.source.error
 lang/references/static-references/static-reference-mut.hd	type	reject:static-reference-mut	lang/13-values-and-references.md#r-ref.static.no-mut
 lang/references/generic-locality/lifetime-bound-two-lifetimes.hd	type	reject:references-not-yet-checked	lang/13-values-and-references.md#r-ref.generic.outlives.one

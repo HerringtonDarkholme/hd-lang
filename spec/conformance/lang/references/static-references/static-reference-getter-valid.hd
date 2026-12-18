@@ -1,0 +1,26 @@
+# test: a declared static getter result can be stored and passed
+# Spec 13 Static References: ref.static.value.
+# expect-stdout: 7 42 42 42
+struct Holder:
+    inner: *mut usize
+
+impl Holder:
+    fn get(&self) -> &usize:
+        &*self.inner
+
+    fn fixed(&self) -> &'static usize:
+        &42
+
+holder := Holder { inner: box(7) }
+
+fn read(value: &'static usize) -> usize:
+    *value
+
+fn lend() -> &'static usize:
+    holder.fixed()
+
+let result: &'static usize = holder.fixed()
+
+pub fn main() -> void $ Console:
+    local := holder.get()
+    println("${*local} ${*result} ${read(holder.fixed())} ${*lend()}")

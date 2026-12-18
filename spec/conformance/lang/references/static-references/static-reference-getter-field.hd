@@ -1,0 +1,16 @@
+# test: a dependent getter result cannot supply a static field
+# Spec 13 Static References: ref.static.source.error.
+struct Holder:
+    inner: *mut usize
+
+impl Holder:
+    fn get(&self) -> &usize:
+        &*self.inner
+
+holder := Holder { inner: box(1) }
+
+struct Saved:
+    value: &'static usize
+
+fn save() -> Saved:
+    Saved { value: holder.get() } # diagnostic: static-reference-source

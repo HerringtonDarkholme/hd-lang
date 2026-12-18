@@ -51,9 +51,6 @@ struct Gen<'s, 'a> {
     at: u32,
     /// `'static`, which a captured function value's destination needs.
     stat: Region,
-    /// Only a store to an unannotated global needs to distinguish
-    /// a call's declared result lifetime from its argument's origin.
-    check_globals: bool,
     /// Each checked edge's diagnostic node, by its regions and instruction.
     sites: HashMap<(Region, Region, u32), NodeIdx>,
     /// The hidden local of each `&e` on a value, by its `Ref`.
@@ -865,8 +862,7 @@ impl Gen<'_, '_> {
                     self.flow(r, to);
                 }
             }
-            if self.check_globals
-                && dependent
+            if dependent
                 && !lay
                     .slots
                     .get(k)
@@ -1522,7 +1518,6 @@ pub(super) fn solve(s: &Inputs<'_>, r: &Returns<'_>) -> Verdicts {
         locals: w(b.local_ty.len()),
         at: 0,
         stat: 0,
-        check_globals: s.statics.iter().any(|x| x.2 == Category::TopLevel),
         sites: HashMap::default(),
         hidden: HashMap::default(),
         universal: HashMap::default(),
@@ -2093,7 +2088,6 @@ impl Gen<'_, '_> {
             let o = self.loans[l as usize];
             let global = matches!(o, Origin::Global(_)) || statik(o);
             match e.cat {
-                _ if o == Origin::Dependent => e.cat != Category::TopLevel,
                 // A site loan only marks what a shared `Ref` reaches.
                 _ if matches!(o, Origin::Site(_) | Origin::Lent(_)) => true,
                 // An outside mark leaves only a returned slot of its path.
@@ -2106,11 +2100,16 @@ impl Gen<'_, '_> {
                 | Category::StaticParam
                 | Category::StaticProof
                 | Category::ScopedStatic => statik(o),
+                Category::Result if matches!(results[&e.to], (None, ids) if ids.contains(&STATIC)) => {
+                    statik(o)
+                }
+                // A dependent slot cannot prove static storage. For
+                // shorter lifetimes the ordinary origins decide.
+                _ if o == Origin::Dependent => true,
                 // A counted crossing may leave with a dependent result.
                 // Its root still has to satisfy the signature separately.
                 Category::Result if matches!(o, Origin::Through(_)) => true,
                 Category::Result => match (results[&e.to], r.own) {
-                    ((None, ids), _) if ids.contains(&STATIC) => statik(o),
                     ((None, ids), Some((own, _))) => ids.iter().any(|&id| own.allows(ls, o, id)),
                     ((Some(sub), ids), _) => {
                         (r.closures.iter().find(|c| c.0 == *sub))
@@ -2237,7 +2236,10 @@ impl Gen<'_, '_> {
             let e = x.edge;
             let bad = sol.loans(e.from).filter(|&l| !allowed(&e, l));
             let reported = |o: &Origin| {
-                matches!(e.cat, Category::Result | Category::CallerPlace)
+                // The dependent marker is shared by unrelated calls.
+                // A diagnostic elsewhere cannot account for this result.
+                *o != Origin::Dependent
+                    && matches!(e.cat, Category::Result | Category::CallerPlace)
                     && (passed.contains(o) || !closure_result(&e) && returned_bad.contains(o))
             };
             let bad = bad.map(|l| self.loans[l as usize]).filter(|o| !reported(o));

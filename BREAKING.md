@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A call that borrows from an argument can no longer supply a static
+  reference just because that argument is global (#3209). For example,
+  if `holder.get()` returns `&usize` through a boxed field, replace
+  `let n: &'static usize = holder.get()` with `n := holder.get()` inside
+  the function that reads it. To keep the number, copy it with
+  `n := *holder.get()`. A getter returning `&'static usize` still works.
+
 - A top-level binding can no longer keep a local reference by omitting
   its type (#3208). For example, after `p := box(1)`, a top-level
   `r := &*p` now reports `local-reference-escapes`. Keep `p` at the

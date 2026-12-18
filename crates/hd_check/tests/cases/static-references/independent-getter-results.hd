@@ -1,0 +1,14 @@
+# @dump: diagnostics
+# A bad binding and an independent return each need their own diagnostic.
+struct Holder:
+    inner: *mut usize
+
+impl Holder:
+    fn get(&self) -> &usize:
+        &*self.inner
+
+holder := Holder { inner: box(1) }
+
+fn lend() -> &'static usize:
+    let first: &'static usize = holder.get()
+    holder.get()

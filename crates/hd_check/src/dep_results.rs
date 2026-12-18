@@ -2455,7 +2455,7 @@ enum Origin {
     /// everywhere else.
     Static(u32),
     /// A result slot with a non-static lifetime, even when the caller
-    /// chose a static receiver. Only relevant to global stores.
+    /// chose a static receiver. Only relevant to static lifetime checks.
     Dependent,
     /// A mark that the value may point into result path `k`'s parameter
     /// outside that path (`ref.result.path.callee`).
@@ -6128,6 +6128,7 @@ impl Ck<'_, '_> {
                 "the value refers to a `let mut` top-level binding or through a reference"
                     .to_owned()
             }
+            Origin::Dependent => "the call returns a reference tied to an argument".to_owned(),
             _ => "the value refers to a temporary".to_owned(),
         };
         format!(
