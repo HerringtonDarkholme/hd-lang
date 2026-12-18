@@ -415,11 +415,10 @@ fn compact(b: &Body) -> StageResult<(std::borrow::Cow<'_, Body>, Vec<IdWord>)> {
     Ok((std::borrow::Cow::Owned(out), words))
 }
 
-fn u32s(w: &mut Writer, v: impl ExactSizeIterator<Item = u32>) {
-    w.u32(u32::try_from(v.len()).expect("column"));
-    for x in v {
-        w.u32(x);
-    }
+fn start_column(w: &mut Writer, words: usize) {
+    // ruled out: a column with more words than the u32-sized body.
+    w.u32(u32::try_from(words).expect("column"));
+    w.bytes.reserve(words * size_of::<u32>());
 }
 
 /// Encodes a body: tables, then columns, with only the `extra` records
@@ -524,9 +523,9 @@ struct Enc<'e, 'p> {
 trait Row: Sized {
     /// The words of one row.
     const N: usize;
-    fn put(&self, t: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()>;
-    /// The row of `w`, `N` words; `None` on a malformed word.
-    fn get(w: &[u32], t: &Tables) -> Option<Self>;
+    fn put(&self, t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()>;
+    /// The next row of `r`, `N` words; `None` on a malformed word.
+    fn get(r: &mut Reader<'_>, t: &Tables) -> Option<Self>;
 }
 
 /// [`Row`]s of one word.
@@ -534,13 +533,13 @@ macro_rules! word_rows {
     ($($ty:ty: |$x:ident, $t:ident| $put:expr, $get:expr;)*) => {$(
         impl Row for $ty {
             const N: usize = 1;
-            fn put(&self, $t: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
+            fn put(&self, $t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
                 let $x = *self;
-                out.push($put);
+                out.u32($put);
                 Ok(())
             }
-            fn get(w: &[u32], $t: &Tables) -> Option<Self> {
-                let $x = w[0];
+            fn get(r: &mut Reader<'_>, $t: &Tables) -> Option<Self> {
+                let $x = r.u32();
                 $get
             }
         }
@@ -572,12 +571,14 @@ word_rows! {
 
 impl<const K: usize> Row for [u32; K] {
     const N: usize = K;
-    fn put(&self, _: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
-        out.extend_from_slice(self);
+    fn put(&self, _: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
+        for &word in self {
+            out.u32(word);
+        }
         Ok(())
     }
-    fn get(w: &[u32], _: &Tables) -> Option<Self> {
-        w.try_into().ok()
+    fn get(r: &mut Reader<'_>, _: &Tables) -> Option<Self> {
+        Some(std::array::from_fn(|_| r.u32()))
     }
 }
 
@@ -585,37 +586,36 @@ impl<const K: usize> Row for [u32; K] {
 /// copy left in it.
 impl Row for Range32 {
     const N: usize = 2;
-    fn put(&self, _: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
-        out.extend([if self.len == 0 { 0 } else { self.start }, self.len]);
+    fn put(&self, _: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
+        out.u32(if self.len == 0 { 0 } else { self.start });
+        out.u32(self.len);
         Ok(())
     }
-    fn get(w: &[u32], _: &Tables) -> Option<Self> {
-        Some(Range32::new(w[0], w[1]))
+    fn get(r: &mut Reader<'_>, _: &Tables) -> Option<Self> {
+        Some(Range32::new(r.u32(), r.u32()))
     }
 }
 
 impl<A: Row, B: Row> Row for (A, B) {
     const N: usize = A::N + B::N;
-    fn put(&self, t: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
+    fn put(&self, t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
         self.0.put(t, out)?;
         self.1.put(t, out)
     }
-    fn get(w: &[u32], t: &Tables) -> Option<Self> {
-        Some((A::get(&w[..A::N], t)?, B::get(&w[A::N..], t)?))
+    fn get(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
+        Some((A::get(r, t)?, B::get(r, t)?))
     }
 }
 
 impl<A: Row, B: Row, C: Row> Row for (A, B, C) {
     const N: usize = A::N + B::N + C::N;
-    fn put(&self, t: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
+    fn put(&self, t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
         self.0.put(t, out)?;
         self.1.put(t, out)?;
         self.2.put(t, out)
     }
-    fn get(w: &[u32], t: &Tables) -> Option<Self> {
-        let (a, rest) = w.split_at(A::N);
-        let (b, c) = rest.split_at(B::N);
-        Some((A::get(a, t)?, B::get(b, t)?, C::get(c, t)?))
+    fn get(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
+        Some((A::get(r, t)?, B::get(r, t)?, C::get(r, t)?))
     }
 }
 
@@ -636,19 +636,25 @@ struct Col<R>(std::marker::PhantomData<R>);
 impl<R: Row + PartialEq> Field for Col<R> {
     type T = Vec<R>;
     fn write(x: &Vec<R>, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()> {
-        let mut out = Vec::with_capacity(x.len() * R::N);
+        // As in rustc_serialize's opaque codec, emit and read directly
+        // at the byte cursor. Each row has a known width, so the count
+        // needs neither a prepass nor a temporary column of words.
+        start_column(w, x.len() * R::N);
         for row in x {
-            row.put(e.t, &mut out)?;
+            row.put(e.t, w)?;
         }
-        u32s(w, out.into_iter());
         Ok(())
     }
     fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<R>> {
-        let words = col(r);
-        if !words.len().is_multiple_of(R::N) {
+        let words = r.count();
+        if !words.is_multiple_of(R::N) {
             return None;
         }
-        words.chunks_exact(R::N).map(|c| R::get(c, t)).collect()
+        let mut rows = Vec::with_capacity(words / R::N);
+        for _ in 0..words / R::N {
+            rows.push(R::get(r, t)?);
+        }
+        Some(rows)
     }
 }
 
@@ -675,7 +681,12 @@ macro_rules! fields {
 fields! {
     /// `extra`, as [`encode`] remapped it; its ID words are mapped back
     /// once the whole body is read ([`read_body`]).
-    Extra: Vec<u32> = |_, e, w| { u32s(w, e.extra.iter().copied()); }, |r, _| Some(col(r));
+    Extra: Vec<u32> = |_, e, w| {
+        start_column(w, e.extra.len());
+        for &word in &e.extra {
+            w.u32(word);
+        }
+    }, |r, _| Some(col(r));
     /// The phase, one byte.
     PhaseByte: Phase = |x, _, w| { w.u8(*x as u8); }, |r, _| Phase::from_u8(r.u8());
     /// The instance mark, one byte, 0 or 1: an instance body and its
