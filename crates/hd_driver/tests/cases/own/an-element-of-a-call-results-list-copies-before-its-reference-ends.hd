@@ -1,0 +1,13 @@
+# @dump: own wat stdout
+# @build: release,checked
+# `m[&"b"]` is a call whose result points into the map; `[0]` inlines to
+# a reference into that list's room. The room's owner is the map, which
+# the element read's source cannot reach through the call, so the
+# reference's end stays a change of it: the element read keeps a count
+# (`Read copy`, `Retain`) across the map's `Drop` before `.n` (#3206).
+struct Item:
+    n: i32
+
+pub fn main() -> void $ Console:
+    m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
+    println(m[&"b"][0].n)

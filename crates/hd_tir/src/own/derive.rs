@@ -264,6 +264,8 @@ pub(crate) struct Tables {
     /// For each value and then local, the outermost room pointer read
     /// rooted at a frozen parameter ([`element_rooms`]), else `NONE`.
     rooms: Vec<u32>,
+    /// Where the references held in the body point ([`reference_origins`]).
+    origins: ReferenceOrigins,
     // The counted reads that may keep a count.
     takers: Vec<u32>,
     // Per label: its wrapper `Scope` ([`wrappers`]), or `NONE`.
@@ -372,6 +374,10 @@ impl Tables {
         // of no frame slot of a parameter, though that value was read out of
         // one (a moved `match` subject), so it may not cross a suspension.
         let mut through_value = false;
+        // Each origin followed names a place made before it, or a local's
+        // one store: a walk follows at most one per row.
+        let mut follows = self.origins.place.len();
+        let mut followed = false;
         loop {
             if walk == Walk::First && !self.links.is_empty() {
                 return out;
@@ -421,6 +427,42 @@ impl Tables {
                 referent: !through_value && first && d == 1 && matches!(p.root, Root::Local(_)),
             };
             (below_start, below) = (start, own + below);
+            // An element address points into the room its room pointer read
+            // names, its borrow introducer ([`reference_origins`]): the
+            // release, the move or the overwrite of what owns that room
+            // changes what the address reaches, though the address's own end
+            // may not ([`silent_reference_ends`]). So a read through one keeps
+            // the address's link and goes on through the room pointer read's
+            // place, and from there through each reference behind a
+            // dereference to the place it was made from, as Swift's
+            // `findOwnershipReferenceRoot` walks a borrow back to its owner
+            // (#3206). Where the address points inside the room no step
+            // names: the links past it carry none of the read's own steps. A
+            // read through a reference that no element address starts keeps
+            // its own walk, which stops at the binding that holds it.
+            if walk == Walk::Read
+                && first
+                && let Some(key) = match p.root {
+                    Root::Value(v) => Some(locals + v),
+                    Root::Local(l) => Some(l),
+                    _ => None,
+                }
+                && let Some(&origin) = if followed {
+                    self.origins.place.get(room_key)
+                } else {
+                    self.origins.element.get(room_key)
+                }
+                && origin != NONE
+                && let Some(left) = follows.checked_sub(1)
+            {
+                follows = left;
+                followed = true;
+                self.links.push(Link { key, ..link });
+                below = 0;
+                through_value = true;
+                word = origin;
+                continue;
+            }
             match p.root {
                 Root::Local(l) => {
                     self.links.push(Link { key: l, ..link });
@@ -1691,7 +1733,7 @@ fn borrowed_callee(b: &Body, cx: &dyn OwnCx, i: usize) -> u32 {
 /// What each instruction writes.
 fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     let n = b.len();
-    let silent = silent_reference_ends(b, cx);
+    let silent = silent_ends(b, cx, Some(&t.origins));
     fill(&mut t.write_start, n + 1, 0);
     for i in 0..n {
         let [a, w] = b.data[i];
@@ -1800,17 +1842,28 @@ pub(crate) fn trivial_store(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
 /// Per instruction: a `Drop` that empties nothing. It ends a whole value
 /// of a local reference type (`&T`, `&mut T`) that points into a buffer's
 /// room ([`element_room_reads`]) whose room pointer is read behind a
-/// dereference, as `self.nodes[i]` behind `&mut self` is. A local
-/// reference counts nothing (`ref.count.local`): its end releases no count
-/// and runs no hook. Every change to storage behind a dereference is a
-/// write that reaches the heap or a call that may write, which the
-/// derivation already marks, so a read through the reference needs no
-/// other end. MIR's `StorageDead` of a `&T` temporary likewise ends no
-/// borrow of the place it points to. A room a local owns can change by a
-/// move of that local, which reaches nothing, so that reference's end
-/// stays a write. The verifier's invariant 23 reads such a `Drop` as no
-/// write by this same rule. Cost: O(n), and nothing without a candidate.
+/// dereference, as `self.nodes[i]` behind `&mut self` is, of storage whose
+/// owner a read through the reference has in its source
+/// ([`owned_origin`]). A local reference counts nothing
+/// (`ref.count.local`): its end releases no count and runs no hook. Every
+/// change to storage behind a dereference is a write that reaches the heap
+/// or a call that may write, which the derivation already marks, or the
+/// release, move or overwrite of that owner, a write at a link of the
+/// read's source. So such a read needs no other end. MIR's `StorageDead`
+/// of a `&T` temporary likewise ends no borrow of the place it points to.
+/// A room a local owns can change by a move of that local, which reaches
+/// nothing, so that reference's end stays a write; so does the end of one
+/// into storage another place owns, as a call's dependent result reaches,
+/// whose owner's release the read's source does not see (#3206). The
+/// verifier's invariant 23 reads such a `Drop` as no write by this same
+/// rule. Cost: O(n), and nothing without a candidate.
 pub(crate) fn silent_reference_ends(b: &Body, cx: &dyn OwnCx) -> Vec<bool> {
+    silent_ends(b, cx, None)
+}
+
+/// [`silent_reference_ends`], with the body's [`reference_origins`] when
+/// the caller has them.
+fn silent_ends(b: &Body, cx: &dyn OwnCx, origins: Option<&ReferenceOrigins>) -> Vec<bool> {
     let n = b.len();
     let mut silent = vec![false; n];
     let Some(pool) = cx.pool() else { return silent };
@@ -1834,15 +1887,164 @@ pub(crate) fn silent_reference_ends(b: &Body, cx: &dyn OwnCx) -> Vec<bool> {
         return silent;
     }
     let rooms = element_room_reads(b, cx);
+    let computed;
+    let origins = if let Some(origins) = origins {
+        origins
+    } else {
+        computed = reference_origins(b, &rooms);
+        &computed
+    };
     for (i, at) in silent.iter_mut().enumerate() {
         if let Some(v) = candidate(i)
             && let Some(&room) = rooms.get(v)
             && room != NONE
         {
-            *at = b.view(b.data[room as usize][0]).derefs(b) > 0;
+            let p = b.view(b.data[room as usize][0]);
+            *at = p.derefs(b) > 0 && owned_origin(b, pool, origins, p.root);
         }
     }
     silent
+}
+
+/// Where the references a body holds point, and what its locals hold: its
+/// [`reference_origins`].
+#[derive(Default)]
+struct ReferenceOrigins {
+    /// Per value, then per local, the room pointer read's place that the
+    /// element address held there points into, else `NONE`.
+    element: Vec<u32>,
+    /// Per value, then per local, the place that the element address or
+    /// the reference behind a dereference held there points into, its
+    /// borrow introducer, else `NONE`.
+    place: Vec<u32>,
+    /// Per local that no parameter brings, nothing addresses or captures,
+    /// and one whole `Store` fills: the value it stores, else `NONE`.
+    held: Vec<u32>,
+}
+
+/// The body's [`ReferenceOrigins`]: for an address derived from a room
+/// pointer read ([`element_room_reads`], `rooms`), that read's place; for a
+/// `Ref` behind a dereference, its place, in `place` alone; either through
+/// forwarding scopes and same-value coercions; and for a local that one
+/// whole `Store` fills, its stored value's. Each row settles once along
+/// its one parent, as [`element_room_reads`]'s do: O(instructions +
+/// locals) for each of the two tables.
+fn reference_origins(b: &Body, rooms: &[u32]) -> ReferenceOrigins {
+    let n = b.len();
+    let inst = |v: u32| Ref(v).as_inst().map(|r| r.0 as usize).filter(|&r| r < n);
+    let resolve = |refs: bool| {
+        resolve_rooms(n, |i| match b.tags[i] {
+            Tag::Read => Err(None),
+            _ if rooms[i] != NONE => Ok(b.data[rooms[i] as usize][0]),
+            Tag::Ref if refs && b.view(b.data[i][0]).derefs(b) > 0 => Ok(b.data[i][0]),
+            Tag::Scope => Err(b.wrapper_value(i).and_then(inst)),
+            Tag::Coerce if b.same_value_coercion(i) => Err(inst(b.data[i][0])),
+            _ => Err(None),
+        })
+    };
+    let (mut element, mut place) = (resolve(false), resolve(true));
+    let locals = b.local_ty.len();
+    let mut stores = vec![0u8; locals];
+    let mut held = vec![NONE; locals];
+    let mut addressed: Vec<bool> = b
+        .local_flags
+        .iter()
+        .map(|f| f & local_flags::PARAM != 0)
+        .collect();
+    // Only a `Store` fills a local and only a `Ref` addresses one.
+    for i in (0..n).filter(|&i| matches!(b.tags[i], Tag::Store | Tag::Ref)) {
+        let a = b.data[i][0];
+        let Some(l) = b.local_in_place(a).map(hd_base::LocalId::idx) else {
+            continue;
+        };
+        if b.tags[i] == Tag::Store {
+            stores[l] = stores[l].saturating_add(1);
+            held[l] = b.data[i][1];
+            addressed[l] |= !b.view(a).whole();
+        } else {
+            addressed[l] = true;
+        }
+    }
+    for c in &b.cap_local {
+        addressed[c.idx()] = true;
+    }
+    element.resize(n + locals, NONE);
+    place.resize(n + locals, NONE);
+    for l in 0..locals {
+        match inst(held[l]) {
+            Some(v) if stores[l] == 1 && !addressed[l] => {
+                held[l] = u32_of(v);
+                element[n + l] = element[v];
+                place[n + l] = place[v];
+            }
+            _ => held[l] = NONE,
+        }
+    }
+    ReferenceOrigins {
+        element,
+        place,
+        held,
+    }
+}
+
+/// Whether the storage at place root `root` outlives every reference into
+/// it that the body ends, by a holder a read through such a reference has
+/// in its source: the root's chain of [`reference_origins`], of the
+/// references that name their place, and of the reads of a reference or a
+/// borrow, reaches a parameter, which its caller holds, a global, or a
+/// local or a value that holds what it reaches by count or by value, whose
+/// release, move or overwrite is a write at a link of that source
+/// ([`Tables::source`]). A chain that ends at a local reference with no
+/// origin, as a call's dependent result, reaches storage that another place
+/// owns. O(length of the chain), each step to a place made before.
+fn owned_origin(
+    b: &Body,
+    pool: &hd_types::InternPool,
+    origins: &ReferenceOrigins,
+    root: Root,
+) -> bool {
+    let n = b.len();
+    let lent = |ty| matches!(pool.get(ty), hd_types::TyData::Ref { counted: false, .. });
+    let inst = |v: u32| Ref(v).as_inst().map(|r| r.0).filter(|&r| (r as usize) < n);
+    let mut root = root;
+    // Each step goes to a place an earlier row names, or to a local's one
+    // store: no chain is longer than the rows.
+    for _ in 0..origins.place.len() {
+        let (key, ty) = match root {
+            Root::Local(l) if b.local_flags[l as usize] & local_flags::PARAM != 0 => return true,
+            Root::Local(l) => (n + l as usize, b.local_ty[l as usize]),
+            Root::Value(v) => (v as usize, b.ty[v as usize]),
+            Root::Global(..) | Root::Const(_) => return true,
+            Root::Ptr(_) | Root::Other => return false,
+        };
+        if let Some(&origin) = origins.place.get(key)
+            && origin != NONE
+        {
+            root = b.view(origin).root;
+            continue;
+        }
+        let next = match root {
+            Root::Local(l) if lent(ty) => inst(origins.held[l as usize]).map(Root::Value),
+            Root::Value(v) => {
+                let i = v as usize;
+                match b.tags[i] {
+                    Tag::Read if lent(ty) || b.is_borrow(v) => Some(b.view(b.data[i][0]).root),
+                    Tag::Ref => Some(b.view(b.data[i][0]).root),
+                    Tag::Scope if lent(ty) => b.wrapper_value(i).and_then(inst).map(Root::Value),
+                    Tag::Coerce if lent(ty) && b.same_value_coercion(i) => {
+                        inst(b.data[i][0]).map(Root::Value)
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        match next {
+            Some(next) => root = next,
+            None => return !lent(ty),
+        }
+    }
+    false
 }
 
 fn overlap(a: &[u32], c: &[u32]) -> bool {
@@ -2663,6 +2865,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables)
         }
         frozen_params(b, cx, t);
         element_rooms(b, cx, t);
+        t.origins = reference_origins(b, &element_room_reads(b, cx));
         candidates(b, cx, t);
     }
     takers(b, cx, t);

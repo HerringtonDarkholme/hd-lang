@@ -1,0 +1,9 @@
+# test: the reference get_ref returns at the list's last use keeps the list alive through the read of the element's field
+# Spec std/collections List: std-collections.list.get-ref.
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+pub fn main() -> void $ Console:
+    xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
+    println(xs.get_ref(1).expect("one").n)
