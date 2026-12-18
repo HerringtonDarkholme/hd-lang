@@ -65,12 +65,15 @@ export const REPL_SCRIPT = "assets/repl.js";
  * styled by a stale stylesheet looked broken for up to ten minutes.
  * Read once per build, at module load.
  */
-function assetVersion(name: string): string {
-  const bytes = readFileSync(new URL(`../assets/${name}`, import.meta.url));
+function assetVersion(name: string, base = "../assets/"): string {
+  const bytes = readFileSync(new URL(base + name, import.meta.url));
   return createHash("sha256").update(bytes).digest("hex").slice(0, 10);
 }
 
-const FONT_VERSION = assetVersion("fonts/fonts.css");
+const DOC_ASSETS = "../../crates/hd_doc/src/assets/";
+const FONT_VERSION = assetVersion("fonts/fonts.css", DOC_ASSETS);
+const DOC_VERSION = assetVersion("doc.css", DOC_ASSETS);
+const OUTLINE_VERSION = assetVersion("doc.js", DOC_ASSETS);
 const STYLE_VERSION = assetVersion("style.css");
 const SCRIPT_VERSION = assetVersion("site.js");
 
@@ -330,6 +333,8 @@ export function renderLayout(input: LayoutInput): string {
 <script>try{var t=localStorage.getItem("${THEME_KEY}");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="${base}assets/fonts/fonts.css?v=${FONT_VERSION}">
 <link rel="stylesheet" href="${base}assets/style.css?v=${STYLE_VERSION}">
+${std ? `<link rel="stylesheet" href="${base}assets/doc.css?v=${DOC_VERSION}">` : ""}
+<script src="${base}assets/doc.js?v=${OUTLINE_VERSION}" defer></script>
 <link rel="icon" href="${base}assets/favicon.svg" type="image/svg+xml">
 <script src="${base}assets/site.js?v=${SCRIPT_VERSION}" defer></script>${[
     ...(input.repl ? [REPL_SCRIPT] : []),

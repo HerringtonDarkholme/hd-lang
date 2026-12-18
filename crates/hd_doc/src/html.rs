@@ -39,7 +39,7 @@ impl TraitMethods {
         if self.count == 0 {
             let _ = writeln!(
                 out,
-                "<pre class=\"sig\"><code class=\"language-hd\">{head}</code></pre>"
+                "<pre class=\"code sig\"><code class=\"language-hd\">{head}</code></pre>"
             );
             return;
         }
@@ -140,7 +140,32 @@ pub(crate) fn blocks(md: &str) -> String {
     let mut list: Vec<&str> = Vec::new();
     let flush = |out: &mut String, para: &mut Vec<&str>, list: &mut Vec<&str>| {
         if !para.is_empty() {
-            let _ = writeln!(out, "<p>{}</p>", inline(&para.join("\n")));
+            // Keep the canonical spec citation in standalone docs. The
+            // site's layout hides these footers, but preserves prose links.
+            let footer = para
+                .last()
+                .filter(|line| {
+                    let Some(text) = line
+                        .strip_prefix("See ")
+                        .filter(|text| text.starts_with('['))
+                    else {
+                        return false;
+                    };
+                    link(text).is_some_and(|(label, url, len)| {
+                        &text[len..] == "."
+                            && url.contains("/spec/")
+                            && url.split_once("#r-").is_some_and(|(_, rule)| rule == label)
+                    })
+                })
+                .copied();
+            if footer.is_some() {
+                para.pop();
+            }
+            let _ = write!(out, "<p>{}", inline(&para.join("\n")));
+            if let Some(line) = footer {
+                let _ = write!(out, "\n<span class=\"rule-footer\">{}</span>", inline(line));
+            }
+            out.push_str("</p>\n");
             para.clear();
         }
         if !list.is_empty() {
@@ -234,6 +259,125 @@ pub(crate) fn code_block(code: &str, lang: Option<&str>, class: &str) -> String 
     format!("<pre class=\"{class}\"><code{lang}>{body}</code></pre>\n")
 }
 
+pub(crate) fn module_heading(out: &mut String, package: &str, module: Option<&str>) {
+    let package = escape(package);
+    let (label, title) = match module {
+        Some(name) => ("Module", format!("<span>{package}.</span>{}", escape(name))),
+        None => ("Package", package),
+    };
+    let _ = writeln!(
+        out,
+        r#"<header class="module-heading"><div class="module-label">{label}</div>
+<h1>{title}</h1></header>"#
+    );
+}
+
+pub(crate) fn method_tools(out: &mut String, owner: &str, count: usize) {
+    let _ = writeln!(
+        out,
+        r#"<div class="method-tools"><h3>Methods <span>{count}</span></h3>
+<input hidden type="search" placeholder="Filter methods" aria-label="Filter methods of {}"></div>
+<p class="no-methods" role="status" hidden>No matching methods</p>"#,
+        escape(owner)
+    );
+}
+
+pub(crate) fn method_name(id: &str) -> &str {
+    id.split_once('.').map_or(id, |(_, name)| name)
+}
+
+#[derive(Default)]
+pub(crate) struct Outline {
+    pub kind: &'static str,
+    pub anchor: String,
+    pub methods: Vec<String>,
+    pub returns: hd_base::HashSet<String>,
+}
+
+impl Outline {
+    pub fn new(kind: &'static str, anchor: &str) -> Self {
+        Self {
+            kind,
+            anchor: anchor.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    fn link(out: &mut String, id: &str, name: &str) {
+        let _ = write!(out, "<a href=\"#{}\">{}</a>", escape(id), escape(name));
+    }
+
+    fn start(&self, out: &mut String, open: bool) {
+        if self.methods.is_empty() {
+            Self::link(out, &self.anchor, &self.anchor);
+            return;
+        }
+        let attr = if open { " open" } else { "" };
+        let _ = write!(out, "<details class=\"outline-type\"{attr}><summary>");
+        Self::link(out, &self.anchor, &self.anchor);
+        out.push_str("</summary>");
+        for (i, id) in self.methods.iter().enumerate() {
+            if i == 5 {
+                let _ = write!(
+                    out,
+                    r#"<details class="all-methods"><summary><span>All {} methods</span><span>Show fewer</span></summary>"#,
+                    self.methods.len()
+                );
+            }
+            Self::link(out, id, method_name(id));
+        }
+        if self.methods.len() > 5 {
+            out.push_str("</details>");
+        }
+    }
+
+    fn end(&self, out: &mut String) {
+        if !self.methods.is_empty() {
+            out.push_str("</details>");
+        }
+    }
+
+    // cost: one pass in declaration order per fixed kind. Consume each
+    // adjacent companion once. IntoIter is an associated type, so its
+    // name can occur without a direct method result link.
+    fn group(out: &mut String, rows: &[Self], kind: &str, title: &str, first: &mut bool) {
+        let mut items = rows.iter().filter(|row| row.kind == kind).peekable();
+        if items.peek().is_none() {
+            return;
+        }
+        let _ = writeln!(
+            out,
+            "<div class=\"outline-group\">{title}</div>\n<ul class=\"outline-list\">"
+        );
+        while let Some(row) = items.next() {
+            out.push_str("<li>");
+            row.start(out, *first);
+            if !row.methods.is_empty() {
+                *first = false;
+                let mut related = false;
+                while let Some(child) = items.next_if(|next| {
+                    next.methods.len() <= 1
+                        && (row.returns.contains(&next.anchor)
+                            || next.anchor.strip_suffix("IntoIter") == Some(row.anchor.as_str()))
+                }) {
+                    if !related {
+                        out.push_str("<div class=\"related\">");
+                        related = true;
+                    }
+                    child.start(out, false);
+                    child.end(out);
+                }
+                if related {
+                    out.push_str("</div>");
+                }
+            }
+            row.end(out);
+            out.push_str("</li>\n");
+        }
+        out.push_str("</ul>\n");
+    }
+}
+
 /// What a page shows around its content: the package, the modules to move
 /// between, the current one, and the page's items by kind.
 pub(crate) struct Shell<'a> {
@@ -244,7 +388,7 @@ pub(crate) struct Shell<'a> {
     /// This page's stem; `None` for the entry page.
     pub here: Option<&'a str>,
     /// This page's items: kind and anchor, in page order.
-    pub toc: &'a [(&'static str, String)],
+    pub toc: &'a [Outline],
 }
 
 /// The heading a kind of item is listed under, in sidebar order.
@@ -258,7 +402,7 @@ pub(crate) const GROUPS: [(&str, &str); 6] = [
 ];
 
 /// A whole page: a top bar, a sidebar of modules and of this page's items,
-/// and `body`. Self-contained: the style is inline and no script runs.
+/// and `body`. The inline script enhances native links and disclosure controls.
 pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
     let up = shell.here.map_or(0, |h| h.matches('/').count());
     let root = "../".repeat(up);
@@ -280,25 +424,11 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
     }
     side.push_str("</ul>\n");
     let mut outline = String::new();
+    let mut first = true;
     for (kind, title) in GROUPS {
-        let mut names = shell.toc.iter().filter(|(k, _)| *k == kind).peekable();
-        if names.peek().is_none() {
-            continue;
-        }
-        let _ = writeln!(
-            outline,
-            "<div class=\"outline-group\">{title}</div>\n<ul class=\"outline-list\">"
-        );
-        for (_, anchor) in names {
-            let _ = writeln!(
-                outline,
-                "<li><a href=\"#{a}\">{a}</a></li>",
-                a = escape(anchor)
-            );
-        }
-        outline.push_str("</ul>\n");
+        Outline::group(&mut outline, shell.toc, kind, title, &mut first);
     }
-    if shell.toc.iter().any(|(kind, _)| *kind == "module") {
+    if shell.toc.iter().any(|row| row.kind == "module") {
         outline.push_str(
             "<ul class=\"outline-list\"><li><a href=\"#module-list\">Modules</a></li></ul>\n",
         );
@@ -307,7 +437,7 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
         String::new()
     } else {
         format!(
-            "<aside class=\"outline\" aria-label=\"On this page\">\n\
+            "<aside class=\"outline toc std-outline\" aria-label=\"On this page\">\n\
 <div class=\"outline-title\">On this page</div>\n{outline}</aside>\n"
         )
     };
@@ -315,47 +445,23 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
 <meta name=\"color-scheme\" content=\"light dark\">\n\
-<title>{title}</title>\n<style>\n{STYLE}</style>\n</head>\n<body>\n\
+<title>{title}</title>\n<link rel=\"stylesheet\" href=\"{root}fonts/fonts.css\">\n<style>\n{STYLE}\n{DOC_STYLE}</style>\n</head>\n<body class=\"std-page\">\n\
 <header class=\"top\"><a class=\"brand\" href=\"{root}index.html\">{package}</a>\
-<span class=\"top-note\">API reference</span></header>\n\
+<span class=\"top-note\">API reference</span><input hidden type=\"search\" placeholder=\"Search this page   /\" aria-label=\"Search this page\"><div hidden class=\"doc-results\"></div></header>\n\
 <div class=\"layout\">\n<nav class=\"side\" aria-label=\"Modules\">\n{side}</nav>\n\
-<main class=\"doc\">\n{body}</main>\n{aside}</div>\n<script>{SCRIPT}</script>\n</body>\n</html>\n",
+<main class=\"doc std-doc\">\n{body}</main>\n{aside}</div>\n<script>{SCRIPT}</script>\n</body>\n</html>\n",
         title = escape(shell.title),
         package = escape(shell.package),
     )
 }
 
-/// The outline's scroll spy: the link of the last item whose heading has
-/// scrolled under the top bar is marked `active`; at the page's end, the
-/// last item's. One pass over the outline's headings per scroll event.
-const SCRIPT: &str = r#"(() => {
-  const links = [...document.querySelectorAll(".outline a")];
-  if (!links.length) return;
-  const heads = links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
-  let current = null;
-  const spy = () => {
-    let best = null;
-    let bestTop = -Infinity;
-    const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
-    heads.forEach((h, i) => {
-      if (!h) return;
-      const top = h.getBoundingClientRect().top;
-      if ((top <= 96 || atEnd) && top > bestTop) { bestTop = top; best = links[i]; }
-    });
-    if (best === current) return;
-    if (current) current.classList.remove("active");
-    if (best) best.classList.add("active");
-    current = best;
-  };
-  addEventListener("scroll", spy, { passive: true });
-  addEventListener("resize", spy);
-  spy();
-})();"#;
+const SCRIPT: &str = concat!(include_str!("assets/doc.js"), include_str!("search.js"));
+const DOC_STYLE: &str = include_str!("assets/doc.css");
 
 /// The pages' style: the hd website's layout and tokens
 /// (`website/assets/style.css`): modules at the left, the page's outline
 /// at the right, its colors, type and code blocks, light and dark.
-const STYLE: &str = r#":root {
+const STYLE: &str = r":root {
   color-scheme: light dark;
   --bg: light-dark(#f7fafa, #0b0f14);
   --bg-soft: light-dark(#edf3f3, #121920);
@@ -379,9 +485,7 @@ const STYLE: &str = r#":root {
   --hl-interpolation: light-dark(#2a5a14, #d8f5b8);
   --hl-comment: light-dark(#6a7880, #66777f);
   --topbar-height: 60px;
-  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Outfit", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --border-strong: var(--border);
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.72 var(--font-body); -webkit-font-smoothing: antialiased; }
@@ -389,6 +493,9 @@ a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code, pre { font-family: var(--font-mono); font-variant-ligatures: none; }
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 14px; height: var(--topbar-height); padding: 0 20px; background: var(--topbar-bg); backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); border-bottom: 1px solid var(--border); }
+.top input { margin-left: auto; min-width: 0; font: inherit; color: inherit; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.doc-results { position: absolute; right: 16px; top: 95%; max-height: 50vh; overflow: auto; max-width: 90vw; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.doc-results a { display: block; padding: 5px; font: 14px var(--font-mono); }
 .brand { color: var(--heading); font-family: var(--font-display); font-size: 18px; font-weight: 600; }
 .brand:hover { text-decoration: none; }
 .top-note { color: var(--text-soft); font-size: 14px; }
@@ -421,23 +528,7 @@ code { font-size: 0.86em; }
 :not(pre) > code { padding: 0.1em 0.35em; color: var(--inline-code); background: var(--bg-inline-code); border-radius: 4px; overflow-wrap: anywhere; }
 a code, h1 > code, h2 code, h3 code { padding: 0; color: inherit; background: none; }
 pre.code, pre.sig { margin: 0 0 1.4em; padding: 16px 20px; overflow-x: auto; color: var(--text); background: var(--bg-code); border: 1px solid var(--code-border); border-radius: 12px; font-size: 13.5px; line-height: 1.65; tab-size: 4; }
-.trait-sig { margin: 0 0 1.4em; padding: 16px 20px; color: var(--text); background: var(--bg-code); border: 1px solid var(--code-border); border-radius: 12px; font-size: 13.5px; line-height: 1.65; }
-.trait-sig pre { margin: 0; overflow-x: auto; }
-.trait-sig summary { margin-top: 0.65em; cursor: pointer; color: var(--text-soft); font-weight: 600; }
-.trait-sig summary:hover { color: var(--accent); }
-.trait-sig details pre { margin-top: 0.8em; }
-.trait-sig details[open] .show, .trait-sig details:not([open]) .hide { display: none; }
 pre code { font-size: inherit; }
-.entries { list-style: none; margin: 0 0 1.4em; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; font-size: 0.9em; line-height: 1.55; }
-.entries li { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; margin: 0; }
-.entries li + li { border-top: 1px solid var(--border); }
-.entries li > * { padding: 8px 12px; }
-.entries .summary { border-left: 1px solid var(--border); }
-.member { margin-left: 0; }
-h3.method { font-size: 1.05rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-h3.method .anchor { color: var(--text-soft); }
-.inherent { margin-top: 2em; font-weight: 600; }
-.kind { margin-right: 0.45em; color: var(--text-soft); font-family: var(--font-body); font-size: 0.6em; font-weight: 500; letter-spacing: 0; vertical-align: 0.15em; }
 .anchor { color: inherit; }
 .anchor:hover { color: var(--accent); text-decoration: none; }
 .impls { padding-left: 0; list-style: none; color: var(--text-soft); font-size: 0.9em; }
@@ -454,11 +545,12 @@ h3.method .anchor { color: var(--text-soft); }
   .outline { display: none; }
 }
 @media (max-width: 760px) {
+  .top-note { display: none; }
   .layout { display: block; }
   .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
   h1 { font-size: 2.1rem; }
 }
-"#;
+";
 
 #[cfg(test)]
 mod tests {

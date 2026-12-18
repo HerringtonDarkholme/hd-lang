@@ -10,14 +10,17 @@
 // screenshots there.
 
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { cp, mkdtemp, rm, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { chromium, type Page } from "playwright-core";
 
 import { PAGES_BASE as DEFAULT_BASE } from "./build.ts";
+import { compilerCommand } from "./src/learn-check.ts";
 import { playgroundSteps } from "./playground/e2e.ts";
 import { replSteps } from "./playground/e2e-repl.ts";
 import { encodeBase64Url } from "./playground/src/share.ts";
@@ -100,6 +103,52 @@ async function openPage(
 }
 
 try {
+  await step("hd doc renders a standalone nested library with local assets", async () => {
+    const scratch = await mkdtemp(join(tmpdir(), "hd-doc-browser-"));
+    const root = join(scratch, "shop");
+    const [hd, ...args] = compilerCommand();
+    // cost: two processes per fixture, one hd new and one hd doc, independent of module count.
+    const run = (cwd: string, ...command: string[]) =>
+      execFileSync(hd!, [...args, ...command], { cwd, timeout: 120000 });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 820 } });
+    try {
+      run(scratch, "new", "--lib", "--vcs", "none", "shop");
+      await cp(
+        join(import.meta.dirname, "../crates/hd_doc/tests/fixtures/navigation/src"),
+        join(root, "src"),
+        { recursive: true },
+      );
+      run(root, "doc", "--out", "site");
+      await page.goto(pathToFileURL(join(root, "site/index.html")).href);
+      assert.deepEqual(await page.locator("main .entries li > a").allTextContents(), [
+        "pkg",
+        "a",
+        "c",
+      ]);
+      await page.locator('main a[href="a.html"]').click();
+      await page.locator('main a[href="a/b.html"]').click();
+      assert.equal(await page.locator(".module-heading h1").innerText(), "shop.a.b");
+      const fonts = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return [...document.fonts]
+          .filter((face) => face.status === "loaded")
+          .map((face) => face.family.replaceAll('"', ""));
+      });
+      assert.ok(fonts.includes("Inter") && fonts.includes("DM Mono"));
+      assert.equal(await page.locator(".outline-type > a").count(), 2);
+      await page.getByPlaceholder("Filter methods").fill("double");
+      assert.equal(await page.locator("[data-method]:visible").count(), 1);
+      await page.getByPlaceholder("Filter methods").blur();
+      await page.keyboard.press("/");
+      await page.keyboard.type("Counter.get");
+      await page.keyboard.press("Enter");
+      await page.waitForURL("**/a/b.html#Counter.get");
+      assert.ok(await page.locator('[data-method="get"]').isVisible());
+    } finally {
+      await page.close();
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
   await step("std names share a column and stack above summaries on phones", async () => {
     for (const path of ["std/index.html", "std/crypto.html", "std/prelude.html"]) {
       for (const colorScheme of ["light", "dark"] as const) {

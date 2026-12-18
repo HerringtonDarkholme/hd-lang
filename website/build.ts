@@ -246,6 +246,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
   await mkdir(outDir, { recursive: true });
   await cp(join(WEBSITE_DIR, "assets"), join(outDir, "assets"), { recursive: true });
 
+  await cp(join(REPO_DIR, "crates/hd_doc/src/assets"), join(outDir, "assets"), { recursive: true });
   const playground = await installPlayground(outDir, options.playgroundDist);
 
   const md = createMarkdown();

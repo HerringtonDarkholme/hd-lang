@@ -1,0 +1,3 @@
+## Tools for `a.b`.
+
+pub use pkg.a.{b}
