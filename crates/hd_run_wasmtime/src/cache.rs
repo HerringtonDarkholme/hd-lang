@@ -86,6 +86,18 @@ impl ModuleCache {
         }
     }
 
+    pub(crate) fn compile(
+        &self,
+        engine: &wasmtime::Engine,
+        wasm: &[u8],
+    ) -> Result<Arc<wasmtime::Module>, wasmtime::Error> {
+        let compiled = match self.code {
+            Some(salt) => crate::code_cache::compile(engine, salt, wasm, self.compilation_jobs)?,
+            None => crate::code_cache::compile_module(engine, wasm, self.compilation_jobs)?,
+        };
+        Ok(Arc::new(compiled))
+    }
+
     pub(crate) fn get_or_compile(
         &self,
         engine: &wasmtime::Engine,
@@ -98,11 +110,7 @@ impl ModuleCache {
                 return Ok(hit);
             }
         }
-        let compiled = match self.code {
-            Some(salt) => crate::code_cache::compile(engine, salt, wasm, self.compilation_jobs)?,
-            None => crate::code_cache::compile_module(engine, wasm, self.compilation_jobs)?,
-        };
-        let compiled = Arc::new(compiled);
+        let compiled = self.compile(engine, wasm)?;
         let mut state = self.modules.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(hit) = state.map.get(wasm).map(Arc::clone) {
             Self::touch(&mut state.order, wasm);

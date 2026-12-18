@@ -1304,6 +1304,14 @@ fn completed_execution_epochs_do_not_accumulate_in_a_long_session() {
                 "session retention after input {input}: {held:?}"
             );
             let held = held.unwrap_or_default();
+            assert_eq!(
+                held.shared_extensions, 0,
+                "extension pinned outside the Store: {held:?}"
+            );
+            assert!(
+                held.dead_bytes < held.live_bytes,
+                "overdue compaction: {held:?}"
+            );
             assert!(held.minimum_module_bytes > 0, "{held:?}");
             let budget = held.kept_modules + held.live_bytes.div_ceil(held.minimum_module_bytes);
             assert!(held.instances <= budget, "input {input}: {held:?}");
