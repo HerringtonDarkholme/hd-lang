@@ -11,7 +11,7 @@ builds a list or stores a fixed number of elements inline. Write just
 ```hd
 # hypothetical syntax
 values := [1, 2, 3]                  # List[usize]
-let a: Array = [1, 2, 3]             # Array[i32, 3]
+let a: Array = [1, 2, 3]             # Array[usize, 3]
 let bins: Array[usize, 8] = Array::filled(0)  # eight zeros
 
 struct Pixel:
@@ -40,8 +40,7 @@ row. A missing row gets it on the outer literal.
 
 1. How should libraries request fixed storage? Approve a general repeated product with checked projections.
 2. How should callers supply the size? Infer it from literal arity or the expected result of a static call.
-3. Which integer default should bare `Array` use? The requested `i32` differs from hd’s [usual `usize` default](../../spec/lang/04-type-system.md#r-types.literal.local.default) for unsigned literals.
-4. When can an array be copied implicitly? Follow the element's Copy bound, even at length zero.
+3. When can an array be copied implicitly? Follow the element's Copy bound, even at length zero.
 
 ## Where the size matters
 
@@ -90,8 +89,8 @@ leave the constructor.
 
 **Literal construction.** A single-field wrapper opts in by accepting a
 complete repeated product. With a bare wrapper annotation on a local,
-count the elements for N and join their types for T. The proposed bare
-annotation defaults otherwise unconstrained integer elements to `i32`.
+count the elements for N and join their types for T. Use the [usual literal
+defaults](../../spec/lang/04-type-system.md#r-types.literal.local.default).
 A specified element type always wins.
 An empty literal needs an element type, so write `let empty: Array[u8, 0] = []`.
 A fixed expected type supplies both parameters. Check arity before
@@ -130,8 +129,8 @@ error. A containing struct derives through these ordinary implementations.
 
 ## Cost
 
-Exact literals and static inference reuse the grammar. Choosing a different
-integer default for bare fixed literals adds a semantic exception. Lower repeated storage to ordinary aggregates, checked
+Exact literals and static inference reuse the grammar. Keep existing element
+defaults. Lower repeated storage to ordinary aggregates, checked
 offsets and loops. The optimizer needs no knowledge of Array.
 
 Let S be the aligned element stride. These are implementation targets.

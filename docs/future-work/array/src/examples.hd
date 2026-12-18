@@ -7,7 +7,7 @@ fn samples() -> List[usize]:
     values
 
 # hypothetical syntax
-# fn sample_triple() -> Array[i32, 3]:
+# fn sample_triple() -> Array[usize, 3]:
 #     let a: Array = [1, 2, 3]
 #     a
 
