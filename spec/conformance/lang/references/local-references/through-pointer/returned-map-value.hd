@@ -1,0 +1,17 @@
+# test: a map value reached through a pointer keeps the loan
+# Spec 13 Local References: ref.local.pointer-root.
+struct Holder:
+    values: *Map[string, i32]
+
+impl Holder:
+    fn lookup(&self) -> (&i32)?:
+        self.values.get_ref(&"key")
+
+pub fn main() -> void $ Console:
+    writer := box({ "key": 42 })
+    h := Holder { values: writer }
+    value := h.lookup()
+    writer.clear() # panic: borrow-conflict
+    match value:
+        .Some(v) => println(*v)
+        .None => println(0)

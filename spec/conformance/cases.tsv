@@ -6973,6 +6973,9 @@ lang/references/local-references/through-pointer/a-reference-through-a-pointer-i
 lang/references/dependent-results/counted-value-has-no-source.hd	type	reject:reference-result-without-source	lang/13-values-and-references.md#r-ref.dep.elide.none
 lang/references/local-references/through-pointer/alias-write-under-returned-loan.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.local.pointer-root
 lang/references/local-references/through-pointer/alias-write-after-last-use.hd	runtime	accept	lang/13-values-and-references.md#r-ref.local.pointer-root
+lang/references/local-references/through-pointer/returned-map-value.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.local.pointer-root
+lang/references/local-references/through-pointer/returned-list-of-boxes.hd	runtime	accept	lang/13-values-and-references.md#r-ref.local.pointer-root
+lang/references/local-references/through-pointer/generic-container-of-callables.hd	runtime	accept	lang/13-values-and-references.md#r-ref.local.pointer-root
 lang/references/local-references/through-pointer/conditional-forwarding-releases-every-crossing.hd	runtime	accept	lang/13-values-and-references.md#r-ref.local.pointer-root
 lang/references/local-references/through-pointer/replace-intermediate-pointer.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.local.pointer-root
 lang/references/local-references/through-pointer/push-under-returned-element-loan.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.local.pointer-root

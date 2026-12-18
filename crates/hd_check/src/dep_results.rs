@@ -2307,6 +2307,7 @@ impl<'a> FnValues<'a> {
 pub(crate) type RunLoans = (
     Vec<hd_tir::own::loans::Site>,
     Vec<(hd_tir::own::loans::Holder, u32)>,
+    HashSet<u32>,
 );
 
 /// Per instruction, whether it may take a run-time loan

@@ -51,11 +51,16 @@ pub enum Holder {
 }
 
 /// Places the loans of `sites` in `b`; `rows` pairs each holder with an
-/// index into `sites`.
+/// index into `sites`. `transfers` names returned values that carry a guard.
 ///
 /// # Errors
 /// A malformed insertion, which is a compiler bug.
-pub fn place(b: &mut Body, sites: &[Site], rows: &[(Holder, u32)]) -> Result<(), String> {
+pub fn place(
+    b: &mut Body,
+    sites: &[Site],
+    rows: &[(Holder, u32)],
+    transfers: &hd_base::HashSet<u32>,
+) -> Result<(), String> {
     if sites.is_empty() {
         return Ok(());
     }
@@ -75,7 +80,7 @@ pub fn place(b: &mut Body, sites: &[Site], rows: &[(Holder, u32)]) -> Result<(),
             walk.close(At::End(r), [bit], &none, bit);
         }
     }
-    let inserts = walk.inserts(b, &topo);
+    let inserts = walk.inserts(b, &topo, transfers);
     insert_batch(b, &topo, &inserts).map(|_| ())
 }
 
@@ -459,7 +464,12 @@ impl<'t> Walk<'t> {
 
     /// The batch: each begin, its activation, and each close of a begun
     /// loan, closes first at one position.
-    fn inserts(&self, b: &Body, topo: &Topology) -> Vec<BatchInsert> {
+    fn inserts(
+        &self,
+        b: &Body,
+        topo: &Topology,
+        transfers: &hd_base::HashSet<u32>,
+    ) -> Vec<BatchInsert> {
         let n = u32_of(b.len());
         let pos = |at: At| match at {
             At::After(x) => (topo.blk[x as usize], topo.pos[x as usize] + 1),
@@ -542,6 +552,12 @@ impl<'t> Walk<'t> {
                     At::End(blk) => (b.record(b.data[blk as usize][0]).last())
                         .map_or(NodeIdx::NONE, |&x| b.syn[x as usize]),
                 };
+                let transfer = transfer
+                    && match at {
+                        At::End(root) => transfers.contains(&b.data[root as usize][1]),
+                        At::Before(ret) => transfers.contains(&b.data[ret as usize][0]),
+                        _ => false,
+                    };
                 let mode = if transfer { loan_word::TRANSFER } else { NONE };
                 insert(blk, p, Tag::LoanClose, [begins[s as usize], mode], syn)
             })
@@ -767,7 +783,9 @@ mod tests {
 
     fn placed(n: u32, branchy: bool) -> (Body, usize) {
         let (mut b, sites, rows) = body(n, branchy);
-        let ((), work) = work::measure(|| place(&mut b, &sites, &rows).expect("placed"));
+        let ((), work) = work::measure(|| {
+            place(&mut b, &sites, &rows, &hd_base::HashSet::default()).expect("placed");
+        });
         (b, work)
     }
 
@@ -864,7 +882,9 @@ mod tests {
 
     fn work(loans: u32, ifs: u32, breaks: u32) -> usize {
         let (mut b, sites, rows) = shape(loans, ifs, breaks);
-        let ((), work) = work::measure(|| place(&mut b, &sites, &rows).expect("placed"));
+        let ((), work) = work::measure(|| {
+            place(&mut b, &sites, &rows, &hd_base::HashSet::default()).expect("placed");
+        });
         // Every loan begins, and every close names a begin.
         assert_eq!(count(&b, Tag::LoanBegin), loans as usize);
         for i in 0..b.len() {

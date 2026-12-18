@@ -1782,7 +1782,7 @@ impl Gen<'_, '_> {
         }
         let mut rows = Vec::new();
         if sites.is_empty() {
-            return (sites, rows);
+            return (sites, rows, HashSet::default());
         }
         let topo = hd_tir::ir::Topology::new(b);
         let mut by_comp: HashMap<u32, Vec<u32>> = HashMap::default();
@@ -1828,11 +1828,20 @@ impl Gen<'_, '_> {
         // it, before anything polls it. This test is the one place.
         let suspend = self.s.cx.names.known.suspend;
         let task = |t: Ty| matches!(self.s.pool.get(t), TyData::Adt(AdtId::Declared(def), _) if def == suspend);
+        // A result can keep a loan live locally without returning a borrow.
+        // In particular, a counted collection of callables can hold the
+        // receiver's loan via its capture regions. Match the caller's
+        // guard channel: only exposed non-function reference slots take it.
+        let mut transfers = HashSet::default();
         for v in 0..w(b.len()) {
             if task(b.ty[v as usize]) {
                 continue;
             }
-            if let Some((regions, _)) = self.val(v) {
+            if let Some((regions, ty)) = self.val(v) {
+                let layout = self.s.ls.of(ty);
+                if layout.tops.iter().any(|&k| !layout.slots[k].fun) {
+                    transfers.insert(v);
+                }
                 add(
                     &mut rows,
                     Holder::Value(v),
@@ -1987,7 +1996,7 @@ impl Gen<'_, '_> {
         crate::work::scan_work(rows.len());
         rows.sort_stable();
         rows.dedup();
-        (sites, rows)
+        (sites, rows, transfers)
     }
 
     fn verdicts(&self, sol: &Solution, r: &Returns<'_>) -> Verdicts {
