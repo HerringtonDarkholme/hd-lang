@@ -848,7 +848,9 @@ jobs:
   # One dist build per OS. Share the binaries as on Linux. The
   # runner checkout paths are stable within each OS, including the
   # paths Cargo embeds in CARGO_BIN_EXE_hd and CARGO_MANIFEST_DIR.
-  host-build:
+  # Keep the hosts job ID in the rust-cache key so branch builds can
+  # restore the main-branch dependencies after the split.
+  hosts:
     name: Build host crates on ${{ matrix.os }}
     needs: host-scope
     if: needs.host-scope.outputs.run == 'true'
@@ -972,9 +974,9 @@ jobs:
           compression-level: 1
           if-no-files-found: error
 
-  hosts:
+  host-tests:
     name: Host tests on ${{ matrix.os }} (${{ matrix.shard }})
-    needs: host-build
+    needs: hosts
     strategy:
       fail-fast: false
       matrix:
