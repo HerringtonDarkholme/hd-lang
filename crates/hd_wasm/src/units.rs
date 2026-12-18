@@ -102,6 +102,8 @@ impl<'i, 'a> Keys<'i, 'a> {
             rt_insts: _,
             // ruled out: only Module::finish rewrites cold direct calls through the function table.
             cold_insts: _,
+            // ruled out: only Module::inline_leaves reads it, after the finish memo.
+            never_insts: _,
             inline_counts,
             // ruled out: only Module::finish reads it, and the finish memo's settings key it.
             double_add: _,

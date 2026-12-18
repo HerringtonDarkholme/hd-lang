@@ -66,7 +66,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl Joiner.join.sep"
+    drop
+    i32.const 311 ;; &", "
+    i32.const 2
     local.set $t1
     local.set $t2
     local.get $t0

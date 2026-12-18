@@ -158,7 +158,6 @@ std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
-std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -452,7 +451,6 @@ std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
-std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -573,7 +571,6 @@ app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
 app/main/producer#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [i32?]
 std/task/impl[T < Copy & 'static] Receiver[T].recv#0 [i32]
 std/task/impl[T < Copy & 'static] Receiver[T].recv#0.poll
 std/task/impl[T < Copy & 'static] Receiver[T].recv#0.cancel
@@ -633,12 +630,10 @@ std/task/impl[T < Copy & 'static] Sender[T].send#0.poll
 std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
 std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [List[i32?]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32?]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
-std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -738,6 +733,7 @@ rt:wait_signal
 rt:race_cold
 rt:race_poll
 rt:race_cancel
+rt:race_drop
 == @build: release checked
 std/console/println#0 [string]
 std/rt.cycle/compact#0
@@ -774,7 +770,6 @@ app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
 app/main/producer#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [i32?]
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.loan/remove#0
@@ -849,12 +844,10 @@ std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
 std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
 std/rt.loan/loan_share#0
-std/rt.alloc/release_value#0 [List[i32?]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32?]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
-std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -947,3 +940,4 @@ rt:wait_signal
 rt:race_cold
 rt:race_poll
 rt:race_cancel
+rt:race_drop

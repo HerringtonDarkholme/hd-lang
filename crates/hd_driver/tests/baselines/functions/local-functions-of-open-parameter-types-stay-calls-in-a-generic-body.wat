@@ -570,7 +570,10 @@
     i32.const 8
     i32.add
     i32.const 0
-    call $"borrowed#1[usize]"
+    drop
+    drop
+    drop
+    i32.const 7
     ;; 21 |     fn read(s: &T) -> i32:
     local.get $t0
     i32.const 16

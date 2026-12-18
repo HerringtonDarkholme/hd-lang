@@ -1,0 +1,18 @@
+# @dump: wat stdout
+# @build: std release | std wasmtime release
+# A function marked `@inline(.Never)` keeps its calls at the link too
+# (`annot.inline.never`): `seven` gives a constant whatever its argument
+# and `forward` only passes its argument on, which the link otherwise
+# folds into their callers (#3216), yet each call stays a call.
+use std.meta.inline
+
+@inline(.Never)
+fn seven(x: i32) -> i32:
+    7
+
+@inline(.Never)
+fn forward(x: i32) -> i32:
+    seven(x)
+
+pub fn main() -> void $ Console:
+    println(forward(1) + seven(2))

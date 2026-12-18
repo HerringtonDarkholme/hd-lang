@@ -241,7 +241,6 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[s
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectIndex]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
-std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonError]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry]]
@@ -305,7 +304,6 @@ std/encoding.serde/init.init#0
 std/console/println#0 [std.encoding.json.Json]
 std/rt.alloc/init_classes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, usize]
-std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.alloc/grown#0
 std/encoding.json/impl Parser.hex4#0
 std/encoding.json/push_escaped_from#0
@@ -371,12 +369,10 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/encoding.json/impl Display for Json.to_string#0
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/impl Parser.number#0
-std/encoding.json/render.indent#0 [std.encoding.json.CompactLayout]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
-std/rt.cycle/hold_room#0
 std/float_text_internal/scan#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/rt.bytes/concat_all#0
@@ -408,10 +404,8 @@ std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
-std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonError]
 std/rt.alloc/release_value#0 [List[string]]
-std/rt.alloc/release_value#0 [Map[usize, usize]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [Map[string, usize]]

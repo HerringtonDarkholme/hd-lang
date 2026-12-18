@@ -81,10 +81,12 @@
   (func $probe (param $value i32) (result i32 i32 i32 i32) (local $t0 i32)
     ;; 25 |     (and_false(value), or_true(value), choose_int(), choose_char())
     i32.const 2
-    call $choose_char'1
+    drop
+    i32.const 20
     local.set $value
     i32.const 946
-    call $choose_char'1
+    drop
+    i32.const 20
     local.set $t0
     i32.const 0
     i32.const 1

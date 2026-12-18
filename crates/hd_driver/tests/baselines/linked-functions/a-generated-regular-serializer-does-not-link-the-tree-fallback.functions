@@ -12,7 +12,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
-std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [app.main.Row]
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
@@ -50,7 +49,6 @@ std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_list#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/encoding.json/write_quoted#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
-std/encoding.json/encode_pretty.indent#0 [List[app.main.Row]]
 std/rt.alloc/retain#0
 app/main/Row.structure handle 0 1#2
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
@@ -117,7 +115,6 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[app.main.Row]]
 std/rt.alloc/release_value#0 [List[app.main.Row]]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 std/rt.alloc/release_value#0 [List[std.meta.Facts]]
-std/rt.alloc/release_value#0 [List[usize]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.WriteEnd]?]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]

@@ -16282,6 +16282,14 @@ impl ProgramEnv for Env<'_> {
             .get(def)
             .is_some_and(|i| i.inline() == hd_resolve::iface::COLD)
     }
+    fn never_inline(&self, def: DefId) -> bool {
+        self.p.items.get(def).is_some_and(|i| {
+            matches!(
+                i.inline(),
+                hd_resolve::iface::INLINE_NEVER | hd_resolve::iface::COLD
+            )
+        })
+    }
     fn builtin(&self, def: DefId) -> Option<hd_base::BuiltinOp> {
         self.p.items.get(def)?.builtin()
     }

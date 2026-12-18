@@ -234,12 +234,9 @@ std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/retain_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
-std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
 std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Result[(), std.encoding.json.JsonWriteError]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
@@ -364,8 +361,6 @@ rt:wake_take
 rt:wake_slot
 rt:wake_register
 rt:wake_remove
-rt:wake_link
-rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
 == @build: release
@@ -373,7 +368,6 @@ std/rt.cycle/compact#0
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/collections.list/list_extend_run#0 [u8]
@@ -428,12 +422,9 @@ std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
-std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 rt:memory_copy/0/0

@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "compress.level" (func $compress.level (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "compress" (func $compress (param i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "decompress" (func $decompress (param i32 i32 i32 i32 i32) (result i32 i32 i32 i64 i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i64 i32)))
@@ -69,7 +68,11 @@
     local.get $block
     i32.const 3
     i32.const 0
-    call $compress.level
+    drop
+    drop
+    drop
+    drop
+    i32.const 6
     local.set $t2
     local.get $t1
     local.get $block

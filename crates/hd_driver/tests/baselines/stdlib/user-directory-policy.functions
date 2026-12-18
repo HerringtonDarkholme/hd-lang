@@ -131,7 +131,6 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[s
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, string]]
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
-std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [Map[string, string]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -207,7 +206,6 @@ std/rt.checked/notify#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.cycle/hold_room#0
 std/console/println#0 [std.path.Path]
 std/rt.checked/counted#0
 std/path_windows_internal/separator#0
@@ -230,7 +228,6 @@ std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, string]]
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, string]]]
-std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [Map[string, string]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1

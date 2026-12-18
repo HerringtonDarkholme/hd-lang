@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Regex.first_literal_at" (func $"impl Regex.first_literal_at" (param i32 i32 i32 i32) (result i64)))
-  (import "fixture" "Replacer.no_expansion[std.rt_tests.stage_case.callback#closure1]" (func $"Replacer.no_expansion[std.rt_tests.stage_case.callback#closure1]" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Regex.take" (func $"impl Regex.take" (param i32 i32 i32 i32 i64) (result i32)))
   (import "fixture" "locate" (func $locate (param i32 i32) (result i32)))
@@ -65,7 +64,9 @@
         local.get $t0
         i32.const 8
         i32.add
-        call $"Replacer.no_expansion[std.rt_tests.stage_case.callback#closure1]"
+        drop
+        i32.const 0
+        i32.const 0
         local.set $t1
         local.tee $t6
         if

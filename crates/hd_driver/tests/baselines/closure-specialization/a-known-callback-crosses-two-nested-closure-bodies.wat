@@ -516,10 +516,14 @@
     i32.load $heap offset=4
     local.tee $env
     i32.const 0
-    call $main#1
+    drop
+    drop
+    i32.const 7
     local.get $env
     i32.const 0
-    call $main#1
+    drop
+    drop
+    i32.const 7
     i32.add
   )
   (func $invoke (param $callback i32) (result i32)
@@ -840,10 +844,14 @@
     i32.load $heap offset=4
     local.tee $env
     i32.const 0
-    call $main#1
+    drop
+    drop
+    i32.const 7
     local.get $env
     i32.const 0
-    call $main#1
+    drop
+    drop
+    i32.const 7
     i32.add
   )
   (func $invoke (param $callback i32) (result i32)

@@ -575,8 +575,6 @@ std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.process.ProcessError]
 std/rt.alloc/release_value#0 [Result[std.path.Path?, std.process.ProcessError]]
 std/rt.alloc/release_value#0 [std.host.HostError]
@@ -599,7 +597,6 @@ std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/retain_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
-std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.meta.Member]]
 std/rt.alloc/release_value#0 [List[std.meta.Member]]
@@ -770,8 +767,6 @@ rt:wake_take
 rt:wake_slot
 rt:wake_register
 rt:wake_remove
-rt:wake_link
-rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
 == @build: release checked program
@@ -805,7 +800,6 @@ std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.checked/first_live#0
 std/core/impl[T < Eq] Eq for T?.eq#0 [std.path.Path]
 std/rt.cycle/suspect#0
@@ -1006,7 +1000,6 @@ std/rt.alloc/release_value#0 [List[string]?]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
-std/rt.alloc/release_value#0 [List[usize]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [Result[std.process.Child, std.process.ProcessError]]
 std/rt.alloc/release_value#0 [(string, *std.meta.Inspectable)]
@@ -1025,8 +1018,6 @@ std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/rt.alloc/release_value#0 [std.meta.Member]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.process.ProcessError]
 std/rt.alloc/release_value#0 [Result[std.path.Path?, std.process.ProcessError]]

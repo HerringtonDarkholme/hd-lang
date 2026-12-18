@@ -402,7 +402,9 @@
     i32.load $heap offset=4
     local.tee $env
     i32.const 0
-    call $main#1
+    drop
+    drop
+    i32.const 7
     local.get $env
     call $leaf
     i32.add
@@ -419,7 +421,9 @@
     ;; 21 |     callback() + middle(callback)
     local.get $callback
     i32.const 0
-    call $main#1
+    drop
+    drop
+    i32.const 7
     local.get $callback
     call $middle'2
     i32.add
@@ -628,7 +632,9 @@
     i32.load $heap offset=4
     local.tee $env
     i32.const 0
-    call $main#1
+    drop
+    drop
+    i32.const 7
     local.get $env
     call $leaf
     i32.add
@@ -645,7 +651,9 @@
     ;; 21 |     callback() + middle(callback)
     local.get $callback
     i32.const 0
-    call $main#1
+    drop
+    drop
+    i32.const 7
     local.get $callback
     call $middle'2
     i32.add

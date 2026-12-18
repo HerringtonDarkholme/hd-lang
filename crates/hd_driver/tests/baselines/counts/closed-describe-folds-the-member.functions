@@ -8,7 +8,6 @@ std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/testing/check_equal#0 [usize]
 std/rt.alloc/block_of#0
 app/main/main#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [usize]
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
@@ -23,7 +22,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/format/debug#0 [usize]
 std/collections.list/growth_capacity#0
@@ -31,11 +29,8 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
-std/rt.alloc/release_value#0 [List[usize]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 rt:memory_copy/0/0
 rt:memory_copy/0/1

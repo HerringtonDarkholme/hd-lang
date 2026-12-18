@@ -994,6 +994,9 @@ fn link_prepared(
         if input.env.cold(item) {
             facts.cold_insts.insert(key);
         }
+        if input.env.never_inline(item) {
+            facts.never_insts.insert(key);
+        }
     }
     let targets = (input.release && input.optimized && !m.open_world)
         .then(|| (input.mutation_targets)())

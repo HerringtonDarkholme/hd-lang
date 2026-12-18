@@ -290,3 +290,134 @@ fn emitted_unit_place_roots_hash_their_kind_and_all_identity_fields() {
         hashes.len()
     );
 }
+
+/// `Module::inline_leaves` resolves the forwarders among the compiler's
+/// glue in one pass (#3216): a chain ends at its last callee, a cycle
+/// keeps its calls, and a source function or a count operation keeps
+/// each call of it.
+mod forwarder_tests {
+    use hd_base::Hash128;
+    use hd_wasm::testing::module::{HEAP, Module, Sym, Val, mem};
+    use hd_wasm::testing::op::Op;
+
+    fn release(key: u128) -> Sym {
+        Sym::Shim(Hash128(key), false, 1, false)
+    }
+
+    /// Defines `key` as a function that passes its argument to `to`.
+    fn forwarder(m: &mut Module, key: Sym, name: &str, to: Sym) {
+        let mut f = m.func(name, vec![Val::I32], vec![]);
+        f.get(0);
+        f.call(to);
+        m.define(key, f);
+    }
+
+    /// Defines `key` as a function that stores to its argument's block.
+    fn store(m: &mut Module, key: Sym, name: &str) {
+        let mut f = m.func(name, vec![Val::I32], vec![]);
+        f.get(0);
+        f.u32(0);
+        f.op(Op::I32Store(mem(HEAP, 0, 2)));
+        m.define(key, f);
+    }
+
+    /// Exports `root`, which passes its argument to `to`, and gives the
+    /// names of the functions the encoded `root` calls.
+    fn root_calls(mut m: Module, to: Sym) -> Vec<String> {
+        let root = Sym::Inst(Hash128(40_000));
+        forwarder(&mut m, root.clone(), "root", to);
+        m.export("root", root);
+        m.facts_mut().track_origins = true;
+        let mapped = m.finish_with_origins().expect("encode");
+        wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
+            .validate_all(&mapped.wasm)
+            .expect("valid Wasm");
+        let name = |index: u32| {
+            (mapped.functions.iter())
+                .find(|f| f.index == index)
+                .map_or_else(|| format!("#{index}"), |f| f.name.clone())
+        };
+        let root = (mapped.functions.iter())
+            .find(|f| f.name == "root")
+            .expect("root")
+            .index;
+        let mut next = 0;
+        let mut calls = Vec::new();
+        for payload in wasmparser::Parser::new(0).parse_all(&mapped.wasm) {
+            match payload.expect("payload") {
+                wasmparser::Payload::ImportSection(imports) => {
+                    for import in imports.into_imports() {
+                        if matches!(import.expect("import").ty, wasmparser::TypeRef::Func(_)) {
+                            next += 1;
+                        }
+                    }
+                }
+                wasmparser::Payload::CodeSectionEntry(body) => {
+                    if next == root {
+                        let mut ops = body.get_operators_reader().expect("operators");
+                        while !ops.eof() {
+                            if let wasmparser::Operator::Call { function_index }
+                            | wasmparser::Operator::ReturnCall { function_index } =
+                                ops.read().expect("operator")
+                            {
+                                calls.push(name(function_index));
+                            }
+                        }
+                    }
+                    next += 1;
+                }
+                _ => {}
+            }
+        }
+        calls
+    }
+
+    #[test]
+    fn a_chain_of_release_shims_calls_its_last_callee() {
+        let mut m = Module::default();
+        let last = release(40_100);
+        store(&mut m, last.clone(), "release cell");
+        for hop in 1..=8 {
+            let to = if hop == 8 {
+                last.clone()
+            } else {
+                release(40_101 + hop)
+            };
+            forwarder(&mut m, release(40_100 + hop), &format!("hop {hop}"), to);
+        }
+        assert_eq!(root_calls(m, release(40_101)), ["release cell"]);
+    }
+
+    #[test]
+    fn a_cycle_of_release_shims_keeps_its_calls() {
+        let mut m = Module::default();
+        forwarder(&mut m, release(40_201), "ping", release(40_202));
+        forwarder(&mut m, release(40_202), "pong", release(40_201));
+        assert_eq!(root_calls(m, release(40_201)), ["ping"]);
+    }
+
+    /// A source function's frame is a line of a panic's backtrace.
+    #[test]
+    fn a_source_function_that_forwards_keeps_its_calls() {
+        let mut m = Module::default();
+        store(&mut m, Sym::Inst(Hash128(40_300)), "boom");
+        forwarder(
+            &mut m,
+            Sym::Inst(Hash128(40_301)),
+            "test",
+            Sym::Inst(Hash128(40_300)),
+        );
+        assert_eq!(root_calls(m, Sym::Inst(Hash128(40_301))), ["test"]);
+    }
+
+    /// A count operation's call is a site the count views read, even
+    /// where its body has nothing to do.
+    #[test]
+    fn an_empty_count_operation_keeps_its_call() {
+        let mut m = Module::default();
+        let free = Sym::Inst(m.runtime.free);
+        let f = m.func("free", vec![Val::I32], vec![]);
+        m.define(free.clone(), f);
+        assert_eq!(root_calls(m, free), ["free"]);
+    }
+}

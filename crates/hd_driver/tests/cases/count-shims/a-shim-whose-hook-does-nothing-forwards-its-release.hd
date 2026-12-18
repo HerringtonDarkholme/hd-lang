@@ -1,0 +1,19 @@
+# @dump: wat stdout
+# @build: std release | std wasmtime release | std release checked
+# @helpers: release_spilled
+# `List[f64]`'s `Drop` hook has nothing to do once the link's passes
+# empty it, so its call is the drop of its argument, and the list's
+# release shim only passes its address on to its buffer's: a release
+# calls the buffer's shim directly (#3216). The buffer's shim keeps its
+# call of `Buffer.drop`, which is not a count operation. The output
+# checks the lists still release.
+fn make(i: usize) -> List[f64]:
+    x := f64(i)
+    [x, x + 1.0]
+
+pub fn main() -> void $ Console:
+    let total = 0.0
+    for i in 0..10:
+        v := make(i)
+        total = total + v[0] + v[1]
+    println(i64(total))

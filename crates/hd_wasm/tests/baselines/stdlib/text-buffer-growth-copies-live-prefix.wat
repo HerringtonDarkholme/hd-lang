@@ -2,7 +2,6 @@
 (module
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "hold_room" (func $hold_room (param i32) (result i32)))
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
@@ -90,7 +89,8 @@
           i32.eqz
           br_if 0
           local.get $t4
-          call $hold_room
+          drop
+          i32.const 0
           i32.eqz
           if
             local.get $t4
