@@ -27,8 +27,17 @@ use links::{Links, Site};
 pub use hd_resolve::Named;
 pub use links::BrokenLink;
 
-/// Self-hosted fonts, stylesheet and licences shared with the website.
+/// Local assets. Combine the standalone shell and search with the same
+/// document styles and interactions used by the website at compile time.
 pub const ASSETS: &[(&str, &[u8])] = &[
+    (
+        "static/doc.css",
+        concat!(include_str!("shell.css"), include_str!("assets/doc.css")).as_bytes(),
+    ),
+    (
+        "static/doc.js",
+        concat!(include_str!("assets/doc.js"), include_str!("search.js")).as_bytes(),
+    ),
     (
         "fonts/dm-mono-OFL.txt",
         include_bytes!("assets/fonts/dm-mono-OFL.txt"),

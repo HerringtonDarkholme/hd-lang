@@ -343,7 +343,7 @@ ${std ? `<link rel="stylesheet" href="${base}assets/doc.css?v=${DOC_VERSION}">` 
     .map((script) => `\n<script type="module" src="${base}${script}"></script>`)
     .join("")}
 </head>
-<body${std ? ' class="std-page"' : ""} data-base="${escapeHtml(base)}"${
+<body${std ? ' class="doc-page"' : ""} data-base="${escapeHtml(base)}"${
     input.repl
       ? ` data-repl-worker="${escapeHtml(`${base}${PLAYGROUND_APP_DIR}/assets/worker.js`)}"`
       : ""

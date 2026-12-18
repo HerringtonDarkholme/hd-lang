@@ -3356,11 +3356,11 @@ body.repl-open .repl-toggle {
   fill: var(--text-soft);
 }
 
-.std-page .layout { max-width: 1530px; margin-inline: auto; }
-.std-page .sidebar { border-right: 1px solid var(--border); padding: 25px 18px 40px; }
-.std-page .nav-section { border-top: 1px solid var(--border); margin: 8px 0 0; padding-top: 12px; }
-.std-page .sidebar li a { padding-block: 5px; margin-block: 2px; }
-.std-page .nav-section > summary, .nav-start {
+.doc-page .layout { max-width: 1530px; margin-inline: auto; }
+.doc-page .sidebar { border-right: 1px solid var(--border); padding: 25px 18px 40px; }
+.doc-page .nav-section { border-top: 1px solid var(--border); margin: 8px 0 0; padding-top: 12px; }
+.doc-page .sidebar li a { padding-block: 5px; margin-block: 2px; }
+.doc-page .nav-section > summary, .nav-start {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3369,7 +3369,7 @@ body.repl-open .repl-toggle {
   font-weight: 700;
   color: var(--heading);
 }
-.std-page .module-search {
+.doc-page .module-search {
   padding: 7px 30px;
   background: var(--bg-soft);
   border-radius: 8px;
@@ -3409,16 +3409,16 @@ body.repl-open .repl-toggle {
   font: 14px/1.6 var(--font-mono);
 }
 .module-dialog #search-results a:is(:hover, :focus, .active) { background: var(--accent-soft); }
-.std-page .nav-section > summary::after { margin-left: auto; }
-.std-page .nav-section > ul { margin-left: 8px; }
-.std-page .nav-section > summary svg, .nav-start svg { color: var(--text-soft); }
-.std-page .nav-section[open] > summary svg { color: var(--accent); }
-.std-page .sidebar li a[aria-current="page"] {
+.doc-page .nav-section > summary::after { margin-left: auto; }
+.doc-page .nav-section > ul { margin-left: 8px; }
+.doc-page .nav-section > summary svg, .nav-start svg { color: var(--text-soft); }
+.doc-page .nav-section[open] > summary svg { color: var(--accent); }
+.doc-page .sidebar li a[aria-current="page"] {
   background: var(--accent-soft);
   border-radius: 0 7px 7px 0;
   color: var(--accent-strong);
 }
-.std-page .sidebar:target { transform: none; visibility: visible; transition: none; }
-.std-page .topbar-inner:has(noscript a) button.menu-button { display: none; }
+.doc-page .sidebar:target { transform: none; visibility: visible; transition: none; }
+.doc-page .topbar-inner:has(noscript a) button.menu-button { display: none; }
 
 .std-doc .rule-footer { display: none; }

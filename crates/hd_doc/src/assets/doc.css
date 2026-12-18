@@ -80,7 +80,7 @@
   margin: 1rem 0 0.3rem;
 }
 
-.std-page {
+.doc-page {
   --bg: light-dark(#fff, #11191e);
   --bg-soft: light-dark(#f8fafb, #162229);
   --bg-raised: var(--bg);

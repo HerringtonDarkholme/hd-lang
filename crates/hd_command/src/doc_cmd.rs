@@ -178,8 +178,8 @@ fn standard(
     }
     let cache = crate::cache_root();
     let parent = cache.join("doc").join(env!("CARGO_PKG_VERSION"));
-    // Older cached pages lack the local font files and grouped outline.
-    let dir = parent.join(format!("v4-{:032x}", hd_driver::NATIVE_STD_HASH.0));
+    // Older cached pages lack the shared static assets.
+    let dir = parent.join(format!("v5-{:032x}", hd_driver::NATIVE_STD_HASH.0));
     let index = dir.join("index.html");
     if !index.is_file() {
         let scratch = hd_deps::Cache::new(cache)

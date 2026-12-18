@@ -907,7 +907,10 @@ fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
         "{pkg}"
     );
     assert!(
-        pkg.contains("<script>") && pkg.contains(".outline a"),
+        pkg.contains("src=\"static/doc.js\"")
+            && pkg.contains("href=\"static/doc.css\"")
+            && !pkg.contains("<style>")
+            && !pkg.contains("<script>"),
         "{pkg}"
     );
     // Signatures are highlighted with the website's token classes.
@@ -1017,6 +1020,10 @@ fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> 
     assert!(main.contains("href=\"a.html\"") && main.contains("href=\"c.html\""));
     assert!(!main.contains("href=\"a/b.html\""));
     assert!(file(&files, "llms.txt").contains("[a.b](a/b.md)"));
+    let nested = file(&files, "a/b.html");
+    assert!(nested.contains("href=\"../static/doc.css\""));
+    assert!(nested.contains("src=\"../static/doc.js\""));
+    assert!(nested.contains("<body class=\"doc-page\">"));
     assert!(file(&files, "a.html").contains("href=\"a/b.html\""));
     Ok(())
 }
