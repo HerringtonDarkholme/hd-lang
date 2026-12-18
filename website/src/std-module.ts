@@ -98,6 +98,12 @@ function companions(types: Declaration[]): Set<string> {
 // cost: split once at each generated boundary. Index local declarations
 // once so every return link and outline entry takes one lookup.
 export function moduleContent(body: string, outline: string) {
+  if (body.startsWith("<h1>std</h1>")) {
+    // hd doc emits one row per module. Only the overview uses qualified
+    // names. Parent pages keep the child links and their local labels.
+    const top = body.replace(/^<li><a href="[^"]+"><code>[^<]*\.[^<]*<\/code>.*<\/li>\n?/gm, "");
+    return { body: top.replace("<h1>std</h1>", moduleHeading("Standard library", "std")), outline };
+  }
   const heading = body.match(/^<h1>Module <code>([^<]+)<\/code><\/h1>/);
   if (!heading) {
     return { body, outline };
@@ -127,7 +133,11 @@ export function moduleContent(body: string, outline: string) {
       return "<li>" + disclosure(item, label, children, item === first) + "</li>";
     },
   );
-  const header = `<header class="module-heading"><div class="module-label">Module</div>
-<h1><span>std.</span>${heading[1]}</h1></header>`;
+  const header = moduleHeading("Module", `<span>std.</span>${heading[1]}`);
   return { body: header + intro + content, outline: tree };
+}
+
+function moduleHeading(label: string, title: string) {
+  return `<header class="module-heading"><div class="module-label">${label}</div>
+<h1>${title}</h1></header>`;
 }

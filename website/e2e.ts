@@ -100,6 +100,46 @@ async function openPage(
 }
 
 try {
+  await step("std names share a column and stack above summaries on phones", async () => {
+    for (const path of ["std/index.html", "std/crypto.html", "std/prelude.html"]) {
+      for (const colorScheme of ["light", "dark"] as const) {
+        const { page } = await openPage(path, { width: 1440, colorScheme });
+        await page.evaluate(() => document.fonts.ready.then(() => true));
+        const rows = page.locator(".std-doc .entries > li:has(.summary)");
+        assert.ok((await rows.count()) > 1, path);
+        const offsets = await rows.evaluateAll((items) =>
+          items.map((item) => item.querySelector(".summary")!.getBoundingClientRect().left),
+        );
+        assert.equal(new Set(offsets).size, 1, path);
+        const name = rows.first().locator(":scope > a");
+        const summary = rows.first().locator(".summary");
+        assert.ok(offsets[0]! > (await name.boundingBox())!.x);
+        await page.setViewportSize({ width: 390, height: 800 });
+        const label = (await name.boundingBox())!;
+        const description = (await summary.boundingBox())!;
+        assert.equal(label.x, description.x, path);
+        assert.ok(description.y >= label.y + label.height, path);
+        await page.context().close();
+      }
+    }
+  });
+  await step("guide and spec share the site's local prose and code faces", async () => {
+    for (const path of ["guide/learn-in-10-minutes.html", "spec/08-data-and-enums.html"]) {
+      const { page } = await openPage(path);
+      for (const [selector, family] of [
+        ["body", "Inter"],
+        ["h1", "Inter"],
+        ["article code", "DM Mono"],
+      ] as const) {
+        const face = await page
+          .locator(selector)
+          .first()
+          .evaluate((el) => getComputedStyle(el).fontFamily.split(",")[0]?.replaceAll('"', ""));
+        assert.equal(face, family, path);
+      }
+      await page.context().close();
+    }
+  });
   await step("a large trait keeps its declaration visible while its methods toggle", async () => {
     const { page } = await openPage("std/iter.html#Iterator");
     const signature = page
@@ -135,7 +175,7 @@ try {
       }
       return names;
     });
-    assert.ok(loaded.includes("Std Inter") && loaded.includes("DM Mono"));
+    assert.ok(loaded.includes("Inter") && loaded.includes("DM Mono"));
     assert.ok(await list.locator(".sig + .code-actions .copy-button").isVisible());
     assert.equal(await list.locator(".method-tools span").innerText(), String(count));
     const outline = page.locator(".outline-type").first();

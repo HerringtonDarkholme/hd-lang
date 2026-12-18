@@ -5,7 +5,7 @@
 // Every URL in the output is relative, so it works at any base path.
 
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, rm } from "node:fs/promises";
+import { copyFile, cp, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -54,6 +54,7 @@ async function copyStatic(outDir: string): Promise<void> {
   }
   await rm(outDir, { recursive: true, force: true });
   await mkdir(join(outDir, "assets"), { recursive: true });
+  await cp(join(playground, "../assets/fonts"), join(outDir, "assets/fonts"), { recursive: true });
   await copyFile(join(playground, "index.html"), join(outDir, "index.html"));
   // Next to worker.js, which loads it relative to its own URL.
   await copyFile(COMPILER_WASM, join(outDir, "assets", "hd_web.wasm"));

@@ -1,6 +1,6 @@
 /*
  * hd-lang site styles, the "Orbit" design: the logo's mint and rose on deep
- * ink, Outfit for display type over Inter and JetBrains Mono, hairline panels,
+ * ink, Inter for text and DM Mono for code, hairline panels,
  * and a quiet glow kept for the brand moments. Colors are tokens on :root.
  * Each holds a light and a dark value through light-dark(), so the page
  * follows prefers-color-scheme until the theme toggle sets data-theme on
@@ -82,10 +82,6 @@
   --radius: 12px;
   --control-radius: 10px;
   --code-pad-x: 18px;
-  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Outfit", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono:
-    "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 
 :root[data-theme="light"] {
@@ -3401,36 +3397,49 @@ body.repl-open .repl-toggle {
   font-weight: 600;
   margin-top: 2rem;
 }
+/* Share a name track across the whole list, including re-exports. */
+.std-doc:has(> .entries) {
+  display: grid;
+  grid-template-columns: fit-content(34%) minmax(0, 1fr);
+  column-gap: 1.5rem;
+}
+.std-doc:has(> .entries) > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
 .std-doc .entries {
+  display: grid;
+  grid-template-columns: subgrid;
   list-style: none;
   padding: 0;
+  border-top: 1px solid var(--border);
 }
-.std-doc .entries li {
+.std-doc .entries > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
   border-bottom: 1px solid var(--border);
-  padding: 0.55rem 0;
+  padding: 1rem 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.std-doc .summary {
-  margin-left: 0.75rem;
+.std-doc .entries > li > a code {
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: 600 14px/1.6 var(--font-mono);
+  white-space: normal;
+}
+@media (max-width: 640px) {
+  .std-doc:has(> .entries) { grid-template-columns: minmax(0, 1fr); }
+  .std-doc .entries > li { row-gap: 4px; }
 }
 .std-outline .outline-title {
   font-weight: 600;
 }
 .std-outline .outline-group {
   margin: 1rem 0 0.3rem;
-}
-
-/* Latin subsets from @fontsource-variable/inter 5.3.2 and
-   @fontsource/dm-mono 5.3.1. Licenses ship alongside the fonts. */
-@font-face {
-  font-family: "Std Inter";
-  src: url("fonts/inter-latin.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: "DM Mono";
-  src: url("fonts/dm-mono-latin.woff2") format("woff2");
-  font-display: swap;
 }
 
 .std-page {
@@ -3451,9 +3460,6 @@ body.repl-open .repl-toggle {
   --hl-keyword: light-dark(#94509f, #e3a0ea);
   --hl-function: light-dark(#265fae, #88baff);
   --hl-type: light-dark(#007c71, #62d6bd);
-  --font-body: "Std Inter", system-ui, sans-serif;
-  --font-display: var(--font-body);
-  --font-mono: "DM Mono", ui-monospace, monospace;
   --sidebar-width: clamp(218px, 18.5vw, 290px);
   --toc-width: 220px;
   --measure: 820px;
@@ -3551,7 +3557,7 @@ body.repl-open .repl-toggle {
   gap: 10px;
   align-items: baseline;
 }
-.std-doc .item > h2 { margin: 28px 0 12px; font-size: 28px; font-weight: 700; letter-spacing: -1px; }
+.std-doc > h2, .std-doc .item > h2 { margin: 28px 0 12px; font-size: 28px; font-weight: 700; letter-spacing: -1px; }
 .std-doc .item > h2 .kind { color: var(--accent); font: 17px var(--font-mono); letter-spacing: 0; margin: 0; }
 .std-doc .item > h2 .anchor { color: var(--heading); min-width: 0; }
 .std-doc .item > h2 code { font: inherit; padding: 0; background: none; }
