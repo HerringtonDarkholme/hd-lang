@@ -2779,13 +2779,30 @@ pub fn encode_docs(items: &[Item]) -> Vec<u8> {
 /// Encodes items and exports: entry-local tables, then the records. The
 /// bytes depend only on content: items in their given (module, source)
 /// order, exports sorted by (module, name).
-pub fn encode_items(names: &Names<'_>, items: &[Item], exports: &[Export]) -> StageResult<Vec<u8>> {
+pub fn encode_items<'a>(
+    names: &Names<'_>,
+    items: impl IntoIterator<Item = &'a Item>,
+    exports: &[Export],
+) -> StageResult<Vec<u8>> {
+    encode_records(names, items, exports.iter().collect())
+}
+
+// Like rustc_metadata's encoder, write records from borrowed declarations.
+// cost: one visit per selected item, plus the existing export sort. Emit
+// the count with the finished index so a filtered view needs no prepass.
+fn encode_records<'a>(
+    names: &Names<'_>,
+    items: impl IntoIterator<Item = &'a Item>,
+    mut ex: Vec<&Export>,
+) -> StageResult<Vec<u8>> {
     let mut t = TableWriter::new(names.pool, names.paths, names.syms);
     // The records, each at an offset the index names, so one decodes alone.
     let mut body = Writer::default();
     let mut index = Writer::default();
-    index.len_of(items);
+    let mut count = 0_u32;
     for it in items {
+        // Each record occupies at least one byte in the u32-offset blob.
+        count += 1;
         index.u32(t.def(it.def));
         index.u32(u32::try_from(body.bytes.len()).expect("blob"));
         index.u8(impl_tag(it));
@@ -2798,9 +2815,6 @@ pub fn encode_items(names: &Names<'_>, items: &[Item], exports: &[Export]) -> St
         put_item(&mut body, &mut t, it)?;
     }
     let mut w = Writer::default();
-    w.bytes.extend_from_slice(&index.bytes);
-    w.blob(&body.bytes);
-    let mut ex: Vec<&Export> = exports.iter().collect();
     ex.sort_stable_by(|a, b| {
         (a.module.as_str(), names.text(a.name)).cmp(&(b.module.as_str(), names.text(b.name)))
     });
@@ -2813,6 +2827,9 @@ pub fn encode_items(names: &Names<'_>, items: &[Item], exports: &[Export]) -> St
     }
     let mut out = Writer::default();
     t.write(&mut out);
+    out.u32(count);
+    out.bytes.extend_from_slice(&index.bytes);
+    out.blob(&body.bytes);
     out.bytes.extend_from_slice(&w.bytes);
     Ok(out.bytes)
 }
@@ -3233,25 +3250,23 @@ pub fn deep_hash(api_hash: Hash128, mentions: &[(String, Hash128)]) -> Hash128 {
 /// re-exporter's [`named_values`] units.
 /// `items` are what a dependent reads, without the impls of private
 /// types, as `api_hash` covers them. Cost: one encoding of `items`.
-pub fn transitive_hash(
+pub fn transitive_hash<'a>(
     names: &Names<'_>,
-    items: &[Item],
+    items: impl IntoIterator<Item = &'a Item>,
     exports: &[Export],
     module_uses: &[(String, String, String)],
 ) -> StageResult<Hash128> {
-    let reached: Vec<Item> = items
-        .iter()
-        .filter(|i| !matches!(i.data, ItemData::Fn(..) | ItemData::Binding(_)))
-        .cloned()
-        .collect();
-    let own: hd_base::HashSet<DefId> = items.iter().map(|i| i.def).collect();
-    let reexports: Vec<Export> = exports
-        .iter()
-        .filter(|e| !own.contains(&e.def))
-        .cloned()
-        .collect();
+    let mut own = hd_base::HashSet::default();
+    let mut reached = Vec::new();
+    for item in items {
+        own.insert(item.def);
+        if !matches!(item.data, ItemData::Fn(..) | ItemData::Binding(_)) {
+            reached.push(item);
+        }
+    }
+    let reexports = exports.iter().filter(|e| !own.contains(&e.def)).collect();
     let mut k = StableHasher::new("iface-transitive");
-    k.bytes(&encode_items(names, &reached, &reexports)?);
+    k.bytes(&encode_records(names, reached, reexports)?);
     k.bytes(&encode_module_uses(module_uses));
     Ok(k.finish())
 }
@@ -3264,7 +3279,7 @@ pub fn transitive_hash(
 /// cannot name one, since only `exports` bind names. Cost: one pass over
 /// the kept headers' types, each type once.
 #[must_use]
-pub fn interface_items(pool: &InternPool, items: &[Item]) -> Vec<Item> {
+pub fn interface_items(pool: &InternPool, mut items: Vec<Item>) -> Vec<Item> {
     let by_def: HashMap<DefId, usize> = items
         .iter()
         .enumerate()
@@ -3302,12 +3317,11 @@ pub fn interface_items(pool: &InternPool, items: &[Item]) -> Vec<Item> {
             }
         }
     }
+    // Compact the caller's vector in source order. Each item has one
+    // keep bit at its original index, including private dependencies.
+    let mut keep = keep.into_iter();
+    items.retain(|_| keep.next() == Some(true));
     items
-        .iter()
-        .zip(keep)
-        .filter(|&(_, k)| k)
-        .map(|(it, _)| it.clone())
-        .collect()
 }
 
 /// The impls among `all` (a unit's items) whose target or trait is a
@@ -4307,6 +4321,30 @@ mod tests {
             true,
             ItemData::Struct(Vec::new(), TypeAttrs::default()),
         )
+    }
+
+    #[test]
+    fn interface_selection_moves_kept_headers_in_source_order() {
+        let pool = InternPool::new();
+        for width in [1, 64, 1024] {
+            let mut items = Vec::new();
+            let mut expected = Vec::new();
+            for i in 1..=width {
+                let mut item = indexed_item(hd_base::DefId::from_raw(i), i);
+                item.public = i % 3 != 1;
+                item.generics.push(Generic::plain(item.name));
+                if item.public {
+                    expected.push((item.def, item.generics.as_ptr()));
+                }
+                items.push(item);
+            }
+            let kept = super::interface_items(&pool, items);
+            assert_eq!(kept.len(), expected.len());
+            for (item, (def, params)) in kept.iter().zip(expected) {
+                assert_eq!(item.def, def);
+                assert_eq!(item.generics.as_ptr(), params);
+            }
+        }
     }
 
     fn indexed_unit(unit: &str, items: super::Items) -> super::UnitIface {
