@@ -729,8 +729,11 @@ jobs:
   # build writes none.
   package:
     name: Crate packages
-    needs: host-scope
-    if: needs.host-scope.outputs.packages == 'true'
+    needs: [host-scope, build]
+    # Scheduled coverage skips Build. Keep running the package check there.
+    if: >-
+      !cancelled() && needs.host-scope.outputs.packages == 'true' &&
+      (needs.build.result == 'success' || github.event_name == 'schedule')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -774,7 +777,23 @@ jobs:
             echo "::warning::sccache did not start; building without it"
           fi
 
+      # A second release compiler took 249 s in run 50333168106.
+      # Only reuse the tools SDK. The packages still build in isolation.
+      - name: Fetch the build
+        if: github.event_name != 'schedule'
+        uses: actions/download-artifact@v8
+        with:
+          name: release-build
+          path: target
+
+      - name: Unpack the repository tools compiler
+        if: github.event_name != 'schedule'
+        run: |
+          zstd -dc target/ci-build.tar.zst | tar -xf - target/tools
+          echo "$PWD/target/tools" >> "$GITHUB_PATH"
+
       - name: Build the repository tools compiler
+        if: github.event_name == 'schedule'
         shell: bash
         run: |
           cargo build -j 2 --release --locked -p hd_command --features wasmtime
