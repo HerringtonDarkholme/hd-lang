@@ -245,6 +245,9 @@ pub fn command(args: &[OsString]) -> ExitCode {
         Ok(u) => u,
         Err(e) => return report.rep.fail(&e),
     };
+    // cost: keep the first build's interfaces across the workspace.
+    // Each program still checks its own keys and runs its own cases.
+    let reuse = (units.len() > 1).then(hd_driver::Reuse::default);
     for (root, file, member, alone) in units {
         if let Err(code) = test_one(
             &root,
@@ -252,6 +255,7 @@ pub fn command(args: &[OsString]) -> ExitCode {
             member.as_deref(),
             alone,
             &o,
+            reuse.as_ref(),
             &mut report,
         ) {
             return code;
@@ -647,6 +651,7 @@ fn test_one(
     member: Option<&str>,
     alone: bool,
     o: &Options,
+    reuse: Option<&hd_driver::Reuse>,
     report: &mut Report,
 ) -> Result<(), ExitCode> {
     let rep = &mut report.rep;
@@ -691,7 +696,14 @@ fn test_one(
     let prep = if let Some(prep) = hit {
         prep
     } else {
-        let prep = prepare(&mut program, (root, file, member), o, &store, &mut stamps);
+        let prep = prepare(
+            &mut program,
+            (root, file, member),
+            o,
+            &store,
+            &mut stamps,
+            reuse,
+        );
         if let Some((key, client)) = stored
             && !prep.diags.iter().any(report::Diag::is_error)
             && let Some(bytes) = encode_prepared(&prep)
@@ -742,7 +754,14 @@ fn test_one(
             return Vec::new();
         };
         let mut stamps = affected::Stamps::at(root, again.single_file);
-        let fresh = prepare(&mut again, (root, file, member), o, &store, &mut stamps);
+        let fresh = prepare(
+            &mut again,
+            (root, file, member),
+            o,
+            &store,
+            &mut stamps,
+            reuse,
+        );
         fresh
             .built
             .into_iter()
@@ -1146,6 +1165,7 @@ fn prepare(
     o: &Options,
     store: &dyn hd_cache::CacheStore,
     stamps: &mut affected::Stamps,
+    reuse: Option<&hd_driver::Reuse>,
 ) -> Prepared {
     // `cli.test.tasks.no-tests`: a task or an executable's entry module
     // without a `tests:` block gets no test build.
@@ -1215,7 +1235,9 @@ fn prepare(
     };
     let pipeline = crate::Pipeline::of(o.engine, o.release);
     // Each case runs in its chunk's program (§19.1).
+    let local = hd_driver::Reuse::default();
     let mut packages = hd_driver::Packages {
+        reuse: reuse.or_else(|| (specs.len() > 1).then_some(&local)),
         target: pipeline.target,
         level: pipeline.level,
         features: pipeline.features,
@@ -2433,7 +2455,14 @@ mod stored_build_tests {
                 stored_build(&load(), (None, None, false), &o, &store).expect("a key");
             assert!(key.read(&store, client).is_none(), "{n}: cold");
             let mut stamps = affected::Stamps::at(&dir, false);
-            let prep = prepare(&mut load(), (&dir, None, None), &o, &store, &mut stamps);
+            let prep = prepare(
+                &mut load(),
+                (&dir, None, None),
+                &o,
+                &store,
+                &mut stamps,
+                None,
+            );
             assert!(store.gets() > n, "{n}: the build looks up");
             assert_eq!(
                 prep.selected.len(),
@@ -2479,7 +2508,14 @@ mod stored_build_tests {
         let (key, client) = stored_build(&load(), at, &o, &store).expect("a key");
         assert!(key.read(&store, client).is_none(), "cold");
         let mut stamps = affected::Stamps::at(&dir, true);
-        let prep = prepare(&mut load(), (&dir, at.0, None), &o, &store, &mut stamps);
+        let prep = prepare(
+            &mut load(),
+            (&dir, at.0, None),
+            &o,
+            &store,
+            &mut stamps,
+            None,
+        );
         assert!(store.gets() > 3, "the build looks up");
         assert_eq!(prep.selected.len(), 1);
         let bytes = encode_prepared(&prep).expect("encodes");

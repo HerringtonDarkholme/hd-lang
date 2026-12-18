@@ -2814,12 +2814,30 @@ pub struct Session {
 /// unchanged, so it neither reads nor decodes the entry again. Later
 /// builds only read it.
 ///
-/// Cost: one map insert per unit in the filling build. A reading build
+/// Cost: one map insert and a copy of the encoded interface and header
+/// per unit in the filling build. Later builds share the interface bytes
+/// for publication and replay findings under the full header key. A reading build
 /// pays a key and a map probe per unit, in place of the entry read, its
 /// checksum and the decode. Its counters count no `iface` or `reads`
 /// lookup for a reused unit.
 #[derive(Default)]
-pub struct Reuse(OnceLock<Reused>);
+pub struct Reuse {
+    snapshot: OnceLock<Reused>,
+    allow_package_result: bool,
+}
+
+impl Reuse {
+    /// A CLI check only needs the stored package result on a hit. Leave
+    /// the snapshot empty until a member actually needs a build. Callers
+    /// that require a full Output keep the default behavior.
+    #[must_use]
+    pub fn for_checks() -> Self {
+        Self {
+            allow_package_result: true,
+            ..Self::default()
+        }
+    }
+}
 
 /// A table [`result_key`] discovered and stamped, with the texts the
 /// stamps were read from, so the build keys each file by the text it
@@ -2848,6 +2866,10 @@ struct ReusedIface {
     reads: Vec<(String, bool)>,
     key: Hash128,
     iface: Arc<UnitIface>,
+    encoded: Arc<[u8]>,
+    /// Header findings and use diagnostics have a stricter key than the
+    /// interface (in particular, body-only uses can change).
+    header: Option<(Hash128, [Vec<u8>; 2])>,
     diags: IfaceDiags,
     mentions: Vec<(String, Hash128)>,
 }
@@ -3524,7 +3546,7 @@ fn build_packages_inner(
     let pipeline = planner.key();
     // A build that reads a filled `Reuse` names its items through the
     // filling build's interners.
-    let reused = packages.reuse.and_then(|r| r.0.get());
+    let reused = packages.reuse.and_then(|r| r.snapshot.get());
     let (pool, paths, syms, known) = if let Some(r) = reused {
         (
             Arc::clone(&r.pool),
@@ -3866,7 +3888,7 @@ fn run_output(
 ) -> Output {
     run.stop_source_error();
     if let (Some(reuse), Some(left)) = (packages.reuse, &run.reusing) {
-        let _ = reuse.0.set(Reused {
+        let _ = reuse.snapshot.set(Reused {
             pool: Arc::clone(&run.pool),
             paths: Arc::clone(&run.paths),
             syms: Arc::clone(&run.syms),
@@ -5995,6 +6017,7 @@ impl Run<'_> {
         if !kept.mentions.iter().all(same_deep) {
             return false;
         }
+        self.rows.promote_iface(fi, own, kept.key, &kept.encoded);
         let iface = &kept.iface;
         {
             let mut seen = lock(&self.reused_records);
@@ -6026,12 +6049,17 @@ impl Run<'_> {
         let Some(iface) = self.iface_of(self.table.units[fi].id) else {
             return;
         };
+        let Some(encoded) = self.rows.keep_iface(&self.table, fi) else {
+            return;
+        };
         lock(left).insert(
             own,
             ReusedIface {
                 reads,
                 key,
                 iface,
+                encoded,
+                header: None,
                 diags,
                 mentions: mentions.to_vec(),
             },
@@ -7011,11 +7039,12 @@ impl Run<'_> {
         // Its uses' diagnostics read its own uses, which a body-only use
         // edit changes and no interface hash sees (`reads_key`), and the
         // private names of the units they reach.
+        let identity = self.reads_key(fi);
         let own_hash = {
             let mut k = hd_base::StableHasher::new("hdr-own");
             k.hash(own.deep_hash);
             k.hash(own.heads_hash);
-            k.hash(self.reads_key(fi));
+            k.hash(identity);
             k.hash(digest.names);
             if let Some(fuel) = test_fuel {
                 k.u64(fuel);
@@ -7032,11 +7061,23 @@ impl Run<'_> {
         // A unit with a module that does not parse is checked every
         // run and never stored (`unit_iface`, #310).
         let parses = self.unit_parses(fi);
-        // The unit's row first: an unchanged unit reads no entry.
+        // A different root or test role can have no disk row yet. Replay
+        // only under the full header key, with the current item's anchors.
+        if parses
+            && let Some(kept) = self.reused.and_then(|r| r.ifaces.get(&identity))
+            && Arc::ptr_eq(&own, &kept.iface)
+            && let Some((saved, sections)) = &kept.header
+            && *saved == key
+            && self.header_hit(fi, &own, sections)
+        {
+            self.rows.record_header(fi, key, sections);
+            return;
+        }
         if parses
             && let Some(sections) = self.rows.header(&self.table, fi, key)
             && self.header_hit(fi, &own, &sections)
         {
+            self.leave_header(identity, key, &sections);
             return;
         }
         self.computed(Stage::HeaderCheck);
@@ -7109,6 +7150,7 @@ impl Run<'_> {
         let bytes = encode_header_findings(&findings, &index);
         if parses {
             self.rows.record_header(fi, key, &[&bytes, &uses]);
+            self.leave_header(identity, key, &[&bytes, &uses]);
         }
         self.keep_input(
             unit.modules[0].idx(),
@@ -7118,14 +7160,25 @@ impl Run<'_> {
         self.emit_findings(&findings);
     }
 
+    /// Only the first run fills the snapshot. Copy the two validated
+    /// sections once, without pinning their entire source-set record.
+    fn leave_header(&self, identity: Hash128, key: Hash128, sections: &[impl AsRef<[u8]>]) {
+        if let Some(left) = &self.reusing
+            && let Some(kept) = lock(left).get_mut(&identity)
+            && let [found, uses] = sections
+        {
+            kept.header = Some((key, [found.as_ref().to_vec(), uses.as_ref().to_vec()]));
+        }
+    }
+
     /// Replays unit `fi`'s stored header findings, the sections of its
     /// `graph` entry or of its row. Whether they decoded.
-    fn header_hit(&self, fi: usize, own: &UnitIface, sections: &[CacheSection]) -> bool {
+    fn header_hit(&self, fi: usize, own: &UnitIface, sections: &[impl AsRef<[u8]>]) -> bool {
         let (Some(found), Some(uses)) = (
             sections
                 .first()
-                .and_then(|b| decode_header_findings(b, &own.items)),
-            sections.get(1).and_then(|b| decode_iface_diags(b)),
+                .and_then(|b| decode_header_findings(b.as_ref(), &own.items)),
+            sections.get(1).and_then(|b| decode_iface_diags(b.as_ref())),
         ) else {
             return false;
         };
@@ -7135,7 +7188,12 @@ impl Run<'_> {
         self.keep_input(
             self.table.units[fi].modules[0].idx(),
             |e| &mut e.header,
-            || sections.iter().map(|section| section.to_vec()).collect(),
+            || {
+                sections
+                    .iter()
+                    .map(|section| section.as_ref().to_vec())
+                    .collect()
+            },
         );
         true
     }

@@ -79,7 +79,7 @@ pub(crate) fn key(
         // tables outlives the run.
         && (caller || !packages.c_tables)
         && packages.session.is_none()
-        && packages.reuse.is_none()
+        && packages.reuse.is_none_or(|reuse| reuse.allow_package_result)
         && packages.inputs_from.is_none()
         && packages.failed_inputs.is_empty()
         && packages.body_fuel.is_none()

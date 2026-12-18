@@ -3,7 +3,7 @@
 //! row again, and builds what a build without it builds. A unit whose key
 //! moved is built as usual.
 
-use hd_cache::MemoryStore;
+use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_driver::{Executor, Goal, Host, Output, Packages, Reuse, build_packages};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -34,7 +34,8 @@ fn a_program_build_takes_the_interfaces_its_check_build_left() {
     let check = build(MAIN, &store, &Goal::CheckTests, Some(&reuse));
     assert!(!check.diags.has_errors(), "{}", check.render());
     let reused = build(MAIN, &store, &program(), Some(&reuse));
-    let fresh = build(MAIN, &store, &program(), None);
+    let separate = MemoryStore::default();
+    let fresh = build(MAIN, &separate, &program(), None);
     assert!(fresh.wasm.is_some(), "{}", fresh.render());
     assert_eq!(reused.wasm, fresh.wasm);
     assert_eq!(reused.render(), fresh.render());
@@ -42,12 +43,82 @@ fn a_program_build_takes_the_interfaces_its_check_build_left() {
     // not read: without the reuse, it builds every interface.
     assert!(reused.counters.ifaces_built.is_empty());
     assert!(!fresh.counters.ifaces_built.is_empty());
+    assert!(fresh.counters.computed("HeaderCheck") > 0);
+    assert_eq!(reused.counters.computed("HeaderCheck"), 0);
+    // A later command must see the full program-role record even though
+    // the reused build took its interfaces from the test role.
+    let warm = build(MAIN, &store, &program(), None);
+    assert!(warm.counters.ifaces_built.is_empty());
+    assert_eq!(warm.wasm, fresh.wasm);
     // What the program build decoded is its own count, not the check's.
     assert!(
         reused.counters.iface_records <= fresh.counters.iface_records,
         "{} > {}",
         reused.counters.iface_records,
         fresh.counters.iface_records
+    );
+}
+
+#[test]
+fn reused_roles_publish_the_same_records_cold_and_after_an_edit() {
+    let shared = MemoryStore::default();
+    let separate = MemoryStore::default();
+    let edited = MAIN.replace("-> i32:\n    41", "-> i64:\n    41");
+    for text in [MAIN, edited.as_str(), MAIN] {
+        let reuse = Reuse::for_checks();
+        // A named set is eligible for the whole-package result, like
+        // each member on disk. Compare that entry as well as unit rows.
+        let mut src = MemorySources::named("workspace-role");
+        src.insert("main.hd", text);
+        let check = |store: &MemoryStore, goal: &Goal, reuse| {
+            let host = hd_testkit::serial_host(&src, store);
+            let packages = Packages {
+                reuse,
+                ..Packages::default()
+            };
+            build_packages(&host, "app", &packages, goal)
+        };
+        let replay = Reuse::for_checks();
+
+        for goal in [Goal::Analyze, Goal::CheckTests] {
+            let a = check(&shared, &goal, Some(&reuse));
+            let b = check(&separate, &goal, None);
+            assert!(!b.diags.has_errors(), "{}", b.render());
+            assert_eq!(a.render(), b.render());
+            assert_eq!(a.counters.hit("package"), b.counters.hit("package"));
+            assert_eq!(
+                check(&shared, &goal, Some(&replay)).counters.hit("package"),
+                1
+            );
+            if matches!(goal, Goal::CheckTests) {
+                assert!(a.counters.ifaces_built.is_empty());
+            }
+            for (source, other) in [(&shared, &separate), (&separate, &shared)] {
+                for (kind, key) in source.drain_new() {
+                    if kind == EntryKind::Depfiles {
+                        assert!(
+                            source.get(kind, &key) == other.get(kind, &key),
+                            "{goal:?} {key:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    // A caller requesting a full Output must bypass the package hit.
+    let mut src = MemorySources::named("workspace-role");
+    src.insert("main.hd", MAIN);
+    let host = hd_testkit::serial_host(&src, &separate);
+    let full = Reuse::default();
+    let packages = Packages {
+        reuse: Some(&full),
+        ..Packages::default()
+    };
+    assert_eq!(
+        build_packages(&host, "app", &packages, &Goal::Analyze)
+            .counters
+            .hit("package"),
+        0
     );
 }
 

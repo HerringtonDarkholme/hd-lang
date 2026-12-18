@@ -89,6 +89,21 @@ struct Phase {
     published: AtomicBool,
 }
 
+/// Only rows promoted from another build need shared ownership.
+enum Encoded {
+    Fresh(Vec<u8>),
+    Shared(Arc<[u8]>),
+}
+
+impl AsRef<[u8]> for Encoded {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::Fresh(bytes) => bytes,
+            Self::Shared(bytes) => bytes,
+        }
+    }
+}
+
 /// Module, interface and header rows, indexed once by their source set.
 pub(crate) struct Rows<'a> {
     store: &'a dyn CacheStore,
@@ -97,7 +112,7 @@ pub(crate) struct Rows<'a> {
     packages: Vec<Vec<usize>>,
     modules: usize,
     units: usize,
-    made: Vec<OnceLock<(Hash128, Hash128, Vec<u8>)>>,
+    made: Vec<OnceLock<(Hash128, Hash128, Encoded)>>,
     found: Vec<OnceLock<Option<usize>>>,
 }
 
@@ -214,7 +229,7 @@ impl<'a> Rows<'a> {
     fn write(&self, index: usize, key: Hash128, source: Hash128, encode: impl FnOnce(&mut Writer)) {
         let mut w = Writer::default();
         encode(&mut w);
-        let _ = self.made[index].set((key, source, w.bytes));
+        let _ = self.made[index].set((key, source, Encoded::Fresh(w.bytes)));
     }
 
     pub(crate) fn get(
@@ -278,6 +293,23 @@ impl<'a> Rows<'a> {
         (sections.len() == 11).then_some((row.3, sections))
     }
 
+    /// Keep the validated row from the filling build, including its read
+    /// list. A later root can have a different source-set record.
+    pub(crate) fn keep_iface(&self, table: &ModuleTable, u: usize) -> Option<Arc<[u8]>> {
+        let index = self.modules + u;
+        if let Some((_, _, bytes)) = self.made[index].get() {
+            return Some(Arc::from(bytes.as_ref()));
+        }
+        let (old, at) = self.row(table, index)?;
+        Some(Arc::from(&old.bytes[old.rows[at].4.clone()]))
+    }
+
+    /// Like rustc query cache promotion, publish a reused answer just as
+    /// a fresh build would. Share the encoding until this run publishes.
+    pub(crate) fn promote_iface(&self, u: usize, own: Hash128, key: Hash128, bytes: &Arc<[u8]>) {
+        let _ = self.made[self.modules + u].set((own, key, Encoded::Shared(Arc::clone(bytes))));
+    }
+
     pub(crate) fn header(
         &self,
         table: &ModuleTable,
@@ -339,9 +371,9 @@ impl<'a> Rows<'a> {
                 kept[at] = true;
             }
             if let Some((key, source, sections)) = self.made[index].get() {
-                changed |=
-                    prior.is_none_or(|(r, _)| (r.2, r.3) != (*key, *source) || r.4 != sections);
-                rows.push((kind, path, *key, *source, sections));
+                changed |= prior
+                    .is_none_or(|(r, _)| (r.2, r.3) != (*key, *source) || r.4 != sections.as_ref());
+                rows.push((kind, path, *key, *source, sections.as_ref()));
             } else if let Some((r, _)) = prior {
                 rows.push(r);
             }
