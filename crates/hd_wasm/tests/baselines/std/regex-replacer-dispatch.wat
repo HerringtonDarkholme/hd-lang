@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Regex.first_literal_at" (func $"impl Regex.first_literal_at" (param i32 i32 i32 i32) (result i64)))
-  (import "fixture" "Replacer.no_expansion[std.rt_tests.stage_case.callback#closure1]" (func $"Replacer.no_expansion[std.rt_tests.stage_case.callback#closure1]" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Regex.take" (func $"impl Regex.take" (param i32 i32 i32 i32 i64) (result i32)))
   (import "fixture" "locate" (func $locate (param i32 i32) (result i32)))
@@ -18,7 +17,7 @@
   (import "fixture" "impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (func $"impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "impl Replacer for string.no_expansion" (func $"impl Replacer for string.no_expansion" (param i32) (result i32 i32)))
   (import "fixture" "expand_append" (func $expand_append (param i32 i32 i32)))
   (import "fixture" "impl Captures.get" (func $"impl Captures.get" (param i32 i32) (result i32 i32 i32 i32)))
@@ -65,7 +64,9 @@
         local.get $t0
         i32.const 8
         i32.add
-        call $"Replacer.no_expansion[std.rt_tests.stage_case.callback#closure1]"
+        drop
+        i32.const 0
+        i32.const 0
         local.set $t1
         local.tee $t6
         if
@@ -750,7 +751,7 @@
           call $rt:release_ref'1
         end
         local.get $t12
-        call $"impl StringBuilder.build"
+        call $"impl ByteBuffer for TextBuffer.take_text"
         local.get $t12
         local.set $t11
         block
@@ -1573,7 +1574,7 @@
             call $rt:release_ref'1
           end
           local.get $t12
-          call $"impl StringBuilder.build"
+          call $"impl ByteBuffer for TextBuffer.take_text"
           local.get $t12
           local.set $t11
           block

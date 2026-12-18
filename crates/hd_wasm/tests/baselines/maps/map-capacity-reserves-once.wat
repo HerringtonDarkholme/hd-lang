@@ -6,7 +6,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]" (param i32 i32) (result i32)))
-  (import "fixture" "copy_bytes" (func $copy_bytes (param i32 i32 i32)))
+  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.index_entry[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.index_entry[string, usize]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -285,7 +285,7 @@
                 local.get $t8
                 local.get $t9
                 local.get $t5
-                call $copy_bytes
+                call $rt:memory_copy/0/0
                 local.get $t4
                 i32.const -2
                 i32.gt_u

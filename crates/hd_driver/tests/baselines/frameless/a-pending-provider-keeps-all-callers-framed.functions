@@ -147,7 +147,6 @@ rt:cancel_enter
 rt:cancel_leave
 rt:cancel_child
 rt:wake_mark
-rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
 rt:pending_cancel
@@ -320,7 +319,6 @@ rt:cancel_enter
 rt:cancel_leave
 rt:cancel_child
 rt:wake_mark
-rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
 rt:pending_cancel
@@ -328,7 +326,6 @@ rt:pending_cancel
 std/rt.cycle/compact#0
 app/main/value#0.poll
 app/main/value#0.drop
-app/main/value#0
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
@@ -445,7 +442,6 @@ rt:pending_cancel
 std/rt.cycle/compact#0
 app/main/value#0.poll
 app/main/value#0.drop
-app/main/value#0
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
 std/rt.checked/free#0

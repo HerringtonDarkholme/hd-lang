@@ -151,8 +151,6 @@ rt:wake_take
 rt:wake_slot
 rt:wake_register
 rt:wake_remove
-rt:wake_link
-rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
 == @build: release
@@ -164,7 +162,6 @@ std/time/sleep#0.poll
 std/time/sleep#0.cancel
 std/time/sleep#0.drop
 std/rt.cycle/scan#0
-app/main/impl Clock for ReadyClock.sleep#0
 std/rt.alloc/init_classes#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0

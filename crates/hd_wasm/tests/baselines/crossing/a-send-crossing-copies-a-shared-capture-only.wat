@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "unique[List[i32]]" (func $"unique[List[i32]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
@@ -76,7 +75,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"unique[List[i32]]"
+    drop
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
@@ -205,7 +204,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"unique[List[i32]]"
+    drop
     local.get $t0
     i32.load $heap offset=48
     local.get $t0

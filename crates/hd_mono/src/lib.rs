@@ -178,6 +178,10 @@ pub trait ProgramEnv: LayoutEnv {
     /// Whether the function is marked `@cold`: each direct call of it goes
     /// through the function table (`annot.inline.cold`).
     fn cold(&self, _def: DefId) -> bool;
+    /// Whether the function is marked `@inline(.Never)` or `@cold`: no
+    /// build copies its body into a caller (`annot.inline.never`), the
+    /// link's leaf and forwarder folds included.
+    fn never_inline(&self, def: DefId) -> bool;
     /// The requirement keys of an instance's row, each the whole trait
     /// value type with its substituted arguments and bindings (`crates/hd_mono/DESIGN.md`
     /// §13.18), in key order (`key_order`, §12.4): the declared keys, and

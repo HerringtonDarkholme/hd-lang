@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "unique[List[i32]]" (func $"unique[List[i32]]" (param i32)))
-  (import "fixture" "unique[string]" (func $"unique[string]" (param i32)))
+  (import "fixture" "unique_string" (func $unique_string (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
@@ -101,7 +101,7 @@
       local.get $word.0
       local.set $t1
       local.get $t1
-      call $"unique[string]"
+      call $unique_string
       i32.const 0
       local.set $t1
       local.get $word.0

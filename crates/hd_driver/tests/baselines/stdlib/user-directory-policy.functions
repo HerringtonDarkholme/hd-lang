@@ -106,7 +106,6 @@ std/rt.checked/release_known_acyclic#0
 std/path_windows_internal/is_absolute#0
 std/option/impl[T] T?.map#0 [std.path.Path, std.path.Path, std.host.user_directory#closure1]
 std/text/bytes_match#0
-std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, string]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, string]
 std/rt.alloc/allocation_pages#0
@@ -130,7 +129,6 @@ std/rt.checked/release_acyclic#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, string]]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, string]]
 std/rt.alloc/release_value#0 [std.host.HostError]
-std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [Map[string, string]]
 rt:memory_copy/0/0
@@ -207,7 +205,6 @@ std/rt.checked/notify#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.cycle/hold_room#0
 std/console/println#0 [std.path.Path]
 std/rt.checked/counted#0
 std/path_windows_internal/separator#0
@@ -230,7 +227,6 @@ std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, string]]
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, string]]]
-std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [Map[string, string]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1

@@ -324,7 +324,7 @@
 == @build: release
 (module
   (import "fixture" "impl Deserializer for JsonReader.text" (func $"impl Deserializer for JsonReader.text" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl Deserializer for JsonReader.invalid" (func $"impl Deserializer for JsonReader.invalid" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl JsonReader.fail" (func $"impl JsonReader.fail" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl JsonReader.new" (func $"impl JsonReader.new" (param i32 i32 i32 i32 i32 i64 f64 i32)))
@@ -371,7 +371,7 @@
       local.get $t0
       local.get $t1
       local.get $t2
-      call $"impl Deserializer for JsonReader.invalid"
+      call $"impl JsonReader.fail"
       local.set $t8
       local.set $t9
       local.set $t5

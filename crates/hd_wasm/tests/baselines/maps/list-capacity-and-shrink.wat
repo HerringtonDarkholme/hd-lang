@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] Buffer[T].new[string]" (func $"impl[T] Buffer[T].new[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "copy_bytes" (func $copy_bytes (param i32 i32 i32)))
+  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -130,7 +130,7 @@
         local.get $t3
         local.get $t5
         local.get $t2
-        call $copy_bytes
+        call $rt:memory_copy/0/0
         local.get $t4
         i32.load $heap
         local.set $t2

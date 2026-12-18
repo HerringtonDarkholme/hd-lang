@@ -1982,6 +1982,9 @@ pub struct Facts {
     /// direct call of one as [`Func::cold_helper`] lowers a helper's
     /// (`annot.inline.cold`).
     pub cold_insts: BTreeSet<Hash128>,
+    /// The instances of `@inline(.Never)` and `@cold` functions, whose
+    /// calls [`Module::inline_leaves`] keeps (`annot.inline.never`).
+    pub never_insts: BTreeSet<Hash128>,
     /// Whether [`Module::finish`] inlines the count fast paths
     /// ([`crate::Input::inline_counts`]).
     pub inline_counts: bool,
@@ -2198,6 +2201,7 @@ impl Module {
                 cycle_insts: BTreeSet::default(),
                 rt_insts: BTreeSet::default(),
                 cold_insts: BTreeSet::default(),
+                never_insts: BTreeSet::default(),
                 inline_counts: Default::default(),
                 double_add: false,
                 threads: false,
@@ -3257,29 +3261,58 @@ impl Module {
         });
     }
 
-    /// Replaces each call of a leaf that costs no more than the call
-    /// with the leaf's body: a function of no parameters and no locals
-    /// whose body pushes its results with one constant or global read
-    /// each. LLVM's inline cost always inlines such a callee. The TIR
-    /// inliner has run before the backend writes its helpers' calls into
-    /// std (`std.rt.alloc.metadata` from the allocator's fast paths), and
-    /// a release image is compiled without Wasmtime's inliner
+    /// Replaces each call of a callee that costs no more than the call,
+    /// as LLVM's inline cost always inlines such a callee and Binaryen's
+    /// inliner always copies a trivial function:
+    /// - a leaf, a function of no locals whose body pushes its results
+    ///   with one constant or global read each and reads no parameter,
+    ///   becomes that body after the `drop` of the call's arguments: a
+    ///   `Drop` hook with nothing left to do, or `rt.cycle.hold_room`
+    ///   where nothing is collected (#3216);
+    /// - a forwarder, a function of no locals whose body passes its
+    ///   parameters, in order, to leaves that give nothing and then to
+    ///   one last call whose results it gives, becomes a call of that
+    ///   last callee, or of the last of a chain of forwarders: a count
+    ///   shim whose `Drop` hook did nothing (#3216).
+    ///
+    /// The TIR inliner has run before the backend writes its helpers'
+    /// calls into std (`std.rt.alloc.metadata` from the allocator's fast
+    /// paths) and before the link's own passes empty a body, and a
+    /// release image is compiled without Wasmtime's inliner
     /// (`hd_run_wasmtime::precompiled`), so without this such a call
     /// stays a native call and return. The caller takes over the leaf's
     /// static data references, or the data that a folded address names
-    /// would go with the leaf. Cost: one pass over the bodies.
+    /// would go with the leaf. A call goes to a forwarder's callee only
+    /// where both are the same count operation, so the count views read
+    /// the same sites, and never past a runtime helper, which a checked
+    /// build's audit reads by name. A function marked `@inline(.Never)`
+    /// or `@cold` keeps its calls. Cost: one pass over the bodies, and
+    /// each forwarder walks its chain once, at most once per function.
     fn inline_leaves(&mut self) {
         type Leaf = (Vec<Ins>, Vec<DataAddr>, Option<BTreeSet<DataAddr>>);
+        // A body without the returns that close it.
+        let closed = |body: &[Ins]| -> usize {
+            body.len()
+                - (body.iter().rev())
+                    .take_while(|i| matches!(i, Ins::Op(Instruction::Return)))
+                    .count()
+        };
+        // A function marked `@inline(.Never)` or `@cold` keeps its calls
+        // (`annot.inline.never`).
+        let kept = |id: SymId| matches!(&*self.symbols.get(id), Sym::Inst(k) if self.never_insts.contains(k));
         let leaves: hd_base::HashMap<SymId, Leaf> = (0..=u32::MAX)
             .map(SymId)
             .zip(&self.funcs)
             .filter_map(|(id, f)| {
                 let f = f.as_ref()?;
-                let leaf = f.params.is_empty()
-                    && f.locals.is_empty()
+                if kept(id) {
+                    return None;
+                }
+                let body = &f.body[..closed(&f.body)];
+                let leaf = f.locals.is_empty()
                     && f.raw.is_none()
-                    && f.body.len() == f.results.len()
-                    && f.body.iter().all(|i| {
+                    && body.len() == f.results.len()
+                    && body.iter().all(|i| {
                         matches!(
                             i,
                             Ins::GlobalGet(_)
@@ -3292,12 +3325,89 @@ impl Module {
                                 )
                         )
                     });
-                leaf.then(|| (id, (f.body.clone(), f.data_refs.clone(), f.statics.clone())))
+                let copy = std::iter::repeat_n(Ins::Op(Instruction::Drop), f.params.len())
+                    .chain(body.iter().copied())
+                    .collect();
+                leaf.then(|| (id, (copy, f.data_refs.clone(), f.statics.clone())))
             })
             .collect();
-        if leaves.is_empty() {
+        // Each forwarder's last callee. Its empty-typed blocks are only
+        // brackets, as the body has no branch.
+        let forwards: hd_base::HashMap<SymId, SymId> = (0..=u32::MAX)
+            .map(SymId)
+            .zip(&self.funcs)
+            .filter_map(|(id, f)| {
+                let f = f.as_ref()?;
+                if !f.locals.is_empty()
+                    || f.raw.is_some()
+                    || leaves.contains_key(&id)
+                    || kept(id)
+                    || matches!(&*self.symbols.get(id), Sym::Helper(_))
+                {
+                    return None;
+                }
+                let steps: Vec<Ins> = (f.body[..closed(&f.body)].iter())
+                    .filter(|i| {
+                        !matches!(
+                            i,
+                            Ins::Op(
+                                Instruction::Block(wasm_encoder::BlockType::Empty)
+                                    | Instruction::End
+                            )
+                        )
+                    })
+                    .copied()
+                    .collect();
+                let n = f.params.len();
+                if steps.is_empty() || !steps.len().is_multiple_of(n + 1) {
+                    return None;
+                }
+                let mut callees = (steps.chunks(n + 1))
+                    .map(|step| {
+                        match step {
+                        [gets @ .., Ins::Call(callee, _)]
+                            if (gets.iter().enumerate()).all(|(k, g)| {
+                                matches!(g, Ins::Op(Instruction::LocalGet(l)) if *l as usize == k)
+                            }) =>
+                        {
+                            Some(*callee)
+                        }
+                        _ => None,
+                    }
+                    })
+                    .collect::<Option<Vec<SymId>>>()?;
+                let to = callees.pop()?;
+                // Only leaves that give nothing come before: each is `n` drops.
+                (callees.iter())
+                    .all(|c| leaves.get(c).is_some_and(|l| l.0.len() == n))
+                    .then_some((id, to))
+            })
+            .collect();
+        if leaves.is_empty() && forwards.is_empty() {
             return;
         }
+        let action = |id: SymId| crate::views::count_action(&self.symbols.get(id), &self.runtime);
+        // The last function of each forwarder's chain that is its count
+        // operation.
+        let targets: hd_base::HashMap<SymId, SymId> = (forwards.iter())
+            .filter_map(|(&from, &first)| {
+                let mut to = first;
+                let mut last = None;
+                for _ in 0..forwards.len() {
+                    if to == from {
+                        break;
+                    }
+                    if action(from) == action(to) {
+                        last = Some(to);
+                    }
+                    match forwards.get(&to) {
+                        Some(&next) => to = next,
+                        None => break,
+                    }
+                }
+                last.map(|to| (from, to))
+            })
+            .collect();
         #[cfg(debug_assertions)]
         let leaf_holds: hd_base::HashMap<SymId, BTreeSet<Held>> = leaves
             .keys()
@@ -3305,11 +3415,9 @@ impl Module {
             .collect();
         hd_sched::par_each_mut(&mut self.funcs, |_, f| {
             let Some(f) = f else { return };
-            if !f
-                .body
-                .iter()
-                .any(|i| matches!(i, Ins::Call(id, _) if leaves.contains_key(id)))
-            {
+            if !(f.body.iter()).any(
+                |i| matches!(i, Ins::Call(id, _) if leaves.contains_key(id) || targets.contains_key(id)),
+            ) {
                 return;
             }
             // What the caller and the leaves it calls hold together; the
@@ -3324,15 +3432,21 @@ impl Module {
                 }
                 all
             };
-            f.rewrite(Vec::new(), |f, _, ins, out| match ins {
-                Ins::Call(id, _) if let Some((body, refs, statics)) = leaves.get(&id) => {
-                    out.extend_from_slice(body);
-                    f.data_refs.extend_from_slice(refs);
-                    if let (Some(mine), Some(theirs)) = (&mut f.statics, statics) {
-                        mine.extend(theirs);
+            f.rewrite(Vec::new(), |f, _, ins, out| {
+                let ins = match ins {
+                    Ins::Call(id, site) => Ins::Call(targets.get(&id).copied().unwrap_or(id), site),
+                    ins => ins,
+                };
+                match ins {
+                    Ins::Call(id, _) if let Some((body, refs, statics)) = leaves.get(&id) => {
+                        out.extend_from_slice(body);
+                        f.data_refs.extend_from_slice(refs);
+                        if let (Some(mine), Some(theirs)) = (&mut f.statics, statics) {
+                            mine.extend(theirs);
+                        }
                     }
+                    _ => out.push(ins),
                 }
-                _ => out.push(ins),
             });
             f.rebuild_callees();
             #[cfg(debug_assertions)]
@@ -3340,7 +3454,7 @@ impl Module {
                 let after = held(f);
                 let lost: Vec<_> = (before.iter())
                     .filter(|h| !after.contains(h))
-                    .filter(|h| !matches!(h, Held::Function(s) if leaves.contains_key(s)))
+                    .filter(|h| !matches!(h, Held::Function(s) if leaves.contains_key(s) || targets.contains_key(s)))
                     .collect();
                 assert!(
                     lost.is_empty(),

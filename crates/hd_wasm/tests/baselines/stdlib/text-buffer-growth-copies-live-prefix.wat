@@ -2,12 +2,11 @@
 (module
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "hold_room" (func $hold_room (param i32) (result i32)))
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
-  (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
@@ -90,7 +89,8 @@
           i32.eqz
           br_if 0
           local.get $t4
-          call $hold_room
+          drop
+          i32.const 0
           i32.eqz
           if
             local.get $t4
@@ -166,7 +166,7 @@
     call $"impl StringBuilder.push"
     ;; 14 |     out.build()
     local.get $t0
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.get $t0
     ;; 10 |     out := StringBuilder::with_capacity(64)
     if

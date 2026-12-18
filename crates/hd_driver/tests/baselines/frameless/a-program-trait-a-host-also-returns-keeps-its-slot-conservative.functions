@@ -145,8 +145,6 @@ rt:wake_take
 rt:wake_slot
 rt:wake_register
 rt:wake_remove
-rt:wake_link
-rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
 == @build: release

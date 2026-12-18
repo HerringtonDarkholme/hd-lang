@@ -2268,10 +2268,22 @@ references, and open values.
   brainfuck -4.0%, json -1.5%; every changed program shrinks, by 8 to
   34 bytes.
 - **Leaf calls inlined at the link** (`Module::inline_leaves`). A
-  callee of no parameters and no locals whose body is one constant or
-  global read per result costs no more than its call, so every call of
-  it becomes its body, as LLVM's inline cost always inlines such a
-  callee. The TIR inliner runs before the backend writes its helpers'
+  callee of no locals whose body is one constant or global read per
+  result, and reads no parameter, costs no more than its call, so every
+  call of it becomes the drop of its arguments and its body, as LLVM's
+  inline cost always inlines such a callee. A forwarder, a callee of no
+  locals that passes its parameters in order to leaves that give
+  nothing and then to one last call, is a call of that last callee, as
+  Binaryen always copies such a trivial function. A forwarder's call
+  moves only where both callees are the same count operation, so the
+  count views read the same sites, and never past a runtime helper.
+  After the link's passes a `Drop` hook with nothing to do, such as
+  `List[f64]`'s, is such a leaf, its value's release shim a forwarder,
+  and `rt.cycle.hold_room` a constant (#3216). A function marked
+  `@inline(.Never)` or `@cold` keeps its calls (`annot.inline.never`).
+  Measured on `.cwasm` (#3216): a small `List[f64]` built and dropped
+  per iteration 1.22x, a pixel list 1.21x; every one of the 103 programs
+  that changed shrank. The TIR inliner runs before the backend writes its helpers'
   calls into std (`std.rt.alloc.metadata` from `rt:alloc_class` and the
   free fast paths), and a release image compiles without Wasmtime's
   inliner (`hd_run_wasmtime::precompiled`), so those calls would

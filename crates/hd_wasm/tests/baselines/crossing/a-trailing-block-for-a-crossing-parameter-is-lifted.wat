@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "unique[List[string]]" (func $"unique[List[string]]" (param i32)))
+  (import "fixture" "unique_list[string]" (func $"unique_list[string]" (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[u8]" (func $"impl[T] List[T].len[u8]" (param i32) (result i32)))
@@ -123,7 +123,7 @@
       local.get $shared.len
       local.set $shared.buffer.ptr'1
       local.get $shared.buffer.ptr'1
-      call $"unique[List[string]]"
+      call $"unique_list[string]"
       i32.const 0
       local.set $shared.buffer.ptr'1
       local.get $shared.len
@@ -834,7 +834,7 @@
   ;; @helper app/main/run_wire: inlined or removed by this build
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "unique[List[string]]" (func $"unique[List[string]]" (param i32)))
+  (import "fixture" "unique_list[string]" (func $"unique_list[string]" (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
@@ -914,7 +914,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"unique[List[string]]"
+    call $"unique_list[string]"
     local.get $t0
     i32.load $heap offset=48
     local.get $t0
@@ -1114,7 +1114,7 @@
     local.get $t0
     i32.const 96
     i32.add
-    call $"unique[List[string]]"
+    call $"unique_list[string]"
     local.get $t0
     i32.load $heap offset=96
     local.get $t0
