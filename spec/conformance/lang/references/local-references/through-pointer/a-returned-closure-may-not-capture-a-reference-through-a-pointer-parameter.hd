@@ -1,0 +1,8 @@
+# test: a returned closure may not capture a reference made through a pointer parameter
+# Spec 13 Local References: ref.local.pointer-root, ref.local.escape.fn-capture.
+struct Node:
+    v: i32
+
+fn reader(p: *mut Node) -> fn() -> i32:
+    r := &p.v
+    fn() -> i32: *r # diagnostic: local-reference-escapes

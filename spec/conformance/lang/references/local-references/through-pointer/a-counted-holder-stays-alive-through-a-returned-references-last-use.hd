@@ -1,0 +1,29 @@
+# test: a counted holder whose last use comes before a returned reference's last use stays alive until that use
+# Spec 13 Local References: ref.local.pointer-root.
+# expect-stdout: 7
+# expect-stdout: s7
+# expect-stdout: 8
+struct Node:
+    v: i32
+    s: string
+
+struct Holder:
+    n: *Node
+
+impl Holder:
+    fn get(&self) -> &Node:
+        &*self.n
+
+fn churn() -> List[string]:
+    let mut junk: List[string] = []
+    for round in 0..8:
+        junk.push("j".repeat(20 + round))
+    junk
+
+pub fn main() -> void $ Console:
+    hp := box(Holder { n: box(Node { v: 7, s: "s" + "${7}" }) })
+    r := hp.get()
+    junk := churn()
+    println(r.v)
+    println(r.s)
+    println(junk.len())
