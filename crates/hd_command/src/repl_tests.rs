@@ -195,14 +195,14 @@ fn a_session_builds_for_wasmtime_in_the_dev_pipeline() {
     assert_eq!(super::PIPELINE, pipeline);
     let dir = Scratch::new(SCRATCH, &format!("repl-pipeline-{}", unique()));
     let mut program = disk::load_session(&dir).expect("the session's scope");
-    let store = crate::disk_store();
+    let compiler = super::Compiler::new();
     crate::take_built();
     program
         .sources
         .add_synthetic(&hd_project::repl_file(1), "x := +1\n");
     let (wasm, _, diags) = super::build_session(
         &program,
-        &store,
+        &compiler,
         &[],
         1,
         1,
@@ -1257,7 +1257,7 @@ fn long_session(mix: bool) {
                 let start = Instant::now();
                 let (wasm, added, diags) = super::build_session(
                     &repl.program,
-                    &repl.store,
+                    &repl.compiler,
                     &[],
                     repl.next,
                     repl.next,
