@@ -465,20 +465,31 @@ pub fn generated_body(names: &Names<'_>, def: DefId) -> Option<GeneratedBody> {
 }
 
 /// The `Structure` bodies of a derivation over `target` (`crates/hd_mono/DESIGN.md`
-/// §12.3): hidden methods of `owner`, one per `Structure` method and one
+/// §12.3): hidden methods of `owner`, one per requested method and one
 /// per handle the traversals pass. `owner` is the struct or enum
 /// itself for the declaration's `Structure`, which every derivation
 /// without member lines shares, or the derivation for one whose member
 /// lines edit its own `Structure` (`annot.structure.per-derivation`);
 /// `target` is over `owner`'s parameters.
-pub fn derivation(cx: &Cx<'_, '_>, target: &Target, owner: DefId) -> StageResult<Generated> {
+pub fn derivation(
+    cx: &Cx<'_, '_>,
+    target: &Target,
+    owner: DefId,
+    requested: &HashSet<(DefId, DefId)>,
+) -> StageResult<Generated> {
     let names = cx.names;
     let st = names.known.structure;
     let mut out = Generated::default();
     let mut handles = UniqueWorklist::default();
-    for (name, sdef, trait_sig) in structure_methods(cx) {
-        let def = hidden_method(names, owner, &name);
-        let sig = subst_sig(names, &trait_sig, &|p: ParamRef| {
+    // Probe in declaration order, never hash order. Only a requested
+    // traversal seeds the transitive worklist of handle factories.
+    for &(sym, sdef) in &cx.trait_data(st).methods {
+        if !requested.contains(&(owner, sdef)) {
+            continue;
+        }
+        let name = names.text(sym);
+        let def = hidden_method(names, owner, name);
+        let sig = subst_sig(names, cx.method_sig(sdef), &|p: ParamRef| {
             if p.owner == st && p.index == 0 {
                 Some(target.ty)
             } else if p.owner == sdef {
@@ -488,12 +499,12 @@ pub fn derivation(cx: &Cx<'_, '_>, target: &Target, owner: DefId) -> StageResult
             }
         });
         let g = Gen::new(cx, target.ty, def, Handles::Methods(owner));
-        let Some((body, wanted)) = method_body(g, target, &name, &sig)? else {
+        let Some((body, wanted)) = method_body(g, target, name, &sig)? else {
             continue;
         };
         out.items.push(Item::new(
             def,
-            names.syms.intern(&name),
+            sym,
             false,
             ItemData::Method {
                 owner,

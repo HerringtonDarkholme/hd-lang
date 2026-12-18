@@ -894,8 +894,10 @@ type InitSource = (Arc<Body>, Hash128, HashMap<DefId, u32>);
 struct Derived {
     items: Vec<Item>,
     bodies: Vec<Body>,
-    /// The owners whose `Structure` bodies are generated, each once.
-    structures: Vec<DefId>,
+    /// First successful opt-in order, independent of task scheduling.
+    structures: Vec<(DefId, hd_structure::Target)>,
+    owners: HashSet<DefId>,
+    requested: HashSet<(DefId, DefId)>,
 }
 
 /// One derivation opt-in of a module: its item's index, the opt-in, and
@@ -9670,6 +9672,21 @@ impl Run<'_> {
                 found.extend(f);
             }
         }
+        // As in rustc's lazy mono collection, start at actual calls. The
+        // owner is shared across template modules unless its facts differ.
+        // cost: One probe per rewritten call and per protocol method per owner,
+        // then only the requested bodies and their transitive helpers.
+        let gcx = hd_structure::Cx {
+            names: &cx.names,
+            items: cx.lookup,
+            stage: Stage::Body,
+        };
+        for (owner, target) in derived.structures.drain(..) {
+            if let Ok(g) = hd_structure::derivation(&gcx, &target, owner, &derived.requested) {
+                derived.items.extend(g.items);
+                derived.bodies.extend(g.bodies);
+            }
+        }
         // A derived newtype's base type must implement the trait.
         let hcx = hd_check::header::HeaderCx {
             names: cx.names,
@@ -10118,7 +10135,9 @@ impl Run<'_> {
                 let compare = [k.eq, k.partial_ord, k.ord, k.hash].contains(&opt.trait_);
                 if checked.failures.is_empty() && checked.bodies.len() == methods.len() {
                     for template in checked.bodies {
-                        if let Ok((it, b)) = hd_check::derive::instance(tcx, opt, template) {
+                        if let Ok((it, b)) =
+                            hd_check::derive::instance(tcx, opt, template, &mut derived.requested)
+                        {
                             derived.items.push(it);
                             derived.bodies.push(b);
                         }
@@ -10127,12 +10146,11 @@ impl Run<'_> {
                     // per owner (`annot.structure.per-derivation`).
                     let owner = opt.structure_owner();
                     if let Some(facts) = facts
-                        && !derived.structures.contains(&owner)
-                        && let Ok(g) = hd_check::structure::structure_bodies(tcx, opt, facts)
+                        && !derived.owners.contains(&owner)
+                        && let Ok(target) = hd_check::structure::structure_target(tcx, opt, facts)
                     {
-                        derived.structures.push(owner);
-                        derived.items.extend(g.items);
-                        derived.bodies.extend(g.bodies);
+                        derived.owners.insert(owner);
+                        derived.structures.push((owner, target));
                     }
                 }
                 out.extend(

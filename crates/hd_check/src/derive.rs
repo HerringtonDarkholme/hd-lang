@@ -558,6 +558,7 @@ pub fn instance(
     cx: &BodyCx<'_>,
     opt: &OptIn,
     template: TemplateBody<'_>,
+    requested: &mut hd_base::HashSet<(DefId, DefId)>,
 ) -> StageResult<(Item, hd_tir::Body)> {
     let names = &cx.names;
     let pool = names.pool;
@@ -601,6 +602,9 @@ pub fn instance(
             continue;
         }
         let called = ResolvedCallable::new(cx.lookup.item(m))?;
+        // The same rewritten call determines which hidden body is needed.
+        // Another derivation may call different methods on this owner.
+        requested.insert((owner, m));
         let name = names.text(called.item.name);
         // The owner's parameters, then the method's own.
         let mut all = pool.list_items(owner_args).to_vec();

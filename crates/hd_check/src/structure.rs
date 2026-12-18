@@ -41,8 +41,6 @@ use crate::body::BodyCx;
 use crate::derive::{MemberLine, OptIn};
 use crate::facts::{FactSource, FactTarget, check_fact_list, fact_lines};
 
-pub use hd_structure::Generated;
-
 /// The bodies that build the `Facts` a derivation sees, per slot: `None`
 /// where it sees no fact.
 #[derive(Clone, Debug, Default)]
@@ -569,14 +567,10 @@ fn invalid_structure_input() -> NotImplemented {
     )
 }
 
-/// The `Structure` bodies of `opt`, hidden methods of its
-/// `structure_owner`, whose facts `facts` builds. `cx` sees the target's
-/// module and `std.meta`.
-pub fn structure_bodies(
-    cx: &BodyCx<'_>,
-    opt: &OptIn,
-    facts: &FactBodies,
-) -> StageResult<Generated> {
+/// Capture the target in the template's lookup context. The driver
+/// gathers the methods called by every derivation sharing this owner
+/// before generating its traversals and their common handle factories.
+pub fn structure_target(cx: &BodyCx<'_>, opt: &OptIn, facts: &FactBodies) -> StageResult<Target> {
     let names = &cx.names;
     let pool = names.pool;
     let declaration = StructureDecl::new(cx.lookup.item(opt.data))?;
@@ -592,18 +586,12 @@ pub fn structure_bodies(
         opt.target
     };
     let args = AdtArgs::new(&pool.get(ty))?;
-    let target = Target {
+    Ok(Target {
         ty,
         name: names.text(item.name).to_owned(),
         vars: variants(cx, opt, &declaration, args, facts),
         facts: facts.of_type,
-    };
-    let gcx = hd_structure::Cx {
-        names,
-        items: cx.lookup,
-        stage: Stage::Body,
-    };
-    hd_structure::derivation(&gcx, &target, owner)
+    })
 }
 
 /// The type parameter `index` of `owner`.
