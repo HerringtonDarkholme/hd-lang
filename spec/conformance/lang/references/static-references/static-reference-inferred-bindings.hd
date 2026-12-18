@@ -1,0 +1,14 @@
+# test: inferred top-level references can hold static data
+# Spec 13 Static References: ref.static.place, ref.static.literal, ref.static.value.
+# expect-stdout: 42 7 42
+struct Point:
+    x: usize
+
+origin := Point { x: 42 }
+
+fn home() -> &'static usize:
+    &origin.x
+
+field := &origin.x
+let (literal, result) = (&7, home())
+println("${*field} ${*literal} ${*result}")

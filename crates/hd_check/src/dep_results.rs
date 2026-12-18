@@ -2454,6 +2454,9 @@ enum Origin {
     /// static data (`ref.static.literal`). It is a top-level binding
     /// everywhere else.
     Static(u32),
+    /// A result slot with a non-static lifetime, even when the caller
+    /// chose a static receiver. Only relevant to global stores.
+    Dependent,
     /// A mark that the value may point into result path `k`'s parameter
     /// outside that path (`ref.result.path.callee`).
     Outside(u32),
@@ -5294,6 +5297,22 @@ impl Ck<'_, '_> {
             .iter()
             .map(|(r, slots)| (*r, slots.clone(), Category::Static))
             .collect();
+        // Use the final type of each value. Only the exposed reference
+        // slots are stored here. Closure captures have their own check.
+        for &value in &self.global_values {
+            let Some(i) = value.as_inst() else { continue };
+            let layout = ls.of(body.ty[i.0 as usize]);
+            let slots: Box<[_]> = layout
+                .tops
+                .iter()
+                .copied()
+                .filter(|&k| !layout.slots[k].fun)
+                .map(w)
+                .collect();
+            if !slots.is_empty() {
+                statics.push((value, slots, Category::TopLevel));
+            }
+        }
         for (proof, message) in self
             .region_uses
             .iter()
@@ -6080,7 +6099,11 @@ impl Ck<'_, '_> {
             Origin::Through(_) => format!(
                 "the value is a reference made through a pointer, a local loan of {f}; return the pointer itself"
             ),
-            Origin::Hidden(_) | Origin::Site(_) | Origin::Lent(_) | Origin::Outside(_) => {
+            Origin::Dependent
+            | Origin::Hidden(_)
+            | Origin::Site(_)
+            | Origin::Lent(_)
+            | Origin::Outside(_) => {
                 format!("the value refers to a temporary of {f}")
             }
             Origin::Global(_) | Origin::Static(_) => {

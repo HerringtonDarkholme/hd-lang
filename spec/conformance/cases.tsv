@@ -5852,6 +5852,15 @@ lang/references/reference-types/counted-reference-storage.hd	type	accept	lang/13
 lang/references/local-references/local-reference-escapes-field.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.field
 lang/references/local-references/local-reference-escapes-element.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.element
 lang/references/local-references/local-reference-escapes-top-level.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-static-chain.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.place
+lang/references/local-references/top-level-inferred-box-chain.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-inferred-box-borrow.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-inferred-getter-borrow.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-inferred-getter-tuple.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-inferred-pattern-borrow.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-inferred-mutable-borrow.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-inferred-reassignment.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
+lang/references/local-references/top-level-inferred-tuple.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.top-level
 lang/references/local-references/local-reference-escapes-capture.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.fn-capture
 lang/functions/closures/a-direct-function-argument-may-not-capture-a-local-reference.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.fn-capture
 lang/functions/closures/a-function-parameter-is-stored-in-a-field.hd	type	accept	lang/13-values-and-references.md#r-ref.local.fn-static
@@ -6331,6 +6340,7 @@ lang/references/generic-locality/static-bound-unbounded-parameter-argument.hd	ty
 lang/references/generic-locality/static-bound-impl-unmet.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.generic.static.impl
 lang/references/static-references/static-reference-parameter-reads-a-field.hd	type	accept	lang/13-values-and-references.md#r-ref.static.form
 lang/references/static-references/static-reference-sources-and-coercion.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.place
+lang/references/static-references/static-reference-inferred-bindings.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.place
 lang/references/static-references/static-reference-literal-kinds.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.literal
 lang/references/static-references/static-reference-stored-and-called.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.not-local
 lang/references/static-references/static-reference-from-a-local.hd	type	reject:static-reference-source	lang/13-values-and-references.md#r-ref.static.source.error

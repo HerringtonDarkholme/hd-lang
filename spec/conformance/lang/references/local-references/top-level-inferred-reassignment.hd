@@ -1,0 +1,6 @@
+# test: a top-level reference cannot be reassigned a local borrow
+# Spec 13 Local References: ref.local.escape.top-level.
+p := box(1)
+let r = &2
+r = &*p # diagnostic: local-reference-escapes
+println(*r)

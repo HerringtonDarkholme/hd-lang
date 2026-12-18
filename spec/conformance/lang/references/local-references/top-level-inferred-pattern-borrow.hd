@@ -1,0 +1,5 @@
+# test: inferred top-level pattern borrow
+# Spec 13 Local References: ref.local.escape.top-level.
+p := box(1)
+let (r, n) = (&*p, 3) # diagnostic: local-reference-escapes
+println(*r + n)

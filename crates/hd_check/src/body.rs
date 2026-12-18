@@ -688,6 +688,9 @@ pub(crate) struct Ck<'a, 'c> {
     /// [`hd_types::Types::ref_slots`] order: one checked edge into
     /// `'static` per slot (`ref.static.source.error`).
     pub static_values: Vec<(Ref, Box<[u32]>)>,
+    /// Global stores without an annotation on the value, including
+    /// pattern bindings and reassignments (ref.local.escape.top-level).
+    pub global_values: Vec<Ref>,
     /// The `&'static` type nodes of the `let` annotation being lowered,
     /// sorted, when [`Self::static_slots`] places each on its slot: the
     /// body types whose `'static` is checked, by [`Self::static_values`].
@@ -1165,6 +1168,7 @@ pub(crate) fn new_ck<'a, 'c>(
         closure_writes: HashMap::default(),
         closure_lifetimes: HashMap::default(),
         static_values: Vec::new(),
+        global_values: Vec::new(),
         static_annotation: Vec::new(),
         static_targs: HashMap::default(),
         written_lifetimes: None,
@@ -6204,6 +6208,7 @@ impl Ck<'_, '_> {
                         }
                     };
                     self.fact_write(def);
+                    self.global_values.push(v);
                     self.store_global(def, ty, v, s.index());
                     return Ok(());
                 }

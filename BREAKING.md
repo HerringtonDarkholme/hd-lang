@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A top-level binding can no longer keep a local reference by omitting
+  its type (#3208). For example, after `p := box(1)`, a top-level
+  `r := &*p` now reports `local-reference-escapes`. Keep `p` at the
+  top level and move `r := &*p` and its uses inside a function, or
+  store a copy of the value with `n := *p` when a snapshot suffices.
+  Static references such as `r := &1` still work.
+
 - `hd doc` and `hd doc --std` follow public module re-exports (#3205).
   For example, link to `collections.html#List` in place of
   `collections/list.html#List`. Use `--private` for a package's hidden
