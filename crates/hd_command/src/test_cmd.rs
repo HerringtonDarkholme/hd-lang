@@ -1193,22 +1193,20 @@ fn prepare(
     for d in &docs {
         program.sources.add_synthetic(&d.path, &d.test.program);
     }
-    // The programs: the unit-test program unless FILE is an integration
-    // test file; each integration test file, or FILE alone; each doc test.
-    let specs: Vec<(hd_driver::TestProgram, Option<&Doc>)> = hd_driver::test_programs(
-        &program.package,
-        &program.sources,
-        file,
-        &|p| docs.iter().any(|d| d.path == p),
-        store,
-    )
-    .into_iter()
-    .map(|t| {
-        let doc = docs.iter().find(|d| Some(&d.path) == t.file.as_ref());
-        (t, doc)
-    })
-    .collect();
-    let specs = one_program(specs, file.is_none());
+    let by_path: hd_base::HashMap<_, _> = docs.iter().map(|d| (d.path.as_str(), d)).collect();
+    let is_doc = |path: &str| by_path.contains_key(path);
+    let plans = if file.is_none() {
+        hd_driver::joined_test_programs(&program.package, &program.sources, &is_doc, store)
+    } else {
+        hd_driver::test_programs(&program.package, &program.sources, file, &is_doc, store)
+    };
+    let specs: Vec<_> = plans
+        .into_iter()
+        .map(|t| {
+            let doc = t.file.as_deref().and_then(|p| by_path.get(p).copied());
+            (t, doc)
+        })
+        .collect();
     let clock = Wall(Instant::now());
     let executor = if o.jobs == 1 {
         Executor::Serial(hd_sched::SerialOrder::Priority)
@@ -1250,12 +1248,11 @@ fn prepare(
                 }
             }
         };
-        let mut sources = program.sources.clone();
-        sources.retain(|p| spec.keep.iter().any(|k| k == p));
+        let sources = program.sources.for_test(&spec.keep);
         let host = Host {
             std: program.std,
             render_tir: &[],
-            sources: &sources,
+            sources: sources.as_ref(),
             store,
             clock: &clock,
             executor,
@@ -1494,35 +1491,6 @@ fn prepare(
         records,
         diags,
     }
-}
-
-/// The test programs with every integration test file's joined to the unit
-/// tests' when `all` (a plain `hd test`), as one program: each program
-/// collects, links and compiles its own copy of the code they share, std's
-/// and the package's, so a package of K test files built K + 1 copies.
-/// Rust's `cargo test` builds one test binary per crate for its unit tests
-/// the same way. Each integration test case still runs in a fresh instance
-/// with its own environment and record. A doc test stays a program of its
-/// own: a compile-fail one passes only when its build fails. Cost: one
-/// pass over the specs and their kept files.
-fn one_program(
-    specs: Vec<(hd_driver::TestProgram, Option<&Doc>)>,
-    all: bool,
-) -> Vec<(hd_driver::TestProgram, Option<&Doc>)> {
-    if !all || !specs.iter().any(|(t, _)| t.file.is_none()) {
-        return specs;
-    }
-    let (joined, mut out): (Vec<_>, Vec<_>) = specs
-        .into_iter()
-        .partition(|(t, doc)| doc.is_none() && t.file.is_some());
-    if let Some((unit, _)) = out.iter_mut().find(|(t, _)| t.file.is_none()) {
-        let mut keep: hd_base::HashSet<String> =
-            std::mem::take(&mut unit.keep).into_iter().collect();
-        keep.extend(joined.into_iter().flat_map(|(t, _)| t.keep));
-        unit.keep = keep.into_iter().collect();
-        hd_base::SliceSort::sort_stable(&mut unit.keep[..]);
-    }
-    out
 }
 
 /// Whether a test program can start the package's executables and tasks
@@ -2529,40 +2497,46 @@ mod stored_build_tests {
 mod tests {
     use super::{TempDirs, TestCase, collapse, parse_with_engine, repro, shell_quoted};
 
-    /// A plain `hd test` builds the unit tests and every integration test
-    /// file as one program, which keeps each one's files, so the code they
-    /// share is built once; `hd test FILE` keeps its programs apart.
+    /// All roots reach the same helper. Only one discovery is needed
+    /// for those roots, and the unused helper must never be included.
     #[test]
     fn integration_test_files_join_the_unit_tests_program() {
-        let spec = |file: Option<&str>, keep: &[&str]| {
-            let t = hd_driver::TestProgram {
-                file: file.map(str::to_owned),
-                keep: keep.iter().map(|k| (*k).to_owned()).collect(),
-                module: None,
-            };
-            (t, None)
+        use hd_project::{MemorySources, SourceEntry, SourceSet};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
         };
-        let specs = || {
-            vec![
-                spec(None, &["src/a.hd", "src/b.hd"]),
-                spec(Some("tests/x.hd"), &["src/a.hd", "tests/x.hd"]),
-                spec(Some("tests/y.hd"), &["tests/common/mod.hd", "tests/y.hd"]),
-            ]
-        };
-        let one = super::one_program(specs(), true);
-        assert_eq!(one.len(), 1);
-        assert_eq!(one[0].0.file, None);
-        assert_eq!(
-            one[0].0.keep,
-            [
-                "src/a.hd",
-                "src/b.hd",
-                "tests/common/mod.hd",
-                "tests/x.hd",
-                "tests/y.hd"
-            ]
-        );
-        assert_eq!(super::one_program(specs(), false).len(), 3);
+        struct Counted(MemorySources, AtomicUsize);
+        impl SourceSet for Counted {
+            fn list(&self) -> Vec<SourceEntry> {
+                self.1.fetch_add(1, Ordering::Relaxed);
+                self.0.list()
+            }
+            fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+                self.0.read(path)
+            }
+        }
+        for n in [1, 64, 512] {
+            let mut sources = MemorySources::named("shop");
+            sources.insert("src/lib.hd", "");
+            for i in 0..n {
+                sources.insert(&format!("tests/t{i}.hd"), "use self.common.{expected}\n");
+            }
+            let store = hd_cache::MemoryStore::default();
+            let mut counted = Counted(sources, AtomicUsize::new(0));
+            let plan = |s: &Counted| hd_driver::joined_test_programs("shop", s, &|_| false, &store);
+            assert_eq!(plan(&counted)[0].keep.len(), n + 1);
+            assert_eq!(counted.1.swap(0, Ordering::Relaxed), 1);
+            counted.0.insert("tests/common/mod.hd", "");
+            counted.0.insert("tests/unread/mod.hd", "");
+            let joined = plan(&counted);
+            assert_eq!(counted.1.load(Ordering::Relaxed), 2);
+            assert_eq!(joined.len(), 1);
+            assert!(joined[0].file.is_none());
+            assert_eq!(joined[0].keep.len(), n + 2);
+            assert!(joined[0].keep.iter().any(|f| f == "tests/common/mod.hd"));
+            assert!(!joined[0].keep.iter().any(|f| f == "tests/unread/mod.hd"));
+        }
     }
 
     #[test]

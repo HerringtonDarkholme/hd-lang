@@ -51,6 +51,20 @@ impl DiskSources {
         self.partial |= self.files.len() < before;
     }
 
+    /// A joined test program normally keeps the entire sorted listing.
+    /// Borrow it in that case. For a subset or a file's traversal order,
+    /// keep the listing order and the same partial flag as `retain`.
+    /// Cost: linear in the listed and selected paths.
+    pub(crate) fn for_test(&self, paths: &[String]) -> std::borrow::Cow<'_, Self> {
+        if paths.iter().eq(self.files.iter().map(|e| &e.path)) {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let keep: hd_base::HashSet<_> = paths.iter().map(String::as_str).collect();
+        let mut sources = self.clone();
+        sources.retain(|p| keep.contains(p));
+        std::borrow::Cow::Owned(sources)
+    }
+
     /// The files whose package-relative path `keep` accepts, copying no
     /// other file's row.
     pub fn only(&self, keep: impl Fn(&str) -> bool) -> DiskSources {
