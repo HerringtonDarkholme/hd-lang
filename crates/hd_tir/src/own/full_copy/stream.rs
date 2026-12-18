@@ -25,12 +25,6 @@ pub enum Piece {
     Scalar,
     Width,
 }
-impl Piece {
-    #[must_use]
-    pub fn is_valid(word: u32) -> bool {
-        word <= Self::Width as u32
-    }
-}
 
 struct Plan {
     consumer: usize,
