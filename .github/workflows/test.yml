@@ -811,6 +811,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      deps: ${{ steps.scope.outputs.deps }}
+      base-deps: ${{ steps.scope.outputs.base-deps }}
       run: ${{ steps.scope.outputs.run }}
       # Whether this commit runs the crate package job: only on changes that
       # can break packaging (manifests, build scripts, the publish and host
@@ -833,6 +835,17 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
+          # Same key as Build. Use the full checkout here to name both
+          # dependency sets without fetching history on each host.
+          dependency_key() {
+            {
+              git show "$1:rust-toolchain.toml"
+              git show "$1:Cargo.toml" | sed -n '/^\[profile/,$p' | grep -v '^ *#'
+              git show "$1:Cargo.lock" | tr -d '\r' | awk -v RS= '/\nsource = /'
+            } | git hash-object --stdin
+          }
+          key=$(dependency_key HEAD)
+          echo "deps=$key" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" != push ] && [ "$EVENT" != pull_request ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "packages=true" >> "$GITHUB_OUTPUT"
@@ -844,6 +857,10 @@ jobs:
             base="$BEFORE"
           else
             base="$(git merge-base HEAD origin/main)"
+          fi
+          if ! git diff --quiet "$base" HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml; then
+            base_key=$(dependency_key "$base")
+            echo "base-deps=$base_key" >> "$GITHUB_OUTPUT"
           fi
           changed="$(git diff --name-only "$base" HEAD)"
           echo "$changed"
@@ -890,19 +907,30 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
-      # The key as in Build: toolchain, profiles, third-party packages.
-      - name: Name the dependency build
-        id: deps
-        shell: bash
-        run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
-
       - name: Cache Rust build
+        id: rust-cache
         uses: Swatinem/rust-cache@v2.9.3
         # Only main saves, as in Build.
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           add-rust-environment-hash-key: false
-          key: ${{ steps.deps.outputs.key }}
+          key: ${{ needs.host-scope.outputs.deps }}
+
+      # The explicit key is also rust-cache's restore prefix. On a
+      # dependency edit an exact miss otherwise recompiles every crate
+      # (821 s on Windows in 50355863011). Seed from the base just on
+      # that miss. Cargo checks fingerprints and rebuilds changed units.
+      # Only the first action may save, under the current key.
+      - name: Reuse unchanged host dependencies from the base
+        if: >-
+          steps.rust-cache.outputs.cache-hit == 'false' &&
+          needs.host-scope.outputs.base-deps != '' &&
+          needs.host-scope.outputs.base-deps != needs.host-scope.outputs.deps
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          save-if: 'false'
+          add-rust-environment-hash-key: false
+          key: ${{ needs.host-scope.outputs.base-deps }}
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
