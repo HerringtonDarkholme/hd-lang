@@ -1278,7 +1278,7 @@ fn code_packs(cache: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
 /// and a warm one compiles no function, so it publishes none.
 #[cfg(unix)]
 #[test]
-fn a_warm_run_compiles_no_function() {
+fn a_warm_run_compiles_no_function() -> Result<(), Box<dyn std::error::Error>> {
     let dir = program(
         "code-cache",
         "struct Item:\n    name: string\n    cents: i32\n\nfn total(items: List[Item]) -> i32:\n    let sum = +0\n    for item in items:\n        sum = sum + item.cents\n    sum\n\npub fn main() -> void $ Console:\n    items := [Item { name: \"tea\", cents: 250 }, Item { name: \"cake\", cents: 425 }]\n    for item in &items:\n        println(\"${item.name}: ${item.cents}\")\n    println(\"total ${total(items)}\")\n\ntests:\n    use std.testing.assert_equal\n\n    it(\"totals two items\"):\n        assert_equal(total([Item { name: \"a\", cents: 1 }, Item { name: \"b\", cents: 2 }]), +3, reason=\"one and two\")\n",
@@ -1309,6 +1309,21 @@ fn a_warm_run_compiles_no_function() {
         );
         last = packs;
     }
+
+    // Change only the expected value. A stale module would still pass.
+    let path = dir.join("main.hd");
+    let source = std::fs::read_to_string(&path)?;
+    std::fs::write(path, source.replace("+3, reason", "+4, reason"))?;
+    let trace = dir.join("edit.json");
+    let mut c = hd(&dir);
+    c.env("HD_ENGINE", "wasmtime").env("HD_TRACE", &trace);
+    let edited = run(c, &["test", "main.hd"], "");
+    assert!(!edited.status.success());
+    assert!(text(&edited.stdout).contains("1 failed"));
+    let trace = std::fs::read_to_string(trace)?;
+    assert!(trace.contains("wasmtime test: compiled 1, reused "));
+    assert_eq!(code_packs(&cache).len(), last.len());
+    Ok(())
 }
 
 /// `module.process.environment-edits` and `module.process.current-dir`, on a host

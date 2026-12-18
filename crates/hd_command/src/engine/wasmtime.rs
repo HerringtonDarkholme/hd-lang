@@ -145,8 +145,13 @@ impl Session {
         })
     }
 
-    pub(crate) fn prepare(&self, wasm: &[u8], integration: bool) -> Result<Prepared, String> {
-        let module = self.engine.compile(wasm)?;
+    pub(crate) fn prepare(
+        &self,
+        wasm: &[u8],
+        integration: bool,
+        program: hd_base::Hash128,
+    ) -> Result<Prepared, String> {
+        let module = self.engine.compile_test(wasm, program)?;
         let kind = if integration {
             hd_run_wasmtime::TestHostKind::Integration
         } else {

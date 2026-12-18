@@ -104,11 +104,12 @@ impl TestSession {
         &self,
         wasm: &'a [u8],
         integration: bool,
+        program: hd_base::Hash128,
     ) -> Result<PreparedCases<'a>, String> {
         match self {
             Self::Node(_) => Ok(PreparedCases::Node(wasm)),
             Self::Wasmtime(session) => session
-                .prepare(wasm, integration)
+                .prepare(wasm, integration, program)
                 .map(PreparedCases::Wasmtime),
         }
     }

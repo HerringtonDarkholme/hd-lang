@@ -304,6 +304,30 @@ mod tests {
         m.finish()
     }
 
+    #[test]
+    fn test_program_reuses_unchanged_functions_across_edits()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use hd_run_wasmtime::internals::code_cache::compile_test_with;
+        let packs = MemoryStore::default();
+        let compile = |id, k, o, jobs| -> Result<_, Box<dyn std::error::Error>> {
+            let (engine, salt) = engine(hd_run_wasmtime::EngineConfig::default());
+            let (module, stats) =
+                compile_test_with(&packs, &engine, salt, Hash128(id), &calls(k, o), jobs);
+            let module = module?;
+            assert_eq!(call(&engine, &module, "caller"), k + 1);
+            assert_eq!(call(&engine, &module, "other"), o);
+            Ok(stats.compiled)
+        };
+        let cold = compile(1, 10, 5, 1)?;
+        assert!(cold >= 3);
+        assert_eq!(compile(1, 20, 5, 2)?, 1);
+        assert_eq!(compile(1, 20, 6, 1)?, 1);
+        assert_eq!(compile(1, 20, 6, 2)?, 0);
+        assert_eq!(compile(2, 20, 6, 1)?, cold);
+        assert_eq!(packs.len(), 2);
+        Ok(())
+    }
+
     /// A release image over the pack of artifact `a` (#2826): an edit
     /// recompiles the functions whose CLIF it changed, and the image is a
     /// cold compile's. Release does not inline (#2839), so a callee's edit
