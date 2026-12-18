@@ -157,18 +157,6 @@ pub(crate) fn note_reps(name: String, reps: hd_base::Hash128) {
 
 thread_local! {
     static TYPE_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
-    static ENUM_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
-}
-
-/// Counts declaration reads, type/parameter visits and graph entries of enum
-/// classification. A cached query performs none of these operations.
-pub fn count_enum_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    hd_base::work::count(&ENUM_STEPS, run)
-}
-
-pub(crate) fn enum_step() {
-    hd_base::work::add(hd_base::work::Counter::EnumSteps, 1);
-    hd_base::work::tally(&ENUM_STEPS, 1);
 }
 
 /// Counts the type nodes collection walks while `run` runs on this

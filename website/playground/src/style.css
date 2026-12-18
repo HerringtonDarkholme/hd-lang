@@ -1,13 +1,13 @@
 :root {
   /* The site's "Orbit" palette and faces (website/assets/style.css). */
   color-scheme: light dark;
-  --bg: light-dark(#edf3f3, #121920);
+  --bg: light-dark(#f8fafb, #162229);
   --panel-bg: light-dark(#ffffff, #0b0f14);
   --editor-bg: light-dark(#ffffff, #0b0f14);
   --fg: light-dark(#18222b, #dbe6e8);
   --muted: light-dark(#53636b, #8d9ea5);
-  --border: light-dark(#dfe8e8, #1a232c);
-  --accent: light-dark(#087f75, #2ee6d4);
+  --border: light-dark(#e2e9ec, #293942);
+  --accent: light-dark(#007b69, #63ddc7);
   --accent-fg: light-dark(#ffffff, #04211e);
   --active-line: light-dark(#f1f7f7, #10171e);
   --selection: light-dark(#c9ece7, #17414a);
@@ -24,8 +24,8 @@
   --tok-comment: light-dark(#6a7880, #66777f);
   --tok-operator: light-dark(#4f5d66, #a3b3ba);
   --tok-name: light-dark(#0b6fa3, #7fd7ff);
-  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: var(--font-mono);
+  --sans: var(--font-body);
 }
 
 /* The site's theme toggle sets data-theme; without it the system setting wins. */
@@ -270,7 +270,7 @@ button.quiet {
   font-size: 14px;
 }
 
-/* JetBrains Mono would draw -> and => as arrows; hd code shows them as typed. */
+/* Show operators as typed even in fallback fonts with ligatures. */
 .cm-editor,
 .output {
   font-variant-ligatures: none;

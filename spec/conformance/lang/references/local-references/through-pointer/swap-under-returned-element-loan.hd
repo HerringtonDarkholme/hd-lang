@@ -1,0 +1,15 @@
+# test: swap under returned element loan
+# Spec 13 Local References: ref.local.pointer-root.
+struct Holder:
+    n: *List[i32]
+
+impl Holder:
+    fn get(&self) -> &i32:
+        &self.n[0]
+
+pub fn main() -> void $ Console:
+    writer := box([1, 2])
+    h := Holder { n: writer }
+    r := h.get()
+    writer.swap(0, 1) # panic: borrow-conflict
+    println(*r)

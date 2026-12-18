@@ -3,7 +3,6 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
-import { moduleContent } from "./std-module.ts";
 import { compilerCommand } from "./learn-check.ts";
 import type { PageSource } from "./pages.ts";
 
@@ -43,11 +42,12 @@ export function apiLink(
 // Keep hd doc's linked signatures, examples and grouped outline. Only
 // replace the standalone shell and rebase URLs under the site's base.
 function content(html: string, output: string, base: string) {
-  const body = html.split('<main class="doc">\n')[1]?.split("</main>")[0];
+  const body = html.split('<main class="doc std-doc">\n')[1]?.split("</main>")[0];
   if (!body) {
     throw new Error("missing hd doc main in " + output);
   }
-  const outline = html.match(/<aside class="outline"[^>]*>[\s\S]*?<\/aside>/)?.[0] ?? "";
+  const outline =
+    html.match(/<aside class="outline toc std-outline"[^>]*>[\s\S]*?<\/aside>/)?.[0] ?? "";
   const links = body.replace(/href="([^"]+)"/g, (original, href: string) => {
     const published = "https://herringtondarkholme.github.io/hd-lang/";
     if (href.startsWith(published)) {
@@ -59,11 +59,7 @@ function content(html: string, output: string, base: string) {
     const local = posix.join(posix.dirname(output), href);
     return 'href="' + base + local + '"';
   });
-  const page = moduleContent(links, outline);
-  return {
-    body: '<div class="std-doc">' + page.body + "</div>",
-    outline: page.outline.replace('class="outline"', 'class="toc std-outline"'),
-  };
+  return { body: '<div class="std-doc">' + links + "</div>", outline };
 }
 
 export async function stdPages(base: string): Promise<StdPage[]> {

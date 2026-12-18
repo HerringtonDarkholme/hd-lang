@@ -1,0 +1,20 @@
+# test: swapping the pointer slots a returned reference reads through conflicts with its loan
+# Spec 13 Local References: ref.excl.alias.path-pointer.
+use std.mem.swap
+
+struct Node:
+    v: i32
+
+struct Pair:
+    a: *mut Node
+    b: *mut Node
+
+fn first(p: &Pair) -> &i32:
+    &p.a.v
+
+pub fn main() -> void $ Console:
+    pair := box(Pair { a: box(Node { v: 1 }), b: box(Node { v: 2 }) })
+    alias := pair
+    r := first(&*pair)
+    swap(&mut alias.a, &mut alias.b) # panic: borrow-conflict
+    println(*r)

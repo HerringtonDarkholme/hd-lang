@@ -2019,8 +2019,6 @@ pub struct Module {
     /// What the link prepares before emission and emission only reads,
     /// shared by every unit's emission ([`Facts`]).
     facts: Arc<Facts>,
-    /// Instantiated whole-key vtable graph, once per supplier (never per K).
-    pub(crate) row_key_graphs: hd_base::HashMap<hd_types::Ty, hd_mono::dyn_graph::DynPaths>,
     /// Reachable package capabilities and their generated adapter schemas.
     pub package_contract: hd_host_abi::schema::Contract,
     /// The C table of each C-bound root interface, by its import module,
@@ -2093,8 +2091,8 @@ pub struct Module {
     /// Concrete collected DAG nodes, once per payload adapter representation.
     /// `bool` distinguishes boxed leaves from a payload already an address.
     pub(crate) dyn_vtables: hd_base::HashMap<(hd_mono::VTableId, Ty, bool), usize>,
-    /// First DFS paths, once per type made into a trait value in this link.
-    pub(crate) dyn_paths: std::cell::RefCell<hd_base::HashMap<Ty, hd_mono::dyn_graph::DynPaths>>,
+    /// First DFS paths per supplier, shared by dispatch and row adapters.
+    pub(crate) dyn_paths: hd_base::HashMap<Ty, hd_mono::dyn_graph::DynPaths>,
     /// The recursive boundary types' codecs (`boundary::Named`, #1550).
     pub named_codecs: crate::boundary::Named,
     exports: Vec<(String, SymId)>,
@@ -2210,7 +2208,6 @@ impl Module {
                 crossed: hd_base::HashMap::default(),
                 dyn_types: hd_base::HashMap::default(),
             }),
-            row_key_graphs: hd_base::HashMap::default(),
             package_contract: hd_host_abi::schema::Contract::default(),
             c_tables: std::collections::BTreeMap::new(),
             package_interface_at: hd_base::HashMap::default(),
@@ -2238,7 +2235,7 @@ impl Module {
             fn_objects: hd_base::HashSet::default(),
             handle_vtables: hd_base::HashMap::default(),
             dyn_vtables: hd_base::HashMap::default(),
-            dyn_paths: std::cell::RefCell::default(),
+            dyn_paths: hd_base::HashMap::default(),
             named_codecs: crate::boundary::Named::default(),
             exports: Vec::default(),
             input_entries: hd_base::HashSet::default(),

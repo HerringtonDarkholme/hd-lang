@@ -678,10 +678,6 @@ impl Values {
     }
 
     /// The block switch `i` runs, where its operand's value decides it.
-    fn switched(&self, body: &Body, i: usize) -> Option<u32> {
-        self.switched_with(body, i, &mut || {})
-    }
-
     fn switched_with(&self, body: &Body, i: usize, visit: &mut impl FnMut()) -> Option<u32> {
         let rec = body.record(body.data[i][1]);
         // A switch of no cases runs its default, whatever its operand
@@ -1230,36 +1226,23 @@ fn switch_blocks(body: &Body, record: u32) -> impl Iterator<Item = u32> + '_ {
         .filter_map(move |(j, &block)| (j % 2 == 1 || j + 1 == row.len()).then_some(block))
 }
 
-/// Reachable instructions under independently proved call results, without
-/// copying or rewriting the body. Known results never erase their producers.
-/// Values and normal completion are computed once in topological order; an
-/// explicit worklist marks each reachable instruction and its operand edges.
-#[must_use]
-pub fn reachable_given(body: &Body, calls: &dyn Fn(usize) -> Option<Value>) -> Vec<bool> {
-    reachable_given_with(body, calls, &mut || {})
-}
-
-fn reachable_given_with(
-    body: &Body,
-    calls: &dyn Fn(usize) -> Option<Value>,
-    visit: &mut impl FnMut(),
-) -> Vec<bool> {
+// Only the reachability tests supply independent call results.
+#[cfg(test)]
+fn reachable_given(body: &Body, calls: &dyn Fn(usize) -> Option<Value>) -> Vec<bool> {
     let values = Values::compute(body, &[], calls);
     let chosen = |i: usize| match body.tags[i] {
         Tag::If | Tag::Match => values.chosen(body, i),
-        Tag::SwitchTag | Tag::SwitchInt => values.switched(body, i),
+        Tag::SwitchTag | Tag::SwitchInt => values.switched_with(body, i, &mut || {}),
         _ => None,
     };
     let mut finishes = vec![true; body.len()];
     for i in 0..body.len() {
-        visit();
         finishes[i] = if let Some(block) = chosen(i) {
             block == NONE || finishes.get(block as usize).copied().unwrap_or(true)
         } else if body.tags[i] == Tag::Block {
             let [members, tail] = body.data[i];
             let mut end = true;
             for &member in body.record(members) {
-                visit();
                 if body.tags[member as usize] != Tag::Block && !finishes[member as usize] {
                     end = false;
                     break;
@@ -1278,7 +1261,6 @@ fn reachable_given_with(
         .into_iter()
         .collect::<Vec<_>>();
     while let Some(word) = work.pop() {
-        visit();
         let Some(at) = Ref(word).as_inst().filter(|v| (v.0 as usize) < body.len()) else {
             continue;
         };
@@ -1291,7 +1273,6 @@ fn reachable_given_with(
         if body.tags[i] == Tag::Block {
             let mut end = true;
             for &member in body.record(a) {
-                visit();
                 if body.tags[member as usize] == Tag::Block {
                     continue;
                 }

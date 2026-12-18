@@ -1,6 +1,6 @@
 //! Dense choices of scalar constants become immutable lookup tables.
 //! The final row preserves the original else for every out-of-range input.
-use crate::module::{DataAddr, Func, HEAP, Ins, Val, Word, mem};
+use crate::module::{DataAddr, Func, Ins, Val, Word};
 use crate::op::Op as I;
 use wasm_encoder::{BlockType, ValType};
 
@@ -112,11 +112,7 @@ impl Layout {
         // cost: the existing single column-layout walk; one stored offset per
         // column, with no additional row traversal, retry or recursion.
         for &(ty, local, _) in values {
-            let width = if matches!(ty, Val::I64 | Val::F64) {
-                8
-            } else {
-                4
-            };
+            let width = ty.bytes();
             align = align.max(width);
             stride = stride.checked_next_multiple_of(width)?;
             let offset = stride;
@@ -269,13 +265,9 @@ pub(crate) fn lower(
         let row_stride = stride as usize;
         for (row, values) in plan.rows.iter().enumerate() {
             for ((_, _, word), (ty, _, offset)) in values.values.iter().zip(&columns) {
-                let width = if matches!(ty, Val::I64 | Val::F64) {
-                    8
-                } else {
-                    4
-                };
+                let width = ty.bytes();
                 let at = row * row_stride + *offset as usize;
-                for (k, w) in word.iter().take(width / 4).enumerate() {
+                for (k, w) in word.iter().take((width / 4) as usize).enumerate() {
                     let at = at + 4 * k;
                     let bits = match *w {
                         Word::Number(n) => n,
@@ -307,16 +299,7 @@ pub(crate) fn lower(
         f.set(slot);
         for (ty, local, offset) in columns {
             f.get(slot);
-            let load = mem(
-                HEAP,
-                u64::from(offset),
-                if matches!(ty, Val::I64 | Val::F64) {
-                    3
-                } else {
-                    2
-                },
-            );
-            f.op(I::load(ty, load));
+            f.op(I::heap_load(ty, offset));
             if let Some(local) = local {
                 f.set(local);
             }

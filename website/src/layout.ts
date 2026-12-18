@@ -59,25 +59,21 @@ interface LayoutInput {
 export const REPL_SCRIPT = "assets/repl.js";
 
 /**
- * The site's faces, Outfit for display type, Inter, and JetBrains Mono, as an
- * HTML attribute value. style.css falls back to system fonts when they do not
- * load.
- */
-const FONTS_URL =
-  "https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap";
-
-/**
  * A short content hash of a file in website/assets, put in its URL so a
  * deploy that changes the file is never paired with the cached old copy:
  * Pages serves assets with `max-age=600`, and a page from a new deploy
  * styled by a stale stylesheet looked broken for up to ten minutes.
  * Read once per build, at module load.
  */
-function assetVersion(name: string): string {
-  const bytes = readFileSync(new URL(`../assets/${name}`, import.meta.url));
+function assetVersion(name: string, base = "../assets/"): string {
+  const bytes = readFileSync(new URL(base + name, import.meta.url));
   return createHash("sha256").update(bytes).digest("hex").slice(0, 10);
 }
 
+const DOC_ASSETS = "../../crates/hd_doc/src/assets/";
+const FONT_VERSION = assetVersion("fonts/fonts.css", DOC_ASSETS);
+const DOC_VERSION = assetVersion("doc.css", DOC_ASSETS);
+const OUTLINE_VERSION = assetVersion("doc.js", DOC_ASSETS);
 const STYLE_VERSION = assetVersion("style.css");
 const SCRIPT_VERSION = assetVersion("site.js");
 
@@ -335,14 +331,10 @@ export function renderLayout(input: LayoutInput): string {
 <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f7fafa" media="(prefers-color-scheme: light)">
 <script>try{var t=localStorage.getItem("${THEME_KEY}");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-${
-  std
-    ? ""
-    : `<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="${FONTS_URL}">`
-}
+<link rel="stylesheet" href="${base}assets/fonts/fonts.css?v=${FONT_VERSION}">
 <link rel="stylesheet" href="${base}assets/style.css?v=${STYLE_VERSION}">
+${std ? `<link rel="stylesheet" href="${base}assets/doc.css?v=${DOC_VERSION}">` : ""}
+<script src="${base}assets/doc.js?v=${OUTLINE_VERSION}" defer></script>
 <link rel="icon" href="${base}assets/favicon.svg" type="image/svg+xml">
 <script src="${base}assets/site.js?v=${SCRIPT_VERSION}" defer></script>${[
     ...(input.repl ? [REPL_SCRIPT] : []),
@@ -351,7 +343,7 @@ ${
     .map((script) => `\n<script type="module" src="${base}${script}"></script>`)
     .join("")}
 </head>
-<body${std ? ' class="std-page"' : ""} data-base="${escapeHtml(base)}"${
+<body${std ? ' class="doc-page"' : ""} data-base="${escapeHtml(base)}"${
     input.repl
       ? ` data-repl-worker="${escapeHtml(`${base}${PLAYGROUND_APP_DIR}/assets/worker.js`)}"`
       : ""

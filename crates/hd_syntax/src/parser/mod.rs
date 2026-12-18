@@ -912,30 +912,30 @@ impl<'t> Parser<'t> {
 
     /// Statements until the block's `DEDENT`. With `first_reported`, the
     /// first one already carries an error.
-    pub(crate) fn statements(&mut self, mut first_reported: bool) {
+    pub(crate) fn statements(&mut self, first_reported: bool) {
+        self.suite_items(first_reported, Self::statement);
+    }
+
+    /// Own layout and recovery for each item up to the enclosing dedent.
+    fn suite_items(&mut self, mut first_reported: bool, mut item: impl FnMut(&mut Self)) {
+        use Layout::{Dedent, Indent, Newline};
+        use TokenOrLayout::{Eof, Layout as Boundary, Token};
+
         loop {
-            match self.layout() {
-                Some(Layout::Dedent) => break,
-                Some(Layout::Newline) => {
-                    self.bump();
-                    continue;
+            match self.cur.peek() {
+                Boundary { kind: Dedent, .. } | Eof => break,
+                Boundary { kind: Newline, .. } => self.bump(),
+                Boundary { kind: Indent, .. } => self.stray_indent(),
+                Token(_) => {
+                    let before = self.pos();
+                    self.stmt_errored = first_reported;
+                    first_reported = false;
+                    item(self);
+                    self.statement_end();
+                    if self.pos() == before && matches!(self.cur.peek(), Token(_)) {
+                        self.junk();
+                    }
                 }
-                Some(Layout::Indent) => {
-                    self.stray_indent();
-                    continue;
-                }
-                None => {}
-            }
-            if self.at_eof() {
-                break;
-            }
-            let before = self.pos();
-            self.stmt_errored = first_reported;
-            first_reported = false;
-            self.statement();
-            self.statement_end();
-            if self.pos() == before && self.layout().is_none() && !self.at_eof() {
-                self.junk();
             }
         }
     }

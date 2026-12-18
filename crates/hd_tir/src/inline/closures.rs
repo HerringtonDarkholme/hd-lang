@@ -1687,24 +1687,11 @@ mod tests {
         // Tenfold unused source ancestry does not increase projection work.
         assert_eq!(deep.0, shallow.0);
     }
-    #[test]
-    fn logical_shared_capture_rows_relocate_through_an_ordinary_copy() {
-        use crate::inline::{Site, copyable, inline_calls};
+    fn inline_into_caller(copy: Body) -> Body {
+        use crate::inline::{Site, inline_calls};
         use crate::ir::{Callee, Providers};
         use hd_types::TyList;
 
-        use crate::inline::captures::tests::{Before, body};
-
-        // A loan over the copied write keeps the eliminated cell observable
-        // (`settle_captures`), in the copy and in its caller.
-        let (mut copy, _) = body(1, CaptureMode::Shared, Before::LoanOverCall);
-        assert_eq!(
-            inline_local_closures(&mut copy, 16, &crate::inline::EachRow, &|_, _, _| true),
-            Ok(true)
-        );
-        assert_eq!(copy.inlined.shared.len(), 1);
-        assert!(copyable(&copy), "{copy:?}");
-        let original = copy.cap_local[0].raw();
         let n = NodeIdx::from_raw(1);
         let mut b = TirBuilder::new(DefId::from_raw(2), BodyKind::Fn);
         let block = b.open_block();
@@ -1736,6 +1723,25 @@ mod tests {
             ),
             Ok(vec![true])
         );
+        body
+    }
+
+    #[test]
+    fn logical_shared_capture_rows_relocate_through_an_ordinary_copy() {
+        use crate::inline::captures::tests::{Before, body};
+        use crate::inline::copyable;
+
+        // A loan over the copied write keeps the eliminated cell observable
+        // (`settle_captures`), in the copy and in its caller.
+        let (mut copy, _) = body(1, CaptureMode::Shared, Before::LoanOverCall);
+        assert_eq!(
+            inline_local_closures(&mut copy, 16, &crate::inline::EachRow, &|_, _, _| true),
+            Ok(true)
+        );
+        assert_eq!(copy.inlined.shared.len(), 1);
+        assert!(copyable(&copy), "{copy:?}");
+        let original = copy.cap_local[0].raw();
+        let body = inline_into_caller(copy);
         let (sub, capture) = body.inlined.shared[0];
         assert_eq!(sub.raw(), 0);
         assert_eq!(body.cap_local[capture as usize].raw(), original + 1);
@@ -1745,10 +1751,6 @@ mod tests {
     }
     #[test]
     fn copy_capture_provenance_relocates_with_its_creator() {
-        use crate::inline::{Site, inline_calls};
-        use crate::ir::{Callee, Providers};
-        use hd_types::TyList;
-
         let mut copy = generated(1, 1, 20);
         assert_eq!(
             inline_local_closures(&mut copy, 16, &crate::inline::EachRow, &|_, _, _| true),
@@ -1757,36 +1759,7 @@ mod tests {
         let (scope, snapshot, creator) = copy.inlined.captures[0];
         assert_eq!(scope.raw(), 0);
         assert!(creator.idx() < snapshot.idx());
-        let n = NodeIdx::from_raw(1);
-        let mut b = TirBuilder::new(DefId::from_raw(2), BodyKind::Fn);
-        let block = b.open_block();
-        b.local(Ty::I32, Symbol::from_raw(0), 0, n);
-        let call = b.call(
-            &Callee::Item {
-                def: copy.item,
-                targs: TyList::EMPTY,
-            },
-            &[],
-            Providers::None,
-            Ty::VOID,
-            n,
-        );
-        let root = b.close_block(block, Some(call), Ty::VOID, n);
-        let mut body = b.finish(root, &[]).expect("caller TIR");
-        assert_eq!(
-            inline_calls(
-                &mut body,
-                vec![Site {
-                    call: call.0 as usize,
-                    copy,
-                    by_value: 0,
-                    by_ref: 0,
-                    places: 0,
-                    callee: false
-                }]
-            ),
-            Ok(vec![true])
-        );
+        let body = inline_into_caller(copy);
         let (scope, moved_snapshot, moved_creator) = body.inlined.captures[0];
         assert_eq!(scope.raw(), 0);
         assert_eq!(moved_snapshot.raw(), snapshot.raw() + 1);

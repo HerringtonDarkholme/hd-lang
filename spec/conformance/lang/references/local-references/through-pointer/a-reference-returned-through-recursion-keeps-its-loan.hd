@@ -1,0 +1,17 @@
+# test: a reference that a recursive function returns from the deepest node keeps the run-time loan on every node of its path
+# Spec 13 Local References: ref.local.pointer-root, ref.excl.alias.path-pointer.
+struct Tree:
+    v: i32
+    kids: List[*mut Tree]
+
+fn deepest(t: &Tree) -> &i32:
+    if t.kids.is_empty():
+        return &t.v
+    deepest(&*t.kids[0])
+
+pub fn main() -> void $ Console:
+    leaf := box(Tree { v: 3, kids: [] })
+    root := box(Tree { v: 1, kids: [box(Tree { v: 2, kids: [leaf] })] })
+    r := deepest(&*root)
+    leaf.v = 4 # panic: borrow-conflict
+    println(*r)

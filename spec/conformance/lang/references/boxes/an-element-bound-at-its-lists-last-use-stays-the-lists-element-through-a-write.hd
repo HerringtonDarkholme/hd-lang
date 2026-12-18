@@ -1,0 +1,12 @@
+# test: a boxed element bound at its list's last use is still that element when a write through the binding and a later read reach it
+# Spec 13 Boxes: ref.box.root.
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+pub fn main() -> void $ Console:
+    xs := box([box(Item { n: 1 }), box(Item { n: 2 })])
+    item := xs[1]
+    item.n = 42
+    other := box([box(Item { n: 7 }), box(Item { n: 8 })])
+    println(item.n + other[0].n - 7)

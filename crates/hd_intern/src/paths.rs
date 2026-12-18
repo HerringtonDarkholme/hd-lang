@@ -248,7 +248,7 @@ impl PathTable {
         h.u8(kind as u8);
         h.str(seg);
         let hash = h.finish();
-        let _g = self.append.lock().expect("path append");
+        let append = self.append.lock().expect("path append");
         let row = self.parent.push(parent);
         let id = PathId::from_raw(row);
         self.seg.push(symbol);
@@ -265,6 +265,9 @@ impl PathTable {
             None if kind == PathKind::Package => self.index.push(shards()),
             None => 0,
         });
+        // Only column alignment needs the global lock. The shard still
+        // excludes another writer for this key during index growth.
+        drop(append);
         idx.insert(key, id);
         drop(idx);
         remember(self.uid, key_hash, id.raw());
@@ -374,7 +377,6 @@ impl core::fmt::Display for StablePath<'_> {
 /// shards; reads of an existing symbol take no lock.
 pub struct ShardedInterner {
     text: AppendVec<Box<str>>,
-    append: Mutex<()>,
     /// This interner's number in the read-through tables.
     uid: u64,
     /// On the heap, as the path table's shards.
@@ -385,7 +387,6 @@ impl Default for ShardedInterner {
     fn default() -> Self {
         Self {
             text: AppendVec::new(),
-            append: Mutex::new(()),
             uid: NEXT_TABLE.fetch_add(1, Ordering::Relaxed),
             index: (0..SHARDS).map(|_| Shard::default()).collect(),
         }
@@ -442,7 +443,8 @@ impl ShardedInterner {
         let id = if let Some(&id) = idx.get(s) {
             id
         } else {
-            let _g = self.append.lock().expect("symbol append");
+            // One column: AppendVec serializes and publishes the row.
+            // Keep only the shard locked across allocation and indexing.
             let id = self.text.push(s.into());
             idx.insert(s.into(), id);
             id
@@ -530,6 +532,35 @@ mod tests {
         let nested_module = t.intern(module, PathKind::Module, "child");
         let nested_item = t.intern(nested_module, PathKind::Item, "Record");
         assert_eq!(t.def_module(nested_item), nested_module);
+    }
+
+    #[test]
+    fn concurrent_interning_publishes_each_key_once() {
+        let table = PathTable::new();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for worker in 0..2 {
+                let (table, start) = (&table, &start);
+                // cost: two workers, each visiting the same 2048 names once.
+                scope.spawn(move || {
+                    start.wait();
+                    for i in 0..2048 {
+                        let name = format!("item{}", (i + worker * 1024) % 2048);
+                        let id = table.item("app", "data", &name);
+                        let path = PathId::from_raw(id.raw());
+                        assert_eq!(table.display(path).to_string(), format!("app/data/{name}"));
+                        assert_eq!(
+                            table.find(table.def_module(path), PathKind::Item, &name),
+                            Some(path)
+                        );
+                        let symbol = table.symbols.intern(&name);
+                        assert_eq!(table.symbols.resolve(symbol), name);
+                    }
+                });
+            }
+        });
+        assert_eq!(table.len(), 2050);
+        assert_eq!(table.symbols.len(), 2050);
     }
 
     #[test]

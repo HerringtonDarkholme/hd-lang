@@ -8,6 +8,30 @@ mod tests {
     use std::process::Stdio;
     use wasm_encoder::BlockType;
 
+    // Both the scalar functions and the shared mixed-column body have one
+    // naturally aligned load per type. Wasm also accepts weaker alignment.
+    fn check_table_loads(wasm: &[u8]) {
+        use wasmparser::Operator;
+        let mut loads = [0; 4];
+        for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+            if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("payload") {
+                for op in body.get_operators_reader().expect("operators") {
+                    let (index, memarg, align) = match op.expect("operator") {
+                        Operator::If { .. } => panic!("constant choice kept a branch"),
+                        Operator::I32Load { memarg } => (0, memarg, 2),
+                        Operator::I64Load { memarg } => (1, memarg, 3),
+                        Operator::F32Load { memarg } => (2, memarg, 2),
+                        Operator::F64Load { memarg } => (3, memarg, 3),
+                        _ => continue,
+                    };
+                    assert_eq!(memarg.align, align);
+                    loads[index] += 1;
+                }
+            }
+        }
+        assert_eq!(loads, [1; 4]);
+    }
+
     #[test]
     fn dense_tables_preserve_scalar_bits_and_the_default_for_any_index() {
         let mut module = Module::default();
@@ -49,22 +73,7 @@ mod tests {
         wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
             .validate_all(&wasm)
             .expect("valid table loads");
-        let mut loads = 0;
-        for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-            if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("payload") {
-                for op in body.get_operators_reader().expect("operators") {
-                    match op.expect("operator") {
-                        wasmparser::Operator::If { .. } => panic!("constant choice kept a branch"),
-                        wasmparser::Operator::I32Load { .. }
-                        | wasmparser::Operator::I64Load { .. }
-                        | wasmparser::Operator::F32Load { .. }
-                        | wasmparser::Operator::F64Load { .. } => loads += 1,
-                        _ => {}
-                    }
-                }
-            }
-        }
-        assert_eq!(loads, 4);
+        check_table_loads(&wasm);
         let script = format!(
             r"
 import assert from 'node:assert/strict';
@@ -162,25 +171,7 @@ for (const [input, index] of [[0,0],[1,1],[2,2],[3,2],[0xffffffff,2],[-1,2]]) {{
         wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
             .validate_all(&wasm)
             .expect("valid mixed table loads");
-        let mut loads = 0;
-        for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-            if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("payload") {
-                for op in body.get_operators_reader().expect("operators") {
-                    match op.expect("operator") {
-                        wasmparser::Operator::If { .. } => panic!("mixed choice kept a branch"),
-                        wasmparser::Operator::I32Load { .. }
-                        | wasmparser::Operator::I64Load { .. }
-                        | wasmparser::Operator::F32Load { .. }
-                        | wasmparser::Operator::F64Load { .. } => loads += 1,
-                        _ => {}
-                    }
-                }
-            }
-        }
-        assert_eq!(
-            loads, 4,
-            "identical four-column functions share one emitted body"
-        );
+        check_table_loads(&wasm);
         let script = format!(
             r"
 import assert from 'node:assert/strict';

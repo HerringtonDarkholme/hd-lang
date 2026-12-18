@@ -1,0 +1,17 @@
+# test: a boxed element read through a list that a call returned and a push extended keeps the list alive through the read of its field
+# Spec 13 Boxes: ref.box.root.
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+fn append[T](xs: *mut List[*mut T], x: *mut T) -> *mut List[*mut T]:
+    xs.push(x)
+    xs
+
+pub fn main() -> void $ Console:
+    xs := box([box(Item { n: 1 })])
+    returned := append(xs, box(Item { n: 2 }))
+    xs.push(box(Item { n: 3 }))
+    item := returned[1]
+    item.n = 42
+    println(xs[1].n)

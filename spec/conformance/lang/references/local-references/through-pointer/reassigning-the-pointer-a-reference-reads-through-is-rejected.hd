@@ -1,0 +1,10 @@
+# test: reassigning the pointer binding a live reference was made through is rejected
+# Spec 13 Local References: ref.local.pointer-root, ref.excl.shared.
+struct Node:
+    v: i32
+
+pub fn main() -> void $ Console:
+    let mut p = box(Node { v: 1 })
+    r := &p.v
+    p = box(Node { v: 2 }) # diagnostic: conflicting-access
+    println(*r)

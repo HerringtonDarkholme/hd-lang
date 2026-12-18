@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
 use hd_cache::CacheStore;
-use hd_host_abi::schema::{Identity, Interface};
+use hd_host_abi::schema::Interface;
 use hd_run::{Engine, Grants, HostSetup, Instance, Limit, LoadError, Outcome, StartError};
 use serde_json::Value;
 
@@ -80,21 +80,46 @@ impl<'a> Providers<'a> {
         index
     }
 
-    /// The package whose ABI identity `identity` names.
-    fn package(&self, identity: &Identity) -> Option<&'a hd_driver::HostPackage> {
-        self.packages
-            .get(&(identity.package.clone(), identity.version.clone()))
-            .copied()
-    }
-
-    /// `package`'s `[host]` entry for `trait_path`.
-    fn entry(
+    /// Both hosts check consent before resolving the same manifest entry.
+    fn resolve(
         &self,
-        package: &hd_driver::HostPackage,
-        trait_path: &str,
-    ) -> Option<&'a hd_project::HostProvider> {
-        self.entries.get(&(package.package, trait_path)).copied()
+        program: Option<&'a crate::disk::Program>,
+        grants: &Grants,
+        interface: &'a Interface,
+    ) -> Result<Binding<'a>, Refusal> {
+        let grant = grants
+            .consent
+            .package(interface)
+            .map_err(|why| why.message(interface))?;
+        let name = &interface.identity;
+        let key = (name.package.clone(), name.version.clone());
+        let package = self.packages.get(&key).copied().ok_or_else(|| {
+            format!(
+                "no selected package manifest provides {name}; run this program in its app package"
+            )
+        })?;
+        let root = program
+            .and_then(|p| p.package_directory(package.package))
+            .ok_or_else(|| format!("no package directory provides {name}"))?;
+        let entry = self
+            .entries
+            .get(&(package.package, name.trait_path.as_str()))
+            .copied()
+            .ok_or_else(|| format!("{} has no `[host]` entry for {name}", package.manifest))?;
+        Ok(Binding {
+            package,
+            root,
+            entry,
+            grant,
+        })
     }
+}
+
+struct Binding<'a> {
+    package: &'a hd_driver::HostPackage,
+    root: &'a Path,
+    entry: &'a hd_project::HostProvider,
+    grant: &'a str,
 }
 
 /// Why no provider was selected, with the refusal's diagnostic code.
@@ -179,41 +204,26 @@ pub(crate) fn manifest_c_libraries(
         .iter()
         .filter(|i| !i.handle && c.contains(i.module.as_str()))
     {
-        let name = interface.identity.to_string();
-        grants
-            .consent
-            .package(interface)
-            .map_err(|why| why.message(interface))?;
-        let identity = &interface.identity;
-        let package = providers.package(identity).ok_or_else(|| {
-            format!(
-                "no selected package manifest provides {name}; run this program in its app package"
-            )
-        })?;
-        let root = program
-            .and_then(|p| p.package_directory(package.package))
-            .ok_or_else(|| format!("no package directory provides {name}"))?;
-        let entry = providers
-            .entry(package, &identity.trait_path)
-            .ok_or_else(|| format!("{} has no `[host]` entry for {name}", package.manifest))?;
-        let Some(library) = &entry.c else {
+        let binding = providers.resolve(program, grants, interface)?;
+        let name = &interface.identity;
+        let Some(library) = &binding.entry.c else {
             return Err(format!(
                 "{}:{}: {name} was built for a C provider, and its `[host]` entry names none; rebuild the program",
-                package.manifest, entry.line
+                binding.package.manifest, binding.entry.line
             )
             .into());
         };
-        let package_name = crate::disk::package_name(root).unwrap_or_default();
+        let package_name = crate::disk::package_name(binding.root).unwrap_or_default();
         let path = crate::native_assets::library(
-            root,
-            package.versioned_source.as_deref(),
+            binding.root,
+            binding.package.versioned_source.as_deref(),
             &package_name,
             library,
             &program
                 .ok_or_else(|| "no consumer package for native asset pin".to_owned())?
                 .dependency_sums,
         )
-        .map_err(|error| error.for_trait(&name))?;
+        .map_err(|error| error.for_trait(&name.to_string()))?;
         selected.push(CLibrary {
             module: interface.module.clone(),
             path,
@@ -240,61 +250,46 @@ pub(crate) fn manifest_providers(
     let providers = Providers::new(program.map_or(&[][..], |p| &p.host_packages[..]));
     let mut selected = Vec::new();
     for interface in contract.interfaces.iter().filter(|i| !i.handle) {
-        let name = interface.identity.to_string();
-        // The consent index every host asks (`hd_run::Consent`).
-        let grant = grants
-            .consent
-            .package(interface)
-            .map_err(|why| why.message(interface))?;
-        let identity = &interface.identity;
-        let package = providers.package(identity).ok_or_else(|| {
-            format!(
-                "no selected package manifest provides {name}; run this program in its app package"
-            )
-        })?;
-        let root = program
-            .and_then(|p| p.package_directory(package.package))
-            .ok_or_else(|| format!("no package directory provides {name}"))?;
-        let entry = providers
-            .entry(package, &identity.trait_path)
-            .ok_or_else(|| format!("{} has no `[host]` entry for {name}", package.manifest))?;
+        let binding = providers.resolve(program, grants, interface)?;
+        let name = &interface.identity;
         // A C-only trait has no provider a JavaScript host can load
         // (`cli.host.c.engine`); a `{ c, js }` trait's `js` provider takes
         // the C arguments through the generated glue.
-        if let (None, Some(library)) = (&entry.path, &entry.c) {
+        if let (None, Some(library)) = (&binding.entry.path, &binding.entry.c) {
             return Err(Refusal(
                 Some(hd_diag::Code::NativeProviderMissing),
                 format!(
                     "{}:{}: {name} has only the C provider `{library}`, which a JavaScript host cannot load; add a `js` provider to its `[host]` entry",
-                    package.manifest, entry.line
+                    binding.package.manifest, binding.entry.line
                 ),
             ));
         }
-        let Some(file) = &entry.path else {
+        let Some(file) = &binding.entry.path else {
             return Err(format!(
                 "{}:{}: provider for {name} must name a file",
-                package.manifest, entry.line
+                binding.package.manifest, binding.entry.line
             )
             .into());
         };
-        let root = hd_run::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
+        let root = hd_run::canonicalize(binding.root)
+            .map_err(|e| format!("{}: {e}", binding.root.display()))?;
         let wanted = root.join(file);
         let path = hd_run::canonicalize(&wanted).map_err(|e| {
             format!(
                 "{}:{}: provider `{file}` for {name}: {e}",
-                package.manifest, entry.line
+                binding.package.manifest, binding.entry.line
             )
         })?;
         if !path.starts_with(&root) || !path.is_file() {
             return Err(format!(
                 "{}:{}: provider `{file}` for {name} must be a file inside its declaring package",
-                package.manifest, entry.line
+                binding.package.manifest, binding.entry.line
             )
             .into());
         }
         selected.push(HostProvider {
             module: interface.module.clone(),
-            grant_path: grant.to_owned(),
+            grant_path: binding.grant.to_owned(),
             path,
         });
     }

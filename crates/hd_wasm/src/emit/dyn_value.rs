@@ -7,6 +7,7 @@
 
 use crate::op::Op as I;
 use hd_base::StageResult;
+use hd_mono::dyn_graph::DynPaths;
 use hd_mono::{SlotRecv, Target, TargetKind, VTable, VTableId};
 use hd_types::{Ty, TyData};
 
@@ -434,13 +435,13 @@ impl Em<'_, '_, '_> {
     /// `targs`: a call of a supertrait's method dispatches through the
     /// supertrait's vtable.
     pub(super) fn dyn_steps(
-        &self,
+        &mut self,
         recv: Ty,
         trait_: hd_base::DefId,
         targs: hd_types::TyList,
     ) -> StageResult<Vec<u32>> {
         let pool = self.pool();
-        let targs: Vec<Ty> = pool.list_items(targs).to_vec();
+        let targs = pool.list_items(targs);
         let n = self.env().trait_arity(trait_).min(targs.len());
         let want = pool.list(&targs[..n]);
         // Checking finds a trait value's methods in its trait and supertraits.
@@ -449,27 +450,25 @@ impl Em<'_, '_, '_> {
 
     /// The loads from the vtable of trait value type `at` to its
     /// `Inspectable` one.
-    fn inspectable_steps(&self, at: Ty) -> StageResult<Vec<u32>> {
+    fn inspectable_steps(&mut self, at: Ty) -> StageResult<Vec<u32>> {
         let sealed = self.env().decls().sealed();
         self.steps(at, (sealed.inspectable, hd_types::TyList::EMPTY))
     }
 
+    /// Both lookup policies use the same ordered paths and slot offsets.
+    /// cost: one iterative graph walk per distinct root in this module.
+    pub(super) fn dyn_paths(&mut self, root: Ty) -> &DynPaths {
+        let input = self.input;
+        self.m
+            .dyn_paths
+            .entry(root)
+            .or_insert_with(|| DynPaths::new(input.pool, input.env, input.collected, root))
+    }
+
     /// The loads from the vtable of trait value type `at` to that of `to`,
     /// a trait it extends: each caller's checked operation names one.
-    fn steps(&self, at: Ty, to: (hd_base::DefId, hd_types::TyList)) -> StageResult<Vec<u32>> {
-        let mut paths = self.m.dyn_paths.borrow_mut();
-        let paths = match paths.entry(at) {
-            hd_base::hash::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-            hd_base::hash::hash_map::Entry::Vacant(entry) => {
-                entry.insert(hd_mono::dyn_graph::DynPaths::new(
-                    self.pool(),
-                    self.env(),
-                    self.input.collected,
-                    at,
-                ))
-            }
-        };
-        paths.path(to).ok_or_else(|| {
+    fn steps(&mut self, at: Ty, to: (hd_base::DefId, hd_types::TyList)) -> StageResult<Vec<u32>> {
+        self.dyn_paths(at).path(to).ok_or_else(|| {
             hd_base::NotImplemented::bug(
                 hd_base::Stage::Emit,
                 "a trait value's trait does not extend the trait its operation names",

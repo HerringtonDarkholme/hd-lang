@@ -23,7 +23,7 @@ fi
 pattern=$1
 shift
 root=$PWD
-export HD_STD="$root/target/tools/lib/std"
+export HD_STD="${HD_STD:-$root/target/tools/lib/std}"
 # cargo makes the directory test binaries know as CARGO_TARGET_TMPDIR
 # before it runs them; tests write their scratch files there.
 mkdir -p target/tmp
@@ -70,8 +70,12 @@ while IFS=$'\t' read -r -u 3 dir name exe; do
   TIMEFORMAT="     Took %R s wall, %U s user, %S s system: $dir $name"
   resources=
   signal_trace=
-  # Verbose records the first forwarded signal before kill-after can escalate.
-  measured=(timeout --verbose --kill-after=10 "${CI_TEST_LIMIT:-600}" "$root/$exe" "$@")
+  # Host jobs use the job timeout, as under Cargo. Windows timeout
+  # and macOS system tools do not implement GNU timeout's flags.
+  measured=("$root/$exe" "$@")
+  if [ "$system" = Linux ]; then
+    measured=(timeout --verbose --kill-after=10 "${CI_TEST_LIMIT:-600}" "${measured[@]}")
+  fi
   if [ "$dir/$name" = crates/hd_command/all ] && [ "$system" = Linux ]; then
     report_dir="$root/target/ci-resources/hd_command-all"
     if mkdir -p "$report_dir" && : > "$report_dir/time.txt"; then

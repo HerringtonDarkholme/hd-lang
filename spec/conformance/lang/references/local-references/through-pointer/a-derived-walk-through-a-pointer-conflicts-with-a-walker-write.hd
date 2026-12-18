@@ -1,0 +1,37 @@
+# test: a method a derive template gives walks its receiver through a pointer, and a walker write to the same object conflicts
+# Rules: ref.excl.alias.call-loan, annot.structure.generated.
+use std.meta.{Structure, Field, Variant, Walker}
+
+trait Touch:
+    fn touch(&self, alias: *mut Rec) -> i64
+
+struct Toucher:
+    alias: *mut Rec
+    seen: i64
+
+impl[S] Walker[S] for Toucher:
+    type Error = never
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+        self.seen = self.seen + 1
+        self.alias.hits = self.seen # panic: borrow-conflict
+        .Ok(())
+
+impl[T] Touch for T by Structure:
+    fn touch(&self, alias: *mut Rec) -> i64:
+        let mut w = Toucher { alias: alias, seen: 0 }
+        _ := Structure::walk(self, &mut w)
+        w.seen
+
+@derive(Touch)
+struct Rec:
+    a: i64
+    hits: i64
+
+pub fn main() -> void $ Console:
+    p := box(Rec { a: 1, hits: 0 })
+    println(p.touch(p))
+    println(p.hits)

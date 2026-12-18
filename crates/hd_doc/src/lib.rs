@@ -27,6 +27,36 @@ use links::{Links, Site};
 pub use hd_resolve::Named;
 pub use links::BrokenLink;
 
+/// Local assets. Combine the standalone shell and search with the same
+/// document styles and interactions used by the website at compile time.
+pub const ASSETS: &[(&str, &[u8])] = &[
+    (
+        "static/doc.css",
+        concat!(include_str!("shell.css"), include_str!("assets/doc.css")).as_bytes(),
+    ),
+    (
+        "static/doc.js",
+        concat!(include_str!("assets/doc.js"), include_str!("search.js")).as_bytes(),
+    ),
+    (
+        "fonts/dm-mono-OFL.txt",
+        include_bytes!("assets/fonts/dm-mono-OFL.txt"),
+    ),
+    (
+        "fonts/dm-mono-latin.woff2",
+        include_bytes!("assets/fonts/dm-mono-latin.woff2"),
+    ),
+    ("fonts/fonts.css", include_bytes!("assets/fonts/fonts.css")),
+    (
+        "fonts/inter-OFL.txt",
+        include_bytes!("assets/fonts/inter-OFL.txt"),
+    ),
+    (
+        "fonts/inter-latin.woff2",
+        include_bytes!("assets/fonts/inter-latin.woff2"),
+    ),
+];
+
 /// One documented module.
 pub struct Module<'a> {
     /// Its path below the package: empty for the root module `src/lib.hd`,
@@ -217,7 +247,7 @@ struct Page {
     /// type's range after its methods and each method's before impls.
     sections: Vec<(String, std::ops::Range<usize>)>,
     /// The page's items for the sidebar: kind group and anchor.
-    toc: Vec<(&'static str, String)>,
+    toc: Vec<html::Outline>,
 }
 
 /// An item's sidebar group and its badge, from its signature's keyword.
@@ -237,40 +267,17 @@ fn kind_of(signature: &str) -> (&'static str, &'static str) {
 }
 
 impl Page {
-    fn heading(&mut self, level: usize, prefix: &str, code: &str, anchor: Option<&str>) {
-        self.heading_with(level, prefix, code, anchor, None);
-    }
-    /// A heading, with a kind badge on the HTML page when `badge` is set;
-    /// an anchored one links to itself.
-    fn heading_with(
-        &mut self,
-        level: usize,
-        prefix: &str,
-        code: &str,
-        anchor: Option<&str>,
-        badge: Option<&str>,
-    ) -> usize {
-        if let Some(a) = anchor {
-            let _ = writeln!(self.md, "<a id=\"{}\"></a>", html::escape(a));
-        }
+    fn heading(&mut self, level: usize, anchor: &str, badge: Option<&str>) -> usize {
+        let id = html::escape(anchor);
+        let _ = writeln!(self.md, "<a id=\"{id}\"></a>");
         let start = self.md.len();
-        let _ = writeln!(self.md, "{} {prefix}`{code}`\n", "#".repeat(level));
-        let id = anchor.map_or_else(String::new, |a| format!(" id=\"{}\"", html::escape(a)));
+        let _ = writeln!(self.md, "{} `{anchor}`\n", "#".repeat(level));
         let badge = badge.map_or_else(String::new, |b| {
             format!("<span class=\"kind {b}\">{b}</span>")
         });
-        let name = match anchor {
-            Some(a) => format!(
-                "<a class=\"anchor\" href=\"#{}\"><code>{}</code></a>",
-                html::escape(a),
-                html::escape(code)
-            ),
-            None => format!("<code>{}</code>", html::escape(code)),
-        };
         let _ = writeln!(
             self.html,
-            "<h{level}{id}>{badge}{}{name}</h{level}>",
-            html::escape(prefix),
+            "<h{level} id=\"{id}\">{badge}<a class=\"anchor\" href=\"#{id}\"><code>{id}</code></a></h{level}>"
         );
         start
     }
@@ -289,6 +296,25 @@ impl Page {
         let mut at = 0;
         let mut md = String::new();
         let mut html = String::new();
+        let result = method.and_then(|_| sig.text.find(" -> "));
+        // The syntax highlighter sees fragments between type links. A
+        // generic method's opening parenthesis can be in a later fragment.
+        if let Some(anchor) = method
+            && let Some((prefix, rest)) = sig.text.split_once("fn ")
+        {
+            let name = html::method_name(anchor);
+            if rest.starts_with(name) {
+                let start = prefix.len() + "fn ".len();
+                at = start + name.len();
+                md.push_str(&html::escape(&sig.text[..at]));
+                html.push_str(&html::highlight(&sig.text[..start]));
+                let _ = write!(
+                    html,
+                    "<span class=\"hl-function\">{}</span>",
+                    html::escape(name)
+                );
+            }
+        }
         let mut types = sig.types.iter().peekable();
         let mut methods = html::TraitMethods::default();
         let mut linked = false;
@@ -306,6 +332,12 @@ impl Page {
                 else {
                     continue;
                 };
+                if result.is_some_and(|arrow| range.start > arrow)
+                    && let Some(local) = h.strip_prefix('#')
+                    && let Some(row) = self.toc.last_mut()
+                {
+                    row.returns.insert(local.to_owned());
+                }
                 let before = &sig.text[at..range.start];
                 md.push_str(&html::escape(before));
                 out.push_str(&html::highlight(before));
@@ -330,6 +362,9 @@ impl Page {
         }
         if let Some(anchor) = method {
             let id = html::escape(anchor);
+            if let Some(row) = self.toc.last_mut() {
+                row.methods.push(anchor.to_owned());
+            }
             let _ = writeln!(self.md, "<h3 id=\"{id}\"><code>{md}</code></h3>\n");
             let _ = writeln!(
                 self.html,
@@ -362,7 +397,7 @@ impl Page {
             if let Some(rows) = groups.get(kind) {
                 let _ = writeln!(self.md, "## {title}\n");
                 if kind == "module" {
-                    self.toc.push(("module", "Modules".into()));
+                    self.toc.push(html::Outline::new("module", "Modules"));
                     self.html.push_str("<h2 id=\"module-list\">Modules</h2>\n");
                 } else {
                     let _ = writeln!(self.html, "<h2>{title}</h2>");
@@ -427,10 +462,10 @@ impl Page {
         if !s.method {
             let badge = (level == 2).then(|| {
                 let (group, badge) = kind_of(&s.signature.text);
-                self.toc.push((group, s.anchor.clone()));
+                self.toc.push(html::Outline::new(group, &s.anchor));
                 badge
             });
-            start = self.heading_with(level, "", &s.anchor, Some(&s.anchor), badge);
+            start = self.heading(level, &s.anchor, badge);
         }
         self.signature(&s.signature, s.method.then_some(&s.anchor), cx);
         let doc = with_examples(&s.doc, &format!("{base}.{}", s.anchor), cx.counts);
@@ -568,7 +603,8 @@ fn module_page(
         here: in_place.then_some(stem),
     };
     let mut page = Page::default();
-    page.heading(1, "Module ", name, None);
+    let _ = writeln!(page.md, "# Module `{name}`\n");
+    html::module_heading(&mut page.html, p.name, Some(name));
     let doc = with_examples(&module_doc, &base, cx.counts);
     let (md, html) = cx.both(&doc);
     page.text(&md, &html);
@@ -588,19 +624,34 @@ fn module_page(
         page.html.push_str("<section class=\"item\">\n");
         cx.module.clone_from(source);
         let start = page.section(2, &it.section, &base, &mut cx);
-        let mut inherent = it.type_name.is_some() && !it.section.signature.text.starts_with("impl");
+        let mut first_method = true;
         for member in &it.members {
-            if member.method && inherent {
-                inherent = false;
-                let name = &it.section.anchor;
-                let _ = writeln!(page.md, "`impl {name}`\n");
+            if member.method {
+                if first_method {
+                    first_method = false;
+                    let name = &it.section.anchor;
+                    if it.type_name.is_some() && !it.section.signature.text.starts_with("impl") {
+                        let _ = writeln!(page.md, "`impl {name}`\n");
+                        let _ = writeln!(
+                            page.html,
+                            "<p class=\"inherent\"><code>impl {}</code></p>",
+                            html::escape(name)
+                        );
+                    }
+                    html::method_tools(
+                        &mut page.html,
+                        name,
+                        it.members.iter().filter(|m| m.method).count(),
+                    );
+                }
                 let _ = writeln!(
                     page.html,
-                    "<p class=\"inherent\"><code>impl {}</code></p>",
-                    html::escape(name)
+                    "<div class=\"member\" data-method=\"{}\">",
+                    html::escape(html::method_name(&member.anchor))
                 );
+            } else {
+                page.html.push_str("<div class=\"member\">\n");
             }
-            page.html.push_str("<div class=\"member\">\n");
             let at = page.section(3, member, &base, &mut cx);
             page.sections
                 .push((member.anchor.clone(), at..page.md.len()));
@@ -754,10 +805,10 @@ pub fn render(p: &Package<'_>) -> Rendered {
         let module = module_path(p, m.path);
         // Count full item headings, independently of the links and summary
         // rows. A re-export can point to a page later in the index.
-        for (kind, anchor) in &page.toc {
-            if *kind != "module" {
+        for row in &page.toc {
+            if row.kind != "module" {
                 *definitions
-                    .entry((module.clone(), anchor.clone()))
+                    .entry((module.clone(), row.anchor.clone()))
                     .or_insert(0usize) += 1;
             }
         }
@@ -784,13 +835,17 @@ pub fn render(p: &Package<'_>) -> Rendered {
             format!(": {sum_md}")
         };
         let _ = writeln!(llms_modules, "- [{name}]({stem}.md){tail}");
-        entries.push(Entry {
-            code: name.to_owned(),
-            md_href: format!("{stem}.md"),
-            html_href: format!("{stem}.html"),
-            md: sum_md,
-            html: sum_html,
-        });
+        // Keep the root page link. Nested pages live on their parent
+        // and in the flat llms index, independent of their rendered names.
+        if !m.path.contains('.') {
+            entries.push(Entry {
+                code: name.to_owned(),
+                md_href: format!("{stem}.md"),
+                html_href: format!("{stem}.html"),
+                md: sum_md,
+                html: sum_html,
+            });
+        }
         if !full.is_empty() {
             full.push('\n');
         }
@@ -816,7 +871,7 @@ pub fn render(p: &Package<'_>) -> Rendered {
         });
     }
     let _ = writeln!(index.md, "# {}\n", p.name);
-    let _ = writeln!(index.html, "<h1>{}</h1>", html::escape(p.name));
+    html::module_heading(&mut index.html, p.name, None);
     if !root_summary.is_empty() {
         let summary = links.map_or_else(
             || root_summary.clone(),

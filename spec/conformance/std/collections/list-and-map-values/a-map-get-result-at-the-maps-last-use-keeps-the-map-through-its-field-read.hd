@@ -1,0 +1,9 @@
+# test: the reference get returns at the map's last use keeps the map alive through the read of the value's field
+# Spec std/collections Map: std-collections.map.get-borrowed.
+# expect-stdout: 42
+struct Item:
+    n: i32
+
+pub fn main() -> void $ Console:
+    m := box({ "a": box(Item { n: 1 }), "b": box(Item { n: 42 }) })
+    println(m.get(&"b").expect("b").n)

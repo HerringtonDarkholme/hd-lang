@@ -1,0 +1,21 @@
+# test: insert under a loan on a set element returned through a pointer
+# Spec 13 Local References: ref.local.pointer-root.
+use std.collections.Set
+
+struct Holder:
+    s: *Set[string]
+
+impl Holder:
+    fn any(&self) -> &string:
+        for v in self.s.iter():
+            return v
+        panic("empty")
+
+pub fn main() -> void $ Console:
+    let mut items: Set[string] = Set::new()
+    _ := items.insert("a" + "${1}")
+    writer := box(items)
+    h := Holder { s: writer }
+    r := h.any()
+    _ := writer.insert("b" + "${2}") # panic: borrow-conflict
+    println(*r)

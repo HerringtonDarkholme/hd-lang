@@ -2405,6 +2405,39 @@ pub(crate) mod tests {
     use hd_base::{DefId, LocalId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 
+    /// The verifier must reject a missing, duplicated or misplaced packet.
+    pub(super) fn check_packet_position(b: &Body, i: usize, cx: &dyn super::OwnCx) {
+        use super::splice;
+        use crate::ir::{Topology, u32_of};
+
+        let topo = Topology::new(b);
+        let target = b.data[i][0] as usize;
+        let after = topo.pos[target] + 1;
+        for (case, remove, insert) in [
+            ("missing", true, None),
+            ("duplicate", false, Some(after)),
+            ("misplaced", true, Some(0)),
+        ] {
+            let mut wrong = b.clone();
+            let mut edits = splice::Tables::default();
+            if remove {
+                edits.remove(u32_of(i));
+            }
+            if let Some(pos) = insert {
+                edits.insert(
+                    topo.blk[target],
+                    pos,
+                    b.tags[i],
+                    b.data[i],
+                    Ty::VOID,
+                    b.syn[i],
+                );
+            }
+            splice::apply(&mut wrong, &topo, &mut edits).unwrap();
+            assert!(!verify_owned(&wrong, cx).is_empty(), "{case} packet");
+        }
+    }
+
     /// States `b`'s count packets under `cx`, then checks the owned body:
     /// the fixture every count-packet module's tests share.
     pub(crate) fn state(b: &mut Body, cx: &dyn super::OwnCx) {
@@ -3406,6 +3439,18 @@ pub(crate) mod tests {
 
     /// Exclusive mode (#1118): a read through a `&T` parameter borrows across
     /// a call that may write, unless the call receives that reference.
+    fn exclusive_passes(mut body: Body, excl: bool) -> (String, u64, Body) {
+        use crate::ir::sub_flags::EXCLUSIVE;
+        if excl {
+            body.sub_flags[0] |= EXCLUSIVE;
+        }
+        let mut scratch = OwnScratch::default();
+        crate::own::test_cx::run(&mut body, &Cx, &mut scratch).expect("passes");
+        let errs = verify_owned(&body, &Cx);
+        assert!(errs.is_empty(), "{errs:?}\n{}", show(&body));
+        (show(&body), scratch.relies(), body)
+    }
+
     #[test]
     fn exclusive_mode_borrows_through_a_reference_parameter_across_a_call() {
         use crate::ir::sub_flags::EXCLUSIVE;
@@ -3429,21 +3474,11 @@ pub(crate) mod tests {
             let root = b.close_block(blk, None, Ty::VOID, n);
             b.finish(root, &[]).expect("verifies")
         };
-        let passes = |mut body: Body, excl: bool| {
-            if excl {
-                body.sub_flags[0] |= EXCLUSIVE;
-            }
-            let mut scratch = OwnScratch::default();
-            crate::own::test_cx::run(&mut body, &Cx, &mut scratch).expect("passes");
-            let errs = verify_owned(&body, &Cx);
-            assert!(errs.is_empty(), "{errs:?}\n{}", show(&body));
-            (show(&body), scratch.relies(), body)
-        };
-        let (text, relies, _) = passes(build(false), false);
+        let (text, relies, _) = exclusive_passes(build(false), false);
         assert!(text.contains("Read copy [*$0 .0]") && relies == 0, "{text}");
-        let (text, relies, _) = passes(build(true), true);
+        let (text, relies, _) = exclusive_passes(build(true), true);
         assert!(text.contains("Read copy [*$0 .0]") && relies == 0, "{text}");
-        let (text, relies, mut body) = passes(build(false), true);
+        let (text, relies, mut body) = exclusive_passes(build(false), true);
         assert!(
             text.contains("Read borrow [*$0 .0]") && relies == 1,
             "{text}"
@@ -3545,21 +3580,11 @@ pub(crate) mod tests {
             let root = b.close_block(blk, None, Ty::VOID, n);
             b.finish(root, &[]).expect("verifies")
         };
-        let passes = |mut body: Body, excl: bool| {
-            if excl {
-                body.sub_flags[0] |= EXCLUSIVE;
-            }
-            let mut scratch = OwnScratch::default();
-            crate::own::test_cx::run(&mut body, &Cx, &mut scratch).expect("passes");
-            let errs = verify_owned(&body, &Cx);
-            assert!(errs.is_empty(), "{errs:?}\n{}", show(&body));
-            (show(&body), scratch.relies(), body)
-        };
-        let (text, relies, _) = passes(build("[*$1 .0]"), false);
+        let (text, relies, _) = exclusive_passes(build("[*$1 .0]"), false);
         assert!(text.contains("Read copy [*$0 .0]") && relies == 0, "{text}");
-        let (text, relies, _) = passes(build("[*$0 .0]"), true);
+        let (text, relies, _) = exclusive_passes(build("[*$0 .0]"), true);
         assert!(text.contains("Read copy [*$0 .0]") && relies == 0, "{text}");
-        let (text, relies, mut body) = passes(build("[*$1 .0]"), true);
+        let (text, relies, mut body) = exclusive_passes(build("[*$1 .0]"), true);
         assert!(
             text.contains("Read borrow [*$0 .0]") && relies == 1,
             "{text}"
