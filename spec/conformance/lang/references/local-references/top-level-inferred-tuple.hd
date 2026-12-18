@@ -1,0 +1,4 @@
+# test: a local borrow inside an inferred tuple cannot escape to a top-level binding
+# Spec 13 Local References: ref.local.escape.top-level.
+p := box(1)
+pair := (2, &*p) # diagnostic: local-reference-escapes

@@ -32,12 +32,12 @@ fn snapshots(xs: &mut List[i32]) -> List[List[i32]]:
         xs[i] = i32(i)
     saved
 
-let shared = &mut [+1, +2, +3]
+shared := box([+1, +2, +3])
 
 fn grow_global() -> void:
     shared.push(+9)
 
-fn through_external_alias(xs: &mut List[i32]) -> void:
+fn through_external_alias(xs: *mut List[i32]) -> void:
     for i in 0..3:
         grow_global()
         xs[i] = i32(i)

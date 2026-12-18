@@ -1052,6 +1052,9 @@ impl Ck<'_, '_> {
                     mutable: self.mut_locals.contains(l),
                 },
             );
+            if ty_node.is_none() {
+                self.global_values.push(v);
+            }
             self.store_global(def, t, v, s.index());
         }
         Ok(())
@@ -1167,6 +1170,9 @@ impl Ck<'_, '_> {
             self.overflow_lits.truncate(mark.2);
             self.neg_nodes.truncate(mark.3);
         } else {
+            if ty_node.is_none() {
+                self.global_values.push(r);
+            }
             self.store_global(def, t, r, s.index());
         }
         Ok((def, t))

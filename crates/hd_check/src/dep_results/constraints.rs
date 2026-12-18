@@ -51,6 +51,9 @@ struct Gen<'s, 'a> {
     at: u32,
     /// `'static`, which a captured function value's destination needs.
     stat: Region,
+    /// Only a store to an unannotated global needs to distinguish
+    /// a call's declared result lifetime from its argument's origin.
+    check_globals: bool,
     /// Each checked edge's diagnostic node, by its regions and instruction.
     sites: HashMap<(Region, Region, u32), NodeIdx>,
     /// The hidden local of each `&e` on a value, by its `Ref`.
@@ -848,13 +851,21 @@ impl Gen<'_, '_> {
                     self.flow(c, to);
                 }
             }
+            // A getter can borrow through a pointer inside a static
+            // receiver. Its declared result lifetime still limits the
+            // borrow (ref.static.value). One mark per dependent slot.
+            let mut dependent = false;
             for &v in sig.outs.get(k).into_iter().flatten() {
+                dependent |= matches!(v, Var::Life(l) if l != STATIC);
                 let r = var(&mut self.t, v);
                 if lent {
                     self.c.equal(r, to, self.at);
                 } else {
                     self.flow(r, to);
                 }
+            }
+            if self.check_globals && dependent {
+                self.seed(to, Origin::Dependent);
             }
         }
     }
@@ -1504,6 +1515,7 @@ pub(super) fn solve(s: &Inputs<'_>, r: &Returns<'_>) -> Verdicts {
         locals: w(b.local_ty.len()),
         at: 0,
         stat: 0,
+        check_globals: s.statics.iter().any(|x| x.2 == Category::TopLevel),
         sites: HashMap::default(),
         hidden: HashMap::default(),
         universal: HashMap::default(),
@@ -1599,7 +1611,12 @@ impl Gen<'_, '_> {
         let tops = self.split(v).0;
         let loans = tops.iter().flat_map(|&r| sol.loans(r));
         let mut set: Set = (loans.map(|l| self.loans[l as usize]))
-            .filter(|o| !matches!(o, Origin::Site(_) | Origin::Lent(_) | Origin::Outside(_)))
+            .filter(|o| {
+                !matches!(
+                    o,
+                    Origin::Dependent | Origin::Site(_) | Origin::Lent(_) | Origin::Outside(_)
+                )
+            })
             .collect();
         set.sort_stable();
         set.dedup();
@@ -2069,6 +2086,7 @@ impl Gen<'_, '_> {
             let o = self.loans[l as usize];
             let global = matches!(o, Origin::Global(_)) || statik(o);
             match e.cat {
+                _ if o == Origin::Dependent => e.cat != Category::TopLevel,
                 // A site loan only marks what a shared `Ref` reaches.
                 _ if matches!(o, Origin::Site(_) | Origin::Lent(_)) => true,
                 // An outside mark leaves only a returned slot of its path.
@@ -2077,6 +2095,7 @@ impl Gen<'_, '_> {
                 }
                 Category::Flow => true,
                 Category::Static
+                | Category::TopLevel
                 | Category::StaticParam
                 | Category::StaticProof
                 | Category::ScopedStatic => statik(o),
@@ -2254,6 +2273,7 @@ impl Gen<'_, '_> {
 /// category `cat` by an instruction of tag `tag`.
 fn message(cat: Category, tag: Tag) -> &'static str {
     match (cat, tag) {
+        (Category::TopLevel, _) => "a local reference never escapes to a top-level binding",
         (Category::Held, _) => HELD_MSG,
         (Category::Box, _) => BOX_MSG,
         (Category::Provider, _) => PROVIDER_MSG,

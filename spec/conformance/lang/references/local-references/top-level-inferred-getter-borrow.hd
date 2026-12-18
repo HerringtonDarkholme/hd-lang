@@ -1,0 +1,17 @@
+# test: inferred top-level getter borrow
+# Spec 13 Local References: ref.local.escape.top-level.
+struct Stock:
+    units: i32
+
+struct Shelf:
+    inner: *mut Stock
+
+impl Shelf:
+    fn units(&self) -> &i32:
+        &self.inner.units
+
+stock := box(Stock { units: 5 })
+shelf := Shelf { inner: stock }
+count := shelf.units() # diagnostic: local-reference-escapes
+stock.units = 4
+println(*count)

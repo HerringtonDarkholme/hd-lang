@@ -111,6 +111,9 @@ pub enum Category {
     /// A value where a static reference is expected, into `'static`
     /// (`ref.static.source.error`).
     Static,
+    /// A reference stored by a top-level binding must be static
+    /// (`ref.local.escape.top-level`, `ref.static.not-local`).
+    TopLevel,
     /// A scoped closure's returned value at a position of a type
     /// parameter bounded by `'static`, into `'static`
     /// (`fn.closure.lifetime.return.scoped`).

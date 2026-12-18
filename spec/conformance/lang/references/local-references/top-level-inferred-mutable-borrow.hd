@@ -1,0 +1,5 @@
+# test: inferred top-level exclusive borrow through a box
+# Spec 13 Local References: ref.local.escape.top-level.
+p := box(1)
+let r = &mut *p # diagnostic: local-reference-escapes
+*r = 2
