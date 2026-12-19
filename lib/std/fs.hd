@@ -2,8 +2,8 @@
 ##
 ## Use `std.fs` when a program reads a config file, writes a report, lists a
 ## directory or moves files around. A function that reads needs `FsRead` in
-## its row, and one that writes needs `FsWrite`; `main` gets both from the
-## host. In a test, install `MemoryFs`, an in-memory file system, so nothing
+## its row, and one that writes needs `FsWrite`. A program run by `hd` gets the
+## real file system. In a test, install `MemoryFs`, an in-memory file system, so nothing
 ## touches the disk.
 ##
 ## ```hd
@@ -60,16 +60,18 @@ use std.time.Timestamp
 ## to that path. `Other` carries a message for anything else.
 ##
 ## ```hd
-## use std.fs.{FsError, FsRead, MemoryFs, read_text}
+## use std.fs.{FsRead, MemoryFs, read_text}
 ## use std.path.Path
 ##
-## fs := MemoryFs::new()
-## $.with(FsRead=fs):
-##     text := match read_text!(Path("settings.toml")):
+## fn settings!() -> string $ FsRead:
+##     match read_text!(Path("settings.toml")):
 ##         .Ok(text) => text
 ##         .Err(.NotFound(_)) => "defaults"
 ##         .Err(error) => panic("$error")
-##     assert_equal(text, "defaults")
+##
+## fs := MemoryFs::new()
+## $.with(FsRead=fs):
+##     assert_equal(settings!(), "defaults")
 ## ```
 @error
 @derive(Debug, Eq)
@@ -101,12 +103,16 @@ pub enum FsError:
 ## use std.fs.{EntryKind, FsRead, FsWrite, MemoryFs, create_dir_all, stat, write_text}
 ## use std.path.Path
 ##
+## fn kind_of!(path: Path) -> EntryKind? $ FsRead:
+##     stat!(path).ok().and_then(fn(found): found).map(fn(entry): entry.kind)
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     create_dir_all!(Path("logs")).unwrap()
 ##     write_text!(Path("logs/today.txt"), "ok").unwrap()
-##     assert_equal(stat!(Path("logs")).unwrap().unwrap().kind, EntryKind.Directory)
-##     assert_equal(stat!(Path("logs/today.txt")).unwrap().unwrap().kind, EntryKind.File)
+##     assert_equal(kind_of!(Path("logs")), .Some(EntryKind.Directory))
+##     assert_equal(kind_of!(Path("logs/today.txt")), .Some(EntryKind.File))
+##     assert_equal(kind_of!(Path("nothing")), .None)
 ## ```
 @derive(Debug, Eq, Hash)
 pub enum EntryKind:
@@ -141,16 +147,19 @@ impl Debug for FileId:
 ## after `size` are optional because not every provider can report them.
 ##
 ## ```hd
-## use std.fs.{EntryKind, FsRead, FsWrite, MemoryFs, stat, write_text}
+## use std.fs.{FsRead, FsWrite, MemoryFs, stat, write_text}
 ## use std.path.Path
+##
+## fn describe!(path: Path) -> string $ FsRead:
+##     match stat!(path).unwrap():
+##         .Some(entry) => "${entry.name}: ${entry.size} bytes"
+##         .None => "missing"
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("notes.txt"), "hello").unwrap()
-##     entry := stat!(Path("notes.txt")).unwrap().unwrap()
-##     assert_equal(entry.name, "notes.txt")
-##     assert_equal(entry.size, 5)
-##     assert_equal(entry.kind, EntryKind.File)
+##     assert_equal(describe!(Path("notes.txt")), "notes.txt: 5 bytes")
+##     assert_equal(describe!(Path("other.txt")), "missing")
 ## ```
 @derive(Debug, Eq)
 pub struct Entry:
@@ -180,10 +189,9 @@ pub struct Entry:
 ## The capability to read the file system.
 ##
 ## A function that reads files, lists directories or looks up metadata
-## declares `$ FsRead`. Most code calls the free functions in this module,
-## such as `read_text`, which use whichever provider is installed. `main` gets
-## the host's file system. Install `MemoryFs` in a test, or write your own
-## provider by implementing this trait.
+## declares `$ FsRead`. Most code calls the free functions in this module, such
+## as `read_text`, which use the installed provider. Implement the trait only to
+## provide a different file system.
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, read_text, write_text}
@@ -268,13 +276,15 @@ impl FileTimes:
 ## use std.io.{Read, Seek, SeekFrom}
 ## use std.path.Path
 ##
+## fn tail_from!(path: Path, offset: u64) -> string $ FsRead:
+##     using! file = open!(path).unwrap()
+##     file.seek!(.Start(offset)).unwrap()
+##     file.read_to_string!().unwrap()
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("data.txt"), "hello world").unwrap()
-##     using! file = open!(Path("data.txt")).unwrap()
-##     assert_equal(file.read!(5).unwrap(), [104, 101, 108, 108, 111])
-##     file.seek!(.Start(6)).unwrap()
-##     assert_equal(file.read_to_string!(), .Ok("world"))
+##     assert_equal(tail_from!(Path("data.txt"), 6), "world")
 ## ```
 pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
     ## Returns the host's number for this file, or `.None` for a file that is not a host handle.
@@ -291,11 +301,14 @@ pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
     ## use std.fs.{FsRead, FsWrite, MemoryFs, OpenOptions, read_text, write_text}
     ## use std.path.Path
     ##
+    ## fn shorten!(path: Path, length: u64) -> void $ FsWrite:
+    ##     using! file = OpenOptions::new().write(true).open!(path).unwrap()
+    ##     file.set_len!(length).unwrap()
+    ##
     ## fs := MemoryFs::new()
     ## $.with(FsRead=fs, FsWrite=fs):
     ##     write_text!(Path("a.txt"), "hello world").unwrap()
-    ##     using! file = OpenOptions::new().write(true).open!(Path("a.txt")).unwrap()
-    ##     file.set_len!(5).unwrap()
+    ##     shorten!(Path("a.txt"), 5)
     ##     assert_equal(read_text!(Path("a.txt")), .Ok("hello"))
     ## ```
     fn set_len!(&mut self, length: u64) -> Result[void, IoError]
@@ -319,11 +332,14 @@ pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
     ## use std.fs.{FsRead, FsWrite, MemoryFs, open, write_text}
     ## use std.path.Path
     ##
+    ## fn length_of!(path: Path) -> u64 $ FsRead:
+    ##     using! file = open!(path).unwrap()
+    ##     file.metadata!().unwrap().size
+    ##
     ## fs := MemoryFs::new()
     ## $.with(FsRead=fs, FsWrite=fs):
     ##     write_text!(Path("a.txt"), "hello").unwrap()
-    ##     using! file = open!(Path("a.txt")).unwrap()
-    ##     assert_equal(file.metadata!().unwrap().size, 5)
+    ##     assert_equal(length_of!(Path("a.txt")), 5)
     ## ```
     fn metadata!(&self) -> Result[Entry, IoError]
 
@@ -445,15 +461,19 @@ impl File for MemoryFile:
 ## closed.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, open, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, open, write_text}
 ## use std.io.Read
 ## use std.path.Path
+##
+## fn read_all!(path: Path) -> Result[string, FsError] $ FsRead:
+##     using! file = open!(path)?
+##     .Ok(file.read_to_string!().unwrap())
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("log.txt"), "one\ntwo").unwrap()
-##     using! file = open!(Path("log.txt")).unwrap()
-##     assert_equal(file.read_to_string!(), .Ok("one\ntwo"))
+##     assert_equal(read_all!(Path("log.txt")), .Ok("one\ntwo"))
+##     assert_equal(read_all!(Path("gone.txt")), .Err(FsError.NotFound(Path("gone.txt"))))
 ## ```
 pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead:
     $.use(FsRead).open!(path)
@@ -471,11 +491,14 @@ pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead:
 ## use std.io.Write
 ## use std.path.Path
 ##
+## fn log_line!(path: Path, byte: u8) -> void $ FsWrite:
+##     using! log = OpenOptions::new().append(true).create(true).open!(path).unwrap()
+##     log.write!([byte]).unwrap()
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("log.txt"), "a").unwrap()
-##     using! log = OpenOptions::new().append(true).create(true).open!(Path("log.txt")).unwrap()
-##     log.write!([98]).unwrap()
+##     log_line!(Path("log.txt"), 98)
 ##     assert_equal(read_text!(Path("log.txt")), .Ok("ab"))
 ## ```
 @derive(Serialize)
@@ -533,15 +556,18 @@ impl OpenOptions:
     ## program's file.
     ##
     ## ```hd
-    ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, OpenOptions}
+    ## use std.fs.{FsError, FsWrite, MemoryFs, OpenOptions}
     ## use std.path.Path
     ##
+    ## fn claim!(path: Path) -> Result[void, FsError] $ FsWrite:
+    ##     using! file = OpenOptions::new().write(true).create_new(true).open!(path)?
+    ##     .Ok(())
+    ##
     ## fs := MemoryFs::new()
-    ## $.with(FsRead=fs, FsWrite=fs):
+    ## $.with(FsWrite=fs):
     ##     lock := Path("app.lock")
-    ##     using! first = OpenOptions::new().write(true).create_new(true).open!(lock).unwrap()
-    ##     second := OpenOptions::new().write(true).create_new(true).open!(lock)
-    ##     assert_equal(second.err(), .Some(FsError.AlreadyExists(lock)))
+    ##     assert_equal(claim!(lock), .Ok(()))
+    ##     assert_equal(claim!(lock), .Err(FsError.AlreadyExists(lock)))
     ## ```
     pub fn create_new(*mut self, enabled: bool) -> *mut OpenOptions:
         self.create_new_file = enabled
@@ -549,7 +575,7 @@ impl OpenOptions:
 
     ## Opens the file at `path` as these options say and returns the `File`.
     ##
-    ## It needs `FsWrite`, even when the options only read.
+    ## It needs `FsWrite`, and `FsRead` too when the options include `read`.
     ## Options that make no sense together, such as no access at all, give
     ## `.Err(.Other(..))`. A missing file without `create` is
     ## `.Err(.NotFound(path))`.
@@ -572,10 +598,9 @@ impl OpenOptions:
 ## The capability to change the file system: write, create, copy, move and remove files and directories.
 ##
 ## A function that writes declares `$ FsWrite`, and a function that only reads
-## cannot change anything. `main` gets the host's file system. In a test,
-## install `MemoryFs` so the writes stay in memory. Most code calls the free
-## functions in this module, such as `write_text`; implement the trait only to
-## provide a different file system.
+## cannot change anything. Most code calls the free functions in this module,
+## such as `write_text`. Implement the trait only to provide a different file
+## system.
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, read_text, write_text}
@@ -663,15 +688,19 @@ impl FileWriter for PathWriter
 ## Bind the result with `using!` so the file is closed.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, create, read_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, create, read_text}
 ## use std.io.Write
 ## use std.path.Path
 ##
-## fs := MemoryFs::new()
-## $.with(FsRead=fs, FsWrite=fs):
-##     using! out = create!(Path("export.csv")).unwrap()
+## fn export!(path: Path) -> Result[void, FsError] $ FsWrite:
+##     using! out = create!(path)?
 ##     out.write!("id,name\n".to_utf8()).unwrap()
 ##     out.write!("1,Ada\n".to_utf8()).unwrap()
+##     .Ok(())
+##
+## fs := MemoryFs::new()
+## $.with(FsRead=fs, FsWrite=fs):
+##     assert_equal(export!(Path("export.csv")), .Ok(()))
 ##     assert_equal(read_text!(Path("export.csv")), .Ok("id,name\n1,Ada\n"))
 ## ```
 pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite:
@@ -689,14 +718,17 @@ pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite:
 ## leave it on disk.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, read_text, temp_dir, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, temp_dir, write_text}
+##
+## fn scratch!() -> Result[string, FsError] $ FsRead + FsWrite:
+##     using! dir = temp_dir!("job")?
+##     file := dir.path.join("out.txt")
+##     write_text!(file, "scratch")?
+##     read_text!(file)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
-##     using! dir = temp_dir!("job").unwrap()
-##     file := dir.path.join("out.txt")
-##     write_text!(file, "scratch").unwrap()
-##     assert_equal(read_text!(file), .Ok("scratch"))
+##     assert_equal(scratch!(), .Ok("scratch"))
 ## ```
 pub struct TempDir:
     ## The created directory path; editing it does not change the tree owned by this guard.
@@ -717,14 +749,18 @@ impl TempDir:
     ## when you need to know the cleanup worked.
     ##
     ## ```hd
-    ## use std.fs.{FsRead, FsWrite, MemoryFs, stat, temp_dir}
+    ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, stat, temp_dir}
+    ## use std.path.Path
+    ##
+    ## fn run_job!() -> Result[Path, FsError] $ FsWrite:
+    ##     dir := temp_dir!("job")?
+    ##     dir.close!()?
+    ##     .Ok(dir.path)
     ##
     ## fs := MemoryFs::new()
     ## $.with(FsRead=fs, FsWrite=fs):
-    ##     dir := temp_dir!("job").unwrap()
-    ##     assert(stat!(dir.path).unwrap().is_some())
-    ##     dir.close!().unwrap()
-    ##     assert_equal(stat!(dir.path).unwrap(), .None)
+    ##     gone := run_job!().unwrap()
+    ##     assert_equal(stat!(gone).unwrap(), .None)
     ## ```
     pub fn close!(self) -> Result[void, FsError]:
         if self.state.closed:
@@ -738,10 +774,14 @@ impl TempDir:
     ##
     ## ```hd
     ## use std.fs.{FsRead, FsWrite, MemoryFs, stat, temp_dir}
+    ## use std.path.Path
+    ##
+    ## fn keep_output!() -> Path $ FsWrite:
+    ##     temp_dir!("keep").unwrap().keep()
     ##
     ## fs := MemoryFs::new()
     ## $.with(FsRead=fs, FsWrite=fs):
-    ##     path := temp_dir!("keep").unwrap().keep()
+    ##     path := keep_output!()
     ##     assert(stat!(path).unwrap().is_some())
     ## ```
     pub fn keep(self) -> Path:
@@ -761,11 +801,14 @@ impl AsyncDisposable for TempDir:
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, list_dir, temp_dir}
 ##
-## fs := MemoryFs::new()
-## $.with(FsRead=fs, FsWrite=fs):
+## fn build_layout!() -> usize $ FsRead + FsWrite:
 ##     using! dir = temp_dir!("build").unwrap()
 ##     create_dir_all!(dir.path.join("cache")).unwrap()
-##     assert_equal(list_dir!(dir.path).unwrap().len(), 1)
+##     list_dir!(dir.path).unwrap().len()
+##
+## fs := MemoryFs::new()
+## $.with(FsRead=fs, FsWrite=fs):
+##     assert_equal(build_layout!(), 1)
 ## ```
 pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite:
     let files: *mut dyn FsWrite = $.use(FsWrite)
@@ -781,11 +824,14 @@ pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite:
 ## use std.fs.{FsRead, FsWrite, MemoryFs, read_bytes, temp_file}
 ## use std.io.Write
 ##
+## fn stash!(bytes: List[u8]) -> List[u8] $ FsRead + FsWrite:
+##     using! scratch = temp_file!("sort").unwrap()
+##     scratch.file.write!(bytes).unwrap()
+##     read_bytes!(scratch.path).unwrap()
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
-##     using! scratch = temp_file!("sort").unwrap()
-##     scratch.file.write!([3, 1, 2]).unwrap()
-##     assert_equal(read_bytes!(scratch.path), .Ok([3, 1, 2]))
+##     assert_equal(stash!([3, 1, 2]), [3, 1, 2])
 ## ```
 pub struct TempFile:
     pub path: Path
@@ -845,7 +891,7 @@ pub fn temp_file!(prefix: string) -> Result[TempFile, FsError] $ FsWrite:
 ## Removes the directory at `path` and everything inside it.
 ##
 ## Use it to clear a build or cache directory. It removes a symlink inside the
-## tree without following it.
+## tree without following it. A missing path is `.Err(.NotFound(path))`.
 ## `remove_dir` deletes only an empty directory, which is the safer call when
 ## you expect it to be empty. There is no undo.
 ##
@@ -853,11 +899,14 @@ pub fn temp_file!(prefix: string) -> Result[TempFile, FsError] $ FsWrite:
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, remove_dir_all, stat, write_text}
 ## use std.path.Path
 ##
+## fn clear_cache!() -> void $ FsWrite:
+##     remove_dir_all!(Path("cache")).unwrap()
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     create_dir_all!(Path("cache/a")).unwrap()
 ##     write_text!(Path("cache/a/x.txt"), "x").unwrap()
-##     remove_dir_all!(Path("cache")).unwrap()
+##     clear_cache!()
 ##     assert_equal(stat!(Path("cache")).unwrap(), .None)
 ## ```
 pub fn remove_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
@@ -877,11 +926,14 @@ pub fn remove_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, write_text}
 ## use std.path.Path
 ##
+## fn greeting!(path: Path) -> Result[string, FsError] $ FsRead:
+##     read_text!(path)
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("greeting.txt"), "hello").unwrap()
-##     assert_equal(read_text!(Path("greeting.txt")), .Ok("hello"))
-##     assert_equal(read_text!(Path("missing.txt")), .Err(FsError.NotFound(Path("missing.txt"))))
+##     assert_equal(greeting!(Path("greeting.txt")), .Ok("hello"))
+##     assert_equal(greeting!(Path("missing.txt")), .Err(FsError.NotFound(Path("missing.txt"))))
 ## ```
 pub fn read_text!(path: Path) -> Result[string, FsError] $ FsRead:
     $.use(FsRead).read_text!(path)
@@ -897,13 +949,16 @@ pub fn read_text!(path: Path) -> Result[string, FsError] $ FsRead:
 ## `.Err(.IsADirectory(path))`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, read_text, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, write_text}
 ## use std.path.Path
+##
+## fn save_note!(text: string) -> Result[void, FsError] $ FsWrite:
+##     write_text!(Path("note.txt"), text)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
-##     write_text!(Path("note.txt"), "first").unwrap()
-##     write_text!(Path("note.txt"), "second").unwrap()
+##     save_note!("first").unwrap()
+##     save_note!("second").unwrap()
 ##     assert_equal(read_text!(Path("note.txt")), .Ok("second"))
 ## ```
 pub fn write_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite:
@@ -916,13 +971,16 @@ pub fn write_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite:
 ## `.Err(.NotFound(from))`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, copy, read_text, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, copy, read_text, write_text}
 ## use std.path.Path
+##
+## fn duplicate!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
+##     copy!(from, to)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("a.txt"), "data").unwrap()
-##     copy!(Path("a.txt"), Path("b.txt")).unwrap()
+##     duplicate!(Path("a.txt"), Path("b.txt")).unwrap()
 ##     assert_equal(read_text!(Path("b.txt")), .Ok("data"))
 ## ```
 pub fn copy!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
@@ -949,14 +1007,17 @@ pub enum CopyTreeError:
 ## files already copied stay where they are. For a single file, use `copy`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, copy_dir_all, create_dir_all, read_text, write_text}
+## use std.fs.{CopyTreeError, FsRead, FsWrite, MemoryFs, copy_dir_all, create_dir_all, read_text, write_text}
 ## use std.path.Path
+##
+## fn back_up!(site: Path, backup: Path) -> Result[void, CopyTreeError] $ FsRead + FsWrite:
+##     copy_dir_all!(site, backup)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     create_dir_all!(Path("site/css")).unwrap()
 ##     write_text!(Path("site/css/main.css"), "body {}").unwrap()
-##     copy_dir_all!(Path("site"), Path("backup")).unwrap()
+##     back_up!(Path("site"), Path("backup")).unwrap()
 ##     assert_equal(read_text!(Path("backup/css/main.css")), .Ok("body {}"))
 ## ```
 pub fn copy_dir_all!(from: Path, to: Path) -> Result[void, CopyTreeError] $ FsRead + FsWrite:
@@ -1052,13 +1113,16 @@ fn copy_tree_target!(reader: &dyn FsRead, path: Path) -> Result[Path, FsError]:
 ## file is `.Err(.NotFound(path))`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, read_bytes, write_bytes}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_bytes, write_bytes}
 ## use std.path.Path
+##
+## fn load_blob!(path: Path) -> Result[List[u8], FsError] $ FsRead:
+##     read_bytes!(path)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_bytes!(Path("blob.bin"), [0, 255, 7]).unwrap()
-##     assert_equal(read_bytes!(Path("blob.bin")), .Ok([0, 255, 7]))
+##     assert_equal(load_blob!(Path("blob.bin")), .Ok([0, 255, 7]))
 ## ```
 pub fn read_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
     $.use(FsRead).read_bytes!(path)
@@ -1074,13 +1138,15 @@ pub fn read_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, list_dir, write_text}
 ## use std.path.Path
 ##
+## fn names!(dir: Path) -> List[string] $ FsRead:
+##     list_dir!(dir).unwrap().map(fn(entry): entry.name).sorted()
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     create_dir_all!(Path("docs")).unwrap()
 ##     write_text!(Path("docs/a.md"), "a").unwrap()
 ##     write_text!(Path("docs/b.md"), "b").unwrap()
-##     names := list_dir!(Path("docs")).unwrap().map(fn(entry): entry.name).sorted()
-##     assert_equal(names, ["a.md", "b.md"])
+##     assert_equal(names!(Path("docs")), ["a.md", "b.md"])
 ## ```
 pub fn list_dir!(path: Path) -> Result[List[Entry], FsError] $ FsRead:
     $.use(FsRead).list_dir!(path)
@@ -1095,11 +1161,14 @@ pub fn list_dir!(path: Path) -> Result[List[Entry], FsError] $ FsRead:
 ## use std.fs.{FsRead, FsWrite, MemoryFs, stat, write_text}
 ## use std.path.Path
 ##
+## fn exists!(path: Path) -> bool $ FsRead:
+##     stat!(path).unwrap().is_some()
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("a.txt"), "abc").unwrap()
-##     assert_equal(stat!(Path("a.txt")).unwrap().unwrap().size, 3)
-##     assert_equal(stat!(Path("b.txt")).unwrap(), .None)
+##     assert(exists!(Path("a.txt")))
+##     assert(!exists!(Path("b.txt")))
 ## ```
 pub fn stat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
     $.use(FsRead).stat!(path)
@@ -1113,11 +1182,17 @@ pub fn stat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
 ## use std.fs.{EntryKind, FsRead, FsWrite, MemoryFs, lstat, symlink, write_text}
 ## use std.path.Path
 ##
+## fn is_link!(path: Path) -> bool $ FsRead:
+##     match lstat!(path).unwrap():
+##         .Some(entry) => entry.kind == EntryKind.Symlink
+##         .None => false
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("real.txt"), "x").unwrap()
 ##     symlink!(Path("real.txt"), Path("alias.txt")).unwrap()
-##     assert_equal(lstat!(Path("alias.txt")).unwrap().unwrap().kind, EntryKind.Symlink)
+##     assert(is_link!(Path("alias.txt")))
+##     assert(!is_link!(Path("real.txt")))
 ## ```
 pub fn lstat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
     $.use(FsRead).lstat!(path)
@@ -1131,12 +1206,15 @@ pub fn lstat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
 ## use std.fs.{FsRead, FsWrite, MemoryFs, read_link, symlink, write_text}
 ## use std.path.Path
 ##
+## fn target_of!(path: Path) -> Path? $ FsRead:
+##     read_link!(path).unwrap()
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("real.txt"), "x").unwrap()
 ##     symlink!(Path("real.txt"), Path("alias.txt")).unwrap()
-##     assert_equal(read_link!(Path("alias.txt")), .Ok(.Some(Path("real.txt"))))
-##     assert_equal(read_link!(Path("real.txt")), .Ok(.None))
+##     assert_equal(target_of!(Path("alias.txt")), .Some(Path("real.txt")))
+##     assert_equal(target_of!(Path("real.txt")), .None)
 ## ```
 pub fn read_link!(path: Path) -> Result[Path?, FsError] $ FsRead:
     $.use(FsRead).read_link!(path)
@@ -1148,12 +1226,15 @@ pub fn read_link!(path: Path) -> Result[Path?, FsError] $ FsRead:
 ## `.Err(.NotFound(path))`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, read_bytes, write_bytes}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_bytes, write_bytes}
 ## use std.path.Path
+##
+## fn save_blob!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
+##     write_bytes!(path, bytes)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
-##     write_bytes!(Path("blob.bin"), [1, 2, 3]).unwrap()
+##     save_blob!(Path("blob.bin"), [1, 2, 3]).unwrap()
 ##     assert_equal(read_bytes!(Path("blob.bin")), .Ok([1, 2, 3]))
 ## ```
 pub fn write_bytes!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
@@ -1167,13 +1248,16 @@ pub fn write_bytes!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWr
 ## once with `OpenOptions` instead.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, append_text, read_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, append_text, read_text}
 ## use std.path.Path
+##
+## fn log!(message: string) -> Result[void, FsError] $ FsWrite:
+##     append_text!(Path("app.log"), "${message}\n")
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
-##     append_text!(Path("app.log"), "start\n").unwrap()
-##     append_text!(Path("app.log"), "stop\n").unwrap()
+##     log!("start").unwrap()
+##     log!("stop").unwrap()
 ##     assert_equal(read_text!(Path("app.log")), .Ok("start\nstop\n"))
 ## ```
 pub fn append_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite:
@@ -1191,10 +1275,13 @@ pub fn append_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, stat}
 ## use std.path.Path
 ##
+## fn ensure_dir!(path: Path) -> void $ FsWrite:
+##     create_dir_all!(path).unwrap()
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
-##     create_dir_all!(Path("out/reports/2026")).unwrap()
-##     create_dir_all!(Path("out/reports/2026")).unwrap()
+##     ensure_dir!(Path("out/reports/2026"))
+##     ensure_dir!(Path("out/reports/2026"))
 ##     assert(stat!(Path("out/reports")).unwrap().is_some())
 ## ```
 pub fn create_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
@@ -1208,13 +1295,16 @@ pub fn create_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
 ## path is `.Err(.AlreadyExists(path))`. Otherwise use `create_dir_all`.
 ##
 ## ```hd
-## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, create_dir}
+## use std.fs.{FsError, FsWrite, MemoryFs, create_dir}
 ## use std.path.Path
 ##
+## fn claim_dir!(path: Path) -> Result[void, FsError] $ FsWrite:
+##     create_dir!(path)
+##
 ## fs := MemoryFs::new()
-## $.with(FsRead=fs, FsWrite=fs):
-##     create_dir!(Path("work")).unwrap()
-##     assert_equal(create_dir!(Path("work")), .Err(FsError.AlreadyExists(Path("work"))))
+## $.with(FsWrite=fs):
+##     assert_equal(claim_dir!(Path("work")), .Ok(()))
+##     assert_equal(claim_dir!(Path("work")), .Err(FsError.AlreadyExists(Path("work"))))
 ## ```
 pub fn create_dir!(path: Path) -> Result[void, FsError] $ FsWrite:
     $.use(FsWrite).create_dir!(path)
@@ -1225,13 +1315,16 @@ pub fn create_dir!(path: Path) -> Result[void, FsError] $ FsWrite:
 ## `.Err(.NotFound(path))`, and a directory is `.Err(.IsADirectory(path))`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, remove_file, stat, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, remove_file, stat, write_text}
 ## use std.path.Path
+##
+## fn discard!(path: Path) -> Result[void, FsError] $ FsWrite:
+##     remove_file!(path)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("old.txt"), "x").unwrap()
-##     remove_file!(Path("old.txt")).unwrap()
+##     discard!(Path("old.txt")).unwrap()
 ##     assert_equal(stat!(Path("old.txt")).unwrap(), .None)
 ## ```
 pub fn remove_file!(path: Path) -> Result[void, FsError] $ FsWrite:
@@ -1244,13 +1337,16 @@ pub fn remove_file!(path: Path) -> Result[void, FsError] $ FsWrite:
 ## `.Err(.NotFound(path))`, and a file is `.Err(.NotADirectory(path))`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir, remove_dir, stat}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, create_dir, remove_dir, stat}
 ## use std.path.Path
+##
+## fn drop_empty!(path: Path) -> Result[void, FsError] $ FsWrite:
+##     remove_dir!(path)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     create_dir!(Path("empty")).unwrap()
-##     remove_dir!(Path("empty")).unwrap()
+##     drop_empty!(Path("empty")).unwrap()
 ##     assert_equal(stat!(Path("empty")).unwrap(), .None)
 ## ```
 pub fn remove_dir!(path: Path) -> Result[void, FsError] $ FsWrite:
@@ -1263,13 +1359,16 @@ pub fn remove_dir!(path: Path) -> Result[void, FsError] $ FsWrite:
 ## `remove_dir_all`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, remove, stat, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, remove, stat, write_text}
 ## use std.path.Path
+##
+## fn clean_up!(path: Path) -> Result[void, FsError] $ FsWrite:
+##     remove!(path)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("tmp.txt"), "x").unwrap()
-##     remove!(Path("tmp.txt")).unwrap()
+##     clean_up!(Path("tmp.txt")).unwrap()
 ##     assert_equal(stat!(Path("tmp.txt")).unwrap(), .None)
 ## ```
 pub fn remove!(path: Path) -> Result[void, FsError] $ FsWrite:
@@ -1283,13 +1382,16 @@ pub fn remove!(path: Path) -> Result[void, FsError] $ FsWrite:
 ## `copy`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, read_text, rename, stat, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, rename, stat, write_text}
 ## use std.path.Path
+##
+## fn publish!(draft: Path, final: Path) -> Result[void, FsError] $ FsWrite:
+##     rename!(draft, final)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("draft.txt"), "text").unwrap()
-##     rename!(Path("draft.txt"), Path("final.txt")).unwrap()
+##     publish!(Path("draft.txt"), Path("final.txt")).unwrap()
 ##     assert_equal(read_text!(Path("final.txt")), .Ok("text"))
 ##     assert_equal(stat!(Path("draft.txt")).unwrap(), .None)
 ## ```
@@ -1311,13 +1413,16 @@ pub fn rename!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
 ## middle, `write_text` is enough.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, read_bytes, stat, write_atomic}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_bytes, stat, write_atomic}
 ## use std.path.Path
+##
+## fn save_state!(bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
+##     write_atomic!(Path("state.bin"), bytes)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
-##     write_atomic!(Path("state.bin"), [1, 2]).unwrap()
-##     write_atomic!(Path("state.bin"), [3]).unwrap()
+##     save_state!([1, 2]).unwrap()
+##     save_state!([3]).unwrap()
 ##     assert_equal(read_bytes!(Path("state.bin")), .Ok([3]))
 ##     assert_equal(stat!(Path("state.bin.hd-tmp")).unwrap(), .None)
 ## ```
@@ -1359,13 +1464,16 @@ fn at_path(error: FsError, staging: Path, path: Path) -> FsError:
 ## `read_link` to read it back.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, read_text, symlink, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, symlink, write_text}
 ## use std.path.Path
+##
+## fn point_current_at!(config: Path) -> Result[void, FsError] $ FsWrite:
+##     symlink!(config, Path("current.toml"))
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("config.toml"), "mode = 1").unwrap()
-##     symlink!(Path("config.toml"), Path("current.toml")).unwrap()
+##     point_current_at!(Path("config.toml")).unwrap()
 ##     assert_equal(read_text!(Path("current.toml")), .Ok("mode = 1"))
 ## ```
 pub fn symlink!(target: Path, link: Path) -> Result[void, FsError] $ FsWrite:
@@ -1380,13 +1488,16 @@ pub fn symlink!(target: Path, link: Path) -> Result[void, FsError] $ FsWrite:
 ## existing `link` is `.Err(.AlreadyExists(link))`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, hard_link, read_text, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, hard_link, read_text, write_text}
 ## use std.path.Path
+##
+## fn add_name!(original: Path, link: Path) -> Result[void, FsError] $ FsWrite:
+##     hard_link!(original, link)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("a.txt"), "one").unwrap()
-##     hard_link!(Path("a.txt"), Path("b.txt")).unwrap()
+##     add_name!(Path("a.txt"), Path("b.txt")).unwrap()
 ##     write_text!(Path("a.txt"), "two").unwrap()
 ##     assert_equal(read_text!(Path("b.txt")), .Ok("two"))
 ## ```
@@ -1400,13 +1511,16 @@ pub fn hard_link!(original: Path, link: Path) -> Result[void, FsError] $ FsWrite
 ## state. A missing path is `.Err(.NotFound(path))`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, set_readonly, stat, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, set_readonly, stat, write_text}
 ## use std.path.Path
+##
+## fn protect!(path: Path) -> Result[void, FsError] $ FsWrite:
+##     set_readonly!(path, true)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("a.txt"), "x").unwrap()
-##     set_readonly!(Path("a.txt"), true).unwrap()
+##     protect!(Path("a.txt")).unwrap()
 ##     assert(stat!(Path("a.txt")).unwrap().unwrap().readonly)
 ## ```
 pub fn set_readonly!(path: Path, readonly: bool) -> Result[void, FsError] $ FsWrite:
@@ -1420,13 +1534,16 @@ pub fn set_readonly!(path: Path, readonly: bool) -> Result[void, FsError] $ FsWr
 ## path is `.Err(.NotFound(path))`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, set_permissions, stat, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, set_permissions, stat, write_text}
 ## use std.path.Path
+##
+## fn make_executable!(path: Path) -> Result[void, FsError] $ FsWrite:
+##     set_permissions!(path, 0o755)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     write_text!(Path("run.sh"), "echo hi").unwrap()
-##     set_permissions!(Path("run.sh"), 0o755).unwrap()
+##     make_executable!(Path("run.sh")).unwrap()
 ##     assert_equal(stat!(Path("run.sh")).unwrap().unwrap().mode, .Some(0o755))
 ## ```
 pub fn set_permissions!(path: Path, mode: u32) -> Result[void, FsError] $ FsWrite:
@@ -1443,15 +1560,18 @@ pub fn set_permissions!(path: Path, mode: u32) -> Result[void, FsError] $ FsWrit
 ## use `Path.normalize`.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, canonicalize, create_dir_all, symlink, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, canonicalize, create_dir_all, symlink, write_text}
 ## use std.path.Path
+##
+## fn real_path!(path: Path) -> Result[Path, FsError] $ FsRead:
+##     canonicalize!(path)
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     create_dir_all!(Path("/data")).unwrap()
 ##     write_text!(Path("/data/real.txt"), "x").unwrap()
 ##     symlink!(Path("/data/real.txt"), Path("/data/alias.txt")).unwrap()
-##     assert_equal(canonicalize!(Path("/data/alias.txt")), .Ok(Path("/data/real.txt")))
+##     assert_equal(real_path!(Path("/data/alias.txt")), .Ok(Path("/data/real.txt")))
 ## ```
 pub fn canonicalize!(path: Path) -> Result[Path, FsError] $ FsRead:
     $.use(FsRead).canonicalize!(path)
@@ -1470,13 +1590,15 @@ pub fn canonicalize!(path: Path) -> Result[Path, FsError] $ FsRead:
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, walk, write_text}
 ## use std.path.Path
 ##
+## fn all_paths!(root: Path) -> List[string] $ FsRead:
+##     walk!(root).unwrap().map(fn(entry): "${entry.path}")
+##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
 ##     create_dir_all!(Path("src/util")).unwrap()
 ##     write_text!(Path("src/main.hd"), "").unwrap()
 ##     write_text!(Path("src/util/io.hd"), "").unwrap()
-##     paths := walk!(Path("src")).unwrap().map(fn(entry): "${entry.path}")
-##     assert_equal(paths, ["src/main.hd", "src/util", "src/util/io.hd"])
+##     assert_equal(all_paths!(Path("src")), ["src/main.hd", "src/util", "src/util/io.hd"])
 ## ```
 pub fn walk!(root: Path) -> Result[List[Entry], FsError] $ FsRead:
     let mut found: List[Entry] = []
@@ -1503,8 +1625,11 @@ fn sorted_entries!(dir: Path) -> Result[List[Entry], FsError] $ FsRead:
 ## `.Err(.Other(message))`, reported before any directory is read.
 ##
 ## ```hd
-## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, glob, write_text}
+## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, create_dir_all, glob, write_text}
 ## use std.path.Path
+##
+## fn sources!() -> Result[List[Path], FsError] $ FsRead:
+##     glob!("src/**/*.hd")
 ##
 ## fs := MemoryFs::new()
 ## $.with(FsRead=fs, FsWrite=fs):
@@ -1512,7 +1637,7 @@ fn sorted_entries!(dir: Path) -> Result[List[Entry], FsError] $ FsRead:
 ##     write_text!(Path("src/a.hd"), "").unwrap()
 ##     write_text!(Path("src/deep/b.hd"), "").unwrap()
 ##     write_text!(Path("src/notes.txt"), "").unwrap()
-##     assert_equal(glob!("src/**/*.hd"), .Ok([Path("src/a.hd"), Path("src/deep/b.hd")]))
+##     assert_equal(sources!(), .Ok([Path("src/a.hd"), Path("src/deep/b.hd")]))
 ## ```
 pub fn glob!(pattern: string) -> Result[List[Path], FsError] $ FsRead:
     let mut components: List[string] = []
@@ -1640,8 +1765,7 @@ fn same_record(left: *StoredFile, right: *StoredFile) -> bool:
 ## A file system kept in memory, for tests.
 ##
 ## Install it as both providers and the code under test reads and writes files
-## that vanish when the test ends: nothing touches the disk, and every run
-## starts empty and behaves the same. Create it with `MemoryFs::new()`. Like a
+## that vanish when the test ends, and every run starts empty. Create it with `MemoryFs::new()`. Like a
 ## real disk, it does not create parent directories for you: call
 ## `create_dir_all` before writing into a new directory. Use `set_modified` and `set_kind` to script details a test needs.
 ##
@@ -1951,13 +2075,16 @@ impl MemoryFs:
     ## backslashes, on any machine. `MemoryFs::new()` uses `Posix`.
     ##
     ## ```hd
-    ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, read_text, write_text}
+    ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, create_dir_all, read_text, write_text}
     ## use std.path.{Dialect, Path}
+    ##
+    ## fn save_on_c!(text: string) -> Result[void, FsError] $ FsWrite:
+    ##     create_dir_all!(Path("C:\\data"))?
+    ##     write_text!(Path("C:\\data\\a.txt"), text)
     ##
     ## fs := MemoryFs::with_dialect(.Windows)
     ## $.with(FsRead=fs, FsWrite=fs):
-    ##     create_dir_all!(Path("C:\\data")).unwrap()
-    ##     write_text!(Path("C:\\data\\a.txt"), "x").unwrap()
+    ##     save_on_c!("x").unwrap()
     ##     assert_equal(read_text!(Path("C:\\data\\a.txt")), .Ok("x"))
     ## ```
     pub fn with_dialect(dialect: Dialect) -> *mut MemoryFs:
@@ -2044,12 +2171,14 @@ impl MemoryFs:
     ## use std.path.Path
     ## use std.time.Timestamp
     ##
+    ## fn modified_at!(path: Path) -> Timestamp? $ FsRead:
+    ##     stat!(path).unwrap().unwrap().modified
+    ##
     ## fs := MemoryFs::new()
     ## $.with(FsRead=fs, FsWrite=fs):
     ##     write_text!(Path("a.txt"), "x").unwrap()
     ##     fs.set_modified(Path("a.txt"), Timestamp::from_unix_milliseconds(5000)).unwrap()
-    ##     entry := stat!(Path("a.txt")).unwrap().unwrap()
-    ##     assert_equal(entry.modified, .Some(Timestamp::from_unix_milliseconds(5000)))
+    ##     assert_equal(modified_at!(Path("a.txt")), .Some(Timestamp::from_unix_milliseconds(5000)))
     ## ```
     pub fn set_modified(&mut self, path: Path, time: Timestamp) -> Result[void, FsError]:
         key := self.resolve(path, true)?
@@ -2070,11 +2199,15 @@ impl MemoryFs:
     ## use std.fs.{EntryKind, FsRead, FsWrite, MemoryFs, stat, write_text}
     ## use std.path.Path
     ##
+    ## fn is_regular!(path: Path) -> bool $ FsRead:
+    ##     stat!(path).unwrap().unwrap().kind == EntryKind.File
+    ##
     ## fs := MemoryFs::new()
     ## $.with(FsRead=fs, FsWrite=fs):
     ##     write_text!(Path("pipe"), "").unwrap()
+    ##     assert(is_regular!(Path("pipe")))
     ##     fs.set_kind(Path("pipe"), .Fifo).unwrap()
-    ##     assert_equal(stat!(Path("pipe")).unwrap().unwrap().kind, EntryKind.Fifo)
+    ##     assert(!is_regular!(Path("pipe")))
     ## ```
     pub fn set_kind(&mut self, path: Path, kind: EntryKind) -> Result[void, FsError]:
         if kind == .Directory || kind == .Symlink || kind == .Other:
