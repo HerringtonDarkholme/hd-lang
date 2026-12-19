@@ -1,4 +1,35 @@
 ## Tar streams, read and written in order.
+##
+## An [`Archive`] reads a stream: [`Archive.next`] returns the next entry's header, and
+## the archive itself is the [`Read`] source of that entry's body. A [`Builder`]
+## writes one: [`Builder.append`] a header and body per entry, then [`Builder.finish`]. It reads
+## ustar, PAX, GNU long names and the older GNU and star headers, and writes
+## ustar with a PAX record when a field does not fit. Wrap the stream in
+## `compress.Decoder` for `.tar.gz`. [`Archive.unpack`] writes entries under a directory
+## and refuses names that leave it.
+##
+## # Examples
+##
+## ```hd
+## use std.archive.tar.{Archive, Builder, Header}
+## use std.io.{Cursor, Read}
+##
+## fn pack_and_list!() -> void:
+##     let mut builder = Builder::new(Cursor::new([]))
+##     body := "hi there".to_utf8()
+##     let mut source = Cursor::new(body.clone())
+##     builder.append!(Header::new("a.txt", .File, u64(body.len())), &mut source).unwrap()
+##     packed := builder.finish!().unwrap().into_inner()
+##     let mut archive = Archive::new(Cursor::new(packed))
+##     header := archive.next!().unwrap().unwrap()
+##     assert_equal(header.name, "a.txt")
+##     assert_equal(header.size, 8)
+##     contents := archive.read_to_end!().unwrap()
+##     assert_equal(contents, body)
+##     assert(archive.next!().is_none())
+##
+## pack_and_list!()
+## ```
 
 # std.archive.tar: tar streams read and written in order
 # (spec/std/archive.md), as Go's archive/tar reads and writes them. The
@@ -15,7 +46,9 @@ use std.archive.names.{local_parts, make_parent, rooted, under}
 use std.path.Path
 use std.time.Timestamp
 
-## What an entry is. Device, FIFO, sparse and contiguous entries keep their type flag in `Other`.
+## What a tar entry is: a file, directory, symlink or hard link, or another kind by its flag.
+##
+##
 @derive(Debug, Eq)
 pub enum Kind:
     File
@@ -24,7 +57,12 @@ pub enum Kind:
     HardLink(target: string)
     Other(flag: u8)
 
-## One entry's metadata. Names and sizes have no length limit: the writer adds a PAX record when ustar's fields are too small.
+## One entry's metadata: name, kind, size, mode, modification time and owner.
+##
+## Names and sizes have no length limit; the writer adds a PAX record when the
+## ustar fields are too small.
+##
+##
 @derive(Debug, Eq)
 pub struct Header:
     pub name: string
@@ -36,7 +74,20 @@ pub struct Header:
     pub gid: u32
 
 impl Header:
-    ## A header with mode 0o644 for a file or 0o755 otherwise, owner 0 and time 0, so archives are reproducible.
+    ## Returns a header with mode 0o644 for a file or 0o755 otherwise, owner 0
+    ## and time 0.
+    ##
+    ## The fixed defaults make archives reproducible.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.archive.tar.Header
+    ##
+    ## header := Header::new("dir/", .Directory, 0)
+    ## assert_equal(header.mode, 0o755)
+    ## assert_equal(header.name, "dir/")
+    ## ```
     pub fn new(name: string, kind: Kind, size: u64) -> Header:
         mode := if kind == .File: u32(0o644) else: u32(0o755)
         Header {
@@ -50,6 +101,12 @@ impl Header:
         }
 
 ## Why a tar stream could not be read or written.
+##
+## `InvalidHeader` and `UnexpectedEnd` mean the stream is damaged. `InsecurePath`
+## means an entry's name or link target would leave the destination of
+## [`Archive.unpack`]. `SizeMismatch` means a body was shorter than its header said.
+##
+##
 @error
 @derive(Debug, Eq)
 pub enum TarError:
@@ -82,7 +139,12 @@ SPECIAL_LIMIT := 1048576u64
 fn padding(size: u64) -> u64:
     (512 - size % 512) % 512
 
-## A tar stream read in order: `next!` moves to the next entry and returns its header; `read!` reads that entry's body.
+## A tar stream read in order.
+##
+## [`Archive.next`] moves to the next entry and returns its header; read the body from the
+## archive itself, as a [`Read`] source. Skipping an entry skips its body.
+##
+##
 pub struct Archive[R < Read]:
     inner: R
     # Bytes read from `inner` and not used yet, from `at`; `offset` is the
@@ -99,7 +161,9 @@ pub struct Archive[R < Read]:
     failed: TarError?
 
 impl[R < Read] Archive[R]:
-    ## An archive read from `inner`, for example a `compress.Decoder` for `.tar.gz`.
+    ## Returns an archive read from `inner`, such as a `compress.Decoder` for `.tar.gz`.
+    ##
+    ##
     pub fn new(inner: R) -> Archive[R]:
         Archive {
             inner,
@@ -116,6 +180,12 @@ impl[R < Read] Archive[R]:
     # cost: what is left of the current body is read and dropped a chunk at
     # a time; a header is one 512-byte block, plus a PAX or GNU record's.
     ## Skips what is left of the current body, then returns the next header, or `.None` after the last entry.
+    ##
+    ## # Errors
+    ##
+    ## Returns a [`TarError`] for a damaged header or a stream that ends early.
+    ##
+    ##
     pub fn next!(&mut self) -> Result[Header, TarError]?:
         if self.ended:
             return .None
@@ -132,6 +202,8 @@ impl[R < Read] Archive[R]:
                 .Some(.Err(error))
 
     ## Returns `inner`, positioned after what was read.
+    ##
+    ##
     pub fn into_inner(self) -> R:
         self.inner
 
@@ -290,7 +362,37 @@ impl[R < Read] Archive[R]:
     # cost: one pass; memory is one chunk. Names are checked as text, and
     # a path through a symlink this archive made is refused, as Python's
     # `tarfile.data_filter` (the default since 3.14) refuses it.
-    ## Writes every remaining entry under `dest`. An entry whose name or link target leaves `dest` stops it with `.InsecurePath`.
+    ## Writes every remaining entry under `dest`, creating parent directories.
+    ##
+    ## An entry whose name or link target leaves `dest` stops it with
+    ## `InsecurePath`, so a hostile archive cannot write elsewhere.
+    ##
+    ## # Errors
+    ##
+    ## Returns a [`TarError`] for a damaged stream, an insecure path, or a file
+    ## system failure.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.archive.tar.{Archive, Builder, Header}
+    ## use std.fs.{FsRead, FsWrite, MemoryFs, read_text}
+    ## use std.io.Cursor
+    ## use std.path.Path
+    ##
+    ## fn extract!() -> void:
+    ##     let mut builder = Builder::new(Cursor::new([]))
+    ##     let mut body = Cursor::new("inside".to_utf8())
+    ##     builder.append!(Header::new("sub/a.txt", .File, 6), &mut body).unwrap()
+    ##     packed := builder.finish!().unwrap().into_inner()
+    ##     let mut archive = Archive::new(Cursor::new(packed))
+    ##     archive.unpack!(Path("/out")).unwrap()
+    ##     assert_equal(read_text!(Path("/out/sub/a.txt")).unwrap(), "inside")
+    ##
+    ## fs := MemoryFs::new()
+    ## $.with(FsRead=fs, FsWrite=fs):
+    ##     extract!()
+    ## ```
     pub fn unpack!(&mut self, dest: Path) -> Result[void, TarError] $ FsRead + FsWrite:
         fs.create_dir_all!(dest)?
         let mut links: Set[string] = Set::new()
@@ -648,7 +750,12 @@ fn write_file![R < Read](archive: &mut Archive[R], path: Path) -> Result[void, T
     file.flush!()?
     .Ok(())
 
-## A tar stream written in order. `finish!` writes the two end blocks and returns `inner`.
+## A tar stream written in order.
+##
+## [`Builder.append`] adds one entry; [`Builder.finish`] writes the two end blocks and returns
+## `inner`. Forgetting `finish!` leaves an archive that readers reject.
+##
+##
 pub struct Builder[W < Write]:
     inner: W
     # Padding owed after the last body, written with the next header, so
@@ -656,13 +763,22 @@ pub struct Builder[W < Write]:
     pending: List[u8]
 
 impl[W < Write] Builder[W]:
-    ## A builder that writes into `inner`.
+    ## Returns a builder that writes into `inner`.
+    ##
+    ##
     pub fn new(inner: W) -> Builder[W]:
         Builder { inner, pending: [] }
 
     # cost: one `inner.write!` per body chunk; the header, the first chunk
     # and the last entry's padding go in one.
     ## Writes `header`, then exactly `header.size` bytes read from `body`, padded to a block.
+    ##
+    ## # Errors
+    ##
+    ## Returns `SizeMismatch` when `body` has fewer than `header.size` bytes, or an
+    ## I/O error from either side.
+    ##
+    ##
     pub fn append![B < Read](&mut self, header: Header, body: &mut B) -> Result[void, TarError]:
         let mut out = replace(&mut self.pending, [])
         encode_header(&mut out, &header)
@@ -692,7 +808,12 @@ impl[W < Write] Builder[W]:
 
     # cost: one `list_dir!` per directory and one chunk in memory; entries
     # in name order, so the archive is reproducible.
-    ## Adds the tree at `path` under `name`; regular files stream, FIFOs carry metadata, and unrepresentable kinds report an I/O error.
+    ## Adds the directory tree at `path` under `name`.
+    ##
+    ## Regular files stream, and FIFOs carry their metadata. A kind that tar cannot
+    ## represent reports an I/O error.
+    ##
+    ##
     pub fn append_dir_all!(&mut self, name: string, path: Path) -> Result[void, TarError] $ FsRead:
         prefix := trim_slashes(name)
         if !prefix.is_empty() && prefix != ".":
@@ -750,6 +871,8 @@ impl[W < Write] Builder[W]:
         self.append!(header, &mut empty)
 
     ## Writes the end of the archive, flushes `inner`, and returns it.
+    ##
+    ##
     pub fn finish!(self) -> Result[W, TarError]:
         let mut builder = self
         let mut out = builder.pending
