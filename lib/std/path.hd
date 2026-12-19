@@ -1,12 +1,15 @@
-## Work with file system paths as values: join, split, compare and tidy them without touching the disk.
+## Work with file system paths as values: join, split, compare and tidy them
+## without touching the disk.
 ##
 ## Use `std.path` when a program builds a path from pieces, picks out the file
-## name or extension, or turns an absolute path into a relative one. A `Path`
+## name or extension, or turns an absolute path into a relative one. A [`Path`]
 ## is plain text with these operations on it, so none of them check that the
 ## file exists. To read, write or list the file itself, pass the `Path` to
 ## `std.fs`. The operations follow the rules of the system the program runs on:
 ## `/` on Linux and macOS, `\` and drive letters on Windows. To handle one
 ## system's paths on any machine, use `std.path.posix` or `std.path.windows`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.path.Path
@@ -21,12 +24,13 @@
 ## assert_equal(Path("/srv/app/logs/a.log").relative_to(Path("/srv/app")), .Some(Path("logs/a.log")))
 ## ```
 ##
-## Where to start:
-## - **Build a path:** `join`, `with_file_name`, `with_extension`, `add_extension`.
-## - **Take a path apart:** `parent`, `file_name`, `file_stem`, `extension`, `components`, `ancestors`.
-## - **Tidy and compare:** `normalize`, `strip_prefix`, `relative_to`, `starts_with`, `ends_with`.
-## - **Match patterns:** `matches`. To search the disk, use `std.fs.glob`.
-## - **Absolute paths:** `is_absolute`, and `absolute` to resolve against the working directory.
+## # Where to start
+##
+## - **Build a path:** [`Path.join`], [`Path.with_file_name`], [`Path.with_extension`], [`Path.add_extension`].
+## - **Take a path apart:** [`Path.parent`], [`Path.file_name`], [`Path.file_stem`], [`Path.extension`], [`Path.components`], [`Path.ancestors`].
+## - **Tidy and compare:** [`Path.normalize`], [`Path.strip_prefix`], [`Path.relative_to`], [`Path.starts_with`], [`Path.ends_with`].
+## - **Match patterns:** [`Path.matches`]. To search the disk, use `std.fs.glob`.
+## - **Absolute paths:** [`Path.is_absolute`], and [`absolute`] to resolve against the working directory.
 ## - **Another system's paths:** `std.path.posix` and `std.path.windows`.
 
 # std.path: `Path`, a newtype over the text of a file system path
@@ -43,10 +47,13 @@ use std.format.DebugWriter
 use std.text.Parse
 use std.encoding.{Serialize, Deserialize, Serializer, Deserializer}
 
-## Names a path style, `Posix` or `Windows`, for providers that must not depend on the machine they run on.
+## Names a path style, `Posix` or `Windows`, for providers that must not depend
+## on the machine they run on.
 ##
-## Pass it to `MemoryFs::with_dialect` to test code against Windows paths on any
-## machine. Plain `Path` operations always use the host's own style.
+## Pass it to `MemoryFs::with_dialect` to test code against Windows paths on
+## any machine. Plain [`Path`] operations always use the host's own style.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.MemoryFs
@@ -64,11 +71,13 @@ pub enum Dialect:
 ## A file system path.
 ##
 ## A `Path` holds its text exactly as written, with no checks, so it can name a
-## file that does not exist. Make one with `Path("text")`, and get the text back
-## with `string(path)` or in a string with `"$path"`. Its methods work on the
-## text only and never touch the disk; use `std.fs` to read or change the file.
-## They follow the running system's rules, so use `std.path.posix` or
+## file that does not exist. Make one with `Path("text")`, and get the text
+## back with `string(path)` or in a string with `"$path"`. Its methods work on
+## the text only and never touch the disk; use `std.fs` to read or change the
+## file. They follow the running system's rules, so use `std.path.posix` or
 ## `std.path.windows` to handle the other style.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.path.Path
@@ -89,12 +98,15 @@ impl Display for Path:
 # Pure lexical operations select the immutable runtime host dialect.
 # Explicit posix/windows functions remain independent of this dispatcher.
 impl Path:
-    ## Returns the pieces of the path one at a time, as `Component` values, from the front or, by reversing, from the back.
+    ## Returns the pieces of the path one at a time, as [`Component`] values,
+    ## from the front or, by reversing, from the back.
     ##
-    ## Use it to walk a path piece by piece, for example to check each directory
-    ## name. A leading `/` is a `RootDir`, `..` is a `ParentDir`, and every
-    ## ordinary name is `Normal(text)`. Repeated separators and a `.` in the middle
-    ## are skipped.
+    ## Use it to walk a path piece by piece, for example to check each
+    ## directory name. A leading `/` is a `RootDir`, `..` is a `ParentDir`, and
+    ## every ordinary name is `Normal(text)`. Repeated separators and a `.` in
+    ## the middle are skipped.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.{Component, Path}
@@ -105,10 +117,13 @@ impl Path:
     pub fn components(&self) -> Components:
         parts.components(*self, rt.path_is_windows())
 
-    ## Returns the path itself, then its parent, then that parent's parent, and so on up to the root or the start of a relative path.
+    ## Returns the path itself, then its parent, then that parent's parent, and
+    ## so on up to the root or the start of a relative path.
     ##
-    ## Use it to search upward, for example for the nearest directory that holds a
-    ## project file.
+    ## Use it to search upward, for example for the nearest directory that
+    ## holds a project file.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -121,9 +136,11 @@ impl Path:
 
     ## Tells whether `base` is the first whole components of the path.
     ##
-    ## It compares components, not characters, so `/srv/app2` does not start with
-    ## `/srv/app`. Use it to check that a path is inside a directory; to also get
-    ## the remainder, use `strip_prefix`.
+    ## It compares components, not characters, so `/srv/app2` does not start
+    ## with `/srv/app`. Use it to check that a path is inside a directory; to
+    ## also get the remainder, use [`Path.strip_prefix`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -136,8 +153,10 @@ impl Path:
 
     ## Tells whether `suffix` is the last whole components of the path.
     ##
-    ## It compares components, not characters, so `a/bc` does not end with `c`. To
-    ## test an extension, use `extension`.
+    ## It compares components, not characters, so `a/bc` does not end with `c`.
+    ## To test an extension, use [`Path.extension`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -148,13 +167,20 @@ impl Path:
     pub fn ends_with(&self, suffix: Path) -> bool:
         parts.ends_with(*self, suffix, rt.path_is_windows())
 
-    ## Tells whether the whole path fits the glob `pattern`, by comparing text only.
+    ## Tells whether the whole path fits the glob `pattern`, by comparing text
+    ## only.
     ##
-    ## In a pattern, `*` matches any run of characters inside one name, `?` matches
-    ## one character, `[abc]` matches one of a set, and `**` matches any number of
-    ## directories. Use it to filter paths you already have; to find files on disk,
-    ## use `std.fs.glob`. A malformed pattern is `.Err(GlobError)`, which says where
-    ## in the pattern it went wrong.
+    ## In a pattern, `*` matches any run of characters inside one name, `?`
+    ## matches one character, `[abc]` matches one of a set, and `**` matches
+    ## any number of directories. Use it to filter paths you already have; to
+    ## find files on disk, use `std.fs.glob`.
+    ##
+    ## # Errors
+    ##
+    ## A malformed pattern is `.Err(GlobError)`, which says where in the
+    ## pattern it went wrong.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -166,11 +192,14 @@ impl Path:
     pub fn matches(&self, pattern: string) -> Result[bool, GlobError]:
         parts.glob_matches(*self, pattern, rt.path_is_windows())
 
-    ## Returns the file name up to its first dot, or `.None` when the path has no file name.
+    ## Returns the file name up to its first dot, or `.None` when the path has
+    ## no file name.
     ##
-    ## It differs from `file_stem` for names with several dots: the prefix of
-    ## `archive.tar.gz` is `archive`, its stem is `archive.tar`. A leading dot does
-    ## not count, so the prefix of `.bashrc` is `.bashrc`.
+    ## It differs from [`Path.file_stem`] for names with several dots: the prefix of
+    ## `archive.tar.gz` is `archive`, its stem is `archive.tar`. A leading dot
+    ## does not count, so the prefix of `.bashrc` is `.bashrc`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -187,6 +216,8 @@ impl Path:
     ## Use it to name a sibling file. A path without a file name gets `name`
     ## appended instead.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.path.Path
     ##
@@ -198,11 +229,14 @@ impl Path:
         else:
             posix.join(parts.filename_parent(*self, false).unwrap_or(*self), name)
 
-    ## Returns the path with `extension` added after the whole file name, keeping any extension already there.
+    ## Returns the path with `extension` added after the whole file name,
+    ## keeping any extension already there.
     ##
     ## Use it for `.bak` or `.tmp` copies of a file. To replace the extension
-    ## instead, use `with_extension`. The extension is added as given, without its
-    ## dot.
+    ## instead, use [`Path.with_extension`]. The extension is added as given, without
+    ## its dot.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -217,9 +251,11 @@ impl Path:
     # (r-std-path.join).
     ## Returns the path with `part` appended after a separator.
     ##
-    ## Use it instead of gluing strings together, so separators come out right. If
-    ## `part` is itself absolute, it replaces the whole path, as in a shell `cd`:
-    ## `Path("a").join("/b")` is `/b`. Nothing is checked on disk.
+    ## Use it instead of gluing strings together, so separators come out right.
+    ## If `part` is itself absolute, it replaces the whole path, as in a shell
+    ## `cd`: `Path("a").join("/b")` is `/b`. Nothing is checked on disk.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -232,11 +268,14 @@ impl Path:
 
     # Everything before the last component, preserving the dialect's prefix
     # and root (r-std-path.parent).
-    ## Returns the path without its last component, or `.None` when there is nothing above it.
+    ## Returns the path without its last component, or `.None` when there is
+    ## nothing above it.
     ##
-    ## The root has no parent, and neither has an empty path. A single relative name
-    ## such as `a.txt` has the parent `""`, not `.None`. For the whole chain upward,
-    ## use `ancestors`.
+    ## The root has no parent, and neither has an empty path. A single relative
+    ## name such as `a.txt` has the parent `""`, not `.None`. For the whole
+    ## chain upward, use [`Path.ancestors`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -250,9 +289,12 @@ impl Path:
 
     # The last component, unless the path has none or it is `.` or `..`
     # (r-std-path.file-name).
-    ## Returns the last component, such as `report.csv`, or `.None` when the path ends in `..` or has no name, like `/`.
+    ## Returns the last component, such as `report.csv`, or `.None` when the
+    ## path ends in `..` or has no name, like `/`.
     ##
     ## A trailing separator is ignored, so `logs/` has the name `logs`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -266,11 +308,14 @@ impl Path:
 
     # The text after the last `.` of the file name, none when the name has no
     # `.` or only a leading one (r-std-path.extension).
-    ## Returns the text after the last dot of the file name, or `.None` when the name has no dot or only a leading one.
+    ## Returns the text after the last dot of the file name, or `.None` when
+    ## the name has no dot or only a leading one.
     ##
-    ## Only the last extension counts: `a.tar.gz` gives `gz`. The result has no dot,
-    ## and the comparison is case sensitive, so lower-case it before comparing
-    ## `PNG` with `png`.
+    ## Only the last extension counts: `a.tar.gz` gives `gz`. The result has no
+    ## dot, and the comparison is case sensitive, so lower-case it before
+    ## comparing `PNG` with `png`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -285,11 +330,14 @@ impl Path:
 
     # The file name without its extension: the name up to the last `.`, or the
     # whole name when `extension` is none (r-std-path.file-stem.value).
-    ## Returns the file name without its extension, or `.None` when the path has no file name.
+    ## Returns the file name without its extension, or `.None` when the path
+    ## has no file name.
     ##
-    ## Use it to derive an output name from an input name. Only the last extension is
-    ## removed: the stem of `a.tar.gz` is `a.tar`. For the part before the first dot,
-    ## use `file_prefix`.
+    ## Use it to derive an output name from an input name. Only the last
+    ## extension is removed: the stem of `a.tar.gz` is `a.tar`. For the part
+    ## before the first dot, use [`Path.file_prefix`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -305,12 +353,15 @@ impl Path:
     # then adds `.` and `extension` unless it is empty
     # (r-std-path.with-extension.value). A path without a file name is
     # returned as it is.
-    ## Returns the path with the extension of its file name replaced by `extension`, or removed when `extension` is empty.
+    ## Returns the path with the extension of its file name replaced by
+    ## `extension`, or removed when `extension` is empty.
     ##
-    ## Use it to change a file's type in its name, such as `.md` to `.html`. Give
-    ## the extension without a dot. A name without an extension gets one. A path
-    ## with no file name is returned unchanged. To keep the old extension and add
-    ## another, use `add_extension`.
+    ## Use it to change a file's type in its name, such as `.md` to `.html`.
+    ## Give the extension without a dot. A name without an extension gets one.
+    ## A path with no file name is returned unchanged. To keep the old
+    ## extension and add another, use [`Path.add_extension`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -325,11 +376,14 @@ impl Path:
         else:
             posix.with_extension(*self, extension)
 
-    ## Tells whether the path starts at the root of the file system instead of at the working directory.
+    ## Tells whether the path starts at the root of the file system instead of
+    ## at the working directory.
     ##
-    ## On Linux and macOS that means a leading `/`. On Windows a path needs a root
-    ## as well as a drive, so `C:\a` is absolute and `C:a` is not. To make a
-    ## relative path absolute, use `absolute`.
+    ## On Linux and macOS that means a leading `/`. On Windows a path needs a
+    ## root as well as a drive, so `C:\a` is absolute and `C:a` is not. To make
+    ## a relative path absolute, use [`absolute`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -340,12 +394,16 @@ impl Path:
     pub fn is_absolute(&self) -> bool:
         if rt.path_is_windows(): windows.is_absolute(*self) else: posix.is_absolute(*self)
 
-    ## Tidies the path by removing `.` components, repeated separators and any `..` that follows a name.
+    ## Tidies the path by removing `.` components, repeated separators and any
+    ## `..` that follows a name.
     ##
-    ## It works on the text only and does not check the disk, so if `a` is a symlink,
-    ## `a/..` is not the same place as `.`. Leading `..` components of a relative
-    ## path stay, because there is nothing to cancel them. Use it before comparing
-    ## two paths. To resolve symlinks against the disk, use `std.fs.canonicalize`.
+    ## It works on the text only and does not check the disk, so if `a` is a
+    ## symlink, `a/..` is not the same place as `.`. Leading `..` components of
+    ## a relative path stay, because there is nothing to cancel them. Use it
+    ## before comparing two paths. To resolve symlinks against the disk, use
+    ## `std.fs.canonicalize`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -357,11 +415,14 @@ impl Path:
     pub fn normalize(&self) -> Path:
         if rt.path_is_windows(): windows.normalize(*self) else: posix.normalize(*self)
 
-    ## Removes `base` from the front of the path and returns the rest, or `.None` when `base` is not a prefix.
+    ## Removes `base` from the front of the path and returns the rest, or
+    ## `.None` when `base` is not a prefix.
     ##
-    ## It compares whole components. Use it to turn a path under a directory into a
-    ## path relative to it. Both paths should be written the same way: it does not
-    ## resolve `..` or add the working directory.
+    ## It compares whole components. Use it to turn a path under a directory
+    ## into a path relative to it. Both paths should be written the same way:
+    ## it does not resolve `..` or add the working directory.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -375,12 +436,15 @@ impl Path:
         else:
             posix.strip_prefix(*self, base)
 
-    ## Returns the path that leads from the directory `base` to this path, using `..` where it must climb, or `.None` when no such path exists.
+    ## Returns the path that leads from the directory `base` to this path,
+    ## using `..` where it must climb, or `.None` when no such path exists.
     ##
     ## It works on the text only. Use it to show a path relative to a project
-    ## directory, or to build a relative symlink target. Two paths with different
-    ## roots, such as one absolute and one relative, give `.None`. The result for
-    ## equal paths is `.`.
+    ## directory, or to build a relative symlink target. Two paths with
+    ## different roots, such as one absolute and one relative, give `.None`.
+    ## The result for equal paths is `.`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.path.Path
@@ -422,21 +486,27 @@ impl Debug for Path:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.debug_tuple("Path").field(string(*self)).finish()
 
-## Makes `path` absolute by putting the working directory in front of a relative one, without checking the disk.
+## Makes `path` absolute by putting the working directory in front of a
+## relative one, without checking the disk.
 ##
 ## Use it before saving or printing a path that must still mean the same file
-## after the program changes directory. Unlike `std.fs.canonicalize`, it needs no
-## existing file and does not resolve symlinks. It needs the `Sys` capability.
-## An empty path is an error.
+## after the program changes directory. Unlike `std.fs.canonicalize`, it needs
+## no existing file and does not resolve symlinks. It needs the [`Sys`]
+## capability. An empty path is an error.
+##
+## # Examples
 ##
 ## ```hd
-## use std.host.{ScriptedSys, Sys}
+## use std.host.{HostError, ScriptedSys, Sys}
 ## use std.path.{Path, absolute}
+##
+## fn full_path!(path: Path) -> Result[Path, HostError] $ Sys:
+##     absolute(path)
 ##
 ## sys := ScriptedSys::new({"current_dir": "/work"})
 ## $.with(Sys=sys):
-##     assert_equal(absolute(Path("data/a.txt")), .Ok(Path("/work/data/a.txt")))
-##     assert_equal(absolute(Path("/tmp/a.txt")), .Ok(Path("/tmp/a.txt")))
+##     assert_equal(full_path!(Path("data/a.txt")), .Ok(Path("/work/data/a.txt")))
+##     assert_equal(full_path!(Path("/tmp/a.txt")), .Ok(Path("/tmp/a.txt")))
 ## ```
 pub fn absolute(path: Path) -> Result[Path, HostError] $ Sys:
     $.use(Sys).absolute(path)
@@ -444,11 +514,14 @@ pub fn absolute(path: Path) -> Result[Path, HostError] $ Sys:
 ## Returns the separator the running system prefers in paths: `/`, or `\` on Windows.
 ##
 ## Use it when you must print a path in the host's style. To build paths, use
-## `join` rather than inserting the separator yourself.
+## [`Path.join`] rather than inserting the separator yourself.
 pub fn main_separator() -> char:
     if rt.path_is_windows(): '\\' else: '/'
 
-## Tells whether `value` separates path components on the running system: `/` everywhere, and `\` on Windows.
+## Tells whether `value` separates path components on the running system: `/`
+## everywhere, and `\` on Windows.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.path.is_separator

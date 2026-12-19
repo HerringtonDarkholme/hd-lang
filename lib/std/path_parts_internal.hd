@@ -16,6 +16,8 @@ use std.mem.replace
 ## separator, `CurDir` is `.`, `ParentDir` is `..`, and `Normal` is an ordinary
 ## name. Match on it to treat each kind differently.
 ##
+## # Examples
+##
 ## ```hd
 ## use std.path.{Component, Path}
 ##
@@ -120,7 +122,10 @@ pub fn ranges(
             .Some(span) => result.push(span)
             .None => return result
 
-## The iterator that `Path.components` returns: the pieces of a path, front to back, or back to front with `.rev()`.
+## The iterator that `Path.components` returns: the pieces of a path, front to
+## back, or back to front with `.rev()`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.iter.DoubleEndedIterator
@@ -227,7 +232,10 @@ pub fn add_extension(path: Path, extension: string, windows: bool) -> Path:
         return path
     Path(string(path).slice(0, span._1) + "." + extension)
 
-## The iterator that `Path.ancestors` returns: the path, then its parent, and so on up to the top.
+## The iterator that `Path.ancestors` returns: the path, then its parent, and
+## so on up to the top.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.path.Path
@@ -366,9 +374,13 @@ pub fn glob_component_matches(pieces: &List[GlobPiece], name: string) -> bool:
 
 # A malformed glob pattern (r-std-path.glob-error.decl): the one parser
 # below makes it, for `glob!` and `Path.matches` alike.
-## Why a glob pattern was refused: `pos` is the byte offset where the fault starts and `message` says what is wrong.
+## Why a glob pattern was refused: `pos` is the byte offset where the fault
+## starts and `message` says what is wrong.
 ##
-## `Path.matches` returns it for a malformed pattern, and `std.fs.glob` wraps it in an `FsError`.
+## `Path.matches` returns it for a malformed pattern, and `std.fs.glob` wraps
+## it in an `FsError`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.path.{GlobError, Path}
