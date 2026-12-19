@@ -426,6 +426,16 @@ pub trait MachInst: Clone + Debug {
     /// architecture.
     fn function_alignment() -> FunctionAlignment;
 
+    /// hd patch (#3047): the byte ranges of `code`, one function's finished
+    /// machine code, that a backward branch closes within `max_span` bytes:
+    /// from the branch target to the end of the branch. The text section
+    /// builder places a function so that none of them spans a 4 KiB
+    /// boundary. Bytes that only look like a branch, such as data in the
+    /// function, cost padding and never change the code. By default, none.
+    fn small_loops(_code: &[u8], _max_span: u32) -> Vec<core::ops::Range<u32>> {
+        Vec::new()
+    }
+
     /// Is this a low-level, one-way branch, not meant for use in a
     /// VCode body? These instructions are meant to be used only when
     /// directly emitted, i.e. when `MachInst` is used as an assembler

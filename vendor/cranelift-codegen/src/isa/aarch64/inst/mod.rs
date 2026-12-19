@@ -1372,6 +1372,35 @@ impl MachInst for Inst {
             preferred: 32,
         }
     }
+
+    fn small_loops(code: &[u8], max_span: u32) -> Vec<core::ops::Range<u32>> {
+        // hd patch (#3047): every backward B, B.cond, CBZ/CBNZ and TBZ/TBNZ
+        // within `max_span` bytes, read from the instruction words.
+        let mut loops = Vec::new();
+        for (index, word) in code.chunks_exact(4).enumerate() {
+            let word = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+            // The signed word offset and its width in bits, per encoding.
+            let (field, bits) = if word & 0xfc00_0000 == 0x1400_0000 {
+                (word & 0x03ff_ffff, 26) // B
+            } else if word & 0xff00_0000 == 0x5400_0000 || word & 0x7e00_0000 == 0x3400_0000 {
+                ((word >> 5) & 0x7_ffff, 19) // B.cond, BC.cond; CBZ, CBNZ
+            } else if word & 0x7e00_0000 == 0x3600_0000 {
+                ((word >> 5) & 0x3fff, 14) // TBZ, TBNZ
+            } else {
+                continue;
+            };
+            let words = ((field << (32 - bits)) as i32) >> (32 - bits);
+            if words >= 0 {
+                continue;
+            }
+            let end = (index as u32 + 1) * 4;
+            let back = words.unsigned_abs() * 4;
+            if back + 4 <= max_span && back <= index as u32 * 4 {
+                loops.push(end - 4 - back..end);
+            }
+        }
+        loops
+    }
 }
 
 //=============================================================================
