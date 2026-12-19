@@ -14,7 +14,7 @@ use pkg.metrics_template.space
 use std.fs.{FsRead, FsWrite}
 use std.host.Sys
 use std.path.Path
-use std.process.Process
+use std.process.{Command, Process}
 use std.time.{Clock, monotonic, elapsed}
 use std.console.eprintln
 use std.text.r
@@ -64,24 +64,58 @@ pub fn thread_control(check: string, all: string) -> Result[ThreadControl?, Tool
             )
     .Ok(variable.map(fn(name): ThreadControl { name, variable: true }))
 
-fn row(cores: u32, size: string, status: string, reason: string) -> Target:
+# The target counts physical cores: two hardware threads of one core share its
+# execution units and caches. GitHub's Linux runner has 4 threads on 2 cores.
+fn row(cores: u32, threads: u32, size: string, status: string, reason: string) -> Target:
     Target {
         metric: NAME,
-        name: "speedup, $size lines, $cores threads vs 1",
+        name: "speedup, $size lines, $threads threads on $cores cores vs 1",
         value: "-",
         target: "≥ ${(0.6 * f64(min(cores, 8))).to_fixed(2)}x",
         status,
         note: .Some(if status == "n/a": "not supported by this hd: $reason" else: reason)
     }
 
-pub fn judged(cores: u32, size: string, control: string, one: f64, all: f64) -> Target:
+pub fn judged(
+    cores: u32,
+    threads: u32,
+    size: string,
+    control: string,
+    one: f64,
+    all: f64,
+) -> Target:
     ratio := one / all
     Target {
-        ...row(cores, size, "fail", ""),
+        ...row(cores, threads, size, "fail", ""),
         value: multiple(ratio),
         status: if ratio.is_finite() && ratio >= 0.6 * f64(min(cores, 8)): "pass" else: "fail",
         note: .Some("by $control"),
     }
+
+# Distinct "core,socket" rows of `lscpu -p=Core,Socket`; comment lines start with `#`.
+pub fn distinct_cores(listing: string) -> u32:
+    let mut seen: List[string] = []
+    for line in listing.lines():
+        row := line.trim()
+        if row.len() > 0 && !row.starts_with("#") && !seen.contains(&row):
+            seen.push(row)
+    u32(seen.len())
+
+fn stdout!(program: string, args: List[string]) -> string? $ Process:
+    let .Ok(output) = Command::new(program).args(args).run!() else:
+        return .None
+    if output.status == 0: .Some(output.stdout) else: .None
+
+# cost: at most two short child processes. Falls back to the thread count.
+fn physical_cores!(threads: u32) -> u32 $ Process:
+    if (text := stdout!("sysctl", ["-n", "hw.physicalcpu"])).is_some():
+        if (cores := text.expect("sysctl").trim().parse::[u32]().ok()).is_some():
+            return cores.expect("cores")
+    if (listing := stdout!("lscpu", ["-p=Core,Socket"])).is_some():
+        cores := distinct_cores(listing.expect("lscpu"))
+        if cores > 0:
+            return cores
+    threads
 
 struct Timed:
     output: Captured
@@ -119,10 +153,13 @@ fn measure!(
     keep: bool,
     directories: &Directories,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Console:
-    cores := $.use(Sys).cpu_count().map_err(fn(error): ToolError.Host("$error"))?
+    threads := $.use(Sys).cpu_count().map_err(fn(error): ToolError.Host("$error"))?
+    cores := physical_cores!(threads)
     offered := help!(hd, memo, keep, [("HD_CACHE", .Some(string(suite)))])?
     let .Some(found) = thread_control(offered.check, offered.all)? else:
-        return .Ok([row(cores, "50k", "n/a", "no documented thread count flag or variable")])
+        return .Ok(
+            [row(cores, threads, "50k", "n/a", "no documented thread count flag or variable")],
+        )
     let control = found
     let mut catalog = Catalog::new(root)?
     # cost: at most two generated packages and five isolated child checks:
@@ -131,7 +168,7 @@ fn measure!(
         source := directories.create!("pkg-$size")?
         package := generate_package!(&mut catalog, NAME, lines)?
         write_tree!(source, &package.files)?
-        eprintln("  $NAME: $size, 1 thread, then $cores, by ${control.name}")
+        eprintln("  $NAME: $size, 1 thread, then $threads on $cores cores, by ${control.name}")
         let one = check!(hd, directories, source, control, 1)?
         if one.output.status != .Some(0) && one.output.stderr.contains("has no option"):
             if (fallback := control.fallback).is_some():
@@ -144,12 +181,14 @@ fn measure!(
         if one.output.timed_out && size == "50k":
             continue
         if reason.is_some():
-            return .Ok([row(cores, size, "fail", reason.expect("failed single-thread check"))])
-        all := check!(hd, directories, source, control, cores)?
-        if (failure := problem(&all.output, 150, "the $cores-thread check of $size")?).is_some():
-            return .Ok([row(cores, size, "fail", failure.expect("failed parallel check"))])
-        return .Ok([judged(cores, size, control.name, one.milliseconds, all.milliseconds)])
-    .Ok([row(cores, "10k", "fail", "the 1-thread check of 10k timed out after 150 s")])
+            return .Ok(
+                [row(cores, threads, size, "fail", reason.expect("failed single-thread check"))],
+            )
+        all := check!(hd, directories, source, control, threads)?
+        if (failure := problem(&all.output, 150, "the $threads-thread check of $size")?).is_some():
+            return .Ok([row(cores, threads, size, "fail", failure.expect("failed parallel check"))])
+        return .Ok([judged(cores, threads, size, control.name, one.milliseconds, all.milliseconds)])
+    .Ok([row(cores, threads, "10k", "fail", "the 1-thread check of 10k timed out after 150 s")])
 
 pub fn run!(
     root: Path,
@@ -191,13 +230,19 @@ tests:
         )
 
     it("parallel speedup judges the inclusive capped target and nonfinite ratios"):
-        assert_equal(judged(10, "50k", "HD_JOBS", 480.0, 100.0).status, "pass")
-        assert_equal(judged(10, "50k", "HD_JOBS", 479.0, 100.0).status, "fail")
-        assert_equal(judged(2, "10k", "-j", 150.0, 100.0).value, "1.50x")
-        assert_equal(judged(2, "10k", "-j", 150.0, 100.0).target, "≥ 1.20x")
-        assert_equal(judged(2, "50k", "-j", 2625.0, 1000.0).value, "2.63x")
-        assert_equal(judged(8, "50k", "-j", 1.0, 0.0).value, "Infinity")
-        assert_equal(judged(8, "50k", "-j", 0.0, 0.0).status, "fail")
+        assert_equal(judged(10, 10, "50k", "HD_JOBS", 480.0, 100.0).status, "pass")
+        assert_equal(judged(10, 10, "50k", "HD_JOBS", 479.0, 100.0).status, "fail")
+        assert_equal(judged(2, 2, "10k", "-j", 150.0, 100.0).value, "1.50x")
+        assert_equal(judged(2, 2, "10k", "-j", 150.0, 100.0).target, "≥ 1.20x")
+        assert_equal(judged(2, 2, "50k", "-j", 2625.0, 1000.0).value, "2.63x")
+        assert_equal(judged(8, 8, "50k", "-j", 1.0, 0.0).value, "Infinity")
+        assert_equal(judged(8, 8, "50k", "-j", 0.0, 0.0).status, "fail")
+
+    it("parallel speedup targets physical cores, not hardware threads"):
+        assert_equal(judged(2, 4, "50k", "-j", 2340.0, 1000.0).target, "≥ 1.20x")
+        assert_equal(judged(2, 4, "50k", "-j", 2340.0, 1000.0).status, "pass")
+        assert_equal(distinct_cores("# Core,Socket\n0,0\n0,0\n1,0\n1,0\n"), 2)
+        assert_equal(distinct_cores(""), 0)
 
     use std.fs.{MemoryFs, create_dir_all, write_text, stat}
     use std.process.{ScriptedProcess, ScriptedChild, ChildEnd}

@@ -127,7 +127,7 @@ here.
 | `concurrency` | N = 1, 4, 16, 64 concurrent `hd check` processes; p95 latency vs N = 1, total CPU vs N | ≤ 1.5x at N = cores; total CPU sublinear in N with a shared cache |
 | `disk` | artifacts per worktree; the toolchain's size, installed once per machine, is recorded apart | ≤ 10 MB of artifacts |
 | `suite-cpu` | total CPU of the conformance suite | ≤ 60 s |
-| `parallel-speedup` | checking a 50k-line package on 1 core vs all cores (one process) | ≥ 0.6 × cores speedup up to 8 cores |
+| `parallel-speedup` | checking a 50k-line package on 1 thread vs all hardware threads (one process) | ≥ 0.6 × physical cores speedup, up to 8 cores |
 | `cache-contention` | N processes writing the same cache entries at once | no corruption; each entry computed once |
 | `cache-growth` | cache size after a scripted day of edits; eviction | bounded by a configured cap |
 | `io-per-check` | files read per warm check; with no daemon, every source file is still stat'ed | reads proportional to what changed; stats proportional to the source file count |
