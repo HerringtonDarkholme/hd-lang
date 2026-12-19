@@ -1324,7 +1324,7 @@ build/doc/llms.txt        # the index for agents
 7. r[cli.doc.concise] A page holds no function body and no navigation text.
 8. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block, with no label. Its name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, appears only in `hd test` output.
 9. r[cli.doc.example.compile-fail] A compile-fail doc test is preceded by `Does not compile (CODE):`, with its error code, and its block keeps the `# error: CODE` line.
-10. r[cli.doc.trait.methods] In HTML, a trait declaration shows its associated types and a toggle for its method signatures when it has methods. The methods start hidden when the trait declares more than five methods and associated types in total. Required methods come first, then provided methods (those with a body), each group in source order. Empty groups are omitted.
+10. r[cli.doc.trait.methods] In HTML, a trait declaration shows its associated types and its method signatures. A trait with five or more methods puts them behind a toggle, which starts hidden when the trait declares more than five methods and associated types in total. Required methods come first, then provided methods (those with a body), each group in source order. Empty groups are omitted.
 11. r[cli.doc.outline.modules] The HTML sidebar links to the module's item sections under **On this page**. The groups appear in the order Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`) and Modules, skipping empty groups.
 
 Here `Cart` comes from a dependency.

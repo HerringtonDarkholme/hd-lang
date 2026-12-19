@@ -43,17 +43,21 @@ impl TraitMethods {
             );
             return;
         }
-        let open = if members > 5 { "" } else { " open" };
-        let noun = if self.count == 1 { "method" } else { "methods" };
         let _ = writeln!(
             out,
             "<div class=\"trait-sig\"><pre><code class=\"language-hd\">{head}</code></pre>"
         );
-        let _ = writeln!(
-            out,
-            "<details{open}><summary><span class=\"show\">Show</span><span class=\"hide\">Hide</span> {} {noun}</summary>",
-            self.count
-        );
+        // A trait with fewer than five methods shows them all, with no
+        // toggle; a longer one starts folded when its members are many.
+        let folds = self.count >= 5;
+        if folds {
+            let open = if members > 5 { "" } else { " open" };
+            let _ = writeln!(
+                out,
+                "<details{open}><summary><span class=\"show\">Show</span><span class=\"hide\">Hide</span> {} methods</summary>",
+                self.count
+            );
+        }
         for (label, code) in [
             ("Required methods", &self.required),
             ("Provided methods", &self.provided),
@@ -65,7 +69,10 @@ impl TraitMethods {
                 );
             }
         }
-        out.push_str("</details></div>\n");
+        if folds {
+            out.push_str("</details>");
+        }
+        out.push_str("</div>\n");
     }
 }
 
