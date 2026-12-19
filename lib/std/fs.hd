@@ -244,10 +244,13 @@ pub struct FileTimes:
     modified: Timestamp? = .None
 
 impl FileTimes:
+    ## Returns a set that changes no time.
     pub fn new() -> FileTimes:
         FileTimes {}
+    ## Returns the set with the access time to change set to `time`.
     pub fn set_accessed(self, time: Timestamp) -> FileTimes:
         FileTimes { ...self, accessed: .Some(time) }
+    ## Returns the set with the modification time to change set to `time`.
     pub fn set_modified(self, time: Timestamp) -> FileTimes:
         FileTimes { ...self, modified: .Some(time) }
 
