@@ -1,4 +1,33 @@
-## The command line: the host capability `Args`, a declaration builder, and parsed options.
+## Read the command line: declare the options and flags, parse the arguments,
+## and show usage.
+##
+## Use it for a program that takes arguments: `tool --verbose -n 3 input.txt`.
+## Describe each argument with an [`Arg`], add it to an [`ArgParser`], and call
+## `parse_args` to read the real command line, or `parse` with a list in a
+## test. The result, a [`Parsed`], answers [`Parsed.flag`], [`Parsed.value`], [`Parsed.positionals`] and
+## typed reads with [`Parsed.value_as`]. A bad command line gives a [`CliError`], and
+## `--help` gives usage text; [`CliError.exit`] prints the right thing and
+## returns the status to exit with. A subcommand is a nested parser added with
+## `command`. For a typed interface, derive [`Cli`] on a struct and call
+## `parse_args` on it, so the fields are the options.
+##
+## Most programs need `ArgParser::new`, [`ArgParser.arg`] and `Parsed.value`.
+##
+## A function that reads the arguments declares `$ Args`. A program run by `hd`
+## gets the real arguments. In a test, install [`ScriptedArgs`].
+##
+## # Examples
+##
+## ```hd
+## use std.cli.{Arg, ArgKind, ArgParser}
+##
+## parser := ArgParser::new("greet", "Say hello")
+## parser.arg(Arg { name: "name", kind: .Positional, required: true, help: "Who to greet" })
+## parser.arg(Arg { name: "shout", kind: .Flag, short: .Some('s'), help: "Use capitals" })
+## parsed := parser.parse(["-s", "ada"]).unwrap()
+## assert(parsed.flag("shout"))
+## assert_equal(parsed.value("name"), .Some("ada"))
+## ```
 
 # std.cli: the command line: the host capability `Args` with its helper and
 # deterministic provider (spec/std/cli.md#program-arguments), and a mutable
@@ -14,13 +43,42 @@ use std.path.Path
 use std.time.Duration
 use std.meta.annotate
 
+## What kind of argument an [`Arg`] is.
+##
+## A `Flag` is on or off (`--verbose`). An `Option` takes a value
+## (`--count 3`). A [`Positional`] is given by its place, with no name on the
+## command line. The default for an `Arg` is `Option`.
+##
+## # Examples
+##
+## ```hd
+## use std.cli.{Arg, ArgKind}
+##
+## flag := Arg { name: "verbose", kind: .Flag }
+## assert(flag.kind == ArgKind.Flag)
+## ```
 @derive(Eq)
 pub enum ArgKind:
     Flag
     Option
     Positional
 
-## One declaration. Options take a value, flags do not, and positionals follow declaration order.
+## The declaration of one argument: its name, kind, help text and rules.
+##
+## `name` is the long name (`--name`) or, for a positional, the label in usage.
+## Set [`short`] for a one-letter form, `required` to make it mandatory,
+## `choices` to limit the values, and `repeated` to allow it more than once.
+##
+## # Examples
+##
+## ```hd
+## use std.cli.{Arg, ArgParser}
+##
+## parser := ArgParser::new("build")
+## parser.arg(Arg { name: "mode", short: .Some('m'), choices: ["debug", "release"], help: "Build mode" })
+## assert_equal(parser.parse(["--mode", "release"]).unwrap().value("mode"), .Some("release"))
+## assert(parser.parse(["--mode", "fast"]).is_err())
+## ```
 @derive(Debug)
 pub struct Arg:
     pub name: string
@@ -31,7 +89,23 @@ pub struct Arg:
     pub choices: List[string] = []
     pub repeated: bool = false
 
-## A command line's declarations, changed in place through its mutable reference.
+## A command line's declarations, built up with [`ArgParser.arg`] and `command`.
+##
+## Create one with `ArgParser::new`, add arguments, then call `parse` or
+## `parse_args`. [`ArgParser.usage`] gives the help text, which `--help` also returns. A
+## parser is mutable and shared, so the builder calls chain.
+##
+## # Examples
+##
+## ```hd
+## use std.cli.{Arg, ArgParser}
+##
+## parser := ArgParser::new("copy", "Copy a file")
+## parser.arg(Arg { name: "from", kind: .Positional, required: true })
+## parser.arg(Arg { name: "to", kind: .Positional, required: true })
+## parsed := parser.parse(["a.txt", "b.txt"]).unwrap()
+## assert_equal(parsed.positionals(), ["a.txt", "b.txt"])
+## ```
 pub struct ArgParser:
     program: string
     about: string
@@ -45,6 +119,18 @@ pub struct ArgParser:
     command_field: string? = .None
 
 impl ArgParser:
+    ## Returns a parser for `program` with an optional one-line description.
+    ##
+    ## The program name and description appear in the usage text.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.ArgParser
+    ##
+    ## parser := ArgParser::new("tool", "Does a thing")
+    ## assert(parser.usage().contains("tool"))
+    ## ```
     pub fn new(program: string, about: string = "") -> *mut ArgParser:
         # Boxed because the returned parser survives this constructor and chained calls mutate it.
         parser := box(
@@ -60,6 +146,20 @@ impl ArgParser:
         )
         parser.arg(Arg { name: "help", kind: .Flag, short: 'h', help: "Print this help." })
 
+    ## Adds an argument declaration and returns the parser, so calls chain.
+    ##
+    ## # Panics
+    ##
+    ## Panics on a declaration that cannot work, such as a name used twice.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Arg, ArgParser}
+    ##
+    ## parser := ArgParser::new("tool").arg(Arg { name: "quiet", kind: .Flag })
+    ## assert(parser.parse(["--quiet"]).unwrap().flag("quiet"))
+    ## ```
     pub fn arg(*mut self, arg: Arg) -> *mut ArgParser:
         if self.names.get(&arg.name).is_some():
             panic("std.cli: argument ${arg.name} declared twice")
@@ -92,7 +192,30 @@ impl ArgParser:
         self.declarations.push(arg)
         self
 
-    ## Adds a command's parser by value; its options belong only to that command.
+    ## Adds a subcommand with its own parser, as in `git commit`.
+    ##
+    ## The subcommand's options belong to it alone. Read the chosen one with
+    ## [`Parsed.command`]. A parser with positional arguments cannot take
+    ## commands.
+    ##
+    ## # Panics
+    ##
+    ## Panics when the parser has positionals or the name is already used.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Arg, ArgParser}
+    ##
+    ## build := ArgParser::new("build")
+    ## build.arg(Arg { name: "release", kind: .Flag })
+    ## tool := ArgParser::new("tool")
+    ## tool.command("build", (*build).clone())
+    ## parsed := tool.parse(["build", "--release"]).unwrap()
+    ## let (name, sub) = parsed.command().unwrap()
+    ## assert_equal(name, "build")
+    ## assert(sub.flag("release"))
+    ## ```
     pub fn command(*mut self, name: string, parser: ArgParser) -> *mut ArgParser:
         if self.positional_slots.len() > 0:
             panic("std.cli: a parser with positionals takes no commands")
@@ -108,6 +231,26 @@ impl ArgParser:
         for (name, child) in &mut self.commands:
             child.set_program("$program $name")
 
+    ## Parses a list of arguments, not including the program name.
+    ##
+    ## Use it in tests, or when the arguments come from somewhere other than
+    ## the process. Use [`ArgParser.parse_args`] to read the real command line.
+    ##
+    ## # Errors
+    ##
+    ## Returns a [`CliError`] for an unknown option, a missing value or argument,
+    ## a value outside `choices`, or `--help`, which is `.Help(usage)`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Arg, ArgParser, CliError}
+    ##
+    ## parser := ArgParser::new("tool")
+    ## parser.arg(Arg { name: "count" })
+    ## assert_equal(parser.parse(["--count", "3"]).unwrap().value("count"), .Some("3"))
+    ## assert(parser.parse(["--bogus"]).is_err())
+    ## ```
     pub fn parse(&self, arguments: List[string]) -> Result[Parsed, CliError]:
         self.parse_from(arguments, 0)
 
@@ -224,9 +367,40 @@ impl ArgParser:
             },
         )
 
+    ## Parses the program's real command line.
+    ##
+    ## It is [`ArgParser.parse`] applied to the arguments from the [`Args`] capability.
+    ##
+    ## # Errors
+    ##
+    ## Returns a [`CliError`], as `parse` does.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Arg, ArgParser, Args, ScriptedArgs}
+    ##
+    ## parser := ArgParser::new("tool")
+    ## parser.arg(Arg { name: "name" })
+    ## $.with(Args=ScriptedArgs::new("tool", ["--name", "ada"])):
+    ##     assert_equal(parser.parse_args().unwrap().value("name"), .Some("ada"))
+    ## ```
     pub fn parse_args(&self) -> Result[Parsed, CliError] $ Args:
         self.parse($.use(Args).list())
 
+    ## Returns the help text: the program, its description, and each argument.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Arg, ArgParser}
+    ##
+    ## parser := ArgParser::new("tool", "Does a thing")
+    ## parser.arg(Arg { name: "count", help: "How many" })
+    ## usage := parser.usage()
+    ## assert(usage.contains("--count"))
+    ## assert(usage.contains("How many"))
+    ## ```
     pub fn usage(&self) -> string:
         text := StringBuilder::new()
         text.push("usage: ")
@@ -324,6 +498,25 @@ fn store_value(
     values[arg.name] = value
     .Ok(())
 
+## The result of parsing a command line.
+##
+## Ask it for what you declared: `flag(name)`, `value(name)`, `values(name)`
+## for a repeated argument, `positionals()`, and `value_as::[T](name)` to read
+## a value as a number or other type. `command()` gives the chosen subcommand.
+##
+## # Examples
+##
+## ```hd
+## use std.cli.{Arg, ArgParser}
+##
+## parser := ArgParser::new("tool")
+## parser.arg(Arg { name: "n" })
+## parser.arg(Arg { name: "v", kind: .Flag })
+## parsed := parser.parse(["--n", "5", "--v", "extra"]).unwrap()
+## assert_equal(parsed.value("n"), .Some("5"))
+## assert(parsed.flag("v"))
+## assert_equal(parsed.positionals(), ["extra"])
+## ```
 @derive(Eq)
 pub struct Parsed:
     present_flags: Map[string, bool]
@@ -337,21 +530,65 @@ pub struct Parsed:
     command_field: string? = .None
 
 impl Parsed:
-    ## The selected command and a copy of its parsed arguments, when present.
+    ## Returns the selected subcommand's name and its parsed arguments, or
+    ## `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.ArgParser
+    ##
+    ## parser := ArgParser::new("tool")
+    ## assert(parser.parse([]).unwrap().command().is_none())
+    ## ```
     pub fn command(&self) -> (string, Parsed)?:
         self.selected_command.get_ref(0).map(fn(value): value.clone())
 
-    ## A copy of every positional in input order, including extra positionals.
+    ## Returns the positional arguments in the order given, including extra
+    ## ones.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.ArgParser
+    ##
+    ## parsed := ArgParser::new("tool").parse(["a", "b"]).unwrap()
+    ## assert_equal(parsed.positionals(), ["a", "b"])
+    ## ```
     pub fn positionals(&self) -> List[string]:
         self.position_values.clone()
 
-    ## True when the flag `name` was present.
+    ## Tells whether the flag `name` was given.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Arg, ArgParser}
+    ##
+    ## parser := ArgParser::new("tool").arg(Arg { name: "force", kind: .Flag })
+    ## assert(parser.parse(["--force"]).unwrap().flag("force"))
+    ## assert(!parser.parse([]).unwrap().flag("force"))
+    ## ```
     pub fn flag(&self, name: string) -> bool:
         if self.one_name.is_some() && self.one_name != .Some(name):
             return false
         self.present_flags.get(&name).copied().unwrap_or(false)
 
-    ## The value of the option `name`, in `.Some`, or `.None` when it was absent.
+    ## Returns the value of the option or positional `name`, or `.None` when it
+    ## was not given.
+    ##
+    ## For a repeated option this is the last value; use [`Parsed.values`] for all of
+    ## them.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Arg, ArgParser}
+    ##
+    ## parser := ArgParser::new("tool").arg(Arg { name: "out" })
+    ## assert_equal(parser.parse(["--out", "x"]).unwrap().value("out"), .Some("x"))
+    ## assert_equal(parser.parse([]).unwrap().value("out"), .None)
+    ## ```
     pub fn value(&self, name: string) -> string?:
         match self.one_name:
             .Some(selected) =>
@@ -365,7 +602,20 @@ impl Parsed:
             .None => pass
         self.option_values.get(&name).copied()
 
-    ## A copy of every value of the named option or positional, in argument order.
+    ## Returns every value of the option or positional `name`, in the order
+    ## given.
+    ##
+    ## Use it with `repeated: true`, as in `-I a -I b`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Arg, ArgParser}
+    ##
+    ## parser := ArgParser::new("tool").arg(Arg { name: "include", repeated: true })
+    ## parsed := parser.parse(["--include", "a", "--include", "b"]).unwrap()
+    ## assert_equal(parsed.values("include"), ["a", "b"])
+    ## ```
     pub fn values(&self, name: string) -> List[string]:
         if self.one_name.is_some():
             return self.value(name).map(fn(value): [value]).unwrap_or([])
@@ -412,7 +662,25 @@ impl Parsed:
         Parsed { ...self, one_name: .Some(name), one_index: at }
 
     # `value` read as a `T` (r-std-cli.parsed.value-as-borrowed).
-    ## The value of the option `name` read as a `T`: `.None` when absent, an error naming the option when unreadable.
+    ## Reads the value of `name` as a `T`, such as a number.
+    ##
+    ## Name the type: `parsed.value_as::[i32]("count")`. Returns `.Ok(.None)`
+    ## when the argument was not given.
+    ##
+    ## # Errors
+    ##
+    ## Returns a `CliError.InvalidValue` naming the option when the text does
+    ## not read as a `T`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Arg, ArgParser}
+    ##
+    ## parser := ArgParser::new("tool").arg(Arg { name: "count" })
+    ## assert_equal(parser.parse(["--count", "3"]).unwrap().value_as::[i32]("count"), .Ok(.Some(3)))
+    ## assert(parser.parse(["--count", "x"]).unwrap().value_as::[i32]("count").is_err())
+    ## ```
     pub fn value_as[T < Parse[Error = E], E < Display](&self, name: string) -> Result[T?, CliError]:
         text := match self.value(name):
             .Some(found) => found
@@ -422,8 +690,23 @@ impl Parsed:
             .Err(error) => .Err(CliError.InvalidValue(name, error.to_string()))
 
 # Why `parse` failed (r-std-cli.error.required-argument).
-## Why parsing failed: an unknown option, a missing value or positional, an unexpected value, or a value that does not read as its type.
-## Help holds the command's usage text and stops parsing immediately.
+## Why parsing a command line failed.
+##
+## The variants cover an unknown option or command, an option that needs a
+## value, a flag given a value, a missing argument or command, and a value that
+## is invalid. `Help(usage)` is returned for `--help`, with the usage text, and
+## is not a failure: its exit code is zero.
+##
+## # Examples
+##
+## ```hd
+## use std.cli.{Arg, ArgParser, CliError}
+##
+## parser := ArgParser::new("tool")
+## match parser.parse(["--help"]):
+##     .Err(.Help(text)) => assert(text.contains("tool"))
+##     _ => panic("expected help")
+## ```
 @error
 @derive(Debug, Eq)
 pub enum CliError:
@@ -447,13 +730,43 @@ pub enum CliError:
 # The exit status of a command-line failure belongs to `CliError`, not to
 # `Error` (r-std-cli.error.exit-code-help); `main` calls `exit` itself.
 impl CliError:
-    ## Help exits successfully; a usage error exits with status 2.
+    ## Returns the status to exit with: 0 for help, 2 for a usage error.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{ArgParser, CliError}
+    ## use std.process.ExitCode
+    ##
+    ## parser := ArgParser::new("tool")
+    ## error := parser.parse(["--bogus"]).unwrap_err()
+    ## assert_equal(error.exit_code(), ExitCode(2))
+    ## ```
     pub fn exit_code(self) -> ExitCode:
         match self:
             .Help(_) => ExitCode(0)
             _ => ExitCode(2)
 
-    ## Writes help to stdout or a usage error to stderr, then returns its status.
+    ## Prints the help to standard output, or the error to standard error, and
+    ## returns the status.
+    ##
+    ## Use it as the last step of `main` when parsing fails:
+    ## `return error.exit()`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.ArgParser
+    ## use std.console.{Console, MemoryConsole}
+    ## use std.process.ExitCode
+    ##
+    ## parser := ArgParser::new("tool")
+    ## console := MemoryConsole::new()
+    ## $.with(Console=console):
+    ##     status := parser.parse(["--bogus"]).unwrap_err().exit()
+    ##     assert_equal(status, ExitCode(2))
+    ## assert_equal(console.error_output().len(), 1)
+    ## ```
     pub fn exit(self) -> ExitCode $ Console:
         match self:
             .Help(usage) => println(usage)
@@ -490,7 +803,15 @@ impl Debug for ArgKind:
             .Option => out.debug_tuple("ArgKind.Option").finish()
             .Positional => out.debug_tuple("ArgKind.Positional").finish()
 
-## A type read from command-line declarations and parsed values.
+## A type that can be read from a command line, usually by deriving it.
+##
+## Put `@derive(Cli)` on a struct: each field becomes an option, a bool field is a
+## flag, and `Option`, `List` and numeric fields work as you would expect. Then
+## `MyArgs::parse_args()` reads the real command line and `MyArgs::parse(list)`
+## reads a list in a test. Use [`short`] and [`positional`] annotations on fields to
+## choose their form. For a one-off, use [`ArgParser`] directly.
+##
+##
 pub trait Cli:
     fn declare(parser: *mut ArgParser, arg: Arg) -> void
     fn read(parsed: Parsed, arg: Arg) -> Result[Self, CliError]
@@ -515,7 +836,11 @@ pub trait Cli:
 pub struct Short[F < Cli]:
     pub letter: char
 
-## Declares a short option for a CLI-readable field.
+## Gives a field a one-letter option, such as `-n`, as well as its long name.
+##
+## Use it as a field annotation on a type that derives [`Cli`].
+##
+##
 pub fn short[F < Cli](letter: char) -> Short[F]:
     Short::[F] { letter: letter }
 
@@ -523,7 +848,11 @@ pub fn short[F < Cli](letter: char) -> Short[F]:
 @annotate::[F](.Field)
 pub struct Positional[F < Cli]: pass
 
-## Declares a positional field, in declaration order.
+## Makes a field a positional argument, given by its place on the command line.
+##
+## Use it as a field annotation on a type that derives [`Cli`].
+##
+##
 pub fn positional[F < Cli]() -> Positional[F]:
     Positional::[F] {}
 
@@ -920,25 +1249,70 @@ impl Cli for Duration:
 
 # The program's own arguments, which `parse_args` reads. These stay last so
 # they change no existing item ID.
-## The host capability to read the process's arguments.
+## The capability to read the process's command-line arguments.
+##
+## A function that reads them declares `$ Args`. Most code calls `args()` or
+## [`ArgParser.parse_args`]. In a test, install [`ScriptedArgs`].
+##
+## # Examples
+##
+## ```hd
+## use std.cli.{Args, ScriptedArgs, args}
+##
+## fn count_args!() -> usize $ Args:
+##     args().len()
+##
+## $.with(Args=ScriptedArgs::new("tool", ["a", "b"])):
+##     assert_equal(count_args!(), 2)
+## ```
 pub trait Args:
     fn program(&self) -> string
     fn list(&self) -> List[string]
 
-## The process's arguments after the program name.
+## Returns the command-line arguments after the program name.
+##
+## Use [`ArgParser`] for anything more than a quick look.
+##
+## # Examples
+##
+## ```hd
+## use std.cli.{Args, ScriptedArgs, args}
+##
+## $.with(Args=ScriptedArgs::new("tool", ["--x"])):
+##     assert_equal(args(), ["--x"])
+## ```
 pub fn args() -> List[string] $ Args:
     $.use(Args).list()
 
 # The deterministic `Args` (spec/std/cli.md#program-arguments):
 # it returns the program name and the arguments it was made with.
-## The deterministic `Args` provider: a fixed list of arguments, with no host access.
+## The test [`Args`] provider: a fixed program name and argument list.
+##
+## # Examples
+##
+## ```hd
+## use std.cli.{Args, ScriptedArgs, args}
+##
+## $.with(Args=ScriptedArgs::new("tool", ["go"])):
+##     assert_equal(args(), ["go"])
+## ```
 @derive(Debug)
 pub struct ScriptedArgs:
     program: string
     values: List[string]
 
 impl ScriptedArgs:
-    ## Returns the provider whose arguments are `program` then `values`.
+    ## Returns a provider whose program is `program` and whose arguments are
+    ## `values`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cli.{Args, ScriptedArgs, args}
+    ##
+    ## $.with(Args=ScriptedArgs::new("tool", [])):
+    ##     assert(args().is_empty())
+    ## ```
     pub fn new(program: string, values: List[string]) -> ScriptedArgs:
         ScriptedArgs { program: program, values: values }
 
