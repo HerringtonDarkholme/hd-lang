@@ -1,4 +1,46 @@
-## Collections: `List`, `Map`, `Set`, `Deque`, `Heap` and spans.
+## The collection types: `List`, `Map`, `Set`, `Deque`, `Heap`, and the views `Span` and `SpanMut`.
+##
+## Pick the one that matches how you use the data. A `List` keeps items in order
+## and is the default. A `Map` finds a value by key. A `Set` holds each value
+## once and answers "is it in there". A `Deque` takes and gives items at both
+## ends. A `Heap` always hands out the largest item first. A `Span` is a
+## borrowed view of part of a list. Each collection has one owner: assigning or
+## passing it moves it, `.clone()` copies it, and `&c` and `&mut c` borrow it.
+## `List`, `Map` and `Set` literals need no import; import the others from
+## `std.collections`.
+##
+## ```hd
+## use std.collections.{Deque, Heap, Set, counts}
+##
+## # Work queue: take from the front, add at the back.
+## let mut queue: Deque[string] = Deque::new()
+## queue.push_back("a")
+## queue.push_back("b")
+## assert_equal(queue.pop_front(), .Some("a"))
+##
+## # Seen-set: each value once.
+## let mut seen: Set[i32] = Set::new()
+## assert(seen.insert(3))
+## assert(!seen.insert(3))
+##
+## # Priority: the largest comes out first.
+## let mut jobs: Heap[i32] = Heap::new()
+## jobs.push(2)
+## jobs.push(9)
+## assert_equal(jobs.pop(), .Some(9))
+##
+## # Tally: how often each value occurs.
+## assert_equal(counts(["x", "y", "x"])[&"x"], 2)
+## ```
+##
+## Where to start:
+## - **Ordered items:** `List`, with `push`, `sort` and `map`.
+## - **Lookup by key:** `Map`, with `get`, `insert` and `get_or_insert`.
+## - **Distinct values:** `Set`, with `insert`, `contains` and `union`.
+## - **First in, first out:** `Deque`, with `push_back` and `pop_front`.
+## - **Largest first:** `Heap`, with `push` and `pop`.
+## - **Part of a list:** `Span` and `SpanMut`, from `List.span`.
+## - **Counting:** `counts`, then `Map.most_common`.
 
 # std.collections: `List`, `Map`, `Deque`, `Set` and `Heap`
 # (spec/std/collections.md). `map` is the std method of

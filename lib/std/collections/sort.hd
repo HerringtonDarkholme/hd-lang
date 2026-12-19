@@ -1,4 +1,29 @@
-## The stable sort behind `List.sort`: Rust's driftsort.
+## The stable sort that `List.sort`, `sort_by` and `sort_by_key` use.
+##
+## You do not call anything here directly: sort a list with its own methods. The
+## sort is stable, so items that compare equal keep their original order, which
+## lets you sort by one field and then by another.
+##
+## ```hd
+## struct Person:
+##     name: string
+##     age: i32
+##
+## let mut people = [Person { name: "bob", age: 30 }, Person { name: "ada", age: 30 }, Person { name: "cy", age: 25 }]
+## people.sort_by_key(fn(person): person.age)
+## names := people.map(fn(person): person.name)
+## assert_equal(&names, &["cy", "bob", "ada"])
+##
+## let mut xs = [3, 1, 2]
+## xs.sort()
+## assert_equal(&xs, &[1, 2, 3])
+## ```
+##
+## Where to start:
+## - **Smallest first:** `List.sort`.
+## - **Your own order:** `List.sort_by` with a comparison function.
+## - **By a field:** `List.sort_by_key`.
+## - **A sorted copy:** `List.sorted`, `sorted_by`, `sorted_by_key`.
 
 use std.meta.inline
 use std.ops.FnMut
@@ -17,6 +42,7 @@ use std.rt.{Buffer, Ptr, copy_bytes, size_of}
 # by a branch on every element. Keep Ord comparisons static; a generic
 # mutable callback is stored inline in DriftByFn, borrowed once through the
 # existing sort kernel. No comparator environment is retained per comparison.
+## How the sort decides that one item goes before another; it is the plumbing behind `sort` and `sort_by`, not something to implement.
 pub trait DriftOrder[T]:
     fn less(&mut self, left: &T, right: &T) -> bool
 
@@ -44,10 +70,12 @@ impl[T, F < FnMut(&T, &T) -> Ordering] DriftOrder[T] for DriftByFn[F]:
 # length hidden until the raw moving range is whole again. Both
 # list representations use one non-owning contiguous range, as Swift's
 # sort(by:) does after Array.withUnsafeMutableBufferPointer makes COW unique.
+## Sorts raw storage in place by `Ord`; `List.sort` calls it, so call that instead.
 pub fn sort_storage[T < Ord](items: Ptr[T], size: usize) -> void:
     let mut by = DriftByOrd { unused: false }
     drift_sort(items, size, &mut by)
 
+## Sorts raw storage in place with a comparison function; `List.sort_by` calls it, so call that instead.
 pub fn sort_storage_by[T, F < FnMut(&T, &T) -> Ordering](
     items: Ptr[T],
     size: usize,
@@ -68,6 +96,7 @@ impl[T] DriftStorage[T]:
     fn at(&self, index: usize) -> Ptr[T]:
         self.data.offset(index)
 
+## Sorts raw storage in place with any `DriftOrder`; the shared core of the sort functions, not for direct use.
 @inline(.Always)
 pub fn drift_sort[T, O < DriftOrder[T]](items: Ptr[T], size: usize, by: &mut O) -> void:
     storage := DriftStorage::[T] { data: items }
