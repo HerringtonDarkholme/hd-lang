@@ -63,12 +63,22 @@ jobs:
           # The `scale` metric's node-kind coverage dumps trees with it.
           cargo build --release -p hd_syntax --example parse_check
 
+      - name: Check out the pinned workspace for resources
+        if: ${{ inputs.only == '' || contains(inputs.only, 'resources') }}
+        uses: actions/checkout@v7
+        with:
+          repository: HerringtonDarkholme/num-hd
+          ref: ae72a4879709d039a02516654f6c7a50d10a45b2
+          path: target/metrics-num-hd
+          persist-credentials: false
+
       - name: Measure
         id: metrics
         continue-on-error: true
         env:
           HD: hd
           HD_METRICS_RUNNER: ubuntu-latest
+          HD_METRICS_NUM_HD: ${{ github.workspace }}/target/metrics-num-hd
           METRICS_ONLY: ${{ inputs.only }}
         run: |
           flags=(--hd target/dist/hd --json metrics.json)
@@ -80,6 +90,7 @@ jobs:
         env:
           HD: hd
           HD_METRICS_RUNNER: ubuntu-latest
+          HD_METRICS_NUM_HD: ${{ github.workspace }}/target/metrics-num-hd
           METRICS_ONLY: ${{ inputs.only }}
         run: |
           flags=(--hd target/dist/hd --json metrics-repeat.json)
