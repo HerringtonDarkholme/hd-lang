@@ -276,6 +276,7 @@ fn a_method_and_a_field_show_their_declarations() {
 }
 
 const COMPLETE: &str = include_str!("tests/complete.hd");
+const COMPLETE_DERIVED: &str = include_str!("tests/complete_derived.hd");
 
 /// The labels and kinds a completion at `(line, character)` of `text`,
 /// open as `src/lib.hd`, offers.
@@ -330,22 +331,18 @@ fn completion_after_a_dot_offers_only_the_methods_the_receiver_has() {
             ("x".to_owned(), Some(CompletionItemKind::FIELD)),
         ]
     );
-    let text = text.replace("struct P:", "@derive(Eq)\nstruct P:");
-    let items = complete(&text, 14, 14);
-    let methods: Vec<&str> = items
-        .iter()
-        .filter(|(_, k)| *k == Some(CompletionItemKind::METHOD))
-        .map(|(l, _)| l.as_str())
-        .collect();
-    assert_eq!(methods, ["eq", "twice"], "{items:?}");
-    // A field and a method may share a name; both are offered.
-    let text = text.replace(
-        "impl P:",
-        "impl P:\n    fn x(self) -> i64:\n        self.x\n",
+    // `@derive(Eq)` adds exactly `eq`; a field and a method may share a
+    // name, and both are offered.
+    let text = COMPLETE_DERIVED.replace("println(p.twice().to_string())", "println(p.)");
+    assert_eq!(
+        complete(&text, 15, 14),
+        [
+            ("eq".to_owned(), Some(CompletionItemKind::METHOD)),
+            ("twice".to_owned(), Some(CompletionItemKind::METHOD)),
+            ("x".to_owned(), Some(CompletionItemKind::FIELD)),
+            ("x".to_owned(), Some(CompletionItemKind::METHOD)),
+        ]
     );
-    let items = complete(&text, 17, 14);
-    assert!(has(&items, "x", CompletionItemKind::FIELD), "{items:?}");
-    assert!(has(&items, "x", CompletionItemKind::METHOD), "{items:?}");
 }
 
 #[test]
