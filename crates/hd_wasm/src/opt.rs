@@ -2256,15 +2256,15 @@ impl Live {
         }
         first.push(firsts.len());
         Some(Self {
+            edges,
+            point_at,
+            starts,
+            forward,
+            sets,
             #[cfg(feature = "testing")]
             into: Vec::new(),
             #[cfg(feature = "testing")]
             outs: Vec::new(),
-            forward,
-            edges,
-            point_at,
-            starts,
-            sets,
             first,
             firsts,
         })
