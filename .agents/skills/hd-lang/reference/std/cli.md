@@ -511,6 +511,16 @@ reads a list in a test. Use [`short`] and [`positional`] annotations on fields t
 choose their form. For a one-off, use [`ArgParser`] directly.
 
 
+<h3 id="Cli.declare"><code>fn declare(parser: *mut ArgParser, arg: Arg) -&gt; void</code></h3>
+
+<h3 id="Cli.read"><code>fn read(parsed: Parsed, arg: Arg) -&gt; Result[Self, CliError]</code></h3>
+
+<h3 id="Cli.parser"><code>fn parser() -&gt; *mut ArgParser</code></h3>
+
+<h3 id="Cli.parse"><code>fn parse(arguments: List[string]) -&gt; Result[Self, CliError]</code></h3>
+
+<h3 id="Cli.parse_args"><code>fn parse_args() -&gt; Result[Self, CliError] $ Args</code></h3>
+
 <a id="Args"></a>
 ## `Args`
 
@@ -536,6 +546,10 @@ fn count_args!() -> usize $ Args:
 $.with(Args=ScriptedArgs::new("tool", ["a", "b"])):
     assert_equal(count_args!(), 2)
 ```
+
+<h3 id="Args.program"><code>fn program(&amp;self) -&gt; string</code></h3>
+
+<h3 id="Args.list"><code>fn list(&amp;self) -&gt; List[string]</code></h3>
 
 <a id="short"></a>
 ## `short`

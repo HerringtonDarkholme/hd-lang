@@ -333,6 +333,8 @@ it("example"):
     assert_equal(error.issues()[0].problem.code, "order")
 ```
 
+<h3 id="Validate.collect"><code>fn collect(&amp;self, context: &amp;mut ValidationContext) -&gt; void</code></h3>
+
 <h3 id="Validate.record"><code>fn record(&amp;self, context: &amp;mut ValidationContext) -&gt; void</code></h3>
 
 Checks that need the whole record, such as one field against another.
@@ -373,6 +375,20 @@ it("example"):
     assert_equal(error.issues().len(), 1)
 ```
 
+<h3 id="Validate.length_of"><code>fn length_of(&amp;self) -&gt; usize?</code></h3>
+
+<h3 id="Validate.text_of"><code>fn text_of(&amp;self) -&gt; string?</code></h3>
+
+<h3 id="Validate.partial_cmp_of"><code>fn partial_cmp_of(&amp;self, other: &amp;Self) -&gt; Result[Ordering?, void]</code></h3>
+
+<h3 id="Validate.equal_to"><code>fn equal_to(&amp;self, other: &amp;Self) -&gt; bool?</code></h3>
+
+<h3 id="Validate.unique_items"><code>fn unique_items(&amp;self) -&gt; bool?</code></h3>
+
+<h3 id="Validate.path_name"><code>fn path_name(&amp;self) -&gt; string?</code></h3>
+
+<h3 id="Validate.apply_attached"><code>fn apply_attached[S](&amp;self, field: Field[S, Self], context: &amp;mut ValidationContext) -&gt; void</code></h3>
+
 <a id="Rule"></a>
 ## `Rule`
 
@@ -386,6 +402,8 @@ A check that a field's value must pass; the built-in rule functions return one.
 You rarely implement it; use [`check`] for your own rule.
 
 
+<h3 id="Rule.apply"><code>fn apply(&amp;self, value: &amp;F, context: &amp;mut ValidationContext) -&gt; void</code></h3>
+
 <a id="HasLength"></a>
 ## `HasLength`
 
@@ -396,6 +414,8 @@ pub trait HasLength:
 
 A type with a length: strings count chars; lists and maps count items.
 
+
+<h3 id="HasLength.length"><code>fn length(&amp;self) -&gt; usize</code></h3>
 
 <a id="range"></a>
 ## `range`

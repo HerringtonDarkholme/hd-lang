@@ -98,6 +98,12 @@ assert_equal(sum_all(&[1, 2, 3]), 6)
 assert_equal(sum_all(&[0.5, 0.25]), 0.75)
 ```
 
+<h3 id="Num.zero"><code>fn zero() -&gt; Self</code></h3>
+
+<h3 id="Num.one"><code>fn one() -&gt; Self</code></h3>
+
+<h3 id="Num.from_i64"><code>fn from_i64(n: i64) -&gt; Self</code></h3>
+
 <a id="Integer"></a>
 ## `Integer`
 
@@ -138,6 +144,10 @@ The greatest value this integer type can hold.
 <h3 id="Integer.min_value"><code>fn min_value() -&gt; Self</code></h3>
 
 The least value this integer type can hold.
+
+<h3 id="Integer.to_u64"><code>fn to_u64(self) -&gt; u64</code></h3>
+
+<h3 id="Integer.from_u64"><code>fn from_u64(n: u64) -&gt; Self</code></h3>
 
 <a id="Unsigned"></a>
 ## `Unsigned`

@@ -60,6 +60,14 @@ pub trait Five:
     fn fourth(&self) -> i32
 ```
 
+<h3 id="Five.first"><code>fn first(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Five.second"><code>fn second(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Five.third"><code>fn third(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Five.fourth"><code>fn fourth(&amp;self) -&gt; i32</code></h3>
+
 <a id="Six"></a>
 ## `Six`
 
@@ -72,6 +80,16 @@ pub trait Six:
     fn four(&self) -> i32
     fn five(&self) -> i32
 ```
+
+<h3 id="Six.one"><code>fn one(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Six.two"><code>fn two(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Six.three"><code>fn three(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Six.four"><code>fn four(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Six.five"><code>fn five(&amp;self) -&gt; i32</code></h3>
 
 <a id="Eight"></a>
 ## `Eight`
@@ -89,6 +107,22 @@ pub trait Eight:
 ```
 
 Eight methods start hidden behind their toggle.
+
+<h3 id="Eight.a"><code>fn a(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Eight.b"><code>fn b(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Eight.c"><code>fn c(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Eight.d"><code>fn d(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Eight.e"><code>fn e(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Eight.f"><code>fn f(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Eight.g"><code>fn g(&amp;self) -&gt; i32</code></h3>
+
+<h3 id="Eight.h"><code>fn h(&amp;self) -&gt; i32</code></h3>
 
 <a id="Price"></a>
 ## `Price`

@@ -619,6 +619,14 @@ $.with(Net=net):
     assert_equal(first_address!("example.test"), .Ok("192.0.2.1"))
 ```
 
+<h3 id="Net.lookup"><code>fn lookup!(&amp;mut self, host: string) -&gt; Result[List[string], NetError]</code></h3>
+
+<h3 id="Net.connect"><code>fn connect!(&amp;mut self, host: string, port: u16) -&gt; Result[*mut dyn TcpStream, NetError]</code></h3>
+
+<h3 id="Net.listen"><code>fn listen!(&amp;mut self, host: string, port: u16) -&gt; Result[*mut dyn TcpListener, NetError]</code></h3>
+
+<h3 id="Net.bind_udp"><code>fn bind_udp!(&amp;mut self, host: string, port: u16) -&gt; Result[*mut dyn UdpSocket, NetError]</code></h3>
+
 <a id="TcpStream"></a>
 ## `TcpStream`
 
@@ -657,6 +665,18 @@ $.with(Net=net):
     assert_equal(first_chunk!(), .Ok(4))
 ```
 
+<h3 id="TcpStream.read"><code>fn read!(&amp;mut self, max: usize) -&gt; Result[List[u8], NetError]</code></h3>
+
+<h3 id="TcpStream.write"><code>fn write!(&amp;mut self, bytes: List[u8]) -&gt; Result[void, NetError]</code></h3>
+
+<h3 id="TcpStream.set_timeout"><code>fn set_timeout(&amp;mut self, timeout: Duration?) -&gt; Result[void, NetError]</code></h3>
+
+<h3 id="TcpStream.set_nodelay"><code>fn set_nodelay(&amp;mut self, enabled: bool) -&gt; Result[void, NetError]</code></h3>
+
+<h3 id="TcpStream.set_keepalive"><code>fn set_keepalive(&amp;mut self, idle: Duration?) -&gt; Result[void, NetError]</code></h3>
+
+<h3 id="TcpStream.close"><code>fn close(&amp;mut self) -&gt; Result[void, NetError]</code></h3>
+
 <a id="TcpListener"></a>
 ## `TcpListener`
 
@@ -683,6 +703,14 @@ listener := ScriptedListener::new([ScriptedStream::new([])])
 listener.set_local_address("127.0.0.1", 8080)
 assert_equal(listener.local_address(), .Ok(("127.0.0.1", 8080)))
 ```
+
+<h3 id="TcpListener.accept"><code>fn accept!(&amp;mut self) -&gt; Result[*mut dyn TcpStream, NetError]</code></h3>
+
+<h3 id="TcpListener.set_timeout"><code>fn set_timeout(&amp;mut self, timeout: Duration?) -&gt; Result[void, NetError]</code></h3>
+
+<h3 id="TcpListener.local_address"><code>fn local_address(&amp;self) -&gt; Result[(string, u16), NetError]</code></h3>
+
+<h3 id="TcpListener.close"><code>fn close(&amp;mut self) -&gt; Result[void, NetError]</code></h3>
 
 <a id="UdpSocket"></a>
 ## `UdpSocket`
@@ -712,6 +740,16 @@ udp := ScriptedUdp::new([Datagram { bytes: [7], host: "10.0.0.2", port: 9 }])
 packet := udp.receive!(16).unwrap()
 assert_equal(packet.host, "10.0.0.2")
 ```
+
+<h3 id="UdpSocket.send_to"><code>fn send_to!(&amp;mut self, host: string, port: u16, bytes: List[u8]) -&gt; Result[void, NetError]</code></h3>
+
+<h3 id="UdpSocket.receive"><code>fn receive!(&amp;mut self, max: usize) -&gt; Result[Datagram, NetError]</code></h3>
+
+<h3 id="UdpSocket.set_timeout"><code>fn set_timeout(&amp;mut self, timeout: Duration?) -&gt; Result[void, NetError]</code></h3>
+
+<h3 id="UdpSocket.local_address"><code>fn local_address(&amp;self) -&gt; Result[(string, u16), NetError]</code></h3>
+
+<h3 id="UdpSocket.close"><code>fn close(&amp;mut self) -&gt; Result[void, NetError]</code></h3>
 
 <a id="lookup"></a>
 ## `lookup`

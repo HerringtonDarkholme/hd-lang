@@ -689,6 +689,22 @@ $.with(FsRead=fs, FsWrite=fs):
     assert_equal(line_count!(Path("missing.txt")), 0)
 ```
 
+<h3 id="FsRead.read_bytes"><code>fn read_bytes!(&amp;self, path: Path) -&gt; Result[List[u8], FsError]</code></h3>
+
+<h3 id="FsRead.read_text"><code>fn read_text!(&amp;self, path: Path) -&gt; Result[string, FsError]</code></h3>
+
+<h3 id="FsRead.list_dir"><code>fn list_dir!(&amp;self, path: Path) -&gt; Result[List[Entry], FsError]</code></h3>
+
+<h3 id="FsRead.stat"><code>fn stat!(&amp;self, path: Path) -&gt; Result[Entry?, FsError]</code></h3>
+
+<h3 id="FsRead.canonicalize"><code>fn canonicalize!(&amp;self, path: Path) -&gt; Result[Path, FsError]</code></h3>
+
+<h3 id="FsRead.lstat"><code>fn lstat!(&amp;self, path: Path) -&gt; Result[Entry?, FsError]</code></h3>
+
+<h3 id="FsRead.read_link"><code>fn read_link!(&amp;self, path: Path) -&gt; Result[Path?, FsError]</code></h3>
+
+<h3 id="FsRead.open"><code>fn open!(&amp;self, path: Path) -&gt; Result[*mut dyn File, FsError]</code></h3>
+
 <a id="File"></a>
 ## `File`
 
@@ -862,13 +878,47 @@ $.with(FsRead=fs):
 
 Opens with selected flags, retaining this provider as the handle owner.
 
+<h3 id="FsWrite.write_bytes"><code>fn write_bytes!(&amp;mut self, path: Path, bytes: List[u8]) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.write_text"><code>fn write_text!(&amp;mut self, path: Path, text: string) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.append_text"><code>fn append_text!(&amp;mut self, path: Path, text: string) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.create_dir_all"><code>fn create_dir_all!(&amp;mut self, path: Path) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.create_dir"><code>fn create_dir!(&amp;mut self, path: Path) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.remove_file"><code>fn remove_file!(&amp;mut self, path: Path) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.remove_dir"><code>fn remove_dir!(&amp;mut self, path: Path) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.remove"><code>fn remove!(&amp;mut self, path: Path) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.rename"><code>fn rename!(&amp;mut self, from: Path, to: Path) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.copy"><code>fn copy!(&amp;mut self, from: Path, to: Path) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.create_temp_dir"><code>fn create_temp_dir!(&amp;mut self, prefix: string) -&gt; Result[Path, FsError]</code></h3>
+
+<h3 id="FsWrite.remove_dir_all"><code>fn remove_dir_all!(&amp;mut self, path: Path) -&gt; Result[void, FsError]</code></h3>
+
 <h3 id="FsWrite.remove_temp_dir"><code>fn remove_temp_dir!(&amp;mut self, path: Path) -&gt; Result[void, FsError]</code></h3>
 
 Removes an owned temporary tree; custom providers default to plain removal.
 
+<h3 id="FsWrite.append_bytes"><code>fn append_bytes!(&amp;mut self, path: Path, bytes: List[u8]) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.symlink"><code>fn symlink!(&amp;mut self, target: Path, link: Path) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.hard_link"><code>fn hard_link!(&amp;mut self, original: Path, link: Path) -&gt; Result[void, FsError]</code></h3>
+
+<h3 id="FsWrite.set_permissions"><code>fn set_permissions!(&amp;mut self, path: Path, mode: u32) -&gt; Result[void, FsError]</code></h3>
+
 <h3 id="FsWrite.set_readonly"><code>fn set_readonly!(&amp;mut self, path: Path, readonly: bool) -&gt; Result[void, FsError]</code></h3>
 
 Changes read-only state while preserving every other permission bit.
+
+<h3 id="FsWrite.create"><code>fn create!(&amp;mut self, path: Path) -&gt; Result[(*mut dyn FileWriter)?, FsError]</code></h3>
 
 <a id="FileWriter"></a>
 ## `FileWriter`

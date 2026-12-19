@@ -213,4 +213,8 @@ pub trait Block:
 A block cipher that [`Gcm`] and [`Ctr`] can run on; [`Aes`] is the one provided.
 
 
+<h3 id="Block.block_size"><code>fn block_size(&amp;self) -&gt; usize</code></h3>
+
+<h3 id="Block.encrypt_block"><code>fn encrypt_block(&amp;self, bytes: &amp;mut List[u8], offset: usize) -&gt; void</code></h3>
+
 Reference: [std.crypto.cipher](https://herringtondarkholme.github.io/hd-lang/std/crypto/cipher.html)

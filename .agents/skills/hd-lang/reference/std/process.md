@@ -1238,6 +1238,8 @@ You rarely name it. Write `fn main() -> Result[void, MyError]` and the
 error is printed and the program exits with a failure status.
 
 
+<h3 id="Termination.report"><code>fn report(self) -&gt; ExitCode</code></h3>
+
 <a id="Process"></a>
 ## `Process`
 
@@ -1275,13 +1277,19 @@ $.with(Process=procs):
 
 The current process id, or the id supplied by a deterministic provider.
 
+<h3 id="Process.run"><code>fn run!(&amp;mut self, command: Command) -&gt; Result[ProcessOutput, ProcessError]</code></h3>
+
 <h3 id="Process.output_bytes"><code>fn output_bytes!(&amp;mut self, command: Command) -&gt; Result[ProcessOutputBytes, ProcessError]</code></h3>
 
 The compatibility default encodes a text provider's output; hosts capture bytes directly.
 
+<h3 id="Process.status"><code>fn status!(&amp;mut self, command: Command) -&gt; Result[i32, ProcessError]</code></h3>
+
 <h3 id="Process.which"><code>fn which!(&amp;mut self, name: string) -&gt; Result[Path?, ProcessError]</code></h3>
 
 Resolves without starting; the compatibility default has no known program.
+
+<h3 id="Process.spawn"><code>fn spawn!(&amp;mut self, command: Command) -&gt; Result[*mut dyn ChildProcess, ProcessError]</code></h3>
 
 <a id="ChildProcess"></a>
 ## `ChildProcess`
@@ -1303,6 +1311,24 @@ The provider's handle to one started child, which [`Child`] owns.
 
 Implement it only when writing a [`Process`] provider.
 
+<h3 id="ChildProcess.id"><code>fn id(&amp;mut self) -&gt; u32</code></h3>
+
+<h3 id="ChildProcess.kill"><code>fn kill(&amp;mut self) -&gt; void</code></h3>
+
+<h3 id="ChildProcess.terminate"><code>fn terminate(&amp;mut self) -&gt; void</code></h3>
+
+<h3 id="ChildProcess.wait"><code>fn wait!(&amp;mut self) -&gt; Result[ProcessOutput, ProcessError]</code></h3>
+
+<h3 id="ChildProcess.try_wait"><code>fn try_wait!(&amp;mut self) -&gt; Result[i32?, ProcessError]</code></h3>
+
+<h3 id="ChildProcess.take_stdin"><code>fn take_stdin(&amp;mut self) -&gt; (*mut dyn ChildStdin)?</code></h3>
+
+<h3 id="ChildProcess.take_stdout"><code>fn take_stdout(&amp;mut self) -&gt; (*mut dyn ChildOutput)?</code></h3>
+
+<h3 id="ChildProcess.take_stderr"><code>fn take_stderr(&amp;mut self) -&gt; (*mut dyn ChildOutput)?</code></h3>
+
+<h3 id="ChildProcess.release"><code>fn release(&amp;mut self) -&gt; void</code></h3>
+
 <a id="ChildStdin"></a>
 ## `ChildStdin`
 
@@ -1319,6 +1345,8 @@ Close it to end the child's input.
 <h3 id="ChildStdin.host_handle"><code>fn host_handle(&amp;self) -&gt; u64?</code></h3>
 
 An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
+
+<h3 id="ChildStdin.close"><code>fn close(&amp;mut self) -&gt; void</code></h3>
 
 <a id="ChildOutput"></a>
 ## `ChildOutput`

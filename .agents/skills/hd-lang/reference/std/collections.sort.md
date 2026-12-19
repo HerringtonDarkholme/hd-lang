@@ -36,6 +36,8 @@ pub trait DriftOrder[T]:
 
 How the sort decides that one item goes before another; it is the plumbing behind `sort` and `sort_by`, not something to implement.
 
+<h3 id="DriftOrder.less"><code>fn less(&amp;mut self, left: &amp;T, right: &amp;T) -&gt; bool</code></h3>
+
 <a id="sort_storage"></a>
 ## `sort_storage`
 

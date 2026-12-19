@@ -575,6 +575,8 @@ It is sealed. [`Inspectable.runtime_type`] returns the [`TypeId`], and a `&dyn I
 can be turned back into the real type with [`dyn.downcast_ref`] and [`dyn.downcast_mut`].
 
 
+<h3 id="Inspectable.runtime_type"><code>fn runtime_type(&amp;self) -&gt; TypeId</code></h3>
+
 <a id="Walker"></a>
 ## `Walker`
 
@@ -590,6 +592,16 @@ pub trait Walker[S, 's]:
 
 The protocol that walks a value variant and member by member.
 
+<h3 id="Walker.data_variant"><code>fn data_variant(&amp;mut self, v: Variant[S]) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Walker.variant"><code>fn variant(&amp;mut self, v: Variant[S]) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Walker.data_member"><code>fn data_member[F](&amp;mut self, h: Field[S, F], value: &amp;'s F) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Walker.member"><code>fn member[F](&amp;mut self, h: Field[S, F], value: &amp;'s F) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Walker.rest"><code>fn rest[T](&amp;mut self, h: Field[S, List[T]], items: &amp;'s List[T]) -&gt; Result[void, Self::Error]</code></h3>
+
 <a id="Describer"></a>
 ## `Describer`
 
@@ -601,6 +613,10 @@ pub trait Describer[S]:
 ```
 
 The protocol that describes a type variant and member by member, without a value.
+
+<h3 id="Describer.variant"><code>fn variant(&amp;mut self, v: Variant[S]) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Describer.member"><code>fn member[F](&amp;mut self, h: Field[S, F]) -&gt; Result[void, Self::Error]</code></h3>
 
 <a id="Source"></a>
 ## `Source`
@@ -617,6 +633,18 @@ pub trait Source[S]:
 ```
 
 The protocol that builds a value: it chooses a variant and supplies each member.
+
+<h3 id="Source.data_variant"><code>fn data_variant(&amp;mut self, choice: Variant[S]) -&gt; Result[Variant[S], Self::Error]</code></h3>
+
+<h3 id="Source.variant"><code>fn variant(&amp;mut self, choices: &amp;List[Variant[S]]) -&gt; Result[Variant[S], Self::Error]</code></h3>
+
+<h3 id="Source.next"><code>fn next(&amp;mut self, members: Members[S]) -&gt; Result[Key[S]?, Self::Error]</code></h3>
+
+<h3 id="Source.data_member"><code>fn data_member[F](&amp;mut self, h: Field[S, F], previous: F?) -&gt; Result[F, Self::Error]</code></h3>
+
+<h3 id="Source.member"><code>fn member[F](&amp;mut self, h: Field[S, F], previous: F?) -&gt; Result[F, Self::Error]</code></h3>
+
+<h3 id="Source.missing"><code>fn missing[F](&amp;mut self, h: Field[S, F]) -&gt; Result[F, Self::Error]</code></h3>
 
 <a id="Field"></a>
 ## `Field`

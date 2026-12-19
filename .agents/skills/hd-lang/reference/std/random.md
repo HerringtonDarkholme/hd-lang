@@ -240,6 +240,10 @@ $.with(Random=SeededRandom::new(1)):
     assert_equal(fill(4).len(), 4)
 ```
 
+<h3 id="Random.next_u64"><code>fn next_u64(&amp;mut self) -&gt; u64</code></h3>
+
+<h3 id="Random.fill"><code>fn fill(&amp;mut self, count: usize) -&gt; List[u8]</code></h3>
+
 <a id="fill"></a>
 ## `fill`
 

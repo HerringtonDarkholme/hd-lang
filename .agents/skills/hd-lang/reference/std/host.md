@@ -156,6 +156,8 @@ $.with(Signals=ScriptedSignals::new([.Interrupt])):
     wait_for_interrupt!()
 ```
 
+<h3 id="Signals.wait"><code>fn wait!(&amp;self, kind: Signal) -&gt; void</code></h3>
+
 <a id="Env"></a>
 ## `Env`
 
@@ -170,6 +172,10 @@ The capability to read the process's environment variables.
 
 Most code uses [`env`], [`env_as`] or [`vars`]. In a test, install [`ScriptedEnv`].
 
+
+<h3 id="Env.get"><code>fn get(&amp;self, name: string) -&gt; string?</code></h3>
+
+<h3 id="Env.names"><code>fn names(&amp;self) -&gt; List[string]</code></h3>
 
 <h3 id="Env.vars"><code>fn vars(&amp;self) -&gt; List[(string, string)]</code></h3>
 
@@ -194,6 +200,20 @@ The capability to read system facts and locations: operating system, architectur
 Most code calls the free functions such as [`current_dir`] and [`home_dir`]. In a
 test, install [`ScriptedSys`].
 
+
+<h3 id="Sys.os"><code>fn os(&amp;self) -&gt; Result[string, HostError]</code></h3>
+
+<h3 id="Sys.arch"><code>fn arch(&amp;self) -&gt; Result[string, HostError]</code></h3>
+
+<h3 id="Sys.hostname"><code>fn hostname(&amp;self) -&gt; Result[string, HostError]</code></h3>
+
+<h3 id="Sys.cpu_count"><code>fn cpu_count(&amp;self) -&gt; Result[u32, HostError]</code></h3>
+
+<h3 id="Sys.current_dir"><code>fn current_dir(&amp;self) -&gt; Result[Path, HostError]</code></h3>
+
+<h3 id="Sys.current_exe"><code>fn current_exe(&amp;self) -&gt; Result[Path, HostError]</code></h3>
+
+<h3 id="Sys.absolute"><code>fn absolute(&amp;self, path: Path) -&gt; Result[Path, HostError]</code></h3>
 
 <a id="env"></a>
 ## `env`

@@ -1976,6 +1976,8 @@ $.with(Http=http):
     assert(ping!())
 ```
 
+<h3 id="Http.send"><code>fn send!(&amp;mut self, request: &amp;Request, redirects: usize) -&gt; Result[Response, HttpError]</code></h3>
+
 <h3 id="Http.resolver"><code>fn resolver(&amp;self, _resolver: DnsResolver) -&gt; *mut dyn Http</code></h3>
 
 A new provider that resolves host names with these DNS servers.
@@ -2009,6 +2011,8 @@ pub trait WireHttp:
 ```
 
 The host-supplied HTTP transport over wire request and response values.
+
+<h3 id="WireHttp.send"><code>fn send!(&amp;mut self, request: WireRequest) -&gt; Result[WireResponse, WireHttpError]</code></h3>
 
 <a id="HttpServer"></a>
 ## `HttpServer`
@@ -2106,6 +2110,31 @@ pub trait WireServer:
 ```
 
 What a host implements so [`serve!`] runs on it. Node and Wasmtime implement it in hd's hosts; hd-server-sdk implements it for Vercel and Cloudflare.
+
+<h3 id="WireServer.start"><code>fn start!(&amp;mut self, limits: ServerLimits) -&gt; Result[ServerLimits, ServerError]</code></h3>
+
+<h3 id="WireServer.accept"><code>fn accept!(&amp;mut self) -&gt; Result[WireIncoming?, ServerError]</code></h3>
+
+<h3 id="WireServer.read"><code>fn read!(&amp;mut self, id: RequestId, max: usize) -&gt; Result[List[u8], ServerError]</code></h3>
+
+<h3 id="WireServer.respond"><code>fn respond!(
+    &amp;mut self,
+    id: RequestId,
+    head: WireResponse,
+    more: bool,
+) -&gt; Result[void, ServerError]</code></h3>
+
+<h3 id="WireServer.write"><code>fn write!(&amp;mut self, id: RequestId, chunk: List[u8]) -&gt; Result[void, ServerError]</code></h3>
+
+<h3 id="WireServer.cancelled"><code>fn cancelled!(&amp;mut self, id: RequestId) -&gt; CancelReason</code></h3>
+
+<h3 id="WireServer.finish"><code>fn finish(&amp;mut self, id: RequestId, end: RequestEnd) -&gt; void</code></h3>
+
+<h3 id="WireServer.client"><code>fn client(&amp;mut self, id: RequestId) -&gt; *mut dyn Http</code></h3>
+
+<h3 id="WireServer.clock"><code>fn clock(&amp;mut self, id: RequestId) -&gt; *mut dyn Clock</code></h3>
+
+<h3 id="WireServer.console"><code>fn console(&amp;mut self, id: RequestId) -&gt; *mut dyn Console</code></h3>
 
 <a id="dns_servers"></a>
 ## `dns_servers`

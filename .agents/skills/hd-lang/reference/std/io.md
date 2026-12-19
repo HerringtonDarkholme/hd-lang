@@ -613,6 +613,8 @@ assert_equal(source.read_to_string!(), .Ok("lo"))
 assert_equal(source.read!(3), .Ok([]))
 ```
 
+<h3 id="Read.read"><code>fn read!(&amp;mut self, max: usize) -&gt; Result[List[u8], IoError]</code></h3>
+
 <h3 id="Read.read_exact"><code>fn read_exact!(&amp;mut self, count: usize) -&gt; Result[List[u8], IoError]</code></h3>
 
 Reads exactly `count` bytes, retrying until it has them.
@@ -798,6 +800,8 @@ source.rewind!().unwrap()
 assert_equal(source.stream_position!(), .Ok(0))
 ```
 
+<h3 id="Seek.seek"><code>fn seek!(&amp;mut self, from: SeekFrom) -&gt; Result[u64, IoError]</code></h3>
+
 <h3 id="Seek.rewind"><code>fn rewind!(&amp;mut self) -&gt; Result[void, IoError]</code></h3>
 
 Seeks to the beginning.
@@ -830,6 +834,10 @@ source := Cursor::new([10, 20, 30, 40])
 assert_equal(source.read_at!(1, 2), .Ok([20, 30]))
 assert_equal(source.size!(), .Ok(4))
 ```
+
+<h3 id="ReadAt.read_at"><code>fn read_at!(&amp;self, offset: u64, max: usize) -&gt; Result[List[u8], IoError]</code></h3>
+
+<h3 id="ReadAt.size"><code>fn size!(&amp;self) -&gt; Result[u64, IoError]</code></h3>
 
 <a id="empty"></a>
 ## `empty`

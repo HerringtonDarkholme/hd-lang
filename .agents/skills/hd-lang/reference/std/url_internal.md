@@ -68,6 +68,12 @@ pub trait UrlWire:
     fn has_user_info(&self) -> bool
 ```
 
+<h3 id="UrlWire.escaped_path"><code>fn escaped_path(&amp;self) -&gt; string</code></h3>
+
+<h3 id="UrlWire.form_error"><code>fn form_error(&amp;self) -&gt; FormError?</code></h3>
+
+<h3 id="UrlWire.has_user_info"><code>fn has_user_info(&amp;self) -&gt; bool</code></h3>
+
 <a id="message_form_encode"></a>
 ## `message_form_encode`
 

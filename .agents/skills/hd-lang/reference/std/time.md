@@ -1281,6 +1281,12 @@ $.with(Clock=clock):
     assert_equal(stamp!(), "1970-01-02T00:00:00Z")
 ```
 
+<h3 id="Clock.now"><code>fn now(&amp;self) -&gt; Timestamp</code></h3>
+
+<h3 id="Clock.monotonic"><code>fn monotonic(&amp;self) -&gt; Instant</code></h3>
+
+<h3 id="Clock.sleep"><code>fn sleep!(&amp;mut self, duration: Duration) -&gt; void</code></h3>
+
 <a id="ms"></a>
 ## `ms`
 

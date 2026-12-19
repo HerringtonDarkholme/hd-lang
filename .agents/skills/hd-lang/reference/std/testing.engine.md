@@ -280,4 +280,8 @@ pub trait TestEngine:
 
 The host capability of the property engine: the host's input for one step, and the engine's answer.
 
+<h3 id="TestEngine.input"><code>fn input(&amp;mut self) -&gt; EngineInput</code></h3>
+
+<h3 id="TestEngine.answer"><code>fn answer(&amp;mut self, step: EngineStep) -&gt; void</code></h3>
+
 Reference: [std.testing.engine](https://herringtondarkholme.github.io/hd-lang/std/testing.html)

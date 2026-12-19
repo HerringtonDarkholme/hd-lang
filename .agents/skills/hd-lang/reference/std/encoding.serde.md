@@ -199,9 +199,19 @@ assert_equal(encode(Option::[string].Some("x")), .Ok("\"x\""))
 assert_equal(encode((1, true)), .Ok("[1,true]"))
 ```
 
+<h3 id="Serialize.serialize"><code>fn serialize[W &lt; Serializer](&amp;self, out: &amp;mut W) -&gt; Result[void, W::Error]</code></h3>
+
+<h3 id="Serialize.serialize_field"><code>fn serialize_field[W &lt; Serializer](&amp;self, out: &amp;mut W, facts: Facts) -&gt; Result[void, W::Error]</code></h3>
+
+<h3 id="Serialize.is_absent"><code>fn is_absent(&amp;self) -&gt; bool</code></h3>
+
 <h3 id="Serialize.regular"><code>fn regular() -&gt; bool</code></h3>
 
 Whether every value's [`Serialize.serialize`] makes a regular walk, so a format may write it directly: one value, a key before each map or member value, every key new in its object, and each end matching its begin.
+
+<h3 id="Serialize.inline_shape"><code>fn inline_shape[W &lt; Serializer](variant: usize?) -&gt; InlineShape?</code></h3>
+
+<h3 id="Serialize.inline_fields"><code>fn inline_fields[W &lt; Serializer](variant: usize?) -&gt; InlineFields</code></h3>
 
 <a id="Deserialize"></a>
 ## `Deserialize`
@@ -230,6 +240,12 @@ assert_equal(decode::[Option[string]]("null"), .Ok(.None))
 assert_equal(decode::[(i32, bool)]("[1, true]"), .Ok((1, true)))
 ```
 
+<h3 id="Deserialize.deserialize"><code>fn deserialize[R &lt; Deserializer](input: &amp;mut R) -&gt; Result[Self, R::Error]</code></h3>
+
+<h3 id="Deserialize.deserialize_inline"><code>fn deserialize_inline[R &lt; Deserializer](input: &amp;mut R) -&gt; Result[Self, R::Error]</code></h3>
+
+<h3 id="Deserialize.deserialize_field"><code>fn deserialize_field[R &lt; Deserializer](input: &amp;mut R, facts: Facts) -&gt; Result[Self, R::Error]</code></h3>
+
 <a id="MapKey"></a>
 ## `MapKey`
 
@@ -255,6 +271,10 @@ by_id[1] = "a"
 assert_equal(encode(by_id), .Ok("{\"1\":\"a\"}"))
 assert_equal(decode::[Map[i32, string]]("{\"1\": \"a\"}"), .Ok({1: "a"}))
 ```
+
+<h3 id="MapKey.to_key"><code>fn to_key(&amp;self) -&gt; MapKeyValue</code></h3>
+
+<h3 id="MapKey.from_key"><code>fn from_key(value: MapKeyValue) -&gt; Self?</code></h3>
 
 <h3 id="MapKey.distinct"><code>fn distinct() -&gt; bool</code></h3>
 
@@ -312,6 +332,71 @@ format: one method per kind of value (`int`, `text`, `begin_list`, `begin_map`
 and so on). Programs that only use JSON never touch it. Implement it to add a
 new format.
 
+<h3 id="Serializer.invalid"><code>fn invalid(&amp;mut self, expected: string) -&gt; Self::Error</code></h3>
+
+<h3 id="Serializer.inline_output"><code>fn inline_output(&amp;mut self) -&gt; (&amp;mut dyn Serializer[Error = Self::Error], bool)</code></h3>
+
+<h3 id="Serializer.enter_inline"><code>fn enter_inline(&amp;mut self, member: string, inherit: bool) -&gt; void</code></h3>
+
+<h3 id="Serializer.leave_inline"><code>fn leave_inline(&amp;mut self) -&gt; void</code></h3>
+
+<h3 id="Serializer.invalid_flatten"><code>fn invalid_flatten(&amp;mut self) -&gt; Self::Error</code></h3>
+
+<h3 id="Serializer.duplicate_key"><code>fn duplicate_key(&amp;mut self, key: string) -&gt; Self::Error</code></h3>
+
+<h3 id="Serializer.needs_inline_keys"><code>fn needs_inline_keys() -&gt; bool</code></h3>
+
+<h3 id="Serializer.inline_keys"><code>fn inline_keys(
+    &amp;mut self,
+    factory: InlineFactory,
+    variant: usize?,
+) -&gt; Result[(*Map[string, bool])?, Self::Error]</code></h3>
+
+<h3 id="Serializer.null"><code>fn null(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.bool"><code>fn bool(&amp;mut self, value: bool) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.int"><code>fn int(&amp;mut self, value: i64) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.uint"><code>fn uint(&amp;mut self, value: u64) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.float"><code>fn float(&amp;mut self, value: f64) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.text"><code>fn text(&amp;mut self, value: string) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.bytes"><code>fn bytes(&amp;mut self, value: List[u8]) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_list"><code>fn begin_list(&amp;mut self, len: usize) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.end_list"><code>fn end_list(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_map"><code>fn begin_map(&amp;mut self, len: usize) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.key"><code>fn key(&amp;mut self, key: string) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.map_key"><code>fn map_key(&amp;mut self, key: MapKeyValue) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.end_map"><code>fn end_map(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_data"><code>fn begin_data(&amp;mut self, facts: Facts, v: &amp;VariantInfo) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_variant"><code>fn begin_variant(&amp;mut self, facts: Facts, v: &amp;VariantInfo) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_newtype_variant"><code>fn begin_newtype_variant(&amp;mut self, facts: Facts, v: &amp;VariantInfo) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_tuple_variant"><code>fn begin_tuple_variant(
+    &amp;mut self,
+    facts: Facts,
+    v: &amp;VariantInfo,
+    len: usize,
+) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.member"><code>fn member(&amp;mut self, m: &amp;Member) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.end_data"><code>fn end_data(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.end_variant"><code>fn end_variant(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
 <a id="Deserializer"></a>
 ## `Deserializer`
 
@@ -368,6 +453,80 @@ The reading side of a format.
 A format implements it so every [`Deserialize`] type can be read from that
 format: it hands out one value at a time, in the kinds of [`ValueKind`].
 Programs that only use JSON never touch it. Implement it to add a new format.
+
+<h3 id="Deserializer.mark"><code>fn mark(&amp;mut self) -&gt; Self::Mark</code></h3>
+
+<h3 id="Deserializer.reset"><code>fn reset(&amp;mut self, to: Self::Mark) -&gt; void</code></h3>
+
+<h3 id="Deserializer.release"><code>fn release(&amp;mut self, saved: Self::Mark) -&gt; void</code></h3>
+
+<h3 id="Deserializer.peek"><code>fn peek(&amp;mut self) -&gt; Result[ValueKind, Self::Error]</code></h3>
+
+<h3 id="Deserializer.is_null"><code>fn is_null(&amp;mut self) -&gt; Result[bool, Self::Error]</code></h3>
+
+<h3 id="Deserializer.bool"><code>fn bool(&amp;mut self, expected: string) -&gt; Result[bool, Self::Error]</code></h3>
+
+<h3 id="Deserializer.int"><code>fn int(&amp;mut self, expected: string) -&gt; Result[i64, Self::Error]</code></h3>
+
+<h3 id="Deserializer.uint"><code>fn uint(&amp;mut self, expected: string) -&gt; Result[u64, Self::Error]</code></h3>
+
+<h3 id="Deserializer.float"><code>fn float(&amp;mut self, expected: string) -&gt; Result[f64, Self::Error]</code></h3>
+
+<h3 id="Deserializer.text"><code>fn text(&amp;mut self, expected: string) -&gt; Result[string, Self::Error]</code></h3>
+
+<h3 id="Deserializer.bytes"><code>fn bytes(&amp;mut self, expected: string) -&gt; Result[List[u8], Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_list"><code>fn begin_list(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.next_item"><code>fn next_item(&amp;mut self) -&gt; Result[bool, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_map"><code>fn begin_map(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.next_key"><code>fn next_key(&amp;mut self) -&gt; Result[string?, Self::Error]</code></h3>
+
+<h3 id="Deserializer.next_map_key"><code>fn next_map_key(&amp;mut self) -&gt; Result[MapKeyValue?, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_data"><code>fn begin_data(&amp;mut self, facts: Facts, v: &amp;VariantInfo) -&gt; Result[usize, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_variant"><code>fn begin_variant(
+    &amp;mut self,
+    facts: Facts,
+    choices: List[VariantInfo],
+) -&gt; Result[usize, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_newtype_variant"><code>fn begin_newtype_variant(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_tuple_variant"><code>fn begin_tuple_variant(&amp;mut self, len: usize) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.member"><code>fn member(&amp;mut self, m: &amp;Member) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.end_data"><code>fn end_data(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.end_variant"><code>fn end_variant(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.invalid"><code>fn invalid(&amp;mut self, expected: string) -&gt; Self::Error</code></h3>
+
+<h3 id="Deserializer.prepare_fields"><code>fn prepare_fields(&amp;mut self, members: &amp;List[Member], facts: Facts) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.inline_field"><code>fn inline_field[F &lt; Deserialize](&amp;mut self, rest: bool) -&gt; Result[F, Self::Error]</code></h3>
+
+<h3 id="Deserializer.is_absent"><code>fn is_absent(&amp;mut self) -&gt; bool</code></h3>
+
+<h3 id="Deserializer.keyed"><code>fn keyed(&amp;self) -&gt; bool</code></h3>
+
+<h3 id="Deserializer.next_field"><code>fn next_field(
+    &amp;mut self,
+    members: &amp;List[Member],
+    id: usize,
+    facts: Facts,
+    guess: usize,
+) -&gt; Result[usize?, Self::Error]</code></h3>
+
+<h3 id="Deserializer.absent_field"><code>fn absent_field(&amp;mut self, m: &amp;Member, facts: Facts) -&gt; void</code></h3>
+
+<h3 id="Deserializer.duplicate_field"><code>fn duplicate_field(&amp;mut self) -&gt; Self::Error</code></h3>
+
+<h3 id="Deserializer.skip"><code>fn skip(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
 
 <a id="rename"></a>
 ## `rename`

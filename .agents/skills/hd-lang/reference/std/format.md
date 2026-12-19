@@ -304,6 +304,8 @@ assert_equal(Version { major: 1, minor: 4 }.to_string(), "v1.4")
 assert_equal("running ${Version { major: 2, minor: 0 }}", "running v2.0")
 ```
 
+<h3 id="Display.to_string"><code>fn to_string(&amp;self) -&gt; string</code></h3>
+
 <h3 id="Display.write"><code>fn write(&amp;self, out: &amp;mut StringBuilder) -&gt; void</code></h3>
 
 Writes the value's text to `out`.
@@ -342,6 +344,8 @@ impl Debug for Point:
 
 assert_equal(debug(Point { x: 1, y: 2 }), "Point { x: 1, y: 2 }")
 ```
+
+<h3 id="Debug.debug"><code>fn debug(&amp;self, out: *mut DebugWriter) -&gt; void</code></h3>
 
 <a id="debug"></a>
 ## `debug`

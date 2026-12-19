@@ -308,6 +308,16 @@ The capability the test runner provides to a test case.
 Most code uses it through [`temp_dir`], [`skip`] and [`snapshot_file`], not directly.
 
 
+<h3 id="TestRunner.row"><code>fn row(&amp;mut self, count: usize) -&gt; usize</code></h3>
+
+<h3 id="TestRunner.report_timeout"><code>fn report_timeout(&amp;mut self, millis: i64) -&gt; void</code></h3>
+
+<h3 id="TestRunner.snapshot_check"><code>fn snapshot_check(&amp;mut self, text: string) -&gt; string</code></h3>
+
+<h3 id="TestRunner.temp_dir"><code>fn temp_dir(&amp;mut self) -&gt; string</code></h3>
+
+<h3 id="TestRunner.skip"><code>fn skip(&amp;mut self, reason: string) -&gt; never</code></h3>
+
 <a id="TestExecution"></a>
 ## `TestExecution`
 
@@ -322,6 +332,12 @@ The capability a property test's execution instance uses to read its case.
 
 The runner provides it; tests do not call it.
 
+
+<h3 id="TestExecution.request"><code>fn request(&amp;mut self, cases: usize, shrink: usize, examples: usize) -&gt; CaseRequest</code></h3>
+
+<h3 id="TestExecution.buffer"><code>fn buffer(&amp;mut self, address: usize) -&gt; void</code></h3>
+
+<h3 id="TestExecution.show"><code>fn show(&amp;mut self, text: string) -&gt; void</code></h3>
 
 <a id="Arbitrary"></a>
 ## `Arbitrary`
@@ -352,6 +368,8 @@ it_prop("points", prop=fn!(point: Point):
     assert(i32(point.x) + i32(point.y) == i32(point.y) + i32(point.x))
 )
 ```
+
+<h3 id="Arbitrary.arbitrary"><code>fn arbitrary(c: &amp;mut Choices) -&gt; Self</code></h3>
 
 <a id="it_each"></a>
 ## `it_each`

@@ -319,6 +319,10 @@ The provider's byte writer for standard error.
 
 Whether this stream is a terminal; custom providers default to false.
 
+<h3 id="Console.write_sync"><code>fn write_sync(&amp;mut self, text: string) -&gt; Result[void, ConsoleError]</code></h3>
+
+<h3 id="Console.write_error_sync"><code>fn write_error_sync(&amp;mut self, text: string) -&gt; Result[void, ConsoleError]</code></h3>
+
 <h3 id="Console.terminal_size"><code>fn terminal_size(&amp;self, stream: ConsoleStream) -&gt; Result[TerminalSize?, ConsoleError]</code></h3>
 
 The requested stream's dimensions, when available.
@@ -352,6 +356,12 @@ input := ScriptedInput::new(["one", "two"])
 $.with(ConsoleInput=input):
     assert_equal(first_line!(), .Some("one"))
 ```
+
+<h3 id="ConsoleInput.read_line"><code>fn read_line!(&amp;mut self) -&gt; Result[string?, ConsoleError]</code></h3>
+
+<h3 id="ConsoleInput.read_all"><code>fn read_all!(&amp;mut self) -&gt; Result[string, ConsoleError]</code></h3>
+
+<h3 id="ConsoleInput.stdin"><code>fn stdin(&amp;mut self) -&gt; *mut dyn StdinHandle</code></h3>
 
 <a id="StdinHandle"></a>
 ## `StdinHandle`

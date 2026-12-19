@@ -797,14 +797,10 @@ fn module_page(
         let mut block = None;
         // Whether an inherent block's disclosure is open in the HTML.
         let mut open_block = false;
-        let is_trait = kind_of(&it.section.signature.text).0 == "trait";
-        // A trait's undocumented methods stay in its signature: they are
-        // listed only so its implementations can show them.
-        for member in it
-            .members
-            .iter()
-            .filter(|m| !(is_trait && m.doc.is_empty()))
-        {
+        // Every member gets its row and anchor, a trait's undocumented
+        // methods too, as rustdoc lists them: links and implementations
+        // name them.
+        for member in &it.members {
             if !member.method && first_field {
                 first_field = false;
                 let title = match kind_of(&it.section.signature.text).0 {
@@ -821,10 +817,7 @@ fn module_page(
                     html::method_tools(
                         &mut page.html,
                         name,
-                        it.members
-                            .iter()
-                            .filter(|m| m.method && !(is_trait && m.doc.is_empty()))
-                            .count()
+                        it.members.iter().filter(|m| m.method).count()
                             + heads.iter().map(|(_, m)| m.len()).sum::<usize>(),
                     );
                 }

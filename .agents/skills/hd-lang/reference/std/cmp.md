@@ -186,6 +186,8 @@ assert(nan.partial_cmp(&1.0).is_none())
 assert(!(nan < 1.0) && !(nan > 1.0))
 ```
 
+<h3 id="PartialOrd.partial_cmp"><code>fn partial_cmp(&amp;self, other: &amp;Self) -&gt; Ordering?</code></h3>
+
 <a id="Ord"></a>
 ## `Ord`
 
@@ -227,6 +229,8 @@ versions.sort()
 assert_equal(versions[0].major, 1)
 ```
 
+<h3 id="Ord.cmp"><code>fn cmp(&amp;self, other: &amp;Self) -&gt; Ordering</code></h3>
+
 <a id="DeepEq"></a>
 ## `DeepEq`
 
@@ -240,6 +244,8 @@ Types that [`deep_equal`] can compare through references, member by member.
 Derive it with `@derive(DeepEq)`. A cycle of references ends the walk as equal
 instead of looping.
 
+
+<h3 id="DeepEq.deep_eq"><code>fn deep_eq(&amp;self, other: &amp;Self, visits: &amp;mut DeepVisits) -&gt; bool</code></h3>
 
 <a id="min"></a>
 ## `min`

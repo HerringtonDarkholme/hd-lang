@@ -353,6 +353,8 @@ total := V2 { x: 1, y: 1 } + V2 { x: 2, y: 3 }
 assert_equal(total.y, 4)
 ```
 
+<h3 id="Add.add"><code>fn add(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Sub"></a>
 ## `Sub`
 
@@ -363,6 +365,8 @@ pub trait Sub[Rhs = Self]:
 ```
 
 The trait of the binary `-` operator: `a - b` is the call `Sub::sub(a, b)`.
+
+<h3 id="Sub.sub"><code>fn sub(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Mul"></a>
 ## `Mul`
@@ -375,6 +379,8 @@ pub trait Mul[Rhs = Self]:
 
 The trait of the `*` operator: `a * b` is the call `Mul::mul(a, b)`.
 
+<h3 id="Mul.mul"><code>fn mul(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Div"></a>
 ## `Div`
 
@@ -386,6 +392,8 @@ pub trait Div[Rhs = Self]:
 
 The trait of the `/` operator: `a / b` is the call `Div::div(a, b)`.
 
+<h3 id="Div.div"><code>fn div(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Rem"></a>
 ## `Rem`
 
@@ -396,6 +404,8 @@ pub trait Rem[Rhs = Self]:
 ```
 
 The trait of the `%` operator: `a % b` is the call `Rem::rem(a, b)`.
+
+<h3 id="Rem.rem"><code>fn rem(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Neg"></a>
 ## `Neg`
@@ -430,6 +440,8 @@ impl Neg for V2:
 assert_equal((-V2 { x: 2, y: -3 }).y, 3)
 ```
 
+<h3 id="Neg.neg"><code>fn neg(self) -&gt; Self::Out</code></h3>
+
 <a id="BitAnd"></a>
 ## `BitAnd`
 
@@ -440,6 +452,8 @@ pub trait BitAnd[Rhs = Self]:
 ```
 
 The trait of the `&` operator: `a & b` is the call `BitAnd::bitand(a, b)`.
+
+<h3 id="BitAnd.bit_and"><code>fn bit_and(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="BitOr"></a>
 ## `BitOr`
@@ -452,6 +466,8 @@ pub trait BitOr[Rhs = Self]:
 
 The trait of the `|` operator: `a | b` is the call `BitOr::bitor(a, b)`.
 
+<h3 id="BitOr.bit_or"><code>fn bit_or(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="BitXor"></a>
 ## `BitXor`
 
@@ -462,6 +478,8 @@ pub trait BitXor[Rhs = Self]:
 ```
 
 The trait of the `^` operator: `a ^ b` is the call `BitXor::bitxor(a, b)`.
+
+<h3 id="BitXor.bit_xor"><code>fn bit_xor(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Not"></a>
 ## `Not`
@@ -474,6 +492,8 @@ pub trait Not:
 
 The trait of the `!` operator: `!a` is the call `Not::not(a)`.
 
+<h3 id="Not.not"><code>fn not(self) -&gt; Self::Out</code></h3>
+
 <a id="Shl"></a>
 ## `Shl`
 
@@ -485,6 +505,8 @@ pub trait Shl[Rhs = Self]:
 
 The trait of the `<<` operator: `a << b` is the call `Shl::shl(a, b)`.
 
+<h3 id="Shl.shl"><code>fn shl(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Shr"></a>
 ## `Shr`
 
@@ -495,6 +517,8 @@ pub trait Shr[Rhs = Self]:
 ```
 
 The trait of the `>>` operator: `a >> b` is the call `Shr::shr(a, b)`.
+
+<h3 id="Shr.shr"><code>fn shr(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Index"></a>
 ## `Index`
@@ -530,6 +554,8 @@ assert_equal(grid[(1, 1)], 4)
 assert_equal(grid[(0, 1)], 3)
 ```
 
+<h3 id="Index.index"><code>fn index(&amp;self, key: K) -&gt; &amp;Self::Out</code></h3>
+
 <a id="IndexMut"></a>
 ## `IndexMut`
 
@@ -563,6 +589,8 @@ row[1] += 10
 assert_equal(row[1], 12)
 ```
 
+<h3 id="IndexMut.index_mut"><code>fn index_mut(&amp;mut self, key: K) -&gt; &amp;mut Self::Out</code></h3>
+
 <a id="IndexSet"></a>
 ## `IndexSet`
 
@@ -575,6 +603,8 @@ The `r[k] = v` assignment, for a container that stores a value under a key.
 
 It is how `Map` supports `m[key] = value`, where the key may be new.
 
+
+<h3 id="IndexSet.index_set"><code>fn index_set(&amp;mut self, key: K, value: V) -&gt; void</code></h3>
 
 <a id="Apply"></a>
 ## `Apply`
@@ -590,6 +620,8 @@ Calling a value: `v()` calls `Apply::apply(v)`.
 Implement it to make a value usable like a function.
 
 
+<h3 id="Apply.apply"><code>fn apply(self) -&gt; Self::Out</code></h3>
+
 <a id="Update"></a>
 ## `Update`
 
@@ -600,6 +632,8 @@ pub trait Update[V]:
 
 Assigning to a call: `v() = x` calls `Update::update(v, x)`.
 
+
+<h3 id="Update.update"><code>fn update(&amp;mut self, value: V) -&gt; void</code></h3>
 
 <a id="Disposable"></a>
 ## `Disposable`
@@ -636,6 +670,8 @@ work(log)
 assert_equal(&*log, &["using", "released"])
 ```
 
+<h3 id="Disposable.dispose"><code>fn dispose(&amp;mut self) -&gt; void $ R</code></h3>
+
 <a id="AsyncDisposable"></a>
 ## `AsyncDisposable`
 
@@ -646,6 +682,8 @@ pub trait AsyncDisposable[$ R = $()]:
 
 Like [`Disposable`], for cleanup that may suspend; `using!` calls [`AsyncDisposable.dispose`].
 
+
+<h3 id="AsyncDisposable.dispose"><code>fn dispose!(&amp;mut self) -&gt; void $ R</code></h3>
 
 <a id="AutoClosing"></a>
 ## `AutoClosing`
@@ -687,6 +725,8 @@ assert_equal(count, 0)
 assert_equal(name, "")
 assert(items.is_empty())
 ```
+
+<h3 id="Default.default"><code>fn default() -&gt; Self</code></h3>
 
 <a id="Tuple"></a>
 ## `Tuple`

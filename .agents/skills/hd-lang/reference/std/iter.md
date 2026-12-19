@@ -512,6 +512,8 @@ impl Iterator[i32] for Countdown:
 assert_equal(Countdown { left: 3 }.collect::[List[i32]](), [3, 2, 1])
 ```
 
+<h3 id="Iterator.next"><code>fn next(&amp;mut self) -&gt; T?</code></h3>
+
 <h3 id="Iterator.size_hint"><code>fn size_hint(&amp;self) -&gt; (usize, usize?)</code></h3>
 
 Returns bounds on how many items remain: a lower bound and an upper
@@ -742,6 +744,11 @@ use std.iter.{Iterable, Iterator}
 
 assert_equal((1..3).into_iter().chain(5..7).collect::[List[i32]](), [1, 2, 5, 6])
 ```
+
+<h3 id="Iterator.flat_map"><code>fn flat_map[U, J &lt; Iterable[U], F &lt; FnMut(T) -&gt; J](
+    self,
+    transform: F,
+) -&gt; FlatMap[Self, T, U, J, F]</code></h3>
 
 <h3 id="Iterator.any"><code>fn any[F &lt; FnMut(&amp;T) -&gt; bool](self, mut test: F) -&gt; bool</code></h3>
 
@@ -1139,6 +1146,8 @@ pub trait Sum[T]:
 
 A total built from the items of a cursor.
 
+<h3 id="Sum.sum"><code>fn sum[I &lt; Iterator[T]](items: I) -&gt; Self</code></h3>
+
 <a id="Product"></a>
 ## `Product`
 
@@ -1149,6 +1158,8 @@ pub trait Product[T]:
 
 A product built from the items of a cursor.
 
+<h3 id="Product.product"><code>fn product[I &lt; Iterator[T]](items: I) -&gt; Self</code></h3>
+
 <a id="FromIterator"></a>
 ## `FromIterator`
 
@@ -1158,6 +1169,8 @@ pub trait FromIterator[T]:
 ```
 
 What `collect` builds: a target that gathers items of `T`.
+
+<h3 id="FromIterator.from_iter"><code>fn from_iter[I &lt; Iterator[T]](items: I) -&gt; Self</code></h3>
 
 <a id="FromListLiteral"></a>
 ## `FromListLiteral`
@@ -1223,6 +1236,8 @@ pub trait Iterable[T]:
 
 What `for` iterates: a type whose [`Iterable.into_iter`] returns its cursor type `IntoIter`, an iterator of its items.
 
+<h3 id="Iterable.into_iter"><code>fn into_iter(self) -&gt; Self::IntoIter</code></h3>
+
 <a id="DoubleEndedIterator"></a>
 ## `DoubleEndedIterator`
 
@@ -1233,6 +1248,8 @@ pub trait DoubleEndedIterator[T] < Iterator[T]:
 ```
 
 A cursor whose front and back share the same remaining sequence.
+
+<h3 id="DoubleEndedIterator.next_back"><code>fn next_back(&amp;mut self) -&gt; T?</code></h3>
 
 <h3 id="DoubleEndedIterator.rev"><code>fn rev(self) -&gt; Rev[Self, T]</code></h3>
 
@@ -1247,6 +1264,8 @@ pub trait ExactSizeIterator[T] < Iterator[T]:
 ```
 
 A cursor with a constant-time exact remaining item count.
+
+<h3 id="ExactSizeIterator.len"><code>fn len(&amp;self) -&gt; usize</code></h3>
 
 <a id="from_fn"></a>
 ## `from_fn`
