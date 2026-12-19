@@ -37,9 +37,7 @@
 ## - **Split:** `split`, [`string.split_once`], `lines`, `split_whitespace`, [`string.splitn`].
 ## - **Clean up and change:** [`string.trim`], [`string.strip_prefix`], [`string.replace`], [`string.lower`], [`string.upper`], [`string.repeat`], [`string.pad_start`].
 ## - **Read numbers and other values:** `parse`, and the [`Parse`] trait for your own types.
-## - **Bytes and characters:** `chars`, [`string.bytes`], [`string.to_utf8`], [`string.from_utf8`], [`string.slice`].
 ## - **Build large text:** `StringBuilder`.
-## - **Character tests:** [`char.is_alphabetic`], [`char.is_ascii_digit`], [`char.is_whitespace`] and [`char.to_digit`] on `char`.
 
 use std.rt.TextBuilderValue
 use std.core.string_to_bytes
@@ -357,6 +355,9 @@ impl string:
     # The number of bytes (spec/lang/04-type-system.md#r-types.string.len-bytes).
     ## Returns the length of the string in bytes, not characters.
     ##
+    ## Takes O(1) time, because the length is stored. It counts bytes, so it is
+    ## not the number of characters.
+    ##
     ## `"é"` is 2 bytes. To count characters, use `s.chars().count()`.
     ##
     ## # Examples
@@ -397,6 +398,9 @@ impl string:
     # The scalar values in order (spec/lang/10-modules.md#r-module.string.chars).
     ## Iterates the characters (Unicode scalar values) of the string, front to
     ## back.
+    ##
+    ## Takes O(n) time to walk the whole string, since characters have
+    ## different widths. Use `len` when you need bytes.
     ##
     ## Use it to process text one character at a time. Reverse it with `.rev()`
     ## to go from the end.
@@ -448,6 +452,9 @@ impl string:
     # shares the bytes (spec/lang/10-modules.md#r-module.string.slice.shared).
     ## Returns the part of the string from byte offset `start` up to `end`,
     ## without copying.
+    ##
+    ## Takes time at most proportional to the length of the piece. Both offsets
+    ## must be on character boundaries.
     ##
     ## Use [`string.get`] when the offsets come from outside and may be wrong.
     ##
@@ -844,6 +851,9 @@ impl string:
 
     ## Tells whether `needle` appears anywhere in the string.
     ##
+    ## Takes O(n) time in the length of the string for a short needle. Use
+    ## `find` when you also need the position.
+    ##
     ## The match is exact and case sensitive. To learn where it is, use [`string.find`].
     ##
     ## # Examples
@@ -860,6 +870,9 @@ impl string:
     # The byte offset of the first `needle`; an empty needle is at 0.
     ## Returns the byte offset of the first `needle`, or `.None` when it is
     ## absent.
+    ##
+    ## Takes O(n) time in the length of the string for a short needle. It
+    ## returns the byte offset of the first match.
     ##
     ## Use the offset with [`string.slice`]. To search from the end, use [`string.rfind`].
     ##
@@ -1048,6 +1061,9 @@ impl string:
     # inserts `replacement` at every scalar boundary.
     ## Returns the string with every `old` replaced by `replacement`.
     ##
+    ## Takes O(n) time and always builds a new string, even when nothing
+    ## matches.
+    ##
     ## The string itself does not change. To replace only the first few, use
     ## [`string.replacen`].
     ##
@@ -1072,6 +1088,9 @@ impl string:
 
     # Removes the Unicode White_Space property at both ends.
     ## Returns the string without whitespace at its start and end.
+    ##
+    ## Takes time proportional to the whitespace removed, not to the whole
+    ## string.
     ##
     ## Whitespace in the middle stays. Use it on input lines and fields before
     ## comparing or parsing them.
@@ -1157,6 +1176,8 @@ impl string:
 
     ## Returns the string in lowercase, using the full Unicode rules.
     ##
+    ## Takes O(n) time and builds a new string.
+    ##
     ## Use it for human text. For protocol tokens, [`string.to_ascii_lowercase`] is
     ## faster and does not touch other characters.
     ##
@@ -1169,6 +1190,9 @@ impl string:
         ascii_case(self, false)
 
     ## Returns the string in uppercase, using the full Unicode rules.
+    ##
+    ## Takes O(n) time and builds a new string. The result can be longer than
+    ## the original, as with `"ß"`.
     ##
     ## Some characters become more than one: `"ß"` becomes `"SS"`.
     ##
@@ -1220,6 +1244,9 @@ impl string:
     # for the reason that `simple_escape` gives.
     ## Iterates the lines of the string without their line endings.
     ##
+    ## Splits on `\n` and drops a trailing `\r`, so it handles both Unix and
+    ## Windows line endings. A final line break does not add an empty line.
+    ##
     ## Both `\n` and `\r\n` end a line. A final line ending does not produce an
     ## empty last line. Use it to read a file's text line by line.
     ##
@@ -1235,6 +1262,8 @@ impl string:
     # Doubles a run of copies and adds the runs that the bits of `count`
     # name, so the bytes copied stay proportional to the result's length.
     ## Returns the string repeated `count` times.
+    ##
+    ## Takes time proportional to the length of the result.
     ##
     ## # Examples
     ##
@@ -1347,6 +1376,8 @@ impl string:
     # Non-overlapping matches from left to right. An empty needle matches
     # at every scalar boundary, so it counts the scalars plus one.
     ## Returns how many times `needle` occurs in the string, without overlap.
+    ##
+    ## Takes O(n) time. Matches do not overlap: `"aaa".count("aa")` is 1.
     ##
     ## # Examples
     ##
@@ -1671,6 +1702,10 @@ impl StringBuilder:
         self.bytes.shrink_to_fit()
 
     ## Adds `text` at the end of the builder.
+    ##
+    ## Takes O(1) amortized time per byte appended, which is why a builder
+    ## beats joining with `+` in a loop, where each join copies everything so
+    ## far.
     ##
     ## # Examples
     ##
