@@ -1,0 +1,36 @@
+[package]
+name = "hd_lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+include.workspace = true
+description = "The language server's core: LSP requests to responses over a source overlay and the driver's analysis, with no I/O (hd compiler internals, no stable API; install `hd-lang`)"
+
+# The core has no stdio, threads, file system, process or async runtime, so
+# the playground's compiler Wasm can carry it: `cargo check -p hd_lsp
+# --target wasm32-unknown-unknown`. Its transports sit outside: `hd lsp`
+# (hd_command, over tower-lsp-server) and the playground's worker entry
+# (hd_web). The driver's default features stay off here; a native caller
+# turns on the ones it uses. See DESIGN.md.
+[dependencies]
+hd_base = { workspace = true }
+hd_driver = { path = "../hd_driver", version = "=0.0.12", default-features = false }
+hd_project = { workspace = true }
+hd_syntax = { workspace = true }
+# The protocol's types, the ones tower-lsp-server 0.23.0 re-exports as
+# `tower_lsp_server::ls_types`, so the core, `hd lsp` and the playground
+# worker share them. Pinned with tower-lsp-server (DESIGN.md, "Crates").
+ls-types = "=0.0.6"
+# JSON-RPC for a transport without tower-lsp-server (the playground worker,
+# `dispatch`). The protocol types serialize through it.
+serde_json = "1"
+
+[dev-dependencies]
+hd_cache = { path = "../hd_cache" }
+hd_driver = { path = "../hd_driver" }
+hd_testkit = { path = "../hd_testkit" }
+
+[lints]
+workspace = true

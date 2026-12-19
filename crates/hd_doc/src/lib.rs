@@ -7,6 +7,7 @@
 //! strings: the Markdown copies the documentation unchanged, and the HTML
 //! holds the same content under the same anchors.
 
+mod entry;
 mod exports;
 mod html;
 mod impls;
@@ -942,6 +943,7 @@ pub fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>> {
     lookup::lookup(p, name)
 }
 
+pub use entry::{ItemEntry, item_entry};
 use lookup::rank;
 
 #[cfg(test)]
