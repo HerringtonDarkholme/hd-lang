@@ -1,14 +1,16 @@
 ## Work with text: search, split, trim, convert and build `string` values.
 ##
 ## A `string` is immutable UTF-8 text, and its methods live here: searching
-## (`contains`, `find`), splitting (`split`, `lines`, `split_whitespace`),
+## ([`string.contains`], [`string.find`]), splitting ([`string.split`], [`string.lines`], [`string.split_whitespace`]),
 ## trimming, replacing, changing case and reading numbers (`parse`). Offsets
-## and lengths count bytes, not characters, so use `chars` to go one character
+## and lengths count bytes, not characters, so use [`string.chars`] to go one character
 ## at a time. Methods that cut a string return views of the original, not
 ## copies. To build a long string from many pieces, push them into a
-## `StringBuilder` instead of joining with `+` in a loop. To join a list of
+## [`StringBuilder`] instead of joining with `+` in a loop. To join a list of
 ## strings, call `join` on the list. To turn values into text, use string
 ## templates such as `"total: $count"`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.text.StringBuilder
@@ -29,14 +31,15 @@
 ## assert_equal(out.build(), "a-b-c-")
 ## ```
 ##
-## Where to start:
-## - **Search:** `contains`, `starts_with`, `ends_with`, `find`, `count`, `matches`.
-## - **Split:** `split`, `split_once`, `lines`, `split_whitespace`, `splitn`.
-## - **Clean up and change:** `trim`, `strip_prefix`, `replace`, `lower`, `upper`, `repeat`, `pad_start`.
-## - **Read numbers and other values:** `parse`, and the `Parse` trait for your own types.
-## - **Bytes and characters:** `chars`, `bytes`, `to_utf8`, `from_utf8`, `slice`.
+## # Where to start
+##
+## - **Search:** `contains`, [`string.starts_with`], [`string.ends_with`], `find`, [`string.count`], [`string.matches`].
+## - **Split:** `split`, [`string.split_once`], `lines`, `split_whitespace`, [`string.splitn`].
+## - **Clean up and change:** [`string.trim`], [`string.strip_prefix`], [`string.replace`], [`string.lower`], [`string.upper`], [`string.repeat`], [`string.pad_start`].
+## - **Read numbers and other values:** `parse`, and the [`Parse`] trait for your own types.
+## - **Bytes and characters:** `chars`, [`string.bytes`], [`string.to_utf8`], [`string.from_utf8`], [`string.slice`].
 ## - **Build large text:** `StringBuilder`.
-## - **Character tests:** `is_alphabetic`, `is_ascii_digit`, `is_whitespace` and `to_digit` on `char`.
+## - **Character tests:** [`char.is_alphabetic`], [`char.is_ascii_digit`], [`char.is_whitespace`] and [`char.to_digit`] on `char`.
 
 use std.rt.TextBuilderValue
 use std.core.string_to_bytes
@@ -88,10 +91,13 @@ use std.rt.{
 # The standard raw-text prefix (spec/std/text.md#r-std-text.prefix.std.r.reference-values):
 # no escape is processed.
 @str_prefix
-## The raw string prefix: `r"..."` keeps backslashes as written, and still fills in `$value` pieces.
+## The raw string prefix: `r"..."` keeps backslashes as written, and still
+## fills in `$value` pieces.
 ##
 ## Use it for text full of backslashes, such as Windows paths or regular
 ## expressions.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.text.r
@@ -122,7 +128,7 @@ pub fn interpolate[T < Display](t: Template[T]) -> string:
 
 # An invalid escape sequence: `position` is the byte offset of its backslash
 # (Literal Suffixes L21, L22; Strings STR10).
-## A malformed escape in text given to `process_escapes`; `position` is the byte offset of the problem.
+## A malformed escape in text given to [`process_escapes`]; `position` is the byte offset of the problem.
 @derive(Debug, Eq)
 pub struct EscapeError:
     ## The byte offset of the first character that makes the expression malformed.
@@ -136,7 +142,9 @@ pub struct EscapeError:
 ##
 ## Use it to read text that was written with string-literal escapes, such as
 ## `\n`, `\t`, `\u{e9}`, `\"` and `\\`. A broken escape, such as a lone
-## backslash at the end, is an `EscapeError` at its byte offset.
+## backslash at the end, is an [`EscapeError`] at its byte offset.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.text.process_escapes
@@ -256,6 +264,8 @@ pub enum Utf8Error:
 ## Implement `parse` to build a `Self` from the whole text, or an `Error` that
 ## says why not. The numbers, `bool`, `char` and `string` already implement it.
 ##
+## # Examples
+##
 ## ```hd
 ## use std.text.Parse
 ##
@@ -335,6 +345,8 @@ impl string:
     ## Use it to write text with a function that takes bytes, such as
     ## `std.fs.write_bytes`. `string::from_utf8` goes the other way.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal("hé".to_utf8(), [104, 195, 169])
     ## ```
@@ -347,6 +359,8 @@ impl string:
     ##
     ## `"é"` is 2 bytes. To count characters, use `s.chars().count()`.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal("abc".len(), 3)
     ## assert_equal("é".len(), 2)
@@ -358,10 +372,16 @@ impl string:
     # Reads the whole text as a `T` (r-std-text.parse.method).
     ## Reads the whole string as a `T`, such as a number or a `bool`.
     ##
-    ## Name the target type: `text.parse::[i64]()`. Surrounding spaces make it fail,
-    ## so `trim` first when the input may have them. For numbers the error is a
-    ## `ParseNumberError` that tells empty text, bad digits and out of range apart.
-    ## For `bool`, only `true` and `false` work.
+    ## Name the target type: `text.parse::[i64]()`. Surrounding spaces make it
+    ## fail, so [`string.trim`] first when the input may have them. For `bool`, only
+    ## `true` and `false` work.
+    ##
+    ## # Errors
+    ##
+    ## For numbers the error is a [`ParseNumberError`] that tells empty text, bad
+    ## digits and out of range apart.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("42".parse::[i64](), .Ok(42))
@@ -375,10 +395,13 @@ impl string:
         T::parse(self)
 
     # The scalar values in order (spec/lang/10-modules.md#r-module.string.chars).
-    ## Iterates the characters (Unicode scalar values) of the string, front to back.
+    ## Iterates the characters (Unicode scalar values) of the string, front to
+    ## back.
     ##
-    ## Use it to process text one character at a time. Reverse it with `.rev()` to
-    ## go from the end.
+    ## Use it to process text one character at a time. Reverse it with `.rev()`
+    ## to go from the end.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## letters := "héllo".chars().collect::[List[char]]()
@@ -393,7 +416,9 @@ impl string:
     ## Iterates `(byte offset, character)` pairs.
     ##
     ## Use it when you need to cut the string at a character you found, since
-    ## `slice` takes byte offsets.
+    ## [`string.slice`] takes byte offsets.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## pairs := "aé!".char_indices().collect::[List[(usize, char)]]()
@@ -406,7 +431,9 @@ impl string:
     ## Iterates the bytes of the string, one `u8` at a time.
     ##
     ## Use it for ASCII protocols and checksums. For text with non-ASCII
-    ## characters, a byte is not a character; use `chars`.
+    ## characters, a byte is not a character; use [`string.chars`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## total := "abc".bytes().map(fn(byte): usize(byte)).sum()
@@ -419,11 +446,17 @@ impl string:
     # boundaries with `start <= end`, or it panics with `index-out-of-bounds`
     # (spec/lang/10-modules.md#r-module.string.slice.bad-offset). The result
     # shares the bytes (spec/lang/10-modules.md#r-module.string.slice.shared).
-    ## Returns the part of the string from byte offset `start` up to `end`, without copying.
+    ## Returns the part of the string from byte offset `start` up to `end`,
+    ## without copying.
+    ##
+    ## Use [`string.get`] when the offsets come from outside and may be wrong.
+    ##
+    ## # Panics
     ##
     ## Both offsets must fall between characters and `start` must not be past
-    ## `end`, or it panics. Use `get` when the offsets come from outside and may be
-    ## wrong.
+    ## `end`, or it panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("hello world".slice(6, 11), "world")
@@ -440,9 +473,12 @@ impl string:
             slice_inside_character()
         bytes_slice(self, start, end)
 
-    ## Tells whether byte offset `index` falls between two characters, which the start and the end of the string do too.
+    ## Tells whether byte offset `index` falls between two characters, which
+    ## the start and the end of the string do too.
     ##
-    ## Check it before `slice` when an offset may land inside a character.
+    ## Check it before [`string.slice`] when an offset may land inside a character.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert("aé".is_char_boundary(1))
@@ -452,9 +488,14 @@ impl string:
     pub fn is_char_boundary(&self, index: usize) -> bool:
         boundary(*self, index)
 
-    ## Returns the part from `start` up to `end`, or `.None` when the offsets are reversed, past the end, or inside a character.
+    ## Returns the part from `start` up to `end`, or `.None` when the offsets
+    ## are reversed, past the end, or inside a character.
     ##
-    ## It is `slice` that does not panic.
+    ## # Panics
+    ##
+    ## It is [`string.slice`] that does not panic.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("hello".get(1, 3), .Some("el"))
@@ -468,7 +509,11 @@ impl string:
 
     ## Cuts the string into two parts at byte offset `index`.
     ##
+    ## # Panics
+    ##
     ## The offset must fall between characters or it panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let (head, tail) = "key=value".split_at(3)
@@ -484,6 +529,8 @@ impl string:
     ##
     ## Use it to take a fast path for plain text.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert("hello".is_ascii())
     ## assert(!"héllo".is_ascii())
@@ -491,10 +538,13 @@ impl string:
     pub fn is_ascii(&self) -> bool:
         case_ascii_only(*self)
 
-    ## Returns the string with the letters `A` to `Z` made lowercase and every other character unchanged.
+    ## Returns the string with the letters `A` to `Z` made lowercase and every
+    ## other character unchanged.
     ##
-    ## Use it for protocol tokens such as header names. For human text with accents,
-    ## use `lower`.
+    ## Use it for protocol tokens such as header names. For human text with
+    ## accents, use [`string.lower`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("Content-Type".to_ascii_lowercase(), "content-type")
@@ -503,9 +553,12 @@ impl string:
     pub fn to_ascii_lowercase(self) -> string:
         map_ascii_case(self, false)
 
-    ## Returns the string with the letters `a` to `z` made uppercase and every other character unchanged.
+    ## Returns the string with the letters `a` to `z` made uppercase and every
+    ## other character unchanged.
     ##
-    ## For human text with accents, use `upper`.
+    ## For human text with accents, use [`string.upper`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("get".to_ascii_uppercase(), "GET")
@@ -517,6 +570,8 @@ impl string:
     ##
     ## Use it for case-insensitive protocol words. Other characters must match
     ## exactly.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert("Accept".eq_ignore_ascii_case("ACCEPT"))
@@ -541,10 +596,13 @@ impl string:
     # `Debug`'s string body, so `debug` and this method share one escaper:
     # runs of ordinary text stay slices and only escapes allocate
     # (r-std-format.debug.source.string). Non-ASCII text is never escaped.
-    ## Returns the string as `debug` writes it, with quotes, newlines and backslashes escaped, but without the outer quotes.
+    ## Returns the string as `debug` writes it, with quotes, newlines and
+    ## backslashes escaped, but without the outer quotes.
     ##
-    ## Use it to show text in a log or an error message so that hidden characters
-    ## are visible.
+    ## Use it to show text in a log or an error message so that hidden
+    ## characters are visible.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("tab\there".escape_debug(), "tab\\there")
@@ -581,9 +639,13 @@ impl string:
     # Rust's `str::escape_default`. One set search finds the next byte to
     # escape, so plain runs copy in bulk; text with nothing to escape is
     # returned as is. cost: O(input bytes), one output buffer.
-    ## Returns the string with everything outside printable ASCII escaped: `\t`, `\r`, `\n`, quotes and backslashes by name, other characters as `\u{hex}`.
+    ## Returns the string with everything outside printable ASCII escaped:
+    ## `\t`, `\r`, `\n`, quotes and backslashes by name, other characters as
+    ## `\u{hex}`.
     ##
     ## Use it when the output must be plain ASCII.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("é\n".escape_default(), "\\u{e9}\\n")
@@ -620,11 +682,14 @@ impl string:
 
     # The string whose UTF-8 encoding is `bytes`, or where they are not
     # valid UTF-8 (spec/lang/04-type-system.md#r-types.string.from-bytes).
-    ## Turns bytes into a string, or reports the first place that is not valid UTF-8.
+    ## Turns bytes into a string, or reports the first place that is not valid
+    ## UTF-8.
     ##
-    ## Use it for bytes that should be text, such as a network message. Call it as
-    ## `string::from_utf8(bytes)`. To accept bad input and keep going, use
-    ## `from_utf8_lossy`. `std.fs.read_text` does this for a whole file.
+    ## Use it for bytes that should be text, such as a network message. Call it
+    ## as `string::from_utf8(bytes)`. To accept bad input and keep going, use
+    ## [`string.from_utf8_lossy`]. `std.fs.read_text` does this for a whole file.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.text.Utf8Error
@@ -672,10 +737,13 @@ impl string:
             index = index + width
         .Ok(string_from_bytes(bytes))
 
-    ## Turns bytes into a string, replacing each malformed part with the replacement character `U+FFFD`.
+    ## Turns bytes into a string, replacing each malformed part with the
+    ## replacement character `U+FFFD`.
     ##
-    ## Use it for log lines and other text where losing a character beats failing.
-    ## Use `from_utf8` when bad bytes must be an error.
+    ## Use it for log lines and other text where losing a character beats
+    ## failing. Use [`string.from_utf8`] when bad bytes must be an error.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal(string::from_utf8_lossy([104, 255, 105]), "h\u{fffd}i")
@@ -734,7 +802,9 @@ impl string:
 
     ## Tells whether the string has no characters.
     ##
-    ## A string of spaces is not empty; `trim` it first to test for that.
+    ## A string of spaces is not empty; [`string.trim`] it first to test for that.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert("".is_empty())
@@ -746,7 +816,9 @@ impl string:
 
     ## Tells whether the string begins with `prefix`.
     ##
-    ## To also remove the prefix, use `strip_prefix`.
+    ## To also remove the prefix, use [`string.strip_prefix`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert("https://example.com".starts_with("https://"))
@@ -757,7 +829,9 @@ impl string:
 
     ## Tells whether the string ends with `suffix`.
     ##
-    ## To also remove the suffix, use `strip_suffix`.
+    ## To also remove the suffix, use [`string.strip_suffix`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert("main.hd".ends_with(".hd"))
@@ -770,7 +844,9 @@ impl string:
 
     ## Tells whether `needle` appears anywhere in the string.
     ##
-    ## The match is exact and case sensitive. To learn where it is, use `find`.
+    ## The match is exact and case sensitive. To learn where it is, use [`string.find`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert("error: disk full".contains("disk"))
@@ -782,9 +858,12 @@ impl string:
             .None => false
 
     # The byte offset of the first `needle`; an empty needle is at 0.
-    ## Returns the byte offset of the first `needle`, or `.None` when it is absent.
+    ## Returns the byte offset of the first `needle`, or `.None` when it is
+    ## absent.
     ##
-    ## Use the offset with `slice`. To search from the end, use `rfind`.
+    ## Use the offset with [`string.slice`]. To search from the end, use [`string.rfind`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("a=b=c".find("="), .Some(1))
@@ -794,7 +873,10 @@ impl string:
         byte_find(*self, needle, 0)
 
     # The byte offset of the last `needle`; an empty needle is at the end.
-    ## Returns the byte offset of the last `needle`, or `.None` when it is absent.
+    ## Returns the byte offset of the last `needle`, or `.None` when it is
+    ## absent.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("a=b=c".rfind("="), .Some(3))
@@ -804,11 +886,14 @@ impl string:
 
     # At most `n` pieces: the first `n - 1` that `split` gives, then the
     # rest of the string.
-    ## Splits at the first `n - 1` separators, so the last piece keeps the rest.
+    ## Splits at the first `n - 1` separators, so the last piece keeps the
+    ## rest.
     ##
-    ## Use it when only the first fields are separate and the tail can contain the
-    ## separator, such as `key: value: more`. For two pieces, `split_once` is
-    ## simpler.
+    ## Use it when only the first fields are separate and the tail can contain
+    ## the separator, such as `key: value: more`. For two pieces, [`string.split_once`]
+    ## is simpler.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("a:b:c:d".splitn(":", 3), ["a", "b", "c:d"])
@@ -843,9 +928,11 @@ impl string:
     ## Iterates the pieces between each occurrence of `separator`, in order.
     ##
     ## Adjacent separators give empty pieces, and a trailing separator gives a
-    ## final empty piece. Use `split_whitespace` for words, and `lines` for lines.
-    ## The pieces are views of the original string. An empty separator splits into
-    ## characters.
+    ## final empty piece. Use [`string.split_whitespace`] for words, and [`string.lines`] for
+    ## lines. The pieces are views of the original string. An empty separator
+    ## splits into characters.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## pieces := "a,b,,c".split(",").collect::[List[string]]()
@@ -854,7 +941,9 @@ impl string:
     pub fn split(self, separator: string) -> Split:
         Split { text: self, finder: split_searcher(separator), at: 0, finished: false }
 
-    ## Iterates the pieces like `split`, but from the last to the first.
+    ## Iterates the pieces like [`string.split`], but from the last to the first.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## pieces := "a/b/c".rsplit("/").collect::[List[string]]()
@@ -868,7 +957,10 @@ impl string:
             finished: false,
         }
 
-    ## Splits at the last `n - 1` separators, from the end; the final piece holds the rest of the start.
+    ## Splits at the last `n - 1` separators, from the end; the final piece
+    ## holds the rest of the start.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("a/b/c/d".rsplitn("/", 2), ["d", "a/b/c"])
@@ -890,9 +982,12 @@ impl string:
         pieces.push(bytes_slice(self, 0, source.end))
         pieces
 
-    ## Splits around the last `separator` into the text before and after it, or `.None` when it is absent.
+    ## Splits around the last `separator` into the text before and after it, or
+    ## `.None` when it is absent.
     ##
     ## Use it to separate a file extension or a final path component.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("a.tar.gz".rsplit_once("."), .Some(("a.tar", "gz")))
@@ -909,9 +1004,12 @@ impl string:
                 )
             .None => .None
 
-    ## Iterates the pieces like `split`, but does not give the empty piece after a final separator.
+    ## Iterates the pieces like [`string.split`], but does not give the empty piece
+    ## after a final separator.
     ##
     ## Use it for text where each item ends with the separator.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## pieces := "a;b;".split_terminator(";").collect::[List[string]]()
@@ -920,10 +1018,13 @@ impl string:
     pub fn split_terminator(self, separator: string) -> SplitTerminator:
         SplitTerminator { pieces: self.split(separator) }
 
-    ## Iterates the places where `needle` occurs, without overlap, as views of the string.
+    ## Iterates the places where `needle` occurs, without overlap, as views of
+    ## the string.
     ##
-    ## Mostly useful with `count` and `match_indices`; `count` is simpler when you
-    ## only need the number.
+    ## Mostly useful with [`string.count`] and [`string.match_indices`]; `count` is simpler when
+    ## you only need the number.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## found := "abab".matches("ab").collect::[List[string]]()
@@ -933,6 +1034,8 @@ impl string:
         Matches { indices: self.match_indices(needle) }
 
     ## Iterates `(byte offset, match)` pairs for each non-overlapping `needle`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## found := "a-b-c".match_indices("-").collect::[List[(usize, string)]]()
@@ -946,7 +1049,9 @@ impl string:
     ## Returns the string with every `old` replaced by `replacement`.
     ##
     ## The string itself does not change. To replace only the first few, use
-    ## `replacen`.
+    ## [`string.replacen`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("a-b-c".replace("-", "+"), "a+b+c")
@@ -954,7 +1059,10 @@ impl string:
     pub fn replace(self, old: string, replacement: string) -> string:
         replace_text(self, old, replacement, .None)
 
-    ## Returns the string with the first `count` occurrences of `old` replaced by `replacement`.
+    ## Returns the string with the first `count` occurrences of `old` replaced
+    ## by `replacement`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("a-b-c".replacen("-", "+", 1), "a+b-c")
@@ -968,6 +1076,8 @@ impl string:
     ## Whitespace in the middle stays. Use it on input lines and fields before
     ## comparing or parsing them.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal("  hi there \n".trim(), "hi there")
     ## ```
@@ -975,6 +1085,8 @@ impl string:
         self.trim_start().trim_end()
 
     ## Returns the string without whitespace at its start.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("  hi ".trim_start(), "hi ")
@@ -989,6 +1101,8 @@ impl string:
     ## Returns the string without whitespace at its end.
     ##
     ## Use it to drop the newline of a line you read.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("hi \n".trim_end(), "hi")
@@ -1005,10 +1119,13 @@ impl string:
                 trimming = false
         bytes_slice(self, 0, end)
 
-    ## Returns the string without any of the characters in `chars` at either end.
+    ## Returns the string without any of the characters in `chars` at either
+    ## end.
     ##
-    ## `chars` is a set of characters, not a substring. To remove a whole prefix or
-    ## suffix once, use `strip_prefix` or `strip_suffix`.
+    ## `chars` is a set of characters, not a substring. To remove a whole
+    ## prefix or suffix once, use [`string.strip_prefix`] or [`string.strip_suffix`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("--[x]--".trim_matches("-"), "[x]")
@@ -1017,7 +1134,10 @@ impl string:
     pub fn trim_matches(self, chars: string) -> string:
         trim_charset(self, chars, true, true)
 
-    ## Returns the string without any of the characters in `chars` at its start.
+    ## Returns the string without any of the characters in `chars` at its
+    ## start.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("007".trim_start_matches("0"), "7")
@@ -1027,6 +1147,8 @@ impl string:
 
     ## Returns the string without any of the characters in `chars` at its end.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal("3.1400".trim_end_matches("0"), "3.14")
     ## ```
@@ -1035,8 +1157,10 @@ impl string:
 
     ## Returns the string in lowercase, using the full Unicode rules.
     ##
-    ## Use it for human text. For protocol tokens, `to_ascii_lowercase` is faster
-    ## and does not touch other characters.
+    ## Use it for human text. For protocol tokens, [`string.to_ascii_lowercase`] is
+    ## faster and does not touch other characters.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("Hello ÉCOLE".lower(), "hello école")
@@ -1048,6 +1172,8 @@ impl string:
     ##
     ## Some characters become more than one: `"ß"` becomes `"SS"`.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal("hello".upper(), "HELLO")
     ## assert_equal("straße".upper(), "STRASSE")
@@ -1055,9 +1181,13 @@ impl string:
     pub fn upper(self) -> string:
         ascii_case(self, true)
 
-    ## Returns the string without `prefix`, or `.None` when it does not start with it.
+    ## Returns the string without `prefix`, or `.None` when it does not start
+    ## with it.
     ##
-    ## Use it to test and remove in one step, for example to read a `key=` option.
+    ## Use it to test and remove in one step, for example to read a `key=`
+    ## option.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("--name=Ada".strip_prefix("--name="), .Some("Ada"))
@@ -1069,7 +1199,10 @@ impl string:
         else:
             .None
 
-    ## Returns the string without `suffix`, or `.None` when it does not end with it.
+    ## Returns the string without `suffix`, or `.None` when it does not end
+    ## with it.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("main.hd".strip_suffix(".hd"), .Some("main"))
@@ -1090,6 +1223,8 @@ impl string:
     ## Both `\n` and `\r\n` end a line. A final line ending does not produce an
     ## empty last line. Use it to read a file's text line by line.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## rows := "a\r\nb\n\nc\n".lines().collect::[List[string]]()
     ## assert_equal(rows, ["a", "b", "", "c"])
@@ -1100,6 +1235,8 @@ impl string:
     # Doubles a run of copies and adds the runs that the bits of `count`
     # name, so the bytes copied stay proportional to the result's length.
     ## Returns the string repeated `count` times.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("ab".repeat(3), "ababab")
@@ -1120,10 +1257,13 @@ impl string:
     # The text before and after the first `separator`, or `.None` when it
     # does not occur. An empty separator is found at 0
     # (spec/std/text.md#splitting-and-padding).
-    ## Splits around the first `separator` into the text before and after it, or `.None` when it is absent.
+    ## Splits around the first `separator` into the text before and after it,
+    ## or `.None` when it is absent.
     ##
-    ## Use it for `key=value` lines and similar pairs. For the last separator, use
-    ## `rsplit_once`.
+    ## Use it for `key=value` lines and similar pairs. For the last separator,
+    ## use [`string.rsplit_once`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("name=Ada=L".split_once("="), .Some(("name", "Ada=L")))
@@ -1142,9 +1282,12 @@ impl string:
 
     # The runs of scalars between runs of Unicode White_Space, with no
     # empty piece.
-    ## Iterates the words of the string, separated by any run of whitespace, with no empty pieces.
+    ## Iterates the words of the string, separated by any run of whitespace,
+    ## with no empty pieces.
     ##
     ## Use it to read columns separated by spaces or tabs.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## words := "  one \t two\nthree ".split_whitespace().collect::[List[string]]()
@@ -1154,10 +1297,13 @@ impl string:
         SplitWhitespace { text: self, at: 0 }
 
     # The spec gives `fill` the default ' ' (r-std-text.pad.fill-default).
-    ## Adds `fill` characters at the start until the string is `width` characters long.
+    ## Adds `fill` characters at the start until the string is `width`
+    ## characters long.
     ##
     ## A string already that long is returned as it is. Use it to right-align
     ## numbers in a table.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("7".pad_start(3, '0'), "007")
@@ -1167,9 +1313,12 @@ impl string:
         size := scalar_count(self)
         if width <= size: self else: "$fill".repeat(width - size) + self
 
-    ## Adds `fill` characters at the end until the string is `width` characters long.
+    ## Adds `fill` characters at the end until the string is `width` characters
+    ## long.
     ##
     ## Use it to left-align text in a table.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("ab".pad_end(4, '.'), "ab..")
@@ -1178,7 +1327,10 @@ impl string:
         size := scalar_count(self)
         if width <= size: self else: self + "$fill".repeat(width - size)
 
-    ## Adds `fill` characters on both sides until the string is `width` characters long; an odd extra one goes on the right.
+    ## Adds `fill` characters on both sides until the string is `width`
+    ## characters long; an odd extra one goes on the right.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("ab".pad_center(5, '*'), "*ab**")
@@ -1195,6 +1347,8 @@ impl string:
     # Non-overlapping matches from left to right. An empty needle matches
     # at every scalar boundary, so it counts the scalars plus one.
     ## Returns how many times `needle` occurs in the string, without overlap.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal("banana".count("an"), 2)
@@ -1221,8 +1375,10 @@ impl string:
 impl char:
     ## Tells whether the character is a digit `0` to `9`.
     ##
-    ## For digits of other scripts, use `is_numeric`. To get the value, use
-    ## `to_digit`.
+    ## For digits of other scripts, use [`char.is_numeric`]. To get the value, use
+    ## [`char.to_digit`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert('7'.is_ascii_digit())
@@ -1234,6 +1390,8 @@ impl char:
 
     # The Unicode Alphabetic property (r-std-text.char.alphabetic).
     ## Tells whether the character is a letter in any script.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert('é'.is_alphabetic())
@@ -1254,6 +1412,8 @@ impl char:
     # (r-std-text.char.alphanumeric).
     ## Tells whether the character is a letter or a number in any script.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert('x'.is_alphanumeric())
     ## assert(!'-'.is_alphanumeric())
@@ -1264,7 +1424,10 @@ impl char:
 
     # The Unicode White_Space property, the one `trim` removes
     # (r-std-text.char.whitespace).
-    ## Tells whether the character is whitespace, such as a space, tab or newline.
+    ## Tells whether the character is whitespace, such as a space, tab or
+    ## newline.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert(' '.is_whitespace())
@@ -1275,9 +1438,12 @@ impl char:
 
     # The value of an ASCII digit or letter in `radix`, as Rust's
     # `char::to_digit` gives it (r-std-text.char.to-digit).
-    ## Returns the value of the character as a digit in base `radix` (2 to 36), or `.None` when it is not one.
+    ## Returns the value of the character as a digit in base `radix` (2 to 36),
+    ## or `.None` when it is not one.
     ##
     ## Letters count as digits above 9, in either case.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal('7'.to_digit(10), .Some(7))
@@ -1300,6 +1466,8 @@ impl char:
     # The scalar value, as Rust's `u32::from(c)` gives it
     # (r-std-text.char.to-u32).
     ## Returns the character's Unicode code point number.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal('A'.to_u32(), 65)
@@ -1363,7 +1531,7 @@ impl char:
         point := char_scalar(self)
         point < 32 || (point >= 127 && point <= 159)
 
-    ## Tells whether the character is a digit in base `radix` (2 to 36), as `to_digit` reads it.
+    ## Tells whether the character is a digit in base `radix` (2 to 36), as [`char.to_digit`] reads it.
     pub fn is_digit(self, radix: u32) -> bool:
         match self.to_digit(radix):
             .Some(_) => true
@@ -1388,7 +1556,10 @@ impl char:
     pub fn to_lowercase(self) -> string:
         if char_scalar(self) < 128: "${self.to_ascii_lowercase()}" else: host_lower("$self")
 
-    ## Returns the uppercase form of the character as a string, because some characters become several.
+    ## Returns the uppercase form of the character as a string, because some
+    ## characters become several.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal('a'.to_uppercase(), "A")
@@ -1411,6 +1582,8 @@ impl char:
 
     ## Returns how many bytes the character takes in UTF-8, from 1 to 4.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal('a'.len_utf8(), 1)
     ## assert_equal('é'.len_utf8(), 2)
@@ -1418,14 +1591,16 @@ impl char:
     pub fn len_utf8(self) -> usize:
         char_width(self)
 
-## A string you build by adding pieces, cheaper than joining with `+` in a loop.
+## A string you build by adding pieces, cheaper than joining with `+` in a
+## loop.
 ##
-## Use it when a loop produces output: a report, a rendered page, a log
-## buffer. Create it with `StringBuilder::new()`, add with `push` or
-## `push_char`, and call `build` once to get the string and empty the builder.
-## It is shared, so `push` changes it in place, even through a function that
-## receives it. For a short, fixed number of pieces, a string template is
-## simpler.
+## Use it when a loop produces output: a report, a rendered page, a log buffer.
+## Create it with `StringBuilder::new()`, add with [`StringBuilder.push`] or [`StringBuilder.push_char`], and
+## call [`StringBuilder.build`] once to get the string and empty the builder. It is shared, so
+## `push` changes it in place, even through a function that receives it. For a
+## short, fixed number of pieces, a string template is simpler.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.text.StringBuilder
@@ -1497,6 +1672,8 @@ impl StringBuilder:
 
     ## Adds `text` at the end of the builder.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.text.StringBuilder
     ##
@@ -1509,6 +1686,8 @@ impl StringBuilder:
         self.bytes.append_text(text)
 
     ## Adds the character `c` at the end of the builder.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.text.StringBuilder
@@ -1534,7 +1713,8 @@ impl StringBuilder:
             self.bytes.push_byte(u8(128 + point / 64 % 64))
             self.bytes.push_byte(u8(128 + point % 64))
 
-    ## Adds one ASCII byte at the end of the builder; a byte of 128 or more panics.
+    ## Adds one ASCII byte at the end of the builder; a byte of 128 or more
+    ## panics.
     pub fn push_ascii(&mut self, byte: u8) -> void:
         if byte >= 128:
             panic("push_ascii: the byte must be ASCII, below 128")
@@ -1544,7 +1724,10 @@ impl StringBuilder:
     pub fn reserve(&mut self, count: usize) -> void:
         _ := self.bytes.spare(count)
 
-    ## Cuts the text to `length` bytes, which must fall between characters; a larger length changes nothing.
+    ## Cuts the text to `length` bytes, which must fall between characters; a
+    ## larger length changes nothing.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.text.StringBuilder
@@ -1572,6 +1755,8 @@ impl StringBuilder:
     ## Returns everything pushed so far as one string and empties the builder.
     ##
     ## The builder can be used again afterwards.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.text.StringBuilder
@@ -1695,7 +1880,7 @@ fn split_searcher(separator: string) -> SplitSearcher:
         return .Byte(bytes_at(separator, 0))
     .Text(searcher(separator))
 
-## A lazy cursor over the pieces from `string.split`.
+## A lazy cursor over the pieces from [`string.split`].
 pub struct Split:
     text: string
     finder: SplitSearcher
@@ -1840,7 +2025,7 @@ impl Iterator[string] for Matches:
         found := self.indices.next()?
         .Some(found._1)
 
-## A lazy cursor over the lines from `string.lines`.
+## A lazy cursor over the lines from [`string.lines`].
 pub struct Lines:
     pieces: Split
 
@@ -2619,7 +2804,7 @@ impl Debug for StringBuilder:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.debug_struct("StringBuilder").field("text", self.bytes.copy_text()).finish()
 
-## The cursor of a string's `chars`: its characters in order.
+## The cursor of a string's [`string.chars`]: its characters in order.
 pub struct Chars:
     text: string
     at: usize
@@ -2633,7 +2818,7 @@ impl Iterator[char] for Chars:
         self.at = scalar_end(self.text, self.at)
         char_from_scalar(u32(point))
 
-## The cursor of a string's `char_indices`: `(byte offset, character)` pairs in order.
+## The cursor of a string's [`string.char_indices`]: `(byte offset, character)` pairs in order.
 pub struct CharIndices:
     text: string
     at: usize
@@ -2649,7 +2834,7 @@ impl Iterator[(usize, char)] for CharIndices:
             .Some(scalar) => .Some((start, scalar))
             .None => .None
 
-## The cursor of a string's `bytes`: its bytes in order.
+## The cursor of a string's [`string.bytes`]: its bytes in order.
 pub struct Bytes:
     text: string
     at: usize
@@ -3239,9 +3424,12 @@ impl StringBuilder:
         self.bytes.split_off(at)
 
 impl string:
-    ## Iterates the pieces after each `separator`, keeping the separator at the end of its piece.
+    ## Iterates the pieces after each `separator`, keeping the separator at the
+    ## end of its piece.
     ##
     ## Use it to keep line endings or delimiters.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## pieces := "a\nb\n".split_inclusive("\n").collect::[List[string]]()
@@ -3250,7 +3438,10 @@ impl string:
     pub fn split_inclusive(self, separator: string) -> SplitInclusive:
         SplitInclusive { pieces: self.split(separator) }
 
-    ## Iterates the non-overlapping places where `needle` occurs, searching from the end.
+    ## Iterates the non-overlapping places where `needle` occurs, searching
+    ## from the end.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## found := "a-b-c".rmatches("-").collect::[List[string]]()
@@ -3259,7 +3450,10 @@ impl string:
     pub fn rmatches(self, needle: string) -> RMatches:
         RMatches { indices: self.rmatch_indices(needle) }
 
-    ## Iterates `(byte offset, match)` pairs for each non-overlapping `needle`, searching from the end.
+    ## Iterates `(byte offset, match)` pairs for each non-overlapping `needle`,
+    ## searching from the end.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## found := "a-b-c".rmatch_indices("-").collect::[List[(usize, string)]]()
@@ -3276,6 +3470,8 @@ impl string:
     ## Iterates the string as UTF-16 code units.
     ##
     ## Use it to talk to systems that use UTF-16, such as Windows interfaces.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## units := "a😀".encode_utf16().collect::[List[u16]]()
@@ -3337,7 +3533,7 @@ impl Iterator[string] for RMatches:
         found := self.indices.next()?
         .Some(found._1)
 
-## The cursor of a string's `encode_utf16`: its UTF-16 code units in order.
+## The cursor of a string's [`string.encode_utf16`]: its UTF-16 code units in order.
 pub struct EncodeUtf16:
     text: string
     at: usize
