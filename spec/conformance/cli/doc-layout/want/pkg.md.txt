@@ -18,6 +18,8 @@ Use [`Line.new`](#Line.new) to make a line.
 
 Makes a line.
 
+`impl Line`
+
 <h3 id="Line.price"><code>pub fn price(self) -&gt; i32</code></h3>
 
 The price.

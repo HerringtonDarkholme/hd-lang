@@ -22,7 +22,7 @@
 <h1><span>includes.</span>pkg</h1></header>
 <p>Included package summary. More detail.</p>
 <p>See <a href="#answer"><code>answer</code></a>.</p>
-<p>@include(&quot;docs/nested.md&quot;)</p>
+<p>@include("docs/nested.md")</p>
 <section class="item">
 <h2 id="answer"><span class="kind fn">fn</span><a class="anchor" href="#answer"><code>answer</code></a></h2>
 <pre class="code sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">fn</span> <span class="hl-function">answer</span>() -&gt; <span class="hl-type">i32</span></code></pre>
