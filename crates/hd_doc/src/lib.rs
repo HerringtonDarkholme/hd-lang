@@ -248,6 +248,9 @@ struct Page {
     sections: Vec<(String, std::ops::Range<usize>)>,
     /// The page's items for the sidebar: kind group and anchor.
     toc: Vec<html::Outline>,
+    /// The level of the heading the next documentation text sits under;
+    /// 0 before any, for the module's own documentation under its title.
+    level: usize,
 }
 
 /// An item's sidebar group and its badge, from its signature's keyword.
@@ -271,6 +274,7 @@ impl Page {
         let id = html::escape(anchor);
         let _ = writeln!(self.md, "<a id=\"{id}\"></a>");
         let start = self.md.len();
+        self.level = level;
         let _ = writeln!(self.md, "{} `{anchor}`\n", "#".repeat(level));
         let badge = badge.map_or_else(String::new, |b| {
             format!("<span class=\"kind {b}\">{b}</span>")
@@ -287,8 +291,12 @@ impl Page {
         if md.trim().is_empty() {
             return;
         }
-        let _ = writeln!(self.md, "{md}\n");
-        self.html.push_str(&html::blocks(html));
+        // Headings in documentation nest under the heading it sits under:
+        // the module title (h1) or the item's own heading, as in rustdoc.
+        let by = self.level.max(1);
+        let _ = writeln!(self.md, "{}\n", html::nest_headings(md, by));
+        self.html
+            .push_str(&html::blocks(&html::nest_headings(html, by)));
     }
     fn signature(&mut self, sig: &items::Signature, method: Option<&str>, cx: &Cx<'_, '_>) {
         // cost: advance through the source and its sorted type spans once.
@@ -365,6 +373,7 @@ impl Page {
             if let Some(row) = self.toc.last_mut() {
                 row.methods.push(anchor.to_owned());
             }
+            self.level = 3;
             let _ = writeln!(self.md, "<h3 id=\"{id}\"><code>{md}</code></h3>\n");
             let _ = writeln!(
                 self.html,

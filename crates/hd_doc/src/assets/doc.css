@@ -189,3 +189,8 @@
   padding: 5px 8px;
   cursor: pointer;
 }
+
+/* Headings inside documentation text (`# Examples`, `# Errors`), nested
+   under their item: small section labels, as rustdoc draws them. */
+.doc-heading { margin: 22px 0 8px; font-size: 17px; font-weight: 700; letter-spacing: -.2px; color: var(--heading); }
+h2.doc-heading { font-size: 20px; }
