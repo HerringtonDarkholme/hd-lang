@@ -47,3 +47,4 @@ A step that a resume runs again keeps its key. `.None` outside a step
 of a durable run. A provider key covers one request, so build one key
 per request from it, such as `"${key}/create"`.
 
+Reference: [std.durable](https://herringtondarkholme.github.io/hd-lang/std/durable.html)

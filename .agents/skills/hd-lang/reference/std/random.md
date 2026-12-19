@@ -92,3 +92,4 @@ pub fn rng() -> *mut Rng $ Random
 
 Returns a generator seeded from the `Random` provider that covers the call.
 
+Reference: [std.random](https://herringtondarkholme.github.io/hd-lang/std/random.html)

@@ -39,3 +39,4 @@ pub fn sha256(bytes: &List[u8]) -> Digest
 
 The 32-byte SHA-256 digest of `bytes`, as FIPS 180-4 defines it.
 
+Reference: [std.crypto.sha256](https://herringtondarkholme.github.io/hd-lang/std/crypto/sha256.html)

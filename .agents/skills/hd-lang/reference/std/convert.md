@@ -32,3 +32,4 @@ pub trait TryFrom[T]:
 
 An explicit conversion that returns an error when the source cannot be represented.
 
+Reference: [std.convert](https://herringtondarkholme.github.io/hd-lang/std/convert.html)

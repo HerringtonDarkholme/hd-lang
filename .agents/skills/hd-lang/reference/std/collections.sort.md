@@ -35,3 +35,4 @@ pub fn sort_storage_by[T, F < FnMut(&T, &T) -> Ordering](
 pub fn drift_sort[T, O < DriftOrder[T]](items: Ptr[T], size: usize, by: &mut O) -> void
 ```
 
+Reference: [std.collections.sort](https://herringtondarkholme.github.io/hd-lang/std/collections.html)

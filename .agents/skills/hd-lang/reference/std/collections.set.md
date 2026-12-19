@@ -168,3 +168,4 @@ pub struct SetDrain[T < Eq & Hash, 'a]:
 
 A borrowed cursor over all elements removed by `Set.drain`.
 
+Reference: [std.collections.set](https://herringtondarkholme.github.io/hd-lang/std/collections.html)

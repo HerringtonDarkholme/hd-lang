@@ -218,3 +218,4 @@ pub fn escape(text: string) -> string
 
 Quote text for literal use in a regular expression.
 
+Reference: [std.regex](https://herringtondarkholme.github.io/hd-lang/std/regex.html)

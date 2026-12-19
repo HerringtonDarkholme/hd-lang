@@ -321,9 +321,10 @@ tests:
 
 ## Structs
 
-- `With`: The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
+- [`With`](https://herringtondarkholme.github.io/hd-lang/std/testing/arbitrary.html#With): The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
 
 ## Functions
 
-- `with`: Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.
+- [`with`](https://herringtondarkholme.github.io/hd-lang/std/testing/arbitrary.html#with): Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.
 
+Reference: [std.testing](https://herringtondarkholme.github.io/hd-lang/std/testing.html)

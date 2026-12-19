@@ -35,3 +35,4 @@ pub fn sha1(bytes: &List[u8]) -> Digest
 
 The 20-byte SHA-1 (FIPS 180-4) digest of `bytes`. Not for security: SHA-1 is broken for collisions.
 
+Reference: [std.crypto.sha1](https://herringtondarkholme.github.io/hd-lang/std/crypto/sha1.html)

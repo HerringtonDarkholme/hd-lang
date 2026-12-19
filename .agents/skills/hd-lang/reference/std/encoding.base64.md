@@ -25,3 +25,4 @@ The bytes as text in this encoding.
 
 Reads text in this encoding into bytes, or returns the first error.
 
+Reference: [std.encoding.base64](https://herringtondarkholme.github.io/hd-lang/std/encoding/base64.html)

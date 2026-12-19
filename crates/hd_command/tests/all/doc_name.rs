@@ -131,7 +131,7 @@ fn a_std_name_prints_the_lib_std_declaration() {
         "{page}"
     );
     let out = hd_cached(&root, &cache, &["doc", "std.collections.list"]);
-    assert!(text(&out.stdout).contains("](spec/std/collections.md#r-std-collections.list.type)"));
+    assert!(text(&out.stdout).ends_with("Reference: [std.collections.list](https://herringtondarkholme.github.io/hd-lang/std/collections.html)\n"));
     let out = hd_cached(&root, &cache, &["doc", "std.text.nope"]);
     assert_eq!(out.status.code(), Some(101));
     assert_eq!(text(&out.stdout), "");

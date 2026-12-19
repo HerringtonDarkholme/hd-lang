@@ -52,3 +52,4 @@ pub fn background![T < Send](code: fn() -> T + Send) -> T
 
 Runs `code` on a new thread and gives the value it returned: the task waits for the thread, not the thread it runs on. A cancel returns at once, and the thread drops the value when it ends.
 
+Reference: [std.thread](https://herringtondarkholme.github.io/hd-lang/std/thread.html)

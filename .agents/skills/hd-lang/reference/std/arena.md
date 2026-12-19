@@ -30,3 +30,4 @@ lent. Each call lends a value no other result shares.
 Drops every value, newest first, and frees every chunk but the
 newest, which the next values reuse.
 
+Reference: [std.arena](https://herringtondarkholme.github.io/hd-lang/std/arena.html)

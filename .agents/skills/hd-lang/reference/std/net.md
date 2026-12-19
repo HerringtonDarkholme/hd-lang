@@ -274,3 +274,4 @@ pub fn bind_udp!(host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError
 
 Binds a UDP socket through the covering `Net` provider.
 
+Reference: [std.net](https://herringtondarkholme.github.io/hd-lang/std/net.html)

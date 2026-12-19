@@ -100,3 +100,4 @@ pub fn list_span[T, 'a](items: &'a List[T]) -> Span[T, 'a]
 pub fn list_span_mut[T, 'a](items: &'a mut List[T]) -> SpanMut[T, 'a]
 ```
 
+Reference: [std.collections.span](https://herringtondarkholme.github.io/hd-lang/std/collections.html)

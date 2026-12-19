@@ -619,3 +619,4 @@ pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process
 
 Runs a command and rejects a nonzero exit while preserving its complete output.
 
+Reference: [std.process](https://herringtondarkholme.github.io/hd-lang/std/process.html)

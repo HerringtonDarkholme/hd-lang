@@ -321,10 +321,7 @@ impl<'a> Links<'a> {
                 stem,
                 anchor: Some(a),
             } => Some((href(&stem, Some(&a), md), href(&stem, Some(&a), html))),
-            Outcome::Std(url) => {
-                let url = stdref::published(&url);
-                Some((url.clone(), url))
-            }
+            Outcome::Std(url) => Some((url.clone(), url)),
             _ => None,
         }
     }

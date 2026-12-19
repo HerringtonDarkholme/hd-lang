@@ -666,3 +666,4 @@ A cursor with a constant-time exact remaining item count.
 pub fn from_fn[T, F < FnMut() -> T?](step: F) -> FromFn[T, F]
 ```
 
+Reference: [std.iter](https://herringtondarkholme.github.io/hd-lang/std/iter.html)

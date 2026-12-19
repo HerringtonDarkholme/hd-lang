@@ -63,3 +63,4 @@ pub fn message(text: string) -> *dyn Error
 
 Makes an error whose `Display` text is `text` and that has no source.
 
+Reference: [std.error](https://herringtondarkholme.github.io/hd-lang/std/error.html)

@@ -689,3 +689,4 @@ True when the two characters are equal once ASCII letters are made lowercase.
 
 The number of bytes the character takes in UTF-8: 1 to 4.
 
+Reference: [std.text](https://herringtondarkholme.github.io/hd-lang/std/text.html)

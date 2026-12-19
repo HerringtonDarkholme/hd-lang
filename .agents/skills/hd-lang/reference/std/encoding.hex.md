@@ -20,3 +20,4 @@ pub fn hex_decode(text: string) -> Result[List[u8], DecodeError]
 
 Reads hex text into bytes, or returns the first error.
 
+Reference: [std.encoding.hex](https://herringtondarkholme.github.io/hd-lang/std/encoding/hex.html)

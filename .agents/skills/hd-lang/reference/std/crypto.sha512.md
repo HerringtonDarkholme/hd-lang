@@ -39,3 +39,4 @@ pub fn sha512(bytes: &List[u8]) -> Digest
 
 The 64-byte SHA-512 digest of bytes, as FIPS 180-4 defines it.
 
+Reference: [std.crypto.sha512](https://herringtondarkholme.github.io/hd-lang/std/crypto/sha512.html)

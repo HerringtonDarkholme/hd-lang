@@ -469,6 +469,8 @@ pub struct CallArg:
     pub text: string
     pub start: Location
     pub end: Location
+    ## The argument's name when it is passed by name, as `limit` in
+    ## `fetch(limit: 10)`; `none` for a positional argument.
     pub name: string?
 
 # A decimal field of a record, which the compiler writes.

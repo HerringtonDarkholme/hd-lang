@@ -146,3 +146,4 @@ pub enum ZipError:
 
 Why a zip could not be read or written.
 
+Reference: [std.archive.zip](https://herringtondarkholme.github.io/hd-lang/std/archive/zip.html)

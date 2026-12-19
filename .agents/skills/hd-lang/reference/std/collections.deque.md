@@ -180,3 +180,4 @@ A cursor borrowing a deque's elements from front to back.
 
 Reverses the remaining borrowed elements without buffering them.
 
+Reference: [std.collections.deque](https://herringtondarkholme.github.io/hd-lang/std/collections.html)

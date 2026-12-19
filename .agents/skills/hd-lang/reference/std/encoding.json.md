@@ -272,3 +272,4 @@ pub fn decode_stream[R < Read](source: R) -> JsonStream[R]
 
 Returns the cursor that decodes the JSON texts of `source` one at a time.
 
+Reference: [std.encoding.json](https://herringtondarkholme.github.io/hd-lang/std/encoding/json.html)

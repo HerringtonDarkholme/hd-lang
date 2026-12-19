@@ -37,3 +37,4 @@ Panics unless `condition` returns true.
 pub fn require[F < Fn() -> bool](message: string = "requirement failed", condition: F) -> void
 ```
 
+Reference: [std.contract](https://herringtondarkholme.github.io/hd-lang/std/contract.html)

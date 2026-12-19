@@ -139,3 +139,4 @@ The scalar value of `value`: a `char` is its scalar value at run time.
 pub fn string_to_bytes(text: string) -> List[u8]
 ```
 
+Reference: [std.core](https://herringtondarkholme.github.io/hd-lang/std/core.html)

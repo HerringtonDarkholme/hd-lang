@@ -170,3 +170,4 @@ pub struct MapIntoIter[K < Eq & Hash, V]:
 
 The consuming cursor of a `Map`; it moves each key and value out.
 
+Reference: [std.collections.map](https://herringtondarkholme.github.io/hd-lang/std/collections.html)

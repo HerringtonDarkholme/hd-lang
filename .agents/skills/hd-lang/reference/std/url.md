@@ -71,5 +71,6 @@ Strictly decodes percent escapes as UTF-8; a literal plus stays a plus.
 
 ## Enums
 
-- `UrlComponent`: The URI context whose permitted delimiters the text encoder retains.
+- [`UrlComponent`](https://herringtondarkholme.github.io/hd-lang/std/url.html#UrlComponent): The URI context whose permitted delimiters the text encoder retains.
 
+Reference: [std.url](https://herringtondarkholme.github.io/hd-lang/std/url.html)

@@ -237,3 +237,4 @@ pub fn join_paths[I < Iterable[Path]](paths: I) -> Result[string, HostError]
 
 Joins PATH entries, reporting components that cannot be represented.
 
+Reference: [std.host](https://herringtondarkholme.github.io/hd-lang/std/host.html)

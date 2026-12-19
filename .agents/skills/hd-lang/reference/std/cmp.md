@@ -136,5 +136,6 @@ Whether `left` and `right` are equal member by member, through references; a pai
 
 ## Traits
 
-- `Eq`: The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.
+- [`Eq`](https://herringtondarkholme.github.io/hd-lang/std/core.html#Eq): The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.
 
+Reference: [std.cmp](https://herringtondarkholme.github.io/hd-lang/std/cmp.html)

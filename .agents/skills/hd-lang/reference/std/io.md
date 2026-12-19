@@ -436,3 +436,4 @@ pub fn stderr() -> *mut dyn Write $ Console
 
 The covering Console provider's exact-byte standard-error writer.
 
+Reference: [std.io](https://herringtondarkholme.github.io/hd-lang/std/io.html)

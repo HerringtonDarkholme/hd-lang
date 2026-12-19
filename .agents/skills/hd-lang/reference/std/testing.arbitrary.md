@@ -30,3 +30,4 @@ pub fn with[F, G < Fn(&mut Choices) -> F & 'static](gen: G) -> With[F]
 
 Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.
 
+Reference: [std.testing.arbitrary](https://herringtondarkholme.github.io/hd-lang/std/testing/arbitrary.html)

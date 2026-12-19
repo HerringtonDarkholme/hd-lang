@@ -102,3 +102,4 @@ The cursor `Heap.drain` returns: the removed elements, in an unspecified order.
 
 Reverses the remaining sequence without advancing or buffering it.
 
+Reference: [std.collections.heap](https://herringtondarkholme.github.io/hd-lang/std/collections.html)

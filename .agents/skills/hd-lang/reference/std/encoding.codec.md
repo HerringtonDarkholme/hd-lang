@@ -21,3 +21,4 @@ Why decoding failed: the kind, and the byte position.
 pub fn zeroes(count: usize) -> List[u8]
 ```
 
+Reference: [std.encoding.codec](https://herringtondarkholme.github.io/hd-lang/std/encoding.html)

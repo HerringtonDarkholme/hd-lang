@@ -29,3 +29,4 @@ pub fn take[T < Default](dest: &mut T) -> T
 
 Gives back the value of the place `dest` refers to, leaving `T::default()` there.
 
+Reference: [std.mem](https://herringtondarkholme.github.io/hd-lang/std/mem.html)

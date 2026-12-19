@@ -109,3 +109,4 @@ pub enum TarError:
 
 Why a tar stream could not be read or written.
 
+Reference: [std.archive.tar](https://herringtondarkholme.github.io/hd-lang/std/archive/tar.html)

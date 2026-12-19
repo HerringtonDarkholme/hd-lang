@@ -1082,3 +1082,4 @@ True when the sign bit is clear.
 
 True when the value is neither zero, subnormal, infinite nor NaN.
 
+Reference: [std.num](https://herringtondarkholme.github.io/hd-lang/std/num.html)

@@ -551,3 +551,4 @@ pub fn sleep!(duration: Duration) -> void $ Clock
 
 Completes once `duration` has passed on the clock.
 
+Reference: [std.time](https://herringtondarkholme.github.io/hd-lang/std/time.html)

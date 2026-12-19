@@ -44,3 +44,4 @@ pub enum AesError:
 
 Why an AES key was rejected.
 
+Reference: [std.crypto.aes](https://herringtondarkholme.github.io/hd-lang/std/crypto/aes.html)

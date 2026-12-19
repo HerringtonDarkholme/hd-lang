@@ -126,11 +126,12 @@ Whether a character is a path separator in the host dialect.
 
 ## Structs
 
-- `Components`: A lazy double-ended iterator over one path's lexical components.
-- `Ancestors`: A lazy path/parent sequence sharing one canonical text after the first value.
-- `GlobError`: A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
+- [`Components`](https://herringtondarkholme.github.io/hd-lang/std/path.html#Components): A lazy double-ended iterator over one path's lexical components.
+- [`Ancestors`](https://herringtondarkholme.github.io/hd-lang/std/path.html#Ancestors): A lazy path/parent sequence sharing one canonical text after the first value.
+- [`GlobError`](https://herringtondarkholme.github.io/hd-lang/std/path.html#GlobError): A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
 
 ## Enums
 
-- `Component`: One lexical path component, with UTF-8 text for prefixes and names.
+- [`Component`](https://herringtondarkholme.github.io/hd-lang/std/path.html#Component): One lexical path component, with UTF-8 text for prefixes and names.
 
+Reference: [std.path](https://herringtondarkholme.github.io/hd-lang/std/path.html)

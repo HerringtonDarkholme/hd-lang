@@ -91,3 +91,4 @@ pub trait Block:
 
 An immutable block cipher writing into caller-provided storage.
 
+Reference: [std.crypto.cipher](https://herringtondarkholme.github.io/hd-lang/std/crypto/cipher.html)

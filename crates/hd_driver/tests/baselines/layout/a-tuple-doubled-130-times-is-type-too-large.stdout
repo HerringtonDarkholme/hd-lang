@@ -2,12 +2,12 @@
 == @build: dev
 build failed
 error: main.hd:143:26: type-too-large: values of `(((((((((((((((((((((((((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), ...` are too big for the target: one value may take at most 2147483647 bytes
-  note: <std>/collections/list.hd:67:5: the above error was encountered while instantiating this code
+  note: <std>/collections/list.hd:66:5: the above error was encountered while instantiating this code
 == @build: release
 build failed
 error: main.hd:143:26: type-too-large: values of `(((((((((((((((((((((((((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), ...` are too big for the target: one value may take at most 2147483647 bytes
-  note: <std>/collections/list.hd:67:5: the above error was encountered while instantiating this code
+  note: <std>/collections/list.hd:66:5: the above error was encountered while instantiating this code
 == @build: release checked
 build failed
 error: main.hd:143:26: type-too-large: values of `(((((((((((((((((((((((((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), ...` are too big for the target: one value may take at most 2147483647 bytes
-  note: <std>/collections/list.hd:67:5: the above error was encountered while instantiating this code
+  note: <std>/collections/list.hd:66:5: the above error was encountered while instantiating this code

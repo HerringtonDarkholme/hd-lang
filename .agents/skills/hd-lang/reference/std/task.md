@@ -307,3 +307,4 @@ Stops the job, waits until its cleanup has ended, and returns how it ended.
 
 Stops the job and unwinds it at once: its `defer` blocks run, and each `dispose!` is cut short at its suspension point.
 
+Reference: [std.task](https://herringtondarkholme.github.io/hd-lang/std/task.html)

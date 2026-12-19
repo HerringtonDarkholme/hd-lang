@@ -415,3 +415,4 @@ pub trait AtomicInt < AtomicValue & Integer
 
 An `AtomicValue` that is an integer. Sealed: only std implements it.
 
+Reference: [std.sync](https://herringtondarkholme.github.io/hd-lang/std/sync.html)

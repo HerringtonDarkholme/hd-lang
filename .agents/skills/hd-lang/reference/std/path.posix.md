@@ -94,14 +94,15 @@ The preferred separator of this explicit dialect.
 
 ## Functions
 
-- `is_absolute`
-- `join`
-- `parent`
-- `file_name`
-- `extension`
-- `file_stem`
-- `with_extension`
-- `normalize`
-- `strip_prefix`
-- `relative_to`
+- [`is_absolute`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#is_absolute)
+- [`join`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#join)
+- [`parent`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#parent)
+- [`file_name`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#file_name)
+- [`extension`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#extension)
+- [`file_stem`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#file_stem)
+- [`with_extension`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#with_extension)
+- [`normalize`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#normalize)
+- [`strip_prefix`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#strip_prefix)
+- [`relative_to`](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html#relative_to)
 
+Reference: [std.path.posix](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html)

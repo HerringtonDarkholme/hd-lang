@@ -280,3 +280,4 @@ pub trait TestEngine:
 
 The host capability of the property engine: the host's input for one step, and the engine's answer.
 
+Reference: [std.testing.engine](https://herringtondarkholme.github.io/hd-lang/std/testing.html)

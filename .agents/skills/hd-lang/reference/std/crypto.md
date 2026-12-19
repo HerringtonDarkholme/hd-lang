@@ -18,3 +18,4 @@ The result of a hash, as bytes. Compare digests with `==`, which takes the same 
 
 The digest as lowercase hex text, two digits per byte.
 
+Reference: [std.crypto](https://herringtondarkholme.github.io/hd-lang/std/crypto.html)

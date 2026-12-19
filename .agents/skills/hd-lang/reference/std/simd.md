@@ -273,3 +273,4 @@ pub fn lookup16[N < const usize](table: Simd[u8, 16], indices: Simd[u8, N]) -> S
 
 Lane `i` is `table[indices[i]]`, or zero when that index is 16 or more: Wasm's `i8x16.swizzle`, NEON's `tbl`, and `pshufb` per 16 bytes on x86-64-v2 and later. Hex digits, base64, UTF-8 classes and byte sets are this lookup.
 
+Reference: [std.simd](https://herringtondarkholme.github.io/hd-lang/std/simd.html)

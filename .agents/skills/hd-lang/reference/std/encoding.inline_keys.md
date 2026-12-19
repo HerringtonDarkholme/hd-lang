@@ -40,3 +40,4 @@ pub struct InlineCache:
 pub type InlineFactory = fn(usize?) -> (InlineShape?)
 ```
 
+Reference: [std.encoding.inline_keys](https://herringtondarkholme.github.io/hd-lang/std/encoding.html)

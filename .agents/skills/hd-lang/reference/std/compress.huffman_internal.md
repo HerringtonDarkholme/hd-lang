@@ -16,3 +16,4 @@ pub fn code_order(index: usize) -> usize
 pub fn reverse(code: u32, count: u32) -> u32
 ```
 
+Reference: [std.compress.huffman_internal](https://herringtondarkholme.github.io/hd-lang/std/compress.html)

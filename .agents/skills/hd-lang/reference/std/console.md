@@ -234,3 +234,4 @@ pub fn terminal_size(stream: ConsoleStream) -> Result[TerminalSize?, ConsoleErro
 
 The covering provider's dimensions for the selected stream.
 
+Reference: [std.console](https://herringtondarkholme.github.io/hd-lang/std/console.html)

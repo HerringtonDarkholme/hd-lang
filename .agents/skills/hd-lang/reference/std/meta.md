@@ -432,6 +432,16 @@ pub struct CallArg:
 One argument of a call: its source text, where it starts and ends, and
 its name when it is a named argument.
 
+<a id="CallArg.name"></a>
+### `CallArg.name`
+
+```hd
+pub name: string?
+```
+
+The argument's name when it is passed by name, as `limit` in
+`fetch(limit: 10)`; `none` for a positional argument.
+
 <a id="Target"></a>
 ## `Target`
 
@@ -628,14 +638,15 @@ Marks a walker, describer, or source implementation that omits each member carry
 
 ## Structs
 
-- `Cold`: Marks a function unlikely to be called: never copied, and called through the function table.
+- [`Cold`](https://herringtondarkholme.github.io/hd-lang/std/meta.html#Cold): Marks a function unlikely to be called: never copied, and called through the function table.
 
 ## Enums
 
-- `InlineHint`: How the compiler copies calls of a function: `.Auto` prefers a copy, `.Always` asks for one at every call, `.Never` copies none.
+- [`InlineHint`](https://herringtondarkholme.github.io/hd-lang/std/meta.html#InlineHint): How the compiler copies calls of a function: `.Auto` prefers a copy, `.Always` asks for one at every call, `.Never` copies none.
 
 ## Functions
 
-- `inline`: The `@inline` decorator: a bare `@inline` is `@inline(.Auto)`.
-- `cold`: The `@cold` decorator.
+- [`inline`](https://herringtondarkholme.github.io/hd-lang/std/meta.html#inline): The `@inline` decorator: a bare `@inline` is `@inline(.Auto)`.
+- [`cold`](https://herringtondarkholme.github.io/hd-lang/std/meta.html#cold): The `@cold` decorator.
 
+Reference: [std.meta](https://herringtondarkholme.github.io/hd-lang/std/meta.html)

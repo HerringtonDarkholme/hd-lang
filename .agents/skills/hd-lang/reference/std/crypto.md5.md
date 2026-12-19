@@ -35,3 +35,4 @@ pub fn md5(bytes: &List[u8]) -> Digest
 
 The 16-byte MD5 (RFC 1321) digest of `bytes`. Not for security: MD5 is broken for collisions.
 
+Reference: [std.crypto.md5](https://herringtondarkholme.github.io/hd-lang/std/crypto/md5.html)

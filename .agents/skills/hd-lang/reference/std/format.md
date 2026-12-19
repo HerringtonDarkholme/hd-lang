@@ -161,3 +161,4 @@ pub fn dbg[Args < Tuple](values...: Args) -> void
 
 Prints each value's debug text with its call site, for troubleshooting.
 
+Reference: [std.format](https://herringtondarkholme.github.io/hd-lang/std/format.html)

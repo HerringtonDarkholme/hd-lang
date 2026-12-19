@@ -690,3 +690,4 @@ pub fn glob!(pattern: string) -> Result[List[Path], FsError] $ FsRead
 
 Returns the paths that match `pattern`, ordered by path text, with `*`, `?`, `[...]` inside a component and `**` for any number of directories.
 
+Reference: [std.fs](https://herringtondarkholme.github.io/hd-lang/std/fs.html)

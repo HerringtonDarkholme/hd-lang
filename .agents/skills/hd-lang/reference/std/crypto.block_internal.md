@@ -64,3 +64,4 @@ The state after the block of `bytes` from `at`.
 
 The digest bytes of a final state.
 
+Reference: [std.crypto.block_internal](https://herringtondarkholme.github.io/hd-lang/std/crypto.html)

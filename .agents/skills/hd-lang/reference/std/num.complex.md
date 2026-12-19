@@ -60,3 +60,4 @@ pub fn i[N < Num](value: N) -> Complex[f64]
 
 The imaginary literal suffix: 2i is a Complex[f64] with real part zero.
 
+Reference: [std.num.complex](https://herringtondarkholme.github.io/hd-lang/std/num/complex.html)

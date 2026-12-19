@@ -132,3 +132,4 @@ The inner result of an `.Ok`, and the error unchanged for an `.Err`.
 
 `.Some(.Ok(value))` for `.Ok(.Some(value))`, `.None` for `.Ok(.None)`, and `.Some(.Err(error))` for `.Err(error)`.
 
+Reference: [std.result](https://herringtondarkholme.github.io/hd-lang/std/result.html)

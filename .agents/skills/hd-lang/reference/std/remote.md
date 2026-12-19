@@ -354,3 +354,4 @@ pub fn handle_call![S, C](
 Answers one call frame for a home whose root type is `S`, and returns
 an encoded `Reply`.
 
+Reference: [std.remote](https://herringtondarkholme.github.io/hd-lang/std/remote.html)

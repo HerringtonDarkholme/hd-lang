@@ -16,3 +16,4 @@ pub fn rotl(word: u32, count: u32) -> u32
 pub fn word_be(bytes: &List[u8], at: usize) -> u32
 ```
 
+Reference: [std.crypto.words_internal](https://herringtondarkholme.github.io/hd-lang/std/crypto.html)

@@ -179,3 +179,4 @@ pub fn decompress(
 
 `bytes` decompressed from `format`; `.Err(.TooLarge(max_size))` once the output would pass `max_size` bytes. Input after the end of the stream is an error, except more gzip members.
 
+Reference: [std.compress](https://herringtondarkholme.github.io/hd-lang/std/compress.html)

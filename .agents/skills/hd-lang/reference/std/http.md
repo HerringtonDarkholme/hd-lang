@@ -1090,5 +1090,6 @@ Returns `.Ok` after a graceful stop has drained every admitted request.
 
 ## Enums
 
-- `FormError`: A typed query or form conversion failure.
+- [`FormError`](https://herringtondarkholme.github.io/hd-lang/std/http.html#FormError): A typed query or form conversion failure.
 
+Reference: [std.http](https://herringtondarkholme.github.io/hd-lang/std/http.html)

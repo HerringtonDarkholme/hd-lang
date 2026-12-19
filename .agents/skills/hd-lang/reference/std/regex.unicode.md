@@ -16,3 +16,4 @@ pub fn unicode_property(name: string) -> List[i32]?
 pub fn unicode_folds() -> List[i32]
 ```
 
+Reference: [std.regex.unicode](https://herringtondarkholme.github.io/hd-lang/std/regex.html)

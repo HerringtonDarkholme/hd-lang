@@ -392,10 +392,11 @@ pub fn has_inline(members: &List[Member]) -> bool
 
 ## Structs
 
-- `InlineFields`
-- `InlineShape`
+- [`InlineFields`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFields)
+- [`InlineShape`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineShape)
 
 ## Type Aliases
 
-- `InlineFactory`
+- [`InlineFactory`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFactory)
 
+Reference: [std.encoding.serde](https://herringtondarkholme.github.io/hd-lang/std/encoding.html)

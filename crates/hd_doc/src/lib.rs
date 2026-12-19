@@ -716,13 +716,7 @@ fn reexports(
             let link = ex
                 .reference(full, &public)
                 .or_else(|| ex.reference(&module, &name));
-            let link = link.map_or_default(|url| {
-                if cx.links.is_some() {
-                    stdref::published(&url)
-                } else {
-                    url
-                }
-            });
+            let link = link.unwrap_or_default();
             (link.clone(), link)
         };
         let (kind, md, html) = if let Some((kind, summary)) = ex.summary(&module, &name) {
