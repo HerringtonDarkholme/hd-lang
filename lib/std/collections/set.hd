@@ -6,6 +6,9 @@
 ## and hashable, as strings and numbers are. For values with data attached, use
 ## a `Map`; to keep duplicates and order, use a `List`.
 ##
+## Most code needs [`Set.insert`] and [`Set.contains`], and [`Set.union`] or
+## [`Set.intersection`] to combine sets.
+##
 ## # Examples
 ##
 ## ```hd
@@ -20,13 +23,6 @@
 ## common := words.intersection(&other).map(fn(word): *word).collect::[List[string]]()
 ## assert_equal(&common, &["a"])
 ## ```
-##
-## # Where to start
-##
-## - **Add and test:** [`Set.insert`], [`Set.contains`], [`Set.remove`].
-## - **Combine:** `union`, `intersection`, `difference`, [`Set.symmetric_difference`].
-## - **Compare:** [`Set.is_subset`], [`Set.is_superset`], [`Set.is_disjoint`].
-## - **Loop:** `for x in &set`, or [`Set.iter`].
 
 use std.format.DebugWriter
 use std.iter.{FromIterator, ExactSizeIterator}

@@ -5,6 +5,9 @@
 ## span to hand a function a piece of a list without allocating a new list.
 ## While a span exists, its list cannot be changed or dropped.
 ##
+## Most code gets a [`Span`] from `List.span` and reads it with [`Span.get`] and
+## [`Span.iter`]. Use [`SpanMut`] to change the elements in place.
+##
 ## # Examples
 ##
 ## ```hd
@@ -16,12 +19,6 @@
 ## edit.fill(0)
 ## assert_equal(&xs, &[0, 0, 0, 0, 0])
 ## ```
-##
-## # Where to start
-##
-## - **Read:** `get`, [`Span.iter`], [`Span.slice`], `len`.
-## - **Change:** `SpanMut` with [`SpanMut.get_mut`], [`SpanMut.swap`], [`SpanMut.fill`].
-## - **Search:** [`Span.index_of_span`].
 
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 use std.ops.Index

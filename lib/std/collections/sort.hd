@@ -4,6 +4,9 @@
 ## The sort is stable, so items that compare equal keep their original order,
 ## which lets you sort by one field and then by another.
 ##
+## Most code calls `List.sort`, or `List.sort_by_key` to sort by a field, and
+## never names this module.
+##
 ## # Examples
 ##
 ## ```hd
@@ -20,13 +23,6 @@
 ## xs.sort()
 ## assert_equal(&xs, &[1, 2, 3])
 ## ```
-##
-## # Where to start
-##
-## - **Smallest first:** `List.sort`.
-## - **Your own order:** `List.sort_by` with a comparison function.
-## - **By a field:** `List.sort_by_key`.
-## - **A sorted copy:** `List.sorted`, `sorted_by`, `sorted_by_key`.
 
 use std.meta.inline
 use std.ops.FnMut

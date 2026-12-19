@@ -4,6 +4,9 @@
 ## and remove at the front as well as the back. A `List` is better for indexed
 ## access and for sorting; taking from the front of a long `List` is slow.
 ##
+## Most code needs [`Deque.push_back`] and [`Deque.pop_front`] for a queue, and
+## [`Deque.push_front`] and [`Deque.pop_back`] to work at both ends.
+##
 ## # Examples
 ##
 ## ```hd
@@ -17,12 +20,6 @@
 ## assert_equal(queue.pop_front(), .Some("first"))
 ## assert_equal(queue.len(), 1)
 ## ```
-##
-## # Where to start
-##
-## - **Add:** `push_back`, [`Deque.push_front`], [`Deque.extend`].
-## - **Take:** `pop_front`, [`Deque.pop_back`].
-## - **Look:** [`Deque.front`], [`Deque.back`], [`Deque.get`], [`Deque.iter`].
 
 use std.format.DebugWriter
 use std.meta.inline
@@ -314,7 +311,7 @@ impl[T] Deque[T]:
     ## changes nothing when there is no such item.
     ##
     ## Takes O(n) time, because the elements on one side shift. Prefer
-    ## `pop_front` and `pop_back` at the ends.
+    ## [`Deque.pop_front`] and [`Deque.pop_back`] at the ends.
     ##
     ## # Examples
     ##

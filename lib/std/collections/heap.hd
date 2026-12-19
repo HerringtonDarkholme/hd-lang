@@ -5,6 +5,9 @@
 ## only need everything in sorted order once, sort a `List`. The items must be
 ## ordered, as numbers and strings are.
 ##
+## Most code needs [`Heap.push`] and [`Heap.pop`], with [`Heap.peek`] to look at the
+## largest item first.
+##
 ## # Examples
 ##
 ## ```hd
@@ -17,12 +20,6 @@
 ## assert_equal(tasks.pop(), .Some(8))
 ## assert_equal(tasks.peek().map(fn(task): *task), .Some(5))
 ## ```
-##
-## # Where to start
-##
-## - **Add:** [`Heap.push`], [`Heap.extend`].
-## - **Take the largest:** [`Heap.pop`], or [`Heap.peek`] to look first.
-## - **Everything sorted:** [`Heap.to_sorted_list`].
 
 use std.collections.list.ListIntoIter
 use std.meta.inline
