@@ -10,6 +10,7 @@
   (import "fixture" "code_order" (func $code_order (param i32) (result i32)))
   (import "fixture" "build" (func $build (param i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl Inflater.symbol" (func $"impl Inflater.symbol" (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -633,7 +634,7 @@
             local.get $t1
             local.get $t14
             i32.store $heap offset=8
-            call $rt:release_spilled'2
+            call $rt:release_spilled'3
             br 3
           end
           local.get $t9
@@ -698,7 +699,7 @@
             local.get $t13
             local.get $t4
             i32.store $heap offset=8
-            call $rt:release_spilled'2
+            call $rt:release_spilled'3
             local.get $t1
             i64.load $heap offset=8
             local.get $t1
@@ -853,7 +854,7 @@
               local.get $t13
               local.get $t4
               i32.store $heap offset=8
-              call $rt:release_spilled'2
+              call $rt:release_spilled'3
               local.get $t1
               i64.load $heap offset=8
               local.get $t1
@@ -1017,7 +1018,7 @@
             local.get $t1
             local.get $t14
             i32.store $heap offset=8
-            call $rt:release_spilled'2
+            call $rt:release_spilled'3
             br 3
           end
           local.get $t10
@@ -1106,7 +1107,7 @@
             local.get $t13
             local.get $t4
             i32.store $heap offset=8
-            call $rt:release_spilled'2
+            call $rt:release_spilled'3
             local.get $t1
             i64.load $heap offset=8
             local.get $t1
@@ -1211,7 +1212,7 @@
       local.get $t5
       local.get $t13
       i32.store $heap offset=8
-      call $rt:release_spilled'2
+      call $rt:release_spilled'3
       local.get $t1
       i32.const 60
       i32.add

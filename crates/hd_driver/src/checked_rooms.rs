@@ -1,6 +1,7 @@
 //! Raw Buffer rooms use the ordinary allocator in unchecked builds. In a
-//! checked build their allocation and both free paths use the same ledger
-//! as objects, before any room body can be copied into a caller.
+//! checked build their allocation and every free path, the sized one
+//! included, use the same ledger as objects, before any room body can be
+//! copied into a caller.
 
 use hd_base::{Hash128, StableHasher};
 use hd_tir::ir::{Body, Callee};
@@ -18,6 +19,8 @@ impl Run<'_> {
             (known.alloc, known.checked_allocate)
         } else if body.item == known.free_room || body.item == known.cycle_collect {
             (known.free_block, known.checked_free_acyclic)
+        } else if body.item == known.free_room_sized {
+            (known.free_sized, known.checked_free_sized)
         } else {
             return hash;
         };

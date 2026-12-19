@@ -628,7 +628,7 @@
   (import "fixture" "check_equal[i64]" (func $"check_equal[i64]" (param i64 i64 i32 i32)))
   (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
   (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -869,7 +869,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[List[i64]]"
     local.get $t0
     i32.const 112
     i32.add

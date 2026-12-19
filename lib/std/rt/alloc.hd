@@ -25,8 +25,9 @@
 # units of 16 bytes (u16). Its slots follow from offset 16. A freed slot
 # holds the next free slot's address in its first 4 bytes.
 #
-# A block freed at a known class (`free_class`) goes on its class's freed
-# list, one per class, and its page still counts it live; allocation takes
+# A block freed at a known class (`free_class`), or at a small known size
+# (`free_sized`, as a Buffer's room is), goes on its class's freed list,
+# one per class, and its page still counts it live; allocation takes
 # from that list first. Before the heap takes a page, `reclaim` gives every
 # listed block back to its page, so a page whose blocks are all free
 # returns to the pool.
@@ -221,6 +222,13 @@ pub fn free_class(address: usize, class: usize) -> void:
     at := table + FREED + 4 * class
     store_u32(address, load_u32(at))
     store_u32(at, u32(address))
+
+## Frees the block at `address` that `alloc(size)` gave, given that `size`, as C23's `free_sized` does: a small block goes on its class's freed list with no page lookup, any other back to its page.
+@inline(.Always)
+pub fn free_sized(address: usize, size: usize) -> void:
+    # The classes up to 128 bytes are 16 apart (`class_of`); class 0 is
+    # `free_class`'s unknown class, freed by its page.
+    free_class(address, if size <= 128: (size + 15) / 16 else: 0)
 
 ## Gives every block on the classes' freed lists back to its span, which returns to the pool when that was its last live block; only small classes cache an empty head page.
 pub fn reclaim() -> void:

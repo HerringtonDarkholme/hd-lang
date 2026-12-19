@@ -10,11 +10,11 @@ std/thread/started#0 [u32]
 std/rt.alloc/drain#0
 std/rt.alloc/owns#0
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
+std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/rt.alloc/registry#0
 std/rt.alloc/owner#0
 std/rt_tests.stage_case/main#0
-std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/collections.list/impl[T] Iterable[T] for List[T].into_iter#0 [usize]
@@ -79,10 +79,12 @@ std/rt.bytes/unsigned_width#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/isolate_result#0 [u32]
 std/format/impl Display for string.to_string#0
+std/rt.memory/freed_room#0
 std/rt.cycle/hold_room#0
 std/rt.thread/exit#adapter
 std/rt.alloc/lower_hint#0
 std/rt.alloc/publish#0
+std/rt.memory/free_room_sized#0
 std/rt.thread/produce#0 [u32]
 std/num/Integer.max_value#0 [usize]
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
@@ -171,6 +173,7 @@ std/rt.bytes/unsigned_width#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/exit#adapter
 std/rt.alloc/publish#0
+std/rt.memory/free_room_sized#0
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.thread/run#adapter
 std/rt.thread/run_here#0 [u32]

@@ -8,7 +8,6 @@ std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/host/user_directory#2
 std/rt.checked/first_live#0
-std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/host/user_directory#0
@@ -77,12 +76,14 @@ std/option/impl[T] T?.expect#0 [std.path.Path]
 std/rt.hash/impl HashBytes for string.byte#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.index_entry#0 [string, string]
 std/rt.alloc/span_pages#0
+std/rt.checked/free_sized#0
 std/option/impl[T] T?.is_some#0 [std.path.Path]
 std/rt.checked/fail#0
 std/rt.checked/link#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/rt.memory/freed_room#0
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
 std/rt.checked/poison#0
@@ -93,6 +94,7 @@ std/rt.checked/intact#0
 std/path_windows_internal/separator#0
 std/path_windows_internal/separator#0
 std/option/impl[T] T?.map#0 [std.path.Path, std.path.Path, std.host.user_directory#closure2]
+std/rt.memory/free_room_sized#0
 std/rt.checked/freeable#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, string]
 std/rt.checked/stale#0
@@ -209,6 +211,7 @@ std/rt.bytes/unsigned_width#0
 std/console/println#0 [std.path.Path]
 std/rt.checked/counted#0
 std/path_windows_internal/separator#0
+std/rt.memory/free_room_sized#0
 std/rt.checked/freeable#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, string]
 std/rt.checked/stale#0

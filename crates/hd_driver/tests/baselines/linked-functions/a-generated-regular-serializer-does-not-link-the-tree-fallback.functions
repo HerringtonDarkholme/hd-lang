@@ -47,6 +47,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 
 std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_list#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/encoding.json/write_quoted#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
 std/rt.alloc/retain#0
@@ -65,9 +66,11 @@ std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.entry/host_provider#0 [Console]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.alloc/retain_known#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/alloc#0
 std/rt.bytes/impl TextRoom.grow#0
 std/rt.cycle/release#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/encoding.serde/uppercase_name#0
 std/encoding.json/json_member_name#0
 std/text/maximal_suffix#0
@@ -79,6 +82,7 @@ app/main/Row.structure handle 0 0#1
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/encoding.serde/case_name#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
+std/rt.memory/free_room_sized#0
 std/rt.cycle/trace_resolved#0
 std/rt.bytes/concat_all#0
 std/encoding.serde/joined_name#0
@@ -114,8 +118,11 @@ std/rt.alloc/release_value#0 [List[app.main.Row]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[app.main.Row]]
 std/rt.alloc/release_value#0 [List[app.main.Row]]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.meta.Facts]]
 std/rt.alloc/release_value#0 [List[std.meta.Facts]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [List[string]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.WriteEnd]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.WriteEnd]?]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]

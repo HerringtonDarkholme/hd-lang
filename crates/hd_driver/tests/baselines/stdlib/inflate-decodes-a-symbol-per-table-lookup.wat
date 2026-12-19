@@ -8,9 +8,10 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -273,7 +274,7 @@
     local.get $value.buffer.ptr
     local.get $value.buffer.capacity
     local.get $block
-    call $rt:release_spilled
+    call $rt:release_spilled'1
     local.get $block
     local.get $provider0
     local.get $provider0.vtable
@@ -907,7 +908,7 @@
     local.get $t15
     local.get $t3
     i32.store $heap offset=8
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     local.get $t0
     i32.const 72
     i32.add
@@ -926,7 +927,7 @@
     local.get $t15
     local.get $t6
     i32.store $heap offset=8
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     local.get $t19
     if
       local.get $t0

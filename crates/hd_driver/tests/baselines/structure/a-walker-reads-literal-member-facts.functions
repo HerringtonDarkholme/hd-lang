@@ -29,6 +29,7 @@ std/rt.cycle/release#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.cycle/hold_room#0
+std/rt.memory/free_room_sized#0
 std/rt.cycle/trace_resolved#0
 std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.Inspectable]
 app/main/impl Weigh for Row by Structure.structure member facts 0 4#0

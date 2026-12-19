@@ -16,9 +16,13 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [List[(usize, usize)]]
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [List[i32]]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/collections.list/impl[T] List[T].push#0 [i32]
+std/rt.memory/free_room_sized#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32]
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(usize, usize)]
 std/collections.list/impl[T] List[T].reserve_for#0 [i32]
 std/console/println#0 [i32]
 std/rt.memory/impl[T] Buffer[T].grow#0 [i32]
@@ -26,6 +30,9 @@ std/collections.list/growth_capacity#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[List[i32]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[List[i32]]]
+std/rt.alloc/release_value#0 [List[List[(usize, usize)]]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(usize, usize)]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -48,6 +55,8 @@ rt:release_drain
 rt:release_ref#1
 rt:release_spilled#0
 rt:release_spilled#1
+rt:release_spilled#2
+rt:release_spilled#3
 rt:fmt_i64
 rt:hd:Console/write_sync
 rt:leb_get

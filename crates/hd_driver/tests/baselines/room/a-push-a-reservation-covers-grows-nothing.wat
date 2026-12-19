@@ -10,7 +10,7 @@
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[usize]" (func $"impl[T < Debug] Debug for List[T].debug[usize]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
+  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[i32]" (func $"impl[T < Debug] Debug for List[T].debug[i32]" (param i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -18,6 +18,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "debug[&List[i64]]" (func $"debug[&List[i64]]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[i64]" (func $"impl[T < Debug] Debug for List[T].debug[i64]" (param i32 i32)))
+  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Integer] Iterable[T] for Range[T].into_iter[usize]" (func $"impl[T < Integer] Iterable[T] for Range[T].into_iter[usize]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
@@ -599,7 +600,7 @@
     local.get $t0
     i32.const 312
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[List[i32]]"
     i32.const 3
     call $signed
     local.set $t1
@@ -780,7 +781,7 @@
     local.get $t0
     i32.const 272
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[List[i32]]"
     i32.const -2
     i32.const 2
     call $offset
@@ -962,7 +963,7 @@
     local.get $t0
     i32.const 232
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[List[i32]]"
     local.get $t2
     i32.const 1
     i32.add
@@ -1225,7 +1226,7 @@
     local.get $t0
     i32.const 192
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[List[i32]]"
     i32.const -1
     call $signed
     local.set $t1
@@ -1406,7 +1407,7 @@
     local.get $t0
     i32.const 152
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[List[i32]]"
     local.get $t0
     i32.const 32
     i32.add
@@ -1880,7 +1881,7 @@
     local.get $t0
     i32.const 72
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[List[i32]]"
     local.get $t2
     i32.const 1
     i32.add

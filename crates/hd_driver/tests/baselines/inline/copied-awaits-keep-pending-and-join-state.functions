@@ -5,12 +5,12 @@ std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
+std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut#0 [i32?, usize]
 std/rt.cycle/drain#0
 std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
-std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.memory/impl[T] Buffer[T].new#0 [Suspend[i32]]
 std/text/impl StringBuilder.value_at#0
@@ -104,11 +104,13 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/format/impl Display for string.to_string#0
+std/rt.memory/freed_room#0
 std/text/impl StringBuilder.room_signed#0
 std/rt.cycle/hold_room#0
 std/rt.alloc/lower_hint#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/collections.list/impl[T] List[T].reserve_for#0 [i32?]
+std/rt.memory/free_room_sized#0
 std/rt.cycle/trace_resolved#0
 std/format/format_int#0 [i32]
 std/rt.cycle/clear#0
@@ -273,7 +275,6 @@ std/rt.checked/free_acyclic#0
 std/rt.checked/first_live#0
 std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
-std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.memory/impl[T] Buffer[T].new#0 [Suspend[i32]]
@@ -381,12 +382,14 @@ std/task/race#0.poll
 std/task/race#0.cancel
 std/task/race#0.drop
 std/rt.alloc/span_pages#0
+std/rt.checked/free_sized#0
 std/rt.checked/fail#0
 std/rt.checked/link#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/format/impl Display for string.to_string#0
+std/rt.memory/freed_room#0
 std/text/impl StringBuilder.room_signed#0
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
@@ -397,6 +400,7 @@ std/rt.checked/intact#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.checked/release#0
 std/collections.list/impl[T] List[T].reserve_for#0 [i32?]
+std/rt.memory/free_room_sized#0
 std/format/format_int#0 [i32]
 std/rt.cycle/clear#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
@@ -567,6 +571,7 @@ app/main/main#0.drop
 app/main/main#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [Suspend[i32]]
 std/rt.alloc/move_table#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
@@ -608,6 +613,7 @@ std/rt.bytes/unsigned_width#0
 std/rt.cycle/hold_room#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/collections.list/impl[T] List[T].reserve_for#0 [i32?]
+std/rt.memory/free_room_sized#0
 std/rt.cycle/trace_resolved#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/console/println#0 [i32]
@@ -632,6 +638,7 @@ std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32?]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
@@ -766,6 +773,7 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [Suspend[i32]]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
@@ -817,6 +825,7 @@ std/rt.checked/counted#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.checked/release#0
 std/collections.list/impl[T] List[T].reserve_for#0 [i32?]
+std/rt.memory/free_room_sized#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.checked/freeable#0
 std/rt.checked/stale#0
@@ -846,6 +855,7 @@ std/rt.alloc/take#0
 std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32?]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
