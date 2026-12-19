@@ -1,6 +1,6 @@
 # Daily goal metrics
 
-Finished: 2026-12-19T21:46:30.843Z. Commit: 93846947e79b936d9ecb5791434e1186206623e8.
+Finished: 2026-12-19T22:47:27.145Z. Commit: fbecb978615a8394ebb0ac4a142ae13c5e21a753.
 Machine: ubuntu-latest, 4 CPUs (AMD EPYC 9V74 80-Core Processor).
 Compiler: target/dist/hd.
 
@@ -10,49 +10,48 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 
 ## Changed since the previous run
 
-- edit-latency: p50 check after an edit: pass 44 ms → pass 29 ms
-- edit-latency: p95 check after an edit: pass 50 ms → pass 32 ms
-- cold-check: median cold check, 10k lines: pass 258 ms → pass 192 ms
-- test-latency: median edit-then-test: pass 125 ms → pass 84 ms
-- pathological: overlapping-from: time at 4x: pass 67 ms → pass 49 ms
-- pathological: deep-blocks: time at 4x: pass 43 ms → pass 31 ms
-- pathological: deep-parens: time at 4x: pass 48 ms → pass 26 ms
-- pathological: method-chain: time at 4x: pass 57 ms → pass 32 ms
-- pathological: iterator-chain: time at 4x: pass 48 ms → pass 38 ms
-- pathological: wide-list-literal: time at 4x: pass 147 ms → pass 119 ms
-- pathological: large-enum-match: time at 4x: pass 48 ms → pass 33 ms
-- pathological: deep-generic: time at 4x: pass 40 ms → pass 26 ms
-- pathological: question-chain: time at 4x: pass 45 ms → pass 30 ms
-- fmt: hd fmt, 10k lines: pass 39 ms → pass 30 ms
-- check-cost: checked run time / unchecked run time: fail 2.39x → fail 2.84x
-- long-session: RSS growth, REPL inputs 100 to 1000: pass 4.2 MB → fail 42.4 MB
-- startup: hd --version: wall time: pass 4.0 ms → pass 3.0 ms
-- startup: hd check empty.hd, just written: wall time: pass 4.0 ms → pass 3.0 ms
-- startup: hd check empty.hd, just written: peak RSS: fail 17.0 MB → fail 15.2 MB
-- startup: hd check empty.hd, settled: wall time: pass 5.0 ms → pass 4.0 ms
-- startup: hd check empty.hd, settled: peak RSS: fail 17.1 MB → fail 15.0 MB
-- proptest-perf: time to shrink a known failure: pass 3.0 ms → pass 7.0 ms
-- unit-test-perf: 1,000 unit tests, warm: pass 52 ms → pass 41 ms
-- integration-test-perf: setup per integration test program: pass 1.8 ms → pass 1.1 ms
-- integration-test-perf: total time growth in programs: pass 0.796 → pass 0.468
-- integration-test-perf: cost per doc test: pass 5.1 ms → pass 3.6 ms
-- size-startup-heap: tiny program, start to first output: pass 3.0 ms → pass 2.0 ms
-- size-startup-heap: peak heap, string-build: hd / Node: pass 0.13x → pass 0.10x
-- host-call-overhead: Console println, per call: fail 2.0 µs → fail 3.0 µs
-- host-call-overhead: Fs read_text!, per call: pass 4.3 µs → pass 8.9 µs
-- host-call-overhead: serde boundary (list_dir!), per call: fail 9.7 µs → fail 16 µs
-- serde-throughput: JSON encode, hd / Node MB/s: fail 0.37x → fail 0.42x
-- text-throughput: split, hd / Node MB/s: pass 1.95x → pass 1.38x
-- text-throughput: regex find_all, hd / Node MB/s: pass 1.13x → pass 0.89x
+- edit-latency: p50 check after an edit: pass 29 ms → pass 39 ms
+- edit-latency: p95 check after an edit: pass 32 ms → pass 43 ms
+- cold-check: median cold check, 10k lines: pass 192 ms → pass 250 ms
+- test-latency: median edit-then-test: pass 84 ms → pass 111 ms
+- pathological: overlapping-from: time at 4x: pass 49 ms → pass 65 ms
+- pathological: deep-blocks: time at 4x: pass 31 ms → pass 37 ms
+- pathological: deep-parens: time at 4x: pass 26 ms → pass 38 ms
+- pathological: method-chain: time at 4x: pass 32 ms → pass 43 ms
+- pathological: iterator-chain: time at 4x: pass 38 ms → pass 45 ms
+- pathological: wide-list-literal: time at 4x: pass 119 ms → pass 156 ms
+- pathological: large-enum-match: time at 4x: pass 33 ms → pass 45 ms
+- pathological: deep-generic: time at 4x: pass 26 ms → pass 35 ms
+- pathological: question-chain: time at 4x: pass 30 ms → pass 43 ms
+- pathological: big-file: time at 4x: pass 241 ms → pass 308 ms
+- fmt: hd fmt, 10k lines: pass 30 ms → pass 39 ms
+- long-session: RSS growth, REPL inputs 100 to 1000: fail 42.4 MB → pass 16.3 MB
+- startup: hd check empty.hd, just written: wall time: pass 3.0 ms → pass 5.0 ms
+- startup: hd check empty.hd, just written: peak RSS: fail 15.2 MB → fail 17.4 MB
+- startup: hd check empty.hd, settled: peak RSS: fail 15.0 MB → fail 17.3 MB
+- proptest-perf: property cases per second: fail 88k/s → fail 67k/s
+- proptest-perf: time to shrink a known failure: pass 7.0 ms → pass 12 ms
+- unit-test-perf: 1,000 unit tests, warm: pass 41 ms → pass 53 ms
+- integration-test-perf: setup per integration test program: pass 1.1 ms → pass 1.8 ms
+- integration-test-perf: total time growth in programs: pass 0.468 → pass 0.569
+- integration-test-perf: cost per doc test: pass 3.6 ms → pass 4.8 ms
+- size-startup-heap: tiny program, start to first output: pass 2.0 ms → pass 3.0 ms
+- size-startup-heap: peak heap, string-build: hd / Node: pass 0.10x → pass 0.12x
+- host-call-overhead: Console println, per call: fail 3.0 µs → fail 3.4 µs
+- host-call-overhead: Fs read_text!, per call: pass 8.9 µs → fail 11 µs
+- host-call-overhead: serde boundary (list_dir!), per call: fail 16 µs → fail 21 µs
+- suspension-overhead: await of a ready value, per await: pass 0.00 ns → pass 5.0 ns
+- suspension-overhead: all! of two ready tasks, throughput: pass 15.4M/s → pass 11.8M/s
+- suspension-overhead: race! of two ready tasks, throughput: pass 9.8M/s → pass 7.5M/s
 
 ## Pillar 1
 
 | Metric | Target | Value | Goal | Status | Note |
 | --- | --- | --- | --- | --- | --- |
-| edit-latency | p50 check after an edit | 29 ms | ≤ 50 ms | PASS |  |
-| edit-latency | p95 check after an edit | 32 ms | ≤ 200 ms | PASS |  |
-| cold-check | median cold check, 10k lines | 192 ms | ≤ 1000 ms | PASS |  |
-| test-latency | median edit-then-test | 84 ms | ≤ 300 ms | PASS |  |
+| edit-latency | p50 check after an edit | 39 ms | ≤ 50 ms | PASS |  |
+| edit-latency | p95 check after an edit | 43 ms | ≤ 200 ms | PASS |  |
+| cold-check | median cold check, 10k lines | 250 ms | ≤ 1000 ms | PASS |  |
+| test-latency | median edit-then-test | 111 ms | ≤ 300 ms | PASS |  |
 | mistakes | programs with exactly one diagnostic | 100.0% | ≥ 95.0% | PASS | 67 of 67 |
 | mistakes | one diagnostic with the expected code | 100.0% | ≥ 95.0% | PASS | 67 of 67 |
 | mistakes | fix-it makes hd check pass | 53.7% | ≥ 80.0% | FAIL | 36 of 67 resolved; 36 offered a fix-it |
@@ -63,36 +62,36 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 | answer-size | one failing test, JSON object | 139 B | ≤ 400 B | PASS |  |
 | answer-size | one diagnostic, JSON object | 159 B | ≤ 600 B | PASS |  |
 | determinism | inputs with byte-identical output | 8 of 8 | all identical | PASS |  |
-| pathological | overlapping-from: time at 4x | 49 ms | ≤ 2000 ms | PASS |  |
-| pathological | overlapping-from: peak RSS at 4x | 74.3 MB | ≤ 200.0 MB | PASS |  |
-| pathological | overlapping-from: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 39.0 → 49.0 ms, start-up 27.0 ms |
-| pathological | deep-blocks: time at 4x | 31 ms | ≤ 2000 ms | PASS |  |
-| pathological | deep-blocks: peak RSS at 4x | 69.5 MB | ≤ 200.0 MB | PASS |  |
-| pathological | deep-blocks: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 29.0 → 31.0 ms, start-up 27.0 ms |
-| pathological | deep-parens: time at 4x | 26 ms | ≤ 2000 ms | PASS |  |
-| pathological | deep-parens: peak RSS at 4x | 64.0 MB | ≤ 200.0 MB | PASS |  |
-| pathological | deep-parens: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 28.0 → 26.0 ms, start-up 27.0 ms |
-| pathological | method-chain: time at 4x | 32 ms | ≤ 2000 ms | PASS |  |
-| pathological | method-chain: peak RSS at 4x | 67.8 MB | ≤ 200.0 MB | PASS |  |
-| pathological | method-chain: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 29.0 → 32.0 ms, start-up 27.0 ms |
-| pathological | iterator-chain: time at 4x | 38 ms | ≤ 2000 ms | PASS |  |
-| pathological | iterator-chain: peak RSS at 4x | 67.9 MB | ≤ 200.0 MB | PASS |  |
-| pathological | iterator-chain: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 32.0 → 38.0 ms, start-up 27.0 ms |
-| pathological | wide-list-literal: time at 4x | 119 ms | ≤ 2000 ms | PASS |  |
-| pathological | wide-list-literal: peak RSS at 4x | 104.1 MB | ≤ 200.0 MB | PASS |  |
-| pathological | wide-list-literal: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 69.0 → 119.0 ms, start-up 27.0 ms |
-| pathological | large-enum-match: time at 4x | 33 ms | ≤ 2000 ms | PASS |  |
-| pathological | large-enum-match: peak RSS at 4x | 67.5 MB | ≤ 200.0 MB | PASS |  |
-| pathological | large-enum-match: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 31.0 → 33.0 ms, start-up 27.0 ms |
-| pathological | deep-generic: time at 4x | 26 ms | ≤ 2000 ms | PASS |  |
-| pathological | deep-generic: peak RSS at 4x | 67.9 MB | ≤ 200.0 MB | PASS |  |
-| pathological | deep-generic: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 26.0 → 26.0 ms, start-up 27.0 ms |
-| pathological | question-chain: time at 4x | 30 ms | ≤ 2000 ms | PASS |  |
-| pathological | question-chain: peak RSS at 4x | 71.5 MB | ≤ 200.0 MB | PASS |  |
-| pathological | question-chain: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 28.0 → 30.0 ms, start-up 27.0 ms |
-| pathological | big-file: time at 4x | 241 ms | ≤ 2000 ms | PASS | Timing change ≤10%: noise. |
-| pathological | big-file: peak RSS at 4x | 118.1 MB | ≤ 200.0 MB | PASS |  |
-| pathological | big-file: growth exponent | 1.00 | ≤ 1.30 | PASS | 2x→4x; 134.0 → 241.0 ms, start-up 27.0 ms |
+| pathological | overlapping-from: time at 4x | 65 ms | ≤ 2000 ms | PASS |  |
+| pathological | overlapping-from: peak RSS at 4x | 76.3 MB | ≤ 200.0 MB | PASS |  |
+| pathological | overlapping-from: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 56.0 → 65.0 ms, start-up 36.0 ms |
+| pathological | deep-blocks: time at 4x | 37 ms | ≤ 2000 ms | PASS |  |
+| pathological | deep-blocks: peak RSS at 4x | 67.5 MB | ≤ 200.0 MB | PASS |  |
+| pathological | deep-blocks: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 37.0 → 37.0 ms, start-up 36.0 ms |
+| pathological | deep-parens: time at 4x | 38 ms | ≤ 2000 ms | PASS |  |
+| pathological | deep-parens: peak RSS at 4x | 65.5 MB | ≤ 200.0 MB | PASS |  |
+| pathological | deep-parens: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 36.0 → 38.0 ms, start-up 36.0 ms |
+| pathological | method-chain: time at 4x | 43 ms | ≤ 2000 ms | PASS |  |
+| pathological | method-chain: peak RSS at 4x | 72.7 MB | ≤ 200.0 MB | PASS |  |
+| pathological | method-chain: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 38.0 → 43.0 ms, start-up 36.0 ms |
+| pathological | iterator-chain: time at 4x | 45 ms | ≤ 2000 ms | PASS |  |
+| pathological | iterator-chain: peak RSS at 4x | 72.3 MB | ≤ 200.0 MB | PASS |  |
+| pathological | iterator-chain: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 38.0 → 45.0 ms, start-up 36.0 ms |
+| pathological | wide-list-literal: time at 4x | 156 ms | ≤ 2000 ms | PASS |  |
+| pathological | wide-list-literal: peak RSS at 4x | 98.2 MB | ≤ 200.0 MB | PASS |  |
+| pathological | wide-list-literal: growth exponent | 1.18 | ≤ 1.30 | PASS | 2x→4x; 89.0 → 156.0 ms, start-up 36.0 ms |
+| pathological | large-enum-match: time at 4x | 45 ms | ≤ 2000 ms | PASS |  |
+| pathological | large-enum-match: peak RSS at 4x | 71.3 MB | ≤ 200.0 MB | PASS |  |
+| pathological | large-enum-match: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 42.0 → 45.0 ms, start-up 36.0 ms |
+| pathological | deep-generic: time at 4x | 35 ms | ≤ 2000 ms | PASS |  |
+| pathological | deep-generic: peak RSS at 4x | 70.0 MB | ≤ 200.0 MB | PASS |  |
+| pathological | deep-generic: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 35.0 → 35.0 ms, start-up 36.0 ms |
+| pathological | question-chain: time at 4x | 43 ms | ≤ 2000 ms | PASS |  |
+| pathological | question-chain: peak RSS at 4x | 73.8 MB | ≤ 200.0 MB | PASS |  |
+| pathological | question-chain: growth exponent | noise | ≤ 1.3 | PASS | 2x→4x; 38.0 → 43.0 ms, start-up 36.0 ms |
+| pathological | big-file: time at 4x | 308 ms | ≤ 2000 ms | PASS |  |
+| pathological | big-file: peak RSS at 4x | 118.0 MB | ≤ 200.0 MB | PASS |  |
+| pathological | big-file: growth exponent | 0.96 | ≤ 1.30 | PASS | 2x→4x; 176.0 → 308.0 ms, start-up 36.0 ms |
 | scale | fn-items check | 4.07x | ≤ 5x | PASS | hashes 158125 → 644358 (4.07x, limit 5.00x) |
 | scale | fn-items fmt | 4.00x | ≤ 5x | PASS | lexed_bytes 24500 → 98000 (4.00x, limit 5.00x) |
 | scale | fn-items build | 4.04x | ≤ 5x | PASS | hashes 508648 → 2056974 (4.04x, limit 5.00x) |
@@ -281,11 +280,11 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 | errors-per-run | mixed: 10 mistakes reported once | 10 of 10 | all, once | PASS | 0 reported twice or more; 0 on other lines |
 | diag-location | diagnostics on the mistake's line | 98.5% | ≥ 95.0% | PASS | 66 of 67; misses: operator-line-break@9 |
 | fixit-safety | fix-its that add no error | 100.0% | ≥ 100.0% | PASS | 36 of 36 safe |
-| fmt | hd fmt, 10k lines | 30 ms | ≤ 200 ms | PASS |  |
+| fmt | hd fmt, 10k lines | 39 ms | ≤ 200 ms | PASS |  |
 | fmt | second hd fmt changes nothing | no change | idempotent | PASS |  |
-| check-cost | checked run time / unchecked run time | 2.84x | ≤ 1.30x | FAIL | median of 7 interleaved paired ratios; checked 329 ms, unchecked 116 ms |
-| dev-speed | geomean dev / optimized | 2.19x | ≤ 4.00x | PASS | fib 1.05x, sum 2.70x, string-build 3.24x, map 3.08x, sort 1.79x |
-| dev-speed | worst case dev / optimized | 3.24x | ≤ 10.00x | PASS | string-build |
+| check-cost | checked run time / unchecked run time | 2.83x | ≤ 1.30x | FAIL | median of 7 interleaved paired ratios; checked 425 ms, unchecked 149 ms |
+| dev-speed | geomean dev / optimized | 2.17x | ≤ 4.00x | PASS | fib 1.01x, sum 2.56x, string-build 3.35x, map 3.06x, sort 1.81x |
+| dev-speed | worst case dev / optimized | 3.35x | ≤ 10.00x | PASS | string-build |
 
 ## Pillar 2
 
@@ -293,43 +292,43 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 | --- | --- | --- | --- | --- | --- |
 | resources | warm check, 10k lines: CPU time | 0.0 ms | ≤ 200 ms | PASS |  |
 | resources | warm check, 10k lines: peak RSS | 26.9 MB | ≤ 50.0 MB | PASS |  |
-| resources | check, small, cold | 0.16 CPU-s, 94.6 MB | completes ≤ 30 s | PASS | wall 102 ms |
-| resources | check, small, warm | 0.00 CPU-s, 26.5 MB | completes ≤ 30 s | PASS | wall 5.0 ms |
-| resources | test, small, cold | 1.01 CPU-s, 179.1 MB | completes ≤ 30 s | PASS | wall 553 ms |
-| resources | test, small, warm | 0.01 CPU-s, 42.5 MB | completes ≤ 30 s | PASS | wall 15 ms |
-| resources | build, small, cold | 0.91 CPU-s, 168.6 MB | completes ≤ 30 s | PASS | wall 493 ms |
-| resources | build, small, warm | 0.00 CPU-s, 26.4 MB | completes ≤ 30 s | PASS | wall 5.0 ms |
-| resources | check, 10k, cold | 0.35 CPU-s, 108.5 MB | completes ≤ 30 s | PASS | wall 199 ms |
-| resources | check, 10k, warm | 0.00 CPU-s, 26.9 MB | completes ≤ 30 s | PASS | wall 6.0 ms |
-| resources | test, 10k, cold | 1.62 CPU-s, 233.9 MB | completes ≤ 30 s | PASS | wall 919 ms |
-| resources | test, 10k, warm | 0.05 CPU-s, 64.7 MB | completes ≤ 30 s | PASS | wall 37 ms |
-| resources | build, 10k, cold | 0.95 CPU-s, 170.6 MB | completes ≤ 30 s | PASS | wall 508 ms |
-| resources | build, 10k, warm | 0.00 CPU-s, 27.2 MB | completes ≤ 30 s | PASS | wall 6.0 ms |
-| resources | check, 50k, cold | 1.15 CPU-s, 190.9 MB | completes ≤ 150 s | PASS | wall 611 ms |
-| resources | check, 50k, warm | 0.00 CPU-s, 30.6 MB | completes ≤ 150 s | PASS | wall 10 ms |
-| resources | test, 50k, cold | 4.29 CPU-s, 454.0 MB | completes ≤ 150 s | PASS | wall 2588 ms |
-| resources | test, 50k, warm | 0.18 CPU-s, 115.9 MB | completes ≤ 150 s | PASS | wall 105 ms |
-| resources | build, 50k, cold | 0.95 CPU-s, 180.4 MB | completes ≤ 150 s | PASS | wall 514 ms |
-| resources | build, 50k, warm | 0.00 CPU-s, 31.3 MB | completes ≤ 150 s | PASS | wall 10 ms |
-| long-session | RSS growth, REPL inputs 100 to 1000 | 42.4 MB | ≤ 22.0 MB | FAIL | RSS 131.2 MB at input 100, 143.3 MB at input 1000; build per input 88 ms at 50, 71 ms at 1000; 4 KiB pages |
+| resources | check, small, cold | 0.21 CPU-s, 96.7 MB | completes ≤ 30 s | PASS | wall 130 ms |
+| resources | check, small, warm | 0.00 CPU-s, 26.8 MB | completes ≤ 30 s | PASS | wall 7.0 ms |
+| resources | test, small, cold | 1.31 CPU-s, 181.0 MB | completes ≤ 30 s | PASS | wall 707 ms |
+| resources | test, small, warm | 0.01 CPU-s, 45.3 MB | completes ≤ 30 s | PASS | wall 19 ms |
+| resources | build, small, cold | 1.15 CPU-s, 170.3 MB | completes ≤ 30 s | PASS | wall 620 ms |
+| resources | build, small, warm | 0.00 CPU-s, 24.9 MB | completes ≤ 30 s | PASS | wall 7.0 ms |
+| resources | check, 10k, cold | 0.43 CPU-s, 112.6 MB | completes ≤ 30 s | PASS | wall 243 ms |
+| resources | check, 10k, warm | 0.00 CPU-s, 26.9 MB | completes ≤ 30 s | PASS | wall 7.0 ms |
+| resources | test, 10k, cold | 2.09 CPU-s, 226.9 MB | completes ≤ 30 s | PASS | wall 1189 ms |
+| resources | test, 10k, warm | 0.06 CPU-s, 64.6 MB | completes ≤ 30 s | PASS | wall 40 ms |
+| resources | build, 10k, cold | 1.17 CPU-s, 170.3 MB | completes ≤ 30 s | PASS | wall 627 ms |
+| resources | build, 10k, warm | 0.00 CPU-s, 26.5 MB | completes ≤ 30 s | PASS | wall 8.0 ms |
+| resources | check, 50k, cold | 1.49 CPU-s, 191.3 MB | completes ≤ 150 s | PASS | wall 794 ms |
+| resources | check, 50k, warm | 0.00 CPU-s, 32.5 MB | completes ≤ 150 s | PASS | wall 13 ms |
+| resources | test, 50k, cold | 5.61 CPU-s, 451.6 MB | completes ≤ 150 s | PASS | wall 3390 ms |
+| resources | test, 50k, warm | 0.21 CPU-s, 115.8 MB | completes ≤ 150 s | PASS | wall 122 ms |
+| resources | build, 50k, cold | 1.21 CPU-s, 177.2 MB | completes ≤ 150 s | PASS | wall 654 ms |
+| resources | build, 50k, warm | 0.00 CPU-s, 33.0 MB | completes ≤ 150 s | PASS | wall 12 ms |
+| long-session | RSS growth, REPL inputs 100 to 1000 | 16.3 MB | ≤ 22.0 MB | PASS | RSS 130.9 MB at input 100, 139.0 MB at input 1000; build per input 108 ms at 50, 85 ms at 1000; 4 KiB pages |
 | startup | hd --version: wall time | 3.0 ms | ≤ 20 ms | PASS |  |
 | startup | hd --version: CPU time | 0.0 ms | ≤ 20 ms | PASS |  |
-| startup | hd --version: peak RSS | 9.8 MB | ≤ 10.0 MB | PASS |  |
-| startup | hd check empty.hd, just written: wall time | 3.0 ms | ≤ 20 ms | PASS |  |
+| startup | hd --version: peak RSS | 9.9 MB | ≤ 10.0 MB | PASS |  |
+| startup | hd check empty.hd, just written: wall time | 5.0 ms | ≤ 20 ms | PASS |  |
 | startup | hd check empty.hd, just written: CPU time | 0.0 ms | ≤ 20 ms | PASS |  |
-| startup | hd check empty.hd, just written: peak RSS | 15.2 MB | ≤ 10.0 MB | FAIL |  |
+| startup | hd check empty.hd, just written: peak RSS | 17.4 MB | ≤ 10.0 MB | FAIL |  |
 | startup | hd check empty.hd, settled: wall time | 4.0 ms | ≤ 20 ms | PASS |  |
 | startup | hd check empty.hd, settled: CPU time | 0.0 ms | ≤ 20 ms | PASS |  |
-| startup | hd check empty.hd, settled: peak RSS | 15.0 MB | ≤ 10.0 MB | FAIL |  |
+| startup | hd check empty.hd, settled: peak RSS | 17.3 MB | ≤ 10.0 MB | FAIL |  |
 | concurrency | script | - | completes | FAIL | metric worker ended before replying |
 | disk | artifacts per worktree | 0.0 MB | ≤ 10.0 MB | PASS | 10 files; HD_CACHE 17.1 MB, shared per user, not counted |
 | disk | toolchain, once per machine | 38.3 MB | recorded, no target | PASS | toolchain files: /home/runner/work/hd-lang/hd-lang/target/dist/hd |
-| parallel-speedup | speedup, 50k lines, 4 threads on 2 cores vs 1 | 2.40x | ≥ 1.20x | PASS | by --jobs |
+| parallel-speedup | speedup, 50k lines, 4 threads on 2 cores vs 1 | 2.44x | ≥ 1.20x | PASS | by --jobs |
 | cache-contention | dependency cache, 8 concurrent fetches: no corruption | intact | no corruption | PASS |  |
 | cache-contention | dependency cache, 8 concurrent fetches: fetched once | 2 | ≤ 2, one check's connections | PASS | connections to the remote |
 | cache-contention | compilation cache, 8 concurrent checks: no corruption | intact | no corruption | PASS |  |
 | cache-contention | compilation cache, 8 concurrent checks: written once | 36 files | the files of one check's cache | PASS | one check alone: 36 files |
-| cache-growth | cache size after 100 edits, cap 5 MB | 4.7 MB | ≤ 5.0 MB | PASS | cap set by HD_CACHE_MAX_SIZE |
+| cache-growth | cache size after 100 edits, cap 5 MB | 4.5 MB | ≤ 5.0 MB | PASS | cap set by HD_CACHE_MAX_SIZE |
 | io-per-check | source files read, warm check after one edit | 1 | ≤ 1 | PASS | 80 stat'ed; 79 source files; edited src/m039.hd |
 | fetch-dedup | connections to the remote, 4 worktrees | 2 | = the first worktree's | PASS | the first worktree's: 2 |
 
@@ -337,52 +336,53 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 
 | Metric | Target | Value | Goal | Status | Note |
 | --- | --- | --- | --- | --- | --- |
-| proptest-perf | property cases per second | 88k/s | ≥ 100k/s | FAIL | 6000 extra cases took 68 ms; hd test, median of 3 |
-| proptest-perf | time to shrink a known failure | 7.0 ms | ≤ 1000 ms | PASS | shrink=500 minus shrink=0, median of 3 |
-| unit-test-perf | 1,000 unit tests, warm | 41 ms | ≤ 1000 ms | PASS | the run reports 1000 of 1000 passed |
-| unit-test-perf | overhead per unit test | 0.0 ms | ≤ 1.0 ms | PASS | 100 tests: 13 ms |
-| integration-test-perf | setup per integration test program | 1.1 ms | ≤ 20 ms | PASS | 10 programs: 26 ms for 21 tests, 1.2 ms per test |
-| integration-test-perf | total time growth in programs | 0.468 | exponent &lt; 1 (sublinear) | PASS | beyond the 0-program run: 8.0 ms at 2, 17 ms at 10 programs |
-| integration-test-perf | cost per doc test | 3.6 ms | ≤ 20 ms | PASS | 10 doc tests: 46 ms; the run reports 11 of 11 passed |
+| proptest-perf | property cases per second | 67k/s | ≥ 100k/s | FAIL | 6000 extra cases took 89 ms; hd test, median of 3 |
+| proptest-perf | time to shrink a known failure | 12 ms | ≤ 1000 ms | PASS | shrink=500 minus shrink=0, median of 3 |
+| unit-test-perf | 1,000 unit tests, warm | 53 ms | ≤ 1000 ms | PASS | the run reports 1000 of 1000 passed |
+| unit-test-perf | overhead per unit test | 0.0 ms | ≤ 1.0 ms | PASS | 100 tests: 16 ms |
+| integration-test-perf | setup per integration test program | 1.8 ms | ≤ 20 ms | PASS | 10 programs: 32 ms for 21 tests, 1.5 ms per test |
+| integration-test-perf | total time growth in programs | 0.569 | exponent &lt; 1 (sublinear) | PASS | beyond the 0-program run: 8.0 ms at 2, 20 ms at 10 programs |
+| integration-test-perf | cost per doc test | 4.8 ms | ≤ 20 ms | PASS | 10 doc tests: 61 ms; the run reports 11 of 11 passed |
 | runtime | geomean hd / Node | 0.20x | ≤ 1.50x | PASS | 5 cases |
-| runtime | fib: hd / Node | 0.38x | ≤ 3.00x | PASS | hd 2.9 ms (p10 2.9, p90 2.9), Node 7.7 ms; release build, run as hd FILE.cwasm |
-| runtime | sum: hd / Node | 0.06x | ≤ 3.00x | PASS | hd 2.7 ms (p10 2.7, p90 2.7), Node 43 ms; release build, run as hd FILE.cwasm |
-| runtime | string-build: hd / Node | 0.13x | ≤ 3.00x | PASS | hd 0.7 ms (p10 0.7, p90 0.7), Node 5.3 ms; release build, run as hd FILE.cwasm |
-| runtime | map: hd / Node | 0.39x | ≤ 3.00x | PASS | hd 2.3 ms (p10 2.3, p90 2.4), Node 5.9 ms; release build, run as hd FILE.cwasm |
-| runtime | sort: hd / Node | 0.24x | ≤ 3.00x | PASS | hd 4.4 ms (p10 4.3, p90 4.5), Node 18 ms; release build, run as hd FILE.cwasm |
+| runtime | fib: hd / Node | 0.37x | ≤ 3.00x | PASS | hd 3.8 ms (p10 3.8, p90 3.9), Node 10 ms; release build, run as hd FILE.cwasm |
+| runtime | sum: hd / Node | 0.06x | ≤ 3.00x | PASS | hd 3.5 ms (p10 3.5, p90 3.5), Node 56 ms; release build, run as hd FILE.cwasm |
+| runtime | string-build: hd / Node | 0.13x | ≤ 3.00x | PASS | hd 0.9 ms (p10 0.9, p90 0.9), Node 6.5 ms; release build, run as hd FILE.cwasm |
+| runtime | map: hd / Node | 0.40x | ≤ 3.00x | PASS | hd 3.0 ms (p10 3.0, p90 3.0), Node 7.6 ms; release build, run as hd FILE.cwasm |
+| runtime | sort: hd / Node | 0.23x | ≤ 3.00x | PASS | hd 5.6 ms (p10 5.6, p90 5.7), Node 24 ms; release build, run as hd FILE.cwasm |
 | allocations | counted loop, bytes per iteration | 0.00 B/iter | 0 allocations (&lt; 1 B/iter) | PASS | release build, run as hd FILE.wasm |
 | allocations | list loop, bytes per iteration | 0.00 B/iter | 0 allocations (&lt; 1 B/iter) | PASS | release build, run as hd FILE.wasm |
 | allocations | map loop, bytes per iteration | 0.00 B/iter | 0 allocations (&lt; 1 B/iter) | PASS | release build, run as hd FILE.wasm |
 | allocations | iterator chain, bytes per iteration | 0.00 B/iter | ≤ 1 allocation (≤ 32 B/iter) | PASS | release build, run as hd FILE.wasm |
 | size-startup-heap | tiny program, release Wasm size | 4871 B | ≤ 2048 B | FAIL | benchmarks: fib 4720 B, sum 4550 B, string-build 7706 B, map 8051 B, sort 12209 B |
-| size-startup-heap | tiny program, start to first output | 2.0 ms | ≤ 5.0 ms | PASS | release build, run as hd FILE.cwasm |
-| size-startup-heap | peak heap, map: hd / Node | 0.49x | ≤ 2.00x | PASS | hd +7.0 MB, Node +14.3 MB over an empty program |
-| size-startup-heap | peak heap, string-build: hd / Node | 0.10x | ≤ 2.00x | PASS | hd +2.0 MB, Node +20.0 MB over an empty program |
-| host-call-overhead | Console println, per call | 3.0 µs | ≤ 1.0 µs | FAIL | 100000 calls; release build, run as hd FILE.cwasm |
-| host-call-overhead | Fs read_text!, per call | 8.9 µs | ≤ 10 µs | PASS | 10000 calls; release build, run as hd FILE.cwasm |
-| host-call-overhead | serde boundary (list_dir!), per call | 16 µs | ≤ 5.0 µs | FAIL | 10000 calls; release build, run as hd FILE.cwasm |
-| suspension-overhead | await of a ready value, per await | 0.00 ns | ≤ 100 ns | PASS | 0.00 ns per iteration; release build, run as hd FILE.cwasm |
-| suspension-overhead | all! of two ready tasks, throughput | 15.4M/s | ≥ 1.0M/s | PASS | 130 ns per iteration; release build, run as hd FILE.cwasm |
-| suspension-overhead | race! of two ready tasks, throughput | 9.8M/s | ≥ 1.0M/s | PASS | 205 ns per iteration; release build, run as hd FILE.cwasm |
-| serde-throughput | JSON encode, hd / Node MB/s | 0.42x | ≥ 0.50x | FAIL | median of 7 interleaved paired ratios; hd 252 MB/s (45488 B document), Node 607 MB/s; HD work 434 ms over 2520 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
-| serde-throughput | JSON decode, hd / Node MB/s | 0.54x | ≥ 0.50x | PASS | median of 7 interleaved paired ratios; hd 123 MB/s (45488 B document), Node 232 MB/s; HD work 411 ms over 1170 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
-| text-throughput | string build, hd / Node MB/s | 8.01x | ≥ 0.50x | PASS | median of 7 interleaved paired ratios; hd 1507 MB/s (1088890 B document), Node 187 MB/s; HD work 434 ms over 630 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
-| text-throughput | split, hd / Node MB/s | 1.38x | ≥ 0.50x | PASS | median of 7 interleaved paired ratios; hd 574 MB/s (1088890 B document), Node 416 MB/s; HD work 434 ms over 240 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
-| text-throughput | regex find_all, hd / Node MB/s | 0.89x | ≥ 0.50x | PASS | median of 7 interleaved paired ratios; hd 118 MB/s (1088890 B document), Node 133 MB/s; HD work 482 ms over 55 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
+| size-startup-heap | tiny program, start to first output | 3.0 ms | ≤ 5.0 ms | PASS | release build, run as hd FILE.cwasm |
+| size-startup-heap | peak heap, map: hd / Node | 0.50x | ≤ 2.00x | PASS | hd +7.3 MB, Node +14.4 MB over an empty program |
+| size-startup-heap | peak heap, string-build: hd / Node | 0.12x | ≤ 2.00x | PASS | hd +2.4 MB, Node +20.2 MB over an empty program |
+| host-call-overhead | Console println, per call | 3.4 µs | ≤ 1.0 µs | FAIL | 100000 calls; release build, run as hd FILE.cwasm |
+| host-call-overhead | Fs read_text!, per call | 11 µs | ≤ 10 µs | FAIL | 10000 calls; release build, run as hd FILE.cwasm |
+| host-call-overhead | serde boundary (list_dir!), per call | 21 µs | ≤ 5.0 µs | FAIL | 10000 calls; release build, run as hd FILE.cwasm |
+| suspension-overhead | await of a ready value, per await | 5.0 ns | ≤ 100 ns | PASS | 5.0 ns per iteration; release build, run as hd FILE.cwasm |
+| suspension-overhead | all! of two ready tasks, throughput | 11.8M/s | ≥ 1.0M/s | PASS | 170 ns per iteration; release build, run as hd FILE.cwasm |
+| suspension-overhead | race! of two ready tasks, throughput | 7.5M/s | ≥ 1.0M/s | PASS | 265 ns per iteration; release build, run as hd FILE.cwasm |
+| serde-throughput | JSON encode, hd / Node MB/s | 0.42x | ≥ 0.50x | FAIL | median of 7 interleaved paired ratios; hd 198 MB/s (45488 B document), Node 472 MB/s; HD work 474 ms over 2160 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
+| serde-throughput | JSON decode, hd / Node MB/s | 0.55x | ≥ 0.50x | PASS | median of 7 interleaved paired ratios; hd 97 MB/s (45488 B document), Node 179 MB/s; HD work 522 ms over 1170 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
+| text-throughput | string build, hd / Node MB/s | 8.04x | ≥ 0.50x | PASS | median of 7 interleaved paired ratios; hd 1151 MB/s (1088890 B document), Node 142 MB/s; HD work 352 ms over 390 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
+| text-throughput | split, hd / Node MB/s | 1.37x | ≥ 0.50x | PASS | median of 7 interleaved paired ratios; hd 444 MB/s (1088890 B document), Node 324 MB/s; HD work 491 ms over 210 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
+| text-throughput | regex find_all, hd / Node MB/s | 0.90x | ≥ 0.50x | PASS | median of 7 interleaved paired ratios; hd 91 MB/s (1088890 B document), Node 102 MB/s; HD work 512 ms over 45 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm |
 | dead-code | Wasm bytes per 1,000 lines | 8429 B | ≤ 10240 B | PASS | 15949 B at 1075 lines, 91816 B at 10076 lines; release build, run as hd FILE.wasm |
 | dead-code | no unused std in the program | none | none | PASS | 908 B either way; checked sizes, and import and export names |
-| long-run-memory | RSS growth after warm-up, 1 min | 0.0 MB | ≤ 10.0 MB | PASS | 28224000 requests; RSS 26.0 MB after warm-up, 26.0 MB at the end; release build, run as hd FILE.cwasm |
+| long-run-memory | RSS growth after warm-up, 1 min | 0.0 MB | ≤ 10.0 MB | PASS | 21572000 requests; RSS 25.9 MB after warm-up, 25.9 MB at the end; release build, run as hd FILE.cwasm |
 
 ## Correctness gate
 
 | Metric | Target | Value | Goal | Status | Note |
 | --- | --- | --- | --- | --- | --- |
-| conformance | pass rate, known failures excluded | 100.0% | ≥ 100.0% | PASS | 10179 of 10179 unlisted cases passed |
+| conformance | pass rate, known failures excluded | 100.0% | ≥ 100.0% | PASS | 10180 of 10180 unlisted cases passed |
 | conformance | listed known failures | 0 | ≤ 0 | PASS | KNOWN_FAILURES.tsv |
 | incremental-soundness | incremental equals clean, after each edit | 100.0% | ≥ 100.0% | PASS | 20 of 20 runs matched over 16 edits |
 
 ## Recent runs
 
+- [2026-12-19T22](daily/2026-12-19T22.json)
 - [2026-12-19T21](daily/2026-12-19T21.json)
 - [2026-12-19T20](daily/2026-12-19T20.json)
 - [2026-12-19T17](daily/2026-12-19T17.json)
@@ -410,4 +410,3 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 - [2026-12-08T09](daily/2026-12-08T09.json)
 - [2026-12-08T02](daily/2026-12-08T02.json)
 - [2026-12-07T05](daily/2026-12-07T05.json)
-- [2026-12-06T20](daily/2026-12-06T20.json)
