@@ -9,6 +9,10 @@
 ## set entries with `m[key] = value`. Reading with `m[&key]` panics when the
 ## key is missing; use [`Map.get`] to get an `Option`.
 ##
+## Most code needs [`Map.insert`], [`Map.get`] and [`Map.contains_key`]. Use
+## [`Map.get_or_insert`] to build a value in place, and [`Map.most_common`] to
+## rank counts.
+##
 ## # Examples
 ##
 ## ```hd
@@ -28,15 +32,6 @@
 ##     total += *age
 ## assert_equal(total, 78)
 ## ```
-##
-## # Where to start
-##
-## - **Make:** `{}` with a type, `Map::new()`, or collect a list of pairs.
-## - **Write:** `m[key] = value`, [`Map.insert`], [`Map.get_or_insert`], [`Map.extend`].
-## - **Read:** `m[&key]`, `get`, [`Map.contains_key`], [`Map.len`], [`Map.is_empty`].
-## - **Remove:** [`Map.remove`], [`Map.retain`], [`Map.clear`].
-## - **Loop:** `for (key, value) in &m`, [`Map.keys`], [`Map.values`], [`Map.entries`].
-## - **Count things:** `std.collections.counts`, then [`Map.most_common`].
 
 use std.collections.list.collection_capacity_sum
 use std.mem.replace
@@ -650,7 +645,7 @@ impl[K < Clone & Eq & Hash, V < Clone] Map[K, V]:
     ## order.
     ##
     ## Takes O(n) time and clones every key and value. To only read, iterate
-    ## with `iter`.
+    ## with [`Map.iter`].
     ##
     ## Use it to sort or index the contents. To only loop, borrow the map with
     ## `for (key, value) in &m`.

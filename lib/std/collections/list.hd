@@ -10,6 +10,9 @@
 ## pass `&xs` to read it and `&mut xs` to change it, or call `clone` for a
 ## copy.
 ##
+## Most code needs [`List.push`], [`List.get`], [`List.map`] and [`List.sort`]. For
+## lookup by key use `Map`, and for membership use [`Set`].
+##
 ## # Examples
 ##
 ## ```hd
@@ -24,13 +27,6 @@
 ## assert_equal(&passing, &[88, 95])
 ## assert_equal(["a", "b", "c"].join("-"), "a-b-c")
 ## ```
-##
-## # Where to start
-##
-## - **Make and grow:** `[...]`, `List::new()`, `push`, [`List.extend`], [`List.insert`], [`List.append`].
-## - **Read:** `xs[i]`, `get`, [`List.first`], [`List.last`], [`List.len`], [`List.is_empty`], [`List.contains`], [`List.index_of`].
-## - **Order:** [`List.sort`], [`List.sort_by`], [`List.sort_by_key`], [`List.sorted`], [`List.reverse`], [`List.reversed`].
-## - **Transform:** [`List.map`], [`List.filter`], [`List.flat_map`], [`List.zip`], [`List.partition`], [`List.group_by`], [`List.unique`].
 
 use std.meta.inline
 pub use std.rt.{collection_capacity_sum}
@@ -270,7 +266,7 @@ impl[T] List[T]:
     ## Adds every item of `other` at the end of the list, in order.
     ##
     ## Takes O(m) time for `m` incoming elements, plus any regrowth. Reserve
-    ## with `with_capacity` when the final size is known.
+    ## with [`List.with_capacity`] when the final size is known.
     ##
     ## `other` can be another list, which is moved in, or any iterable. Use it
     ## to combine lists. To keep `other`, pass a clone or use `+` on copies.
@@ -587,7 +583,7 @@ impl[T] List[T]:
     ## one place toward the end.
     ##
     ## Takes O(n) time, because every later element shifts by one. To add at
-    ## the end use `push`; for a queue, use `std.collections.Deque`.
+    ## the end use [`List.push`]; for a queue, use `std.collections.Deque`.
     ##
     ## Inserting near the front of a long list is slow; consider a `Deque`.
     ##
@@ -625,7 +621,7 @@ impl[T] List[T]:
     ##
     ## Takes O(n) time, because every later element shifts down. When order
     ## does not matter you can instead overwrite the slot with the last element
-    ## and `pop`.
+    ## and [`List.pop`].
     ##
     ## To remove without keeping order, use [`List.swap_remove`], which is faster.
     ##
@@ -809,7 +805,7 @@ impl[T < Eq] List[T]:
     ## Tells whether some element equals `value`.
     ##
     ## Takes O(n) time: it compares each element in turn. For many lookups,
-    ## build a `Set` first.
+    ## build a [`Set`] first.
     ##
     ## It checks each element in turn. For many lookups, use a [`Set`].
     ##
@@ -844,8 +840,8 @@ impl[T < Eq] List[T]:
     ## Removes elements equal to the one before them, keeping the first of each
     ## run.
     ##
-    ## Takes O(n) time and removes only runs of equal neighbours, as `sort`
-    ## followed by `dedup` does for a full unique list. Use `unique` to keep
+    ## Takes O(n) time and removes only runs of equal neighbours, as [`List.sort`]
+    ## followed by `dedup` does for a full unique list. Use [`List.unique`] to keep
     ## first occurrences without sorting.
     ##
     ## Only neighbors are compared, so sort first to remove all duplicates. Use
@@ -1800,7 +1796,7 @@ impl[T < Clone & Ord] List[T]:
     ## Returns a sorted copy, smallest first.
     ##
     ## Takes O(n log n) time and O(n) extra space, because it copies the list
-    ## first. Use `sort` to sort in place.
+    ## first. Use [`List.sort`] to sort in place.
     ##
     ## The original is unchanged. Use [`List.sort`] to sort in place.
     ##
