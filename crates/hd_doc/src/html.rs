@@ -35,7 +35,7 @@ impl TraitMethods {
         }
     }
 
-    pub fn render(&self, out: &mut String, head: &str, members: usize) {
+    pub fn render(&self, out: &mut String, head: &str) {
         if self.count == 0 {
             let _ = writeln!(
                 out,
@@ -47,11 +47,11 @@ impl TraitMethods {
             out,
             "<div class=\"trait-sig\"><pre><code class=\"language-hd\">{head}</code></pre>"
         );
-        // A trait with fewer than five methods shows them all, with no
-        // toggle; a longer one starts folded when its members are many.
+        // Fewer than five methods show with no toggle; five to seven show
+        // with a toggle; eight or more start hidden behind it.
         let folds = self.count >= 5;
         if folds {
-            let open = if members > 5 { "" } else { " open" };
+            let open = if self.count >= 8 { "" } else { " open" };
             let _ = writeln!(
                 out,
                 "<details{open}><summary><span class=\"show\">Show</span><span class=\"hide\">Hide</span> {} methods</summary>",

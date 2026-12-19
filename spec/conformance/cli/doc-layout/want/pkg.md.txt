@@ -73,6 +73,23 @@ pub trait Six:
     fn five(&self) -> i32
 ```
 
+<a id="Eight"></a>
+## `Eight`
+
+```hd
+pub trait Eight:
+    fn a(&self) -> i32
+    fn b(&self) -> i32
+    fn c(&self) -> i32
+    fn d(&self) -> i32
+    fn e(&self) -> i32
+    fn f(&self) -> i32
+    fn g(&self) -> i32
+    fn h(&self) -> i32
+```
+
+Eight methods start hidden behind their toggle.
+
 <a id="Price"></a>
 ## `Price`
 
