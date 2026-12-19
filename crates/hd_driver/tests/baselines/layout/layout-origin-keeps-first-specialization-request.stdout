@@ -2,12 +2,12 @@
 == @build: dev
 build failed
 error: main.hd:10:17: simd-lane-count: `std.simd.Simd[u8, 3]` has 3 lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64
-  note: <std>/collections/list.hd:66:5: the above error was encountered while instantiating this code
+  note: <std>/collections/list.hd:112:5: the above error was encountered while instantiating this code
 == @build: release
 build failed
 error: main.hd:10:17: simd-lane-count: `std.simd.Simd[u8, 3]` has 3 lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64
-  note: <std>/collections/list.hd:66:5: the above error was encountered while instantiating this code
+  note: <std>/collections/list.hd:112:5: the above error was encountered while instantiating this code
 == @build: release checked
 build failed
 error: main.hd:10:17: simd-lane-count: `std.simd.Simd[u8, 3]` has 3 lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64
-  note: <std>/collections/list.hd:66:5: the above error was encountered while instantiating this code
+  note: <std>/collections/list.hd:112:5: the above error was encountered while instantiating this code

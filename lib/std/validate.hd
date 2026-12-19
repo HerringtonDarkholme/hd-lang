@@ -1,4 +1,40 @@
-## Validation of values after decoding or construction.
+## Validation of a value after it is decoded or built: ranges, lengths, formats
+## and your own checks.
+##
+## Declare the rules next to the type: `impl Validate for T by Structure:` with
+## a line per field, such as `age = [range(0, 150)]`. Then `value.validated()`
+## returns the same value, or a [`ValidationError`] listing every problem with
+## its path, stable code and message. Validation does not change the value.
+## Nested structs, lists, maps and options are checked through. Rules on a
+## field run in a fixed order, and a rule that does not suit the field type,
+## such as [`email`] on a number, is a definition error. Rules that look at the
+## whole record go in [`Validate.record`], which can call [`ValidationContext.reject`] on a
+## [`ValidationContext`].
+##
+## Most programs need [`Validate`], [`Validate.validated`], and the rule functions [`range`],
+## [`length`], [`pattern`] and [`check`].
+##
+## # Examples
+##
+## ```text
+## use std.meta.Structure
+## use std.testing.{assert, assert_equal, it}
+## use std.validate.{Validate, length, range}
+##
+## struct Signup:
+##     name: string
+##     age: i32
+##
+## impl Validate for Signup by Structure:
+##     name = [length(2, 20)]
+##     age = [range(13, 120)]
+##
+## it("example"):
+##     assert(Signup { name: "Ada", age: 36 }.validated().is_ok())
+##     error := Signup { name: "A", age: 5 }.validated().err().unwrap()
+##     codes := [for issue in error.issues() => issue.problem.code]
+##     assert_equal(&codes, &["length", "range"])
+## ```
 
 # std.validate: value validation after decoding or construction.
 use std.meta.{annotate, inline}
@@ -12,7 +48,9 @@ use std.regex.{Regex, RegexError}
 use std.meta.{Facts, Field, FieldRecord, Member, Structure, Variant, Walker}
 use std.text.r
 
-## One structural step in the path to an invalid value.
+## One step on the way to an invalid value: a field, a list index or a map key.
+##
+##
 pub enum PathStep:
     Field(member: Member)
     Index(value: usize)
@@ -32,18 +70,30 @@ impl[S, F] PathField for FieldRecord[S, F]:
     fn member(&self) -> &Member:
         &self.info
 
-## A stable validation code and its human-facing explanation.
+## A problem's stable `code`, such as [`range`], and its readable `message`.
+##
+## Branch on the code, show the message. A custom [`check`] returns one.
+##
+##
 pub struct Problem:
     pub code: string
     pub message: string
 
-## One validation problem at a structural path.
+## One problem found: the path to the value and the problem.
+##
+## The path is a list of [`PathStep`]s, field, index or key, from the root.
+##
+##
 pub struct Violation:
     pub path: List[PathStep]
     pub problem: Problem
 
 impl Violation:
-    ## Renders this issue with names chosen by the reader that produced the value.
+    ## Renders the violation's path as text, spelling each step with `name`.
+    ##
+    ## Use it to show paths in the names a reader knows, such as JSON keys.
+    ##
+    ##
     pub fn display_with(&self, name: fn(&PathStep) -> string) -> string:
         let text = "$"
         let index: usize = 0
@@ -52,6 +102,14 @@ impl Violation:
             index = index + 1
         text
 
+## Why validation failed.
+##
+## `Invalid` carries the violations and whether more were dropped at the cap.
+## `Definition` means a rule was declared wrongly, such as [`email`] on a number.
+## Its text lists each problem with its path. `issues()` returns the violations
+## for code to inspect.
+##
+##
 @error
 pub enum ValidationError:
     @error("${format_issues(issues, truncated)}")
@@ -60,7 +118,9 @@ pub enum ValidationError:
     Definition(path: List[PathStep], reason: string)
 
 impl ValidationError:
-    ## The collected value violations; definition errors have none.
+    ## Returns the violations of an invalid result.
+    ##
+    ##
     pub fn issues(self) -> List[Violation]:
         match self:
             .Invalid(issues, _) => issues
@@ -84,7 +144,9 @@ fn format_issues(issues: &List[Violation], truncated: bool) -> string:
         lines.push("validation stopped after the issue limit")
     lines.join("\n")
 
-## Mutable state passed to record-level validation callbacks.
+## The collector that [`Validate.record`] writes problems into.
+##
+##
 pub struct ValidationContext:
     found: List[Violation]
     remaining: usize
@@ -93,7 +155,11 @@ pub struct ValidationContext:
     definition_reason: string?
 
 impl ValidationContext:
-    ## Records one value problem at the current path.
+    ## Records one problem at the current path, with a stable `code` and a readable `message`.
+    ##
+    ## Use it inside [`Validate.record`].
+    ##
+    ##
     pub fn reject(&mut self, code: string, message: string) -> void:
         if self.remaining == 0:
             return
@@ -164,15 +230,76 @@ fn copy_member_value(member: &Member) -> Member:
         self_ref: member.self_ref,
     }
 
-## A value that can validate itself and its nested values.
+## A type that can check itself: [`Validate.validated`] returns the value or every problem
+## found.
+##
+## Implement it with `impl Validate for T by Structure:` and list the rules per
+## field. Built-in types such as numbers, strings, lists, maps and options
+## already implement it, so a field of those types needs no rules. Override
+## [`Validate.record`] for checks that compare several fields.
+##
+## # Examples
+##
+## ```text
+## use std.meta.Structure
+## use std.testing.{assert, assert_equal, it}
+## use std.validate.{Validate, ValidationContext}
+##
+## struct Span:
+##     start: i32
+##     end: i32
+##
+## impl Validate for Span by Structure:
+##     fn record(&self, context: &mut ValidationContext) -> void:
+##         if self.start > self.end:
+##             context.reject("order", "start must not exceed end")
+##
+## it("example"):
+##     assert(Span { start: 1, end: 2 }.validated().is_ok())
+##     error := Span { start: 3, end: 2 }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "order")
+## ```
 pub trait Validate < Inspectable:
     fn collect(&self, context: &mut ValidationContext) -> void
 
-    ## Runs checks that require the completed record. It is skipped after the positive issue cap.
+    ## Checks that need the whole record, such as one field against another.
+    ##
+    ## It runs after the field rules, and is skipped once the error cap is reached.
+    ## Call `context.reject` for each problem.
+    ##
+    ##
     fn record(&self, context: &mut ValidationContext) -> void:
         pass
 
-    ## Returns the same value when valid, without coercion or normalization.
+    ## Returns the value when it is valid, and every problem found otherwise.
+    ##
+    ## The value is returned as it is, with no conversion or trimming.
+    ## `max_errors` caps the problems collected, 64 by default; the error says
+    ## when it was truncated.
+    ##
+    ## # Errors
+    ##
+    ## Returns `ValidationError.Invalid` with the violations, or `.Definition`
+    ## when a rule cannot apply to its field or `max_errors` is zero.
+    ##
+    ## # Examples
+    ##
+    ## ```text
+    ## use std.meta.Structure
+    ## use std.testing.{assert, assert_equal, it}
+    ## use std.validate.{Validate, range}
+    ##
+    ## struct Level:
+    ##     n: i32
+    ##
+    ## impl Validate for Level by Structure:
+    ##     n = [range(1, 5)]
+    ##
+    ## it("example"):
+    ##     assert(Level { n: 3 }.validated().is_ok())
+    ##     error := Level { n: 9 }.validated().err().unwrap()
+    ##     assert_equal(error.issues().len(), 1)
+    ## ```
     fn validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]:
         if max_errors == 0:
             return .Err(.Definition([], "max_errors must be positive"))
@@ -588,11 +715,17 @@ impl Validate for char:
     fn equal_to(&self, other: &char) -> bool?:
         .Some(*self == *other)
 
-## Applies one statically dispatched rule. Concrete built-in facts contain only rule data.
+## A check that a field's value must pass; the built-in rule functions return one.
+##
+## You rarely implement it; use [`check`] for your own rule.
+##
+##
 pub trait Rule[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void
 
-## Strings count Unicode scalars; collections count elements or entries.
+## A type with a length: strings count chars; lists and maps count items.
+##
+##
 pub trait HasLength:
     fn length(&self) -> usize
 
@@ -614,6 +747,9 @@ impl[T < HasLength] HasLength for T?:
             .Some(value) => value.length()
             .None => 0
 
+## The rule that [`range`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct Range[F]:
     low: F
@@ -640,6 +776,9 @@ impl[F < Validate] Rule[F] for Range[F]:
             (.Ok(.Some(_)), .Ok(.Some(_))) => pass
             _ => context.definition("range requires ordered values")
 
+## The rule that [`at_least`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct Min[F]:
     bound: F
@@ -653,6 +792,9 @@ impl[F < Validate] Rule[F] for Min[F]:
             .Ok(.Some(_)) => pass
             _ => context.definition("min requires ordered values")
 
+## The rule that [`max`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct Max[F]:
     bound: F
@@ -666,6 +808,9 @@ impl[F < Validate] Rule[F] for Max[F]:
             .Ok(.Some(_)) => pass
             _ => context.definition("max requires ordered values")
 
+## The rule that [`length`] builds.
+##
+##
 @derive(Debug, Eq)
 @annotate::[F](.Field)
 pub struct Length[F]:
@@ -684,6 +829,9 @@ impl[F < Validate] Rule[F] for Length[F]:
                     context.reject("length", rule_message(self.message, "has the wrong length"))
             .None => context.definition("length requires a value with length")
 
+## The rule that [`min_length`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct MinLength[F]:
     minimum: usize
@@ -697,6 +845,9 @@ impl[F < Validate] Rule[F] for MinLength[F]:
                     context.reject("min-length", rule_message(self.message, "is too short"))
             .None => context.definition("min_length requires a value with length")
 
+## The rule that [`max_length`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct MaxLength[F]:
     maximum: usize
@@ -710,6 +861,9 @@ impl[F < Validate] Rule[F] for MaxLength[F]:
                     context.reject("max-length", rule_message(self.message, "is too long"))
             .None => context.definition("max_length requires a value with length")
 
+## The rule that [`byte_length`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct ByteLength[F]:
     minimum: usize
@@ -731,6 +885,9 @@ impl[F < Validate] Rule[F] for ByteLength[F]:
                     )
             .None => context.definition("byte_length requires text")
 
+## The rule that [`pattern`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct Pattern[F]:
     compiled: Result[Regex, RegexError]
@@ -754,6 +911,9 @@ impl[F < Validate] Rule[F] for Pattern[F]:
                 rule_message(self.message, "does not match the required pattern"),
             )
 
+## The rule that [`email`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct Email[F]:
     message: string?
@@ -772,6 +932,9 @@ impl[F < Validate] Rule[F] for Email[F]:
         if !regex.is_match(text):
             context.reject("email", rule_message(self.message, "must be a valid email address"))
 
+## The rule that [`url`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct Url[F]:
     message: string?
@@ -794,6 +957,9 @@ impl[F < Validate] Rule[F] for Url[F]:
         if !valid:
             context.reject("url", rule_message(self.message, "must be an absolute HTTP URL"))
 
+## The rule that [`uuid`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct Uuid[F]:
     message: string?
@@ -812,6 +978,9 @@ impl[F < Validate] Rule[F] for Uuid[F]:
         if !regex.is_match(text):
             context.reject("uuid", rule_message(self.message, "must be a UUID"))
 
+## The rule that [`one_of`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct OneOf[F]:
     contains: fn(&F) -> bool
@@ -823,6 +992,9 @@ impl[F < Validate] Rule[F] for OneOf[F]:
             return
         context.reject("one-of", rule_message(self.message, "is not one of the allowed values"))
 
+## The rule that [`unique`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct Unique[F]:
     message: string?
@@ -835,6 +1007,9 @@ impl[F < Validate] Rule[F] for Unique[F]:
                 context.reject("unique", rule_message(self.message, "must contain unique values"))
             .None => context.definition("unique requires comparable values")
 
+## The rule that [`check`] builds.
+##
+##
 @annotate::[F](.Field)
 pub struct Check[F]:
     test: fn(&F) -> Result[void, Problem]
@@ -920,59 +1095,365 @@ fn run_rule[F, R < Rule[F]](rule: &R, value: &F, context: &mut ValidationContext
     if context.begin():
         rule.apply(value, context)
 
-## An inclusive lower and upper bound.
+## Requires the field to be between `low` and `high`, both included.
+##
+## The code of a violation is `range`. A `message` replaces the default text.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, range}
+##
+## struct Form:
+##     value: i32
+##
+## impl Validate for Form by Structure:
+##     value = [range(1, 10)]
+##
+## it("example"):
+##     assert(Form { value: 5 }.validated().is_ok())
+##     error := Form { value: 11 }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "range")
+## ```
 pub fn range[F < PartialOrd](low: F, high: F, message: string? = .None) -> Range[F]:
     Range::[F] { low: low, high: high, message: message }
 
-## An inclusive lower bound.
+## Requires the field to be at least `bound`.
+##
+## The code of a violation is `min`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, at_least}
+##
+## struct Form:
+##     value: i32
+##
+## impl Validate for Form by Structure:
+##     value = [at_least(3)]
+##
+## it("example"):
+##     assert(Form { value: 3 }.validated().is_ok())
+##     error := Form { value: 2 }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "min")
+## ```
 pub fn at_least[F < PartialOrd](bound: F, message: string? = .None) -> Min[F]:
     Min::[F] { bound: bound, message: message }
 
-## An inclusive upper bound.
+## Requires the field to be at most `bound`.
+##
+## The code of a violation is `max`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, max}
+##
+## struct Form:
+##     value: i32
+##
+## impl Validate for Form by Structure:
+##     value = [max(7)]
+##
+## it("example"):
+##     assert(Form { value: 7 }.validated().is_ok())
+##     error := Form { value: 8 }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "max")
+## ```
 pub fn max[F < PartialOrd](bound: F, message: string? = .None) -> Max[F]:
     Max::[F] { bound: bound, message: message }
 
-## An inclusive character or collection length range.
+## Requires a string's chars, or a collection's items, to number between
+## `minimum` and `maximum`, both included.
+##
+## The code of a violation is `length`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, length}
+##
+## struct Form:
+##     value: string
+##
+## impl Validate for Form by Structure:
+##     value = [length(2, 4)]
+##
+## it("example"):
+##     assert(Form { value: "abc" }.validated().is_ok())
+##     error := Form { value: "a" }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "length")
+## ```
 pub fn length[F < HasLength](minimum: usize, maximum: usize, message: string? = .None) -> Length[F]:
     Length::[F] { minimum: minimum, maximum: maximum, message: message }
 
-## An inclusive minimum character or collection length.
+## Requires at least `minimum` chars or items.
+##
+## The code of a violation is `min-length`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, min_length}
+##
+## struct Form:
+##     value: string
+##
+## impl Validate for Form by Structure:
+##     value = [min_length(2)]
+##
+## it("example"):
+##     assert(Form { value: "ab" }.validated().is_ok())
+##     error := Form { value: "a" }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "min-length")
+## ```
 pub fn min_length[F < HasLength](minimum: usize, message: string? = .None) -> MinLength[F]:
     MinLength::[F] { minimum: minimum, message: message }
 
-## An inclusive maximum character or collection length.
+## Requires at most `maximum` chars or items.
+##
+## The code of a violation is `max-length`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, max_length}
+##
+## struct Form:
+##     value: List[i32]
+##
+## impl Validate for Form by Structure:
+##     value = [max_length(2)]
+##
+## it("example"):
+##     assert(Form { value: [1, 2] }.validated().is_ok())
+##     error := Form { value: [1, 2, 3] }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "max-length")
+## ```
 pub fn max_length[F < HasLength](maximum: usize, message: string? = .None) -> MaxLength[F]:
     MaxLength::[F] { maximum: maximum, message: message }
 
-## An inclusive UTF-8 byte-length range.
+## Requires the text's UTF-8 size to be between `minimum` and `maximum` bytes.
+##
+## Use it where a limit is in bytes, such as a database column. The code is
+## `byte-length`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, byte_length}
+##
+## struct Form:
+##     value: string
+##
+## impl Validate for Form by Structure:
+##     value = [byte_length(1, 3)]
+##
+## it("example"):
+##     assert(Form { value: "abc" }.validated().is_ok())
+##     error := Form { value: "abcd" }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "byte-length")
+## ```
 pub fn byte_length(minimum: usize, maximum: usize, message: string? = .None) -> ByteLength[string]:
     ByteLength::[string] { minimum: minimum, maximum: maximum, message: message }
 
-## A regular expression that must match the text.
+## Requires the text to match the regular expression `source`.
+##
+## The match may be anywhere in the text; anchor with `^` and `$` to match all
+## of it. The code is `pattern`. An invalid expression is a definition error
+## from [`Validate.validated`].
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, pattern}
+##
+## struct Form:
+##     value: string
+##
+## impl Validate for Form by Structure:
+##     value = [pattern("^[a-z]+$")]
+##
+## it("example"):
+##     assert(Form { value: "abc" }.validated().is_ok())
+##     error := Form { value: "ABC" }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "pattern")
+## ```
 pub fn pattern(source: string, message: string? = .None) -> Pattern[string]:
     Pattern::[string] { compiled: Regex::new(source), message: message }
 
-## A WHATWG HTML valid email address.
+## Requires the text to be a valid email address by the HTML living standard.
+##
+## It checks the form only, not that the address exists. The code is `email`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, email}
+##
+## struct Form:
+##     value: string
+##
+## impl Validate for Form by Structure:
+##     value = [email()]
+##
+## it("example"):
+##     assert(Form { value: "ada@example.com" }.validated().is_ok())
+##     error := Form { value: "nope" }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "email")
+## ```
 pub fn email(message: string? = .None) -> Email[string]:
     Email::[string] { message: message }
 
-## An absolute HTTP(S) URL accepted by `std.url.Url.parse`.
+## Requires the text to be an absolute HTTP or HTTPS URL.
+##
+## The code is `url`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, url}
+##
+## struct Form:
+##     value: string
+##
+## impl Validate for Form by Structure:
+##     value = [url()]
+##
+## it("example"):
+##     assert(Form { value: "https://example.com/a" }.validated().is_ok())
+##     error := Form { value: "example" }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "url")
+## ```
 pub fn url(message: string? = .None) -> Url[string]:
     Url::[string] { message: message }
 
-## A hyphenated 8-4-4-4-12 hexadecimal UUID.
+## Requires the text to be a hyphenated UUID (8-4-4-4-12 hexadecimal digits).
+##
+## The code is `uuid`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, uuid}
+##
+## struct Form:
+##     value: string
+##
+## impl Validate for Form by Structure:
+##     value = [uuid()]
+##
+## it("example"):
+##     assert(Form { value: "123e4567-e89b-12d3-a456-426614174000" }.validated().is_ok())
+##     error := Form { value: "123" }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "uuid")
+## ```
 pub fn uuid(message: string? = .None) -> Uuid[string]:
     Uuid::[string] { message: message }
 
-## Membership in the listed values.
+## Requires the field to equal one of `values`.
+##
+## The code is `one-of`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, one_of}
+##
+## struct Form:
+##     value: i32
+##
+## impl Validate for Form by Structure:
+##     value = [one_of([1, 2, 3])]
+##
+## it("example"):
+##     assert(Form { value: 2 }.validated().is_ok())
+##     error := Form { value: 9 }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "one-of")
+## ```
 pub fn one_of[F < Copy & Eq & 'static](values: List[F], message: string? = .None) -> OneOf[F]:
     OneOf::[F] { contains: fn(value: &F) -> bool: values.contains(value), message: message }
 
-## No two list elements compare equal.
+## Requires the items of a list to be distinct.
+##
+## The code is `unique`.
+##
+## # Examples
+##
+## ```text
+## use std.testing.{assert, assert_equal, it}
+## use std.meta.Structure
+## use std.validate.{Validate, unique}
+##
+## struct Form:
+##     value: List[i32]
+##
+## impl Validate for Form by Structure:
+##     value = [unique()]
+##
+## it("example"):
+##     assert(Form { value: [1, 2, 3] }.validated().is_ok())
+##     error := Form { value: [1, 1] }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "unique")
+## ```
 pub fn unique[F < Eq & Hash & Validate](message: string? = .None) -> Unique[List[F]]:
     Unique::[List[F]] { message: message }
 
-## A custom field check; it runs after every built-in fact on the field.
+## Adds a rule of your own: a function that returns `.Ok(())` or
+## `.Err(Problem)`.
+##
+## It runs after the built-in rules on the field. The [`Problem`] gives the code
+## and message. The function must not capture variables.
+##
+## # Examples
+##
+## ```text
+## use std.meta.Structure
+## use std.testing.{assert, assert_equal, it}
+## use std.validate.{Problem, Validate, check}
+##
+## fn not_reserved(name: &string) -> Result[void, Problem]:
+##     if *name == "root":
+##         .Err(Problem { code: "reserved", message: "reserved name" })
+##     else:
+##         .Ok(())
+##
+## struct User:
+##     name: string
+##
+## impl Validate for User by Structure:
+##     name = [check(not_reserved)]
+##
+## it("example"):
+##     assert(User { name: "ada" }.validated().is_ok())
+##     error := User { name: "root" }.validated().err().unwrap()
+##     assert_equal(error.issues()[0].problem.code, "reserved")
+## ```
 pub fn check[F, G < 'static & Fn(&F) -> Result[void, Problem]](
     test: G,
     message: string? = .None,

@@ -26,22 +26,31 @@
 <pre class="code sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">struct</span> <span class="hl-type">Line</span>:
     <span class="hl-keyword">pub</span> name: <span class="hl-type">string</span></code></pre>
 <p>Use <a href="#Line.new"><code>Line.new</code></a> to make a line.</p>
-<p class="inherent"><code>impl Line</code></p>
-<div class="method-tools"><h3>Methods <span>2</span></h3>
+<div class="method-tools"><h3>Implementations <span>4</span></h3>
 <input hidden type="search" placeholder="Filter methods" aria-label="Filter methods of Line"></div>
 <p class="no-methods" role="status" hidden>No matching methods</p>
+<details class="impl" open><summary><h4 class="impl-head"><code><span class="hl-keyword">impl</span> <a href="#Line"><span class="hl-type">Line</span></a></code></h4></summary><div class="impl-items">
 <div class="member" data-method="new">
 <h3 id="Line.new" class="method"><code><span class="hl-keyword">pub</span> <span class="hl-keyword">fn</span> <span class="hl-function">new</span>(name: <span class="hl-type">string</span>) -&gt; <a href="#Line"><span class="hl-type">Line</span></a></code> <a class="anchor" href="#Line.new" aria-label="Link to Line.new">§</a></h3>
 <p>Makes a line.</p>
 </div>
+</div></details>
+<details class="impl" open><summary><h4 class="impl-head"><code><span class="hl-keyword">impl</span> <a href="#Line"><span class="hl-type">Line</span></a></code></h4></summary><div class="impl-items">
 <div class="member" data-method="price">
 <h3 id="Line.price" class="method"><code><span class="hl-keyword">pub</span> <span class="hl-keyword">fn</span> <span class="hl-function">price</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code> <a class="anchor" href="#Line.price" aria-label="Link to Line.price">§</a></h3>
 <p>The price.</p>
 </div>
-<ul class="impls">
-<li><code>impl Show for Line</code></li>
-<li><code>impl Eq for Line</code> (derived)</li>
-</ul>
+</div></details>
+<h3 class="members-title">Trait implementations</h3>
+<details class="impl" open><summary><h4 id="Line.impl-Show" class="impl-head"><code><span class="hl-keyword">impl</span> <a href="#Show"><span class="hl-type">Show</span></a> <span class="hl-keyword">for</span> <a href="#Line"><span class="hl-type">Line</span></a></code> <a class="anchor" href="#Line.impl-Show" aria-label="Link to Line.impl-Show">§</a></h4></summary><div class="impl-items">
+<div class="member impl-method" data-method="show"><h4 class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">show</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">string</span></code></h4>
+<p>The text. <a class="read-more" href="#Show.show">Read more</a></p>
+</div>
+</div></details>
+<details class="impl" open><summary><h4 id="Line.impl-Eq" class="impl-head"><code><span class="hl-keyword">impl</span> <a href="https://herringtondarkholme.github.io/hd-lang/std/core.html#Eq"><span class="hl-type">Eq</span></a> <span class="hl-keyword">for</span> <a href="#Line"><span class="hl-type">Line</span></a></code> <span class="derived">derived</span> <a class="anchor" href="#Line.impl-Eq" aria-label="Link to Line.impl-Eq">§</a></h4></summary><div class="impl-items">
+<div class="member impl-method" data-method="eq"><h4 class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">eq</span>(&amp;<span class="hl-literal">self</span>, other: &amp;<span class="hl-literal">Self</span>) -&gt; <span class="hl-type">bool</span></code></h4>
+</div>
+</div></details>
 </section>
 <section class="item">
 <h2 id="Size"><span class="kind enum">enum</span><a class="anchor" href="#Size"><code>Size</code></a></h2>
@@ -52,11 +61,10 @@
 <section class="item">
 <h2 id="Show"><span class="kind trait">trait</span><a class="anchor" href="#Show"><code>Show</code></a></h2>
 <div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Show</span>:</code></pre>
-<details open><summary><span class="show">Show</span><span class="hide">Hide</span> 1 method</summary>
 <pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">show</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">string</span></code></pre>
-</details></div>
-<div class="method-tools"><h3>Methods <span>1</span></h3>
+</div>
+<div class="method-tools"><h3>Implementations <span>1</span></h3>
 <input hidden type="search" placeholder="Filter methods" aria-label="Filter methods of Show"></div>
 <p class="no-methods" role="status" hidden>No matching methods</p>
 <div class="member" data-method="show">
@@ -68,20 +76,19 @@
 <h2 id="Five"><span class="kind trait">trait</span><a class="anchor" href="#Five"><code>Five</code></a></h2>
 <div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Five</span>:
     <span class="hl-keyword">type</span> <span class="hl-type">Item</span></code></pre>
-<details open><summary><span class="show">Show</span><span class="hide">Hide</span> 4 methods</summary>
 <pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">second</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">fourth</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
 <pre><code class="language-hd"><span class="hl-comment">    # Provided methods</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">first</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">third</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
-</details></div>
+</div>
 </section>
 <section class="item">
 <h2 id="Six"><span class="kind trait">trait</span><a class="anchor" href="#Six"><code>Six</code></a></h2>
 <div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Six</span>:
     <span class="hl-keyword">type</span> <span class="hl-type">Item</span></code></pre>
-<details><summary><span class="show">Show</span><span class="hide">Hide</span> 5 methods</summary>
+<details open><summary><span class="show">Show</span><span class="hide">Hide</span> 5 methods</summary>
 <pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">one</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">two</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
@@ -89,6 +96,22 @@
     <span class="hl-keyword">fn</span> <span class="hl-function">four</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">five</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
 </details></div>
+</section>
+<section class="item">
+<h2 id="Eight"><span class="kind trait">trait</span><a class="anchor" href="#Eight"><code>Eight</code></a></h2>
+<div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Eight</span>:</code></pre>
+<details><summary><span class="show">Show</span><span class="hide">Hide</span> 8 methods</summary>
+<pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">a</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">b</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">c</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">d</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">e</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">f</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">g</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">h</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
+</details></div>
+<p>Eight methods start hidden behind their toggle.</p>
 </section>
 <section class="item">
 <h2 id="Price"><span class="kind type">type</span><a class="anchor" href="#Price"><code>Price</code></a></h2>
@@ -122,6 +145,7 @@
 <li><details class="outline-type"><summary><a href="#Show">Show</a></summary><a href="#Show.show">show</a></details></li>
 <li><a href="#Five">Five</a></li>
 <li><a href="#Six">Six</a></li>
+<li><a href="#Eight">Eight</a></li>
 </ul>
 <div class="outline-group">Type Aliases</div>
 <ul class="outline-list">

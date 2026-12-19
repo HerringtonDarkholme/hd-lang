@@ -13,7 +13,7 @@
     ;; (no span)
     global.get $std/float_text_internal/pow5_split
     global.get $session_data
-    i32.const 256
+    i32.const 264
     i32.add
     i32.store $heap
     global.get $std/float_text_internal/pow5_split
@@ -24,7 +24,7 @@
     i32.store $heap offset=8
     global.get $std/float_text_internal/pow5_inv_split
     global.get $session_data
-    i32.const 472
+    i32.const 480
     i32.add
     i32.store $heap
     global.get $std/float_text_internal/pow5_inv_split
@@ -35,7 +35,7 @@
     i32.store $heap offset=8
     global.get $std/float_text_internal/pow5_offsets
     global.get $session_data
-    i32.const 720
+    i32.const 728
     i32.add
     i32.store $heap
     global.get $std/float_text_internal/pow5_offsets
@@ -46,7 +46,7 @@
     i32.store $heap offset=8
     global.get $std/float_text_internal/pow5_inv_offsets
     global.get $session_data
-    i32.const 816
+    i32.const 824
     i32.add
     i32.store $heap
     global.get $std/float_text_internal/pow5_inv_offsets
@@ -57,7 +57,7 @@
     i32.store $heap offset=8
     global.get $std/float_text_internal/pow5_small
     global.get $session_data
-    i32.const 904
+    i32.const 912
     i32.add
     i32.store $heap
     global.get $std/float_text_internal/pow5_small
@@ -81,7 +81,7 @@
       local.get $t2
       local.get $t1
       global.get $session_data
-      i32.const 1112
+      i32.const 1120
       i32.add
       i32.const 4
       call $hd:session:0/hd.session.f.102

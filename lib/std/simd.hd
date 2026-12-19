@@ -1,4 +1,26 @@
 ## SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together.
+##
+## Use it for numeric loops over lists, such as sums, comparisons and byte
+## scanning: load `N` items, operate on all lanes at once, and store or reduce.
+## `Simd[T, N]` holds `N` lanes of `T`, a copyable value; operators work lane
+## by lane, and comparisons return a [`Mask`] that [`Mask.select`] uses to choose
+## between two vectors. Lane arithmetic follows the scalar rules, so integers
+## check overflow and floats are IEEE 754. The lane count `N` is 1, 2, 4, 8,
+## 16, 32 or 64.
+##
+## Most code needs `splat`, [`Simd.load`], [`Simd.store`], the operators, and [`Simd.reduce_sum`].
+##
+## # Examples
+##
+## # Examples
+##
+## ```hd
+## use std.simd.Simd
+##
+## a := Simd::[i32, 4]::from_list([1, 2, 3, 4])
+## b := Simd::[i32, 4]::splat(10)
+## assert_equal((a + b).reduce_sum(), 50)
+## ```
 
 # std.simd: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on
 # together (spec/std/simd.md). Both are compiler-known value types whose
@@ -18,7 +40,7 @@ use std.num.{Integer, Num}
 use std.ops.{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Shl, Shr, Sub}
 use std.rt.{Ptr, alloc, bytes_at, free_block, panic_with, size_of}
 
-## A type a vector lane holds: an `IntLane` or a `FloatLane`. Sealed: std's impls are all, and another is `sealed-trait-implementation`.
+## A type a vector lane holds: an [`IntLane`] or a [`FloatLane`]. Sealed: std's impls are all, and another is `sealed-trait-implementation`.
 pub trait Lane < Num & Debug:
     ## The lane's value as 64 bits: an integer sign- or zero-extended by its type.
     fn to_lane_bits(self) -> u64
@@ -116,11 +138,21 @@ impl SignedLane for f64
 ## `N` lanes of `T`, operated on together; `N` is 1, 2, 4, 8, 16, 32 or 64 (`simd-lane-count` otherwise). A value, copied like a number. In memory: lane `i` at byte `i * size_of(T)`, little-endian, size `N * size_of(T)`, alignment the smaller of that and 16.
 pub struct Simd[T < Lane, N < const usize]: pass
 
-## One `bool` per lane, the result of a lane-wise compare. In memory: as `Simd` of `T`'s width, each lane 0 or all ones. In a register: the target's form.
+## One `bool` per lane, the result of a lane-wise compare. In memory: as [`Simd`] of `T`'s width, each lane 0 or all ones. In a register: the target's form.
 pub struct Mask[T < Lane, N < const usize]: pass
 
 impl[T < Lane, N < const usize] Simd[T, N]:
     ## Every lane `value`.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## assert_equal(Simd::[i32, 4]::splat(3).reduce_sum(), 12)
+    ## ```
     @intrinsic("simd_splat")
     pub fn splat(value: T) -> Simd[T, N]:
         at := alloc(size_of::[Simd[T, N]]())
@@ -135,7 +167,21 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             out = out.with_lane(i, make(i))
         out
 
-    ## The lanes of `values`, which has `N` items, else a panic. A constructor, not a memory operation: a literal list of constants becomes a vector constant, with no list made.
+    ## The lanes of `values`, which has `N` items, else a panic.
+    ##
+    ## A constructor, not a memory operation: a literal list of constants
+    ## becomes a vector constant, with no list made.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## v := Simd::[i32, 4]::from_list([1, 2, 3, 4])
+    ## assert_equal(v.lane(2), 3)
+    ## ```
     pub fn from_list(values: List[T]) -> Simd[T, N]:
         size := Simd::[T, N]::lanes()
         if values.len() != size:
@@ -146,10 +192,36 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## `N`, the lane count.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## assert_equal(Simd::[i32, 4]::lanes(), 4)
+    ## ```
     pub fn lanes() -> usize:
         size_of::[Simd[T, N]]() / size_of::[T]()
 
-    ## The `N` items of `items` from `at`. Checks `at <= len && N <= len - at` once, else panics `index-out-of-bounds`.
+    ## The `N` items of `items` from `at`.
+    ##
+    ## # Examples
+    ##
+    ## # Panics
+    ##
+    ## Checks `at <= len && N <= len - at` once, else panics
+    ## `index-out-of-bounds`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## loaded := Simd::[i32, 4]::load(&[0, 1, 2, 3, 4], 1)
+    ## assert_equal(loaded.lane(3), 4)
+    ## ```
     @intrinsic("simd_load")
     pub fn load(items: &List[T], at: usize) -> Simd[T, N]:
         size := items.len()
@@ -160,7 +232,24 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             out = out.with_lane(i, items[at + i])
         out
 
-    ## The items of `items` from `at`; a lane past the end is `fill`. Never panics, `at = usize::MAX` included. One full load when `N` items remain.
+    ## The items of `items` from `at`; a lane past the end is `fill`.
+    ##
+    ## One full load when `N` items remain.
+    ##
+    ## # Examples
+    ##
+    ## # Panics
+    ##
+    ## Never panics, `at = usize::MAX` included.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## tail := Simd::[i32, 4]::load_or(&[7, 8], 0, 0)
+    ## assert_equal(tail.reduce_sum(), 15)
+    ## ```
     pub fn load_or(items: &List[T], at: usize, fill: T) -> Simd[T, N]:
         size := items.len()
         if at <= size && Simd::[T, N]::lanes() <= size - at:
@@ -171,7 +260,20 @@ impl[T < Lane, N < const usize] Simd[T, N]:
                 out = out.with_lane(i, items[at + i])
         out
 
-    ## Writes the lanes over the `N` items of `items` from `at`: the bounds check of `load`, then one vector store.
+    ## Writes the lanes over the `N` items of `items` from `at`: the bounds
+    ## check of [`Simd.load`], then one vector store.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## let mut items = [0, 0, 0, 0, 0]
+    ## Simd::[i32, 4]::from_list([1, 2, 3, 4]).store(&mut items, 1)
+    ## assert_equal(&items, &[0, 1, 2, 3, 4])
+    ## ```
     @intrinsic("simd_store")
     pub fn store(self, items: &mut List[T], at: usize) -> void:
         size := items.len()
@@ -180,7 +282,12 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         for i in 0..Simd::[T, N]::lanes():
             items[at + i] = self.lane(i)
 
-    ## Writes lane `i` to `items[at + i]` where lane `i` of `enable` is true and `at + i` is inside the list; skips the rest. Never panics, `at = usize::MAX` included.
+    ## Writes lane `i` to `items[at + i]` where lane `i` of `enable` is true
+    ## and `at + i` is inside the list; skips the rest.
+    ##
+    ## # Panics
+    ##
+    ## Never panics, `at = usize::MAX` included.
     pub fn store_select(self, items: &mut List[T], at: usize, enable: Mask[T, N]) -> void:
         size := items.len()
         if enable.all() && at <= size && Simd::[T, N]::lanes() <= size - at:
@@ -189,7 +296,22 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             if enable.test(i) && at < size && i < size - at:
                 items[at + i] = self.lane(i)
 
-    ## Lane `index`; `index >= N` panics `index-out-of-bounds`. With `splat` and `with_lane`, its body is the memory form itself, where every reference body bottoms out.
+    ## Lane `index`; `index >= N` panics `index-out-of-bounds`.
+    ##
+    ## With [`Simd.splat`] and [`Simd.with_lane`], its body is the memory form itself, where
+    ## every reference body bottoms out.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## v := Simd::[i32, 4]::from_list([5, 6, 7, 8])
+    ## assert_equal(v.lane(1), 6)
+    ## assert_equal(v.with_lane(1, 0).lane(1), 0)
+    ## ```
     @intrinsic("simd_lane")
     pub fn lane(self, index: usize) -> T:
         at := lane_at::[T, Simd[T, N]](self, index, Simd::[T, N]::lanes())
@@ -241,6 +363,19 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## Lane-wise `>`.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## a := Simd::[i32, 4]::from_list([1, 2, 3, 4])
+    ## big := a.simd_gt(Simd::[i32, 4]::splat(2))
+    ## assert_equal(big.count(), 2)
+    ## assert(big.any() && !big.all())
+    ## ```
     @intrinsic("simd_gt")
     pub fn simd_gt(self, other: Simd[T, N]) -> Mask[T, N]:
         let out = Mask::[T, N]::splat(false)
@@ -266,7 +401,19 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             out = out.with_lane(i, lane_min(self.lane(i), other.lane(i)))
         out
 
-    ## The larger of each pair of lanes, with `simd_min`'s NaN rule; `0.0` is above `-0.0`, in either order.
+    ## The larger of each pair of lanes, with [`Simd.simd_min`]'s NaN rule; `0.0` is
+    ## above `-0.0`, in either order.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## a := Simd::[i32, 4]::from_list([1, 2, 3, 4])
+    ## assert_equal(a.simd_max(Simd::[i32, 4]::splat(3)).reduce_sum(), 13)
+    ## ```
     @intrinsic("simd_max")
     pub fn simd_max(self, other: Simd[T, N]) -> Simd[T, N]:
         let out = Simd::[T, N]::splat(T::zero())
@@ -274,17 +421,31 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             out = out.with_lane(i, lane_max(self.lane(i), other.lane(i)))
         out
 
-    ## The sum of the lanes, added as a tree: each step adds the upper half of the lanes to the lower half, lane by lane. Integers wrap; for floats the tree fixes the rounding, and a padded lane holds `-0.0`.
+    ## The sum of the lanes, added as a tree: each step adds the upper half of
+    ## the lanes to the lower half, lane by lane.
+    ##
+    ## Integers wrap; for floats the tree fixes the rounding, and a padded lane
+    ## holds `-0.0`.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## assert_equal(Simd::[i32, 4]::from_list([1, 2, 3, 4]).reduce_sum(), 10)
+    ## ```
     @intrinsic("simd_reduce_sum")
     pub fn reduce_sum(self) -> T:
         self.halves(0)
 
-    ## The smallest lane, by `simd_min`'s rule, over the tree of `reduce_sum`. A NaN lane never wins, wherever it is; the result is NaN only when every lane is. A padded lane holds `T::MAX` for integers and NaN for floats.
+    ## The smallest lane, by [`Simd.simd_min`]'s rule, over the tree of [`Simd.reduce_sum`]. A NaN lane never wins, wherever it is; the result is NaN only when every lane is. A padded lane holds `T::MAX` for integers and NaN for floats.
     @intrinsic("simd_reduce_min")
     pub fn reduce_min(self) -> T:
         self.halves(1)
 
-    ## The largest lane, by `simd_max`'s rule, over the tree of `reduce_sum`. A padded lane holds `T::MIN` for integers and NaN for floats.
+    ## The largest lane, by [`Simd.simd_max`]'s rule, over the tree of [`Simd.reduce_sum`]. A padded lane holds `T::MIN` for integers and NaN for floats.
     @intrinsic("simd_reduce_max")
     pub fn reduce_max(self) -> T:
         self.halves(2)
@@ -300,7 +461,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             half = half / 2
         v.lane(0)
 
-    ## Lane `i` is lane `indices[i]` of `self`, or zero when that index is `N` or more; a padded lane is never read. Always the dynamic instruction; for bytes and `N` of 16, `lookup16` is the same. Wider lanes turn each index into byte indices first.
+    ## Lane `i` is lane `indices[i]` of `self`, or zero when that index is `N` or more; a padded lane is never read. Always the dynamic instruction; for bytes and `N` of 16, [`lookup16`] is the same. Wider lanes turn each index into byte indices first.
     @intrinsic("simd_swizzle_dyn")
     pub fn swizzle_dyn(self, indices: Simd[u8, N]) -> Simd[T, N]:
         size := Simd::[T, N]::lanes()
@@ -317,7 +478,19 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         from_other := other.swizzle_dyn(indices - Simd::[u8, N]::splat(u8(Simd::[T, N]::lanes())))
         own.cast_mask::[T]().select(self.swizzle_dyn(indices), from_other)
 
-    ## The lanes in reverse order: lane `i` is lane `N - 1 - i`. Its own `VecOp`, whose fixed indices the backend makes from `N`.
+    ## The lanes in reverse order: lane `i` is lane `N - 1 - i`.
+    ##
+    ## Its own `VecOp`, whose fixed indices the backend makes from `N`.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## assert_equal(Simd::[i32, 4]::from_list([1, 2, 3, 4]).reverse().lane(0), 4)
+    ## ```
     @intrinsic("simd_reverse")
     pub fn reverse(self) -> Simd[T, N]:
         last := Simd::[T, N]::lanes() - 1
@@ -326,7 +499,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             out = out.with_lane(i, self.lane(last - i))
         out
 
-    ## The lanes of `self` and `other` alternated: the first `N` of them, then the last `N`. Position `k` is lane `k / 2` of `self` when `k` is even, of `other` when odd. Its own `VecOp`, as `reverse`.
+    ## The lanes of `self` and `other` alternated: the first `N` of them, then the last `N`. Position `k` is lane `k / 2` of `self` when `k` is even, of `other` when odd. Its own `VecOp`, as [`Simd.reverse`].
     @intrinsic("simd_interleave")
     pub fn interleave(self, other: Simd[T, N]) -> (Simd[T, N], Simd[T, N]):
         size := Simd::[T, N]::lanes()
@@ -340,7 +513,23 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             high = other
         (low, high)
 
-    ## Each lane converted to `U`. Integer to narrower integer keeps the low bits; to wider, it sign- or zero-extends by the source type. Float to integer saturates and NaN gives 0. Integer to float, and `f64` to `f32`, round to nearest, ties to even.
+    ## Each lane converted to `U`.
+    ##
+    ## Integer to narrower integer keeps the low bits; to wider, it sign- or
+    ## zero-extends by the source type. Float to integer saturates and NaN
+    ## gives 0. Integer to float, and `f64` to `f32`, round to nearest, ties to
+    ## even.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## wide := Simd::[i32, 4]::from_list([1, 2, 3, 4]).cast::[i64]()
+    ## assert_equal(wide.lane(2), 3)
+    ## ```
     @intrinsic("simd_cast")
     pub fn cast[U < Lane](self) -> Simd[U, N]:
         let out = Simd::[U, N]::splat(U::zero())
@@ -405,7 +594,18 @@ impl[T < Lane, N < const usize] Mask[T, N]:
         Ptr::[T] { address: at + index * size_of::[T]() }.write(mask_lane::[T](value))
         taken::[Mask[T, N]](at)
 
-    ## Lanes `0` to `count - 1` true, the rest false; every lane when `count >= N`.
+    ## Lanes `0` to `count - 1` true, the rest false; every lane when
+    ## `count >= N`.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Mask
+    ##
+    ## assert_equal(Mask::[i32, 4]::first_n(2).to_bitmask(), 3)
+    ## ```
     @intrinsic("simd_first_n")
     pub fn first_n(count: usize) -> Mask[T, N]:
         let out = Mask::[T, N]::splat(false)
@@ -440,7 +640,7 @@ impl[T < Lane, N < const usize] Mask[T, N]:
                 return .Some(i)
         .None
 
-    ## Bit `i` is lane `i`, for every `N`; bits from `N` up are zero. Per 128 bits after the compare: one instruction on Wasm and x86, five on NEON (`and`, three `addp`, a move). For counting and iterating, `count` and `set_lanes` are cheaper on NEON.
+    ## Bit `i` is lane `i`, for every `N`; bits from `N` up are zero. Per 128 bits after the compare: one instruction on Wasm and x86, five on NEON (`and`, three `addp`, a move). For counting and iterating, [`Mask.count`] and [`Mask.set_lanes`] are cheaper on NEON.
     @intrinsic("simd_to_bitmask")
     pub fn to_bitmask(self) -> u64:
         let bits: u64 = 0
@@ -458,12 +658,25 @@ impl[T < Lane, N < const usize] Mask[T, N]:
                 n += 1
         n
 
-    ## The true lanes, in order. On NEON, a mask in one 128-bit register of `K` lanes takes `shrn`, `64 / K` bits per lane, with no bitmask; a wider mask takes `to_bitmask`'s form.
+    ## The true lanes, in order. On NEON, a mask in one 128-bit register of `K` lanes takes `shrn`, `64 / K` bits per lane, with no bitmask; a wider mask takes [`Mask.to_bitmask`]'s form.
     @intrinsic("simd_set_lanes")
     pub fn set_lanes(self) -> MaskLanes:
         MaskLanes { bits: self.to_bitmask(), shift: 0 }
 
     ## Lane `i` of `if_true` where lane `i` is true, else of `if_false`.
+    ##
+    ## # Examples
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.simd.Simd
+    ##
+    ## a := Simd::[i32, 4]::from_list([1, 2, 3, 4])
+    ## b := Simd::[i32, 4]::splat(10)
+    ## chosen := a.simd_gt(Simd::[i32, 4]::splat(2)).select(b, a)
+    ## assert_equal(chosen.reduce_sum(), 1 + 2 + 10 + 10)
+    ## ```
     @intrinsic("simd_select")
     pub fn select(self, if_true: Simd[T, N], if_false: Simd[T, N]) -> Simd[T, N]:
         let out = if_false
@@ -472,7 +685,7 @@ impl[T < Lane, N < const usize] Mask[T, N]:
                 out = out.with_lane(i, if_true.lane(i))
         out
 
-    ## The same lanes as a mask over `U`, for a `select` between `Simd[U, N]` values.
+    ## The same lanes as a mask over `U`, for a [`Mask.select`] between `Simd[U, N]` values.
     @intrinsic("simd_cast_mask")
     pub fn cast_mask[U < Lane](self) -> Mask[U, N]:
         let out = Mask::[U, N]::splat(false)
@@ -482,7 +695,7 @@ impl[T < Lane, N < const usize] Mask[T, N]:
         out
 
 impl[N < const usize] Simd[u8, N]:
-    ## The `N` bytes of `text` from byte `at`. One bounds check, as `load`.
+    ## The `N` bytes of `text` from byte `at`. One bounds check, as [`Simd.load`].
     @intrinsic("simd_load_str")
     pub fn load_str(text: string, at: usize) -> Simd[u8, N]:
         size := text.len()
@@ -493,7 +706,11 @@ impl[N < const usize] Simd[u8, N]:
             out = out.with_lane(i, bytes_at(text, at + i))
         out
 
-    ## The bytes of `text` from byte `at`; a lane past the end is `fill`. Never panics.
+    ## The bytes of `text` from byte `at`; a lane past the end is `fill`.
+    ##
+    ## # Panics
+    ##
+    ## Never panics.
     pub fn load_str_or(text: string, at: usize, fill: u8) -> Simd[u8, N]:
         size := text.len()
         if at <= size && Simd::[u8, N]::lanes() <= size - at:
@@ -539,7 +756,7 @@ impl Simd[u8, 16]:
             out = out.with_lane(i, u16(self.lane(2 * i)) + u16(self.lane(2 * i + 1)))
         out
 
-    ## The low and the high eight lanes, each zero-extended to `i16`: every byte value fits, so no sign is chosen. `i16` because `dot_pairs` takes it.
+    ## The low and the high eight lanes, each zero-extended to `i16`: every byte value fits, so no sign is chosen. `i16` because [`Simd.dot_pairs`] takes it.
     @intrinsic("simd_widen")
     pub fn widen(self) -> (Simd[i16, 8], Simd[i16, 8]):
         let low = Simd::[i16, 8]::splat(0)

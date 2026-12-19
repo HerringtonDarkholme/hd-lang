@@ -12,7 +12,7 @@ pub struct BlockHash[S < BlockState]:
 
 A hash computation over state `S` that takes its input in pieces.
 
-`impl BlockHash`
+`impl[S < Copy & BlockState] BlockHash[S]`
 
 <h3 id="BlockHash.new"><code>pub fn new() -&gt; BlockHash[S]</code></h3>
 

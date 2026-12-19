@@ -1,4 +1,30 @@
-## Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and parse errors.
+## Numbers: arithmetic that states what happens on overflow, bit operations,
+## and floating-point math.
+##
+## Integer arithmetic with `+`, `-` and `*` is checked: overflow panics. When
+## you want something else, say so with the method: `checked_add` returns an
+## option, `wrapping_add` wraps around, `saturating_add` stops at the limit,
+## `overflowing_add` returns the wrapped value and a flag. The same four forms
+## exist for subtraction, multiplication and more. Integers also have bit
+## counts, rotations, byte conversions, integer roots and logarithms, and
+## conversion to and from text in any radix. Floats have `sqrt`, rounding,
+## `powi`, trigonometry and the usual classification tests. The traits [`Num`],
+## [`Integer`], [`Unsigned`] and [`Float`] let generic code accept any such number.
+## `std.num.complex` adds complex numbers. Use `TryFrom` to narrow a number
+## without a panic.
+##
+## Most programs need `checked_*` or `saturating_*` where overflow is possible,
+## `abs_diff`, `pow`, and the float rounding methods.
+##
+## # Examples
+##
+## ```hd
+## assert_equal(200u8.checked_add(100), .None)
+## assert_equal(200u8.saturating_add(100), 255)
+## assert_equal(200u8.wrapping_add(100), 44)
+## assert_equal(2.pow(10), 1024)
+## assert_equal(2.7.floor(), 2.0)
+## ```
 
 # std.num: the numeric traits, integer arithmetic variants, and parsing errors.
 # Overflow is checked by default; the arithmetic methods make the other
@@ -16,7 +42,27 @@ pub use std.num.{complex}
 # only these implementations exist, one per primitive number type
 # (r-trait.num.sealed). `from_i64` is checked (r-trait.num.from-i64-checked):
 # a value the integer type cannot hold panics with integer overflow.
-## The trait every built-in number type implements: ordered, displayable, and closed under `+`, `-`, `*`, `/`, and `%`.
+## The trait every built-in number type implements.
+##
+## Numbers are ordered, copyable, printable and closed under `+`, `-`, `*`, `/`
+## and `%`. Use it as a bound for code that works on any number, with `zero()`,
+## `one()` and `from_i64`. The trait is sealed: only the built-in types
+## implement it.
+##
+## # Examples
+##
+## ```hd
+## use std.num.Num
+##
+## fn sum_all[N < Num](items: &List[N]) -> N:
+##     let mut total = N::zero()
+##     for item in items:
+##         total = total + *item
+##     total
+##
+## assert_equal(sum_all(&[1, 2, 3]), 6)
+## assert_equal(sum_all(&[0.5, 0.25]), 0.75)
+## ```
 pub trait Num < AnyVal & Copy & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self] & Mul[
     Out = Self,
 ] & Div[Out = Self] & Rem[Out = Self]:
@@ -24,8 +70,25 @@ pub trait Num < AnyVal & Copy & PartialOrd & Display & Add[Out = Self] & Sub[Out
     fn one() -> Self
     fn from_i64(n: i64) -> Self
 
-## The trait every built-in integer type implements: `Num` plus a total order, the bitwise operators, and the shifts.
-## `to_u64` and `from_u64` convert to and from `u64`, panicking with `integer-overflow` when the value does not fit.
+## The trait every built-in integer type implements.
+##
+## It adds a total order, bitwise operators, shifts, `max_value()` and
+## `min_value()`.
+##
+## # Panics
+##
+## `to_u64` and `from_u64` convert, and panic with `integer-overflow` when the
+## value does not fit.
+##
+## # Examples
+##
+## ```hd
+## use std.num.Integer
+##
+## assert_equal(u8::max_value(), 255)
+## assert_equal(i8::min_value(), -128)
+## assert_equal(i32::from_u64(7), 7)
+## ```
 pub trait Integer < Num & Ord & BitAnd[Out = Self] & BitOr[Out = Self] & BitXor[Out = Self] & Not[
     Out = Self,
 ] & Shl[u32, Out = Self] & Shr[u32, Out = Self]:
@@ -38,13 +101,29 @@ pub trait Integer < Num & Ord & BitAnd[Out = Self] & BitOr[Out = Self] & BitXor[
     fn to_u64(self) -> u64
     fn from_u64(n: u64) -> Self
 
-## The trait the built-in unsigned integer types implement: `Integer` plus the conversion an index takes.
+## The trait the unsigned integer types implement; it adds [`Unsigned.to_index`], the value as a list index.
+##
+##
 pub trait Unsigned < Integer:
     ## The value as a list index: itself on `usize`, widened from a narrower
     ## type, and `usize`'s greatest value for a `u64` past it, which no list reaches.
     fn to_index(self) -> usize
 
-## Generic math and conversions for the built-in floating-point types.
+## The trait of `f32` and `f64`, for code generic over float width.
+##
+## It carries the common math functions, such as `sqrt`, `sin`, `exp` and
+## `atan2`, so a function over `F < Float` can use them.
+##
+## # Examples
+##
+## ```hd
+## use std.num.Float
+##
+## fn length[F < Float](x: F, y: F) -> F:
+##     (x * x + y * y).sqrt()
+##
+## assert_equal(length(3.0, 4.0), 5.0)
+## ```
 pub trait Float < Num & PartialOrd & Neg[Out = Self]:
     ## The square root, as on the concrete floating-point type.
     fn sqrt(self) -> Self
@@ -320,7 +399,21 @@ impl Float for f64:
     fn to_f64(self) -> f64:
         self
 
-## Why number parsing failed: `Empty`, `InvalidDigit(position)`, or `OutOfRange`.
+## Why text did not read as a number: it was empty, had an invalid digit, or
+## did not fit.
+##
+## `InvalidDigit` carries the position of the first bad character.
+##
+## # Examples
+##
+## ```hd
+## use std.num.{Integer, ParseNumberError}
+##
+## assert_equal(i32::parse_radix("12", 10), .Ok(12))
+## assert_equal(i32::parse_radix("", 10), .Err(ParseNumberError.Empty))
+## assert_equal(i32::parse_radix("1x", 10), .Err(ParseNumberError.InvalidDigit(1)))
+## assert_equal(u8::parse_radix("300", 10), .Err(ParseNumberError.OutOfRange))
+## ```
 @derive(Debug, Eq)
 @error
 pub enum ParseNumberError:
@@ -335,7 +428,20 @@ pub enum ParseNumberError:
 # width by r-trait.target.numeric-family. Generic code has no literals or
 # casts, so the bounds come from `Integer`'s limit methods.
 impl[N < Integer] N:
-    ## The sum, or `.None` when it is out of the type's range.
+    ## Returns the sum, or `.None` when it overflows the type.
+    ##
+    ## Use it when overflow is possible and you want to handle it.
+    ##
+    ## # Panics
+    ##
+    ## Plain `+` panics on overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(200u8.checked_add(50), .Some(250))
+    ## assert_equal(200u8.checked_add(100), .None)
+    ## ```
     pub fn checked_add(self, other: N) -> N?:
         zero := N::zero()
         if other > zero && self > N::max_value() - other:
@@ -344,7 +450,14 @@ impl[N < Integer] N:
             return .None
         .Some(self + other)
 
-    ## The difference, or `.None` when it is out of the type's range.
+    ## Returns the difference, or `.None` when it overflows the type.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(5u8.checked_sub(6), .None)
+    ## assert_equal(5u8.checked_sub(5), .Some(0))
+    ## ```
     pub fn checked_sub(self, other: N) -> N?:
         zero := N::zero()
         if other > zero && self < N::min_value() + other:
@@ -353,7 +466,14 @@ impl[N < Integer] N:
             return .None
         .Some(self - other)
 
-    ## The product, or `.None` when it is out of the type's range.
+    ## Returns the product, or `.None` when it overflows the type.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(100u8.checked_mul(3), .None)
+    ## assert_equal(100u8.checked_mul(2), .Some(200))
+    ## ```
     pub fn checked_mul(self, other: N) -> N?:
         zero := N::zero()
         if self == zero || other == zero:
@@ -367,7 +487,19 @@ impl[N < Integer] N:
             overflows = if other > zero: self < lowest / other else: other < highest / self
         if overflows: .None else: .Some(self * other)
 
-    ## The quotient, or `.None` for a zero divisor or the one overflowing case.
+    ## Returns the quotient, or `.None` for a zero divisor or an overflowing
+    ## division.
+    ##
+    ## # Panics
+    ##
+    ## Plain `/` panics on a zero divisor.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(10.checked_div(0), .None)
+    ## assert_equal(10.checked_div(3), .Some(3))
+    ## ```
     pub fn checked_div(self, other: N) -> N?:
         zero := N::zero()
         if other == zero:
@@ -378,46 +510,101 @@ impl[N < Integer] N:
             return .None
         .Some(self / other)
 
-    ## The sum, wrapping around the type's range.
+    ## Returns the sum, wrapping around at the type's limits.
+    ##
+    ## Use it for hashes and counters where wrap-around is the intent.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(200u8.wrapping_add(100), 44)
+    ## ```
     @intrinsic("int_wrapping_add")
     pub fn wrapping_add(self, other: N) -> N:
         panic("intrinsic")
 
-    ## The difference, wrapping around the type's range.
+    ## Returns the difference, wrapping around at the type's limits.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0u8.wrapping_sub(1), 255)
+    ## ```
     @intrinsic("int_wrapping_sub")
     pub fn wrapping_sub(self, other: N) -> N:
         panic("intrinsic")
 
-    ## The product, wrapping around the type's range.
+    ## Returns the product, wrapping around at the type's limits.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(200u8.wrapping_mul(2), 144)
+    ## ```
     @intrinsic("int_wrapping_mul")
     pub fn wrapping_mul(self, other: N) -> N:
         panic("intrinsic")
 
-    ## The sum, capped at the type's largest or smallest value.
+    ## Returns the sum, stopping at the type's greatest or least value instead
+    ## of overflowing.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(200u8.saturating_add(100), 255)
+    ## assert_equal(i8::min_value().saturating_add(-1), -128)
+    ## ```
     pub fn saturating_add(self, other: N) -> N:
         match self.checked_add(other):
             .Some(sum) => sum
             .None =>
                 if other > N::zero(): N::max_value() else: N::min_value()
 
-    ## The difference, capped at the type's largest or smallest value.
+    ## Returns the difference, stopping at the type's limit instead of
+    ## overflowing.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(5u8.saturating_sub(10), 0)
+    ## ```
     pub fn saturating_sub(self, other: N) -> N:
         match self.checked_sub(other):
             .Some(difference) => difference
             .None =>
                 if other > N::zero(): N::min_value() else: N::max_value()
 
-    ## The number of one bits in the value.
+    ## Returns the number of 1 bits.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(u8(0b1011).count_ones(), 3)
+    ## ```
     @intrinsic("int_count_ones")
     pub fn count_ones(self) -> u32:
         panic("intrinsic")
 
-    ## The number of zero bits before the value's first one bit.
+    ## Returns the number of 0 bits before the first 1, from the top.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1u32.leading_zeros(), 31)
+    ## ```
     @intrinsic("int_leading_zeros")
     pub fn leading_zeros(self) -> u32:
         panic("intrinsic")
 
-    ## The number of zero bits after the value's last one bit, or its width for zero.
+    ## Returns the number of 0 bits after the last 1, from the bottom.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(8u32.trailing_zeros(), 3)
+    ## ```
     @intrinsic("int_trailing_zeros")
     pub fn trailing_zeros(self) -> u32:
         panic("intrinsic")
@@ -425,12 +612,27 @@ impl[N < Integer] N:
 # Rotation moves the fixed-width bits, including a signed value's sign
 # bit, with the count modulo the declared width (r-std-num.rotate.left).
 impl[N < Integer] N:
-    ## The bits rotated `count` places toward the most significant bit.
+    ## Shifts the bits left by `count`, moving those that fall off back in at
+    ## the bottom.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1u8.rotate_left(3), 8)
+    ## assert_equal(128u8.rotate_left(1), 1)
+    ## ```
     @intrinsic("int_rotate_left")
     pub fn rotate_left(self, count: u32) -> N:
         panic("intrinsic")
 
-    ## The bits rotated `count` places toward the least significant bit.
+    ## Shifts the bits right by `count`, moving those that fall off back in at
+    ## the top.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1u8.rotate_right(1), 128)
+    ## ```
     @intrinsic("int_rotate_right")
     pub fn rotate_right(self, count: u32) -> N:
         panic("intrinsic")
@@ -440,7 +642,17 @@ impl[N < Integer] N:
 # is squared only while exponent bits remain, so a squaring past the last
 # needed one never overflows on its own (r-std-num.pow.overflow).
 impl[N < Integer] N:
-    ## The value raised to the power `exp`; `exp` of 0 gives 1.
+    ## Raises the number to the power `exp`.
+    ##
+    ## # Panics
+    ##
+    ## Panics when the result overflows; use `checked_pow` to handle that.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.pow(10), 1024)
+    ## ```
     pub fn pow(self, exp: u32) -> N:
         let result = N::one()
         let base = self
@@ -460,15 +672,39 @@ impl[N < Integer] N:
 # operands' signs, as Hacker's Delight section 2-13 does, where a sign test
 # suffices; a product, which has no such test, takes `checked_mul`'s bound.
 impl[N < Integer] N:
-    ## The negation, or `.None` when it is out of the type's range.
+    ## Returns the negation, or `.None` when it overflows, as for the least
+    ## signed value.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().checked_neg(), .None)
+    ## assert_equal(5i32.checked_neg(), .Some(-5))
+    ## ```
     pub fn checked_neg(self) -> N?:
         N::zero().checked_sub(self)
 
-    ## The remainder, or `.None` for a zero divisor.
+    ## Returns the remainder, or `.None` for a zero divisor or overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(10.checked_rem(0), .None)
+    ## assert_equal(10.checked_rem(3), .Some(1))
+    ## ```
     pub fn checked_rem(self, other: N) -> N?:
         if other == N::zero(): .None else: .Some(self % other)
 
-    ## The value raised to the power `exp`, or `.None` when it is out of the type's range.
+    ## Returns the power, or `.None` when it overflows.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2u8.checked_pow(8), .None)
+    ## assert_equal(2u8.checked_pow(7), .Some(128))
+    ## ```
     pub fn checked_pow(self, exp: u32) -> N?:
         let result = N::one()
         let base = self
@@ -481,11 +717,26 @@ impl[N < Integer] N:
                 base = base.checked_mul(base)?
         .Some(result)
 
-    ## The value shifted left by `count`, or `.None` when `count` is not below the bit width.
+    ## Returns the left shift, or `.None` when `count` is not less than the bit
+    ## width.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1u8.checked_shl(8), .None)
+    ## assert_equal(1u8.checked_shl(3), .Some(8))
+    ## ```
     pub fn checked_shl(self, count: u32) -> N?:
         if count < int_bits::[N](): .Some(self << count) else: .None
 
-    ## The product, capped at the type's largest or smallest value.
+    ## Returns the product, stopping at the type's limit instead of
+    ## overflowing.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(100u8.saturating_mul(3), 255)
+    ## ```
     pub fn saturating_mul(self, other: N) -> N:
         match self.checked_mul(other):
             .Some(product) => product
@@ -493,7 +744,14 @@ impl[N < Integer] N:
                 zero := N::zero()
                 if (self < zero) != (other < zero): N::min_value() else: N::max_value()
 
-    ## The wrapped sum, and whether it wrapped.
+    ## Returns the wrapped sum and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(200u8.overflowing_add(100), (44, true))
+    ## assert_equal(1u8.overflowing_add(1), (2, false))
+    ## ```
     pub fn overflowing_add(self, other: N) -> (N, bool):
         sum := self.wrapping_add(other)
         # Signed: both operands differ in sign from the sum. Unsigned: a carry.
@@ -502,7 +760,13 @@ impl[N < Integer] N:
         else:
             (sum, sum < self)
 
-    ## The wrapped difference, and whether it wrapped.
+    ## Returns the wrapped difference and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0u8.overflowing_sub(1), (255, true))
+    ## ```
     pub fn overflowing_sub(self, other: N) -> (N, bool):
         difference := self.wrapping_sub(other)
         # Signed: the operands differ in sign, and the result has the subtrahend's.
@@ -511,36 +775,82 @@ impl[N < Integer] N:
         else:
             (difference, self < other)
 
-    ## The wrapped product, and whether it wrapped.
+    ## Returns the wrapped product and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(100u8.overflowing_mul(3), (44, true))
+    ## ```
     pub fn overflowing_mul(self, other: N) -> (N, bool):
         match self.checked_mul(other):
             .Some(product) => (product, false)
             .None => (self.wrapping_mul(other), true)
 
-    ## The wrapped quotient, and whether it wrapped; a zero divisor panics as `/` does.
+    ## Returns the quotient and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(10.overflowing_div(3), (3, false))
+    ## ```
     pub fn overflowing_div(self, other: N) -> (N, bool):
         if division_overflows(self, other): (self, true) else: (self / other, false)
 
-    ## The remainder, and `false`; a zero divisor panics as `%` does.
+    ## Returns the remainder and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(10.overflowing_rem(3), (1, false))
+    ## ```
     pub fn overflowing_rem(self, other: N) -> (N, bool):
         (self % other, false)
 
-    ## The wrapped negation, and whether it wrapped.
+    ## Returns the wrapped negation and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().overflowing_neg(), (-128, true))
+    ## ```
     pub fn overflowing_neg(self) -> (N, bool):
         negated := N::zero().wrapping_sub(self)
         if int_signed::[N](): (negated, self == N::min_value()) else: (negated, self != N::zero())
 
-    ## The value shifted left by `count` modulo the bit width, and whether `count` reached the width.
+    ## Returns the shifted value, with the count taken modulo the width, and
+    ## whether the count was too large.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1u8.overflowing_shl(9), (2, true))
+    ## ```
     pub fn overflowing_shl(self, count: u32) -> (N, bool):
         bits := int_bits::[N]()
         (self << (count % bits), count >= bits)
 
-    ## The value shifted right by `count` modulo the bit width, and whether `count` reached the width.
+    ## Returns the shifted value, with the count taken modulo the width, and
+    ## whether the count was too large.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(8u8.overflowing_shr(9), (4, true))
+    ## ```
     pub fn overflowing_shr(self, count: u32) -> (N, bool):
         bits := int_bits::[N]()
         (self >> (count % bits), count >= bits)
 
-    ## The value raised to the power `exp`, wrapped, and whether any step wrapped.
+    ## Returns the wrapped power and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2u8.overflowing_pow(8), (0, true))
+    ## ```
     pub fn overflowing_pow(self, exp: u32) -> (N, bool):
         let result = N::one()
         let base = self
@@ -558,11 +868,23 @@ impl[N < Integer] N:
                 wrapped = wrapped || square._1
         (result, wrapped)
 
-    ## The wrapped Euclidean quotient, and whether it wrapped.
+    ## Returns the Euclidean quotient and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-7).overflowing_div_euclid(2), (-4, false))
+    ## ```
     pub fn overflowing_div_euclid(self, other: N) -> (N, bool):
         if division_overflows(self, other): (self, true) else: (self.div_euclid(other), false)
 
-    ## The Euclidean remainder, and `false`.
+    ## Returns the Euclidean remainder and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-7).overflowing_rem_euclid(2), (1, false))
+    ## ```
     pub fn overflowing_rem_euclid(self, other: N) -> (N, bool):
         (self.rem_euclid(other), false)
 
@@ -573,19 +895,43 @@ impl[N < Integer] N:
 # step exchanges adjacent fields under one mask. Each mask is a u64 pattern
 # whose top bit is clear, cut to `N`'s width, so it fits a signed `N` too.
 impl[N < Integer] N:
-    ## The number of zero bits in the value.
+    ## Returns the number of 0 bits.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(u8(0b1011).count_zeros(), 5)
+    ## ```
     pub fn count_zeros(self) -> u32:
         int_bits::[N]() - self.count_ones()
 
-    ## The number of one bits before the value's first zero bit.
+    ## Returns the number of 1 bits before the first 0, from the top.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(u8(0b1110_0000).leading_ones(), 3)
+    ## ```
     pub fn leading_ones(self) -> u32:
         (~self).leading_zeros()
 
-    ## The number of one bits after the value's last zero bit.
+    ## Returns the number of 1 bits after the last 0, from the bottom.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(7u8.trailing_ones(), 3)
+    ## ```
     pub fn trailing_ones(self) -> u32:
         (~self).trailing_zeros()
 
-    ## The value with its bytes in reverse order.
+    ## Reverses the order of the bytes.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(u16(0x1234).swap_bytes(), u16(0x3412))
+    ## ```
     pub fn swap_bytes(self) -> N:
         bits := int_bits::[N]()
         let value = self
@@ -600,7 +946,13 @@ impl[N < Integer] N:
             value = ((value >> 32) & mask) | ((value & mask) << 32)
         value
 
-    ## The value with its bits in reverse order.
+    ## Reverses the order of the bits.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1u8.reverse_bits(), 128)
+    ## ```
     pub fn reverse_bits(self) -> N:
         let value = self
         pairs := int_mask::[N](0x5555555555555555)
@@ -611,7 +963,13 @@ impl[N < Integer] N:
         value = ((value >> 4) & nibbles) | ((value & nibbles) << 4)
         value.swap_bytes()
 
-    ## The value's two's-complement bytes, least significant first.
+    ## Returns the bytes in little-endian order, least significant first.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1u32.to_le_bytes(), [1u8, 0, 0, 0])
+    ## ```
     pub fn to_le_bytes(self) -> List[u8]:
         pattern := int_pattern(self)
         count := int_bits::[N]() / 8
@@ -623,7 +981,13 @@ impl[N < Integer] N:
             index = index + 1
         out
 
-    ## The value's two's-complement bytes, most significant first.
+    ## Returns the bytes in big-endian order, most significant first.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1u32.to_be_bytes(), [0u8, 0, 0, 1])
+    ## ```
     pub fn to_be_bytes(self) -> List[u8]:
         pattern := int_pattern(self)
         let index = int_bits::[N]() / 8
@@ -634,7 +998,17 @@ impl[N < Integer] N:
             out.push(u8(pattern >> (8 * index)))
         out
 
-    ## The integer whose two's-complement bytes, least significant first, are `bytes`.
+    ## Reads a number from little-endian bytes.
+    ##
+    ## # Panics
+    ##
+    ## Panics when the list is not the type's byte width.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(u32::from_le_bytes([1u8, 0, 0, 0]), 1)
+    ## ```
     pub fn from_le_bytes(bytes: List[u8]) -> N:
         count := int_bits::[N]() / 8
         if bytes.len() != usize(count):
@@ -646,7 +1020,17 @@ impl[N < Integer] N:
             pattern = (pattern << 8) | u64(bytes[index])
         int_from_pattern(pattern)
 
-    ## The integer whose two's-complement bytes, most significant first, are `bytes`.
+    ## Reads a number from big-endian bytes.
+    ##
+    ## # Panics
+    ##
+    ## Panics when the list is not the type's byte width.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(u32::from_be_bytes([0u8, 0, 0, 1]), 1)
+    ## ```
     pub fn from_be_bytes(bytes: List[u8]) -> N:
         count := int_bits::[N]() / 8
         if bytes.len() != usize(count):
@@ -663,13 +1047,33 @@ impl[N < Integer] N:
 # correctly rounded `f64` square root, within one of the answer for every
 # `u64`, and corrects it with divisions that cannot overflow.
 impl[N < Integer] N:
-    ## The base-2 logarithm, rounded down; a value that is not positive panics.
+    ## Returns the base-2 logarithm, rounded down.
+    ##
+    ## # Panics
+    ##
+    ## Panics when the number is not positive.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1000.ilog2(), 9)
+    ## ```
     pub fn ilog2(self) -> u32:
         if self <= N::zero():
             panic("ilog2: the value must be positive")
         int_bits::[N]() - 1 - self.leading_zeros()
 
-    ## The base-10 logarithm, rounded down; a value that is not positive panics.
+    ## Returns the base-10 logarithm, rounded down.
+    ##
+    ## # Panics
+    ##
+    ## Panics when the number is not positive.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1000.ilog10(), 3)
+    ## ```
     pub fn ilog10(self) -> u32:
         if self <= N::zero():
             panic("ilog10: the value must be positive")
@@ -677,7 +1081,17 @@ impl[N < Integer] N:
         guess := ((64 - value.leading_zeros()) * 1233) >> 12
         if value < power_of_ten(guess): guess - 1 else: guess
 
-    ## The square root, rounded down; a negative value panics.
+    ## Returns the integer square root, rounded down.
+    ##
+    ## # Panics
+    ##
+    ## Panics when the number is negative.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(10.isqrt(), 3)
+    ## ```
     pub fn isqrt(self) -> N:
         if self < N::zero():
             panic("isqrt: the value must not be negative")
@@ -689,7 +1103,13 @@ impl[N < Integer] N:
             root = root + 1
         N::from_u64(root)
 
-    ## The quotient rounded toward positive infinity; a zero divisor panics as `/` does.
+    ## Returns the quotient rounded up.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(7.div_ceil(2), 4)
+    ## ```
     pub fn div_ceil(self, other: N) -> N:
         quotient := self / other
         remainder := self % other
@@ -700,7 +1120,14 @@ impl[N < Integer] N:
         else:
             quotient
 
-    ## The Euclidean quotient: the `q` with `self == q * other + r` and `0 <= r < |other|`.
+    ## Returns the quotient rounded so the remainder is never negative.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-7).div_euclid(2), -4)
+    ## assert_equal(7.div_euclid(2), 3)
+    ## ```
     pub fn div_euclid(self, other: N) -> N:
         quotient := self / other
         zero := N::zero()
@@ -708,7 +1135,14 @@ impl[N < Integer] N:
             return quotient
         if other > zero: quotient - N::one() else: quotient + N::one()
 
-    ## The Euclidean remainder, never negative; a zero divisor panics as `%` does.
+    ## Returns the remainder, never negative; use it for wrapping an index.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-7).rem_euclid(2), 1)
+    ## assert_equal(7.rem_euclid(2), 1)
+    ## ```
     pub fn rem_euclid(self, other: N) -> N:
         remainder := self % other
         if remainder >= N::zero():
@@ -716,7 +1150,14 @@ impl[N < Integer] N:
         # A negative remainder is above `-|other|`, so neither step overflows.
         if other < N::zero(): remainder - other else: remainder + other
 
-    ## The average of the two values, rounded toward zero, without overflow.
+    ## Returns the average, rounded down, without overflowing.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(10.midpoint(20), 15)
+    ## assert_equal(250u8.midpoint(254), 252)
+    ## ```
     pub fn midpoint(self, other: N) -> N:
         # Hacker's Delight section 2-5: the floor of the average.
         floor := ((self ^ other) >> 1) + (self & other)
@@ -791,7 +1232,15 @@ fn power_of_ten(exp: u32) -> u64:
 # so the minimum value needs no negation of the whole. Generic code has no
 # casts, so `digit_byte` reads a remainder (0 to 35) bit by bit.
 impl[N < Integer] N:
-    ## The value's digits in `radix` (2 to 36), lowercase, with a leading `-` when negative.
+    ## Returns the number as text in base `radix`, from 2 to 36, with lowercase
+    ## digits.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(255.to_radix(16), "ff")
+    ## assert_equal(5.to_radix(2), "101")
+    ## ```
     pub fn to_radix(self, radix: u32) -> string:
         if radix < 2 || radix > 36:
             panic("to_radix: the radix must be 2 to 36")
@@ -815,7 +1264,19 @@ impl[N < Integer] N:
             out.push(reversed[index])
         string_from_bytes(out)
 
-    ## Reads `text` as an integer in `radix` (2 to 36), or the first error.
+    ## Reads a number from text in base `radix`, from 2 to 36.
+    ##
+    ## # Errors
+    ##
+    ## Returns a [`ParseNumberError`] for empty text, an invalid digit, or a
+    ## value out of range.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(i32::parse_radix("ff", 16), .Ok(255))
+    ## assert(i32::parse_radix("zz", 10).is_err())
+    ## ```
     pub fn parse_radix(text: string, radix: u32) -> Result[N, ParseNumberError]:
         if radix < 2 || radix > 36:
             panic("parse_radix: the radix must be 2 to 36")
@@ -877,24 +1338,64 @@ fn byte_digit(byte: u8) -> u32:
 # `Integer` cannot name, so each width declares it. A narrow signed
 # difference is exact in `i64`, and the cast keeps the distance.
 impl i8:
-    ## The absolute difference of the two values.
+    ## Returns the distance between two numbers, as an unsigned type so it
+    ## cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(3i32.abs_diff(10), 7u32)
+    ## assert_equal(i8::min_value().abs_diff(127), 255u8)
+    ## ```
     pub fn abs_diff(self, other: i8) -> u8:
         if self > other: u8(i64(self) - i64(other)) else: u8(i64(other) - i64(self))
 
 impl i16:
-    ## The absolute difference of the two values.
+    ## Returns the distance between two numbers, as an unsigned type so it
+    ## cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(3i32.abs_diff(10), 7u32)
+    ## assert_equal(i8::min_value().abs_diff(127), 255u8)
+    ## ```
     pub fn abs_diff(self, other: i16) -> u16:
         if self > other: u16(i64(self) - i64(other)) else: u16(i64(other) - i64(self))
 
 impl i32:
-    ## The absolute difference of the two values.
+    ## Returns the distance between two numbers, as an unsigned type so it
+    ## cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(3i32.abs_diff(10), 7u32)
+    ## assert_equal(i8::min_value().abs_diff(127), 255u8)
+    ## ```
     pub fn abs_diff(self, other: i32) -> u32:
         if self > other: u32(i64(self) - i64(other)) else: u32(i64(other) - i64(self))
 
 # Operands of one sign subtract exactly. Otherwise the distance is
 # `high + (-(low + 1)) + 1`, and each part fits in `u64`.
 impl i64:
-    ## The absolute difference of the two values.
+    ## Returns the distance between two numbers, as an unsigned type so it
+    ## cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(3i32.abs_diff(10), 7u32)
+    ## assert_equal(i8::min_value().abs_diff(127), 255u8)
+    ## ```
     pub fn abs_diff(self, other: i64) -> u64:
         high := if self > other: self else: other
         low := if self > other: other else: self
@@ -904,229 +1405,622 @@ impl i64:
 
 # `abs` is `-self` for a negative value, so the minimum overflows as `Neg` does.
 impl i8:
-    ## The absolute value; the minimum value overflows as `-self` does.
+    ## Returns the absolute value.
+    ##
+    ## For floats, `-0.0` gives `0.0` and NaN stays NaN.
+    ##
+    ## # Panics
+    ##
+    ## For integers it panics on the least value, which has no positive form;
+    ## use [`i8.checked_abs`] or [`i8.unsigned_abs`] there.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-5i32).abs(), 5)
+    ## ```
     pub fn abs(self) -> i8:
         if self < 0: -self else: self
 
 impl i16:
-    ## The absolute value; the minimum value overflows as `-self` does.
+    ## Returns the absolute value.
+    ##
+    ## For floats, `-0.0` gives `0.0` and NaN stays NaN.
+    ##
+    ## # Panics
+    ##
+    ## For integers it panics on the least value, which has no positive form;
+    ## use [`i16.checked_abs`] or [`i16.unsigned_abs`] there.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-5i32).abs(), 5)
+    ## ```
     pub fn abs(self) -> i16:
         if self < 0: -self else: self
 
 impl i32:
-    ## The absolute value; the minimum value overflows as `-self` does.
+    ## Returns the absolute value.
+    ##
+    ## For floats, `-0.0` gives `0.0` and NaN stays NaN.
+    ##
+    ## # Panics
+    ##
+    ## For integers it panics on the least value, which has no positive form;
+    ## use [`i32.checked_abs`] or [`i32.unsigned_abs`] there.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-5i32).abs(), 5)
+    ## ```
     pub fn abs(self) -> i32:
         if self < 0: -self else: self
 
 impl i64:
-    ## The absolute value; the minimum value overflows as `-self` does.
+    ## Returns the absolute value.
+    ##
+    ## For floats, `-0.0` gives `0.0` and NaN stays NaN.
+    ##
+    ## # Panics
+    ##
+    ## For integers it panics on the least value, which has no positive form;
+    ## use [`i64.checked_abs`] or [`i64.unsigned_abs`] there.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-5i32).abs(), 5)
+    ## ```
     pub fn abs(self) -> i64:
         if self < 0: -self else: self
 
 impl u8:
-    ## The exact product, as (low, high) words of this width.
+    ## Returns the product as a low and a high half, so it cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3u8.widening_mul(100), (44, 1))
+    ## ```
     @inline(.Always)
     pub fn widening_mul(self, other: u8) -> (u8, u8):
         # Both inputs fit 8 bits, so the product fits u16 exactly.
         product := u16(self).wrapping_mul(u16(other))
         (u8(product), u8(product >> 8))
 
-    ## The absolute difference of the two values.
+    ## Returns the distance between two numbers, as an unsigned type so it
+    ## cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(3i32.abs_diff(10), 7u32)
+    ## assert_equal(i8::min_value().abs_diff(127), 255u8)
+    ## ```
     pub fn abs_diff(self, other: u8) -> u8:
         if self > other: self - other else: other - self
 
 impl u16:
-    ## The exact product, as (low, high) words of this width.
+    ## Returns the product as a low and a high half, so it cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3u8.widening_mul(100), (44, 1))
+    ## ```
     @inline(.Always)
     pub fn widening_mul(self, other: u16) -> (u16, u16):
         # Both inputs fit 16 bits, so the product fits u32 exactly.
         product := u32(self).wrapping_mul(u32(other))
         (u16(product), u16(product >> 16))
 
-    ## The absolute difference of the two values.
+    ## Returns the distance between two numbers, as an unsigned type so it
+    ## cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(3i32.abs_diff(10), 7u32)
+    ## assert_equal(i8::min_value().abs_diff(127), 255u8)
+    ## ```
     pub fn abs_diff(self, other: u16) -> u16:
         if self > other: self - other else: other - self
 
 impl u32:
-    ## The exact product, as (low, high) words of this width.
+    ## Returns the product as a low and a high half, so it cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3u8.widening_mul(100), (44, 1))
+    ## ```
     @inline(.Always)
     pub fn widening_mul(self, other: u32) -> (u32, u32):
         # Both inputs fit 32 bits, so the product fits u64 exactly.
         product := u64(self).wrapping_mul(u64(other))
         (u32(product), u32(product >> 32))
 
-    ## The absolute difference of the two values.
+    ## Returns the distance between two numbers, as an unsigned type so it
+    ## cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(3i32.abs_diff(10), 7u32)
+    ## assert_equal(i8::min_value().abs_diff(127), 255u8)
+    ## ```
     pub fn abs_diff(self, other: u32) -> u32:
         if self > other: self - other else: other - self
 
 impl usize:
-    ## The exact product, as (low, high) words of this width.
+    ## Returns the product as a low and a high half, so it cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3u8.widening_mul(100), (44, 1))
+    ## ```
     @inline(.Always)
     pub fn widening_mul(self, other: usize) -> (usize, usize):
         # Both inputs fit 32 bits, so the product fits u64 exactly.
         product := u64(self).wrapping_mul(u64(other))
         (usize(product), usize(product >> 32))
 
-    ## The absolute difference of the two values.
+    ## Returns the distance between two numbers, as an unsigned type so it
+    ## cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(3i32.abs_diff(10), 7u32)
+    ## assert_equal(i8::min_value().abs_diff(127), 255u8)
+    ## ```
     pub fn abs_diff(self, other: usize) -> usize:
         if self > other: self - other else: other - self
 
 impl u64:
-    ## The exact product, as (low, high) words of this width.
+    ## Returns the product as a low and a high half, so it cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3u8.widening_mul(100), (44, 1))
+    ## ```
     @intrinsic("int_widening_mul")
     pub fn widening_mul(self, other: u64) -> (u64, u64):
         panic("intrinsic")
 
-    ## The absolute difference of the two values.
+    ## Returns the distance between two numbers, as an unsigned type so it
+    ## cannot overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(3i32.abs_diff(10), 7u32)
+    ## assert_equal(i8::min_value().abs_diff(127), 255u8)
+    ## ```
     pub fn abs_diff(self, other: u64) -> u64:
         if self > other: self - other else: other - self
 
 # The sign methods exist on the signed types only (r-std-num.sign.widths),
 # as `abs` does, so each width declares them over one generic body.
 impl i8:
-    ## The absolute value, or `.None` for the minimum value.
+    ## Returns the absolute value, or `.None` for the least value, which has no
+    ## positive form.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().checked_abs(), .None)
+    ## assert_equal((-5i32).checked_abs(), .Some(5))
+    ## ```
     pub fn checked_abs(self) -> i8?:
         if self < 0: self.checked_neg() else: .Some(self)
 
-    ## The wrapped absolute value, and whether it wrapped.
+    ## Returns the absolute value, wrapped, and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().overflowing_abs(), (-128, true))
+    ## ```
     pub fn overflowing_abs(self) -> (i8, bool):
         if self < 0: self.overflowing_neg() else: (self, false)
 
-    ## -1, 0 or 1, as the value is negative, zero or positive.
+    ## Returns -1, 0 or 1 by the sign.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).signum(), -1)
+    ## assert_equal(0i32.signum(), 0)
+    ## ```
     pub fn signum(self) -> i8:
         if self > 0: 1 else if self < 0: -1 else: 0
 
-    ## Whether the value is below zero.
+    ## Tells whether the number is below zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert((-1i32).is_negative())
+    ## ```
     pub fn is_negative(self) -> bool:
         self < 0
 
-    ## Whether the value is above zero.
+    ## Tells whether the number is above zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(1i32.is_positive())
+    ## ```
     pub fn is_positive(self) -> bool:
         self > 0
 
-    ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+    ## Returns the absolute value as the unsigned type, so the least value does
+    ## not overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).unsigned_abs(), 3u32)
+    ## ```
     pub fn unsigned_abs(self) -> u8:
         self.abs_diff(0)
 
 impl i16:
-    ## The absolute value, or `.None` for the minimum value.
+    ## Returns the absolute value, or `.None` for the least value, which has no
+    ## positive form.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().checked_abs(), .None)
+    ## assert_equal((-5i32).checked_abs(), .Some(5))
+    ## ```
     pub fn checked_abs(self) -> i16?:
         if self < 0: self.checked_neg() else: .Some(self)
 
-    ## The wrapped absolute value, and whether it wrapped.
+    ## Returns the absolute value, wrapped, and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().overflowing_abs(), (-128, true))
+    ## ```
     pub fn overflowing_abs(self) -> (i16, bool):
         if self < 0: self.overflowing_neg() else: (self, false)
 
-    ## -1, 0 or 1, as the value is negative, zero or positive.
+    ## Returns -1, 0 or 1 by the sign.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).signum(), -1)
+    ## assert_equal(0i32.signum(), 0)
+    ## ```
     pub fn signum(self) -> i16:
         if self > 0: 1 else if self < 0: -1 else: 0
 
-    ## Whether the value is below zero.
+    ## Tells whether the number is below zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert((-1i32).is_negative())
+    ## ```
     pub fn is_negative(self) -> bool:
         self < 0
 
-    ## Whether the value is above zero.
+    ## Tells whether the number is above zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(1i32.is_positive())
+    ## ```
     pub fn is_positive(self) -> bool:
         self > 0
 
-    ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+    ## Returns the absolute value as the unsigned type, so the least value does
+    ## not overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).unsigned_abs(), 3u32)
+    ## ```
     pub fn unsigned_abs(self) -> u16:
         self.abs_diff(0)
 
 impl i32:
-    ## The absolute value, or `.None` for the minimum value.
+    ## Returns the absolute value, or `.None` for the least value, which has no
+    ## positive form.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().checked_abs(), .None)
+    ## assert_equal((-5i32).checked_abs(), .Some(5))
+    ## ```
     pub fn checked_abs(self) -> i32?:
         if self < 0: self.checked_neg() else: .Some(self)
 
-    ## The wrapped absolute value, and whether it wrapped.
+    ## Returns the absolute value, wrapped, and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().overflowing_abs(), (-128, true))
+    ## ```
     pub fn overflowing_abs(self) -> (i32, bool):
         if self < 0: self.overflowing_neg() else: (self, false)
 
-    ## -1, 0 or 1, as the value is negative, zero or positive.
+    ## Returns -1, 0 or 1 by the sign.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).signum(), -1)
+    ## assert_equal(0i32.signum(), 0)
+    ## ```
     pub fn signum(self) -> i32:
         if self > 0: 1 else if self < 0: -1 else: 0
 
-    ## Whether the value is below zero.
+    ## Tells whether the number is below zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert((-1i32).is_negative())
+    ## ```
     pub fn is_negative(self) -> bool:
         self < 0
 
-    ## Whether the value is above zero.
+    ## Tells whether the number is above zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(1i32.is_positive())
+    ## ```
     pub fn is_positive(self) -> bool:
         self > 0
 
-    ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+    ## Returns the absolute value as the unsigned type, so the least value does
+    ## not overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).unsigned_abs(), 3u32)
+    ## ```
     pub fn unsigned_abs(self) -> u32:
         self.abs_diff(0)
 
 impl i64:
-    ## The absolute value, or `.None` for the minimum value.
+    ## Returns the absolute value, or `.None` for the least value, which has no
+    ## positive form.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().checked_abs(), .None)
+    ## assert_equal((-5i32).checked_abs(), .Some(5))
+    ## ```
     pub fn checked_abs(self) -> i64?:
         if self < 0: self.checked_neg() else: .Some(self)
 
-    ## The wrapped absolute value, and whether it wrapped.
+    ## Returns the absolute value, wrapped, and whether it overflowed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.Integer
+    ##
+    ## assert_equal(i8::min_value().overflowing_abs(), (-128, true))
+    ## ```
     pub fn overflowing_abs(self) -> (i64, bool):
         if self < 0: self.overflowing_neg() else: (self, false)
 
-    ## -1, 0 or 1, as the value is negative, zero or positive.
+    ## Returns -1, 0 or 1 by the sign.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).signum(), -1)
+    ## assert_equal(0i32.signum(), 0)
+    ## ```
     pub fn signum(self) -> i64:
         if self > 0: 1 else if self < 0: -1 else: 0
 
-    ## Whether the value is below zero.
+    ## Tells whether the number is below zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert((-1i32).is_negative())
+    ## ```
     pub fn is_negative(self) -> bool:
         self < 0
 
-    ## Whether the value is above zero.
+    ## Tells whether the number is above zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(1i32.is_positive())
+    ## ```
     pub fn is_positive(self) -> bool:
         self > 0
 
-    ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+    ## Returns the absolute value as the unsigned type, so the least value does
+    ## not overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).unsigned_abs(), 3u32)
+    ## ```
     pub fn unsigned_abs(self) -> u64:
         self.abs_diff(0)
 
 # The power-of-two methods exist on the unsigned types only
 # (r-std-num.power-of-two.widths), as in Rust.
 impl u8:
-    ## Whether the value is a power of two: exactly one bit set.
+    ## Tells whether exactly one bit is set.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(8u32.is_power_of_two())
+    ## assert(!6u32.is_power_of_two())
+    ## ```
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
-    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## Returns the smallest power of two that is at least the number.
+    ##
+    ## # Panics
+    ##
+    ## Panics when it would overflow the type.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(5u8.next_power_of_two(), 8)
+    ## ```
     pub fn next_power_of_two(self) -> u8:
         next_power_of_two(self)
 
 impl u16:
-    ## Whether the value is a power of two: exactly one bit set.
+    ## Tells whether exactly one bit is set.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(8u32.is_power_of_two())
+    ## assert(!6u32.is_power_of_two())
+    ## ```
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
-    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## Returns the smallest power of two that is at least the number.
+    ##
+    ## # Panics
+    ##
+    ## Panics when it would overflow the type.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(5u8.next_power_of_two(), 8)
+    ## ```
     pub fn next_power_of_two(self) -> u16:
         next_power_of_two(self)
 
 impl u32:
-    ## Whether the value is a power of two: exactly one bit set.
+    ## Tells whether exactly one bit is set.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(8u32.is_power_of_two())
+    ## assert(!6u32.is_power_of_two())
+    ## ```
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
-    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## Returns the smallest power of two that is at least the number.
+    ##
+    ## # Panics
+    ##
+    ## Panics when it would overflow the type.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(5u8.next_power_of_two(), 8)
+    ## ```
     pub fn next_power_of_two(self) -> u32:
         next_power_of_two(self)
 
 impl usize:
-    ## Whether the value is a power of two: exactly one bit set.
+    ## Tells whether exactly one bit is set.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(8u32.is_power_of_two())
+    ## assert(!6u32.is_power_of_two())
+    ## ```
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
-    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## Returns the smallest power of two that is at least the number.
+    ##
+    ## # Panics
+    ##
+    ## Panics when it would overflow the type.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(5u8.next_power_of_two(), 8)
+    ## ```
     pub fn next_power_of_two(self) -> usize:
         next_power_of_two(self)
 
 impl u64:
-    ## Whether the value is a power of two: exactly one bit set.
+    ## Tells whether exactly one bit is set.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(8u32.is_power_of_two())
+    ## assert(!6u32.is_power_of_two())
+    ## ```
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
-    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## Returns the smallest power of two that is at least the number.
+    ##
+    ## # Panics
+    ##
+    ## Panics when it would overflow the type.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(5u8.next_power_of_two(), 8)
+    ## ```
     pub fn next_power_of_two(self) -> u64:
         next_power_of_two(self)
 
@@ -1146,36 +2040,84 @@ fn next_power_of_two[N < Integer](value: N) -> N:
 # `f64::consts::PI` and `E` as associated functions, since hd has no
 # associated constants (#2285).
 impl f64:
-    ## The IEEE 754 bit pattern of the value.
+    ## Returns the IEEE 754 bit pattern of the float.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1.0.to_bits(), u64(0x3ff0000000000000))
+    ## ```
     pub fn to_bits(self) -> u64:
         f64_bits(self)
 
-    ## The value whose IEEE 754 bit pattern is `bits`.
+    ## Returns the float whose IEEE 754 bit pattern is `bits`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(f64::from_bits(u64(0x3ff0000000000000)), 1.0)
+    ## ```
     pub fn from_bits(bits: u64) -> f64:
         f64_from(bits)
 
-    ## The circle constant pi, rounded to binary64.
+    ## Returns the circle constant pi.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(f64::pi() > 3.14159 && f64::pi() < 3.1416)
+    ## ```
     pub fn pi() -> f64:
         3.14159265358979323846264338327950288
 
-    ## Euler's number, rounded to binary64.
+    ## Returns Euler's number.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(f64::e() > 2.718 && f64::e() < 2.719)
+    ## ```
     pub fn e() -> f64:
         2.71828182845904523536028747135266250
 
 impl f32:
-    ## The IEEE 754 bit pattern of the value.
+    ## Returns the IEEE 754 bit pattern of the float.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1.0.to_bits(), u64(0x3ff0000000000000))
+    ## ```
     pub fn to_bits(self) -> u32:
         f32_bits(self)
 
-    ## The value whose IEEE 754 bit pattern is `bits`.
+    ## Returns the float whose IEEE 754 bit pattern is `bits`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(f64::from_bits(u64(0x3ff0000000000000)), 1.0)
+    ## ```
     pub fn from_bits(bits: u32) -> f32:
         f32_from(bits)
 
-    ## The circle constant pi, rounded to binary32.
+    ## Returns the circle constant pi.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(f64::pi() > 3.14159 && f64::pi() < 3.1416)
+    ## ```
     pub fn pi() -> f32:
         3.14159265358979323846264338327950288
 
-    ## Euler's number, rounded to binary32.
+    ## Returns Euler's number.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(f64::e() > 2.718 && f64::e() < 2.719)
+    ## ```
     pub fn e() -> f32:
         2.71828182845904523536028747135266250
 
@@ -1184,7 +2126,18 @@ impl f32:
 # other pattern gets the sign bit set, above every negative one. The keys
 # then compare as unsigned integers (r-std-num.float-total-cmp.order).
 impl f64:
-    ## The IEEE 754 total order of two values, which orders NaNs and the zeros.
+    ## Returns a total order over floats, where NaN sorts after every number
+    ## and `-0.0` before `0.0`.
+    ##
+    ## Use it to sort floats; `partial_cmp` cannot order NaN.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cmp.Ordering
+    ##
+    ## assert_equal(1.0.total_cmp(2.0), Ordering.Less)
+    ## ```
     pub fn total_cmp(self, other: f64) -> Ordering:
         left := self.to_bits()
         right := other.to_bits()
@@ -1194,7 +2147,18 @@ impl f64:
         left_key.cmp(&right_key)
 
 impl f32:
-    ## The IEEE 754 total order of two values, which orders NaNs and the zeros.
+    ## Returns a total order over floats, where NaN sorts after every number
+    ## and `-0.0` before `0.0`.
+    ##
+    ## Use it to sort floats; `partial_cmp` cannot order NaN.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.cmp.Ordering
+    ##
+    ## assert_equal(1.0.total_cmp(2.0), Ordering.Less)
+    ## ```
     pub fn total_cmp(self, other: f32) -> Ordering:
         left := self.to_bits()
         right := other.to_bits()
@@ -1203,41 +2167,95 @@ impl f32:
         right_key := if right >= sign: ~right else: right | sign
         left_key.cmp(&right_key)
 
-    ## True when the value is NaN.
+    ## Tells whether the value is NaN, which compares unequal even to itself.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert((0.0 / 0.0).is_nan())
+    ## assert(!1.0.is_nan())
+    ## ```
     pub fn is_nan(self) -> bool:
         self != self
 
-    ## True when the value is neither NaN nor an infinity.
+    ## Tells whether the value is neither infinite nor NaN.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(1.0.is_finite())
+    ## assert(!(1.0 / 0.0).is_finite())
+    ## ```
     pub fn is_finite(self) -> bool:
         self - self == 0.0
 
-    ## True exactly for positive or negative infinity.
+    ## Tells whether the value is positive or negative infinity.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert((1.0 / 0.0).is_infinite())
+    ## ```
     pub fn is_infinite(self) -> bool:
         self.abs() == f32::from_bits(0x7f800000)
 
     # The exact `f64` widening, as JavaScript reads an `f32`.
-    ## The value with `digits` significant digits, as `f64.to_precision` writes the same value.
+    ## Returns the number as text with `digits` significant digits.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1234.5678.to_precision(3), "1.23e+3")
+    ## assert_equal(0.5.to_precision(2), "0.50")
+    ## ```
     pub fn to_precision(self, digits: u32) -> string:
         f64(self).to_precision(digits)
 
 impl f64:
-    ## True when the value is NaN.
+    ## Tells whether the value is NaN, which compares unequal even to itself.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert((0.0 / 0.0).is_nan())
+    ## assert(!1.0.is_nan())
+    ## ```
     pub fn is_nan(self) -> bool:
         self != self
 
     # Neither NaN nor an infinity: only then is `self - self` zero.
-    ## True when the value is neither NaN nor an infinity.
+    ## Tells whether the value is neither infinite nor NaN.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert(1.0.is_finite())
+    ## assert(!(1.0 / 0.0).is_finite())
+    ## ```
     pub fn is_finite(self) -> bool:
         self - self == 0.0
 
-    ## True exactly for positive or negative infinity.
+    ## Tells whether the value is positive or negative infinity.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert((1.0 / 0.0).is_infinite())
+    ## ```
     pub fn is_infinite(self) -> bool:
         self.abs() == f64_from(0x7ff0000000000000)
 
     # Fixed-point text with `digits` fractional digits, correctly rounded
     # with ties to even (spec/std/num.md#fixed-point-text), over big
     # numbers (std.float_text_internal).
-    ## The value in fixed-point text with `digits` digits after the point.
+    ## Returns the number as text with exactly `digits` digits after the point.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3.14159.to_fixed(2), "3.14")
+    ## assert_equal(2.0.to_fixed(1), "2.0")
+    ## ```
     pub fn to_fixed(self, digits: usize) -> string:
         if digits > 100:
             panic("to_fixed: digits must be from 0 to 100")
@@ -1246,30 +2264,77 @@ impl f64:
     # JavaScript's `toPrecision` over the exact value
     # (spec/std/num.md#significant-digit-text), over big numbers
     # (std.float_text_internal).
-    ## The value rounded to `digits` significant digits, in JavaScript's `toPrecision` text.
+    ## Returns the number as text with `digits` significant digits.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1234.5678.to_precision(3), "1.23e+3")
+    ## assert_equal(0.5.to_precision(2), "0.50")
+    ## ```
     pub fn to_precision(self, digits: u32) -> string:
         if digits == 0 || digits > 100:
             panic("to_precision: digits must be from 1 to 100")
         precision_text(self, usize(digits))
 
 impl f64:
-    ## The absolute value; `-0.0` gives `0.0` and NaN stays NaN.
+    ## Returns the absolute value.
+    ##
+    ## For floats, `-0.0` gives `0.0` and NaN stays NaN.
+    ##
+    ## # Panics
+    ##
+    ## For integers it panics on the least value, which has no positive form;
+    ## use `checked_abs` or `unsigned_abs` there.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-5i32).abs(), 5)
+    ## ```
     @intrinsic
     pub fn abs(self) -> f64
 
-    ## The integer part, toward zero.
+    ## Returns the integer part, rounding toward zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.9.trunc(), 2.0)
+    ## assert_equal((-2.9).trunc(), -2.0)
+    ## ```
     @intrinsic
     pub fn trunc(self) -> f64
 
-    ## The largest integer not above the value.
+    ## Returns the largest whole number not above the value.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.7.floor(), 2.0)
+    ## assert_equal((-2.1).floor(), -3.0)
+    ## ```
     @intrinsic
     pub fn floor(self) -> f64
 
-    ## The smallest integer not below the value.
+    ## Returns the smallest whole number not below the value.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.1.ceil(), 3.0)
+    ## ```
     @intrinsic
     pub fn ceil(self) -> f64
 
-    ## The nearest integer, with a tie rounded away from zero.
+    ## Returns the nearest whole number, with halves rounded away from zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.5.round(), 3.0)
+    ## assert_equal((-2.5).round(), -3.0)
+    ## ```
     pub fn round(self) -> f64:
         if !(self.abs() < 4503599627370496.0) || self == 0.0:
             return self
@@ -1279,40 +2344,106 @@ impl f64:
         up := if size - whole >= 0.5: whole + 1.0 else: whole
         if self < 0.0: -up else: up
 
-    ## The nearest integer, with a tie rounded to the even integer.
+    ## Returns the nearest whole number, with halves rounded to the even one.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.5.round_ties_even(), 2.0)
+    ## assert_equal(3.5.round_ties_even(), 4.0)
+    ## ```
     @intrinsic
     pub fn round_ties_even(self) -> f64
 
-    ## The magnitude of this value with the sign of `sign`.
+    ## Returns the magnitude of the value with the sign of `sign`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3.0.copysign(-1.0), -3.0)
+    ## ```
     @intrinsic
     pub fn copysign(self, sign: f64) -> f64
 
 impl f32:
-    ## The absolute value; `-0.0` gives `0.0` and NaN stays NaN.
+    ## Returns the absolute value.
+    ##
+    ## For floats, `-0.0` gives `0.0` and NaN stays NaN.
+    ##
+    ## # Panics
+    ##
+    ## For integers it panics on the least value, which has no positive form;
+    ## use `checked_abs` or `unsigned_abs` there.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-5i32).abs(), 5)
+    ## ```
     @intrinsic
     pub fn abs(self) -> f32
 
-    ## The integer part, toward zero.
+    ## Returns the integer part, rounding toward zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.9.trunc(), 2.0)
+    ## assert_equal((-2.9).trunc(), -2.0)
+    ## ```
     @intrinsic
     pub fn trunc(self) -> f32
 
-    ## The largest integer not above the value.
+    ## Returns the largest whole number not above the value.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.7.floor(), 2.0)
+    ## assert_equal((-2.1).floor(), -3.0)
+    ## ```
     @intrinsic
     pub fn floor(self) -> f32
 
-    ## The smallest integer not below the value.
+    ## Returns the smallest whole number not below the value.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.1.ceil(), 3.0)
+    ## ```
     @intrinsic
     pub fn ceil(self) -> f32
 
-    ## The nearest integer, with a tie rounded away from zero.
+    ## Returns the nearest whole number, with halves rounded away from zero.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.5.round(), 3.0)
+    ## assert_equal((-2.5).round(), -3.0)
+    ## ```
     pub fn round(self) -> f32:
         f32(f64(self).round())
 
-    ## The nearest integer, with a tie rounded to the even integer.
+    ## Returns the nearest whole number, with halves rounded to the even one.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.5.round_ties_even(), 2.0)
+    ## assert_equal(3.5.round_ties_even(), 4.0)
+    ## ```
     @intrinsic
     pub fn round_ties_even(self) -> f32
 
-    ## The magnitude of this value with the sign of `sign`.
+    ## Returns the magnitude of the value with the sign of `sign`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3.0.copysign(-1.0), -3.0)
+    ## ```
     @intrinsic
     pub fn copysign(self, sign: f32) -> f32
 
@@ -1372,12 +2503,26 @@ fn float_rem_f64(x: f64, y: f64) -> f64:
 # the compiler supplies its body, the one correctly rounded IEEE 754
 # square-root instruction of the width.
 impl f64:
-    ## The correctly rounded square root; a negative value gives NaN.
+    ## Returns the square root, correctly rounded; a negative value gives NaN.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(9.0.sqrt(), 3.0)
+    ## assert((-1.0).sqrt().is_nan())
+    ## ```
     @intrinsic
     pub fn sqrt(self) -> f64
 
 impl f32:
-    ## The correctly rounded square root; a negative value gives NaN.
+    ## Returns the square root, correctly rounded; a negative value gives NaN.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(9.0.sqrt(), 3.0)
+    ## assert((-1.0).sqrt().is_nan())
+    ## ```
     @intrinsic
     pub fn sqrt(self) -> f32
 
@@ -1433,20 +2578,44 @@ fn nonneg_u64(n: i64) -> u64:
 
 # Rust minNum/maxNum behavior at each primitive float width.
 impl f32:
-    ## The smaller input, returning the numeric input when the other is NaN.
+    ## Returns the smaller of two floats; if one is NaN, the other.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1.5.min(2.5), 1.5)
+    ## ```
     pub fn min(self, other: f32) -> f32:
         if other != other || self < other: self else: other
 
-    ## The larger input, returning the numeric input when the other is NaN.
+    ## Returns the larger of two floats; if one is NaN, the other.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1.5.max(2.5), 2.5)
+    ## ```
     pub fn max(self, other: f32) -> f32:
         if other != other || self > other: self else: other
 
 impl f64:
-    ## The smaller input, returning the numeric input when the other is NaN.
+    ## Returns the smaller of two floats; if one is NaN, the other.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1.5.min(2.5), 1.5)
+    ## ```
     pub fn min(self, other: f64) -> f64:
         if other != other || self < other: self else: other
 
-    ## The larger input, returning the numeric input when the other is NaN.
+    ## Returns the larger of two floats; if one is NaN, the other.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1.5.max(2.5), 2.5)
+    ## ```
     pub fn max(self, other: f64) -> f64:
         if other != other || self > other: self else: other
 
@@ -4355,10 +5524,22 @@ fn float_integer_power[F < Float](value: F, exponent: i32) -> F:
     result
 
 impl f64:
-    ## The sine of this angle in radians.
+    ## Returns the sine of an angle in radians.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0.0.sin(), 0.0)
+    ## ```
     pub fn sin(self) -> f64:
         libm_sin(self)
-    ## The cosine of this angle in radians.
+    ## Returns the cosine of an angle in radians.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0.0.cos(), 1.0)
+    ## ```
     pub fn cos(self) -> f64:
         libm_cos(self)
     ## The tangent of this angle in radians.
@@ -4373,7 +5554,14 @@ impl f64:
     ## The principal arctangent in radians.
     pub fn atan(self) -> f64:
         libm_atan(self)
-    ## The four-quadrant angle of (x, self), in radians.
+    ## Returns the angle of the point `(x, self)` in radians, in the right
+    ## quadrant.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0.0.atan2(1.0), 0.0)
+    ## ```
     pub fn atan2(self, x: f64) -> f64:
         libm_atan2(self, x)
     ## The hyperbolic sine.
@@ -4394,7 +5582,13 @@ impl f64:
     ## The inverse hyperbolic tangent; NaN outside [-1, 1].
     pub fn atanh(self) -> f64:
         libm_atanh(self)
-    ## The natural exponential.
+    ## Returns e raised to the value.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0.0.exp(), 1.0)
+    ## ```
     pub fn exp(self) -> f64:
         libm_exp(self)
     ## Two raised to this value.
@@ -4403,42 +5597,112 @@ impl f64:
     ## The natural exponential less one, accurate near zero.
     pub fn exp_m1(self) -> f64:
         libm_expm1(self)
-    ## The natural logarithm.
+    ## Returns the natural logarithm; a negative value gives NaN.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1.0.ln(), 0.0)
+    ## ```
     pub fn ln(self) -> f64:
         libm_log(self)
-    ## The base-two logarithm.
+    ## Returns the base-2 logarithm.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(8.0.log2(), 3.0)
+    ## ```
     pub fn log2(self) -> f64:
         libm_log2(self)
-    ## The base-ten logarithm.
+    ## Returns the base-10 logarithm.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1000.0.log10(), 3.0)
+    ## ```
     pub fn log10(self) -> f64:
         libm_log10(self)
     ## The natural logarithm of one plus this value, accurate near zero.
     pub fn ln_1p(self) -> f64:
         libm_log1p(self)
-    ## The cube root.
+    ## Returns the cube root.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(27.0.cbrt(), 3.0)
+    ## ```
     pub fn cbrt(self) -> f64:
         libm_cbrt(self)
-    ## The length of the hypotenuse of a right triangle with legs `self` and `other`.
+    ## Returns the length of the hypotenuse, `sqrt(x*x + y*y)`, without
+    ## overflowing early.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3.0.hypot(4.0), 5.0)
+    ## ```
     pub fn hypot(self, other: f64) -> f64:
         libm_hypot(self, other)
-    ## `self * a + b` with one rounding.
+    ## Returns `self * a + b` with one rounding.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.0.mul_add(3.0, 1.0), 7.0)
+    ## ```
     pub fn mul_add(self, a: f64, b: f64) -> f64:
         libm_fma(self, a, b)
-    ## This value raised to a floating-point exponent.
+    ## Raises the float to a float power.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(9.0.powf(0.5), 3.0)
+    ## ```
     pub fn powf(self, exponent: f64) -> f64:
         float_pow_f64(self, exponent)
-    ## This value raised to a signed integer exponent.
+    ## Raises the float to an integer power, which is faster and more exact
+    ## than [`f64.powf`].
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.0.powi(3), 8.0)
+    ## assert_equal(2.0.powi(-1), 0.5)
+    ## ```
     pub fn powi(self, exponent: i32) -> f64:
         float_integer_power(self, exponent)
-    ## The sign as negative one, positive one, or NaN.
+    ## Returns -1, 0 or 1 by the sign.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).signum(), -1)
+    ## assert_equal(0i32.signum(), 0)
+    ## ```
     pub fn signum(self) -> f64:
         if self.is_nan(): self else: 1.0.copysign(self)
 
 impl f32:
-    ## The sine of this angle in radians.
+    ## Returns the sine of an angle in radians.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0.0.sin(), 0.0)
+    ## ```
     pub fn sin(self) -> f32:
         libm_sinf(self)
-    ## The cosine of this angle in radians.
+    ## Returns the cosine of an angle in radians.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0.0.cos(), 1.0)
+    ## ```
     pub fn cos(self) -> f32:
         libm_cosf(self)
     ## The tangent of this angle in radians.
@@ -4453,7 +5717,14 @@ impl f32:
     ## The principal arctangent in radians.
     pub fn atan(self) -> f32:
         libm_atanf(self)
-    ## The four-quadrant angle of (x, self), in radians.
+    ## Returns the angle of the point `(x, self)` in radians, in the right
+    ## quadrant.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0.0.atan2(1.0), 0.0)
+    ## ```
     pub fn atan2(self, x: f32) -> f32:
         libm_atan2f(self, x)
     ## The hyperbolic sine.
@@ -4474,7 +5745,13 @@ impl f32:
     ## The inverse hyperbolic tangent; NaN outside [-1, 1].
     pub fn atanh(self) -> f32:
         libm_atanhf(self)
-    ## The natural exponential.
+    ## Returns e raised to the value.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(0.0.exp(), 1.0)
+    ## ```
     pub fn exp(self) -> f32:
         libm_expf(self)
     ## Two raised to this value.
@@ -4483,34 +5760,92 @@ impl f32:
     ## The natural exponential less one, accurate near zero.
     pub fn exp_m1(self) -> f32:
         libm_expm1f(self)
-    ## The natural logarithm.
+    ## Returns the natural logarithm; a negative value gives NaN.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1.0.ln(), 0.0)
+    ## ```
     pub fn ln(self) -> f32:
         libm_logf(self)
-    ## The base-two logarithm.
+    ## Returns the base-2 logarithm.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(8.0.log2(), 3.0)
+    ## ```
     pub fn log2(self) -> f32:
         libm_log2f(self)
-    ## The base-ten logarithm.
+    ## Returns the base-10 logarithm.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(1000.0.log10(), 3.0)
+    ## ```
     pub fn log10(self) -> f32:
         libm_log10f(self)
     ## The natural logarithm of one plus this value, accurate near zero.
     pub fn ln_1p(self) -> f32:
         libm_log1pf(self)
-    ## The cube root.
+    ## Returns the cube root.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(27.0.cbrt(), 3.0)
+    ## ```
     pub fn cbrt(self) -> f32:
         libm_cbrtf(self)
-    ## The length of the hypotenuse of a right triangle with legs `self` and `other`.
+    ## Returns the length of the hypotenuse, `sqrt(x*x + y*y)`, without
+    ## overflowing early.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(3.0.hypot(4.0), 5.0)
+    ## ```
     pub fn hypot(self, other: f32) -> f32:
         libm_hypotf(self, other)
-    ## `self * a + b` with one rounding.
+    ## Returns `self * a + b` with one rounding.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.0.mul_add(3.0, 1.0), 7.0)
+    ## ```
     pub fn mul_add(self, a: f32, b: f32) -> f32:
         libm_fmaf(self, a, b)
-    ## This value raised to a floating-point exponent.
+    ## Raises the float to a float power.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(9.0.powf(0.5), 3.0)
+    ## ```
     pub fn powf(self, exponent: f32) -> f32:
         libm_powf(self, exponent)
-    ## This value raised to a signed integer exponent.
+    ## Raises the float to an integer power, which is faster and more exact
+    ## than [`f32.powf`].
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal(2.0.powi(3), 8.0)
+    ## assert_equal(2.0.powi(-1), 0.5)
+    ## ```
     pub fn powi(self, exponent: i32) -> f32:
         float_integer_power(self, exponent)
-    ## The sign as negative one, positive one, or NaN.
+    ## Returns -1, 0 or 1 by the sign.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-3i32).signum(), -1)
+    ## assert_equal(0i32.signum(), 0)
+    ## ```
     pub fn signum(self) -> f32:
         if self.is_nan(): self else: f32(1.0).copysign(self)
 
@@ -4541,14 +5876,28 @@ impl f64:
     pub fn to_radians(self) -> f64:
         self * 0.017453292519943295
 
-    ## The Euclidean quotient: the truncated quotient, one step toward negative infinity when the remainder is negative.
+    ## Returns the quotient rounded so the remainder is never negative.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-7).div_euclid(2), -4)
+    ## assert_equal(7.div_euclid(2), 3)
+    ## ```
     pub fn div_euclid(self, other: f64) -> f64:
         quotient := (self / other).trunc()
         if self % other < 0.0:
             return if other > 0.0: quotient - 1.0 else: quotient + 1.0
         quotient
 
-    ## The Euclidean remainder: `%`, plus the divisor's magnitude when that is negative.
+    ## Returns the remainder, never negative; use it for wrapping an index.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-7).rem_euclid(2), 1)
+    ## assert_equal(7.rem_euclid(2), 1)
+    ## ```
     pub fn rem_euclid(self, other: f64) -> f64:
         remainder := self % other
         if remainder < 0.0: remainder + other.abs() else: remainder
@@ -4587,14 +5936,28 @@ impl f32:
     pub fn to_radians(self) -> f32:
         self * f32_from(0x3c8efa35)
 
-    ## The Euclidean quotient: the truncated quotient, one step toward negative infinity when the remainder is negative.
+    ## Returns the quotient rounded so the remainder is never negative.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-7).div_euclid(2), -4)
+    ## assert_equal(7.div_euclid(2), 3)
+    ## ```
     pub fn div_euclid(self, other: f32) -> f32:
         quotient := (self / other).trunc()
         if self % other < 0.0:
             return if other > 0.0: quotient - f32(1.0) else: quotient + f32(1.0)
         quotient
 
-    ## The Euclidean remainder: `%`, plus the divisor's magnitude when that is negative.
+    ## Returns the remainder, never negative; use it for wrapping an index.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal((-7).rem_euclid(2), 1)
+    ## assert_equal(7.rem_euclid(2), 1)
+    ## ```
     pub fn rem_euclid(self, other: f32) -> f32:
         remainder := self % other
         if remainder < 0.0: remainder + other.abs() else: remainder
@@ -4612,7 +5975,9 @@ impl f32:
         exponent := (f32_bits(self) >> 23) & 0xff
         exponent != 0 && exponent != 0xff
 
-## An integer conversion failed because the value is outside the destination type's range.
+## The error of a `TryFrom` between integer types: the value does not fit the target.
+##
+##
 @derive(Debug, Eq)
 @error("out of range integral type conversion attempted")
 pub struct TryFromIntError: pass

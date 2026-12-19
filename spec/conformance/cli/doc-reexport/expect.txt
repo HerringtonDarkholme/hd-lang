@@ -43,7 +43,7 @@ stdout:     Query
 stdout:     Fragment
 stdout: ```
 stdout:
-stdout: The URI context whose permitted delimiters the text encoder retains.
+stdout: The part of a URL that text is being encoded for.
 stdout:
 stdout: Reference: [std.url.UrlComponent](https://herringtondarkholme.github.io/hd-lang/std/url.html#UrlComponent)
 run: hd doc std.hash.Hash

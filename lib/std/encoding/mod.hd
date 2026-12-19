@@ -1,4 +1,33 @@
-## Data formats: JSON, hex and base64, and the format-neutral serialization opt-in.
+## Data formats: JSON, hex, base64, and the serialization traits they build on.
+##
+## Use `std.encoding` to turn data into text and back. `std.encoding.json`
+## reads and writes JSON. `std.encoding.hex` and `std.encoding.base64` write
+## bytes as text, for hashes, tokens and binary data inside text formats. A
+## type takes part in every format by implementing [`Serialize`] and
+## [`Deserialize`], which you usually get by writing
+## `@derive(Serialize, Deserialize)` on it. Field attributes such as
+## `@rename("totalCents")` and `@skip()` shape the written form. To read and
+## write files, use `std.fs`; to send values over HTTP as JSON, use `std.http`.
+##
+## Most programs derive [`Serialize`] and [`Deserialize`] for their types and call
+## `std.encoding.json.decode` and `std.encoding.json.encode`. Use `Base64` and
+## `hex_encode` for bytes as text.
+##
+## # Examples
+##
+## ```hd
+## use std.encoding.base64.Base64
+## use std.encoding.hex.{hex_decode, hex_encode}
+## use std.encoding.json.{decode, encode}
+##
+## bytes := "hi!".to_utf8()
+## assert_equal(Base64.Standard.encode(&bytes), "aGkh")
+## assert_equal(hex_encode(&bytes), "686921")
+## assert_equal(hex_decode("686921"), .Ok(bytes.clone()))
+##
+## assert_equal(encode(["a", "b"]), .Ok("[\"a\",\"b\"]"))
+## assert_equal(decode::[List[i32]]("[1, 2]"), .Ok([1, 2]))
+## ```
 
 # std.encoding: data formats. The format-neutral serialization opt-in
 # (`Serialize`, `Deserialize`, `Serializer`, `Deserializer`, declared in

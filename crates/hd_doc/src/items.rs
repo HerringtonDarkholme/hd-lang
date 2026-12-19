@@ -16,8 +16,10 @@ pub(crate) struct Section {
     pub signature: Signature,
     pub doc: String,
     /// The implementation heads of a type (`cli.doc.impls.order`).
-    pub impls: Vec<String>,
+    pub impls: Vec<crate::impls::ImplHead>,
     pub method: bool,
+    /// For a method, the index of its `impl` block in `Item::blocks`.
+    pub block: Option<usize>,
 }
 
 /// An item with its member sections.
@@ -27,6 +29,9 @@ pub(crate) struct Item {
     /// The type name inherent `impl` blocks attach methods to.
     pub type_name: Option<String>,
     pub members: Vec<Section>,
+    /// The heads of the type's inherent `impl` blocks, in source order:
+    /// `impl List[T]`, `impl[T < Ord] List[T]`.
+    pub blocks: Vec<Signature>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -232,15 +237,14 @@ fn collect(
         types,
     };
     let mut out: Vec<Item> = Vec::new();
-    let mut methods: Vec<(String, Section)> = Vec::new();
-    let mut heads: Vec<(String, Signature, String)> = Vec::new();
+    // Each inherent `impl` block with methods: its type, head, doc and
+    // methods.
+    let mut blocks: Vec<(String, Signature, String, Vec<Section>)> = Vec::new();
     for node in parse.tree.root().children() {
         if node.kind() == SyntaxKind::ImplDecl {
-            let found = inherent_methods(&s, node, private);
-            if let Some((owner, _)) = found.first() {
-                heads.push((owner.clone(), s.signature(node, false), s.doc(node)));
+            if let Some((owner, found)) = inherent_methods(&s, node, private) {
+                blocks.push((owner, s.signature(node, false), s.doc(node), found));
             }
-            methods.extend(found);
             continue;
         }
         if !(private || s.is_pub(node)) {
@@ -252,28 +256,36 @@ fn collect(
         out.push(item(&s, node, name, private));
     }
     if foreign {
-        for (owner, signature, doc) in heads {
-            if !out.iter().any(|it| it.type_name.as_deref() == Some(&owner)) {
+        for (owner, signature, doc, _) in &blocks {
+            if !out.iter().any(|it| it.type_name.as_deref() == Some(owner)) {
+                let (owner, signature, doc) = (owner.clone(), signature.clone(), doc.clone());
                 out.push(Item {
                     section: Section {
                         anchor: owner.clone(),
                         signature,
                         doc,
                         impls: Vec::new(),
+                        block: None,
                         method: false,
                     },
                     type_name: Some(owner),
                     members: Vec::new(),
+                    blocks: Vec::new(),
                 });
             }
         }
     }
-    for (owner, m) in methods {
+    for (owner, head, _, methods) in blocks {
         if let Some(it) = out
             .iter_mut()
             .find(|it| it.type_name.as_deref() == Some(owner.as_str()))
         {
-            it.members.push(m);
+            let block = it.blocks.len();
+            it.blocks.push(head);
+            it.members.extend(methods.into_iter().map(|m| Section {
+                block: Some(block),
+                ..m
+            }));
         }
     }
     out
@@ -313,12 +325,17 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
         }
         sig.member(&text);
         let doc = s.doc(m);
-        if let Some(member) = s.name(m).filter(|_| !doc.is_empty()) {
+        // A trait lists every method, documented or not: its
+        // implementations show them all.
+        let listed = !doc.is_empty()
+            || (node.kind() == SyntaxKind::TraitDecl && m.kind() == SyntaxKind::FnDecl);
+        if let Some(member) = s.name(m).filter(|_| listed) {
             member_sections.push(Section {
                 anchor: format!("{name}.{member}"),
                 signature: text,
                 doc,
                 impls: Vec::new(),
+                block: None,
                 method: m.kind() == SyntaxKind::FnDecl,
             });
         }
@@ -350,40 +367,44 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             signature,
             doc: s.doc(node),
             impls: Vec::new(),
+            block: None,
             method: false,
         },
         type_name: is_type.then_some(name),
         members: member_sections,
+        blocks: Vec::new(),
     }
 }
 
-/// The methods of an inherent `impl T:` block, each as `T.method`.
-fn inherent_methods(s: &Src<'_>, node: NodeRef<'_>, private: bool) -> Vec<(String, Section)> {
+/// The type of an inherent `impl T:` block and its shown methods, each as
+/// `T.method`; `None` for a trait implementation or a block with none.
+fn inherent_methods(
+    s: &Src<'_>,
+    node: NodeRef<'_>,
+    private: bool,
+) -> Option<(String, Vec<Section>)> {
     let Some((None, Some(target))) =
         hd_syntax::ImplDecl::cast(node).map(hd_syntax::ImplDecl::header_types)
     else {
-        return Vec::new();
+        return None;
     };
-    let Some(owner) = s.name(target) else {
-        return Vec::new();
-    };
-    members(node)
+    let owner = s.name(target)?;
+    let found: Vec<Section> = members(node)
         .into_iter()
         .filter(|m| m.kind() == SyntaxKind::FnDecl && (private || s.is_pub(*m)))
         .filter_map(|m| {
             let name = s.name(m)?;
-            Some((
-                owner.clone(),
-                Section {
-                    anchor: format!("{owner}.{name}"),
-                    signature: s.signature(m, false),
-                    doc: s.doc(m),
-                    impls: Vec::new(),
-                    method: true,
-                },
-            ))
+            Some(Section {
+                anchor: format!("{owner}.{name}"),
+                signature: s.signature(m, false),
+                doc: s.doc(m),
+                impls: Vec::new(),
+                method: true,
+                block: None,
+            })
         })
-        .collect()
+        .collect();
+    (!found.is_empty()).then_some((owner, found))
 }
 
 /// A declaration of a module as the link check sees it: whether it is

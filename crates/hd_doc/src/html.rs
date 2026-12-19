@@ -35,7 +35,7 @@ impl TraitMethods {
         }
     }
 
-    pub fn render(&self, out: &mut String, head: &str, members: usize) {
+    pub fn render(&self, out: &mut String, head: &str) {
         if self.count == 0 {
             let _ = writeln!(
                 out,
@@ -43,17 +43,21 @@ impl TraitMethods {
             );
             return;
         }
-        let open = if members > 5 { "" } else { " open" };
-        let noun = if self.count == 1 { "method" } else { "methods" };
         let _ = writeln!(
             out,
             "<div class=\"trait-sig\"><pre><code class=\"language-hd\">{head}</code></pre>"
         );
-        let _ = writeln!(
-            out,
-            "<details{open}><summary><span class=\"show\">Show</span><span class=\"hide\">Hide</span> {} {noun}</summary>",
-            self.count
-        );
+        // Fewer than five methods show with no toggle; five to seven show
+        // with a toggle; eight or more start hidden behind it.
+        let folds = self.count >= 5;
+        if folds {
+            let open = if self.count >= 8 { "" } else { " open" };
+            let _ = writeln!(
+                out,
+                "<details{open}><summary><span class=\"show\">Show</span><span class=\"hide\">Hide</span> {} methods</summary>",
+                self.count
+            );
+        }
         for (label, code) in [
             ("Required methods", &self.required),
             ("Provided methods", &self.provided),
@@ -65,7 +69,10 @@ impl TraitMethods {
                 );
             }
         }
-        out.push_str("</details></div>\n");
+        if folds {
+            out.push_str("</details>");
+        }
+        out.push_str("</div>\n");
     }
 }
 
@@ -133,87 +140,56 @@ fn link(text: &str) -> Option<(&str, &str, usize)> {
     Some((label, target, close + 2 + end + 1))
 }
 
-/// Block Markdown of a documentation text.
+/// Block Markdown of a documentation text, parsed by `pulldown_cmark`
+/// (`cli.doc.markdown`): paragraphs, emphasis, lists, headings, links and
+/// tables. Code blocks go through hd's highlighter, headings get the
+/// documentation heading style, and raw HTML in the text shows as text.
+/// cost: one parser pass over the text.
 pub(crate) fn blocks(md: &str) -> String {
-    let mut out = String::new();
-    let mut para: Vec<&str> = Vec::new();
-    let mut list: Vec<&str> = Vec::new();
-    let flush = |out: &mut String, para: &mut Vec<&str>, list: &mut Vec<&str>| {
-        if !para.is_empty() {
-            // Keep the canonical spec citation in standalone docs. The
-            // site's layout hides these footers, but preserves prose links.
-            let footer = para
-                .last()
-                .filter(|line| {
-                    let Some(text) = line
-                        .strip_prefix("See ")
-                        .filter(|text| text.starts_with('['))
-                    else {
-                        return false;
-                    };
-                    link(text).is_some_and(|(label, url, len)| {
-                        &text[len..] == "."
-                            && url.contains("/spec/")
-                            && url.split_once("#r-").is_some_and(|(_, rule)| rule == label)
-                    })
-                })
-                .copied();
-            if footer.is_some() {
-                para.pop();
+    use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    let mut code: Option<(Option<String>, String)> = None;
+    let mut events: Vec<Event<'_>> = Vec::new();
+    for event in Parser::new_ext(md, options) {
+        match event {
+            Event::Start(Tag::CodeBlock(kind)) => {
+                let lang = match kind {
+                    CodeBlockKind::Fenced(info) => {
+                        info.split_whitespace().next().map(str::to_owned)
+                    }
+                    CodeBlockKind::Indented => None,
+                };
+                code = Some((lang, String::new()));
             }
-            let _ = write!(out, "<p>{}", inline(&para.join("\n")));
-            if let Some(line) = footer {
-                let _ = write!(out, "\n<span class=\"rule-footer\">{}</span>", inline(line));
-            }
-            out.push_str("</p>\n");
-            para.clear();
-        }
-        if !list.is_empty() {
-            out.push_str("<ul>\n");
-            for item in list.iter() {
-                let _ = writeln!(out, "<li>{}</li>", inline(item));
-            }
-            out.push_str("</ul>\n");
-            list.clear();
-        }
-    };
-    let mut lines = md.lines();
-    while let Some(line) = lines.next() {
-        let t = line.trim_start();
-        if let Some(info) = t.strip_prefix("```") {
-            flush(&mut out, &mut para, &mut list);
-            let mut code = String::new();
-            for l in lines.by_ref() {
-                if l.trim_start().starts_with("```") {
-                    break;
+            Event::Text(text) if code.is_some() => {
+                if let Some((_, body)) = code.as_mut() {
+                    body.push_str(&text);
                 }
-                code.push_str(l);
-                code.push('\n');
             }
-            let code = code.strip_suffix('\n').unwrap_or(&code);
-            out.push_str(&code_block(code, info.split_whitespace().next(), "code"));
-        } else if t.is_empty() {
-            flush(&mut out, &mut para, &mut list);
-        } else if let Some(item) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
-            if !para.is_empty() {
-                flush(&mut out, &mut para, &mut list);
+            Event::End(TagEnd::CodeBlock) => {
+                if let Some((lang, body)) = code.take() {
+                    let body = body.strip_suffix('\n').unwrap_or(&body);
+                    events.push(Event::Html(CowStr::from(code_block(
+                        body,
+                        lang.as_deref(),
+                        "code",
+                    ))));
+                }
             }
-            list.push(item);
-        } else if let Some((level, text)) = heading(t) {
-            flush(&mut out, &mut para, &mut list);
-            let _ = writeln!(
-                out,
-                "<h{level} class=\"doc-heading\">{}</h{level}>",
-                inline(text)
-            );
-        } else {
-            if !list.is_empty() {
-                flush(&mut out, &mut para, &mut list);
+            Event::Start(Tag::Heading { level, .. }) => {
+                events.push(Event::Html(CowStr::from(format!(
+                    "<{level} class=\"doc-heading\">"
+                ))));
             }
-            para.push(t);
+            Event::End(TagEnd::Heading(level)) => {
+                events.push(Event::Html(CowStr::from(format!("</{level}>\n"))));
+            }
+            Event::Html(raw) | Event::InlineHtml(raw) => events.push(Event::Text(raw)),
+            event => events.push(event),
         }
     }
-    flush(&mut out, &mut para, &mut list);
+    let mut out = String::with_capacity(md.len() * 3 / 2);
+    pulldown_cmark::html::push_html(&mut out, events.into_iter());
     out
 }
 
@@ -302,7 +278,7 @@ pub(crate) fn module_heading(out: &mut String, package: &str, module: Option<&st
 pub(crate) fn method_tools(out: &mut String, owner: &str, count: usize) {
     let _ = writeln!(
         out,
-        r#"<div class="method-tools"><h3>Methods <span>{count}</span></h3>
+        r#"<div class="method-tools"><h3>Implementations <span>{count}</span></h3>
 <input hidden type="search" placeholder="Filter methods" aria-label="Filter methods of {}"></div>
 <p class="no-methods" role="status" hidden>No matching methods</p>"#,
         escape(owner)
@@ -428,6 +404,62 @@ pub(crate) const GROUPS: [(&str, &str); 6] = [
     ("let", "Constants"),
 ];
 
+/// The sidebar's modules as a tree (`archive` above `tar` and `zip`).
+/// `mods` is sorted by path segments, so each module's children follow it.
+/// A module with children is a disclosure, open when it holds this page;
+/// a path with no page of its own shows its name without a link.
+fn module_tree(
+    out: &mut String,
+    mods: &[(Vec<&str>, &str)],
+    depth: usize,
+    here: Option<&str>,
+    root: &str,
+) {
+    let mut i = 0;
+    while i < mods.len() {
+        let head = mods[i].0[depth];
+        let end = i + mods[i..]
+            .iter()
+            .take_while(|m| m.0.get(depth) == Some(&head))
+            .count();
+        let group = &mods[i..end];
+        i = end;
+        let link = match group.iter().find(|m| m.0.len() == depth + 1) {
+            Some((_, stem)) => {
+                let current = here == Some(*stem);
+                format!(
+                    "<a href=\"{root}{}.html\"{}>{}</a>",
+                    escape(stem),
+                    if current {
+                        " class=\"current\" aria-current=\"page\""
+                    } else {
+                        ""
+                    },
+                    escape(head)
+                )
+            }
+            None => format!("<span>{}</span>", escape(head)),
+        };
+        let kids: Vec<(Vec<&str>, &str)> = group
+            .iter()
+            .filter(|m| m.0.len() > depth + 1)
+            .cloned()
+            .collect();
+        if kids.is_empty() {
+            let _ = writeln!(out, "<li>{link}</li>");
+            continue;
+        }
+        let open = if group.iter().any(|m| here == Some(m.1)) {
+            " open"
+        } else {
+            ""
+        };
+        let _ = writeln!(out, "<li><details{open}><summary>{link}</summary><ul>");
+        module_tree(out, &kids, depth + 1, here, root);
+        out.push_str("</ul></details></li>\n");
+    }
+}
+
 /// A whole page: a top bar, a sidebar of modules and of this page's items,
 /// and `body`. The shared script enhances native links and disclosure controls.
 pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
@@ -435,20 +467,14 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
     let root = "../".repeat(up);
     let mut side = String::new();
     side.push_str("<div class=\"side-title\">Modules</div>\n<ul class=\"side-list\">\n");
-    for (name, stem) in shell.modules {
-        let current = shell.here == Some(stem.as_str());
-        let _ = writeln!(
-            side,
-            "<li><a href=\"{root}{}.html\"{}>{}</a></li>",
-            escape(stem),
-            if current {
-                " class=\"current\" aria-current=\"page\""
-            } else {
-                ""
-            },
-            escape(name)
-        );
-    }
+    // cost: one sort of the module names, then one visit per module.
+    let mut mods: Vec<(Vec<&str>, &str)> = shell
+        .modules
+        .iter()
+        .map(|(name, stem)| (name.split('.').collect(), stem.as_str()))
+        .collect();
+    hd_base::SliceSort::sort_stable(&mut mods[..]);
+    module_tree(&mut side, &mods, 0, shell.here, &root);
     side.push_str("</ul>\n");
     let mut outline = String::new();
     let mut first = true;
