@@ -211,6 +211,13 @@ impl Projects for DiskProjects {
             let clock = Wall(Instant::now());
             let sources = &program.sources;
             let path_of = |p: &str| -> Option<String> {
+                // A std file, as the driver names it, is under std's root.
+                if let Some(rest) = p.strip_prefix("<std>/") {
+                    let full = crate::stdlib::root()?.join(rest);
+                    return full
+                        .is_absolute()
+                        .then(|| full.to_string_lossy().into_owned());
+                }
                 let full: PathBuf = sources.disk_path(p);
                 (!p.starts_with('<') && full.is_absolute())
                     .then(|| full.to_string_lossy().into_owned())

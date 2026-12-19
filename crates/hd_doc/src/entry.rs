@@ -2,7 +2,7 @@
 //! signature and doc comment `hd doc NAME` prints for it, from the
 //! module's text alone.
 
-use crate::items::items;
+use crate::items::declared_at;
 
 /// An item's signature and its doc comment's Markdown.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,42 +11,35 @@ pub struct ItemEntry {
     pub doc: String,
 }
 
-/// The entry of the item named `item` in a module's `text`, or of a member
-/// as `Type.member`; private items included. `None` when the module
-/// declares no such item, or the member has no doc comment, which a page
-/// lists in its type's signature instead. Cost: one parse of the text and
-/// a walk of its top level.
+/// The entry of the declaration at byte `offset` of a module's `text`, as
+/// `hd doc` shows it: a member's own line and doc comment, or a top-level
+/// item's page entry, its members included; private declarations count.
+/// `None` when no declaration holds the offset. Cost: one parse of the
+/// text and a walk of its top level.
 #[must_use]
-pub fn item_entry(text: &str, item: &str) -> Option<ItemEntry> {
+pub fn entry_at(text: &str, offset: usize) -> Option<ItemEntry> {
     let parse = hd_syntax::parse(text.as_bytes());
-    let found = items(text, &parse, true, true);
-    let section = found
-        .iter()
-        .flat_map(|it| std::iter::once(&it.section).chain(&it.members))
-        .find(|s| s.anchor == item)?;
-    Some(ItemEntry {
-        signature: section.signature.text.clone(),
-        doc: section.doc.clone(),
-    })
+    let (signature, doc) = declared_at(text, &parse, offset)?;
+    Some(ItemEntry { signature, doc })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::item_entry;
+    use super::entry_at;
 
     #[test]
-    fn an_item_and_a_documented_method_have_entries() {
-        let text = "## Adds one.\npub fn bump(n: i32) -> i32:\n    n + 1\n\nstruct Point:\n    x: i32\n\nimpl Point:\n    ## The x.\n    fn get(self) -> i32: self.x\n";
-        let bump = item_entry(text, "bump").unwrap();
+    fn an_item_a_method_and_a_field_have_entries() {
+        let text = include_str!("entry/sample.hd");
+        let at = |needle: &str| entry_at(text, text.find(needle).unwrap()).unwrap();
+        let bump = at("bump");
         assert_eq!(bump.signature, "pub fn bump(n: i32) -> i32");
         assert_eq!(bump.doc.trim(), "Adds one.");
-        assert!(
-            item_entry(text, "Point")
-                .unwrap()
-                .signature
-                .starts_with("struct Point")
-        );
-        assert_eq!(item_entry(text, "Point.get").unwrap().doc.trim(), "The x.");
-        assert_eq!(item_entry(text, "missing"), None);
+        assert!(at("Point:").signature.starts_with("struct Point"));
+        assert_eq!(at("x: i32").signature, "x: i32");
+        assert_eq!(at("x: i32").doc.trim(), "Across.");
+        let get = at("get");
+        assert_eq!(get.signature, "fn get(self) -> i32");
+        assert_eq!(get.doc.trim(), "The x.");
+        assert_eq!(entry_at(text, 0), None);
     }
 }

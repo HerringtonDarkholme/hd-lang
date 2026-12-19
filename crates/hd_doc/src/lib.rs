@@ -943,7 +943,7 @@ pub fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>> {
     lookup::lookup(p, name)
 }
 
-pub use entry::{ItemEntry, item_entry};
+pub use entry::{ItemEntry, entry_at};
 use lookup::rank;
 
 #[cfg(test)]

@@ -56,8 +56,8 @@ impl Projects for Memory {
     }
 }
 
-const SHAPES: &str = "## The area of a square.\npub fn area(side: i64) -> i64:\n    side * side\n";
-const LIB: &str = "use pkg.shapes\n\npub fn total(n: i64) -> i64:\n    let twice = n * 2\n    shapes.area(twice) + twice\n";
+const SHAPES: &str = include_str!("tests/shapes.hd");
+const LIB: &str = include_str!("tests/lib.hd");
 
 /// An initialized server with `src/lib.hd` open as `text`.
 fn opened(disk: &Memory, text: &str) -> Server {
@@ -88,6 +88,13 @@ fn hover(server: &mut Server, disk: &Memory, line: u32, character: u32) -> Optio
     }
 }
 
+/// A hover's code block and the doc after it.
+fn parts(shown: &str) -> (&str, &str) {
+    let rest = shown.strip_prefix("```hd\n").expect("a code block");
+    let (code, doc) = rest.split_once("\n```").expect("a closed code block");
+    (code, doc.trim_start())
+}
+
 fn definition(
     server: &mut Server,
     disk: &Memory,
@@ -108,8 +115,8 @@ fn hover_shows_an_items_signature_and_doc_and_definition_finds_it() {
     // `area` in `shapes.area(twice)`.
     let shown = hover(&mut server, &disk, 4, 12).expect("hover");
     assert_eq!(
-        shown,
-        "```hd\npub fn area(side: i64) -> i64\n```\n\nThe area of a square."
+        parts(&shown),
+        ("pub fn area(side: i64) -> i64", "The area of a square.")
     );
     let (uri, start) = definition(&mut server, &disk, 4, 12).expect("definition");
     assert_eq!(uri, "file:///p/src/shapes.hd");
@@ -157,7 +164,7 @@ fn hover_reads_the_unsaved_text() {
     server.did_change(
         serde_json::from_value(json!({
             "textDocument": {"uri": "file:///p/src/lib.hd", "version": 2},
-            "contentChanges": [{"text": "pub fn total(n: i64) -> string:\n    let label = \"x\"\n    label\n"}]
+            "contentChanges": [{"text": include_str!("tests/renamed.hd")}]
         }))
         .unwrap(),
     );
@@ -167,16 +174,23 @@ fn hover_reads_the_unsaved_text() {
     );
 }
 
+/// Module `n` of a numbered package: `pub fn fN() -> i64` returning `N`,
+/// with `tail` after it.
+fn numbered(n: &str, tail: &str) -> String {
+    include_str!("tests/numbered.hd").replace('N', n).replacen(
+        &format!("    {n}\n"),
+        &format!("    {n}{tail}\n"),
+        1,
+    )
+}
+
 #[test]
 fn a_request_after_an_edit_rechecks_only_the_edited_module() {
     let mut files = vec![("src/lib.hd".to_owned(), String::new())];
     let mut lib = String::new();
     for i in 0..20 {
         let _ = writeln!(lib, "use pkg.m{i}");
-        files.push((
-            format!("src/m{i}.hd"),
-            format!("pub fn f{i}() -> i64:\n    {i}\n"),
-        ));
+        files.push((format!("src/m{i}.hd"), numbered(&i.to_string(), "")));
     }
     files[0].1 = lib;
     let refs: Vec<(&str, &str)> = files
@@ -199,7 +213,7 @@ fn a_request_after_an_edit_rechecks_only_the_edited_module() {
         });
         found.expect("a name at the offset")
     };
-    let cold = run("pub fn f3() -> i64:\n    3\n");
+    let cold = run(&numbered("3", ""));
     assert_eq!(cold.reference.name, "f3");
     assert_eq!(cold.reference.kind, Kind::Item);
     assert!(
@@ -208,18 +222,54 @@ fn a_request_after_an_edit_rechecks_only_the_edited_module() {
         cold.counters.modules_checked
     );
     // Unchanged: nothing is checked again.
-    let same = run("pub fn f3() -> i64:\n    3\n");
+    let same = run(&numbered("3", ""));
     assert!(
         same.counters.modules_checked.is_empty(),
         "{:?}",
         same.counters.modules_checked
     );
     // A body edit checks its module alone and builds no interface.
-    let warm = run("pub fn f3() -> i64:\n    3 + 0\n");
+    let warm = run(&numbered("3", " + 0"));
     assert_eq!(warm.counters.modules_checked, ["app.m3"]);
     assert!(
         warm.counters.ifaces_built.is_empty(),
         "{:?}",
         warm.counters.ifaces_built
     );
+}
+
+const DEMO: &str = include_str!("tests/demo.hd");
+
+#[test]
+fn hover_and_definition_find_an_item_of_the_same_module() {
+    let disk = Memory::new(&[("src/lib.hd", DEMO)]);
+    let mut server = opened(&disk, DEMO);
+    let shown = hover(&mut server, &disk, 5, 10).expect("hover");
+    assert_eq!(
+        parts(&shown),
+        ("fn double(x: i32) -> i32", "Doubles a number.")
+    );
+    let (uri, start) = definition(&mut server, &disk, 5, 10).expect("definition");
+    assert_eq!(
+        (uri.as_str(), start),
+        ("file:///p/src/lib.hd", Position::new(1, 3))
+    );
+}
+
+const POINT: &str = include_str!("tests/point.hd");
+
+#[test]
+fn a_method_and_a_field_show_their_declarations() {
+    let disk = Memory::new(&[("src/lib.hd", POINT)]);
+    let mut server = opened(&disk, POINT);
+    // `twice` in `p.twice()`.
+    let shown = hover(&mut server, &disk, 10, 16).expect("hover");
+    assert_eq!(parts(&shown), ("fn twice(self) -> i64", "Twice x."));
+    let (_, start) = definition(&mut server, &disk, 10, 16).expect("definition");
+    assert_eq!(start, Position::new(6, 7));
+    // `x` in `p.x`.
+    let shown = hover(&mut server, &disk, 11, 14).expect("hover");
+    assert_eq!(parts(&shown), ("x: i64", "Across."));
+    let (_, start) = definition(&mut server, &disk, 11, 14).expect("definition");
+    assert_eq!(start, Position::new(2, 4));
 }

@@ -49,8 +49,7 @@ pub struct Reference {
     pub kind: Kind,
     /// The type of a local, field or value, as diagnostics print types.
     pub ty: Option<String>,
-    /// A declared item's module path and its name in that module, members
-    /// as `Type.member`, as `hd doc` names them.
+    /// A declared item's module path and its declared name.
     pub item: Option<(String, String)>,
     /// Where it is declared: an output file index and the declaration's
     /// byte span; `None` for a built-in with no source.
@@ -100,27 +99,10 @@ impl Run<'_> {
             .reference_in_bodies(m, (lo, hi), &name)
             .or_else(|| self.reference_in_scope(m, &name))?;
         let names = self.names();
-        let item = hit.def.map(|d| {
-            let shown = match hit.kind {
-                // `Type.member`, as `hd doc` names a member.
-                Kind::Method | Kind::Field => {
-                    let path = names.path(d);
-                    let mut segs = path.rsplit('.');
-                    let member = segs.next().unwrap_or_default();
-                    match segs.next() {
-                        Some(owner) => format!("{owner}.{member}"),
-                        None => member.to_owned(),
-                    }
-                }
-                _ => names.display_name(d).to_owned(),
-            };
-            (names.module_of(d), shown)
-        });
-        let declaration = hit.declaration.or_else(|| {
-            let s = self.item_span(hit.def?, 0);
-            (s.file.idx() < self.table.files.len() && s.hi > s.lo)
-                .then(|| (s.file.idx(), s.lo, s.hi))
-        });
+        let item = hit
+            .def
+            .map(|d| (names.module_of(d), names.display_name(d).to_owned()));
+        let declaration = hit.declaration.or_else(|| self.declared_at(hit.def?));
         Some(Reference {
             name,
             span: (lo, hi),
@@ -246,6 +228,13 @@ impl Run<'_> {
                 if let Some(Proj::Field(_)) = place.proj.last()
                     && node.1 == hi
                 {
+                    // A `Ref` yields a reference to the field.
+                    let ty = match (body.tags[i], ty.map(|t| self.pool.types().get(t))) {
+                        (hd_tir::Tag::Ref, Some(hd_types::TyData::Ref { inner, .. })) => {
+                            Some(inner)
+                        }
+                        _ => ty,
+                    };
                     let def = self.place_owner(&body, &place).and_then(|o| {
                         let d = names.member(o, PathKind::Member, name);
                         (d != DefId::NONE).then_some(d)
@@ -282,6 +271,74 @@ impl Run<'_> {
         };
         let ty = if deref { types.ref_inner(ty) } else { ty };
         types.adt(ty).map(|(d, _)| d)
+    }
+
+    /// Where `d` is declared: its name in its declaration's header, as
+    /// `(file, lo, hi)`. A public item's place is in its unit's interface;
+    /// a private one's in its module's lowering, which no interface keeps.
+    /// Cost: one hash lookup, or one lowering of the declaring module for a
+    /// private item, then a pass over the header's tokens.
+    fn declared_at(&self, d: DefId) -> Option<(usize, u32, u32)> {
+        // A field has no place of its own: it is in its type's source.
+        let (m, lo, hi) = if let Some(found) = self.declaration_span(d) {
+            found
+        } else {
+            let owner = self.paths.parent(hd_base::PathId::from_raw(d.raw()));
+            if owner.get().is_none() || self.paths.kind(owner) != PathKind::Item {
+                return None;
+            }
+            let (m, lo, _) = self.declaration_span(DefId::from_raw(owner.raw()))?;
+            let src = self.src(m);
+            let whole = src
+                .parse
+                .tree
+                .root()
+                .children()
+                .map(|n| src.span(n))
+                .find(|s| s.lo <= lo && lo < s.hi)?;
+            (m, lo, whole.hi)
+        };
+        let file = self.table.modules[m].file.idx();
+        // The declared name within the header, else the whole header.
+        let src = self.src(m);
+        let tokens = &src.parse.tokens;
+        let name = self.names().display_name(d).to_owned();
+        let first = tokens.start.partition_point(|&s| s < lo);
+        let named = (first..tokens.start.len())
+            .take_while(|&t| tokens.start[t] < hi)
+            .find(|&t| {
+                tokens.kind[t] == TokenKind::Ident
+                    && src
+                        .text
+                        .get(tokens.start[t] as usize..tokens.end[t] as usize)
+                        == Some(name.as_str())
+            });
+        Some(match named {
+            Some(t) => (file, tokens.start[t], tokens.end[t]),
+            None => (file, lo, hi),
+        })
+    }
+
+    /// The module and span of `d`'s declaration header, from its unit's
+    /// interface or, for a private item, its module's lowering.
+    fn declaration_span(&self, d: DefId) -> Option<(usize, u32, u32)> {
+        let found = self.item_span(d, 0);
+        if found.hi > found.lo {
+            let m = self
+                .table
+                .modules
+                .iter()
+                .position(|x| x.file == found.file)?;
+            return Some((m, found.lo, found.hi));
+        }
+        let m = self.item_module(d)?.idx();
+        let lowered = self.lower_module(m, &mut hd_diag::DiagBuf::default())?;
+        let (_, _, anchor) = lowered
+            .anchors
+            .iter()
+            .find(|&&(def, slot, _)| def == d && slot == 0)?;
+        let span = hd_resolve::anchor::resolve(&self.src(m), anchor)?;
+        Some((m, span.lo, span.hi))
     }
 
     /// Whether `d` is a member of a type, trait or impl, not a top-level

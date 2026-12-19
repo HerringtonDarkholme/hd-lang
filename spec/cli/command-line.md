@@ -2174,13 +2174,14 @@ hd lsp --stdio   # the same; editor clients pass the transport's name
 11. r[cli.lsp.project] A document's project is what `hd check FILE` checks for it: its package, or the document alone as a single-file program. A request analyzes the project as `hd check` does with each of its open documents as FILE, when the request comes; an edit alone analyzes nothing.
 12. r[cli.lsp.project.error] A request for a document whose project cannot load, such as one with a manifest error, is answered with error code -32803 and the load's first error as its message.
 13. r[cli.lsp.hover] `textDocument/hover` at a name answers what the name refers to, as Markdown, as the table below shows. The `range` is the name's. A position at no name, or at a name that refers to nothing, is answered with `null`.
-14. r[cli.lsp.definition] `textDocument/definition` at a name answers one location: the declaration of the item, member or local it refers to, or the start of a module's file. A name with no declaration in a file, such as a built-in type, is answered with `null`, as is a position at no name.
+14. r[cli.lsp.definition] `textDocument/definition` at a name answers one location: the declared name of the item, member or local it refers to, private ones and std's included, or the start of a module's file. A name with no declaration in a file, such as a built-in type, is answered with `null`, as is a position at no name.
 
 | A name that refers to | Its hover |
 | --- | --- |
-| an item or member that `hd doc` documents | the signature `hd doc` prints, in an `hd` code block, then its doc comment |
+| an item | its signature as `hd doc` prints it, private or not, in an `hd` code block, then its doc comment if it has one |
+| a method or field | its own declaration line (a method's signature, a field's `NAME: TYPE`) in an `hd` code block, then its doc comment if it has one |
 | a parameter or local binding | `let NAME: TYPE` in an `hd` code block |
-| a field or member with no doc comment | its module path and name, then `: TYPE` when it has a value, in an `hd` code block |
+| an item or member whose source the run did not read | its name, after its module path for an item, then `: TYPE` when it has a value, in an `hd` code block |
 | a module | `use PATH` in an `hd` code block |
 
 > **Note.** The server publishes no diagnostics; `hd check` reports them.

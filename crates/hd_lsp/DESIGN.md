@@ -27,7 +27,7 @@ document outline.
 | `hd_lsp/src/text.rs` | position encodings, protocol positions to and from offsets, `apply_change` | done |
 | `hd_lsp/src/server.rs` | `Server`: documents, sessions, one typed method per message | done, grows per part |
 | `hd_lsp/src/capabilities.rs` | the `initialize` result and position encoding choice | done, grows per part |
-| `hd_lsp/src/handlers/hover.rs` | hover: the reference, then `hd_doc::item_entry` | done |
+| `hd_lsp/src/handlers/hover.rs` | hover: the reference, then `hd_doc::entry_at` at its declaration | done |
 | `hd_lsp/src/handlers/definition.rs` | definition: the reference's declaration | done |
 | `hd_lsp/src/handlers/completion.rs` | completion | 2 |
 | `hd_lsp/src/dispatch.rs` | JSON-RPC text to `Server` calls, for transports without tower-lsp-server | 3 |
@@ -38,7 +38,7 @@ document outline.
 | `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's hover and completion | 2 |
 | `hd_web/src/lsp.rs` | `Worker`: the playground's transport and `WebProjects` | 3 |
 | `hd_driver/src/ide.rs` | the driver's query: `Query`, `Reference`, `Run::reference` | done, grows in part 2 |
-| `hd_doc/src/entry.rs` | `hd_doc::item_entry`: one item's signature and doc | done |
+| `hd_doc/src/entry.rs` | `hd_doc::entry_at`: the signature and doc of the declaration at an offset | done |
 
 ## 2. Data Flow
 
