@@ -23,6 +23,8 @@ mod fmt_cmd;
 mod help;
 mod install_cmd;
 mod lint_cmd;
+#[cfg(any(unix, windows))]
+mod lsp_cmd;
 mod native_assets;
 mod new_cmd;
 mod node;

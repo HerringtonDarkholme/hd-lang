@@ -27,6 +27,7 @@ use hd_driver::{
 };
 use hd_project::{MemorySources, Root, in_program, module_below, repl_file, repl_input};
 
+pub mod lsp;
 pub mod wire;
 
 // Owner decision 2026-10-12 (`crates/hd_web/DESIGN.md` §6, Q1): the wasm exports

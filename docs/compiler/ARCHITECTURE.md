@@ -94,6 +94,8 @@ Tools and front ends:
   and lazy native std source loading from its generated manifest.
 - `hd_fmt`: the green-tree formatter.
 - `hd_doc`: documentation pages for `hd doc`.
+- `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
+  [DESIGN.md](../../crates/hd_lsp/DESIGN.md)
 - `hd_web`: the playground's compile session for `wasm32`, over an
   in-memory store. [DESIGN.md](../../crates/hd_web/DESIGN.md)
 - `hd_wat`: the playground's lazily loaded WAT printer; independent of
