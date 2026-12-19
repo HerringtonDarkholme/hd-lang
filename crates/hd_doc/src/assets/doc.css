@@ -170,14 +170,6 @@
   .method-tools input { width: 135px; }
 }
 
-/* The methods heading identifies the same block visually. */
-.std-doc .inherent {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
 .std-doc .code-block { position: relative; }
 .std-doc .code-actions { position: absolute; top: 9px; right: 9px; }
 .std-doc .copy-button {
@@ -212,3 +204,4 @@ h2.doc-heading { font-size: 20px; }
 .std-doc .impl-method .method { margin: 0 0 4px; font-size: 14px; }
 .std-doc .impl-method > p { margin: 0; font-size: 14px; color: var(--text-soft); }
 .std-doc .read-more { margin-left: 4px; }
+.std-doc .impl-block { margin: 22px 0 2px; font-size: 15px; }

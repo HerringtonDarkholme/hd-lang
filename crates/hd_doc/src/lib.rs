@@ -825,7 +825,7 @@ fn module_page(
                         let _ = writeln!(page.md, "`{}`\n", head.text);
                         let _ = writeln!(
                             page.html,
-                            "<h4 class=\"method impl-head inherent\"><code>{}</code></h4>",
+                            "<h4 class=\"method impl-head impl-block\"><code>{}</code></h4>",
                             linked_html(head, None, &cx.module, &cx)
                         );
                     }

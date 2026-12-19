@@ -956,7 +956,7 @@ fn methods_are_single_headings_and_impls_follow_members() {
     let mut rest = html;
     for part in [
         ">Implementations <span>",
-        "<h4 class=\"method impl-head inherent\"><code><span class=\"hl-keyword\">impl</span>",
+        "<h4 class=\"method impl-head impl-block\"><code><span class=\"hl-keyword\">impl</span>",
         "<h3 id=\"Line.new\"",
         "Makes a line.",
         ">Trait implementations<",
