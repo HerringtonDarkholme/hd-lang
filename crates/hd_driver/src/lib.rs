@@ -2006,6 +2006,8 @@ struct Run<'a> {
     /// (`own::Run::instance_owned_key`): a type shared by many instances'
     /// arguments is digested once per run.
     own_canons: Mutex<hd_mono::layout::CanonMemo>,
+    /// Whether each instance argument only names toolchain declarations.
+    std_arguments: Mutex<HashMap<Ty, bool>>,
     /// [`hd_mono::facts::SourceEnv::fact_start_forwards`], once per run.
     fact_forwards: OnceLock<Arc<[(DefId, TyList)]>>,
     /// The root package's per-body fuel, when a test sets it
@@ -3708,6 +3710,7 @@ fn build_packages_inner(
         entry_roots: OnceLock::new(),
         program_api: OnceLock::new(),
         own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
+        std_arguments: Mutex::default(),
         fact_forwards: OnceLock::new(),
         promote_args: planner.has(hd_opt::passes::flags::ARG_PROMOTE),
         const_fold: planner.has(hd_opt::passes::flags::CONST_FOLD),
