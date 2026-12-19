@@ -1,9 +1,11 @@
 ## Views of a list's elements that copy nothing.
 ##
-## A `Span` reads part of a list and a `SpanMut` changes it in place. They come
+## A [`Span`] reads part of a list and a [`SpanMut`] changes it in place. They come
 ## from `List.span`, `List.span_mut`, `List.chunks` and `List.windows`. Use a
 ## span to hand a function a piece of a list without allocating a new list.
 ## While a span exists, its list cannot be changed or dropped.
+##
+## # Examples
 ##
 ## ```hd
 ## let mut xs = [1, 2, 3, 4, 5]
@@ -15,10 +17,11 @@
 ## assert_equal(&xs, &[0, 0, 0, 0, 0])
 ## ```
 ##
-## Where to start:
-## - **Read:** `get`, `iter`, `slice`, `len`.
-## - **Change:** `SpanMut` with `get_mut`, `swap`, `fill`.
-## - **Search:** `index_of_span`.
+## # Where to start
+##
+## - **Read:** `get`, [`Span.iter`], [`Span.slice`], `len`.
+## - **Change:** `SpanMut` with [`SpanMut.get_mut`], [`SpanMut.swap`], [`SpanMut.fill`].
+## - **Search:** [`Span.index_of_span`].
 
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 use std.ops.Index
@@ -31,10 +34,12 @@ use std.rt.{inline, panic_with}
 # lifetime keeps the list and its elements live for every read.
 ## A read-only view of part of a list, without copying it.
 ##
-## Get one with `List.span`, `List.chunks` or `List.windows`, or narrow one with
-## `slice`. A span borrows its list, so the list cannot change or go away while
-## the span is in use. Use it to give a function a piece of a list without
-## allocating.
+## Get one with `List.span`, `List.chunks` or `List.windows`, or narrow one
+## with [`Span.slice`]. A span borrows its list, so the list cannot change or go away
+## while the span is in use. Use it to give a function a piece of a list
+## without allocating.
+##
+## # Examples
 ##
 ## ```hd
 ## xs := [10, 20, 30, 40]
@@ -60,6 +65,8 @@ impl[T, 'a] Span[T, 'a]:
 
     ## Iterates over references to the elements, in order.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## xs := [1, 2, 3]
     ## total := xs.span().iter().map(fn(x): *x).sum()
@@ -71,7 +78,11 @@ impl[T, 'a] Span[T, 'a]:
 
     ## Returns the part of this span inside `range`, without copying.
     ##
+    ## # Panics
+    ##
     ## A range that does not fit panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [1, 2, 3, 4]
@@ -99,9 +110,12 @@ impl[T < Eq, 'a] Span[T, 'a]:
     # match of two or more elements fails, so most searches allocate
     # nothing. Cost per call: no allocation until such a failure, then one
     # table of `needle.len()` offsets.
-    ## Returns the index where `needle` first occurs inside this span, or `.None`.
+    ## Returns the index where `needle` first occurs inside this span, or
+    ## `.None`.
     ##
     ## An empty `needle` is found at 0.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [1, 2, 3, 2, 3]
@@ -197,6 +211,8 @@ impl[T, 'a] Index[usize] for Span[T, 'a]:
 ## else can use the list while it is alive. Use it to let a function edit a
 ## piece of a list in place.
 ##
+## # Examples
+##
 ## ```hd
 ## let mut xs = [1, 2, 3, 4]
 ## let mut view = xs.span_mut()
@@ -222,7 +238,10 @@ impl[T, 'a] SpanMut[T, 'a]:
     pub fn get_mut['b](&'b mut self, index: usize) -> (&'b mut T)?:
         if index >= self.len(): .None else: .Some(&mut self.items[self.start + index])
 
-    ## Returns the part of this span inside `range` as a mutable view, without copying.
+    ## Returns the part of this span inside `range` as a mutable view, without
+    ## copying.
+    ##
+    ## # Panics
     ##
     ## A range that does not fit panics.
     pub fn slice_mut['b](&'b mut self, range: Range[usize]) -> SpanMut[T, 'b]:
@@ -237,6 +256,8 @@ impl[T, 'a] SpanMut[T, 'a]:
 
     ## Exchanges the elements at two positions of the span.
     ##
+    ## # Panics
+    ##
     ## A position outside the span panics.
     pub fn swap(&mut self, left: usize, right: usize) -> void:
         if left >= self.len() || right >= self.len():
@@ -245,6 +266,8 @@ impl[T, 'a] SpanMut[T, 'a]:
 
 impl[T < Clone, 'a] SpanMut[T, 'a]:
     ## Replaces every element of the span with a copy of `value`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3]
@@ -280,7 +303,7 @@ impl[T, 'a] IndexSet[usize, T] for SpanMut[T, 'a]:
             panic_with("index-out-of-bounds", "mutable span index out of bounds")
         self.items[self.start + key] = value
 
-## The cursor of a span's `iter`: the span's elements in order, each borrowed from its list.
+## The cursor of a span's [`Span.iter`]: the span's elements in order, each borrowed from its list.
 pub struct SpanIter[T, 'a]:
     span: Span[T, 'a]
     at: usize
@@ -316,10 +339,10 @@ impl[T, 'a] SpanIter[T, 'a]:
     pub fn rev(self) -> Rev[Self, (&'a T)]:
         DoubleEndedIterator::[_]::rev(self)
 
-## Makes a read-only `Span` of a whole list; `List.span` calls it, so call that instead.
+## Makes a read-only [`Span`] of a whole list; `List.span` calls it, so call that instead.
 pub fn list_span[T, 'a](items: &'a List[T]) -> Span[T, 'a]:
     Span { items: items, start: 0, end: items.len() }
 
-## Makes a mutable `SpanMut` of a whole list; `List.span_mut` calls it, so call that instead.
+## Makes a mutable [`SpanMut`] of a whole list; `List.span_mut` calls it, so call that instead.
 pub fn list_span_mut[T, 'a](items: &'a mut List[T]) -> SpanMut[T, 'a]:
     SpanMut { items: items, start: 0, end: items.len() }

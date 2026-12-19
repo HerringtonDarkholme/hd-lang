@@ -1,9 +1,11 @@
 ## A priority queue that gives the largest item first.
 ##
-## Use `Heap` when you repeatedly need the biggest or most urgent item out of a
+## Use [`Heap`] when you repeatedly need the biggest or most urgent item out of a
 ## changing collection: a scheduler, a top-N list, a best-first search. If you
 ## only need everything in sorted order once, sort a `List`. The items must be
 ## ordered, as numbers and strings are.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.collections.Heap
@@ -16,10 +18,11 @@
 ## assert_equal(tasks.peek().map(fn(task): *task), .Some(5))
 ## ```
 ##
-## Where to start:
-## - **Add:** `push`, `extend`.
-## - **Take the largest:** `pop`, or `peek` to look first.
-## - **Everything sorted:** `to_sorted_list`.
+## # Where to start
+##
+## - **Add:** [`Heap.push`], [`Heap.extend`].
+## - **Take the largest:** [`Heap.pop`], or [`Heap.peek`] to look first.
+## - **Everything sorted:** [`Heap.to_sorted_list`].
 
 use std.collections.list.ListIntoIter
 use std.meta.inline
@@ -35,11 +38,13 @@ use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
 ## A collection that always gives you its largest item first.
 ##
 ## Use it for priority queues: schedulers, "top N" selection, and best-first
-## search. `push` adds an item, `pop` removes the largest, and `peek` looks at
+## search. [`Heap.push`] adds an item, [`Heap.pop`] removes the largest, and [`Heap.peek`] looks at
 ## it. Items come out by their order, not the order they went in. For the
 ## smallest first, wrap the items so the order reverses, or negate numbers. To
-## get everything sorted at once, `to_sorted_list` is simpler than popping
-## in a loop.
+## get everything sorted at once, [`Heap.to_sorted_list`] is simpler than popping in a
+## loop.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.collections.Heap
@@ -82,6 +87,8 @@ impl[T < Ord] Heap[T]:
 
     ## Adds `value` to the heap.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.collections.Heap
     ##
@@ -95,9 +102,12 @@ impl[T < Ord] Heap[T]:
         self.sift_up(last)
 
     # The largest element, removed (r-std-collections.heap.pop).
-    ## Removes the largest item and returns it, or returns `.None` when the heap is empty.
+    ## Removes the largest item and returns it, or returns `.None` when the
+    ## heap is empty.
     ##
     ## Among equal items, which comes out first is not specified.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Heap
@@ -162,7 +172,10 @@ impl[T < Ord] Heap[T]:
         value := data.offset(start).read()
         self.fill_down(start, destination, value)
 
-    ## Returns a reference to the largest item without removing it, or `.None` when the heap is empty.
+    ## Returns a reference to the largest item without removing it, or `.None`
+    ## when the heap is empty.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Heap
@@ -177,7 +190,10 @@ impl[T < Ord] Heap[T]:
         self.items.first_ref()
 
 impl[T < Clone & Ord] Heap[T]:
-    ## Returns a list of all items from smallest to largest and leaves the heap unchanged.
+    ## Returns a list of all items from smallest to largest and leaves the heap
+    ## unchanged.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Heap
@@ -281,6 +297,8 @@ impl[T < Ord] Heap[T]:
 
     ## Adds every item of `other` to the heap.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.collections.Heap
     ##
@@ -329,11 +347,11 @@ impl[T < Ord] Heap[T]:
 
     ## Turns the heap into a list of its items, in no particular order.
     ##
-    ## For a sorted list, use `to_sorted_list`.
+    ## For a sorted list, use [`Heap.to_sorted_list`].
     pub fn into_list(self) -> List[T]:
         self.items
 
-## The cursor `Heap.drain` returns: the removed elements, in an unspecified order.
+## The cursor [`Heap.drain`] returns: the removed elements, in an unspecified order.
 pub struct HeapDrain[T]:
     items: ListIntoIter[T]
 
@@ -366,7 +384,7 @@ impl[T < Ord] Heap[T]:
     # cost: O(1) cursor construction and advance; no element copies or sorting.
     ## Iterates over references to the items without removing them, in no particular order.
     ##
-    ## The order is not sorted; use `to_sorted_list` for that.
+    ## The order is not sorted; use [`Heap.to_sorted_list`] for that.
     pub fn iter['a](&'a self) -> SpanIter[T, 'a]:
         self.items.span().iter()
 

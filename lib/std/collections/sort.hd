@@ -1,8 +1,10 @@
 ## The stable sort that `List.sort`, `sort_by` and `sort_by_key` use.
 ##
-## You do not call anything here directly: sort a list with its own methods. The
-## sort is stable, so items that compare equal keep their original order, which
-## lets you sort by one field and then by another.
+## You do not call anything here directly: sort a list with its own methods.
+## The sort is stable, so items that compare equal keep their original order,
+## which lets you sort by one field and then by another.
+##
+## # Examples
 ##
 ## ```hd
 ## struct Person:
@@ -19,7 +21,8 @@
 ## assert_equal(&xs, &[1, 2, 3])
 ## ```
 ##
-## Where to start:
+## # Where to start
+##
 ## - **Smallest first:** `List.sort`.
 ## - **Your own order:** `List.sort_by` with a comparison function.
 ## - **By a field:** `List.sort_by_key`.
@@ -96,7 +99,7 @@ impl[T] DriftStorage[T]:
     fn at(&self, index: usize) -> Ptr[T]:
         self.data.offset(index)
 
-## Sorts raw storage in place with any `DriftOrder`; the shared core of the sort functions, not for direct use.
+## Sorts raw storage in place with any [`DriftOrder`]; the shared core of the sort functions, not for direct use.
 @inline(.Always)
 pub fn drift_sort[T, O < DriftOrder[T]](items: Ptr[T], size: usize, by: &mut O) -> void:
     storage := DriftStorage::[T] { data: items }

@@ -1,8 +1,10 @@
 ## A queue with fast access to both ends.
 ##
-## Use `Deque` as a work queue (`push_back` and `pop_front`), or when you add
+## Use [`Deque`] as a work queue ([`Deque.push_back`] and [`Deque.pop_front`]), or when you add
 ## and remove at the front as well as the back. A `List` is better for indexed
 ## access and for sorting; taking from the front of a long `List` is slow.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.collections.Deque
@@ -16,10 +18,11 @@
 ## assert_equal(queue.len(), 1)
 ## ```
 ##
-## Where to start:
-## - **Add:** `push_back`, `push_front`, `extend`.
-## - **Take:** `pop_front`, `pop_back`.
-## - **Look:** `front`, `back`, `get`, `iter`.
+## # Where to start
+##
+## - **Add:** `push_back`, [`Deque.push_front`], [`Deque.extend`].
+## - **Take:** `pop_front`, [`Deque.pop_back`].
+## - **Look:** [`Deque.front`], [`Deque.back`], [`Deque.get`], [`Deque.iter`].
 
 use std.format.DebugWriter
 use std.meta.inline
@@ -38,10 +41,12 @@ use std.rt.{panic_with}
 # Moving a deque transfers its slots. An explicit clone owns separate slots.
 ## A queue you can add to and take from at both ends.
 ##
-## Use it for first-in-first-out work queues (`push_back`, `pop_front`), and for
-## stacks or sliding windows at the front or the back. Taking from the front of
-## a `List` is slow; a `Deque` does it quickly. Items can still be read by
-## position with `get`.
+## Use it for first-in-first-out work queues ([`Deque.push_back`], [`Deque.pop_front`]), and
+## for stacks or sliding windows at the front or the back. Taking from the
+## front of a `List` is slow; a `Deque` does it quickly. Items can still be
+## read by position with [`Deque.get`].
+##
+## # Examples
 ##
 ## ```hd
 ## use std.collections.Deque
@@ -92,7 +97,10 @@ impl[T] Deque[T]:
     pub fn is_empty(&self) -> bool:
         self.count == 0
 
-    ## Iterates over references to the items from front to back, without removing them.
+    ## Iterates over references to the items from front to back, without
+    ## removing them.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Deque
@@ -107,6 +115,8 @@ impl[T] Deque[T]:
         DequeBorrowIter { deque: self, at: 0, end: self.count }
 
     ## Adds `value` after the last item.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Deque
@@ -123,6 +133,8 @@ impl[T] Deque[T]:
 
     ## Adds `value` before the first item.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.collections.Deque
     ##
@@ -137,9 +149,12 @@ impl[T] Deque[T]:
         self.slots[self.head] = .Some(value)
         self.count = self.count + 1
 
-    ## Removes the first item and returns it, or returns `.None` when the deque is empty.
+    ## Removes the first item and returns it, or returns `.None` when the deque
+    ## is empty.
     ##
     ## Use it to take the oldest item from a queue.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Deque
@@ -159,7 +174,10 @@ impl[T] Deque[T]:
         self.count = self.count - 1
         value
 
-    ## Removes the last item and returns it, or returns `.None` when the deque is empty.
+    ## Removes the last item and returns it, or returns `.None` when the deque
+    ## is empty.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Deque
@@ -215,9 +233,12 @@ impl[T < Clone] Deque[T]:
 
     # The element `index` places from the front; `.None` out of range
     # (r-std-collections.deque.get-copy.clone-elements).
-    ## Returns a copy of the item `index` places from the front, or `.None` when there is no such item.
+    ## Returns a copy of the item `index` places from the front, or `.None`
+    ## when there is no such item.
     ##
     ## `get(0)` is the front.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Deque
@@ -246,9 +267,14 @@ impl[T < Clone] Deque[T]:
         self.count += 1
 
 impl[T] Deque[T]:
-    ## Inserts `value` so that `get(index)` returns it, moving the items on the shorter side.
+    ## Inserts `value` so that `get(index)` returns it, moving the items on the
+    ## shorter side.
     ##
-    ## `index` may equal `len` to add at the back; a larger index panics.
+    ## # Panics
+    ##
+    ## `index` may equal [`Deque.len`] to add at the back; a larger index panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Deque
@@ -270,7 +296,10 @@ impl[T] Deque[T]:
         self.open(index)
         self.slots[self.slot(index)] = .Some(value)
 
-    ## Removes the item at `index` and returns it, or returns `.None` and changes nothing when there is no such item.
+    ## Removes the item at `index` and returns it, or returns `.None` and
+    ## changes nothing when there is no such item.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Deque
@@ -303,6 +332,8 @@ impl[T] Deque[T]:
 
     ## Adds every item of `other` after the last, in order.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.collections.Deque
     ##
@@ -326,9 +357,12 @@ impl[T] Deque[T]:
         other.head = 0
         other.count = 0
 
-    ## Cuts the deque at `at` and returns the items from `at` on; this deque keeps the first `at`.
+    ## Cuts the deque at `at` and returns the items from `at` on; this deque
+    ## keeps the first `at`.
     ##
-    ## An `at` larger than `len` panics.
+    ## # Panics
+    ##
+    ## An `at` larger than [`Deque.len`] panics.
     pub fn split_off(&mut self, at: usize) -> Deque[T]:
         if at > self.count:
             panic_with(
@@ -343,7 +377,10 @@ impl[T] Deque[T]:
         self.truncate(at)
         tail
 
-    ## Keeps the items for which `keep` is true, in order, and removes the rest.
+    ## Keeps the items for which `keep` is true, in order, and removes the
+    ## rest.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Deque
@@ -366,6 +403,8 @@ impl[T] Deque[T]:
 
     ## Exchanges the items at two positions.
     ##
+    ## # Panics
+    ##
     ## A position past the end panics.
     pub fn swap(&mut self, a: usize, b: usize) -> void:
         if a >= self.count || b >= self.count:
@@ -379,8 +418,13 @@ impl[T] Deque[T]:
 
     ## Removes the items in `range` and iterates over them, front first.
     ##
-    ## The items are removed as soon as you call it. A range that does not fit
-    ## panics.
+    ## The items are removed as soon as you call it.
+    ##
+    ## # Panics
+    ##
+    ## A range that does not fit panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Deque
@@ -461,7 +505,7 @@ impl[T < Eq] Deque[T]:
                 .None => pass
         false
 
-## The cursor `Deque.drain` returns: the removed elements, front first.
+## The cursor [`Deque.drain`] returns: the removed elements, front first.
 pub struct DequeDrain[T]:
     items: Deque[T]
 

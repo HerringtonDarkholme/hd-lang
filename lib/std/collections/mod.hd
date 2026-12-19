@@ -1,13 +1,16 @@
-## The collection types: `List`, `Map`, `Set`, `Deque`, `Heap`, and the views `Span` and `SpanMut`.
+## The collection types: [`List`], [`Map`], [`Set`], [`Deque`], [`Heap`], and the views
+## [`Span`] and [`SpanMut`].
 ##
-## Pick the one that matches how you use the data. A `List` keeps items in order
-## and is the default. A `Map` finds a value by key. A `Set` holds each value
-## once and answers "is it in there". A `Deque` takes and gives items at both
-## ends. A `Heap` always hands out the largest item first. A `Span` is a
+## Pick the one that matches how you use the data. A `List` keeps items in
+## order and is the default. A `Map` finds a value by key. A `Set` holds each
+## value once and answers "is it in there". A `Deque` takes and gives items at
+## both ends. A `Heap` always hands out the largest item first. A `Span` is a
 ## borrowed view of part of a list. Each collection has one owner: assigning or
 ## passing it moves it, `.clone()` copies it, and `&c` and `&mut c` borrow it.
 ## `List`, `Map` and `Set` literals need no import; import the others from
 ## `std.collections`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.collections.{Deque, Heap, Set, counts}
@@ -33,7 +36,8 @@
 ## assert_equal(counts(["x", "y", "x"])[&"x"], 2)
 ## ```
 ##
-## Where to start:
+## # Where to start
+##
 ## - **Ordered items:** `List`, with `push`, `sort` and `map`.
 ## - **Lookup by key:** `Map`, with `get`, `insert` and `get_or_insert`.
 ## - **Distinct values:** `Set`, with `insert`, `contains` and `union`.

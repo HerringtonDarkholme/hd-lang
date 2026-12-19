@@ -1,10 +1,12 @@
 ## A set of distinct values.
 ##
-## Use `Set` to remove duplicates, to check "have I seen this before", or to
-## compare two groups of values with `union`, `intersection` and `difference`.
+## Use [`Set`] to remove duplicates, to check "have I seen this before", or to
+## compare two groups of values with [`Set.union`], [`Set.intersection`] and [`Set.difference`].
 ## Values are kept in the order they were first added. They must be comparable
-## and hashable, as strings and numbers are. For values with data attached,
-## use a `Map`; to keep duplicates and order, use a `List`.
+## and hashable, as strings and numbers are. For values with data attached, use
+## a `Map`; to keep duplicates and order, use a `List`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.collections.Set
@@ -19,11 +21,12 @@
 ## assert_equal(&common, &["a"])
 ## ```
 ##
-## Where to start:
-## - **Add and test:** `insert`, `contains`, `remove`.
-## - **Combine:** `union`, `intersection`, `difference`, `symmetric_difference`.
-## - **Compare:** `is_subset`, `is_superset`, `is_disjoint`.
-## - **Loop:** `for x in &set`, or `iter`.
+## # Where to start
+##
+## - **Add and test:** [`Set.insert`], [`Set.contains`], [`Set.remove`].
+## - **Combine:** `union`, `intersection`, `difference`, [`Set.symmetric_difference`].
+## - **Compare:** [`Set.is_subset`], [`Set.is_superset`], [`Set.is_disjoint`].
+## - **Loop:** `for x in &set`, or [`Set.iter`].
 
 use std.format.DebugWriter
 use std.iter.{FromIterator, ExactSizeIterator}
@@ -35,10 +38,12 @@ use std.ops.FnMut
 # nothing.
 ## A collection of distinct values, kept in the order they were first added.
 ##
-## Use it to ask "have I seen this?", to remove duplicates, or to compare groups
-## of values. Adding a value that is already there does nothing. Each lookup is
-## fast, unlike `contains` on a `List`. The values must be comparable and
-## hashable, as strings and numbers are.
+## Use it to ask "have I seen this?", to remove duplicates, or to compare
+## groups of values. Adding a value that is already there does nothing. Each
+## lookup is fast, unlike [`Set.contains`] on a `List`. The values must be comparable
+## and hashable, as strings and numbers are.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.collections.Set
@@ -60,6 +65,8 @@ impl[T < Clone & Eq & Hash] Clone for Set[T]:
 
 impl[T < Eq & Hash] Set[T]:
     ## Returns an empty set.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -84,6 +91,8 @@ impl[T < Eq & Hash] Set[T]:
 
     ## Removes every value.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.collections.Set
     ##
@@ -96,6 +105,8 @@ impl[T < Eq & Hash] Set[T]:
         self.entries.clear()
 
     ## Keeps the values for which `keep` is true and removes the rest.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -113,6 +124,8 @@ impl[T < Eq & Hash] Set[T]:
     ##
     ## Use it to remove duplicates from a list: extend an empty set with it.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.collections.Set
     ##
@@ -126,6 +139,8 @@ impl[T < Eq & Hash] Set[T]:
             _ := self.insert(value)
 
     ## Removes every value and iterates over the values removed.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -144,6 +159,8 @@ impl[T < Eq & Hash] Set[T]:
     ##
     ## `for x in &set` does the same.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.collections.Set
     ##
@@ -156,6 +173,8 @@ impl[T < Eq & Hash] Set[T]:
         SetIter { entries: self.entries.iter() }
 
     ## Iterates over the values in this set that are not in `other`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -171,6 +190,8 @@ impl[T < Eq & Hash] Set[T]:
         Difference { source: self.iter(), other: other }
 
     ## Iterates over the values that are in exactly one of the two sets.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -190,6 +211,8 @@ impl[T < Eq & Hash] Set[T]:
         }
 
     ## Tells whether every value of this set is also in `other`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -213,6 +236,8 @@ impl[T < Eq & Hash] Set[T]:
 
     ## Tells whether the two sets have no value in common.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.collections.Set
     ##
@@ -229,6 +254,8 @@ impl[T < Eq & Hash] Set[T]:
     ## Iterates over every value that is in either set, each once.
     ##
     ## Collect the result into a new set to keep it.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -247,6 +274,8 @@ impl[T < Eq & Hash] Set[T]:
             Union { first: other.iter(), rest: self.iter(), seen: other, first_open: true }
 
     ## Iterates over the values that are in both sets.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -274,6 +303,8 @@ impl[T < Eq & Hash] Set[T]:
 
     ## Tells whether the set has a value equal to `value`.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.collections.Set
     ##
@@ -286,9 +317,12 @@ impl[T < Eq & Hash] Set[T]:
         self.entries.contains_key(value)
 
     # Adds `value`, and is true when it was not already there.
-    ## Adds `value` and returns true when it was new, or returns false and changes nothing when it was already there.
+    ## Adds `value` and returns true when it was new, or returns false and
+    ## changes nothing when it was already there.
     ##
     ## The result makes a first-seen check one line: `if seen.insert(x):`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -305,7 +339,10 @@ impl[T < Eq & Hash] Set[T]:
         self.entries.len() > before
 
     # Removes `value`, and is true when it was there.
-    ## Removes the value equal to `value` and returns true, or returns false when there was none.
+    ## Removes the value equal to `value` and returns true, or returns false
+    ## when there was none.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.Set
@@ -414,7 +451,7 @@ impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a]:
                 .None => self.first_open = false
         self.rest.next()
 
-## A borrowed cursor over all elements removed by `Set.drain`.
+## A borrowed cursor over all elements removed by [`Set.drain`].
 pub struct SetDrain[T < Eq & Hash, 'a]:
     entries: MapDrain[T, void, 'a]
     remaining: usize
