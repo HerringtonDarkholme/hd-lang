@@ -90,3 +90,11 @@ pre code { font-size: inherit; }
   .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
   h1 { font-size: 2.1rem; }
 }
+/* The module tree: a module with submodules is a disclosure. */
+.side-list ul { list-style: none; margin: 0 0 0 12px; padding: 0; }
+.side-list summary { display: flex; align-items: center; cursor: pointer; list-style: none; }
+.side-list summary::-webkit-details-marker { display: none; }
+.side-list summary > a, .side-list summary > span { flex: 1; }
+.side-list summary > span { display: block; margin-left: 8px; padding: 3px 8px 3px 12px; color: var(--text-soft); font-size: 14px; line-height: 1.5; border-left: 1px solid var(--border); }
+.side-list summary::after { content: "›"; color: var(--text-soft); font-size: 16px; padding: 0 6px; }
+.side-list details[open] > summary::after { transform: rotate(90deg); }

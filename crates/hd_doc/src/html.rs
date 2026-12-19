@@ -271,7 +271,7 @@ pub(crate) fn module_heading(out: &mut String, package: &str, module: Option<&st
 pub(crate) fn method_tools(out: &mut String, owner: &str, count: usize) {
     let _ = writeln!(
         out,
-        r#"<div class="method-tools"><h3>Methods <span>{count}</span></h3>
+        r#"<div class="method-tools"><h3>Implementations <span>{count}</span></h3>
 <input hidden type="search" placeholder="Filter methods" aria-label="Filter methods of {}"></div>
 <p class="no-methods" role="status" hidden>No matching methods</p>"#,
         escape(owner)
@@ -397,6 +397,62 @@ pub(crate) const GROUPS: [(&str, &str); 6] = [
     ("let", "Constants"),
 ];
 
+/// The sidebar's modules as a tree (`archive` above `tar` and `zip`).
+/// `mods` is sorted by path segments, so each module's children follow it.
+/// A module with children is a disclosure, open when it holds this page;
+/// a path with no page of its own shows its name without a link.
+fn module_tree(
+    out: &mut String,
+    mods: &[(Vec<&str>, &str)],
+    depth: usize,
+    here: Option<&str>,
+    root: &str,
+) {
+    let mut i = 0;
+    while i < mods.len() {
+        let head = mods[i].0[depth];
+        let end = i + mods[i..]
+            .iter()
+            .take_while(|m| m.0.get(depth) == Some(&head))
+            .count();
+        let group = &mods[i..end];
+        i = end;
+        let link = match group.iter().find(|m| m.0.len() == depth + 1) {
+            Some((_, stem)) => {
+                let current = here == Some(*stem);
+                format!(
+                    "<a href=\"{root}{}.html\"{}>{}</a>",
+                    escape(stem),
+                    if current {
+                        " class=\"current\" aria-current=\"page\""
+                    } else {
+                        ""
+                    },
+                    escape(head)
+                )
+            }
+            None => format!("<span>{}</span>", escape(head)),
+        };
+        let kids: Vec<(Vec<&str>, &str)> = group
+            .iter()
+            .filter(|m| m.0.len() > depth + 1)
+            .cloned()
+            .collect();
+        if kids.is_empty() {
+            let _ = writeln!(out, "<li>{link}</li>");
+            continue;
+        }
+        let open = if group.iter().any(|m| here == Some(m.1)) {
+            " open"
+        } else {
+            ""
+        };
+        let _ = writeln!(out, "<li><details{open}><summary>{link}</summary><ul>");
+        module_tree(out, &kids, depth + 1, here, root);
+        out.push_str("</ul></details></li>\n");
+    }
+}
+
 /// A whole page: a top bar, a sidebar of modules and of this page's items,
 /// and `body`. The shared script enhances native links and disclosure controls.
 pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
@@ -404,20 +460,14 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
     let root = "../".repeat(up);
     let mut side = String::new();
     side.push_str("<div class=\"side-title\">Modules</div>\n<ul class=\"side-list\">\n");
-    for (name, stem) in shell.modules {
-        let current = shell.here == Some(stem.as_str());
-        let _ = writeln!(
-            side,
-            "<li><a href=\"{root}{}.html\"{}>{}</a></li>",
-            escape(stem),
-            if current {
-                " class=\"current\" aria-current=\"page\""
-            } else {
-                ""
-            },
-            escape(name)
-        );
-    }
+    // cost: one sort of the module names, then one visit per module.
+    let mut mods: Vec<(Vec<&str>, &str)> = shell
+        .modules
+        .iter()
+        .map(|(name, stem)| (name.split('.').collect(), stem.as_str()))
+        .collect();
+    hd_base::SliceSort::sort_stable(&mut mods[..]);
+    module_tree(&mut side, &mods, 0, shell.here, &root);
     side.push_str("</ul>\n");
     let mut outline = String::new();
     let mut first = true;

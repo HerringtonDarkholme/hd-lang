@@ -201,3 +201,14 @@ h2.doc-heading { font-size: 20px; }
 .std-doc .member.impl .method { margin: 0; }
 .std-doc .members-title { margin: 30px 0 14px; font-size: 19px; letter-spacing: -.5px; font-weight: 700; color: var(--heading); }
 .std-doc .derived { margin-left: 10px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-soft); font: 500 11.5px var(--font-body); vertical-align: 2px; }
+/* A trait implementation: its head, then the methods its trait documents. */
+.std-doc details.impl { border-top: 1px solid var(--border); padding: 12px 0 8px; }
+.std-doc details.impl > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; }
+.std-doc details.impl > summary::-webkit-details-marker { display: none; }
+.std-doc details.impl > summary::before { content: "▸"; color: var(--text-soft); font-size: 12px; width: 12px; }
+.std-doc details.impl[open] > summary::before { content: "▾"; }
+.std-doc details.impl .impl-head { margin: 0; }
+.std-doc .impl-method { margin: 0 0 0 20px; padding: 10px 0 4px; }
+.std-doc .impl-method .method { margin: 0 0 4px; font-size: 14px; }
+.std-doc .impl-method > p { margin: 0; font-size: 14px; color: var(--text-soft); }
+.std-doc .read-more { margin-left: 4px; }
