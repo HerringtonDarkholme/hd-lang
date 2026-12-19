@@ -69,10 +69,31 @@ pub fn prefix_key(text: string, head: Prefix) -> string:
 fn same_root(left: string, right: string, a: Prefix, b: Prefix) -> bool:
     a.rooted == b.rooted && a.verbatim == b.verbatim && prefix_key(left, a) == prefix_key(right, b)
 
+## Tells whether the path starts at the root of the file system instead of at the working directory.
+##
+## A Windows path needs a drive or share and a root, so `C:\\a` is absolute and `C:a` is not.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert(windows.is_absolute(Path("C:\\Users")))
+## assert(!windows.is_absolute(Path("C:Users")))
+## ```
 pub fn is_absolute(path: Path) -> bool:
     head := prefix(string(path))
     head.end > 0 && head.rooted
 
+## Returns `path` with `part` appended after a separator.
+##
+## Use it instead of gluing strings together. If `part` is itself absolute, it replaces the whole path. Nothing is checked on disk.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.join(Path("C:\\srv"), "app"), Path("C:\\srv\\app"))
+## ```
 pub fn join(path: Path, part: string) -> Path:
     text := string(path)
     other := prefix(part)
@@ -95,6 +116,16 @@ pub fn join(path: Path, part: string) -> Path:
         "\\")
     Path(text + boundary + part)
 
+## Returns the path without its last component, or `.None` when there is nothing above it.
+##
+## The root has no parent. A single relative name has the parent `""`.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.parent(Path("C:\\srv\\a.log")), .Some(Path("C:\\srv")))
+## ```
 pub fn parent(path: Path) -> Path?:
     text := string(path)
     head := prefix(text)
@@ -104,6 +135,16 @@ pub fn parent(path: Path) -> Path?:
     body := pieces.take(pieces.len() - 1).join("\\")
     .Some(Path(text.slice(0, head.end) + (if head.rooted: "\\" else: "") + body))
 
+## Returns the last component, or `.None` when the path ends in `..` or has no name, like the root.
+##
+## A trailing separator is ignored.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.file_name(Path("C:\\srv\\report.csv")), .Some("report.csv"))
+## ```
 pub fn file_name(path: Path) -> string?:
     text := string(path)
     head := prefix(text)
@@ -114,15 +155,43 @@ fn extension_dot(name: string) -> usize?:
     at := name.rfind(".")?
     if at > 0: .Some(at) else: .None
 
+## Returns the text after the last dot of the file name, or `.None` when the name has no dot or only a leading one.
+##
+## The result has no dot, and only the last extension counts.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.extension(Path("C:\\a.tar.gz")), .Some("gz"))
+## ```
 pub fn extension(path: Path) -> string?:
     name := file_name(path)?
     at := extension_dot(name)?
     .Some(name.slice(at + 1, name.len()))
 
+## Returns the file name without its extension, or `.None` when the path has no file name.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.file_stem(Path("C:\\data\\report.csv")), .Some("report"))
+## ```
 pub fn file_stem(path: Path) -> string?:
     name := file_name(path)?
     .Some(name.slice(0, extension_dot(name).unwrap_or(name.len())))
 
+## Returns the path with the extension of its file name replaced by `value`, or removed when `value` is empty.
+##
+## Give the extension without a dot. A path with no file name is returned unchanged.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.with_extension(Path("C:\\a.md"), "html"), Path("C:\\a.html"))
+## ```
 pub fn with_extension(path: Path, value: string) -> Path:
     let .Some(name) = file_name(path) else:
         return path
@@ -159,6 +228,16 @@ fn relative_text(body: string) -> string:
     first := body.slice(0, body.find("\\").unwrap_or(body.len()))
     if first.contains(":"): ".\\" + body else: body
 
+## Tidies the path by removing `.` components, repeated separators and any `..` that follows a name.
+##
+## It works on the text only and does not check the disk. Leading `..` components of a relative path stay.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.normalize(Path("C:\\a\\.\\b\\..\\c")), Path("C:\\a\\c"))
+## ```
 pub fn normalize(path: Path) -> Path:
     text := string(path)
     head := prefix(text)
@@ -174,6 +253,16 @@ pub fn normalize(path: Path) -> Path:
             return Path("\\." + result)
     Path(result)
 
+## Removes `base` from the front of the path and returns the rest, or `.None` when `base` is not a prefix.
+##
+## It compares whole components.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.strip_prefix(Path("C:\\srv\\a.log"), Path("C:\\srv")), .Some(Path("a.log")))
+## ```
 pub fn strip_prefix(path: Path, base: Path) -> Path?:
     text := string(path)
     origin := string(base)
@@ -195,6 +284,16 @@ pub fn strip_prefix(path: Path, base: Path) -> Path?:
         return .Some(Path(""))
     .Some(Path(text.slice(spans[before.len()]._0, spans[spans.len() - 1]._1)))
 
+## Returns the path that leads from the directory `base` to `path`, using `..` where it must climb, or `.None` when no such path exists.
+##
+## It works on the text only. Paths with different roots give `.None`.
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.relative_to(Path("C:\\srv\\a"), Path("C:\\srv\\b")), .Some(Path("..\\a")))
+## ```
 pub fn relative_to(path: Path, base: Path) -> Path?:
     text := string(path)
     origin := string(base)
