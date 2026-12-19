@@ -525,7 +525,7 @@ impl Page {
             };
             let _ = writeln!(
                 self.html,
-                "<details class=\"impl\" open><summary><h4 id=\"{id}\" class=\"method impl-head\"><code>{}{}{}{}{}</code>{badge} <a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to {id}\">§</a></h4></summary>",
+                "<details class=\"impl\" open><summary><h4 id=\"{id}\" class=\"impl-head\"><code>{}{}{}{}{}</code>{badge} <a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to {id}\">§</a></h4></summary><div class=\"impl-items\">",
                 html::highlight("impl "),
                 a(trait_href.clone(), &h.trait_name),
                 html::highlight(&h.args),
@@ -544,7 +544,7 @@ impl Page {
                     html::escape(name),
                     linked_html(&m.signature, Some(name), &h.trait_module, cx),
                 );
-                if !summary.is_empty() || more.is_some() {
+                if !summary.is_empty() {
                     let more = more.map_or_else(String::new, |href| {
                         format!(
                             " <a class=\"read-more\" href=\"{}\">Read more</a>",
@@ -555,7 +555,7 @@ impl Page {
                 }
                 self.html.push_str("</div>\n");
             }
-            self.html.push_str("</details>\n");
+            self.html.push_str("</div></details>\n");
         }
         self.md.push('\n');
     }
@@ -795,7 +795,16 @@ fn module_page(
         let mut first_method = true;
         let mut first_field = true;
         let mut block = None;
-        for member in &it.members {
+        // Whether an inherent block's disclosure is open in the HTML.
+        let mut open_block = false;
+        let is_trait = kind_of(&it.section.signature.text).0 == "trait";
+        // A trait's undocumented methods stay in its signature: they are
+        // listed only so its implementations can show them.
+        for member in it
+            .members
+            .iter()
+            .filter(|m| !(is_trait && m.doc.is_empty()))
+        {
             if !member.method && first_field {
                 first_field = false;
                 let title = match kind_of(&it.section.signature.text).0 {
@@ -812,7 +821,10 @@ fn module_page(
                     html::method_tools(
                         &mut page.html,
                         name,
-                        it.members.iter().filter(|m| m.method).count()
+                        it.members
+                            .iter()
+                            .filter(|m| m.method && !(is_trait && m.doc.is_empty()))
+                            .count()
                             + heads.iter().map(|(_, m)| m.len()).sum::<usize>(),
                     );
                 }
@@ -820,15 +832,20 @@ fn module_page(
                 // `impl List[T]`, then `impl[T < Ord] List[T]`.
                 if member.block != block {
                     block = member.block;
+                    if open_block {
+                        page.html.push_str("</div></details>\n");
+                        open_block = false;
+                    }
                     if let Some(head) = block.and_then(|b| it.blocks.get(b))
                         && head.text != it.section.signature.text
                     {
                         let _ = writeln!(page.md, "`{}`\n", head.text);
                         let _ = writeln!(
                             page.html,
-                            "<h4 class=\"method impl-head impl-block\"><code>{}</code></h4>",
+                            "<details class=\"impl\" open><summary><h4 class=\"impl-head\"><code>{}</code></h4></summary><div class=\"impl-items\">",
                             linked_html(head, None, &cx.module, &cx)
                         );
+                        open_block = true;
                     }
                 }
                 let _ = writeln!(
@@ -843,6 +860,9 @@ fn module_page(
             page.sections
                 .push((member.anchor.clone(), at..page.md.len()));
             page.html.push_str("</div>\n");
+        }
+        if open_block {
+            page.html.push_str("</div></details>\n");
         }
         page.impls(&heads, &it.section.anchor, &cx);
         page.sections

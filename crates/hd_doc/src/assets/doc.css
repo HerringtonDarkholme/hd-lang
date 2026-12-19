@@ -132,11 +132,11 @@
 .std-doc .method code { color: var(--heading); min-width: 0; font: inherit; white-space: pre-wrap; }
 .std-doc .method .hl-function { font-weight: 700; }
 .std-doc .method .anchor { color: var(--text-soft); font-size: .8em; }
-.std-doc .member[data-method] { padding: 18px 0 20px; border-top: 1px solid var(--border); }
+.std-doc .member[data-method] { padding: 10px 0 12px; }
 .std-doc .member > p { margin: 0; font-size: 14.5px; }
 .std-doc .member > p + p { margin-top: .65em; }
-.method-tools { align-items: center; flex-wrap: wrap; justify-content: space-between; margin: 30px 0 14px; }
-.method-tools h3 { margin: 0; font-size: 19px; letter-spacing: -.5px; font-weight: 700; }
+.method-tools { align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.method-tools h3 { margin: 0; }
 .method-tools span { color: var(--text-soft); font: 400 13px var(--font-body); margin-left: 5px; }
 .method-tools input {
   color: var(--text);
@@ -187,21 +187,40 @@
 .doc-heading { margin: 22px 0 8px; font-size: 17px; font-weight: 700; letter-spacing: -.2px; color: var(--heading); }
 h2.doc-heading { font-size: 20px; }
 
-/* Fields, variants and trait implementations share the method row: one
-   highlighted signature with its anchor, then its documentation. */
-.std-doc .member.field, .std-doc .member.impl { padding: 14px 0 16px; border-top: 1px solid var(--border); }
-.std-doc .member.impl .method { margin: 0; }
-.std-doc .members-title { margin: 30px 0 14px; font-size: 19px; letter-spacing: -.5px; font-weight: 700; color: var(--heading); }
-.std-doc .derived { margin-left: 10px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-soft); font: 500 11.5px var(--font-body); vertical-align: 2px; }
-/* A trait implementation: its head, then the methods its trait documents. */
-.std-doc details.impl { border-top: 1px solid var(--border); padding: 12px 0 8px; }
-.std-doc details.impl > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; }
+/* Members. Hierarchy, largest first: a section title (Fields,
+   Implementations, Trait implementations) with the only rule; an impl
+   head with its toggle in the gutter; the methods under it, indented, each
+   a signature with its documentation indented below. */
+.std-doc .members-title, .method-tools {
+  margin: 34px 0 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.std-doc .members-title, .method-tools h3 { font-size: 20px; letter-spacing: -.4px; font-weight: 700; color: var(--heading); }
+.std-doc .member.field { padding: 8px 0 10px; }
+.std-doc details.impl { margin: 18px 0 6px; }
+.std-doc details.impl > summary { position: relative; list-style: none; cursor: pointer; }
 .std-doc details.impl > summary::-webkit-details-marker { display: none; }
-.std-doc details.impl > summary::before { content: "▸"; color: var(--text-soft); font-size: 12px; width: 12px; }
-.std-doc details.impl[open] > summary::before { content: "▾"; }
-.std-doc details.impl .impl-head { margin: 0; }
-.std-doc .impl-method { margin: 0 0 0 20px; padding: 10px 0 4px; }
-.std-doc .impl-method .method { margin: 0 0 4px; font-size: 14px; }
-.std-doc .impl-method > p { margin: 0; font-size: 14px; color: var(--text-soft); }
-.std-doc .read-more { margin-left: 4px; }
-.std-doc .impl-block { margin: 22px 0 2px; font-size: 15px; }
+.std-doc details.impl > summary::before {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: .55em;
+  border: 5px solid transparent;
+  border-left: 6px solid var(--text-soft);
+  transition: transform .1s;
+  transform-origin: 3px 5px;
+}
+.std-doc details.impl[open] > summary::before { transform: rotate(90deg); }
+.std-doc .impl-head { display: flex; align-items: baseline; gap: 10px; margin: 0; font: 600 17px/1.5 var(--font-mono); }
+.std-doc .impl-head code { color: var(--heading); font: inherit; white-space: pre-wrap; }
+.std-doc .impl-head .anchor { color: var(--text-soft); font-weight: 400; font-size: .75em; }
+.std-doc .impl-items { margin-left: 24px; }
+.std-doc .impl-items .member { padding: 8px 0 8px; }
+.std-doc .impl-items .member > :not(.method) { margin-left: 16px; }
+.std-doc .impl-method .method { margin: 0 0 2px; }
+.std-doc .impl-method > p { margin: 0; font-size: 14.5px; }
+.std-doc .derived { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-soft); font: 500 11.5px var(--font-body); }
+.std-doc .read-more { margin-left: 2px; }
+.std-doc .impl-head code { background: transparent; padding: 0; border-radius: 0; }
+.std-doc .member.field > :not(.method) { margin-left: 16px; }
