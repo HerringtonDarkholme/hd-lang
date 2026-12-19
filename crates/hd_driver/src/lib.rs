@@ -7898,7 +7898,15 @@ impl Run<'_> {
         // An entry module's check holds its entry-point findings, and a
         // module's check holds whether its top level ran as entry
         // behavior, which the goal decides.
-        let mut role = self.role(m).to_owned();
+        // Outside test files the only extra input in the test role is
+        // the module's tests block. Without one, either command can use
+        // the other's Check entry. Entry behavior stays keyed separately.
+        let mut role = if module.role == Role::Test || self.skim_of(m).file.has_tests_block {
+            self.role(m)
+        } else {
+            ROLE
+        }
+        .to_owned();
         if matches!(self.goal, Goal::Fixture { .. }) {
             role.push_str("+fixture");
         }
@@ -12386,7 +12394,7 @@ impl Run<'_> {
 
     /// The `check` role of module `m`: a test run, and `hd check --tests`,
     /// check the package's modules with their `tests:` blocks, into
-    /// separate entries.
+    /// separate entries when a block is present.
     fn role(&self, m: usize) -> &'static str {
         if matches!(self.goal, Goal::Tests { .. } | Goal::CheckTests)
             && self.table.modules[m].package == 0
