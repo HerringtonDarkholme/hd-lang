@@ -47,3 +47,21 @@ fn the_library_build_does_not_see_the_block_impls() {
     assert_eq!(codes, [Code::UnsatisfiedTraitBound], "{}", out.render());
     assert!(out.wasm.is_none());
 }
+
+#[test]
+fn a_library_error_does_not_hide_the_test_scope() {
+    let store = crate::warm_store();
+    let library = built(
+        &store,
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    );
+    assert!(library.diags.has_errors());
+    let cold = tests(&store);
+    assert!(cold.diags.is_empty(), "{}", cold.render());
+    let warm = tests(&store);
+    assert!(warm.diags.is_empty(), "{}", warm.render());
+    assert_eq!(warm.tests, cold.tests);
+    assert_eq!(warm.wasm, cold.wasm);
+}
