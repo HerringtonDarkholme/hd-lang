@@ -1,4 +1,36 @@
-## Networking: the host capability `Net`, socket traits, and scripted test providers.
+## Open TCP and UDP sockets and look up host names.
+##
+## Use it for a protocol that is not HTTP: a database wire protocol, a chat
+## server, a DNS probe, or a plain TCP line service. [`connect!`] opens a TCP
+## stream, [`listen!`] accepts connections, and [`bind_udp!`] sends and
+## receives datagrams. For web requests use `std.http`, which handles
+## redirects, TLS and bodies for you.
+##
+## Most programs need only [`connect!`] with [`TcpStream.read`] and [`TcpStream.write`] on the
+## stream. Bind each socket with `using!` so it closes when the block ends.
+##
+## A function that opens a socket declares `$ Net`. A program run by `hd` gets
+## the real network, limited to the hosts it was granted. In a test, install
+## [`ScriptedNet`] with scripted streams, so nothing touches the network.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Net, NetError, ScriptedNet, ScriptedStream, TcpStream, connect}
+##
+## fn ping!(host: string) -> Result[string, NetError] $ Net:
+##     using! stream = connect!(host, 7000)?
+##     stream.write!("ping\n".to_utf8())?
+##     reply := stream.read!(64)?
+##     .Ok(string::from_utf8(reply).unwrap().trim())
+##
+## stream := ScriptedStream::new(["pong\n".to_utf8()])
+## net := ScriptedNet::new()
+## net.add_connection("echo.test:7000", stream)
+## $.with(Net=net):
+##     assert_equal(ping!("echo.test"), .Ok("pong"))
+## assert_equal(stream.written(), "ping\n".to_utf8())
+## ```
 
 # std.net, the part written in hd (spec/std/net.md): the host capability
 # trait Net, its error, the socket handle traits, Datagram, and the
@@ -12,7 +44,30 @@ use std.format.DebugWriter
 use std.ops.AsyncDisposable
 use std.time.Duration
 
-## Every failure of a lookup or a socket, as one error enum.
+## Why a lookup or a socket call failed.
+##
+## `NotGranted` means the program was not given access to that address. `Dns`
+## and `Refused` name the host or address, `Timeout` means a deadline passed,
+## and `Closed` means the socket was already closed. `Other` carries any other
+## reason as a message. A timeout from `std.task` converts into
+## `NetError.Timeout`, so a composed deadline needs no mapping.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Net, NetError, ScriptedNet, connect}
+##
+## fn reachable!(host: string) -> bool $ Net:
+##     match connect!(host, 80):
+##         .Err(.Refused(_)) => false
+##         .Err(_) => false
+##         .Ok(_) => true
+##
+## net := ScriptedNet::new()
+## net.fail_connection("down.test:80", NetError.Refused("down.test:80"))
+## $.with(Net=net):
+##     assert(!reachable!("down.test"))
+## ```
 @error
 @derive(Debug, Eq)
 pub enum NetError:
@@ -39,30 +94,175 @@ impl From[TimedOut] for NetError:
     fn from(error: TimedOut) -> NetError:
         .Timeout
 
-## The host capability trait: DNS lookup, TCP, and UDP.
+## The capability to look up names and open sockets.
+##
+## A function that uses the network declares `$ Net`. Most code calls the free
+## functions [`lookup!`], [`connect!`], [`listen!`] and [`bind_udp!`].
+## Implement the trait only to provide a different network.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Net, NetError, ScriptedNet, lookup}
+##
+## fn first_address!(host: string) -> Result[string, NetError] $ Net:
+##     .Ok(lookup!(host)?[0].clone())
+##
+## net := ScriptedNet::new()
+## net.add_host("example.test", ["192.0.2.1"])
+## $.with(Net=net):
+##     assert_equal(first_address!("example.test"), .Ok("192.0.2.1"))
+## ```
 pub trait Net:
     fn lookup!(&mut self, host: string) -> Result[List[string], NetError]
     fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]
     fn listen!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpListener, NetError]
     fn bind_udp!(&mut self, host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError]
 
-## Resolves `host` through the covering `Net` provider.
+## Resolves a host name to its addresses, as text.
+##
+## Use it to check a name or to pick an address yourself. [`connect!`] resolves
+## names for you.
+##
+## # Errors
+##
+## Returns `.Dns(host)` when the name does not resolve, and `.NotGranted` when
+## the program may not look it up.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Net, ScriptedNet, lookup}
+##
+## net := ScriptedNet::new()
+## net.add_host("example.test", ["192.0.2.1", "192.0.2.2"])
+## $.with(Net=net):
+##     assert_equal(lookup!("example.test"), .Ok(["192.0.2.1", "192.0.2.2"]))
+## ```
 pub fn lookup!(host: string) -> Result[List[string], NetError] $ Net:
     $.use(Net).lookup!(host)
 
-## Connects through the covering `Net` provider.
+## Opens a TCP connection to `host` and `port`.
+##
+## Bind the stream with `using!` so it is closed when the block ends. Read with
+## [`TcpStream.read`], which returns up to the number of bytes you ask for and an empty
+## list at the end of the stream, and write with [`TcpStream.write`]. A read may return
+## fewer bytes than the other side sent, so loop until you have a whole
+## message.
+##
+## # Errors
+##
+## Returns `.Refused(address)` when nothing listens there, `.Dns(host)` for an
+## unknown name, `.Timeout` when the connection takes too long, and
+## `.NotGranted` when the program may not connect to that address.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Net, NetError, ScriptedNet, ScriptedStream, connect}
+##
+## fn greeting!() -> Result[string, NetError] $ Net:
+##     using! stream = connect!("chat.test", 4000)?
+##     bytes := stream.read!(1024)?
+##     .Ok(string::from_utf8(bytes).unwrap())
+##
+## net := ScriptedNet::new()
+## net.add_connection("chat.test:4000", ScriptedStream::new(["welcome".to_utf8()]))
+## $.with(Net=net):
+##     assert_equal(greeting!(), .Ok("welcome"))
+## ```
 pub fn connect!(host: string, port: u16) -> Result[*mut dyn TcpStream, NetError] $ Net:
     $.use(Net).connect!(host, port)
 
-## Listens through the covering `Net` provider.
+## Starts listening for TCP connections on `host` and `port`.
+##
+## Use it to write a server. Call [`TcpListener.accept`] on the listener for each client; it
+## returns a stream you read and write like one from [`connect!`]. Port 0 asks
+## the system for a free port, which `local_address` then reports.
+##
+## # Errors
+##
+## Returns an error when the address is in use or not granted.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Net, NetError, ScriptedListener, ScriptedNet, ScriptedStream, TcpStream, listen}
+##
+## fn serve_one!() -> Result[usize, NetError] $ Net:
+##     using! listener = listen!("0.0.0.0", 9000)?
+##     using! client = listener.accept!()?
+##     request := client.read!(1024)?
+##     client.write!("ok".to_utf8())?
+##     .Ok(request.len())
+##
+## client := ScriptedStream::new(["hello".to_utf8()])
+## net := ScriptedNet::new()
+## net.add_listener("0.0.0.0:9000", ScriptedListener::new([client]))
+## $.with(Net=net):
+##     assert_equal(serve_one!(), .Ok(5))
+## assert_equal(client.written(), "ok".to_utf8())
+## ```
 pub fn listen!(host: string, port: u16) -> Result[*mut dyn TcpListener, NetError] $ Net:
     $.use(Net).listen!(host, port)
 
-## Binds a UDP socket through the covering `Net` provider.
+## Opens a UDP socket bound to `host` and `port`.
+##
+## Use it for datagrams, which are small separate messages with no connection
+## and no delivery guarantee. Send with [`UdpSocket.send_to`] and receive with [`UdpSocket.receive`],
+## which tells you who sent each one.
+##
+## # Errors
+##
+## Returns an error when the address is in use or not granted.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Datagram, Net, NetError, ScriptedNet, ScriptedUdp, bind_udp}
+##
+## fn echo_once!() -> Result[void, NetError] $ Net:
+##     using! socket = bind_udp!("0.0.0.0", 5000)?
+##     packet := socket.receive!(512)?
+##     socket.send_to!(packet.host, packet.port, packet.bytes)?
+##     .Ok(())
+##
+## udp := ScriptedUdp::new([Datagram { bytes: [1, 2], host: "10.0.0.2", port: 6000 }])
+## net := ScriptedNet::new()
+## net.add_udp("0.0.0.0:5000", udp)
+## $.with(Net=net):
+##     echo_once!().unwrap()
+## sent := udp.sent()
+## assert_equal(&sent[0].bytes, &[1, 2])
+## assert_equal(sent[0].port, 6000)
+## ```
 pub fn bind_udp!(host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError] $ Net:
     $.use(Net).bind_udp!(host, port)
 
-## A TCP stream: a closable handle that a `using!` binding disposes.
+## A TCP connection: read and write bytes in order.
+##
+## `read!(max)` returns up to `max` bytes and an empty list at the end of the
+## stream. [`TcpStream.write`] sends bytes. `set_timeout` bounds each later call, with
+## `.None` for no limit. [`TcpStream.set_nodelay`] turns off the delay that merges small
+## writes, and [`TcpStream.set_keepalive`] sets how long a quiet connection idles before
+## probes. `close` ends the connection; a `using!` binding does it for you.
+##
+## # Examples
+##
+## ```hd
+## use std.time.s
+## use std.net.{Net, NetError, ScriptedNet, ScriptedStream, TcpStream, connect}
+##
+## fn first_chunk!() -> Result[usize, NetError] $ Net:
+##     using! stream = connect!("data.test", 1)?
+##     stream.set_timeout(.Some(5s))?
+##     .Ok(stream.read!(4)?.len())
+##
+## net := ScriptedNet::new()
+## net.add_connection("data.test:1", ScriptedStream::new([[1, 2, 3, 4, 5, 6]]))
+## $.with(Net=net):
+##     assert_equal(first_chunk!(), .Ok(4))
+## ```
 pub trait TcpStream < AsyncDisposable:
     fn read!(&mut self, max: usize) -> Result[List[u8], NetError]
     fn write!(&mut self, bytes: List[u8]) -> Result[void, NetError]
@@ -71,21 +271,59 @@ pub trait TcpStream < AsyncDisposable:
     fn set_keepalive(&mut self, idle: Duration?) -> Result[void, NetError]
     fn close(&mut self) -> Result[void, NetError]
 
-## A TCP listener: a closable handle that a `using!` binding disposes.
+## A listening TCP socket.
+##
+## [`TcpListener.accept`] waits for the next client and returns its stream. [`TcpStream.set_timeout`]
+## bounds each `accept!`, with `.None` for no limit. `local_address` returns
+## the host and port it listens on, and [`TcpStream.close`] stops listening.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{ScriptedListener, ScriptedStream, TcpListener}
+##
+## listener := ScriptedListener::new([ScriptedStream::new([])])
+## listener.set_local_address("127.0.0.1", 8080)
+## assert_equal(listener.local_address(), .Ok(("127.0.0.1", 8080)))
+## ```
 pub trait TcpListener < AsyncDisposable:
     fn accept!(&mut self) -> Result[*mut dyn TcpStream, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
     fn local_address(&self) -> Result[(string, u16), NetError]
     fn close(&mut self) -> Result[void, NetError]
 
-## One UDP datagram with its sender.
+## One UDP message, with the address it came from or goes to.
+##
+## # Examples
+##
+## ```hd
+## use std.net.Datagram
+##
+## packet := Datagram { bytes: [72, 105], host: "10.0.0.1", port: 53 }
+## assert_equal(packet.bytes.len(), 2)
+## ```
 @derive(Debug, Eq)
 pub struct Datagram:
     pub bytes: List[u8]
     pub host: string
     pub port: u16
 
-## A UDP socket: a closable handle that a `using!` binding disposes.
+## A UDP socket: send and receive datagrams.
+##
+## [`UdpSocket.send_to`] sends bytes to a host and port. `receive!(max)` waits for the
+## next datagram, up to `max` bytes, and returns it with its sender.
+## `set_timeout` bounds each call, `local_address` gives the bound host and
+## port, and `close` releases the socket.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Datagram, ScriptedUdp, UdpSocket}
+##
+## udp := ScriptedUdp::new([Datagram { bytes: [7], host: "10.0.0.2", port: 9 }])
+## packet := udp.receive!(16).unwrap()
+## assert_equal(packet.host, "10.0.0.2")
+## ```
 pub trait UdpSocket < AsyncDisposable:
     fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]
     fn receive!(&mut self, max: usize) -> Result[Datagram, NetError]
@@ -99,7 +337,23 @@ pub trait UdpSocket < AsyncDisposable:
 # waits: past the end of its script it fails at once with a message that
 # names what ran out.
 
-## A scripted TCP stream: it returns its chunks in order and records what is written.
+## A TCP stream for tests: it returns your chunks in order and records what is
+## written.
+##
+## Each [`TcpStream.read`] returns the next chunk, split if `max` is smaller. An empty
+## chunk marks the end of the stream. Use [`ScriptedStream.written`] to check what your code
+## sent. Past the end of the script, a call fails at once.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{ScriptedStream, TcpStream}
+##
+## stream := ScriptedStream::new(["ab".to_utf8(), "cd".to_utf8()])
+## assert_equal(stream.read!(10), .Ok("ab".to_utf8()))
+## stream.write!("hi".to_utf8()).unwrap()
+## assert_equal(stream.written(), "hi".to_utf8())
+## ```
 pub struct ScriptedStream:
     reads: List[List[u8]]
     next: usize
@@ -114,7 +368,18 @@ pub struct ScriptedStream:
     closed: bool
 
 impl ScriptedStream:
-    ## Returns a stream that returns the chunks of `reads` in order, one per `read!`.
+    ## Returns a stream whose [`TcpStream.read`] calls return the chunks of `reads`, one
+    ## each.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([[1, 2, 3]])
+    ## assert_equal(stream.read!(2), .Ok([1, 2]))
+    ## assert_equal(stream.read!(2), .Ok([3]))
+    ## ```
     pub fn new(reads: List[List[u8]]) -> *mut ScriptedStream:
         # Boxed because the returned stream handle retains mutable scripted state across calls.
         box(
@@ -133,7 +398,21 @@ impl ScriptedStream:
             },
         )
 
-    ## Returns a stream that returns the chunks of `reads`, then fails every `read!` and `write!` with `error`.
+    ## Returns a stream that returns `reads`, then fails every call with
+    ## `error`.
+    ##
+    ## Use it to test how your code handles a connection that drops or times
+    ## out.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{NetError, ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::failing([[1]], NetError.Timeout)
+    ## assert_equal(stream.read!(8), .Ok([1]))
+    ## assert_equal(stream.read!(8), .Err(NetError.Timeout))
+    ## ```
     pub fn failing(reads: List[List[u8]], error: NetError) -> *mut ScriptedStream:
         # Boxed because the returned stream handle retains mutable scripted state across calls.
         box(
@@ -152,23 +431,78 @@ impl ScriptedStream:
             },
         )
 
-    ## Every byte written to the stream, in order.
+    ## Returns every byte written to the stream, in order.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([])
+    ## stream.write!([1]).unwrap()
+    ## stream.write!([2]).unwrap()
+    ## assert_equal(stream.written(), [1, 2])
+    ## ```
     pub fn written(&self) -> List[u8]:
         self.bytes.clone()
 
-    ## The timeout that `set_timeout` stored last, or `.None` before any call.
+    ## Returns the timeout last set with `set_timeout`, or `.None` before any
+    ## call.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.time.s
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([])
+    ## stream.set_timeout(.Some(2s)).unwrap()
+    ## assert_equal(stream.timeout(), .Some(2s))
+    ## ```
     pub fn timeout(&self) -> Duration?:
         self.bound
 
-    ## Whether `set_nodelay` last turned nodelay on; `false` before any call.
+    ## Returns whether [`TcpStream.set_nodelay`] last turned the option on.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([])
+    ## stream.set_nodelay(true).unwrap()
+    ## assert(stream.nodelay())
+    ## ```
     pub fn nodelay(&self) -> bool:
         self.nodelay_on
 
-    ## The idle time `set_keepalive` stored last, or `.None` before any call or after `.None`.
+    ## Returns the idle time last set with [`TcpStream.set_keepalive`], or `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.time.s
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([])
+    ## stream.set_keepalive(.Some(30s)).unwrap()
+    ## assert_equal(stream.keepalive(), .Some(30s))
+    ## ```
     pub fn keepalive(&self) -> Duration?:
         self.keepalive_idle
 
-    ## Whether the stream is closed.
+    ## Returns whether the socket has been closed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([])
+    ## assert(!stream.is_closed())
+    ## stream.close().unwrap()
+    ## assert(stream.is_closed())
+    ## ```
     pub fn is_closed(&self) -> bool:
         self.closed
 
@@ -243,7 +577,21 @@ impl AsyncDisposable for ScriptedStream:
     fn dispose!(&mut self) -> void:
         self.closed = true
 
-## A scripted TCP listener: it accepts its streams in order.
+## A TCP listener for tests: it accepts the streams you give it, in order.
+##
+## Each [`TcpListener.accept`] returns the next scripted stream. Past the end of the script
+## it fails, or returns the error you chose with [`ScriptedStream.failing`].
+##
+## # Examples
+##
+## ```hd
+## use std.net.{ScriptedListener, ScriptedStream, TcpListener, TcpStream}
+##
+## listener := ScriptedListener::new([ScriptedStream::new([[1]])])
+## client := listener.accept!().unwrap()
+## assert_equal(client.read!(8), .Ok([1]))
+## assert(listener.accept!().is_err())
+## ```
 pub struct ScriptedListener:
     connections: List[*mut ScriptedStream]
     next: usize
@@ -254,6 +602,15 @@ pub struct ScriptedListener:
 
 impl ScriptedListener:
     ## Returns a listener that accepts the streams of `connections` in order.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedListener, ScriptedStream, TcpListener}
+    ##
+    ## listener := ScriptedListener::new([ScriptedStream::new([])])
+    ## assert(listener.accept!().is_ok())
+    ## ```
     pub fn new(connections: List[*mut ScriptedStream]) -> *mut ScriptedListener:
         # Boxed because the returned listener handle advances its script across later accepts.
         box(
@@ -267,8 +624,20 @@ impl ScriptedListener:
             },
         )
 
-    ## Returns a listener that accepts the streams of `connections`, then fails every `accept!` with `error`.
-    ## A test scripts an `accept!` that times out with `NetError.Timeout`.
+    ## Returns a listener or socket that serves its script, then fails every
+    ## call with `error`.
+    ##
+    ## A test uses it to script an [`TcpListener.accept`] or [`UdpSocket.receive`] that times out with
+    ## `NetError.Timeout`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{NetError, ScriptedListener, TcpListener}
+    ##
+    ## listener := ScriptedListener::failing([], NetError.Timeout)
+    ## assert_equal(listener.accept!().is_err(), true)
+    ## ```
     pub fn failing(
         connections: List[*mut ScriptedStream],
         error: NetError,
@@ -285,15 +654,48 @@ impl ScriptedListener:
             },
         )
 
-    ## The timeout that `set_timeout` stored last, or `.None` before any call.
+    ## Returns the timeout last set with `set_timeout`, or `.None` before any
+    ## call.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.time.s
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([])
+    ## stream.set_timeout(.Some(2s)).unwrap()
+    ## assert_equal(stream.timeout(), .Some(2s))
+    ## ```
     pub fn timeout(&self) -> Duration?:
         self.bound
 
     ## Makes `local_address()` return `.Ok((host, port))`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedListener, TcpListener}
+    ##
+    ## listener := ScriptedListener::new([])
+    ## listener.set_local_address("127.0.0.1", 80)
+    ## assert_equal(listener.local_address(), .Ok(("127.0.0.1", 80)))
+    ## ```
     pub fn set_local_address(&mut self, host: string, port: u16) -> void:
         self.address = .Some((host, port))
 
-    ## Whether the listener is closed.
+    ## Returns whether the socket has been closed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([])
+    ## assert(!stream.is_closed())
+    ## stream.close().unwrap()
+    ## assert(stream.is_closed())
+    ## ```
     pub fn is_closed(&self) -> bool:
         self.closed
 
@@ -334,7 +736,23 @@ impl AsyncDisposable for ScriptedListener:
     fn dispose!(&mut self) -> void:
         self.closed = true
 
-## A scripted UDP socket: it receives its datagrams in order and records what is sent.
+## A UDP socket for tests: it receives the datagrams you give it and records
+## what is sent.
+##
+## Read what your code sent with [`ScriptedUdp.sent`]. Past the end of the script, [`UdpSocket.receive`]
+## fails, or returns the error you chose with [`ScriptedListener.failing`]; [`UdpSocket.send_to`] still
+## works.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Datagram, ScriptedUdp, UdpSocket}
+##
+## udp := ScriptedUdp::new([Datagram { bytes: [1], host: "10.0.0.2", port: 9 }])
+## assert_equal(udp.receive!(8).unwrap().bytes, [1])
+## udp.send_to!("10.0.0.3", 10, [2]).unwrap()
+## assert_equal(udp.sent()[0].port, 10)
+## ```
 pub struct ScriptedUdp:
     incoming: List[Datagram]
     next: usize
@@ -346,6 +764,15 @@ pub struct ScriptedUdp:
 
 impl ScriptedUdp:
     ## Returns a socket that receives the datagrams of `incoming` in order.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{Datagram, ScriptedUdp, UdpSocket}
+    ##
+    ## udp := ScriptedUdp::new([Datagram { bytes: [5], host: "h", port: 1 }])
+    ## assert_equal(udp.receive!(8).unwrap().port, 1)
+    ## ```
     pub fn new(incoming: List[Datagram]) -> *mut ScriptedUdp:
         # Boxed because the returned socket handle advances its script across later receives.
         box(
@@ -360,8 +787,20 @@ impl ScriptedUdp:
             },
         )
 
-    ## Returns a socket that receives the datagrams of `incoming`, then fails every `receive!` with `error`; `send_to!` still works.
-    ## A test scripts a `receive!` that times out with `NetError.Timeout`.
+    ## Returns a socket that receives `incoming`, then fails every [`UdpSocket.receive`]
+    ## with `error`.
+    ##
+    ## [`UdpSocket.send_to`] still works. A test uses it to script a `receive!` that times
+    ## out.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{NetError, ScriptedUdp, UdpSocket}
+    ##
+    ## udp := ScriptedUdp::failing([], NetError.Timeout)
+    ## assert_equal(udp.receive!(8).is_err(), true)
+    ## ```
     pub fn failing(incoming: List[Datagram], error: NetError) -> *mut ScriptedUdp:
         # Boxed because the returned socket handle retains the failure script across later receives.
         box(
@@ -376,19 +815,62 @@ impl ScriptedUdp:
             },
         )
 
-    ## The timeout that `set_timeout` stored last, or `.None` before any call.
+    ## Returns the timeout last set with `set_timeout`, or `.None` before any
+    ## call.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.time.s
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([])
+    ## stream.set_timeout(.Some(2s)).unwrap()
+    ## assert_equal(stream.timeout(), .Some(2s))
+    ## ```
     pub fn timeout(&self) -> Duration?:
         self.bound
 
     ## Makes `local_address()` return `.Ok((host, port))`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedListener, TcpListener}
+    ##
+    ## listener := ScriptedListener::new([])
+    ## listener.set_local_address("127.0.0.1", 80)
+    ## assert_equal(listener.local_address(), .Ok(("127.0.0.1", 80)))
+    ## ```
     pub fn set_local_address(&mut self, host: string, port: u16) -> void:
         self.address = .Some((host, port))
 
-    ## Every datagram sent, with its destination, in order.
+    ## Returns every datagram sent, with its destination, in order.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedUdp, UdpSocket}
+    ##
+    ## udp := ScriptedUdp::new([])
+    ## udp.send_to!("10.0.0.3", 10, [2]).unwrap()
+    ## assert_equal(udp.sent()[0].host, "10.0.0.3")
+    ## ```
     pub fn sent(&self) -> List[Datagram]:
         self.outgoing.clone()
 
-    ## Whether the socket is closed.
+    ## Returns whether the socket has been closed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{ScriptedStream, TcpStream}
+    ##
+    ## stream := ScriptedStream::new([])
+    ## assert(!stream.is_closed())
+    ## stream.close().unwrap()
+    ## assert(stream.is_closed())
+    ## ```
     pub fn is_closed(&self) -> bool:
         self.closed
 
@@ -440,7 +922,26 @@ enum ScriptedConnection:
     Stream(stream: *mut ScriptedStream)
     Failure(error: NetError)
 
-## The deterministic `Net` provider: it answers from what the test added, records every call, and opens no socket.
+## The test [`Net`] provider: it answers from what you add, records each call,
+## and opens no socket.
+##
+## Install it with `$.with(Net=net)`. Add answers per address (`host:port`):
+## [`ScriptedNet.add_host`] for lookups, [`ScriptedNet.add_connection`] or [`ScriptedNet.fail_connection`] for
+## [`connect!`], [`ScriptedNet.add_listener`] for [`listen!`] and [`ScriptedNet.add_udp`] for [`bind_udp!`]. Each
+## addition serves one call. Use [`ScriptedNet.received`] to check which addresses your code
+## used.
+##
+## # Examples
+##
+## ```hd
+## use std.net.{Net, ScriptedNet, ScriptedStream, connect}
+##
+## net := ScriptedNet::new()
+## net.add_connection("a.test:1", ScriptedStream::new([]))
+## $.with(Net=net):
+##     assert(connect!("a.test", 1).is_ok())
+## assert_equal(net.received(), ["a.test:1"])
+## ```
 pub struct ScriptedNet:
     hosts: Map[string, List[string]]
     connections: Map[string, Deque[ScriptedConnection]]
@@ -450,31 +951,109 @@ pub struct ScriptedNet:
 
 impl ScriptedNet:
     ## Returns a provider with nothing scripted.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.ScriptedNet
+    ##
+    ## assert(ScriptedNet::new().received().is_empty())
+    ## ```
     pub fn new() -> *mut ScriptedNet:
         # Boxed because the returned network provider is configured and queried after this call.
         box(ScriptedNet { hosts: {}, connections: {}, listeners: {}, sockets: {}, calls: [] })
 
-    ## Answers each `lookup!(host)` with `addresses`.
+    ## Answers every `lookup!(host)` with `addresses`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{Net, ScriptedNet, lookup}
+    ##
+    ## net := ScriptedNet::new()
+    ## net.add_host("h.test", ["10.0.0.1"])
+    ## $.with(Net=net):
+    ##     assert_equal(lookup!("h.test"), .Ok(["10.0.0.1"]))
+    ## ```
     pub fn add_host(&mut self, host: string, addresses: List[string]) -> void:
         self.hosts[host] = addresses
 
-    ## Queues `stream` for one `connect!` of `address` (`host:port`).
+    ## Queues `stream` for one [`connect!`] of `address`, written as `host:port`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{Net, ScriptedNet, ScriptedStream, connect}
+    ##
+    ## net := ScriptedNet::new()
+    ## net.add_connection("a.test:80", ScriptedStream::new([]))
+    ## $.with(Net=net):
+    ##     assert(connect!("a.test", 80).is_ok())
+    ## ```
     pub fn add_connection(&mut self, address: string, stream: *mut ScriptedStream) -> void:
         self.queue_connection(address, .Stream(stream))
 
-    ## Queues `error` for one `connect!` of `address` (`host:port`).
+    ## Queues `error` for one [`connect!`] of `address`, written as `host:port`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{Net, NetError, ScriptedNet, connect}
+    ##
+    ## net := ScriptedNet::new()
+    ## net.fail_connection("a.test:80", NetError.Timeout)
+    ## $.with(Net=net):
+    ##     assert(connect!("a.test", 80).is_err())
+    ## ```
     pub fn fail_connection(&mut self, address: string, error: NetError) -> void:
         self.queue_connection(address, .Failure(error))
 
-    ## Queues `listener` for one `listen!` of `address` (`host:port`).
+    ## Queues `listener` for one [`listen!`] of `address`, written as
+    ## `host:port`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{Net, ScriptedListener, ScriptedNet, listen}
+    ##
+    ## net := ScriptedNet::new()
+    ## net.add_listener("0.0.0.0:80", ScriptedListener::new([]))
+    ## $.with(Net=net):
+    ##     assert(listen!("0.0.0.0", 80).is_ok())
+    ## ```
     pub fn add_listener(&mut self, address: string, listener: *mut ScriptedListener) -> void:
         self.listeners.get_or_insert(address, Deque::new()).push_back(listener)
 
-    ## Queues `socket` for one `bind_udp!` of `address` (`host:port`).
+    ## Queues `socket` for one [`bind_udp!`] of `address`, written as
+    ## `host:port`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{Net, ScriptedNet, ScriptedUdp, bind_udp}
+    ##
+    ## net := ScriptedNet::new()
+    ## net.add_udp("0.0.0.0:53", ScriptedUdp::new([]))
+    ## $.with(Net=net):
+    ##     assert(bind_udp!("0.0.0.0", 53).is_ok())
+    ## ```
     pub fn add_udp(&mut self, address: string, socket: *mut ScriptedUdp) -> void:
         self.sockets.get_or_insert(address, Deque::new()).push_back(socket)
 
-    ## The address of every call, in order, the failed ones included; a lookup records the host alone.
+    ## Returns the address of every call, in order, failed ones included.
+    ##
+    ## A lookup records the host alone.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.net.{Net, ScriptedNet, lookup}
+    ##
+    ## net := ScriptedNet::new()
+    ## $.with(Net=net):
+    ##     _ := lookup!("h.test")
+    ## assert_equal(net.received(), ["h.test"])
+    ## ```
     pub fn received(&self) -> List[string]:
         self.calls.clone()
 
