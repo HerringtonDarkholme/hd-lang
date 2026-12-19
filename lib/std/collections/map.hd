@@ -4,10 +4,12 @@
 ## counting how often things occur, and grouping. Keys must be comparable and
 ## hashable, as strings, numbers and `char` are. A map keeps its entries in the
 ## order they were first added, so looping and `keys()` are predictable. If you
-## only need to know whether a key is present, use a `Set`; if order by position
-## matters, use a `List`. Write an empty map as `{}` with a type, and set
-## entries with `m[key] = value`. Reading with `m[&key]` panics when the key is
-## missing; use `get` to get an `Option`.
+## only need to know whether a key is present, use a `Set`; if order by
+## position matters, use a `List`. Write an empty map as `{}` with a type, and
+## set entries with `m[key] = value`. Reading with `m[&key]` panics when the
+## key is missing; use [`Map.get`] to get an `Option`.
+##
+## # Examples
 ##
 ## ```hd
 ## let mut ages: Map[string, i32] = {}
@@ -27,13 +29,14 @@
 ## assert_equal(total, 78)
 ## ```
 ##
-## Where to start:
+## # Where to start
+##
 ## - **Make:** `{}` with a type, `Map::new()`, or collect a list of pairs.
-## - **Write:** `m[key] = value`, `insert`, `get_or_insert`, `extend`.
-## - **Read:** `m[&key]`, `get`, `contains_key`, `len`, `is_empty`.
-## - **Remove:** `remove`, `retain`, `clear`.
-## - **Loop:** `for (key, value) in &m`, `keys`, `values`, `entries`.
-## - **Count things:** `std.collections.counts`, then `most_common`.
+## - **Write:** `m[key] = value`, [`Map.insert`], [`Map.get_or_insert`], [`Map.extend`].
+## - **Read:** `m[&key]`, `get`, [`Map.contains_key`], [`Map.len`], [`Map.is_empty`].
+## - **Remove:** [`Map.remove`], [`Map.retain`], [`Map.clear`].
+## - **Loop:** `for (key, value) in &m`, [`Map.keys`], [`Map.values`], [`Map.entries`].
+## - **Count things:** `std.collections.counts`, then [`Map.most_common`].
 
 use std.collections.list.collection_capacity_sum
 use std.mem.replace
@@ -58,9 +61,15 @@ impl[K < Eq & Hash, V] !Copy for MapSlot[K, V]
 ## A table from keys to values, with at most one value per key.
 ##
 ## The map owns its keys and values. Assigning or passing it moves it, and
-## `clone()` copies it. Write `m[key] = value` to add or replace, and `m[&key]`
-## to read; reading a missing key panics, so use `get` when the key may be
-## absent. Iteration follows the order the keys were first inserted.
+## `clone()` copies it. Iteration follows the order the keys were first
+## inserted.
+##
+## # Panics
+##
+## Write `m[key] = value` to add or replace, and `m[&key]` to read; reading a
+## missing key panics, so use [`Map.get`] when the key may be absent.
+##
+## # Examples
 ##
 ## ```hd
 ## let mut stock: Map[string, i32] = {}
@@ -93,6 +102,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## Returns an empty map.
     ##
     ## The literal `{}` does the same when the type is declared.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = Map::new()
@@ -143,6 +154,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
 
     ## Returns how many entries the map holds.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
     ## m["a"] = 1
@@ -152,6 +165,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
         self.size
 
     ## Tells whether the map has no entries.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let m: Map[string, i32] = {}
@@ -181,6 +196,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
 
     ## Removes every entry.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
     ## m["a"] = 1
@@ -197,7 +214,10 @@ impl[K < Eq & Hash, V] Map[K, V]:
         self.entry_capacity
 
 impl[K < Eq & Hash, V] Map[K, V]:
-    ## Returns a reference to the value for `key`, or `.None` when the key is absent.
+    ## Returns a reference to the value for `key`, or `.None` when the key is
+    ## absent.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -214,9 +234,12 @@ impl[K < Eq & Hash, V] Map[K, V]:
                     .Deleted => panic("map found a deleted entry")
             .None => .None
 
-    ## Returns a mutable reference to the value for `key`, or `.None` when the key is absent.
+    ## Returns a mutable reference to the value for `key`, or `.None` when the
+    ## key is absent.
     ##
     ## Use it to change a value in place without replacing the entry.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -234,9 +257,12 @@ impl[K < Eq & Hash, V] Map[K, V]:
                     .Deleted => panic("map found a deleted entry")
             .None => .None
 
-    ## Returns a mutable reference to the value for `key`, first adding `default` when the key is missing.
+    ## Returns a mutable reference to the value for `key`, first adding
+    ## `default` when the key is missing.
     ##
     ## Use it to count or accumulate per key with no separate check.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut counts: Map[string, i32] = {}
@@ -255,6 +281,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ##
     ## `for (key, value) in &m` does the same.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
     ## m["a"] = 1
@@ -267,9 +295,12 @@ impl[K < Eq & Hash, V] Map[K, V]:
     pub fn iter['a](&'a self) -> MapIter[K, V, 'a]:
         MapIter { items: self, at: 0, left: self.size }
 
-    ## Iterates over each key with a mutable reference to its value, so a loop can change values in place.
+    ## Iterates over each key with a mutable reference to its value, so a loop
+    ## can change values in place.
     ##
     ## `for (key, value) in &mut m` does the same.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -282,6 +313,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
         MapIterMut { items: self, at: 0 }
 
     ## Iterates over references to the values, in insertion order.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -303,8 +336,10 @@ impl[K < Eq & Hash, V] Map[K, V]:
 
     ## Keeps the entries for which `keep` is true and removes the rest.
     ##
-    ## `keep` gets the key and a mutable reference to the value, so it can change
-    ## values while it filters.
+    ## `keep` gets the key and a mutable reference to the value, so it can
+    ## change values while it filters.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -331,9 +366,12 @@ impl[K < Eq & Hash, V] Map[K, V]:
         if was_nonempty && self.size == 0:
             self.seed = map_hash_seed()
 
-    ## Adds every `(key, value)` pair of `other`; a later pair replaces an earlier one with the same key.
+    ## Adds every `(key, value)` pair of `other`; a later pair replaces an
+    ## earlier one with the same key.
     ##
     ## `other` can be another map, which is moved in, or a list of pairs.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -353,6 +391,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ##
     ## Use it to move the contents out and leave the map empty.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
     ## m["a"] = 1
@@ -369,6 +409,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
         MapDrain { items: .Some(self), at: 0, end: end }
 
     ## Iterates over references to the keys, in insertion order.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -422,10 +464,13 @@ impl[K < Eq & Hash, V] Map[K, V]:
                 return
             g = (g + 1) & gmask
 
-    ## Stores `value` under `key` and returns the value it replaced, or `.None` for a new key.
+    ## Stores `value` under `key` and returns the value it replaced, or `.None`
+    ## for a new key.
     ##
-    ## The returned value must be used, so write `_ := m.insert(k, v)` when you do
-    ## not need it. `m[key] = value` is the same without the result.
+    ## The returned value must be used, so write `_ := m.insert(k, v)` when you
+    ## do not need it. `m[key] = value` is the same without the result.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -508,6 +553,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
 
     ## Tells whether the map has an entry for `key`.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
     ## m["a"] = 1
@@ -517,9 +564,13 @@ impl[K < Eq & Hash, V] Map[K, V]:
     pub fn contains_key(&self, key: &K) -> bool:
         self.find_index(key).is_some()
 
-    ## Removes the entry for `key` and returns its value, or `.None` when the key is absent.
+    ## Removes the entry for `key` and returns its value, or `.None` when the
+    ## key is absent.
     ##
-    ## The returned value must be used, so write `_ := m.remove(&k)` to ignore it.
+    ## The returned value must be used, so write `_ := m.remove(&k)` to ignore
+    ## it.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -548,10 +599,17 @@ impl[K < Eq & Hash, V] Map[K, V]:
             self.rehash(room)
 
 impl[K < Eq & Hash, V] Map[K, V]:
-    ## Returns a reference to the value for `key`, or `.None` when the key is absent.
+    ## Returns a reference to the value for `key`, or `.None` when the key is
+    ## absent.
     ##
-    ## Use it instead of `m[&key]` when the key may be missing, since indexing panics.
     ## Copy the value out with `.map(fn(value): *value)`.
+    ##
+    ## # Panics
+    ##
+    ## Use it instead of `m[&key]` when the key may be missing, since indexing
+    ## panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -563,10 +621,13 @@ impl[K < Eq & Hash, V] Map[K, V]:
         self.get_ref(key)
 
 impl[K < Clone & Eq & Hash, V < Clone] Map[K, V]:
-    ## Returns a list of copies of the `(key, value)` pairs, in insertion order.
+    ## Returns a list of copies of the `(key, value)` pairs, in insertion
+    ## order.
     ##
     ## Use it to sort or index the contents. To only loop, borrow the map with
     ## `for (key, value) in &m`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut m: Map[string, i32] = {}
@@ -585,8 +646,10 @@ impl[K < Clone & Eq & Hash, V < Clone] Map[K, V]:
 impl[K < Clone & Eq & Hash] Map[K, usize]:
     ## Returns the `n` entries with the largest counts, largest first.
     ##
-    ## It is for a map of counts, such as the result of `counts`. Entries with equal
-    ## counts keep the map's order.
+    ## It is for a map of counts, such as the result of `counts`. Entries with
+    ## equal counts keep the map's order.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.collections.counts
@@ -600,7 +663,7 @@ impl[K < Clone & Eq & Hash] Map[K, usize]:
         found.truncate(n)
         found
 
-## A cursor that borrows a `Map` and yields its keys and value references.
+## A cursor that borrows a [`Map`] and yields its keys and value references.
 pub struct MapIter[K < Eq & Hash, V, 'a]:
     items: &'a Map[K, V]
     at: usize
@@ -628,7 +691,7 @@ impl[K < Eq & Hash, V, 'a] ExactSizeIterator[(&'a K, &'a V)] for MapIter[K, V, '
     fn len(&self) -> usize:
         self.left
 
-## A cursor that borrows a `Map` mutably and yields its keys and writable value references.
+## A cursor that borrows a [`Map`] mutably and yields its keys and writable value references.
 pub struct MapIterMut[K < Eq & Hash, V, 'a]:
     items: &'a mut Map[K, V]
     at: usize
@@ -644,7 +707,7 @@ impl[K < Eq & Hash, V, 'a] Iterator[(&'a K, &'a mut V)] for MapIterMut[K, V, 'a]
                 .Deleted => pass
         .None
 
-## A cursor that borrows a `Map` and yields its keys.
+## A cursor that borrows a [`Map`] and yields its keys.
 pub struct MapKeys[K < Eq & Hash, V, 'a]:
     entries: MapIter[K, V, 'a]
 
@@ -654,7 +717,7 @@ impl[K < Eq & Hash, V, 'a] Iterator[&'a K] for MapKeys[K, V, 'a]:
             .Some((key, _)) => .Some(key)
             .None => .None
 
-## A cursor that borrows a `Map` and yields references to its values.
+## A cursor that borrows a [`Map`] and yields references to its values.
 pub struct MapValues[K < Eq & Hash, V, 'a]:
     entries: MapIter[K, V, 'a]
 
@@ -696,7 +759,7 @@ impl[K < Eq & Hash, V, 'a] Drop for MapDrain[K, V, 'a]:
                 self.items = .None
             .None => pass
 
-## The consuming cursor of a `Map`; it moves each key and value out.
+## The consuming cursor of a [`Map`]; it moves each key and value out.
 pub struct MapIntoIter[K < Eq & Hash, V]:
     items: Map[K, V]
     at: usize

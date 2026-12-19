@@ -1,14 +1,16 @@
 ## A growable list of values, in order.
 ##
 ## `List[T]` is the everyday collection: build it with a literal such as
-## `[1, 2, 3]`, add with `push`, read by index with `xs[i]`, and loop with
+## `[1, 2, 3]`, add with [`List.push`], read by index with `xs[i]`, and loop with
 ## `for x in &xs`. Use it when order matters or you mostly walk through all the
-## elements. Look things up by key in a `Map`, test membership in a `Set`, and
+## elements. Look things up by key in a `Map`, test membership in a [`Set`], and
 ## use a `Deque` to take from the front as often as from the back. Reading a
-## position that is not there with `xs[i]` panics; use `get` for an
-## `Option`. Methods that change the list need `let mut`. Passing a list
-## moves it, so pass `&xs` to read it and `&mut xs` to change it, or call
-## `clone` for a copy.
+## position that is not there with `xs[i]` panics; use [`List.get`] for an `Option`.
+## Methods that change the list need `let mut`. Passing a list moves it, so
+## pass `&xs` to read it and `&mut xs` to change it, or call `clone` for a
+## copy.
+##
+## # Examples
 ##
 ## ```hd
 ## let mut scores = [72, 95, 88]
@@ -23,15 +25,16 @@
 ## assert_equal(["a", "b", "c"].join("-"), "a-b-c")
 ## ```
 ##
-## Where to start:
-## - **Make and grow:** `[...]`, `List::new()`, `push`, `extend`, `insert`, `append`.
-## - **Read:** `xs[i]`, `get`, `first`, `last`, `len`, `is_empty`, `contains`, `index_of`.
-## - **Remove:** `pop`, `remove`, `truncate`, `clear`, `retain`, `dedup`.
-## - **Order:** `sort`, `sort_by`, `sort_by_key`, `sorted`, `reverse`, `reversed`.
-## - **Transform:** `map`, `filter`, `flat_map`, `zip`, `partition`, `group_by`, `unique`.
-## - **Search and summarize:** `find`, `position`, `any`, `all`, `min`, `max`, `sum`, `binary_search`.
-## - **Pieces:** `slice`, `take`, `windows`, `chunks`, `join`.
-## - **Count items:** `counts`, which gives a `Map`.
+## # Where to start
+##
+## - **Make and grow:** `[...]`, `List::new()`, `push`, [`List.extend`], [`List.insert`], [`List.append`].
+## - **Read:** `xs[i]`, `get`, [`List.first`], [`List.last`], [`List.len`], [`List.is_empty`], [`List.contains`], [`List.index_of`].
+## - **Remove:** [`List.pop`], [`List.remove`], [`List.truncate`], [`List.clear`], [`List.retain`], [`List.dedup`].
+## - **Order:** [`List.sort`], [`List.sort_by`], [`List.sort_by_key`], [`List.sorted`], [`List.reverse`], [`List.reversed`].
+## - **Transform:** [`List.map`], [`List.filter`], [`List.flat_map`], [`List.zip`], [`List.partition`], [`List.group_by`], [`List.unique`].
+## - **Search and summarize:** [`List.find`], [`List.position`], [`List.any`], [`List.all`], [`List.min`], [`List.max`], [`List.sum`], [`List.binary_search`].
+## - **Pieces:** [`List.slice`], [`List.take`], [`List.windows`], [`List.chunks`], [`List.join`].
+## - **Count items:** [`counts`], which gives a `Map`.
 
 use std.meta.inline
 pub use std.rt.{collection_capacity_sum}
@@ -84,6 +87,8 @@ use std.rt.{
 ## passing it moves it, `clone()` copies it, and `&xs` and `&mut xs` borrow it.
 ## Write one with a literal, `[1, 2, 3]`, or `List::new()`. Indexing starts at
 ## 0.
+##
+## # Examples
 ##
 ## ```hd
 ## let mut names: List[string] = []
@@ -193,8 +198,10 @@ fn growth_capacity(current: usize, minimum: usize) -> usize:
 impl[T] List[T]:
     ## Returns an empty list.
     ##
-    ## An empty literal `[]` does the same when the element type is known from the
-    ## context.
+    ## An empty literal `[]` does the same when the element type is known from
+    ## the context.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs: List[i32] = List::new()
@@ -205,9 +212,12 @@ impl[T] List[T]:
     pub fn new() -> List[T]:
         List::[T].with_capacity(0)
 
-    ## Returns an empty list with room for `capacity` elements, so pushing that many causes no regrowth.
+    ## Returns an empty list with room for `capacity` elements, so pushing that
+    ## many causes no regrowth.
     ##
     ## Use it when you know the final size in advance.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs: List[i32] = List::with_capacity(100)
@@ -219,6 +229,8 @@ impl[T] List[T]:
 
     ## Returns how many elements the list holds.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal([10, 20, 30].len(), 3)
     ## ```
@@ -226,6 +238,8 @@ impl[T] List[T]:
         self.len
 
     ## Tells whether the list has no elements.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let xs: List[i32] = []
@@ -237,11 +251,14 @@ impl[T] List[T]:
 
     ## Returns how many elements the list can hold before it must grow.
     ##
-    ## Usually only a tuning tool; `len` is the number of elements.
+    ## Usually only a tuning tool; [`List.len`] is the number of elements.
     pub fn capacity(&self) -> usize:
         self.buffer.capacity()
 
-    ## Makes room for `additional` more elements, so that many pushes cause no regrowth.
+    ## Makes room for `additional` more elements, so that many pushes cause no
+    ## regrowth.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1]
@@ -256,8 +273,10 @@ impl[T] List[T]:
 
     ## Adds every item of `other` at the end of the list, in order.
     ##
-    ## `other` can be another list, which is moved in, or any iterable. Use it to
-    ## combine lists. To keep `other`, pass a clone or use `+` on copies.
+    ## `other` can be another list, which is moved in, or any iterable. Use it
+    ## to combine lists. To keep `other`, pass a clone or use `+` on copies.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2]
@@ -275,7 +294,9 @@ impl[T] List[T]:
 
     ## Reverses the order of the elements in place.
     ##
-    ## It returns nothing; use `reversed` for a reversed copy.
+    ## It returns nothing; use [`List.reversed`] for a reversed copy.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3]
@@ -290,9 +311,14 @@ impl[T] List[T]:
             self.swap(left, right)
             left += 1
 
-    ## Cuts the list at index `at` and returns the removed tail; the list keeps the front.
+    ## Cuts the list at index `at` and returns the removed tail; the list keeps
+    ## the front.
     ##
-    ## `at` must not be greater than `len`, or it panics.
+    ## # Panics
+    ##
+    ## `at` must not be greater than [`List.len`], or it panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3, 4]
@@ -311,7 +337,10 @@ impl[T] List[T]:
             out.len = count
         out
 
-    ## Moves all elements of `other` onto the end of this list, leaving `other` empty.
+    ## Moves all elements of `other` onto the end of this list, leaving `other`
+    ## empty.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut a = [1, 2]
@@ -337,6 +366,8 @@ impl[T] List[T]:
     ## Use it to take a block out of the middle of a list. The elements not
     ## consumed are still removed when the iterator is dropped.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## let mut xs = [1, 2, 3, 4, 5]
     ## removed := xs.drain(1..3).collect::[List[i32]]()
@@ -355,10 +386,13 @@ impl[T] List[T]:
         self.len = range.start
         ListDrain { items: .Some(self), at: range.start, end: end, tail: tail, tail_start: end }
 
-    ## Returns a reference to the element at `index`, or `.None` when there is no such element.
+    ## Returns a reference to the element at `index`, or `.None` when there is
+    ## no such element.
     ##
-    ## Use it for elements that cannot be copied. For copyable elements, `get`
+    ## Use it for elements that cannot be copied. For copyable elements, [`List.get`]
     ## returns the value itself.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## names := ["ada".to_string(), "bob".to_string()]
@@ -369,9 +403,12 @@ impl[T] List[T]:
     pub fn get_ref['a](&'a self, index: usize) -> (&'a T)?:
         if index >= self.len: .None else: .Some(self.buffer.at(index).as_ref())
 
-    ## Returns a mutable reference to the element at `index`, or `.None` when there is no such element.
+    ## Returns a mutable reference to the element at `index`, or `.None` when
+    ## there is no such element.
     ##
     ## Use it to change an element in place.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3]
@@ -402,10 +439,13 @@ impl[T] List[T]:
         size := self.len()
         if size == 0: .None else: self.get_mut(size - 1)
 
-    ## Iterates over references to the elements, front to back, without moving them.
+    ## Iterates over references to the elements, front to back, without moving
+    ## them.
     ##
-    ## `for x in &xs` does the same. Chain `map`, `filter` and the other iterator
-    ## methods, then `collect` into a list. Reverse with `.rev()`.
+    ## `for x in &xs` does the same. Chain [`List.map`], [`List.filter`] and the other
+    ## iterator methods, then `collect` into a list. Reverse with `.rev()`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [1, 2, 3, 4]
@@ -415,9 +455,12 @@ impl[T] List[T]:
     pub fn iter['a](&'a self) -> ListIter[T, 'a]:
         ListIter { items: self, front: self.buffer.at(0), remaining: self.len }
 
-    ## Iterates over mutable references to the elements, so a loop can change each one.
+    ## Iterates over mutable references to the elements, so a loop can change
+    ## each one.
     ##
     ## `for x in &mut xs` does the same.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3]
@@ -430,9 +473,12 @@ impl[T] List[T]:
         remaining := self.len
         ListIterMut { items: self, front, remaining }
 
-    ## Returns a reference to the first element for which `test` is true, or `.None`.
+    ## Returns a reference to the first element for which `test` is true, or
+    ## `.None`.
     ##
-    ## Use it for elements that cannot be copied; `find` returns a copy.
+    ## Use it for elements that cannot be copied; [`List.find`] returns a copy.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## words := ["apple".to_string(), "fig".to_string()]
@@ -447,9 +493,12 @@ impl[T] List[T]:
             index += 1
         .None
 
-    ## Tells whether `test` is true for at least one element; it stops at the first one.
+    ## Tells whether `test` is true for at least one element; it stops at the
+    ## first one.
     ##
     ## An empty list gives false.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert([1, 2, 3].any(fn(x): *x > 2))
@@ -463,9 +512,12 @@ impl[T] List[T]:
             index += 1
         false
 
-    ## Tells whether `test` is true for every element; it stops at the first failure.
+    ## Tells whether `test` is true for every element; it stops at the first
+    ## failure.
     ##
     ## An empty list gives true.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert([2, 4].all(fn(x): *x % 2 == 0))
@@ -489,6 +541,8 @@ impl[T] List[T]:
 
     ## Adds `value` at the end of the list.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## let mut xs = [1]
     ## xs.push(2)
@@ -502,9 +556,12 @@ impl[T] List[T]:
         self.buffer.at(size).write(value)
         self.len = size + 1
 
-    ## Removes the last element and returns it, or returns `.None` for an empty list.
+    ## Removes the last element and returns it, or returns `.None` for an empty
+    ## list.
     ##
-    ## Together with `push` it makes the list a stack.
+    ## Together with [`List.push`] it makes the list a stack.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut stack = [1, 2]
@@ -520,10 +577,16 @@ impl[T] List[T]:
         self.len = size - 1
         .Some(value)
 
-    ## Inserts `value` so that it ends up at `index`, moving the later elements one place toward the end.
+    ## Inserts `value` so that it ends up at `index`, moving the later elements
+    ## one place toward the end.
     ##
-    ## `index` may equal `len` to add at the end, but a larger index panics. Inserting
-    ## near the front of a long list is slow; consider a `Deque`.
+    ## Inserting near the front of a long list is slow; consider a `Deque`.
+    ##
+    ## # Panics
+    ##
+    ## `index` may equal [`List.len`] to add at the end, but a larger index panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 3]
@@ -548,10 +611,16 @@ impl[T] List[T]:
         self.buffer.at(index).write(value)
         self.len = size + 1
 
-    ## Removes the element at `index` and returns it, moving the later elements one place toward the start.
+    ## Removes the element at `index` and returns it, moving the later elements
+    ## one place toward the start.
     ##
-    ## An index past the end panics. To remove without keeping order, use
-    ## `swap_remove`, which is faster.
+    ## To remove without keeping order, use [`List.swap_remove`], which is faster.
+    ##
+    ## # Panics
+    ##
+    ## An index past the end panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = ["a", "b", "c"]
@@ -577,7 +646,11 @@ impl[T] List[T]:
 
     ## Exchanges the elements at two indexes.
     ##
+    ## # Panics
+    ##
     ## Either index past the end panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3]
@@ -598,7 +671,10 @@ impl[T] List[T]:
         self.buffer.at(left).write(right_value)
         self.buffer.at(right).write(left_value)
 
-    ## Keeps the first `len` elements and drops the rest; a larger `len` does nothing.
+    ## Keeps the first `len` elements and drops the rest; a larger `len` does
+    ## nothing.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3, 4]
@@ -613,6 +689,8 @@ impl[T] List[T]:
 
     ## Removes every element.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## let mut xs = [1, 2]
     ## xs.clear()
@@ -621,9 +699,12 @@ impl[T] List[T]:
     pub fn clear(&mut self) -> void:
         self.truncate(0)
 
-    ## Keeps the elements for which `keep` is true, in order, and removes the rest.
+    ## Keeps the elements for which `keep` is true, in order, and removes the
+    ## rest.
     ##
-    ## Use it to filter in place. `filter` returns a new list instead.
+    ## Use it to filter in place. [`List.filter`] returns a new list instead.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3, 4, 5]
@@ -647,9 +728,11 @@ impl[T] List[T]:
 
     ## Sorts the list in place by a comparison function.
     ##
-    ## The sort is stable: elements that compare equal keep their order. `compare`
-    ## returns an `Ordering`; get one from `cmp`. It returns nothing; `sorted_by`
-    ## returns a sorted copy.
+    ## The sort is stable: elements that compare equal keep their order.
+    ## `compare` returns an `Ordering`; get one from `cmp`. It returns nothing;
+    ## [`List.sorted_by`] returns a sorted copy.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [3, 1, 2]
@@ -666,8 +749,10 @@ impl[T] List[T]:
 
     ## Sorts the list in place by a key computed from each element.
     ##
-    ## The sort is stable and calls `key` once per element. Use it to sort records by
-    ## one field.
+    ## The sort is stable and calls `key` once per element. Use it to sort
+    ## records by one field.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut words = ["pear", "fig", "banana"]
@@ -703,7 +788,9 @@ impl[T] List[T]:
 impl[T < Eq] List[T]:
     ## Tells whether some element equals `value`.
     ##
-    ## It checks each element in turn. For many lookups, use a `Set`.
+    ## It checks each element in turn. For many lookups, use a [`Set`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert([1, 2, 3].contains(&2))
@@ -713,6 +800,8 @@ impl[T < Eq] List[T]:
         self.index_of(value).is_some()
 
     ## Returns the index of the first element equal to `value`, or `.None`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal(["a", "b", "a"].index_of(&"a"), .Some(0))
@@ -726,10 +815,13 @@ impl[T < Eq] List[T]:
             index += 1
         .None
 
-    ## Removes elements equal to the one before them, keeping the first of each run.
+    ## Removes elements equal to the one before them, keeping the first of each
+    ## run.
     ##
     ## Only neighbors are compared, so sort first to remove all duplicates. Use
-    ## `unique` to get the distinct elements of an unsorted list.
+    ## [`List.unique`] to get the distinct elements of an unsorted list.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 1, 2, 2, 1]
@@ -767,6 +859,8 @@ fn repeat_first[T](buffer: &mut Buffer[T], count: usize) -> void:
 impl[T < Clone] List[T]:
     ## Returns a list of `count` copies of `value`.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## zeros := List::filled(3, 0)
     ## assert_equal(&zeros, &[0, 0, 0])
@@ -787,10 +881,17 @@ impl[T < Clone] List[T]:
             out.push(value)
         out
 
-    ## Returns a copy of the element at `index`, or `.None` when there is no such element.
+    ## Returns a copy of the element at `index`, or `.None` when there is no
+    ## such element.
     ##
-    ## Use it instead of `xs[i]` when the index may be out of range, since `xs[i]`
-    ## panics. For elements that cannot be copied, use `get_ref`.
+    ## For elements that cannot be copied, use [`List.get_ref`].
+    ##
+    ## # Panics
+    ##
+    ## Use it instead of `xs[i]` when the index may be out of range, since
+    ## `xs[i]` panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [10, 20]
@@ -803,6 +904,8 @@ impl[T < Clone] List[T]:
 
     ## Returns a copy of the first element, or `.None` for an empty list.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal([7, 8].first(), .Some(7))
     ## let empty: List[i32] = []
@@ -812,6 +915,8 @@ impl[T < Clone] List[T]:
         self.get(0)
 
     ## Returns a copy of the last element, or `.None` for an empty list.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([7, 8].last(), .Some(8))
@@ -848,11 +953,17 @@ impl[T, I < Unsigned] IndexSet[I, T] for List[T]:
         _ := previous
 
 impl[T < Ord] List[T]:
-    ## Looks for `value` in a list that is already sorted, and returns where it is or where it belongs.
+    ## Looks for `value` in a list that is already sorted, and returns where it
+    ## is or where it belongs.
     ##
-    ## `.Ok(index)` is the index of an equal element. `.Err(index)` is the place to
-    ## insert `value` to keep the list sorted. On an unsorted list the result is not
-    ## meaningful.
+    ## `.Ok(index)` is the index of an equal element. On an unsorted list the
+    ## result is not meaningful.
+    ##
+    ## # Errors
+    ##
+    ## `.Err(index)` is the place to insert `value` to keep the list sorted.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [1, 3, 5, 7]
@@ -872,8 +983,10 @@ impl[T < Ord] List[T]:
 
     ## Sorts the list in place, smallest first.
     ##
-    ## The sort is stable. It returns nothing; use `sorted` for a sorted copy. Use
-    ## `sort_by` or `sort_by_key` for another order.
+    ## The sort is stable. It returns nothing; use [`List.sorted`] for a sorted copy.
+    ## Use [`List.sort_by`] or [`List.sort_by_key`] for another order.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [3, 1, 2]
@@ -887,10 +1000,16 @@ impl[T < Ord] List[T]:
         self.len = size
 
 impl[T] List[T]:
-    ## Removes the element at `index`, fills the gap with the last element, and returns the removed one.
+    ## Removes the element at `index`, fills the gap with the last element, and
+    ## returns the removed one.
     ##
-    ## It is fast but changes the order. Use `remove` when order matters. An index
-    ## past the end panics.
+    ## It is fast but changes the order. Use [`List.remove`] when order matters.
+    ##
+    ## # Panics
+    ##
+    ## An index past the end panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3, 4]
@@ -910,9 +1029,12 @@ impl[T] List[T]:
         self.len = size - 1
         removed
 
-    ## Replaces the elements in `range` with the items of `replacement`, and iterates over the removed ones.
+    ## Replaces the elements in `range` with the items of `replacement`, and
+    ## iterates over the removed ones.
     ##
     ## The replacement happens when the returned iterator is dropped.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3, 4]
@@ -929,7 +1051,10 @@ impl[T] List[T]:
         ListSplice { drain: self.drain(range), replacement: replacement }
 
     # cost: O(removed + appended).
-    ## Makes the list `len` long: it cuts the end or adds elements made by calling `make`.
+    ## Makes the list `len` long: it cuts the end or adds elements made by
+    ## calling `make`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1]
@@ -945,10 +1070,13 @@ impl[T] List[T]:
             self.push(make())
 
     # cost: each probe removes at least half the remaining interval, O(log n).
-    ## Binary-searches a sorted list with a function that says how each element compares with the target.
+    ## Binary-searches a sorted list with a function that says how each element
+    ## compares with the target.
     ##
-    ## `probe` returns `Less` for elements before the target, `Greater` for those
-    ## after. The result is as in `binary_search`.
+    ## `probe` returns `Less` for elements before the target, `Greater` for
+    ## those after. The result is as in [`List.binary_search`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [1, 3, 5, 7]
@@ -968,9 +1096,12 @@ impl[T] List[T]:
                 .Equal => return .Ok(middle)
         .Err(left)
 
-    ## Binary-searches a list sorted by `key` for the element whose key equals `target`.
+    ## Binary-searches a list sorted by `key` for the element whose key equals
+    ## `target`.
     ##
-    ## The result is as in `binary_search`.
+    ## The result is as in [`List.binary_search`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## struct Person:
@@ -988,9 +1119,12 @@ impl[T] List[T]:
         self.binary_search_by(fn(item: &T) -> Ordering: key(item).cmp(value))
 
     # cost: the remaining interval halves on every probe, O(log n).
-    ## Returns the index where `test` changes from true to false in a list whose elements are all true, then all false.
+    ## Returns the index where `test` changes from true to false in a list
+    ## whose elements are all true, then all false.
     ##
     ## Use it to find where a threshold falls in a sorted list.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [1, 2, 3, 10, 20]
@@ -1008,7 +1142,10 @@ impl[T] List[T]:
         left
 
     # cost: O(n) worst-case; at most one call per visited element.
-    ## Returns the index of the first element for which `test` is true, or `.None`.
+    ## Returns the index of the first element for which `test` is true, or
+    ## `.None`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([1, 4, 6].position(fn(x): *x % 2 == 0), .Some(1))
@@ -1022,7 +1159,10 @@ impl[T] List[T]:
         .None
 
     # cost: O(n), one key call per original element.
-    ## Removes elements whose key equals the key of the element before them, keeping the first of each run.
+    ## Removes elements whose key equals the key of the element before them,
+    ## keeping the first of each run.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut words = ["apple", "avocado", "banana", "blueberry", "cherry"]
@@ -1049,7 +1189,10 @@ impl[T] List[T]:
         self.len = kept
 
     # cost: O(n), one key call per visited element, retaining only the last key.
-    ## Tells whether the keys of the elements never decrease from front to back.
+    ## Tells whether the keys of the elements never decrease from front to
+    ## back.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert(["a", "bb", "cc"].is_sorted_by_key(fn(word): word.len()))
@@ -1076,8 +1219,11 @@ impl[T] List[T]:
 
     ## Returns a new list with `transform` applied to each element, in order.
     ##
-    ## The original list is unchanged. The callback gets a reference to the element,
-    ## so write `*x` to use a number. For a long chain, start from `iter()`.
+    ## The original list is unchanged. The callback gets a reference to the
+    ## element, so write `*x` to use a number. For a long chain, start from
+    ## `iter()`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([1, 2, 3].map(fn(x): *x * 10), [10, 20, 30])
@@ -1089,7 +1235,10 @@ impl[T] List[T]:
             mapped.push(transform(item))
         mapped
 
-    ## Applies `transform` to each element, which returns a list, and joins all the results into one list.
+    ## Applies `transform` to each element, which returns a list, and joins all
+    ## the results into one list.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## words := ["a b", "c"]
@@ -1103,9 +1252,16 @@ impl[T] List[T]:
                 flat.push(part)
         flat
 
-    ## Returns views of `size` consecutive elements each; only the last one may be shorter.
+    ## Returns views of `size` consecutive elements each; only the last one may
+    ## be shorter.
     ##
-    ## Use it to process a list in batches. A `size` of 0 panics.
+    ## Use it to process a list in batches.
+    ##
+    ## # Panics
+    ##
+    ## A `size` of 0 panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [1, 2, 3, 4, 5]
@@ -1125,10 +1281,17 @@ impl[T] List[T]:
             start = start + width
         pieces
 
-    ## Returns views of every run of `size` consecutive elements, each starting one place after the last.
+    ## Returns views of every run of `size` consecutive elements, each starting
+    ## one place after the last.
     ##
-    ## Use it to compare neighbors, such as finding rises in a series. A list shorter
-    ## than `size` gives none. A `size` of 0 panics.
+    ## Use it to compare neighbors, such as finding rises in a series. A list
+    ## shorter than `size` gives none.
+    ##
+    ## # Panics
+    ##
+    ## A `size` of 0 panics.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [1, 3, 2, 5]
@@ -1149,7 +1312,10 @@ impl[T] List[T]:
             start = start + 1
         runs
 
-    ## Iterates over views of exactly `size` elements, skipping a shorter tail, which `remainder` returns.
+    ## Iterates over views of exactly `size` elements, skipping a shorter tail,
+    ## which [`ChunksExact.remainder`] returns.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [1, 2, 3, 4, 5]
@@ -1163,6 +1329,8 @@ impl[T] List[T]:
         ChunksExact { items: self.span(), at: 0, end: end, tail: end, size: size }
 
     ## Iterates over `(index, element)` pairs, counting from 0.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut seen = 0
@@ -1188,6 +1356,8 @@ impl[T] List[T]:
 impl[T < Clone] List[T]:
     ## Makes the list `len` long: it cuts the end, or adds copies of `value`.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## let mut xs = [1, 2, 3]
     ## xs.resize(5, 0)
@@ -1205,6 +1375,8 @@ impl[T < Clone] List[T]:
         self.push(value)
 
     ## Replaces every element with a copy of `value`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let mut xs = [1, 2, 3]
@@ -1230,9 +1402,14 @@ impl[T < Clone] List[T]:
             self.buffer.at(index).write(value)
             _ := previous
 
-    ## Returns a new list of copies of the elements from index `start` up to `end`.
+    ## Returns a new list of copies of the elements from index `start` up to
+    ## `end`.
+    ##
+    ## # Panics
     ##
     ## Out-of-range or reversed bounds panic.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([1, 2, 3, 4].slice(1, 3), [2, 3])
@@ -1249,7 +1426,9 @@ impl[T < Clone] List[T]:
 
     ## Returns a new list of the elements for which `keep` is true, in order.
     ##
-    ## The original is unchanged; use `retain` to filter in place.
+    ## The original is unchanged; use [`List.retain`] to filter in place.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([1, 2, 3, 4].filter(fn(x): *x % 2 == 0), [2, 4])
@@ -1261,7 +1440,10 @@ impl[T < Clone] List[T]:
                 kept.push(item.clone())
         kept
 
-    ## Returns a new list of the first `count` elements, or all of them when `count` is larger.
+    ## Returns a new list of the first `count` elements, or all of them when
+    ## `count` is larger.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([1, 2, 3].take(2), [1, 2])
@@ -1271,6 +1453,8 @@ impl[T < Clone] List[T]:
         self.slice(0, if count < self.len: count else: self.len)
 
     ## Returns a new list with the elements in reverse order.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([1, 2, 3].reversed(), [3, 2, 1])
@@ -1283,7 +1467,10 @@ impl[T < Clone] List[T]:
             backwards.push(self[index].clone())
         backwards
 
-    ## Pairs the elements of two lists by position, stopping at the shorter one.
+    ## Pairs the elements of two lists by position, stopping at the shorter
+    ## one.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([1, 2, 3].zip(&["a", "b"]), [(1, "a"), (2, "b")])
@@ -1297,7 +1484,10 @@ impl[T < Clone] List[T]:
             index = index + 1
         pairs
 
-    ## Returns a copy sorted by a key computed from each element; the sort is stable.
+    ## Returns a copy sorted by a key computed from each element; the sort is
+    ## stable.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## words := ["pear", "fig", "banana"]
@@ -1309,9 +1499,12 @@ impl[T < Clone] List[T]:
         sorted.sort_by_key(key)
         sorted
 
-    ## Groups the elements by a key and returns a map from each key to its elements, which keep their list order.
+    ## Groups the elements by a key and returns a map from each key to its
+    ## elements, which keep their list order.
     ##
-    ## Use it to bucket records. To only count them, use `counts`.
+    ## Use it to bucket records. To only count them, use [`counts`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## groups := ["apple", "avocado", "banana"].group_by(fn(word): word.len())
@@ -1325,7 +1518,10 @@ impl[T < Clone] List[T]:
             groups.get_or_insert(key(item), []).push(item.clone())
         groups
 
-    ## Splits the list into the elements for which `keep` is true and the rest, each in list order.
+    ## Splits the list into the elements for which `keep` is true and the rest,
+    ## each in list order.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## let (even, odd) = [1, 2, 3, 4].partition(fn(x): *x % 2 == 0)
@@ -1342,9 +1538,12 @@ impl[T < Clone] List[T]:
                 rest.push(item.clone())
         (kept, rest)
 
-    ## Returns a copy of the first element for which `test` is true, or `.None`.
+    ## Returns a copy of the first element for which `test` is true, or
+    ## `.None`.
     ##
-    ## To get its index, use `position`.
+    ## To get its index, use [`List.position`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([1, 4, 6].find(fn(x): *x > 3), .Some(4))
@@ -1357,6 +1556,8 @@ impl[T < Clone] List[T]:
 
     ## Returns a copy sorted by a comparison function; the sort is stable.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal([1, 3, 2].sorted_by(fn(a, b): b.cmp(a)), [3, 2, 1])
     ## ```
@@ -1366,9 +1567,12 @@ impl[T < Clone] List[T]:
         sorted
 
     # cost: O(n), one comparator call per element after the first.
-    ## Returns a copy of the smallest element under `compare`, or `.None` for an empty list.
+    ## Returns a copy of the smallest element under `compare`, or `.None` for
+    ## an empty list.
     ##
     ## With ties, the first is returned.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal(["pear", "fig", "kiwi"].min_by(fn(a, b): a.len().cmp(&b.len())), .Some("fig"))
@@ -1386,9 +1590,12 @@ impl[T < Clone] List[T]:
         .Some(self[best].clone())
 
     # cost: O(n), one comparator call per element after the first.
-    ## Returns a copy of the largest element under `compare`, or `.None` for an empty list.
+    ## Returns a copy of the largest element under `compare`, or `.None` for an
+    ## empty list.
     ##
     ## With ties, the last is returned.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal(["fig", "pear", "kiwi"].max_by(fn(a, b): a.len().cmp(&b.len())), .Some("kiwi"))
@@ -1405,9 +1612,12 @@ impl[T < Clone] List[T]:
             at += 1
         .Some(self[best].clone())
 
-    ## Returns a copy of the element with the smallest key, or `.None` for an empty list.
+    ## Returns a copy of the element with the smallest key, or `.None` for an
+    ## empty list.
     ##
     ## With ties, the first is returned.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal(["pear", "fig"].min_by_key(fn(word): word.len()), .Some("fig"))
@@ -1426,9 +1636,12 @@ impl[T < Clone] List[T]:
             index = index + 1
         .Some(self[best].clone())
 
-    ## Returns a copy of the element with the largest key, or `.None` for an empty list.
+    ## Returns a copy of the element with the largest key, or `.None` for an
+    ## empty list.
     ##
     ## With ties, the last is returned.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal(["pear", "fig"].max_by_key(fn(word): word.len()), .Some("pear"))
@@ -1448,7 +1661,10 @@ impl[T < Clone] List[T]:
         .Some(self[best].clone())
 
 impl[T < PartialOrd] List[T]:
-    ## Tells whether the elements never decrease from front to back; an empty list counts as sorted.
+    ## Tells whether the elements never decrease from front to back; an empty
+    ## list counts as sorted.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert([1, 2, 2, 3].is_sorted())
@@ -1465,6 +1681,8 @@ impl[T < PartialOrd] List[T]:
 impl[T < Eq] List[T]:
     ## Tells whether the list begins with the elements of `prefix`.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert([1, 2, 3].starts_with(&[1, 2]))
     ## ```
@@ -1479,6 +1697,8 @@ impl[T < Eq] List[T]:
         true
 
     ## Tells whether the list ends with the elements of `suffix`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert([1, 2, 3].ends_with(&[2, 3]))
@@ -1497,8 +1717,13 @@ impl[T < Eq] List[T]:
 impl[T < Num] List[T]:
     ## Adds up the elements.
     ##
-    ## An empty list gives 0. A total too big for the type panics, as arithmetic
-    ## does.
+    ## An empty list gives 0.
+    ##
+    ## # Panics
+    ##
+    ## A total too big for the type panics, as arithmetic does.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([1, 2, 3].sum(), 6)
@@ -1512,6 +1737,8 @@ impl[T < Num] List[T]:
 impl[T < Clone & Ord] List[T]:
     ## Returns a copy of the smallest element, or `.None` for an empty list.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal([3, 1, 2].min(), .Some(1))
     ## let empty: List[i32] = []
@@ -1522,6 +1749,8 @@ impl[T < Clone & Ord] List[T]:
 
     ## Returns a copy of the largest element, or `.None` for an empty list.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## assert_equal([3, 1, 2].max(), .Some(3))
     ## ```
@@ -1530,7 +1759,9 @@ impl[T < Clone & Ord] List[T]:
 
     ## Returns a sorted copy, smallest first.
     ##
-    ## The original is unchanged. Use `sort` to sort in place.
+    ## The original is unchanged. Use [`List.sort`] to sort in place.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## xs := [3, 1, 2]
@@ -1543,9 +1774,12 @@ impl[T < Clone & Ord] List[T]:
         sorted
 
 impl[T < Clone & Eq & Hash] List[T]:
-    ## Returns a copy with repeated values removed, keeping the first of each, in list order.
+    ## Returns a copy with repeated values removed, keeping the first of each,
+    ## in list order.
     ##
-    ## It works on unsorted lists. To remove only neighbors, use `dedup`.
+    ## It works on unsorted lists. To remove only neighbors, use [`List.dedup`].
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal([3, 1, 3, 2, 1].unique(), [3, 1, 2])
@@ -1559,10 +1793,13 @@ impl[T < Clone & Eq & Hash] List[T]:
         kept
 
 impl[T < Display] List[T]:
-    ## Joins the text of every element into one string, with `separator` between them.
+    ## Joins the text of every element into one string, with `separator`
+    ## between them.
     ##
     ## It works for any element that can be shown as text, such as strings and
     ## numbers. An empty list gives an empty string.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## assert_equal(["a", "b", "c"].join(", "), "a, b, c")
@@ -1578,10 +1815,13 @@ impl[T < Display] List[T]:
             part.write(&mut output)
         output.build()
 
-## Counts how often each distinct item occurs and returns a map from item to count.
+## Counts how often each distinct item occurs and returns a map from item to
+## count.
 ##
-## Import it with `use std.collections.counts`. Ask the map for `most_common(n)` to
-## rank the items.
+## Import it with `use std.collections.counts`. Ask the map for
+## `most_common(n)` to rank the items.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.collections.counts
@@ -1705,7 +1945,7 @@ impl[T, 'a] ChunksExact[T, 'a]:
     pub fn rev(self) -> Rev[Self, Span[T, 'a]]:
         DoubleEndedIterator::[_]::rev(self)
 
-## A cursor that borrows a `List` and yields its elements by reference.
+## A cursor that borrows a [`List`] and yields its elements by reference.
 pub struct ListIter[T, 'a]:
     # Keep the borrow so the buffer stays put. Like Rust's slice Iter,
     # advance the address itself. Count elements even for zero-size T.
@@ -1726,7 +1966,7 @@ impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a]:
         self.remaining -= 1
         .Some(front.as_ref())
 
-## A cursor that borrows a `List` mutably and yields a writable reference to each element.
+## A cursor that borrows a [`List`] mutably and yields a writable reference to each element.
 pub struct ListIterMut[T, 'a]:
     # The exclusive borrow keeps the buffer stable and each step lends
     # a distinct element. Never dereference the exhausted cursor.
@@ -1785,7 +2025,7 @@ impl[T, 'a] Drop for ListDrain[T, 'a]:
                 self.items = .None
             .None => pass
 
-## The consuming cursor of a `List`; it moves the elements out in order.
+## The consuming cursor of a [`List`]; it moves the elements out in order.
 pub struct ListIntoIter[T]:
     buffer: Buffer[T]
     at: usize
