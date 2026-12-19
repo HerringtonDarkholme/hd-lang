@@ -5,12 +5,12 @@ use pkg.metrics_usage.{Timer, Measured, Usage}
 use pkg.metrics_files.Catalog
 use pkg.metrics_generate.{generate_package, executable}
 use pkg.metrics_dependency.write_tree
-use pkg.metrics_temp.Directories
+use pkg.metrics_temp.{Directories, settle}
 use pkg.metrics_run.problem
-use pkg.metrics_bench.{failed, judge, format}
+use pkg.metrics_bench.{failed, judge, format, percentile}
 use pkg.json_decode.fixed_two
-use std.fs.{FsRead, FsWrite}
-use std.host.Sys
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.host.{Sys, Env, env}
 use std.path.Path
 use std.process.Process
 use std.time.Clock
@@ -30,12 +30,65 @@ fn measured(label: string, value: Measured, seconds: i64) -> Target:
         note: .Some("wall ${format(value.wall_ms, "ms")}"),
     }
 
+# Change a test body without changing the expected answer or exported interface.
+fn edit(text: string) -> Result[string, ToolError]:
+    before := "Complex::new(2.0, 3.0) * i, Complex::new(-3.0, 2.0)"
+    after := "Complex::new(4.0, 3.0) * i, Complex::new(-3.0, 4.0)"
+    if !text.contains(before):
+        return .Err(.Host("num-hd complex test changed, update the workspace edit"))
+    .Ok(text.replace(before, after))
+
+fn workspace!(
+    source: Path,
+    hd: &HdCommand,
+    timer: &Timer,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    phases := ["cold", "warm", "edit"]
+    let mut walls: List[List[f64]] = [[], [], []]
+    let mut peaks: List[List[f64]] = [[], [], []]
+    # cost: three independent copies and caches, three checks per copy.
+    # Setup and the one-file edit are outside the timed child processes.
+    for _ in 0..3:
+        using! dirs = Directories::new(keep)
+        dir := dirs.copy!(source, "num-hd")?
+        cache := dirs.create!("cache")?
+        settle!(&[dir])?
+        let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
+        for index in 0..phases.len():
+            phase := phases[index]
+            if phase == "edit":
+                path := dir.join("complex/src/lib.hd")
+                text := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
+                write_text!(path, edit(text)?).map_err(fn(error): ToolError.Host("$error"))?
+            value := timer.run!(hd, &["check", "--tests", "--jobs=2"], dir, &environment, 150)?
+            if (reason := problem(&value.output, 150, "num-hd $phase")?).is_some():
+                return .Err(.Host(reason.expect("failed check")))
+            let .Some(usage) = value.usage else:
+                return .Err(.Host("num-hd $phase missing peak RSS"))
+            walls[index].push(value.wall_ms)
+            peaks[index].push(usage.rss_bytes)
+    let mut rows: List[Target] = []
+    for index in 0..phases.len():
+        phase := phases[index]
+        rows.push(
+            Target {
+                metric: "resources",
+                name: "check --tests, num-hd, 2 workers, $phase",
+                value: "${format(percentile(&walls[index]), "ms")}, ${format(percentile(&peaks[index]), "MB")}",
+                target: "completes ≤ 150 s",
+                status: "pass",
+                note: .Some("wall and peak RSS, median of 3"),
+            },
+        )
+    .Ok(rows)
+
 pub fn run!(
     root: Path,
     hd: &HdCommand,
     cache: Path,
     keep: bool,
-) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Sys + Process + Clock:
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Sys + Process + Clock + Env:
     timer := Timer::new(keep)?
     if !timer.available!():
         return .Ok(
@@ -133,10 +186,18 @@ pub fn run!(
                 failed("resources", CPU, "≤ 200 ms", warm_problem),
                 failed("resources", RSS, "≤ 50.0 MB", warm_problem),
             ]
+    if (source := env("HD_METRICS_NUM_HD")).is_some():
+        rows.extend(workspace!(Path(source.expect("workspace")), hd, &timer, keep)?)
     .Ok([summary..., rows...])
 
 tests:
     use pkg.metrics_capture.Captured
+    it("workspace edit updates the assertion and rejects a stale fixture"):
+        original := "assert_equal(Complex::new(2.0, 3.0) * i, Complex::new(-3.0, 2.0))"
+        changed := edit(original).expect("fixture")
+        assert_equal(changed, "assert_equal(Complex::new(4.0, 3.0) * i, Complex::new(-3.0, 4.0))")
+        assert(edit(changed).is_err())
+
     it("resource rows preserve CPU RSS and wall labels"):
         row := measured(
             "check, small, cold",
