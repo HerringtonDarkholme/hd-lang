@@ -327,3 +327,101 @@ fn an_edit_to_a_local_type_in_a_private_body_owns_its_readers() {
     assert_eq!(owned(&warm, "own/gen/keep"), 1);
     assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);
 }
+
+/// The property engine has its own optimized pipeline. Use the same
+/// sources in dev, so even the concrete List receiver is identical.
+#[test]
+fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
+    use hd_cache::{CacheStore, EntryKind};
+    use hd_intern::{PathTable, ShardedInterner};
+    let store = MemoryStore::default();
+    let src = MemorySources::default();
+    let host = hd_testkit::serial_host(&src, &store);
+    let pool = hd_types::InternPool::new();
+    let paths = PathTable::new();
+    let syms = ShardedInterner::default();
+    let entries = |optimized: bool| {
+        let mut keys = hd_base::HashMap::default();
+        for (kind, key) in store.drain_new() {
+            if kind != EntryKind::Owned {
+                continue;
+            }
+            let bytes = store.get(kind, &key).ok_or("missing owned entry")?;
+            let (_, sections) = hd_cache::decode_entry(&bytes).map_err(|_| "bad owned entry")?;
+            // A dev entry has one body and a read list. The optimized
+            // component can hold several bodies after its metadata.
+            let count = if optimized { sections.len() - 1 } else { 1 };
+            for (_, wire) in sections.iter().skip(1).take(count) {
+                let Some(body) = hd_tir::wire::read_body(wire, &pool, &paths, &syms) else {
+                    continue;
+                };
+                let path = hd_base::PathId::from_raw(body.item.raw());
+                if paths.segment(path) == "reserve_for" {
+                    let params = hd_tir::own::params(&body);
+                    if let Some(&receiver) = params.first() {
+                        keys.insert((body.item, body.local_ty[receiver as usize]), key);
+                    }
+                }
+            }
+        }
+        Ok::<_, String>(keys)
+    };
+    let dev = build_packages(&host, "engine", &Packages::default(), &Goal::Engine);
+    assert!(dev.wasm.is_some(), "{}", dev.render());
+    let first = entries(false)?;
+    hd_driver::engine_wasm(&host)?;
+    let optimized = entries(true)?;
+    let mut common = 0;
+    for (instance, key) in first {
+        if let Some(other) = optimized.get(&instance) {
+            assert_ne!(&key, other);
+            common += 1;
+        }
+    }
+    assert!(common > 0);
+    Ok(())
+}
+
+#[test]
+fn a_closed_std_instance_survives_a_new_root_but_not_a_std_edit() -> Result<(), String> {
+    use hd_project::SourceSet as _;
+    let store = MemoryStore::default();
+    let mut src = MemorySources::default();
+    src.insert(
+        "main.hd",
+        include_str!("../../../../bench/programs/list-push-i32/main.hd"),
+    );
+    let goal = Goal::Program {
+        entry: "main".into(),
+    };
+    let run = |store: &MemoryStore, root: &str, std: &hd_driver::StandardLibrary| {
+        let host = hd_driver::Host::serial(std, &src, store);
+        let out = build_packages(&host, root, &Packages::default(), &goal);
+        assert!(out.wasm.is_some(), "{}", out.render());
+        out
+    };
+    let library = hd_testkit::std_library();
+    let first = run(&store, "first", library);
+    let second = run(&store, "second", library);
+    let fresh = run(&MemoryStore::default(), "second", library);
+    assert!(first.counters.instances_owned.len() > second.counters.instances_owned.len());
+    assert_eq!(second.wasm, fresh.wasm);
+    let mut edited = hd_testkit::std_sources();
+    let path = "collections/list.hd";
+    let file = edited.text(path).ok_or("missing std list")?;
+    let changed = file.replacen("        self.len\n", "        self.len + 0\n", 1);
+    assert_ne!(file.as_ref(), changed);
+    edited.insert(path, &changed);
+    let mut key = hd_base::StableHasher::new("edited-std");
+    key.hash(library.hash);
+    key.str(&changed);
+    let new = hd_driver::StandardLibrary::new(std::sync::Arc::new(edited), key.finish());
+    let warm = run(&store, "second", &new);
+    let fresh = run(&MemoryStore::default(), "second", &new);
+    assert_eq!(warm.wasm, fresh.wasm);
+    assert_eq!(
+        warm.counters.instances_owned.len(),
+        fresh.counters.instances_owned.len()
+    );
+    Ok(())
+}

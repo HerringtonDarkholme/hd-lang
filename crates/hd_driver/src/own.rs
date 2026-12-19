@@ -5960,6 +5960,72 @@ impl Run<'_> {
         k.hash(self.root_settings);
     }
 
+    /// Like rustc's upstream monomorphizations, a std instance whose
+    /// arguments are closed over std can be shared across programs.
+    /// The orphan rule used by `std_key_any` now applies to the substituted
+    /// body too. Check every nested owner, including closure captures,
+    /// trait bindings and row keys. Open types retain the program key.
+    ///
+    /// Cost: iterative postorder on the interned type DAG. One expansion
+    /// per distinct type and one lookup per edge, across the run.
+    fn std_arguments(&self, args: TyList) -> bool {
+        let pool = self.pool.types();
+        let mut known = lock(&self.std_arguments);
+        let mut pending = Vec::new();
+        let mut children = Vec::new();
+        for &arg in pool.list_items(args) {
+            if !known.contains_key(&arg) {
+                pending.push((arg, false));
+            }
+            while let Some((ty, expanded)) = pending.pop() {
+                if known.contains_key(&ty) {
+                    continue;
+                }
+                if !expanded {
+                    let local = match pool.get(ty) {
+                        TyData::Adt(AdtId::Declared(d), _)
+                        | TyData::Closure { item: d, .. }
+                        | TyData::Opaque { owner: d, .. } => self.is_std_def(d),
+                        TyData::TraitValue { def, bindings, .. } => {
+                            self.is_std_def(def)
+                                && bindings.iter().all(|(id, _)| self.is_std_def(*id))
+                        }
+                        TyData::Fn { row, .. } | TyData::Row(row) | TyData::Context(row) => {
+                            pool.row_data(row).params.is_empty()
+                        }
+                        TyData::Prim(_)
+                        | TyData::Const(_)
+                        | TyData::Never
+                        | TyData::Ref { .. }
+                        | TyData::Adt(..) => true,
+                        TyData::Param(_)
+                        | TyData::Assoc { .. }
+                        | TyData::Poison
+                        | TyData::Infer(_)
+                        | TyData::Canon(_) => false,
+                    };
+                    if !local {
+                        known.insert(ty, false);
+                        continue;
+                    }
+                }
+                children.clear();
+                pool.children(ty, &mut children);
+                if expanded || children.is_empty() {
+                    let closed = children.iter().all(|t| known.get(t) == Some(&true));
+                    known.insert(ty, closed);
+                } else {
+                    pending.push((ty, true));
+                    pending.extend(children.iter().map(|&t| (t, false)));
+                }
+            }
+            if known.get(&arg) != Some(&true) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The store key of generic instance `(def, args)`'s owned form in a
     /// dev build, or `None` where a build may not share it (#2106):
     /// `H(settings, instance key, generic body TIR hash)`, where the
@@ -5972,7 +6038,9 @@ impl Run<'_> {
     /// ([`Run::store_owned`]), and a later build takes it only
     /// while each still hashes the same.
     ///
-    /// The root package's key is in it, so a dependency's instance lives
+    /// Closed std instances use the same settings as `std_key_any`,
+    /// plus the canonical arguments and definition. Otherwise the root
+    /// package's key is in it, so a dependency's instance lives
     /// in its client's entries only, never in a build of the dependency
     /// (Swift's `@inlinable` client copy, `INSTANCE_TIR.md` at 421bcec83, decision 4).
     /// A compiler-supplied member's instance (`supplied`: its family's
@@ -6007,8 +6075,22 @@ impl Run<'_> {
         if args == TyList::EMPTY {
             return None;
         }
-        let mut k = StableHasher::new("owned-instance-v1");
-        self.hash_owned_settings(&mut k);
+        let std = if supplied.is_none() && self.summaries.is_none() && !self.promote_args {
+            self.lazy_body(p, def)
+                .and_then(|b| self.std_key_any(def, b))
+                .filter(|_| self.std_arguments(args))
+        } else {
+            None
+        };
+        let mut k = if let Some(key) = std {
+            let mut k = StableHasher::new("owned-std-instance-v1");
+            k.hash(key);
+            k
+        } else {
+            let mut k = StableHasher::new("owned-instance-v1");
+            self.hash_owned_settings(&mut k);
+            k
+        };
         if let Some((family, at)) = supplied {
             k.u8(1);
             k.hash(family);
