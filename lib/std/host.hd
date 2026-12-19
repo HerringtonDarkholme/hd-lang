@@ -17,7 +17,6 @@ use std.path_posix_internal as posix
 use std.path_windows_internal as windows
 
 ## A portable operating-system notification.
-## See [std-host.signal.decl](../../spec/std/host.md#r-std-host.signal.decl).
 @derive(Eq, Debug)
 pub enum Signal:
     Interrupt
@@ -25,12 +24,10 @@ pub enum Signal:
     Hangup
 
 ## The host capability to await the next notification of one kind.
-## See [std-host.signals.decl](../../spec/std/host.md#r-std-host.signals.decl).
 pub trait Signals:
     fn wait!(&self, kind: Signal) -> void
 
 ## The deterministic Signals provider: each kind has its own scripted supply.
-## See [std-host.signals.scripted](../../spec/std/host.md#r-std-host.signals.scripted).
 pub struct ScriptedSignals:
     remaining: *mut SignalCounts
 
@@ -41,7 +38,6 @@ struct SignalCounts:
 
 impl ScriptedSignals:
     ## Returns a provider that consumes the supplied signals by requested kind.
-    ## See [std-host.signals.scripted](../../spec/std/host.md#r-std-host.signals.scripted).
     pub fn new(script: List[Signal]) -> *mut ScriptedSignals:
         let mut remaining = SignalCounts { interrupt: 0, terminate: 0, hangup: 0 }
         for kind in script:
@@ -77,13 +73,11 @@ fn signal_wait_frame(cell: *mut WaitCell) -> Suspend[void]:
     panic("intrinsic")
 
 ## The host capability to read the process's environment variables.
-## See [std-host.env.decl](../../spec/std/host.md#r-std-host.env.decl).
 pub trait Env:
     fn get(&self, name: string) -> string?
     fn names(&self) -> List[string]
 
     ## Returns the current name/value pairs; the compatibility default reads names then get.
-    ## See [std-host.env.vars-default](../../spec/std/host.md#r-std-host.env.vars-default).
     fn vars(&self) -> List[(string, string)]:
         # cost: one names call and one get per listed name; no repeated name scan.
         let mut values: List[(string, string)] = []
@@ -94,12 +88,10 @@ pub trait Env:
         values
 
 ## The value of the environment variable `name`, in `.Some`, or `.None` when it is not set.
-## See [std-host.env.helper](../../spec/std/host.md#r-std-host.env.helper).
 pub fn env(name: string) -> string? $ Env:
     $.use(Env).get(name)
 
 ## Returns the covering provider's current environment pairs as an owned list.
-## See [std-host.env.vars-helper](../../spec/std/host.md#r-std-host.env.vars-helper).
 pub fn vars() -> List[(string, string)] $ Env:
     $.use(Env).vars()
 
@@ -107,7 +99,6 @@ pub fn vars() -> List[(string, string)] $ Env:
 # `.Ok(.None)`, and one that `T::parse` refuses is a `HostError` that names
 # it and carries the parse error's `Display` text.
 ## The value of the environment variable `name` read as a `T`: `.None` when unset, an error naming the variable when unreadable.
-## See [std-host.env-as.shared-error-signature](../../spec/std/host.md#r-std-host.env-as.shared-error-signature).
 pub fn env_as[T < Parse[Error = E], E < Display](name: string) -> Result[T?, HostError] $ Env:
     text := match $.use(Env).get(name):
         .Some(found) => found
@@ -117,7 +108,6 @@ pub fn env_as[T < Parse[Error = E], E < Display](name: string) -> Result[T?, Hos
         .Err(error) => .Err(HostError.InvalidValue(name, error.to_string()))
 
 ## Reads a record from its declared environment variables through Deserialize.
-## See [std-host.env-decode.prefix-decl](../../spec/std/host.md#r-std-host.env-decode.prefix-decl).
 pub fn env_decode[T < Deserialize](prefix: string = "") -> Result[T, HostError] $ Env:
     let mut reader = EnvReader { vars: $.use(Env), prefix: prefix }
     T::deserialize(&mut reader)
@@ -264,7 +254,6 @@ impl Deserializer for EnvReader:
         .InvalidValue(self.name, "expected $expected")
 
 ## Why a host read failed, including a variable that could not be parsed.
-## See [std-host.error.typed-env-decl](../../spec/std/host.md#r-std-host.error.typed-env-decl).
 @error
 @derive(Debug, Eq)
 pub enum HostError:
@@ -282,14 +271,12 @@ pub enum HostError:
 # The deterministic `Env`: its map is the whole environment, and `names`
 # lists the map's keys in its iteration order (r-std-host.map-env.names.order).
 ## The deterministic `Env` provider: a fixed map of variables, with no host access.
-## See [std-host.map-env.decl](../../spec/std/host.md#r-std-host.map-env.decl).
 @derive(Debug)
 pub struct ScriptedEnv:
     values: Map[string, string]
 
 impl ScriptedEnv:
     ## Returns the provider that answers from `values`.
-    ## See [std-host.map-env.new](../../spec/std/host.md#r-std-host.map-env.new).
     pub fn new(values: Map[string, string]) -> ScriptedEnv:
         ScriptedEnv { values: values }
 
@@ -308,7 +295,6 @@ impl Env for ScriptedEnv:
         found
 
 ## The host capability to read system facts and instance locations.
-## See [std-host.sys.absolute-decl](../../spec/std/host.md#r-std-host.sys.absolute-decl).
 pub trait Sys:
     fn os(&self) -> Result[string, HostError]
     fn arch(&self) -> Result[string, HostError]
@@ -322,27 +308,22 @@ pub trait Sys:
         .Err(.Unsupported("absolute"))
 
 ## Returns the guest instance's logical working directory.
-## See [std-host.locations.current-dir](../../spec/std/host.md#r-std-host.locations.current-dir).
 pub fn current_dir() -> Result[Path, HostError] $ Sys:
     $.use(Sys).current_dir()
 
 ## Returns the native hd launcher's path, rather than a Node or guest module path.
-## See [std-host.locations.current-exe](../../spec/std/host.md#r-std-host.locations.current-exe).
 pub fn current_exe() -> Result[Path, HostError] $ Sys:
     $.use(Sys).current_exe()
 
 ## Returns the user home directory selected by the covering Env and Sys providers.
-## See [std-host.user-dir.home](../../spec/std/host.md#r-std-host.user-dir.home).
 pub fn home_dir() -> Result[Path?, HostError] $ Env + Sys:
     user_directory(.Home)
 
 ## Returns the user configuration root without creating it.
-## See [std-host.user-dir.config](../../spec/std/host.md#r-std-host.user-dir.config).
 pub fn config_dir() -> Result[Path?, HostError] $ Env + Sys:
     user_directory(.Config)
 
 ## Returns the user cache root without creating it.
-## See [std-host.user-dir.cache](../../spec/std/host.md#r-std-host.user-dir.cache).
 pub fn cache_dir() -> Result[Path?, HostError] $ Env + Sys:
     user_directory(.Cache)
 
@@ -352,7 +333,6 @@ pub fn cache_dir() -> Result[Path?, HostError] $ Env + Sys:
 # cost: at most three variable reads; nothing when unused.
 ## Returns the directory for temporary files, read from the environment, without creating or checking it.
 ## Example: with `TMPDIR=/scratch` it is `Path("/scratch")`; with `TMPDIR` unset or empty, `Path("/tmp")`.
-## See [std-host.temp-dir.decl](../../spec/std/host.md#r-std-host.temp-dir.decl).
 pub fn temp_dir() -> Path $ Env:
     windows_os := path_is_windows()
     names := if windows_os: ["TMP", "TEMP", "USERPROFILE"] else: ["TMPDIR"]
@@ -403,13 +383,11 @@ fn user_directory_root(name: string, windows_os: bool) -> Result[Path?, HostErro
         _ => .Ok(.None)
 
 ## The deterministic Sys provider: mapped facts and lexical absolute resolution.
-## See [std-host.sys.map.decl](../../spec/std/host.md#r-std-host.sys.map.decl).
 pub struct ScriptedSys:
     values: Map[string, string]
 
 impl ScriptedSys:
     ## Returns the provider whose fact and location getters read their matching method-name keys.
-    ## See [std-host.sys.map.reads](../../spec/std/host.md#r-std-host.sys.map.reads).
     pub fn new(values: Map[string, string]) -> ScriptedSys:
         ScriptedSys { values: values }
 
@@ -642,7 +620,6 @@ fn package_read[T < Deserialize](text: string) -> Result[T, JsonError]:
     from_json::[T](values.pop().ok_or(package_error())?)
 
 ## The lazy cursor over a PATH string, retaining empty entries.
-## See [std-host.paths.split](../../spec/std/host.md#r-std-host.paths.split).
 pub struct SplitPaths:
     text: string
     at: usize = 0
@@ -679,12 +656,10 @@ impl Iterable[Path] for SplitPaths:
         self
 
 ## Splits PATH using the runtime platform's delimiter and quoting rules.
-## See [std-host.paths.split](../../spec/std/host.md#r-std-host.paths.split).
 pub fn split_paths(text: string) -> SplitPaths:
     SplitPaths { text, windows: path_is_windows() }
 
 ## Joins PATH entries, reporting components that cannot be represented.
-## See [std-host.paths.join](../../spec/std/host.md#r-std-host.paths.join).
 pub fn join_paths[I < Iterable[Path]](paths: I) -> Result[string, HostError]:
     windows_os := path_is_windows()
     output := StringBuilder::new()

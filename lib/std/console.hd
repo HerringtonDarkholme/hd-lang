@@ -13,18 +13,14 @@ use std.text.StringBuilder
 # block until the text is written
 # (spec/lang/10-modules.md#r-module.console.write-sync.never-suspends).
 ## The host capability to write unchanged output text and error text.
-## See [module.console.host-trait](../../spec/lang/10-modules.md#r-module.console.host-trait).
 pub trait Console:
     ## The provider's byte writer for standard output.
-    ## See [std-console.output.handle](../../spec/std/console.md#r-std-console.output.handle).
     fn stdout(&mut self) -> *mut dyn Write
 
     ## The provider's byte writer for standard error.
-    ## See [std-console.output.handle](../../spec/std/console.md#r-std-console.output.handle).
     fn stderr(&mut self) -> *mut dyn Write
 
     ## Whether this stream is a terminal; custom providers default to false.
-    ## See [std-console.terminal.query](../../spec/std/console.md#r-std-console.terminal.query).
     fn is_terminal(&self, stream: ConsoleStream) -> bool:
         false
 
@@ -37,14 +33,12 @@ pub trait Console:
         self.write_sync(text)
 
     ## The requested stream's dimensions, when available.
-    ## See [std-console.terminal.size](../../spec/std/console.md#r-std-console.terminal.size).
     fn terminal_size(&self, stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError]:
         .Ok(.None)
 
 # `read_line!` takes `&mut self`, so a scripted provider can advance
 # through its lines (spec/std/console.md#r-std-console.input.mut-ref.reference-values).
 ## The host capability to read a line of input.
-## See [std-console.input.decl](../../spec/std/console.md#r-std-console.input.decl).
 pub trait ConsoleInput:
     fn read_line!(&mut self) -> Result[string?, ConsoleError]
 
@@ -70,7 +64,6 @@ pub trait ConsoleInput:
 # The next line of the covering provider's input
 # (spec/std/console.md#r-std-console.input.helper).
 ## Returns the next line of input without its line ending, or `.None` at the end of input.
-## See [std-console.input.read-line](../../spec/std/console.md#r-std-console.input.read-line).
 pub fn read_line!() -> Result[string?, ConsoleError] $ ConsoleInput:
     input := $.use(ConsoleInput)
     input.read_line!()
@@ -79,7 +72,6 @@ pub fn read_line!() -> Result[string?, ConsoleError] $ ConsoleInput:
 # with the line structure of the text
 # (spec/std/console.md#r-std-console.input.read-all-helper).
 ## Returns all remaining input as text without newline translation.
-## See [std-console.input.read-all-helper](../../spec/std/console.md#r-std-console.input.read-all-helper).
 pub fn read_all!() -> Result[string, ConsoleError] $ ConsoleInput:
     input := $.use(ConsoleInput)
     input.read_all!()
@@ -89,7 +81,6 @@ pub fn read_all!() -> Result[string, ConsoleError] $ ConsoleInput:
 # box: `new` returns `*mut MemoryConsole`, so the test that installs it reads
 # the lines it recorded (r-std-console.buffer.install-ref).
 ## The recording `Console` provider: it keeps lossless bytes and text chunks for tests.
-## See [std-console.buffer.recording-provider](../../spec/std/console.md#r-std-console.buffer.recording-provider).
 @derive(Debug)
 pub struct MemoryConsole:
     lines: *mut ConsoleRecord
@@ -103,14 +94,12 @@ pub struct MemoryConsole:
 
 impl MemoryConsole:
     ## Returns an empty recording provider.
-    ## See [std-console.buffer.install-ref](../../spec/std/console.md#r-std-console.buffer.install-ref).
     pub fn new() -> *mut MemoryConsole:
         # Boxed because the returned provider is installed and inspected after this constructor returns.
         box(MemoryConsole { lines: ConsoleRecord::new(), error_lines: ConsoleRecord::new() })
 
     # The lines `write_sync` received, in order (r-std-console.buffer.output-text-sync).
     ## Text chunks in order; each raw byte write adds one lossily decoded chunk.
-    ## See [std-console.buffer.output-text-sync](../../spec/std/console.md#r-std-console.buffer.output-text-sync).
     pub fn output(&self) -> List[string]:
         # Return a snapshot while later writes extend the log.
         self.lines.text.clone()
@@ -118,18 +107,15 @@ impl MemoryConsole:
     # The lines `write_error_sync` received, in order
     # (r-std-console.buffer.error-text-sync).
     ## Error chunks in order; each raw byte write adds one lossily decoded chunk.
-    ## See [std-console.buffer.error-text-sync](../../spec/std/console.md#r-std-console.buffer.error-text-sync).
     pub fn error_output(&self) -> List[string]:
         # Return a snapshot while later writes extend the error log.
         self.error_lines.text.clone()
 
     ## All standard-output bytes, in write order, without text decoding.
-    ## See [std-console.buffer.byte-views](../../spec/std/console.md#r-std-console.buffer.byte-views).
     pub fn output_bytes(&self) -> List[u8]:
         self.lines.bytes()
 
     ## All standard-error bytes, in write order, without text decoding.
-    ## See [std-console.buffer.byte-views](../../spec/std/console.md#r-std-console.buffer.byte-views).
     pub fn error_output_bytes(&self) -> List[u8]:
         self.error_lines.bytes()
 
@@ -212,14 +198,12 @@ impl Console for MemoryConsole:
 # the covering provider's `write_sync` once for the text and newline.
 # An `.Err` is an ordinary panic.
 ## Writes `value`'s `Display` text and a line ending to the `Console` provider that covers the call; it panics when the write fails.
-## See [module.console.println-one-write-sync](../../spec/lang/10-modules.md#r-module.console.println-one-write-sync).
 pub fn println[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
     if console.write_sync("${value.to_string()}\n").is_err():
         panic("println: write_sync returned .Err(ConsoleError)")
 
 ## Writes Display text without a newline to the covering Console provider; it panics when the write fails.
-## See [std-console.print.decl](../../spec/std/console.md#r-std-console.print.decl).
 pub fn print[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
     if console.write_sync("$value").is_err():
@@ -228,14 +212,12 @@ pub fn print[T < Display](value: T) -> void $ Console:
 # `eprintln` (spec/std/console.md#standard-error) calls the covering
 # provider's `write_error_sync` as `println` calls `write_sync`.
 ## Like `println`, but it writes the line as error output.
-## See [std-console.eprintln.decl](../../spec/std/console.md#r-std-console.eprintln.decl).
 pub fn eprintln[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
     if console.write_error_sync("$value\n").is_err():
         panic("eprintln: write_error_sync returned .Err(ConsoleError)")
 
 ## Writes Display text to stderr without adding a newline.
-## See [std-console.eprint.decl](../../spec/std/console.md#r-std-console.eprint.decl).
 pub fn eprint[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
     if console.write_error_sync("$value").is_err():
@@ -244,7 +226,6 @@ pub fn eprint[T < Display](value: T) -> void $ Console:
 # The scripted `ConsoleInput` provider (spec/std/console.md#scripted-input):
 # it returns its lines in order, then `.None`.
 ## The deterministic `ConsoleInput` provider: it answers from a list of lines, with no host access.
-## See [std-console.scripted.decl](../../spec/std/console.md#r-std-console.scripted.decl).
 @derive(Debug)
 pub struct ScriptedInput:
     lines: List[string]
@@ -252,7 +233,6 @@ pub struct ScriptedInput:
 
 impl ScriptedInput:
     ## Returns the provider that answers `lines` in order, then the end of input.
-    ## See [std-console.scripted.new-ref](../../spec/std/console.md#r-std-console.scripted.new-ref).
     pub fn new(lines: List[string]) -> *mut ScriptedInput:
         # Boxed because the returned input provider is installed and read after this constructor returns.
         box(ScriptedInput { lines: lines, next: 0 })
@@ -287,7 +267,6 @@ impl ConsoleInput for ScriptedInput:
         box(Cursor::new(bytes))
 
 ## The terminal's dimensions in character cells.
-## See [std-console.terminal.size-type](../../spec/std/console.md#r-std-console.terminal.size-type).
 @derive(Debug, Eq)
 pub struct TerminalSize:
     pub columns: u16
@@ -295,7 +274,6 @@ pub struct TerminalSize:
 
 # A console stream named by an access error.
 ## The standard output, standard error, and standard input streams.
-## See [module.console.error.not-granted-stream](../../spec/lang/10-modules.md#r-module.console.error.not-granted-stream).
 @derive(Debug, Eq)
 pub enum ConsoleStream:
     Stdout
@@ -311,7 +289,6 @@ impl Display for ConsoleStream:
 
 # The error of a console write or read (spec/lang/10-modules.md#r-module.console.error.coded-variants).
 ## The console's heap-free errors: closed, not granted, or another failure code.
-## See [module.console.error.coded-variants](../../spec/lang/10-modules.md#r-module.console.error.coded-variants).
 @derive(Debug, Eq)
 @error
 pub enum ConsoleError:
@@ -330,13 +307,11 @@ use std.io.{Cursor, IoError, Read, Write}
 # The host's handle is a host handle (hd_host_abi::HANDLES): each `read!`
 # is one host call that takes the next bytes the input has, at most `max`.
 ## The input's byte reader, as a provider's `stdin` returns it.
-## See [std-console.stdin.handle](../../spec/std/console.md#r-std-console.stdin.handle).
 pub trait StdinHandle < Read
 
 impl StdinHandle for Cursor
 
 ## Standard input as a `Read` source, returned by `stdin()`.
-## See [std-console.stdin.decl](../../spec/std/console.md#r-std-console.stdin.decl).
 pub struct Stdin:
     handle: *mut dyn StdinHandle
 
@@ -345,18 +320,15 @@ impl Read for Stdin:
         self.handle.read!(max)
 
 ## Returns the covering provider's input as a `Read` source of its exact bytes.
-## See [std-console.stdin.decl](../../spec/std/console.md#r-std-console.stdin.decl).
 pub fn stdin() -> Stdin $ ConsoleInput:
     input := $.use(ConsoleInput)
     Stdin { handle: input.stdin() }
 
 ## Whether the covering console stream is a terminal.
-## See [std-console.terminal.query](../../spec/std/console.md#r-std-console.terminal.query).
 pub fn is_terminal(stream: ConsoleStream) -> bool $ Console:
     console := $.use(Console)
     console.is_terminal(stream)
 
 ## The covering provider's dimensions for the selected stream.
-## See [std-console.terminal.size](../../spec/std/console.md#r-std-console.terminal.size).
 pub fn terminal_size(stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError] $ Console:
     $.use(Console).terminal_size(stream)

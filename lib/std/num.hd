@@ -17,7 +17,6 @@ pub use std.num.{complex}
 # (r-trait.num.sealed). `from_i64` is checked (r-trait.num.from-i64-checked):
 # a value the integer type cannot hold panics with integer overflow.
 ## The trait every built-in number type implements: ordered, displayable, and closed under `+`, `-`, `*`, `/`, and `%`.
-## See [trait.num.num-ordered](../../spec/lang/09-traits.md#r-trait.num.num-ordered).
 pub trait Num < AnyVal & Copy & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self] & Mul[
     Out = Self,
 ] & Div[Out = Self] & Rem[Out = Self]:
@@ -26,9 +25,7 @@ pub trait Num < AnyVal & Copy & PartialOrd & Display & Add[Out = Self] & Sub[Out
     fn from_i64(n: i64) -> Self
 
 ## The trait every built-in integer type implements: `Num` plus a total order, the bitwise operators, and the shifts.
-## See [trait.num.integer](../../spec/lang/09-traits.md#r-trait.num.integer).
 ## `to_u64` and `from_u64` convert to and from `u64`, panicking with `integer-overflow` when the value does not fit.
-## See [trait.num.integer-u64](../../spec/std/num.md#r-std-num.u64.members).
 pub trait Integer < Num & Ord & BitAnd[Out = Self] & BitOr[Out = Self] & BitXor[Out = Self] & Not[
     Out = Self,
 ] & Shl[u32, Out = Self] & Shr[u32, Out = Self]:
@@ -42,15 +39,12 @@ pub trait Integer < Num & Ord & BitAnd[Out = Self] & BitOr[Out = Self] & BitXor[
     fn from_u64(n: u64) -> Self
 
 ## The trait the built-in unsigned integer types implement: `Integer` plus the conversion an index takes.
-## See [std-num.unsigned.trait](../../spec/std/num.md#r-std-num.unsigned.trait).
 pub trait Unsigned < Integer:
     ## The value as a list index: itself on `usize`, widened from a narrower
     ## type, and `usize`'s greatest value for a `u64` past it, which no list reaches.
-    ## See [std-num.unsigned.to-index](../../spec/std/num.md#r-std-num.unsigned.to-index).
     fn to_index(self) -> usize
 
 ## Generic math and conversions for the built-in floating-point types.
-## See [trait.num.float](../../spec/lang/09-traits.md#r-trait.num.float).
 pub trait Float < Num & PartialOrd & Neg[Out = Self]:
     ## The square root, as on the concrete floating-point type.
     fn sqrt(self) -> Self
@@ -327,7 +321,6 @@ impl Float for f64:
         self
 
 ## Why number parsing failed: `Empty`, `InvalidDigit(position)`, or `OutOfRange`.
-## See [std-num.parse.error-import](../../spec/std/num.md#r-std-num.parse.error-import).
 @derive(Debug, Eq)
 @error
 pub enum ParseNumberError:
@@ -343,7 +336,6 @@ pub enum ParseNumberError:
 # casts, so the bounds come from `Integer`'s limit methods.
 impl[N < Integer] N:
     ## The sum, or `.None` when it is out of the type's range.
-    ## See [std-num.checked.add](../../spec/std/num.md#r-std-num.checked.add).
     pub fn checked_add(self, other: N) -> N?:
         zero := N::zero()
         if other > zero && self > N::max_value() - other:
@@ -353,7 +345,6 @@ impl[N < Integer] N:
         .Some(self + other)
 
     ## The difference, or `.None` when it is out of the type's range.
-    ## See [std-num.checked.sub](../../spec/std/num.md#r-std-num.checked.sub).
     pub fn checked_sub(self, other: N) -> N?:
         zero := N::zero()
         if other > zero && self < N::min_value() + other:
@@ -363,7 +354,6 @@ impl[N < Integer] N:
         .Some(self - other)
 
     ## The product, or `.None` when it is out of the type's range.
-    ## See [std-num.checked.mul](../../spec/std/num.md#r-std-num.checked.mul).
     pub fn checked_mul(self, other: N) -> N?:
         zero := N::zero()
         if self == zero || other == zero:
@@ -378,7 +368,6 @@ impl[N < Integer] N:
         if overflows: .None else: .Some(self * other)
 
     ## The quotient, or `.None` for a zero divisor or the one overflowing case.
-    ## See [std-num.checked.div](../../spec/std/num.md#r-std-num.checked.div).
     pub fn checked_div(self, other: N) -> N?:
         zero := N::zero()
         if other == zero:
@@ -390,25 +379,21 @@ impl[N < Integer] N:
         .Some(self / other)
 
     ## The sum, wrapping around the type's range.
-    ## See [std-num.wrapping.add](../../spec/std/num.md#r-std-num.wrapping.add).
     @intrinsic("int_wrapping_add")
     pub fn wrapping_add(self, other: N) -> N:
         panic("intrinsic")
 
     ## The difference, wrapping around the type's range.
-    ## See [std-num.wrapping.sub](../../spec/std/num.md#r-std-num.wrapping.sub).
     @intrinsic("int_wrapping_sub")
     pub fn wrapping_sub(self, other: N) -> N:
         panic("intrinsic")
 
     ## The product, wrapping around the type's range.
-    ## See [std-num.wrapping.mul](../../spec/std/num.md#r-std-num.wrapping.mul).
     @intrinsic("int_wrapping_mul")
     pub fn wrapping_mul(self, other: N) -> N:
         panic("intrinsic")
 
     ## The sum, capped at the type's largest or smallest value.
-    ## See [std-num.saturating.add](../../spec/std/num.md#r-std-num.saturating.add).
     pub fn saturating_add(self, other: N) -> N:
         match self.checked_add(other):
             .Some(sum) => sum
@@ -416,7 +401,6 @@ impl[N < Integer] N:
                 if other > N::zero(): N::max_value() else: N::min_value()
 
     ## The difference, capped at the type's largest or smallest value.
-    ## See [std-num.saturating.sub](../../spec/std/num.md#r-std-num.saturating.sub).
     pub fn saturating_sub(self, other: N) -> N:
         match self.checked_sub(other):
             .Some(difference) => difference
@@ -424,19 +408,16 @@ impl[N < Integer] N:
                 if other > N::zero(): N::min_value() else: N::max_value()
 
     ## The number of one bits in the value.
-    ## See [std-num.bits.count-ones-u32](../../spec/std/num.md#r-std-num.bits.count-ones-u32).
     @intrinsic("int_count_ones")
     pub fn count_ones(self) -> u32:
         panic("intrinsic")
 
     ## The number of zero bits before the value's first one bit.
-    ## See [std-num.bits.leading-zeros-u32](../../spec/std/num.md#r-std-num.bits.leading-zeros-u32).
     @intrinsic("int_leading_zeros")
     pub fn leading_zeros(self) -> u32:
         panic("intrinsic")
 
     ## The number of zero bits after the value's last one bit, or its width for zero.
-    ## See [std-num.bits.trailing-zeros-u32](../../spec/std/num.md#r-std-num.bits.trailing-zeros-u32).
     @intrinsic("int_trailing_zeros")
     pub fn trailing_zeros(self) -> u32:
         panic("intrinsic")
@@ -445,13 +426,11 @@ impl[N < Integer] N:
 # bit, with the count modulo the declared width (r-std-num.rotate.left).
 impl[N < Integer] N:
     ## The bits rotated `count` places toward the most significant bit.
-    ## See [std-num.rotate.left](../../spec/std/num.md#r-std-num.rotate.left).
     @intrinsic("int_rotate_left")
     pub fn rotate_left(self, count: u32) -> N:
         panic("intrinsic")
 
     ## The bits rotated `count` places toward the least significant bit.
-    ## See [std-num.rotate.right](../../spec/std/num.md#r-std-num.rotate.right).
     @intrinsic("int_rotate_right")
     pub fn rotate_right(self, count: u32) -> N:
         panic("intrinsic")
@@ -462,7 +441,6 @@ impl[N < Integer] N:
 # needed one never overflows on its own (r-std-num.pow.overflow).
 impl[N < Integer] N:
     ## The value raised to the power `exp`; `exp` of 0 gives 1.
-    ## See [std-num.pow.value](../../spec/std/num.md#r-std-num.pow.value).
     pub fn pow(self, exp: u32) -> N:
         let result = N::one()
         let base = self
@@ -483,17 +461,14 @@ impl[N < Integer] N:
 # suffices; a product, which has no such test, takes `checked_mul`'s bound.
 impl[N < Integer] N:
     ## The negation, or `.None` when it is out of the type's range.
-    ## See [std-num.checked.neg](../../spec/std/num.md#r-std-num.checked.neg).
     pub fn checked_neg(self) -> N?:
         N::zero().checked_sub(self)
 
     ## The remainder, or `.None` for a zero divisor.
-    ## See [std-num.checked.rem](../../spec/std/num.md#r-std-num.checked.rem).
     pub fn checked_rem(self, other: N) -> N?:
         if other == N::zero(): .None else: .Some(self % other)
 
     ## The value raised to the power `exp`, or `.None` when it is out of the type's range.
-    ## See [std-num.checked.pow](../../spec/std/num.md#r-std-num.checked.pow).
     pub fn checked_pow(self, exp: u32) -> N?:
         let result = N::one()
         let base = self
@@ -507,12 +482,10 @@ impl[N < Integer] N:
         .Some(result)
 
     ## The value shifted left by `count`, or `.None` when `count` is not below the bit width.
-    ## See [std-num.checked.shl](../../spec/std/num.md#r-std-num.checked.shl).
     pub fn checked_shl(self, count: u32) -> N?:
         if count < int_bits::[N](): .Some(self << count) else: .None
 
     ## The product, capped at the type's largest or smallest value.
-    ## See [std-num.saturating.mul](../../spec/std/num.md#r-std-num.saturating.mul).
     pub fn saturating_mul(self, other: N) -> N:
         match self.checked_mul(other):
             .Some(product) => product
@@ -521,7 +494,6 @@ impl[N < Integer] N:
                 if (self < zero) != (other < zero): N::min_value() else: N::max_value()
 
     ## The wrapped sum, and whether it wrapped.
-    ## See [std-num.overflowing.add](../../spec/std/num.md#r-std-num.overflowing.add).
     pub fn overflowing_add(self, other: N) -> (N, bool):
         sum := self.wrapping_add(other)
         # Signed: both operands differ in sign from the sum. Unsigned: a carry.
@@ -531,7 +503,6 @@ impl[N < Integer] N:
             (sum, sum < self)
 
     ## The wrapped difference, and whether it wrapped.
-    ## See [std-num.overflowing.sub](../../spec/std/num.md#r-std-num.overflowing.sub).
     pub fn overflowing_sub(self, other: N) -> (N, bool):
         difference := self.wrapping_sub(other)
         # Signed: the operands differ in sign, and the result has the subtrahend's.
@@ -541,42 +512,35 @@ impl[N < Integer] N:
             (difference, self < other)
 
     ## The wrapped product, and whether it wrapped.
-    ## See [std-num.overflowing.mul](../../spec/std/num.md#r-std-num.overflowing.mul).
     pub fn overflowing_mul(self, other: N) -> (N, bool):
         match self.checked_mul(other):
             .Some(product) => (product, false)
             .None => (self.wrapping_mul(other), true)
 
     ## The wrapped quotient, and whether it wrapped; a zero divisor panics as `/` does.
-    ## See [std-num.overflowing.div](../../spec/std/num.md#r-std-num.overflowing.div).
     pub fn overflowing_div(self, other: N) -> (N, bool):
         if division_overflows(self, other): (self, true) else: (self / other, false)
 
     ## The remainder, and `false`; a zero divisor panics as `%` does.
-    ## See [std-num.overflowing.rem](../../spec/std/num.md#r-std-num.overflowing.rem).
     pub fn overflowing_rem(self, other: N) -> (N, bool):
         (self % other, false)
 
     ## The wrapped negation, and whether it wrapped.
-    ## See [std-num.overflowing.neg](../../spec/std/num.md#r-std-num.overflowing.neg).
     pub fn overflowing_neg(self) -> (N, bool):
         negated := N::zero().wrapping_sub(self)
         if int_signed::[N](): (negated, self == N::min_value()) else: (negated, self != N::zero())
 
     ## The value shifted left by `count` modulo the bit width, and whether `count` reached the width.
-    ## See [std-num.overflowing.shl](../../spec/std/num.md#r-std-num.overflowing.shl).
     pub fn overflowing_shl(self, count: u32) -> (N, bool):
         bits := int_bits::[N]()
         (self << (count % bits), count >= bits)
 
     ## The value shifted right by `count` modulo the bit width, and whether `count` reached the width.
-    ## See [std-num.overflowing.shr](../../spec/std/num.md#r-std-num.overflowing.shr).
     pub fn overflowing_shr(self, count: u32) -> (N, bool):
         bits := int_bits::[N]()
         (self >> (count % bits), count >= bits)
 
     ## The value raised to the power `exp`, wrapped, and whether any step wrapped.
-    ## See [std-num.overflowing.pow](../../spec/std/num.md#r-std-num.overflowing.pow).
     pub fn overflowing_pow(self, exp: u32) -> (N, bool):
         let result = N::one()
         let base = self
@@ -595,12 +559,10 @@ impl[N < Integer] N:
         (result, wrapped)
 
     ## The wrapped Euclidean quotient, and whether it wrapped.
-    ## See [std-num.overflowing.div-euclid](../../spec/std/num.md#r-std-num.overflowing.div-euclid).
     pub fn overflowing_div_euclid(self, other: N) -> (N, bool):
         if division_overflows(self, other): (self, true) else: (self.div_euclid(other), false)
 
     ## The Euclidean remainder, and `false`.
-    ## See [std-num.overflowing.rem-euclid](../../spec/std/num.md#r-std-num.overflowing.rem-euclid).
     pub fn overflowing_rem_euclid(self, other: N) -> (N, bool):
         (self.rem_euclid(other), false)
 
@@ -612,22 +574,18 @@ impl[N < Integer] N:
 # whose top bit is clear, cut to `N`'s width, so it fits a signed `N` too.
 impl[N < Integer] N:
     ## The number of zero bits in the value.
-    ## See [std-num.bits.count-zeros](../../spec/std/num.md#r-std-num.bits.count-zeros).
     pub fn count_zeros(self) -> u32:
         int_bits::[N]() - self.count_ones()
 
     ## The number of one bits before the value's first zero bit.
-    ## See [std-num.bits.leading-ones](../../spec/std/num.md#r-std-num.bits.leading-ones).
     pub fn leading_ones(self) -> u32:
         (~self).leading_zeros()
 
     ## The number of one bits after the value's last zero bit.
-    ## See [std-num.bits.trailing-ones](../../spec/std/num.md#r-std-num.bits.trailing-ones).
     pub fn trailing_ones(self) -> u32:
         (~self).trailing_zeros()
 
     ## The value with its bytes in reverse order.
-    ## See [std-num.order.swap-bytes](../../spec/std/num.md#r-std-num.order.swap-bytes).
     pub fn swap_bytes(self) -> N:
         bits := int_bits::[N]()
         let value = self
@@ -643,7 +601,6 @@ impl[N < Integer] N:
         value
 
     ## The value with its bits in reverse order.
-    ## See [std-num.order.reverse-bits](../../spec/std/num.md#r-std-num.order.reverse-bits).
     pub fn reverse_bits(self) -> N:
         let value = self
         pairs := int_mask::[N](0x5555555555555555)
@@ -655,7 +612,6 @@ impl[N < Integer] N:
         value.swap_bytes()
 
     ## The value's two's-complement bytes, least significant first.
-    ## See [std-num.order.to-le-bytes](../../spec/std/num.md#r-std-num.order.to-le-bytes).
     pub fn to_le_bytes(self) -> List[u8]:
         pattern := int_pattern(self)
         count := int_bits::[N]() / 8
@@ -668,7 +624,6 @@ impl[N < Integer] N:
         out
 
     ## The value's two's-complement bytes, most significant first.
-    ## See [std-num.order.to-be-bytes](../../spec/std/num.md#r-std-num.order.to-be-bytes).
     pub fn to_be_bytes(self) -> List[u8]:
         pattern := int_pattern(self)
         let index = int_bits::[N]() / 8
@@ -680,7 +635,6 @@ impl[N < Integer] N:
         out
 
     ## The integer whose two's-complement bytes, least significant first, are `bytes`.
-    ## See [std-num.order.from-le-bytes](../../spec/std/num.md#r-std-num.order.from-le-bytes).
     pub fn from_le_bytes(bytes: List[u8]) -> N:
         count := int_bits::[N]() / 8
         if bytes.len() != usize(count):
@@ -693,7 +647,6 @@ impl[N < Integer] N:
         int_from_pattern(pattern)
 
     ## The integer whose two's-complement bytes, most significant first, are `bytes`.
-    ## See [std-num.order.from-be-bytes](../../spec/std/num.md#r-std-num.order.from-be-bytes).
     pub fn from_be_bytes(bytes: List[u8]) -> N:
         count := int_bits::[N]() / 8
         if bytes.len() != usize(count):
@@ -711,14 +664,12 @@ impl[N < Integer] N:
 # `u64`, and corrects it with divisions that cannot overflow.
 impl[N < Integer] N:
     ## The base-2 logarithm, rounded down; a value that is not positive panics.
-    ## See [std-num.log.ilog2](../../spec/std/num.md#r-std-num.log.ilog2).
     pub fn ilog2(self) -> u32:
         if self <= N::zero():
             panic("ilog2: the value must be positive")
         int_bits::[N]() - 1 - self.leading_zeros()
 
     ## The base-10 logarithm, rounded down; a value that is not positive panics.
-    ## See [std-num.log.ilog10](../../spec/std/num.md#r-std-num.log.ilog10).
     pub fn ilog10(self) -> u32:
         if self <= N::zero():
             panic("ilog10: the value must be positive")
@@ -727,7 +678,6 @@ impl[N < Integer] N:
         if value < power_of_ten(guess): guess - 1 else: guess
 
     ## The square root, rounded down; a negative value panics.
-    ## See [std-num.log.isqrt](../../spec/std/num.md#r-std-num.log.isqrt).
     pub fn isqrt(self) -> N:
         if self < N::zero():
             panic("isqrt: the value must not be negative")
@@ -740,7 +690,6 @@ impl[N < Integer] N:
         N::from_u64(root)
 
     ## The quotient rounded toward positive infinity; a zero divisor panics as `/` does.
-    ## See [std-num.division.div-ceil](../../spec/std/num.md#r-std-num.division.div-ceil).
     pub fn div_ceil(self, other: N) -> N:
         quotient := self / other
         remainder := self % other
@@ -752,7 +701,6 @@ impl[N < Integer] N:
             quotient
 
     ## The Euclidean quotient: the `q` with `self == q * other + r` and `0 <= r < |other|`.
-    ## See [std-num.division.div-euclid](../../spec/std/num.md#r-std-num.division.div-euclid).
     pub fn div_euclid(self, other: N) -> N:
         quotient := self / other
         zero := N::zero()
@@ -761,7 +709,6 @@ impl[N < Integer] N:
         if other > zero: quotient - N::one() else: quotient + N::one()
 
     ## The Euclidean remainder, never negative; a zero divisor panics as `%` does.
-    ## See [std-num.division.rem-euclid](../../spec/std/num.md#r-std-num.division.rem-euclid).
     pub fn rem_euclid(self, other: N) -> N:
         remainder := self % other
         if remainder >= N::zero():
@@ -770,7 +717,6 @@ impl[N < Integer] N:
         if other < N::zero(): remainder - other else: remainder + other
 
     ## The average of the two values, rounded toward zero, without overflow.
-    ## See [std-num.midpoint](../../spec/std/num.md#r-std-num.midpoint).
     pub fn midpoint(self, other: N) -> N:
         # Hacker's Delight section 2-5: the floor of the average.
         floor := ((self ^ other) >> 1) + (self & other)
@@ -846,7 +792,6 @@ fn power_of_ten(exp: u32) -> u64:
 # casts, so `digit_byte` reads a remainder (0 to 35) bit by bit.
 impl[N < Integer] N:
     ## The value's digits in `radix` (2 to 36), lowercase, with a leading `-` when negative.
-    ## See [std-num.radix.to-radix](../../spec/std/num.md#r-std-num.radix.to-radix).
     pub fn to_radix(self, radix: u32) -> string:
         if radix < 2 || radix > 36:
             panic("to_radix: the radix must be 2 to 36")
@@ -871,7 +816,6 @@ impl[N < Integer] N:
         string_from_bytes(out)
 
     ## Reads `text` as an integer in `radix` (2 to 36), or the first error.
-    ## See [std-num.radix.parse-radix](../../spec/std/num.md#r-std-num.radix.parse-radix).
     pub fn parse_radix(text: string, radix: u32) -> Result[N, ParseNumberError]:
         if radix < 2 || radix > 36:
             panic("parse_radix: the radix must be 2 to 36")
@@ -934,19 +878,16 @@ fn byte_digit(byte: u8) -> u32:
 # difference is exact in `i64`, and the cast keeps the distance.
 impl i8:
     ## The absolute difference of the two values.
-    ## See [std-num.abs-diff.i8](../../spec/std/num.md#r-std-num.abs-diff.i8).
     pub fn abs_diff(self, other: i8) -> u8:
         if self > other: u8(i64(self) - i64(other)) else: u8(i64(other) - i64(self))
 
 impl i16:
     ## The absolute difference of the two values.
-    ## See [std-num.abs-diff.i16](../../spec/std/num.md#r-std-num.abs-diff.i16).
     pub fn abs_diff(self, other: i16) -> u16:
         if self > other: u16(i64(self) - i64(other)) else: u16(i64(other) - i64(self))
 
 impl i32:
     ## The absolute difference of the two values.
-    ## See [std-num.abs-diff.i32](../../spec/std/num.md#r-std-num.abs-diff.i32).
     pub fn abs_diff(self, other: i32) -> u32:
         if self > other: u32(i64(self) - i64(other)) else: u32(i64(other) - i64(self))
 
@@ -954,7 +895,6 @@ impl i32:
 # `high + (-(low + 1)) + 1`, and each part fits in `u64`.
 impl i64:
     ## The absolute difference of the two values.
-    ## See [std-num.abs-diff.i64](../../spec/std/num.md#r-std-num.abs-diff.i64).
     pub fn abs_diff(self, other: i64) -> u64:
         high := if self > other: self else: other
         low := if self > other: other else: self
@@ -965,31 +905,26 @@ impl i64:
 # `abs` is `-self` for a negative value, so the minimum overflows as `Neg` does.
 impl i8:
     ## The absolute value; the minimum value overflows as `-self` does.
-    ## See [std-num.abs.i8](../../spec/std/num.md#r-std-num.abs.i8).
     pub fn abs(self) -> i8:
         if self < 0: -self else: self
 
 impl i16:
     ## The absolute value; the minimum value overflows as `-self` does.
-    ## See [std-num.abs.i16](../../spec/std/num.md#r-std-num.abs.i16).
     pub fn abs(self) -> i16:
         if self < 0: -self else: self
 
 impl i32:
     ## The absolute value; the minimum value overflows as `-self` does.
-    ## See [std-num.abs.i32](../../spec/std/num.md#r-std-num.abs.i32).
     pub fn abs(self) -> i32:
         if self < 0: -self else: self
 
 impl i64:
     ## The absolute value; the minimum value overflows as `-self` does.
-    ## See [std-num.abs.i64](../../spec/std/num.md#r-std-num.abs.i64).
     pub fn abs(self) -> i64:
         if self < 0: -self else: self
 
 impl u8:
     ## The exact product, as (low, high) words of this width.
-    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
     @inline(.Always)
     pub fn widening_mul(self, other: u8) -> (u8, u8):
         # Both inputs fit 8 bits, so the product fits u16 exactly.
@@ -997,13 +932,11 @@ impl u8:
         (u8(product), u8(product >> 8))
 
     ## The absolute difference of the two values.
-    ## See [std-num.abs-diff.u8](../../spec/std/num.md#r-std-num.abs-diff.u8).
     pub fn abs_diff(self, other: u8) -> u8:
         if self > other: self - other else: other - self
 
 impl u16:
     ## The exact product, as (low, high) words of this width.
-    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
     @inline(.Always)
     pub fn widening_mul(self, other: u16) -> (u16, u16):
         # Both inputs fit 16 bits, so the product fits u32 exactly.
@@ -1011,13 +944,11 @@ impl u16:
         (u16(product), u16(product >> 16))
 
     ## The absolute difference of the two values.
-    ## See [std-num.abs-diff.u16](../../spec/std/num.md#r-std-num.abs-diff.u16).
     pub fn abs_diff(self, other: u16) -> u16:
         if self > other: self - other else: other - self
 
 impl u32:
     ## The exact product, as (low, high) words of this width.
-    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
     @inline(.Always)
     pub fn widening_mul(self, other: u32) -> (u32, u32):
         # Both inputs fit 32 bits, so the product fits u64 exactly.
@@ -1025,13 +956,11 @@ impl u32:
         (u32(product), u32(product >> 32))
 
     ## The absolute difference of the two values.
-    ## See [std-num.abs-diff.u32](../../spec/std/num.md#r-std-num.abs-diff.u32).
     pub fn abs_diff(self, other: u32) -> u32:
         if self > other: self - other else: other - self
 
 impl usize:
     ## The exact product, as (low, high) words of this width.
-    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
     @inline(.Always)
     pub fn widening_mul(self, other: usize) -> (usize, usize):
         # Both inputs fit 32 bits, so the product fits u64 exactly.
@@ -1039,19 +968,16 @@ impl usize:
         (usize(product), usize(product >> 32))
 
     ## The absolute difference of the two values.
-    ## See [std-num.abs-diff.usize](../../spec/std/num.md#r-std-num.abs-diff.usize).
     pub fn abs_diff(self, other: usize) -> usize:
         if self > other: self - other else: other - self
 
 impl u64:
     ## The exact product, as (low, high) words of this width.
-    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
     @intrinsic("int_widening_mul")
     pub fn widening_mul(self, other: u64) -> (u64, u64):
         panic("intrinsic")
 
     ## The absolute difference of the two values.
-    ## See [std-num.abs-diff.u64](../../spec/std/num.md#r-std-num.abs-diff.u64).
     pub fn abs_diff(self, other: u64) -> u64:
         if self > other: self - other else: other - self
 
@@ -1059,125 +985,101 @@ impl u64:
 # as `abs` does, so each width declares them over one generic body.
 impl i8:
     ## The absolute value, or `.None` for the minimum value.
-    ## See [std-num.checked.abs](../../spec/std/num.md#r-std-num.checked.abs).
     pub fn checked_abs(self) -> i8?:
         if self < 0: self.checked_neg() else: .Some(self)
 
     ## The wrapped absolute value, and whether it wrapped.
-    ## See [std-num.overflowing.abs](../../spec/std/num.md#r-std-num.overflowing.abs).
     pub fn overflowing_abs(self) -> (i8, bool):
         if self < 0: self.overflowing_neg() else: (self, false)
 
     ## -1, 0 or 1, as the value is negative, zero or positive.
-    ## See [std-num.sign.signum](../../spec/std/num.md#r-std-num.sign.signum).
     pub fn signum(self) -> i8:
         if self > 0: 1 else if self < 0: -1 else: 0
 
     ## Whether the value is below zero.
-    ## See [std-num.sign.is-negative](../../spec/std/num.md#r-std-num.sign.is-negative).
     pub fn is_negative(self) -> bool:
         self < 0
 
     ## Whether the value is above zero.
-    ## See [std-num.sign.is-positive](../../spec/std/num.md#r-std-num.sign.is-positive).
     pub fn is_positive(self) -> bool:
         self > 0
 
     ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
-    ## See [std-num.sign.unsigned-abs](../../spec/std/num.md#r-std-num.sign.unsigned-abs).
     pub fn unsigned_abs(self) -> u8:
         self.abs_diff(0)
 
 impl i16:
     ## The absolute value, or `.None` for the minimum value.
-    ## See [std-num.checked.abs](../../spec/std/num.md#r-std-num.checked.abs).
     pub fn checked_abs(self) -> i16?:
         if self < 0: self.checked_neg() else: .Some(self)
 
     ## The wrapped absolute value, and whether it wrapped.
-    ## See [std-num.overflowing.abs](../../spec/std/num.md#r-std-num.overflowing.abs).
     pub fn overflowing_abs(self) -> (i16, bool):
         if self < 0: self.overflowing_neg() else: (self, false)
 
     ## -1, 0 or 1, as the value is negative, zero or positive.
-    ## See [std-num.sign.signum](../../spec/std/num.md#r-std-num.sign.signum).
     pub fn signum(self) -> i16:
         if self > 0: 1 else if self < 0: -1 else: 0
 
     ## Whether the value is below zero.
-    ## See [std-num.sign.is-negative](../../spec/std/num.md#r-std-num.sign.is-negative).
     pub fn is_negative(self) -> bool:
         self < 0
 
     ## Whether the value is above zero.
-    ## See [std-num.sign.is-positive](../../spec/std/num.md#r-std-num.sign.is-positive).
     pub fn is_positive(self) -> bool:
         self > 0
 
     ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
-    ## See [std-num.sign.unsigned-abs](../../spec/std/num.md#r-std-num.sign.unsigned-abs).
     pub fn unsigned_abs(self) -> u16:
         self.abs_diff(0)
 
 impl i32:
     ## The absolute value, or `.None` for the minimum value.
-    ## See [std-num.checked.abs](../../spec/std/num.md#r-std-num.checked.abs).
     pub fn checked_abs(self) -> i32?:
         if self < 0: self.checked_neg() else: .Some(self)
 
     ## The wrapped absolute value, and whether it wrapped.
-    ## See [std-num.overflowing.abs](../../spec/std/num.md#r-std-num.overflowing.abs).
     pub fn overflowing_abs(self) -> (i32, bool):
         if self < 0: self.overflowing_neg() else: (self, false)
 
     ## -1, 0 or 1, as the value is negative, zero or positive.
-    ## See [std-num.sign.signum](../../spec/std/num.md#r-std-num.sign.signum).
     pub fn signum(self) -> i32:
         if self > 0: 1 else if self < 0: -1 else: 0
 
     ## Whether the value is below zero.
-    ## See [std-num.sign.is-negative](../../spec/std/num.md#r-std-num.sign.is-negative).
     pub fn is_negative(self) -> bool:
         self < 0
 
     ## Whether the value is above zero.
-    ## See [std-num.sign.is-positive](../../spec/std/num.md#r-std-num.sign.is-positive).
     pub fn is_positive(self) -> bool:
         self > 0
 
     ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
-    ## See [std-num.sign.unsigned-abs](../../spec/std/num.md#r-std-num.sign.unsigned-abs).
     pub fn unsigned_abs(self) -> u32:
         self.abs_diff(0)
 
 impl i64:
     ## The absolute value, or `.None` for the minimum value.
-    ## See [std-num.checked.abs](../../spec/std/num.md#r-std-num.checked.abs).
     pub fn checked_abs(self) -> i64?:
         if self < 0: self.checked_neg() else: .Some(self)
 
     ## The wrapped absolute value, and whether it wrapped.
-    ## See [std-num.overflowing.abs](../../spec/std/num.md#r-std-num.overflowing.abs).
     pub fn overflowing_abs(self) -> (i64, bool):
         if self < 0: self.overflowing_neg() else: (self, false)
 
     ## -1, 0 or 1, as the value is negative, zero or positive.
-    ## See [std-num.sign.signum](../../spec/std/num.md#r-std-num.sign.signum).
     pub fn signum(self) -> i64:
         if self > 0: 1 else if self < 0: -1 else: 0
 
     ## Whether the value is below zero.
-    ## See [std-num.sign.is-negative](../../spec/std/num.md#r-std-num.sign.is-negative).
     pub fn is_negative(self) -> bool:
         self < 0
 
     ## Whether the value is above zero.
-    ## See [std-num.sign.is-positive](../../spec/std/num.md#r-std-num.sign.is-positive).
     pub fn is_positive(self) -> bool:
         self > 0
 
     ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
-    ## See [std-num.sign.unsigned-abs](../../spec/std/num.md#r-std-num.sign.unsigned-abs).
     pub fn unsigned_abs(self) -> u64:
         self.abs_diff(0)
 
@@ -1185,56 +1087,46 @@ impl i64:
 # (r-std-num.power-of-two.widths), as in Rust.
 impl u8:
     ## Whether the value is a power of two: exactly one bit set.
-    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
     ## The least power of two not below the value; one past the largest overflows as `*` does.
-    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
     pub fn next_power_of_two(self) -> u8:
         next_power_of_two(self)
 
 impl u16:
     ## Whether the value is a power of two: exactly one bit set.
-    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
     ## The least power of two not below the value; one past the largest overflows as `*` does.
-    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
     pub fn next_power_of_two(self) -> u16:
         next_power_of_two(self)
 
 impl u32:
     ## Whether the value is a power of two: exactly one bit set.
-    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
     ## The least power of two not below the value; one past the largest overflows as `*` does.
-    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
     pub fn next_power_of_two(self) -> u32:
         next_power_of_two(self)
 
 impl usize:
     ## Whether the value is a power of two: exactly one bit set.
-    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
     ## The least power of two not below the value; one past the largest overflows as `*` does.
-    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
     pub fn next_power_of_two(self) -> usize:
         next_power_of_two(self)
 
 impl u64:
     ## Whether the value is a power of two: exactly one bit set.
-    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
     pub fn is_power_of_two(self) -> bool:
         self.count_ones() == 1
 
     ## The least power of two not below the value; one past the largest overflows as `*` does.
-    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
     pub fn next_power_of_two(self) -> u64:
         next_power_of_two(self)
 
@@ -1255,43 +1147,35 @@ fn next_power_of_two[N < Integer](value: N) -> N:
 # associated constants (#2285).
 impl f64:
     ## The IEEE 754 bit pattern of the value.
-    ## See [std-num.float-bits.to](../../spec/std/num.md#r-std-num.float-bits.to).
     pub fn to_bits(self) -> u64:
         f64_bits(self)
 
     ## The value whose IEEE 754 bit pattern is `bits`.
-    ## See [std-num.float-bits.from](../../spec/std/num.md#r-std-num.float-bits.from).
     pub fn from_bits(bits: u64) -> f64:
         f64_from(bits)
 
     ## The circle constant pi, rounded to binary64.
-    ## See [std-num.float-math.constant.pi](../../spec/std/num.md#r-std-num.float-math.constant.pi).
     pub fn pi() -> f64:
         3.14159265358979323846264338327950288
 
     ## Euler's number, rounded to binary64.
-    ## See [std-num.float-math.constant.e](../../spec/std/num.md#r-std-num.float-math.constant.e).
     pub fn e() -> f64:
         2.71828182845904523536028747135266250
 
 impl f32:
     ## The IEEE 754 bit pattern of the value.
-    ## See [std-num.float-bits.to](../../spec/std/num.md#r-std-num.float-bits.to).
     pub fn to_bits(self) -> u32:
         f32_bits(self)
 
     ## The value whose IEEE 754 bit pattern is `bits`.
-    ## See [std-num.float-bits.from](../../spec/std/num.md#r-std-num.float-bits.from).
     pub fn from_bits(bits: u32) -> f32:
         f32_from(bits)
 
     ## The circle constant pi, rounded to binary32.
-    ## See [std-num.float-math.constant.pi](../../spec/std/num.md#r-std-num.float-math.constant.pi).
     pub fn pi() -> f32:
         3.14159265358979323846264338327950288
 
     ## Euler's number, rounded to binary32.
-    ## See [std-num.float-math.constant.e](../../spec/std/num.md#r-std-num.float-math.constant.e).
     pub fn e() -> f32:
         2.71828182845904523536028747135266250
 
@@ -1301,7 +1185,6 @@ impl f32:
 # then compare as unsigned integers (r-std-num.float-total-cmp.order).
 impl f64:
     ## The IEEE 754 total order of two values, which orders NaNs and the zeros.
-    ## See [std-num.float-total-cmp.order](../../spec/std/num.md#r-std-num.float-total-cmp.order).
     pub fn total_cmp(self, other: f64) -> Ordering:
         left := self.to_bits()
         right := other.to_bits()
@@ -1312,7 +1195,6 @@ impl f64:
 
 impl f32:
     ## The IEEE 754 total order of two values, which orders NaNs and the zeros.
-    ## See [std-num.float-total-cmp.order](../../spec/std/num.md#r-std-num.float-total-cmp.order).
     pub fn total_cmp(self, other: f32) -> Ordering:
         left := self.to_bits()
         right := other.to_bits()
@@ -1322,40 +1204,33 @@ impl f32:
         left_key.cmp(&right_key)
 
     ## True when the value is NaN.
-    ## See [std-num.is-nan](../../spec/std/num.md#r-std-num.is-nan).
     pub fn is_nan(self) -> bool:
         self != self
 
     ## True when the value is neither NaN nor an infinity.
-    ## See [std-num.is-finite](../../spec/std/num.md#r-std-num.is-finite).
     pub fn is_finite(self) -> bool:
         self - self == 0.0
 
     ## True exactly for positive or negative infinity.
-    ## See [std-num.is-infinite](../../spec/std/num.md#r-std-num.is-infinite).
     pub fn is_infinite(self) -> bool:
         self.abs() == f32::from_bits(0x7f800000)
 
     # The exact `f64` widening, as JavaScript reads an `f32`.
     ## The value with `digits` significant digits, as `f64.to_precision` writes the same value.
-    ## See [std-num.to-precision.decl](../../spec/std/num.md#r-std-num.to-precision.decl).
     pub fn to_precision(self, digits: u32) -> string:
         f64(self).to_precision(digits)
 
 impl f64:
     ## True when the value is NaN.
-    ## See [std-num.is-nan](../../spec/std/num.md#r-std-num.is-nan).
     pub fn is_nan(self) -> bool:
         self != self
 
     # Neither NaN nor an infinity: only then is `self - self` zero.
     ## True when the value is neither NaN nor an infinity.
-    ## See [std-num.is-finite](../../spec/std/num.md#r-std-num.is-finite).
     pub fn is_finite(self) -> bool:
         self - self == 0.0
 
     ## True exactly for positive or negative infinity.
-    ## See [std-num.is-infinite](../../spec/std/num.md#r-std-num.is-infinite).
     pub fn is_infinite(self) -> bool:
         self.abs() == f64_from(0x7ff0000000000000)
 
@@ -1363,7 +1238,6 @@ impl f64:
     # with ties to even (spec/std/num.md#fixed-point-text), over big
     # numbers (std.float_text_internal).
     ## The value in fixed-point text with `digits` digits after the point.
-    ## See [std-num.to-fixed.decl](../../spec/std/num.md#r-std-num.to-fixed.decl).
     pub fn to_fixed(self, digits: usize) -> string:
         if digits > 100:
             panic("to_fixed: digits must be from 0 to 100")
@@ -1373,7 +1247,6 @@ impl f64:
     # (spec/std/num.md#significant-digit-text), over big numbers
     # (std.float_text_internal).
     ## The value rounded to `digits` significant digits, in JavaScript's `toPrecision` text.
-    ## See [std-num.to-precision.decl](../../spec/std/num.md#r-std-num.to-precision.decl).
     pub fn to_precision(self, digits: u32) -> string:
         if digits == 0 || digits > 100:
             panic("to_precision: digits must be from 1 to 100")
@@ -1381,27 +1254,22 @@ impl f64:
 
 impl f64:
     ## The absolute value; `-0.0` gives `0.0` and NaN stays NaN.
-    ## See [std-num.float-abs](../../spec/std/num.md#r-std-num.float-abs).
     @intrinsic
     pub fn abs(self) -> f64
 
     ## The integer part, toward zero.
-    ## See [std-num.float-round.trunc](../../spec/std/num.md#r-std-num.float-round.trunc).
     @intrinsic
     pub fn trunc(self) -> f64
 
     ## The largest integer not above the value.
-    ## See [std-num.float-round.floor](../../spec/std/num.md#r-std-num.float-round.floor).
     @intrinsic
     pub fn floor(self) -> f64
 
     ## The smallest integer not below the value.
-    ## See [std-num.float-round.ceil](../../spec/std/num.md#r-std-num.float-round.ceil).
     @intrinsic
     pub fn ceil(self) -> f64
 
     ## The nearest integer, with a tie rounded away from zero.
-    ## See [std-num.float-round.round](../../spec/std/num.md#r-std-num.float-round.round).
     pub fn round(self) -> f64:
         if !(self.abs() < 4503599627370496.0) || self == 0.0:
             return self
@@ -1412,48 +1280,39 @@ impl f64:
         if self < 0.0: -up else: up
 
     ## The nearest integer, with a tie rounded to the even integer.
-    ## See [std-num.float-round.ties-even](../../spec/std/num.md#r-std-num.float-round.ties-even).
     @intrinsic
     pub fn round_ties_even(self) -> f64
 
     ## The magnitude of this value with the sign of `sign`.
-    ## See [std-num.float-copysign](../../spec/std/num.md#r-std-num.float-copysign).
     @intrinsic
     pub fn copysign(self, sign: f64) -> f64
 
 impl f32:
     ## The absolute value; `-0.0` gives `0.0` and NaN stays NaN.
-    ## See [std-num.float-abs](../../spec/std/num.md#r-std-num.float-abs).
     @intrinsic
     pub fn abs(self) -> f32
 
     ## The integer part, toward zero.
-    ## See [std-num.float-round.trunc](../../spec/std/num.md#r-std-num.float-round.trunc).
     @intrinsic
     pub fn trunc(self) -> f32
 
     ## The largest integer not above the value.
-    ## See [std-num.float-round.floor](../../spec/std/num.md#r-std-num.float-round.floor).
     @intrinsic
     pub fn floor(self) -> f32
 
     ## The smallest integer not below the value.
-    ## See [std-num.float-round.ceil](../../spec/std/num.md#r-std-num.float-round.ceil).
     @intrinsic
     pub fn ceil(self) -> f32
 
     ## The nearest integer, with a tie rounded away from zero.
-    ## See [std-num.float-round.round](../../spec/std/num.md#r-std-num.float-round.round).
     pub fn round(self) -> f32:
         f32(f64(self).round())
 
     ## The nearest integer, with a tie rounded to the even integer.
-    ## See [std-num.float-round.ties-even](../../spec/std/num.md#r-std-num.float-round.ties-even).
     @intrinsic
     pub fn round_ties_even(self) -> f32
 
     ## The magnitude of this value with the sign of `sign`.
-    ## See [std-num.float-copysign](../../spec/std/num.md#r-std-num.float-copysign).
     @intrinsic
     pub fn copysign(self, sign: f32) -> f32
 
@@ -1514,13 +1373,11 @@ fn float_rem_f64(x: f64, y: f64) -> f64:
 # square-root instruction of the width.
 impl f64:
     ## The correctly rounded square root; a negative value gives NaN.
-    ## See [std-num.float-sqrt](../../spec/std/num.md#r-std-num.float-sqrt).
     @intrinsic
     pub fn sqrt(self) -> f64
 
 impl f32:
     ## The correctly rounded square root; a negative value gives NaN.
-    ## See [std-num.float-sqrt](../../spec/std/num.md#r-std-num.float-sqrt).
     @intrinsic
     pub fn sqrt(self) -> f32
 
@@ -1577,23 +1434,19 @@ fn nonneg_u64(n: i64) -> u64:
 # Rust minNum/maxNum behavior at each primitive float width.
 impl f32:
     ## The smaller input, returning the numeric input when the other is NaN.
-    ## See [std-num.float-min.value](../../spec/std/num.md#r-std-num.float-min.value).
     pub fn min(self, other: f32) -> f32:
         if other != other || self < other: self else: other
 
     ## The larger input, returning the numeric input when the other is NaN.
-    ## See [std-num.float-max.value](../../spec/std/num.md#r-std-num.float-max.value).
     pub fn max(self, other: f32) -> f32:
         if other != other || self > other: self else: other
 
 impl f64:
     ## The smaller input, returning the numeric input when the other is NaN.
-    ## See [std-num.float-min.value](../../spec/std/num.md#r-std-num.float-min.value).
     pub fn min(self, other: f64) -> f64:
         if other != other || self < other: self else: other
 
     ## The larger input, returning the numeric input when the other is NaN.
-    ## See [std-num.float-max.value](../../spec/std/num.md#r-std-num.float-max.value).
     pub fn max(self, other: f64) -> f64:
         if other != other || self > other: self else: other
 
@@ -4503,213 +4356,161 @@ fn float_integer_power[F < Float](value: F, exponent: i32) -> F:
 
 impl f64:
     ## The sine of this angle in radians.
-    ## See [std-num.float-math.sin](../../spec/std/num.md#r-std-num.float-math.sin).
     pub fn sin(self) -> f64:
         libm_sin(self)
     ## The cosine of this angle in radians.
-    ## See [std-num.float-math.cos](../../spec/std/num.md#r-std-num.float-math.cos).
     pub fn cos(self) -> f64:
         libm_cos(self)
     ## The tangent of this angle in radians.
-    ## See [std-num.float-math.tan](../../spec/std/num.md#r-std-num.float-math.tan).
     pub fn tan(self) -> f64:
         libm_tan(self)
     ## The principal arcsine in radians.
-    ## See [std-num.float-math.asin](../../spec/std/num.md#r-std-num.float-math.asin).
     pub fn asin(self) -> f64:
         libm_asin(self)
     ## The principal arccosine in radians.
-    ## See [std-num.float-math.acos](../../spec/std/num.md#r-std-num.float-math.acos).
     pub fn acos(self) -> f64:
         libm_acos(self)
     ## The principal arctangent in radians.
-    ## See [std-num.float-math.atan](../../spec/std/num.md#r-std-num.float-math.atan).
     pub fn atan(self) -> f64:
         libm_atan(self)
     ## The four-quadrant angle of (x, self), in radians.
-    ## See [std-num.float-math.atan2](../../spec/std/num.md#r-std-num.float-math.atan2).
     pub fn atan2(self, x: f64) -> f64:
         libm_atan2(self, x)
     ## The hyperbolic sine.
-    ## See [std-num.float-math.sinh](../../spec/std/num.md#r-std-num.float-math.sinh).
     pub fn sinh(self) -> f64:
         libm_sinh(self)
     ## The hyperbolic cosine.
-    ## See [std-num.float-math.cosh](../../spec/std/num.md#r-std-num.float-math.cosh).
     pub fn cosh(self) -> f64:
         libm_cosh(self)
     ## The hyperbolic tangent.
-    ## See [std-num.float-math.tanh](../../spec/std/num.md#r-std-num.float-math.tanh).
     pub fn tanh(self) -> f64:
         libm_tanh(self)
     ## The inverse hyperbolic sine.
-    ## See [std-num.float-math.asinh](../../spec/std/num.md#r-std-num.float-math.asinh).
     pub fn asinh(self) -> f64:
         libm_asinh(self)
     ## The inverse hyperbolic cosine; NaN below 1.
-    ## See [std-num.float-math.acosh](../../spec/std/num.md#r-std-num.float-math.acosh).
     pub fn acosh(self) -> f64:
         libm_acosh(self)
     ## The inverse hyperbolic tangent; NaN outside [-1, 1].
-    ## See [std-num.float-math.atanh](../../spec/std/num.md#r-std-num.float-math.atanh).
     pub fn atanh(self) -> f64:
         libm_atanh(self)
     ## The natural exponential.
-    ## See [std-num.float-math.exp](../../spec/std/num.md#r-std-num.float-math.exp).
     pub fn exp(self) -> f64:
         libm_exp(self)
     ## Two raised to this value.
-    ## See [std-num.float-math.exp2](../../spec/std/num.md#r-std-num.float-math.exp2).
     pub fn exp2(self) -> f64:
         libm_exp2(self)
     ## The natural exponential less one, accurate near zero.
-    ## See [std-num.float-math.exp-m1](../../spec/std/num.md#r-std-num.float-math.exp-m1).
     pub fn exp_m1(self) -> f64:
         libm_expm1(self)
     ## The natural logarithm.
-    ## See [std-num.float-math.ln](../../spec/std/num.md#r-std-num.float-math.ln).
     pub fn ln(self) -> f64:
         libm_log(self)
     ## The base-two logarithm.
-    ## See [std-num.float-math.log2](../../spec/std/num.md#r-std-num.float-math.log2).
     pub fn log2(self) -> f64:
         libm_log2(self)
     ## The base-ten logarithm.
-    ## See [std-num.float-math.log10](../../spec/std/num.md#r-std-num.float-math.log10).
     pub fn log10(self) -> f64:
         libm_log10(self)
     ## The natural logarithm of one plus this value, accurate near zero.
-    ## See [std-num.float-math.ln-1p](../../spec/std/num.md#r-std-num.float-math.ln-1p).
     pub fn ln_1p(self) -> f64:
         libm_log1p(self)
     ## The cube root.
-    ## See [std-num.float-math.cbrt](../../spec/std/num.md#r-std-num.float-math.cbrt).
     pub fn cbrt(self) -> f64:
         libm_cbrt(self)
     ## The length of the hypotenuse of a right triangle with legs `self` and `other`.
-    ## See [std-num.float-math.hypot](../../spec/std/num.md#r-std-num.float-math.hypot).
     pub fn hypot(self, other: f64) -> f64:
         libm_hypot(self, other)
     ## `self * a + b` with one rounding.
-    ## See [std-num.float-math.mul-add](../../spec/std/num.md#r-std-num.float-math.mul-add).
     pub fn mul_add(self, a: f64, b: f64) -> f64:
         libm_fma(self, a, b)
     ## This value raised to a floating-point exponent.
-    ## See [std-num.float-math.powf-musl](../../spec/std/num.md#r-std-num.float-math.powf-musl).
     pub fn powf(self, exponent: f64) -> f64:
         float_pow_f64(self, exponent)
     ## This value raised to a signed integer exponent.
-    ## See [std-num.float-math.powi](../../spec/std/num.md#r-std-num.float-math.powi).
     pub fn powi(self, exponent: i32) -> f64:
         float_integer_power(self, exponent)
     ## The sign as negative one, positive one, or NaN.
-    ## See [std-num.float-math.signum](../../spec/std/num.md#r-std-num.float-math.signum).
     pub fn signum(self) -> f64:
         if self.is_nan(): self else: 1.0.copysign(self)
 
 impl f32:
     ## The sine of this angle in radians.
-    ## See [std-num.float-math.sin](../../spec/std/num.md#r-std-num.float-math.sin).
     pub fn sin(self) -> f32:
         libm_sinf(self)
     ## The cosine of this angle in radians.
-    ## See [std-num.float-math.cos](../../spec/std/num.md#r-std-num.float-math.cos).
     pub fn cos(self) -> f32:
         libm_cosf(self)
     ## The tangent of this angle in radians.
-    ## See [std-num.float-math.tan](../../spec/std/num.md#r-std-num.float-math.tan).
     pub fn tan(self) -> f32:
         libm_tanf(self)
     ## The principal arcsine in radians.
-    ## See [std-num.float-math.asin](../../spec/std/num.md#r-std-num.float-math.asin).
     pub fn asin(self) -> f32:
         libm_asinf(self)
     ## The principal arccosine in radians.
-    ## See [std-num.float-math.acos](../../spec/std/num.md#r-std-num.float-math.acos).
     pub fn acos(self) -> f32:
         libm_acosf(self)
     ## The principal arctangent in radians.
-    ## See [std-num.float-math.atan](../../spec/std/num.md#r-std-num.float-math.atan).
     pub fn atan(self) -> f32:
         libm_atanf(self)
     ## The four-quadrant angle of (x, self), in radians.
-    ## See [std-num.float-math.atan2](../../spec/std/num.md#r-std-num.float-math.atan2).
     pub fn atan2(self, x: f32) -> f32:
         libm_atan2f(self, x)
     ## The hyperbolic sine.
-    ## See [std-num.float-math.sinh](../../spec/std/num.md#r-std-num.float-math.sinh).
     pub fn sinh(self) -> f32:
         libm_sinhf(self)
     ## The hyperbolic cosine.
-    ## See [std-num.float-math.cosh](../../spec/std/num.md#r-std-num.float-math.cosh).
     pub fn cosh(self) -> f32:
         libm_coshf(self)
     ## The hyperbolic tangent.
-    ## See [std-num.float-math.tanh](../../spec/std/num.md#r-std-num.float-math.tanh).
     pub fn tanh(self) -> f32:
         libm_tanhf(self)
     ## The inverse hyperbolic sine.
-    ## See [std-num.float-math.asinh](../../spec/std/num.md#r-std-num.float-math.asinh).
     pub fn asinh(self) -> f32:
         libm_asinhf(self)
     ## The inverse hyperbolic cosine; NaN below 1.
-    ## See [std-num.float-math.acosh](../../spec/std/num.md#r-std-num.float-math.acosh).
     pub fn acosh(self) -> f32:
         libm_acoshf(self)
     ## The inverse hyperbolic tangent; NaN outside [-1, 1].
-    ## See [std-num.float-math.atanh](../../spec/std/num.md#r-std-num.float-math.atanh).
     pub fn atanh(self) -> f32:
         libm_atanhf(self)
     ## The natural exponential.
-    ## See [std-num.float-math.exp](../../spec/std/num.md#r-std-num.float-math.exp).
     pub fn exp(self) -> f32:
         libm_expf(self)
     ## Two raised to this value.
-    ## See [std-num.float-math.exp2](../../spec/std/num.md#r-std-num.float-math.exp2).
     pub fn exp2(self) -> f32:
         libm_exp2f(self)
     ## The natural exponential less one, accurate near zero.
-    ## See [std-num.float-math.exp-m1](../../spec/std/num.md#r-std-num.float-math.exp-m1).
     pub fn exp_m1(self) -> f32:
         libm_expm1f(self)
     ## The natural logarithm.
-    ## See [std-num.float-math.ln](../../spec/std/num.md#r-std-num.float-math.ln).
     pub fn ln(self) -> f32:
         libm_logf(self)
     ## The base-two logarithm.
-    ## See [std-num.float-math.log2](../../spec/std/num.md#r-std-num.float-math.log2).
     pub fn log2(self) -> f32:
         libm_log2f(self)
     ## The base-ten logarithm.
-    ## See [std-num.float-math.log10](../../spec/std/num.md#r-std-num.float-math.log10).
     pub fn log10(self) -> f32:
         libm_log10f(self)
     ## The natural logarithm of one plus this value, accurate near zero.
-    ## See [std-num.float-math.ln-1p](../../spec/std/num.md#r-std-num.float-math.ln-1p).
     pub fn ln_1p(self) -> f32:
         libm_log1pf(self)
     ## The cube root.
-    ## See [std-num.float-math.cbrt](../../spec/std/num.md#r-std-num.float-math.cbrt).
     pub fn cbrt(self) -> f32:
         libm_cbrtf(self)
     ## The length of the hypotenuse of a right triangle with legs `self` and `other`.
-    ## See [std-num.float-math.hypot](../../spec/std/num.md#r-std-num.float-math.hypot).
     pub fn hypot(self, other: f32) -> f32:
         libm_hypotf(self, other)
     ## `self * a + b` with one rounding.
-    ## See [std-num.float-math.mul-add](../../spec/std/num.md#r-std-num.float-math.mul-add).
     pub fn mul_add(self, a: f32, b: f32) -> f32:
         libm_fmaf(self, a, b)
     ## This value raised to a floating-point exponent.
-    ## See [std-num.float-math.powf-musl](../../spec/std/num.md#r-std-num.float-math.powf-musl).
     pub fn powf(self, exponent: f32) -> f32:
         libm_powf(self, exponent)
     ## This value raised to a signed integer exponent.
-    ## See [std-num.float-math.powi](../../spec/std/num.md#r-std-num.float-math.powi).
     pub fn powi(self, exponent: i32) -> f32:
         float_integer_power(self, exponent)
     ## The sign as negative one, positive one, or NaN.
-    ## See [std-num.float-math.signum](../../spec/std/num.md#r-std-num.float-math.signum).
     pub fn signum(self) -> f32:
         if self.is_nan(): self else: f32(1.0).copysign(self)
 
@@ -4721,32 +4522,26 @@ impl f32:
 # the bit pattern, so they see the sign of a zero or a NaN.
 impl f64:
     ## The fractional part: the value minus its integer part, with the value's sign.
-    ## See [std-num.float-math.fract](../../spec/std/num.md#r-std-num.float-math.fract).
     pub fn fract(self) -> f64:
         self - self.trunc()
 
     ## The reciprocal, `1 / self`.
-    ## See [std-num.float-math.recip](../../spec/std/num.md#r-std-num.float-math.recip).
     pub fn recip(self) -> f64:
         1.0 / self
 
     ## The logarithm in `base`: the natural logarithm over `base`'s.
-    ## See [std-num.float-math.log](../../spec/std/num.md#r-std-num.float-math.log).
     pub fn log(self, base: f64) -> f64:
         self.ln() / base.ln()
 
     ## This angle in radians, converted to degrees.
-    ## See [std-num.float-math.to-degrees](../../spec/std/num.md#r-std-num.float-math.to-degrees).
     pub fn to_degrees(self) -> f64:
         self * 57.29577951308232
 
     ## This angle in degrees, converted to radians.
-    ## See [std-num.float-math.to-radians](../../spec/std/num.md#r-std-num.float-math.to-radians).
     pub fn to_radians(self) -> f64:
         self * 0.017453292519943295
 
     ## The Euclidean quotient: the truncated quotient, one step toward negative infinity when the remainder is negative.
-    ## See [std-num.float-math.div-euclid](../../spec/std/num.md#r-std-num.float-math.div-euclid).
     pub fn div_euclid(self, other: f64) -> f64:
         quotient := (self / other).trunc()
         if self % other < 0.0:
@@ -4754,55 +4549,45 @@ impl f64:
         quotient
 
     ## The Euclidean remainder: `%`, plus the divisor's magnitude when that is negative.
-    ## See [std-num.float-math.rem-euclid](../../spec/std/num.md#r-std-num.float-math.rem-euclid).
     pub fn rem_euclid(self, other: f64) -> f64:
         remainder := self % other
         if remainder < 0.0: remainder + other.abs() else: remainder
 
     ## True when the sign bit is set, as in `-0.0`, a negative value, or a NaN with that bit.
-    ## See [std-num.is-sign-negative](../../spec/std/num.md#r-std-num.is-sign-negative).
     pub fn is_sign_negative(self) -> bool:
         f64_bits(self) >> 63 == 1
 
     ## True when the sign bit is clear.
-    ## See [std-num.is-sign-positive](../../spec/std/num.md#r-std-num.is-sign-positive).
     pub fn is_sign_positive(self) -> bool:
         !self.is_sign_negative()
 
     ## True when the value is neither zero, subnormal, infinite nor NaN.
-    ## See [std-num.is-normal](../../spec/std/num.md#r-std-num.is-normal).
     pub fn is_normal(self) -> bool:
         exponent := (f64_bits(self) >> 52) & 0x7ff
         exponent != 0 && exponent != 0x7ff
 
 impl f32:
     ## The fractional part: the value minus its integer part, with the value's sign.
-    ## See [std-num.float-math.fract](../../spec/std/num.md#r-std-num.float-math.fract).
     pub fn fract(self) -> f32:
         self - self.trunc()
 
     ## The reciprocal, `1 / self`.
-    ## See [std-num.float-math.recip](../../spec/std/num.md#r-std-num.float-math.recip).
     pub fn recip(self) -> f32:
         f32(1.0) / self
 
     ## The logarithm in `base`: the natural logarithm over `base`'s.
-    ## See [std-num.float-math.log](../../spec/std/num.md#r-std-num.float-math.log).
     pub fn log(self, base: f32) -> f32:
         self.ln() / base.ln()
 
     ## This angle in radians, converted to degrees.
-    ## See [std-num.float-math.to-degrees](../../spec/std/num.md#r-std-num.float-math.to-degrees).
     pub fn to_degrees(self) -> f32:
         self * f32_from(0x42652ee1)
 
     ## This angle in degrees, converted to radians.
-    ## See [std-num.float-math.to-radians](../../spec/std/num.md#r-std-num.float-math.to-radians).
     pub fn to_radians(self) -> f32:
         self * f32_from(0x3c8efa35)
 
     ## The Euclidean quotient: the truncated quotient, one step toward negative infinity when the remainder is negative.
-    ## See [std-num.float-math.div-euclid](../../spec/std/num.md#r-std-num.float-math.div-euclid).
     pub fn div_euclid(self, other: f32) -> f32:
         quotient := (self / other).trunc()
         if self % other < 0.0:
@@ -4810,29 +4595,24 @@ impl f32:
         quotient
 
     ## The Euclidean remainder: `%`, plus the divisor's magnitude when that is negative.
-    ## See [std-num.float-math.rem-euclid](../../spec/std/num.md#r-std-num.float-math.rem-euclid).
     pub fn rem_euclid(self, other: f32) -> f32:
         remainder := self % other
         if remainder < 0.0: remainder + other.abs() else: remainder
 
     ## True when the sign bit is set, as in `-0.0`, a negative value, or a NaN with that bit.
-    ## See [std-num.is-sign-negative](../../spec/std/num.md#r-std-num.is-sign-negative).
     pub fn is_sign_negative(self) -> bool:
         f32_bits(self) >> 31 == 1
 
     ## True when the sign bit is clear.
-    ## See [std-num.is-sign-positive](../../spec/std/num.md#r-std-num.is-sign-positive).
     pub fn is_sign_positive(self) -> bool:
         !self.is_sign_negative()
 
     ## True when the value is neither zero, subnormal, infinite nor NaN.
-    ## See [std-num.is-normal](../../spec/std/num.md#r-std-num.is-normal).
     pub fn is_normal(self) -> bool:
         exponent := (f32_bits(self) >> 23) & 0xff
         exponent != 0 && exponent != 0xff
 
 ## An integer conversion failed because the value is outside the destination type's range.
-## See [std-num.try-from.error](../../spec/std/num.md#r-std-num.try-from.error).
 @derive(Debug, Eq)
 @error("out of range integral type conversion attempted")
 pub struct TryFromIntError: pass

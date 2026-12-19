@@ -10,18 +10,15 @@ use std.rt.{char_from_scalar}
 # without an import (module.prelude.question-from).
 
 ## The general conversion trait: `from(value)` builds a `Self` from a `T`, and postfix `?` finds it without an import.
-## See [trait.from.module](../../spec/lang/09-traits.md#r-trait.from.module).
 pub trait From[T]:
     fn from(value: T) -> Self
 
 ## An explicit conversion that returns an error when the source cannot be represented.
-## See [std-convert.try-from.decl](../../spec/std/convert.md#r-std-convert.try-from.decl).
 pub trait TryFrom[T]:
     type Error
     fn try_from(value: T) -> Result[Self, Self::Error]
 
 ## A scalar conversion failed because the number is not a Unicode scalar value.
-## See [std-text.char.try-from-u32](../../spec/std/text.md#r-std-text.char.try-from-u32).
 @derive(Debug, Eq)
 @error("converted integer out of range for char")
 pub struct CharTryFromError: pass

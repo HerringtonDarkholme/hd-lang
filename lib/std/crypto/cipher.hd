@@ -32,7 +32,6 @@ use std.crypto.aes.Aes
 type Field = (u32, u32, u32, u32)
 
 ## An immutable block cipher writing into caller-provided storage.
-## See [std-crypto-cipher.block](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.block).
 pub trait Block:
     fn block_size(&self) -> usize
     fn encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void
@@ -45,7 +44,6 @@ impl Block for Aes:
         self.encrypt_block_into(bytes, offset)
 
 ## A rejected GCM configuration, or a message that did not authenticate.
-## See [std-crypto-cipher.error](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.error).
 @derive(Debug, Eq)
 @error
 pub enum CipherError:
@@ -59,7 +57,6 @@ pub enum CipherError:
     AuthenticationFailed
 
 ## Galois/Counter Mode with a fixed nonce size and authentication tag size.
-## See [std-crypto-cipher.gcm](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm).
 pub struct Gcm[B < Block]:
     block: B
     hash: Field
@@ -68,17 +65,14 @@ pub struct Gcm[B < Block]:
 
 impl[B < Block] Gcm[B]:
     ## Uses 12-byte nonces and 16-byte tags, as Go's NewGCM does.
-    ## See [std-crypto-cipher.gcm.new](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.new).
     pub fn new(block: B) -> Result[Gcm[B], CipherError]:
         Gcm::[B].configured(block, 12, 16)
 
     ## Uses the given positive nonce size and 16-byte tags.
-    ## See [std-crypto-cipher.gcm.nonce](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.nonce).
     pub fn with_nonce_size(block: B, size: usize) -> Result[Gcm[B], CipherError]:
         Gcm::[B].configured(block, size, 16)
 
     ## Uses 12-byte nonces and tags between 12 and 16 bytes.
-    ## See [std-crypto-cipher.gcm.tag](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.tag).
     pub fn with_tag_size(block: B, size: usize) -> Result[Gcm[B], CipherError]:
         Gcm::[B].configured(block, 12, size)
 
@@ -102,17 +96,14 @@ impl[B < Block] Gcm[B]:
         )
 
     ## The nonce size selected at construction.
-    ## See [std-crypto-cipher.gcm.nonce-size](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.nonce-size).
     pub fn nonce_size(&self) -> usize:
         self.nonce_length
 
     ## The number of authentication bytes appended by seal.
-    ## See [std-crypto-cipher.gcm.overhead](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.overhead).
     pub fn overhead(&self) -> usize:
         self.tag_length
 
     ## Encrypts plaintext and appends its authentication tag.
-    ## See [std-crypto-cipher.gcm.seal](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.seal).
     pub fn seal(&self, nonce: List[u8], plaintext: List[u8], associated: List[u8]) -> List[u8]:
         self.check_nonce(nonce.len())
         # SP 800-38D 5.2.1.1: at most 2^39-256 plaintext bits.
@@ -134,7 +125,6 @@ impl[B < Block] Gcm[B]:
         out
 
     ## Authenticates before allocating or decrypting any plaintext.
-    ## See [std-crypto-cipher.gcm.open](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.open).
     pub fn open(
         &self,
         nonce: List[u8],
@@ -169,7 +159,6 @@ impl[B < Block] Gcm[B]:
             panic("GCM nonce has the wrong length")
 
 ## Counter mode, retaining unused keystream bytes across calls.
-## See [std-crypto-cipher.ctr](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr).
 pub struct Ctr[B < Block]:
     block: B
     counter: List[u8]
@@ -179,7 +168,6 @@ pub struct Ctr[B < Block]:
 
 impl[B < Block] Ctr[B]:
     ## Starts with the given full-width big-endian counter.
-    ## See [std-crypto-cipher.ctr.new](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr.new).
     pub fn new(block: B, iv: List[u8]) -> *mut Ctr[B]:
         width := block.block_size()
         if width == 0 || iv.len() != width:
@@ -199,7 +187,6 @@ impl[B < Block] Ctr[B]:
         )
 
     ## XORs the next keystream bytes with input and advances the stream.
-    ## See [std-crypto-cipher.ctr.xor](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr.xor).
     pub fn xor_key_stream(*mut self, bytes: List[u8]) -> List[u8]:
         let mut out: List[u8] = [for _ in 0..bytes.len() => u8(0)]
         let used = self.used

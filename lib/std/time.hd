@@ -27,20 +27,17 @@ use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
 use std.rt.{panic_with}
 
 ## A distance in time, as a count of whole nanoseconds, never negative.
-## See [std-time.duration.nanosecond-storage](../../spec/std/time.md#r-std-time.duration.nanosecond-storage).
 pub struct Duration:
     nanos: i64
 
 impl Duration:
     ## Returns a `Duration` of that many milliseconds. A negative count panics.
-    ## See [std-time.duration.negative-count](../../spec/std/time.md#r-std-time.duration.negative-count).
     pub fn milliseconds(count: i64) -> Duration:
         if count < 0:
             panic("Duration::milliseconds with a negative count: ${count}")
         Duration { nanos: unit_nanos(count, 1000000) }
 
     ## Returns a `Duration` of that many seconds. A negative count panics.
-    ## See [std-time.duration.negative-count](../../spec/std/time.md#r-std-time.duration.negative-count).
     pub fn seconds(count: i64) -> Duration:
         if count < 0:
             panic("Duration::seconds with a negative count: ${count}")
@@ -51,7 +48,6 @@ impl Duration:
     # words instead of rounding through a second floating-point product.
     # cost: O(1), bounded by f64's 53-bit mantissa and two u64 limbs.
     ## Returns the nearest nanosecond to `secs` seconds, ties to even; a negative, NaN or out-of-range input panics.
-    ## See [std-time.duration.from-secs-f64.nanoseconds](../../spec/std/time.md#r-std-time.duration.from-secs-f64.nanoseconds).
     pub fn from_secs_f64(secs: f64) -> Duration:
         bits := secs.to_bits()
         exponent := i64((bits >> 52) & 0x7ff)
@@ -100,113 +96,93 @@ impl Duration:
         rounded_duration(whole, rest > half, rest == half)
 
     ## Adds two durations, returning none when their nanoseconds overflow.
-    ## See [std-time.duration.checked-add.nanoseconds](../../spec/std/time.md#r-std-time.duration.checked-add.nanoseconds).
     pub fn checked_add(self, rhs: Duration) -> Duration?:
         self.nanos.checked_add(rhs.nanos).map(fn(nanos): Duration { nanos })
 
     ## Adds two durations, clamping at the maximum representable duration.
-    ## See [std-time.duration.saturating-add.nanoseconds](../../spec/std/time.md#r-std-time.duration.saturating-add.nanoseconds).
     pub fn saturating_add(self, rhs: Duration) -> Duration:
         Duration { nanos: self.nanos.saturating_add(rhs.nanos) }
 
     ## Multiplies by a nonnegative scalar, returning none on overflow.
-    ## See [std-time.duration.checked-mul.nanoseconds](../../spec/std/time.md#r-std-time.duration.checked-mul.nanoseconds).
     pub fn checked_mul(self, rhs: u32) -> Duration?:
         self.nanos.checked_mul(i64(rhs)).map(fn(nanos): Duration { nanos })
 
     ## Divides whole nanoseconds by a scalar, returning none for zero.
-    ## See [std-time.duration.checked-div.nanoseconds](../../spec/std/time.md#r-std-time.duration.checked-div.nanoseconds).
     pub fn checked_div(self, rhs: u32) -> Duration?:
         self.nanos.checked_div(i64(rhs)).map(fn(nanos): Duration { nanos })
 
     ## The nonnegative distance between two durations.
-    ## See [std-time.duration.abs-diff](../../spec/std/time.md#r-std-time.duration.abs-diff).
     pub fn abs_diff(self, rhs: Duration) -> Duration:
         Duration {
             nanos: if self.nanos >= rhs.nanos: self.nanos - rhs.nanos else: rhs.nanos - self.nanos
         }
 
     ## The duration in floating-point seconds, including its nanosecond fraction.
-    ## See [std-time.duration.as-secs-f64.nanoseconds](../../spec/std/time.md#r-std-time.duration.as-secs-f64.nanoseconds).
     pub fn as_secs_f64(self) -> f64:
         f64(self.nanos / 1000000000) + f64(self.nanos % 1000000000) / 1000000000.0
 
     ## The floating-point ratio of two durations, including IEEE zero-divisor results.
-    ## See [std-time.duration.div-duration.nanoseconds](../../spec/std/time.md#r-std-time.duration.div-duration.nanoseconds).
     pub fn div_duration(self, rhs: Duration) -> f64:
         f64(self.nanos) / f64(rhs.nanos)
 
     ## The duration minus `rhs`, or `.None` when `rhs` is the longer one.
-    ## See [std-time.duration.checked-sub](../../spec/std/time.md#r-std-time.duration.checked-sub).
     pub fn checked_sub(self, rhs: Duration) -> Duration?:
         if rhs.nanos > self.nanos:
             return .None
         .Some(Duration { nanos: self.nanos - rhs.nanos })
 
     ## The duration minus `rhs`, or zero when `rhs` is the longer one.
-    ## See [std-time.duration.saturating-sub](../../spec/std/time.md#r-std-time.duration.saturating-sub).
     pub fn saturating_sub(self, rhs: Duration) -> Duration:
         if rhs.nanos > self.nanos:
             return Duration { nanos: 0 }
         Duration { nanos: self.nanos - rhs.nanos }
 
     ## Whole milliseconds in the duration, discarding a smaller fraction.
-    ## See [std-time.duration.as-milliseconds](../../spec/std/time.md#r-std-time.instant.floor-milliseconds).
     pub fn as_milliseconds(self) -> i64:
         self.nanos / 1000000
 
 impl Duration:
     ## Returns a duration of `count` microseconds; negative counts and overflow panic.
-    ## See [std-time.duration.from-micros](../../spec/std/time.md#r-std-time.duration.from-micros).
     pub fn from_micros(count: i64) -> Duration:
         if count < 0:
             panic("Duration::from_micros with a negative count: ${count}")
         Duration { nanos: unit_nanos(count, 1000) }
 
     ## Returns a duration of `count` nanoseconds; a negative count panics.
-    ## See [std-time.duration.from-nanos](../../spec/std/time.md#r-std-time.duration.from-nanos).
     pub fn from_nanos(count: i64) -> Duration:
         if count < 0:
             panic("Duration::from_nanos with a negative count: ${count}")
         Duration { nanos: count }
 
     ## Whole microseconds, discarding a smaller fraction.
-    ## See [std-time.duration.as-micros](../../spec/std/time.md#r-std-time.duration.as-micros).
     pub fn as_micros(self) -> i64:
         self.nanos / 1000
 
     ## The complete nanosecond count.
-    ## See [std-time.duration.as-nanos](../../spec/std/time.md#r-std-time.duration.as-nanos).
     pub fn as_nanos(self) -> i64:
         self.nanos
 
     ## Whole milliseconds within the final second.
-    ## See [std-time.duration.subsec](../../spec/std/time.md#r-std-time.duration.subsec).
     pub fn subsec_millis(self) -> u32:
         u32(self.nanos % 1000000000 / 1000000)
 
     ## Whole microseconds within the final second.
-    ## See [std-time.duration.subsec](../../spec/std/time.md#r-std-time.duration.subsec).
     pub fn subsec_micros(self) -> u32:
         u32(self.nanos % 1000000000 / 1000)
 
     ## Nanoseconds within the final second.
-    ## See [std-time.duration.subsec](../../spec/std/time.md#r-std-time.duration.subsec).
     pub fn subsec_nanos(self) -> u32:
         u32(self.nanos % 1000000000)
 
     ## True exactly for a zero duration.
-    ## See [std-time.duration.is-zero](../../spec/std/time.md#r-std-time.duration.is-zero).
     pub fn is_zero(self) -> bool:
         self.nanos == 0
 
     ## Multiplies in floating-point seconds, rounding the result to nanoseconds.
-    ## See [std-time.duration.mul-f64](../../spec/std/time.md#r-std-time.duration.mul-f64).
     pub fn mul_f64(self, factor: f64) -> Duration:
         Duration::from_secs_f64(factor * self.as_secs_f64())
 
     ## Divides in floating-point seconds, rounding the result to nanoseconds.
-    ## See [std-time.duration.div-f64](../../spec/std/time.md#r-std-time.duration.div-f64).
     pub fn div_f64(self, divisor: f64) -> Duration:
         Duration::from_secs_f64(self.as_secs_f64() / divisor)
 
@@ -416,19 +392,16 @@ impl Ord for Duration:
 
 @num_suffix
 ## The `ms` suffix: a `Duration` of that many milliseconds, as in `250ms`.
-## See [std-time.suffix.std.ms](../../spec/std/time.md#r-std-time.suffix.std.ms).
 pub fn ms(count: i64) -> Duration:
     Duration::milliseconds(count)
 
 @num_suffix
 ## The `s` suffix: a `Duration` of that many seconds, as in `5s`.
-## See [std-time.suffix.std.s](../../spec/std/time.md#r-std-time.suffix.std.s).
 pub fn s(count: i64) -> Duration:
     Duration::seconds(count)
 
 @num_suffix
 ## A `Duration` of `count` minutes; the `90minutes` literal calls it.
-## See [std-time.suffix.std.minutes-suffix](../../spec/std/time.md#r-std-time.suffix.std.minutes-suffix).
 pub fn minutes(count: i64) -> Duration:
     if count < 0:
         panic("minutes with a negative count: ${count}")
@@ -436,7 +409,6 @@ pub fn minutes(count: i64) -> Duration:
 
 @num_suffix
 ## The `h` suffix: a `Duration` of that many hours, as in `2h`.
-## See [std-time.suffix.std.h](../../spec/std/time.md#r-std-time.suffix.std.h).
 pub fn h(count: i64) -> Duration:
     if count < 0:
         panic("h with a negative count: ${count}")
@@ -446,7 +418,6 @@ pub fn h(count: i64) -> Duration:
 # `sleep!` takes `&mut self`, so a provider may advance its own time and
 # `$.use(Clock)` is a `&mut dyn Clock` (r-std-time.clock.mut-ref.reference-values).
 ## The host capability to read the clock and to wait: `now`, `monotonic`, and `sleep!`.
-## See [std-time.clock.decl-ref](../../spec/std/time.md#r-std-time.clock.decl-ref).
 pub trait Clock:
     fn now(&self) -> Timestamp
     fn monotonic(&self) -> Instant
@@ -455,82 +426,69 @@ pub trait Clock:
 # The current time of the covering `Clock` provider
 # (spec/std/time.md#r-std-time.helper.now).
 ## Returns the current wall-clock time as a `Timestamp`.
-## See [std-time.helper.now](../../spec/std/time.md#r-std-time.helper.now).
 pub fn now() -> Timestamp $ Clock:
     $.use(Clock).now()
 
 # The covering provider's monotonic reading
 # (spec/std/time.md#r-std-time.helper.monotonic).
 ## Returns the current reading of the monotonic clock as an `Instant`.
-## See [std-time.helper.monotonic](../../spec/std/time.md#r-std-time.helper.monotonic).
 pub fn monotonic() -> Instant $ Clock:
     $.use(Clock).monotonic()
 
 # The time from `since` to the provider's monotonic reading now
 # (spec/std/time.md#r-std-time.helper.elapsed).
 ## Returns the time that has passed on the monotonic clock since `since`.
-## See [std-time.helper.elapsed](../../spec/std/time.md#r-std-time.helper.elapsed).
 pub fn elapsed(since: Instant) -> Duration $ Clock:
     $.use(Clock).monotonic().since(since)
 
 # Waits `duration` on the covering `Clock` provider
 # (spec/std/time.md#r-std-time.helper.sleep).
 ## Completes once `duration` has passed on the clock.
-## See [std-time.helper.sleep](../../spec/std/time.md#r-std-time.helper.sleep).
 pub fn sleep!(duration: Duration) -> void $ Clock:
     clock := $.use(Clock)
     clock.sleep!(duration)
 
 # Canonical seconds and a nonnegative nanosecond remainder.
 ## A point in UTC time, preserving nanoseconds since the Unix epoch.
-## See [std-time.timestamp.normalized-parts](../../spec/std/time.md#r-std-time.timestamp.normalized-parts).
 pub struct Timestamp:
     seconds: i64
     nanos: u32
 
 impl Timestamp:
     ## Returns the timestamp holding `millis` milliseconds since the Unix epoch.
-    ## See [std-time.timestamp.api-checked](../../spec/std/time.md#r-std-time.timestamp.api-checked).
     pub fn from_unix_milliseconds(millis: i64) -> Timestamp:
         point := point_from_millis(millis)
         Timestamp { seconds: point._0, nanos: point._1 }
 
     ## Whole milliseconds since the epoch, flooring a smaller fraction.
-    ## See [std-time.timestamp.floor-milliseconds](../../spec/std/time.md#r-std-time.timestamp.floor-milliseconds).
     pub fn unix_milliseconds(self) -> i64:
         point_millis(self.seconds, self.nanos)
 
     ## The distance from `earlier`, or none when reversed or outside Duration's range.
-    ## See [std-time.timestamp.checked-since-nanoseconds](../../spec/std/time.md#r-std-time.timestamp.checked-since-nanoseconds).
     pub fn checked_since(self, earlier: Timestamp) -> Duration?:
         checked_point_since(self.seconds, self.nanos, earlier.seconds, earlier.nanos)
 
     ## The distance from `earlier`, clamped to zero or Duration's maximum.
-    ## See [std-time.timestamp.since-nanoseconds](../../spec/std/time.md#r-std-time.timestamp.since-nanoseconds).
     pub fn since(self, earlier: Timestamp) -> Duration:
         point_since(self.seconds, self.nanos, earlier.seconds, earlier.nanos)
 
     ## Moves forward, returning none only if the seconds field overflows.
-    ## See [std-time.timestamp.checked-add.seconds-domain](../../spec/std/time.md#r-std-time.timestamp.checked-add.seconds-domain).
     pub fn checked_add(self, duration: Duration) -> Timestamp?:
         checked_point_add(self.seconds, self.nanos, duration)
             .map(fn(point): Timestamp { seconds: point._0, nanos: point._1 })
 
     ## Moves backward, returning none only if the seconds field overflows.
-    ## See [std-time.timestamp.checked-sub.seconds-domain](../../spec/std/time.md#r-std-time.timestamp.checked-sub.seconds-domain).
     pub fn checked_sub(self, duration: Duration) -> Timestamp?:
         checked_point_sub(self.seconds, self.nanos, duration)
             .map(fn(point): Timestamp { seconds: point._0, nanos: point._1 })
 
     ## The calendar day of the timestamp in UTC.
-    ## See [std-time.timestamp.api-checked](../../spec/std/time.md#r-std-time.timestamp.api-checked).
     pub fn date(self) -> Date:
         match date_in_year_range(self.days()):
             .Ok(date) => date
             .Err(_) => panic_with("integer-overflow", "timestamp year is outside i32")
 
     ## RFC 3339 text in UTC, preserving fractional precision.
-    ## See [std-time.timestamp.api-checked](../../spec/std/time.md#r-std-time.timestamp.api-checked).
     pub fn to_rfc3339(self) -> string:
         civil := self.date()
         clock := positive_remainder(self.seconds, 86400)
@@ -556,12 +514,10 @@ impl Timestamp:
         text + "Z"
 
     ## The timestamp in UTC, using a strftime layout.
-    ## See [std-time.format.utc](../../spec/std/time.md#r-std-time.format.utc).
     pub fn format(self, layout: string) -> string:
         self.to_datetime(UtcOffset::utc()).format(layout)
 
     ## Splits the timestamp into calendar fields without losing nanoseconds.
-    ## See [std-time.datetime.to-datetime](../../spec/std/time.md#r-std-time.datetime.to-datetime).
     pub fn to_datetime(self, offset: UtcOffset) -> DateTime:
         if offset.seconds < -86399 || offset.seconds > 86399:
             panic("invalid UTC offset: ${offset.seconds}")
@@ -618,23 +574,18 @@ impl Ord for Timestamp:
 # A calendar date in the proleptic Gregorian calendar, with astronomical
 # year numbering: year 0 is 1 BC (spec/std/time.md#dates).
 ## A calendar day in UTC, in the proleptic Gregorian calendar.
-## See [std-time.date.decl-struct](../../spec/std/time.md#r-std-time.date.decl-struct).
 @derive(Debug, Eq, Hash, PartialOrd, Ord)
 pub struct Date:
     ## The year, with a year 0.
-    ## See [std-time.date.decl-struct](../../spec/std/time.md#r-std-time.date.decl-struct).
     pub year: i32
     ## The month, from 1 to 12.
-    ## See [std-time.date.decl-struct](../../spec/std/time.md#r-std-time.date.decl-struct).
     pub month: i32
     ## The day of the month.
-    ## See [std-time.date.decl-struct](../../spec/std/time.md#r-std-time.date.decl-struct).
     pub day: i32
 
 impl Date:
     # `YYYY-MM-DD`, the year as in RFC 3339 text (r-std-time.date.iso8601).
     ## The date as ISO 8601 text, as `2026-10-17`.
-    ## See [std-time.date.iso8601](../../spec/std/time.md#r-std-time.date.iso8601).
     pub fn to_iso8601(self) -> string:
         (
             year_digits(self.year)
@@ -654,7 +605,6 @@ impl Date:
     ## assert_equal(Date::from_ordinal(2024, 60), .Ok(Date { year: 2024, month: 2, day: 29 }))
     ## assert_equal(Date::from_ordinal(2023, 366), .Err(TimeError.InvalidField("ordinal")))
     ## ```
-    ## See [std-time.date.from-ordinal](../../spec/std/time.md#r-std-time.date.from-ordinal).
     pub fn from_ordinal(year: i32, ordinal: u16) -> Result[Date, TimeError]:
         length := 337 + days_in_month(i64(year), 2)
         if ordinal < 1 || i64(ordinal) > length:
@@ -669,7 +619,6 @@ impl Date:
     ##
     ## assert_equal(Date { year: 2026, month: 12, day: 3 }.weekday(), Weekday.Thursday)
     ## ```
-    ## See [std-time.date.weekday](../../spec/std/time.md#r-std-time.date.weekday).
     pub fn weekday(self) -> Weekday:
         weekday_of(self.valid_day())
 
@@ -684,7 +633,6 @@ impl Date:
     ## assert_equal(Date { year: 2021, month: 1, day: 3 }.iso_week(), (2020, 53))
     ## assert_equal(Date { year: 2019, month: 12, day: 30 }.iso_week(), (2020, 1))
     ## ```
-    ## See [std-time.date.iso-week](../../spec/std/time.md#r-std-time.date.iso-week).
     pub fn iso_week(self) -> (i64, u8):
         let (year, week) = iso_year_week(i64(self.year), self.valid_day())
         (year, u8(week))
@@ -704,26 +652,22 @@ impl Date:
             .None => panic("invalid Date calendar date")
 
 ## A fixed number of seconds east of UTC.
-## See [std-time.offset.decl](../../spec/std/time.md#r-std-time.offset.decl).
 @derive(Debug, Eq, Hash)
 pub struct UtcOffset:
     pub seconds: i32
 
 impl UtcOffset:
     ## The zero offset, with no local-zone lookup.
-    ## See [std-time.offset.utc](../../spec/std/time.md#r-std-time.offset.utc).
     pub fn utc() -> UtcOffset:
         UtcOffset { seconds: 0 }
 
     ## A fixed offset strictly less than one day in either direction.
-    ## See [std-time.offset.from-seconds](../../spec/std/time.md#r-std-time.offset.from-seconds).
     pub fn from_seconds(seconds: i32) -> Result[UtcOffset, TimeError]:
         if seconds < -86399 || seconds > 86399:
             return .Err(.InvalidField("offset"))
         .Ok(UtcOffset { seconds: seconds })
 
 ## A weekday in Monday-first order.
-## See [std-time.weekday.decl](../../spec/std/time.md#r-std-time.weekday.decl).
 @derive(Debug, Eq, Hash)
 pub enum Weekday:
     Monday
@@ -735,7 +679,6 @@ pub enum Weekday:
     Sunday
 
 ## A broken-down time in the proleptic Gregorian calendar.
-## See [std-time.datetime.decl](../../spec/std/time.md#r-std-time.datetime.decl).
 @derive(Debug)
 pub struct DateTime:
     pub year: i32
@@ -750,12 +693,10 @@ pub struct DateTime:
 
 impl DateTime:
     ## Parses a broken-down time using a strftime layout.
-    ## See [std-time.datetime.parse](../../spec/std/time.md#r-std-time.datetime.parse).
     pub fn parse(text: string, layout: string) -> Result[DateTime, ParseTimeError]:
         parse_datetime(text, layout)
 
     ## Converts these fields to a timestamp without losing nanoseconds.
-    ## See [std-time.datetime.timestamp-fraction](../../spec/std/time.md#r-std-time.datetime.timestamp-fraction).
     pub fn to_timestamp(self) -> Result[Timestamp, TimeError]:
         self.validate()?
         # Every i32 calendar year fits i64 seconds, including the offset.
@@ -770,7 +711,6 @@ impl DateTime:
         .Ok(Timestamp { seconds, nanos: self.nanosecond })
 
     ## The weekday of this calendar date, with Monday first.
-    ## See [std-time.datetime.weekday](../../spec/std/time.md#r-std-time.datetime.weekday).
     pub fn weekday(self) -> Weekday:
         day := match self.calendar_day():
             .Some(day) => day
@@ -778,7 +718,6 @@ impl DateTime:
         weekday_of(day)
 
     ## The ordinal day of the year, starting at one.
-    ## See [std-time.datetime.day-of-year](../../spec/std/time.md#r-std-time.datetime.day-of-year).
     pub fn day_of_year(self) -> u16:
         day := match self.calendar_day():
             .Some(day) => day
@@ -797,7 +736,6 @@ impl DateTime:
     ## moved := start.to_offset(UtcOffset::from_seconds(3600).unwrap()).unwrap()
     ## assert_equal(moved.format("%FT%T%z"), "2027-01-01T05:30:00+0100")
     ## ```
-    ## See [std-time.datetime.to-offset](../../spec/std/time.md#r-std-time.datetime.to-offset).
     pub fn to_offset(self, offset: UtcOffset) -> Result[DateTime, TimeError]:
         self.validate()?
         target := UtcOffset::from_seconds(offset.seconds)?
@@ -833,7 +771,6 @@ impl DateTime:
     ## start := DateTime::parse("2026-01-01T00:30:00+0100", "%FT%T%z").unwrap()
     ## assert_equal(start.to_utc().unwrap().format("%FT%T%z"), "2025-12-31T23:30:00+0000")
     ## ```
-    ## See [std-time.datetime.to-utc](../../spec/std/time.md#r-std-time.datetime.to-utc).
     pub fn to_utc(self) -> Result[DateTime, TimeError]:
         self.to_offset(UtcOffset::utc())
 
@@ -849,7 +786,6 @@ impl DateTime:
     ## assert_equal(start.add_days(1).unwrap().format("%F %R"), "2024-02-29 09:00")
     ## assert_equal(start.add_days(-59).unwrap().format("%F %R"), "2023-12-31 09:00")
     ## ```
-    ## See [std-time.datetime.add-days](../../spec/std/time.md#r-std-time.datetime.add-days).
     pub fn add_days(self, days: i64) -> Result[DateTime, TimeError]:
         self.validate()?
         start := days_from_civil(i64(self.year), i64(self.month), i64(self.day))
@@ -868,7 +804,6 @@ impl DateTime:
     ## assert_equal(start.add_months(1).unwrap().format("%F"), "2024-02-29")
     ## assert_equal(start.add_months(-2).unwrap().format("%F"), "2023-11-30")
     ## ```
-    ## See [std-time.datetime.add-months](../../spec/std/time.md#r-std-time.datetime.add-months).
     pub fn add_months(self, months: i64) -> Result[DateTime, TimeError]:
         self.validate()?
         start := i64(self.year) * 12 + i64(self.month) - 1
@@ -892,7 +827,6 @@ impl DateTime:
     ## assert_equal(start.days_until(DateTime::parse("2027-01-01 00:00", "%F %R").unwrap()), .Ok(1))
     ## assert_equal(start.days_until(DateTime::parse("2026-12-01 12:00", "%F %R").unwrap()), .Ok(-30))
     ## ```
-    ## See [std-time.datetime.days-until](../../spec/std/time.md#r-std-time.datetime.days-until).
     pub fn days_until(self, other: DateTime) -> Result[i64, TimeError]:
         self.validate()?
         other.validate()?
@@ -900,7 +834,6 @@ impl DateTime:
         .Ok(days_from_civil(i64(other.year), i64(other.month), i64(other.day)) - from)
 
     ## Formats these fields using the fixed C-locale strftime directives.
-    ## See [std-time.format.strftime](../../spec/std/time.md#r-std-time.format.strftime).
     pub fn format(self, layout: string) -> string:
         match self.validate():
             .Err(error) => panic("invalid DateTime: $error")
@@ -1003,7 +936,6 @@ impl Ord for DateTime:
         self.order_key().cmp(&other.order_key())
 
 ## Why calendar components cannot be converted to a timestamp.
-## See [std-time.time-error.decl](../../spec/std/time.md#r-std-time.time-error.decl).
 @error
 @derive(Debug, Eq)
 pub enum TimeError:
@@ -1609,7 +1541,6 @@ fn parse_datetime(text: string, layout: string) -> Result[DateTime, ParseTimeErr
 # Why time text did not parse (spec/std/time.md#time-parse-errors): one error
 # for RFC 3339 timestamps and duration text.
 ## Why time text failed to parse: the kind, and the byte position.
-## See [std-time.parse-error.declared-other](../../spec/std/time.md#r-std-time.parse-error.declared-other).
 @error
 @derive(Debug, Eq)
 pub enum ParseTimeError:
@@ -1802,41 +1733,34 @@ fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
 
 # A canonical seconds/nanoseconds reading relative to the provider's origin.
 ## A reading of the monotonic clock, for measuring intervals.
-## See [std-time.instant.normalized-parts](../../spec/std/time.md#r-std-time.instant.normalized-parts).
 pub struct Instant:
     seconds: i64
     nanos: u32
 
 impl Instant:
     ## Returns the instant `millis` milliseconds from the provider's origin.
-    ## See [std-time.instant.api-checked](../../spec/std/time.md#r-std-time.instant.api-checked).
     pub fn from_milliseconds(millis: i64) -> Instant:
         point := point_from_millis(millis)
         Instant { seconds: point._0, nanos: point._1 }
 
     ## Whole milliseconds from the origin, flooring a smaller fraction.
-    ## See [std-time.instant.floor-milliseconds](../../spec/std/time.md#r-std-time.instant.floor-milliseconds).
     pub fn as_milliseconds(self) -> i64:
         point_millis(self.seconds, self.nanos)
 
     ## The distance from `earlier`, or none when reversed or outside Duration's range.
-    ## See [std-time.instant.checked-since](../../spec/std/time.md#r-std-time.instant.checked-since).
     pub fn checked_since(self, earlier: Instant) -> Duration?:
         checked_point_since(self.seconds, self.nanos, earlier.seconds, earlier.nanos)
 
     ## The distance from `earlier`, clamped to zero or Duration's maximum.
-    ## See [std-time.instant.since](../../spec/std/time.md#r-std-time.instant.since).
     pub fn since(self, earlier: Instant) -> Duration:
         point_since(self.seconds, self.nanos, earlier.seconds, earlier.nanos)
 
     ## Moves forward, returning none only if the seconds field overflows.
-    ## See [std-time.instant.checked-add.seconds-domain](../../spec/std/time.md#r-std-time.instant.checked-add.seconds-domain).
     pub fn checked_add(self, duration: Duration) -> Instant?:
         checked_point_add(self.seconds, self.nanos, duration)
             .map(fn(point): Instant { seconds: point._0, nanos: point._1 })
 
     ## Moves backward, returning none only if the seconds field overflows.
-    ## See [std-time.instant.checked-sub.seconds-domain](../../spec/std/time.md#r-std-time.instant.checked-sub.seconds-domain).
     pub fn checked_sub(self, duration: Duration) -> Instant?:
         checked_point_sub(self.seconds, self.nanos, duration)
             .map(fn(point): Instant { seconds: point._0, nanos: point._1 })
@@ -1916,7 +1840,6 @@ impl Ord for Instant:
 # one cell, and one wake when it is due; an idle point does O(1) work per
 # waiting clock plus the sleeps it readies, and wakes nothing else.
 ## The deterministic `Clock` provider: virtual time that a test advances.
-## See [std-time.manual.decl-ref](../../spec/std/time.md#r-std-time.manual.decl-ref).
 pub struct ManualClock:
     timeline: *mut Timeline
 
@@ -2029,7 +1952,6 @@ impl Timeline:
 
 impl ManualClock:
     ## Returns a `ManualClock` whose current time starts at `start`.
-    ## See [std-time.manual.decl-ref](../../spec/std/time.md#r-std-time.manual.decl-ref).
     pub fn new(start: Timestamp) -> *mut ManualClock:
         # Boxed because the returned clock is installed as a provider and advanced later.
         timeline := box(

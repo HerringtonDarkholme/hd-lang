@@ -3,7 +3,6 @@
 # Secure bytes from the default host Random provider, without another host ABI.
 # Explicit provider overrides retain their own semantics, including test fakes.
 ## Random bytes from the covering provider; the default host source is cryptographically secure.
-## See [std-crypto-rand.fill](../../../spec/std/crypto-rand.md#r-std-crypto-rand.fill).
 pub use std.random.{fill}
 
 tests:

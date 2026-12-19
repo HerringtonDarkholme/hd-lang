@@ -14,7 +14,6 @@ use std.rt.{panic_with}
 use std.rt.{abandon, new_block, release, run, run_here, running, share, take, wait}
 
 ## The threads of one `scope` call, whose closures may borrow for `'s`.
-## See [std-thread.scope](../../spec/std/thread.md#r-std-thread.scope).
 pub struct Scope['s]:
     threads: List[usize]
 
@@ -22,7 +21,6 @@ impl['s] !Copy for Scope['s]
 impl['s] !Clone for Scope['s]
 
 ## A thread a `Scope` started, which gives the value its closure returned.
-## See [std-thread.join](../../spec/std/thread.md#r-std-thread.join).
 pub struct Handle[T < Send]:
     thread: usize
 
@@ -30,11 +28,9 @@ impl[T < Send] !Copy for Handle[T]
 impl[T < Send] !Clone for Handle[T]
 
 ## A handle names a block of this heap, so it may go to another thread but never to another memory.
-## See [std-thread.handle.send](../../spec/std/thread.md#r-std-thread.handle.send).
 impl[T < Send] Send for Handle[T]
 
 ## Calls `code` with a new `Scope`, then waits for every thread it started, and gives what `code` returned.
-## See [std-thread.scope](../../spec/std/thread.md#r-std-thread.scope).
 pub fn scope['s, R](mut code: impl FnMut(&mut Scope['s]) -> R) -> R:
     let mut threads = Scope { threads: [] }
     value := code(&mut threads)
@@ -49,7 +45,6 @@ pub fn scope['s, R](mut code: impl FnMut(&mut Scope['s]) -> R) -> R:
 
 impl['s] Scope['s]:
     ## Starts a thread that runs `code`, which may borrow for `'s`, and gives its handle.
-    ## See [std-thread.spawn](../../spec/std/thread.md#r-std-thread.spawn).
     pub fn spawn[T < Send](&mut self, code: fn() -> T + Send & 's) -> Handle[T]:
         thread := started(code)
         share(thread)
@@ -57,7 +52,6 @@ impl['s] Scope['s]:
         Handle::[T] { thread: thread }
 
 ## Runs `code` on a new thread and gives the value it returned: the task waits for the thread, not the thread it runs on. A cancel returns at once, and the thread drops the value when it ends.
-## See [std-thread.background](../../spec/std/thread.md#r-std-thread.background).
 pub fn background![T < Send](code: fn() -> T + Send) -> T:
     # The handle is the task's owner of the block, which a cancel drops.
     handle := Handle::[T] { thread: started(code) }
@@ -85,7 +79,6 @@ fn started['s, T < Send](code: fn() -> T + Send & 's) -> usize:
 
 impl[T < Send] Handle[T]:
     ## Waits for the thread to end and gives the value its closure returned.
-    ## See [std-thread.join](../../spec/std/thread.md#r-std-thread.join).
     pub fn join(self) -> T:
         if !wait(self.thread):
             panic_with("thread-stopped", "a thread stopped before its closure returned")

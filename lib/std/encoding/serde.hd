@@ -37,33 +37,27 @@ use std.rt.{string_from_bytes, address_of}
 let no_facts: Facts = Facts { items: box::[List[*dyn Inspectable]]([]) }
 
 ## A member's or variant's document name, independent of its hd source name.
-## See [std-serde.rename.variant-fact](../../../spec/std/serde.md#r-std-serde.rename.variant-fact).
 @annotate(.Field, .Variant)
 pub struct Rename:
     pub name: string
 
 ## Names a member or variant on the document wire.
-## See [std-serde.rename.variant-fact](../../../spec/std/serde.md#r-std-serde.rename.variant-fact).
 pub fn rename(name: string) -> Rename:
     Rename { name: name }
 
 ## Omits an optional member when it is None.
-## See [std-serde.skip-none.fact.phantom](../../../spec/std/serde.md#r-std-serde.skip-none.fact.phantom).
 @annotate::[F](.Field)
 pub struct SkipNone[F]: pass
 
 ## Marks an optional member for omission when absent.
-## See [std-serde.skip-none.constructor](../../../spec/std/serde.md#r-std-serde.skip-none.constructor).
 pub fn skip_none[T]() -> SkipNone[T?]:
     SkipNone::[T?] {}
 
 ## Omits a member from serialization and restores its declared default.
-## See [std-serde.skip.fact](../../../spec/std/serde.md#r-std-serde.skip.fact).
 @annotate(.Field)
 pub struct Skip: pass
 
 ## Marks a member as skipped in this serde derivation.
-## See [std-serde.skip.constructor](../../../spec/std/serde.md#r-std-serde.skip.constructor).
 pub fn skip() -> Skip:
     Skip {}
 
@@ -72,7 +66,6 @@ pub fn skip() -> Skip:
 pub struct Flatten: pass
 
 ## Marks a field whose object entries are written in its containing record.
-## See [std-serde.flatten.fact](../../../spec/std/serde.md#r-std-serde.flatten.fact).
 pub fn flatten() -> Flatten:
     Flatten {}
 
@@ -81,7 +74,6 @@ pub fn flatten() -> Flatten:
 pub struct Rest: pass
 
 ## Marks a map field that receives keys not claimed by named members.
-## See [std-serde.rest.fact](../../../spec/std/serde.md#r-std-serde.rest.fact).
 pub fn rest() -> Rest:
     Rest {}
 
@@ -94,7 +86,6 @@ pub fn unix_seconds() -> UnixSeconds:
     UnixSeconds {}
 
 ## The eight document member-name styles.
-## See [std-serde.rename-all.styles](../../../spec/std/serde.md#r-std-serde.rename-all.styles).
 @derive(Debug, Eq)
 pub enum RenameCase:
     Lowercase
@@ -107,18 +98,15 @@ pub enum RenameCase:
     ScreamingKebabCase
 
 ## The default naming style for a record's members or an enum's variants and members.
-## See [std-serde.rename-all.fact](../../../spec/std/serde.md#r-std-serde.rename-all.fact).
 @annotate(.Data, .Enum)
 pub struct RenameAll:
     pub style: RenameCase
 
 ## Configures the default document member-name style.
-## See [std-serde.rename-all.constructor](../../../spec/std/serde.md#r-std-serde.rename-all.constructor).
 pub fn rename_all(style: RenameCase) -> RenameAll:
     RenameAll { style: style }
 
 ## How an enum is represented on a document wire.
-## See [std-serde.enum-tagging.fact](../../../spec/std/serde.md#r-std-serde.enum-tagging.fact).
 @derive(Debug, Eq)
 @annotate(.Enum)
 pub enum EnumTagging:
@@ -127,19 +115,16 @@ pub enum EnumTagging:
     Untagged
 
 ## Places the variant name under `tag`; `content` selects adjacent form when present.
-## See [std-serde.enum-tagging.constructors](../../../spec/std/serde.md#r-std-serde.enum-tagging.constructors).
 pub fn tag(tag: string, content: string? = .None) -> EnumTagging:
     match content:
         .Some(name) => EnumTagging.Adjacent(tag, name)
         .None => EnumTagging.Internal(tag)
 
 ## Writes only the variant payload and tries variants in declaration order when reading.
-## See [std-serde.enum-tagging.constructors](../../../spec/std/serde.md#r-std-serde.enum-tagging.constructors).
 pub fn untagged() -> EnumTagging:
     EnumTagging.Untagged
 
 ## Resolves a wire name: member rename, then container rename_all, then source name.
-## See [std-serde.member-name.precedence](../../../spec/std/serde.md#r-std-serde.member-name.precedence).
 @inline(.Always)
 pub fn member_name(member: &Member, container: Facts) -> string:
     if member.facts.items.is_empty() && container.items.is_empty():
@@ -160,7 +145,6 @@ fn member_name_nonempty(member: &Member, container: &Facts) -> string:
         .None => member.name
 
 ## Resolves a variant wire name: variant rename, then enum rename_all, then source name.
-## See [std-serde.rename.variant-fact](../../../spec/std/serde.md#r-std-serde.rename.variant-fact).
 fn variant_name(variant: &VariantInfo, container: &Facts) -> string:
     if !variant.facts.items.is_empty():
         match variant.facts.find::[Rename]():
@@ -293,7 +277,6 @@ fn joined_name(name: string, camel: bool) -> string:
 # A value that opts in to be written by every format
 # (r-annot.serde.definition).
 ## A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
-## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 pub trait Serialize:
     fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]
 
@@ -304,7 +287,6 @@ pub trait Serialize:
         false
 
     ## Whether every value's `serialize` makes a regular walk, so a format may write it directly: one value, a key before each map or member value, every key new in its object, and each end matching its begin.
-    ## See [std-serde.regular](../../../spec/std/serde.md#r-std-serde.regular).
     fn regular() -> bool:
         false
 
@@ -318,7 +300,6 @@ pub trait Serialize:
 # A value that opts in to be built by every format
 # (r-annot.serde.definition).
 ## A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
-## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 pub trait Deserialize:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
 
@@ -329,7 +310,6 @@ pub trait Deserialize:
         Self::deserialize(input)
 
 ## Reads one text value through an existing Parse implementation.
-## See [std-serde.read-parsed.decl](../../../spec/std/serde.md#r-std-serde.read-parsed.decl).
 pub fn read_parsed[T < Parse, R < Deserializer](
     input: &mut R,
     expected: string,
@@ -341,7 +321,6 @@ pub fn read_parsed[T < Parse, R < Deserializer](
         .Err(_) => .Err(input.invalid(expected))
 
 ## The scalar kinds a serialization format may preserve for a map key.
-## See [std-serde.map-key.value](../../../spec/std/serde.md#r-std-serde.map-key.value).
 pub enum MapKeyValue:
     Bool(value: bool)
     Int(value: i64)
@@ -357,20 +336,17 @@ impl MapKeyValue:
             .Text(value) => value
 
 ## A value that a serialization format may use as a map key.
-## See [std-serde.map-key.trait](../../../spec/std/serde.md#r-std-serde.map-key.trait).
 pub trait MapKey:
     fn to_key(&self) -> MapKeyValue
     fn from_key(value: MapKeyValue) -> Self?
 
     ## Whether two different keys always write different `to_key` values, so a map's keys stay new in its object.
-    ## See [std-serde.regular](../../../spec/std/serde.md#r-std-serde.regular).
     fn distinct() -> bool:
         false
 
 # A format's writer: one call per value of the data model
 # (r-std-serde.model.one-value).
 ## The format side of writing: it receives a value's parts, or fails with an error of its own type.
-## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 pub trait Serializer:
     # Infallible formats use the same explicit panic route as invalid tagged payloads.
     fn invalid(&mut self, expected: string) -> Self::Error:
@@ -447,7 +423,6 @@ pub trait Serializer:
 
 # What a self-describing format holds next (r-std-serde.read.peek).
 ## The kind of a single value a `Deserializer` offers.
-## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 pub enum ValueKind:
     Null
     Bool
@@ -462,7 +437,6 @@ pub enum ValueKind:
 # A format's reader: it pulls one value of the data model at a time
 # (r-std-serde.read.one-value).
 ## The format side of reading: it offers a value's parts, or fails with an error of its own type.
-## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 pub trait Deserializer:
     type Error
     type Mark < Copy

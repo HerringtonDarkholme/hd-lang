@@ -9,70 +9,60 @@ use std.meta.{cold, inline}
 
 impl[T, E] Result[T, E]:
     ## `.Ok` of `transform(value)` for an `.Ok`, and the error unchanged for an `.Err`.
-    ## See [std-result.map](../../spec/std/result.md#r-std-result.map).
     pub fn map[U](self, transform: fn(T) -> U) -> Result[U, E]:
         match self:
             .Ok(value) => .Ok(transform(value))
             .Err(error) => .Err(error)
 
     ## `.Err` of `transform(error)` for an `.Err`, and the value unchanged for an `.Ok`.
-    ## See [std-result.map-err](../../spec/std/result.md#r-std-result.map-err).
     pub fn map_err[F](self, transform: fn(E) -> F) -> Result[T, F]:
         match self:
             .Ok(value) => .Ok(value)
             .Err(error) => .Err(transform(error))
 
     ## For an `.Ok`, `transform(value)`; for an `.Err`, the error unchanged.
-    ## See [std-result.and-then](../../spec/std/result.md#r-std-result.and-then).
     pub fn and_then[U](self, transform: fn(T) -> Result[U, E]) -> Result[U, E]:
         match self:
             .Ok(value) => transform(value)
             .Err(error) => .Err(error)
 
     ## The value of an `.Ok` in `.Some`, and `.None` for an `.Err`.
-    ## See [std-result.ok](../../spec/std/result.md#r-std-result.ok).
     pub fn ok(self) -> T?:
         match self:
             .Ok(value) => .Some(value)
             .Err(_) => .None
 
     ## The error of an `.Err` in `.Some`, and `.None` for an `.Ok`.
-    ## See [std-result.err](../../spec/std/result.md#r-std-result.err).
     pub fn err(self) -> E?:
         match self:
             .Ok(_) => .None
             .Err(error) => .Some(error)
 
     ## Borrows either payload in place without copying it or moving the result.
-    ## See [std-result.as-ref](../../spec/std/result.md#r-std-result.as-ref).
     pub fn as_ref(&self) -> Result[&T, &E]:
         match self:
             .Ok(value) => .Ok(value)
             .Err(error) => .Err(error)
 
     ## Borrows either payload mutably in place without moving the result.
-    ## See [std-result.as-mut](../../spec/std/result.md#r-std-result.as-mut).
     pub fn as_mut(&mut self) -> Result[&mut T, &mut E]:
         match self:
             .Ok(value) => .Ok(value)
             .Err(error) => .Err(error)
 
     ## True for an `.Ok`.
-    ## See [std-result.is-ok](../../spec/std/result.md#r-std-result.is-ok).
     pub fn is_ok(&self) -> bool:
         match self:
             .Ok(_) => true
             .Err(_) => false
 
     ## True for an `.Err`.
-    ## See [std-result.is-err](../../spec/std/result.md#r-std-result.is-err).
     pub fn is_err(&self) -> bool:
         match self:
             .Ok(_) => false
             .Err(_) => true
 
     ## The value of an `.Ok`, and `fallback` for an `.Err`.
-    ## See [std-result.unwrap-or](../../spec/std/result.md#r-std-result.unwrap-or).
     pub fn unwrap_or(self, fallback: T) -> T:
         match self:
             .Ok(value) => value
@@ -82,7 +72,6 @@ impl[T, E] Result[T, E]:
 # (r-std-result.expect.bound).
 impl[T, E < Display] Result[T, E]:
     ## The value of an `.Ok`; for an `.Err` it panics with `message: error`.
-    ## See [std-result.expect](../../spec/std/result.md#r-std-result.expect).
     @inline(.Always)
     pub fn expect(self, message: string) -> T:
         match self:
@@ -91,14 +80,12 @@ impl[T, E < Display] Result[T, E]:
 
 impl[T, E] Result[T, E]:
     ## The successful payload, or one call of `fallback` with the error.
-    ## See [std-result.unwrap-or-else.value](../../spec/std/result.md#r-std-result.unwrap-or-else.value).
     pub fn unwrap_or_else[F < FnMut(E) -> T $ R, $ R](self, mut fallback: F) -> T $ R:
         match self:
             .Ok(value) => value
             .Err(error) => fallback(error)
 
     ## Keeps an `.Ok`, or replaces an `.Err` through `fallback`.
-    ## See [std-result.or-else.value](../../spec/std/result.md#r-std-result.or-else.value).
     pub fn or_else[E2, F < FnMut(E) -> Result[T, E2] $ R, $ R](
         self,
         mut fallback: F,
@@ -109,7 +96,6 @@ impl[T, E] Result[T, E]:
 
 impl[T, E < Debug] Result[T, E]:
     ## The successful payload; an error panics with its debug text.
-    ## See [std-result.unwrap.value](../../spec/std/result.md#r-std-result.unwrap.value).
     pub fn unwrap(self) -> T:
         match self:
             .Ok(value) => value
@@ -119,7 +105,6 @@ impl[T, E < Debug] Result[T, E]:
 # and its source is the wrapped error (r-std-error.context.result-private-wrapper),
 # held in place so `source` lends it (trait.error.reference-source).
 ## An error that adds a context message over its source.
-## See [std-error.context.result-private-wrapper](../../spec/std/error.md#r-std-error.context.result-private-wrapper).
 struct ContextError[E]:
     message: string
     error: E
@@ -138,7 +123,6 @@ impl[E < Error] Error for ContextError[E]:
 # (r-std-error.context.ok, r-std-error.context.erased-wrapper).
 impl[T, E < Error & 'static] Result[T, E]:
     ## For an `.Err`, wraps the error with `message` as its context; an `.Ok` is unchanged.
-    ## See [std-error.context.result-home](../../spec/std/error.md#r-std-error.context.result-home).
     pub fn context(self, message: string) -> Result[T, *dyn Error]:
         match self:
             .Ok(value) => .Ok(value)
@@ -159,28 +143,24 @@ impl[E < Display] Debug for ContextError[E]:
 # Rust core::result parity (#2872).
 impl[T, E] Result[T, E]:
     ## True for an `.Ok` whose value `predicate` accepts; `false` for an `.Err`.
-    ## See [std-result.is-ok-and](../../spec/std/result.md#r-std-result.is-ok-and).
     pub fn is_ok_and[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
         match self:
             .Ok(value) => predicate(value)
             .Err(_) => false
 
     ## True for an `.Err` whose error `predicate` accepts; `false` for an `.Ok`.
-    ## See [std-result.is-err-and](../../spec/std/result.md#r-std-result.is-err-and).
     pub fn is_err_and[F < FnMut(E) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
         match self:
             .Ok(_) => false
             .Err(error) => predicate(error)
 
     ## `transform(value)` for an `.Ok`, and `fallback` for an `.Err`.
-    ## See [std-result.map-or](../../spec/std/result.md#r-std-result.map-or).
     pub fn map_or[U, F < FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R:
         match self:
             .Ok(value) => transform(value)
             .Err(_) => fallback
 
     ## `transform(value)` for an `.Ok`, and `fallback(error)` for an `.Err`.
-    ## See [std-result.map-or-else](../../spec/std/result.md#r-std-result.map-or-else).
     pub fn map_or_else[U, D < FnMut(E) -> U $ R, F < FnMut(T) -> U $ R, $ R](
         self,
         mut fallback: D,
@@ -191,7 +171,6 @@ impl[T, E] Result[T, E]:
             .Err(error) => fallback(error)
 
     ## Calls `observe` with a reference to the value of an `.Ok`, and returns the result.
-    ## See [std-result.inspect](../../spec/std/result.md#r-std-result.inspect).
     pub fn inspect[F < FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R:
         match &self:
             .Ok(value) => observe(value)
@@ -199,7 +178,6 @@ impl[T, E] Result[T, E]:
         self
 
     ## Calls `observe` with a reference to the error of an `.Err`, and returns the result.
-    ## See [std-result.inspect-err](../../spec/std/result.md#r-std-result.inspect-err).
     pub fn inspect_err[F < FnMut(&E) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R:
         match &self:
             .Ok(_) => pass
@@ -207,14 +185,12 @@ impl[T, E] Result[T, E]:
         self
 
     ## `other` for an `.Ok`, and the error unchanged for an `.Err`.
-    ## See [std-result.and](../../spec/std/result.md#r-std-result.and).
     pub fn and[U](self, other: Result[U, E]) -> Result[U, E]:
         match self:
             .Ok(_) => other
             .Err(error) => .Err(error)
 
     ## The value unchanged for an `.Ok`, and `other` for an `.Err`.
-    ## See [std-result.or](../../spec/std/result.md#r-std-result.or).
     pub fn or[F](self, other: Result[T, F]) -> Result[T, F]:
         match self:
             .Ok(value) => .Ok(value)
@@ -222,7 +198,6 @@ impl[T, E] Result[T, E]:
 
 impl[T < Default, E] Result[T, E]:
     ## The value of an `.Ok`, and `T::default()` for an `.Err`.
-    ## See [std-result.unwrap-or-default](../../spec/std/result.md#r-std-result.unwrap-or-default).
     pub fn unwrap_or_default(self) -> T:
         match self:
             .Ok(value) => value
@@ -230,7 +205,6 @@ impl[T < Default, E] Result[T, E]:
 
 impl[T < Debug, E] Result[T, E]:
     ## The error of an `.Err`; an `.Ok` panics with its debug text.
-    ## See [std-result.unwrap-err](../../spec/std/result.md#r-std-result.unwrap-err).
     pub fn unwrap_err(self) -> E:
         match self:
             .Ok(value) => panic("called `Result::unwrap_err()` on an `Ok` value: ${debug(&value)}")
@@ -239,7 +213,6 @@ impl[T < Debug, E] Result[T, E]:
 # `expect_err` needs the value's text, as `expect` needs the error's.
 impl[T < Display, E] Result[T, E]:
     ## The error of an `.Err`; for an `.Ok` it panics with `message: value`.
-    ## See [std-result.expect-err](../../spec/std/result.md#r-std-result.expect-err).
     pub fn expect_err(self, message: string) -> E:
         match self:
             .Ok(value) => panic("${message}: ${value}")
@@ -247,13 +220,11 @@ impl[T < Display, E] Result[T, E]:
 
 impl[T, E] Result[T, E]:
     ## An iterator over the value of an `.Ok`: one item, or none for an `.Err`.
-    ## See [std-result.into-iter](../../spec/std/result.md#r-std-result.into-iter).
     pub fn into_iter(self) -> OptionIter[T]:
         self.ok().into_iter()
 
 impl[T, E] Result[Result[T, E], E]:
     ## The inner result of an `.Ok`, and the error unchanged for an `.Err`.
-    ## See [std-result.flatten](../../spec/std/result.md#r-std-result.flatten).
     pub fn flatten(self) -> Result[T, E]:
         match self:
             .Ok(inner) => inner
@@ -261,7 +232,6 @@ impl[T, E] Result[Result[T, E], E]:
 
 impl[T, E] Result[T?, E]:
     ## `.Some(.Ok(value))` for `.Ok(.Some(value))`, `.None` for `.Ok(.None)`, and `.Some(.Err(error))` for `.Err(error)`.
-    ## See [std-result.transpose](../../spec/std/result.md#r-std-result.transpose).
     pub fn transpose(self) -> Result[T, E]?:
         match self:
             .Ok(.Some(value)) => .Some(.Ok(value))

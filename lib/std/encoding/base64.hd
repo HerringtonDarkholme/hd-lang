@@ -25,7 +25,6 @@ use std.simd.{Simd, lookup16}
 # The four base64 encodings of RFC 4648 sections 4 and 5, after Go's
 # `base64.Encoding` values (r-std-encoding.base64.variants).
 ## A base64 encoding: the standard or URL-safe alphabet, with or without `=` padding.
-## See [std-encoding.base64.variants](../../../spec/std/encoding.md#r-std-encoding.base64.variants).
 @derive(Debug, Eq)
 pub enum Base64:
     # RFC 4648 section 4, padded.
@@ -40,7 +39,6 @@ impl Base64:
     # into the text without a second UTF-8 check
     # (r-std-encoding.base64.encode.groups).
     ## The bytes as text in this encoding.
-    ## See [std-encoding.base64.encode](../../../spec/std/encoding.md#r-std-encoding.base64.encode).
     pub fn encode(self, bytes: &List[u8]) -> string:
         size := bytes.len()
         whole := size / 3
@@ -125,7 +123,6 @@ impl Base64:
     # The text is read in place by byte offset, and the result is one
     # buffer of exactly the decoded size.
     ## Reads text in this encoding into bytes, or returns the first error.
-    ## See [std-encoding.base64.decode](../../../spec/std/encoding.md#r-std-encoding.base64.decode).
     pub fn decode(self, text: string) -> Result[List[u8], DecodeError]:
         end := self.symbols_end(text)?
         # 24 symbols, at least 16 bytes out, room for one step's 16-byte

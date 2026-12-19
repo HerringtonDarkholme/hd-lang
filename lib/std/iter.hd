@@ -40,7 +40,6 @@ pub trait Iterator[T]:
         ByRef { inner: self }
 
     ## Buffers the next result for borrowed lookahead, including an exhausted result.
-    ## See [std-iter.peekable.method](../../spec/std/iter.md#r-std-iter.peekable.method).
     fn peekable(self) -> Peekable[Self, T]:
         Peekable { source: self, peeked: .None }
 
@@ -48,12 +47,10 @@ pub trait Iterator[T]:
         MapIter { source: self, transform: transform }
 
     ## Lazily copies each borrowed item into an owned value.
-    ## See [std-iter.copied.value](../../spec/std/iter.md#r-std-iter.copied.value).
     fn copied[U < Copy](self) -> Copied[Self, T, U] where T < CopyItem[U]:
         Copied { source: self }
 
     ## Lazily clones each borrowed item into an owned value.
-    ## See [std-iter.cloned.value](../../spec/std/iter.md#r-std-iter.cloned.value).
     fn cloned[U < Clone](self) -> Cloned[Self, T, U] where T < CloneItem[U]:
         Cloned { source: self }
 
@@ -61,7 +58,6 @@ pub trait Iterator[T]:
         Filter { source: self, keep: keep }
 
     ## Lazily yields each present result of `transform`, in source order.
-    ## See [std-iter.filter-map.value](../../spec/std/iter.md#r-std-iter.filter-map.value).
     fn filter_map[U, F < FnMut(T) -> U?](self, transform: F) -> FilterMap[Self, T, U, F]:
         FilterMap { source: self, transform: transform }
 
@@ -91,7 +87,6 @@ pub trait Iterator[T]:
 
     # Stops at the first item that passes, leaving the rest unread.
     ## True when `test` accepts an item; it stops at the first one.
-    ## See [std-iter.adapter.any.fn-mut](../../spec/std/iter.md#r-std-iter.adapter.any.fn-mut).
     fn any[F < FnMut(&T) -> bool](self, mut test: F) -> bool:
         let mut cursor = self
         while true:
@@ -104,7 +99,6 @@ pub trait Iterator[T]:
 
     # Stops at the first item that fails, leaving the rest unread.
     ## True when `test` accepts every item; it stops at the first one it rejects.
-    ## See [std-iter.adapter.all.fn-mut](../../spec/std/iter.md#r-std-iter.adapter.all.fn-mut).
     fn all[F < FnMut(&T) -> bool](self, mut test: F) -> bool:
         let mut cursor = self
         while true:
@@ -117,7 +111,6 @@ pub trait Iterator[T]:
 
     # The first item that passes, leaving the rest unread.
     ## The first item that `test` accepts, in `.Some`, or `.None`.
-    ## See [std-iter.adapter.find.fn-mut](../../spec/std/iter.md#r-std-iter.adapter.find.fn-mut).
     fn find[F < FnMut(&T) -> bool](self, mut test: F) -> T?:
         let mut cursor = self
         while true:
@@ -129,7 +122,6 @@ pub trait Iterator[T]:
         .None
 
     ## The final remaining item, or `.None` when there is none.
-    ## See [std-iter.last.value](../../spec/std/iter.md#r-std-iter.last.value).
     fn last(self) -> T?:
         let mut cursor = self
         let found: T? = .None
@@ -139,7 +131,6 @@ pub trait Iterator[T]:
                 .None => return found
 
     ## The first matching item's remaining index; keeps this cursor after that item.
-    ## See [std-iter.position.value](../../spec/std/iter.md#r-std-iter.position.value).
     fn position[F < FnMut(T) -> bool $ R, $ R](&mut self, mut test: F) -> usize? $ R:
         let index: usize = 0
         while true:
@@ -151,7 +142,6 @@ pub trait Iterator[T]:
                 .None => return .None
 
     ## Calls `visit` once for each remaining item, in order.
-    ## See [std-iter.for-each.value](../../spec/std/iter.md#r-std-iter.for-each.value).
     fn for_each[F < FnMut(T) -> void $ R, $ R](self, mut visit: F) -> void $ R:
         let mut cursor = self
         while true:
@@ -161,7 +151,6 @@ pub trait Iterator[T]:
 
     # The number of remaining items; it drains `self`.
     ## The number of remaining items; it drains the iterator.
-    ## See [std-iter.adapter.count.owned-drain](../../spec/std/iter.md#r-std-iter.adapter.count.owned-drain).
     fn count(self) -> usize:
         let mut cursor = self
         let found: usize = 0
@@ -174,7 +163,6 @@ pub trait Iterator[T]:
     # The trait's `T` is bounded for these two only (`trait.where.clause`),
     # so an iterator of unordered items stays an `Iterator`.
     ## The smallest remaining item, the first of equal ones, or `.None`; it drains the iterator.
-    ## See [std-iter.adapter.min.value](../../spec/std/iter.md#r-std-iter.adapter.min.value).
     fn min(self) -> T? where T < Ord:
         let mut cursor = self
         let best = match cursor.next():
@@ -190,7 +178,6 @@ pub trait Iterator[T]:
         .Some(best)
 
     ## The largest remaining item, the last of equal ones, or `.None`; it drains the iterator.
-    ## See [std-iter.adapter.max.value](../../spec/std/iter.md#r-std-iter.adapter.max.value).
     fn max(self) -> T? where T < Ord:
         let mut cursor = self
         let best = match cursor.next():
@@ -206,7 +193,6 @@ pub trait Iterator[T]:
         .Some(best)
 
     ## Folds the remaining items into `initial`: `step(accumulator, item)` per item, in order.
-    ## See [std-iter.adapter.fold.fn-mut](../../spec/std/iter.md#r-std-iter.adapter.fold.fn-mut).
     fn fold[A, F < FnMut(A, T) -> A $ R, $ R](self, initial: A, mut step: F) -> A $ R:
         let mut cursor = self
         let total = initial
@@ -220,45 +206,37 @@ pub trait Iterator[T]:
     # argument, and is `List[T]` when nothing determines it
     # (spec/std/iter.md#what-collect-builds).
     ## A `C` built from the remaining items of `self`; the target is named by the expected type or the type argument, as `List[_]`.
-    ## See [std-iter.adapter.collect.value-target](../../spec/std/iter.md#r-std-iter.adapter.collect.value-target).
     fn collect[C < FromIterator[T]](self) -> C:
         C::from_iter(self)
 
     # Rust Iterator parity (#2873).
     ## Yields the first item, then every `step`th item after it; a zero `step` panics.
-    ## See [std-iter.step-by](../../spec/std/iter.md#r-std-iter.step-by).
     fn step_by(self, step: usize) -> StepBy[Self, T]:
         if step == 0:
             panic("step_by needs a positive step")
         StepBy { source: self, skip: step - 1, first: true }
 
     ## Yields the items of `self` until its first `.None`, and `.None` from then on.
-    ## See [std-iter.fuse](../../spec/std/iter.md#r-std-iter.fuse).
     fn fuse(self) -> Fuse[Self, T]:
         Fuse { source: self, done: false }
 
     ## Yields `step(&mut state, item)` for each item until a step returns `.None`.
-    ## See [std-iter.scan](../../spec/std/iter.md#r-std-iter.scan).
     fn scan[S, U, F < FnMut(&mut S, T) -> U?](self, initial: S, step: F) -> Scan[Self, T, S, U, F]:
         Scan { source: self, state: initial, step: step }
 
     ## Skips items while `skip` accepts them, then yields every item from the first one it rejects.
-    ## See [std-iter.skip-while](../../spec/std/iter.md#r-std-iter.skip-while).
     fn skip_while[F < FnMut(&T) -> bool](self, skip: F) -> SkipWhile[Self, T, F]:
         SkipWhile { source: self, skip: skip, skipping: true }
 
     ## Yields `transform(item)` while it is `.Some`.
-    ## See [std-iter.map-while](../../spec/std/iter.md#r-std-iter.map-while).
     fn map_while[U, F < FnMut(T) -> U?](self, transform: F) -> MapWhile[Self, T, U, F]:
         MapWhile { source: self, transform: transform }
 
     ## Yields the items of `self`, calling `observe` with a reference to each first.
-    ## See [std-iter.inspect](../../spec/std/iter.md#r-std-iter.inspect).
     fn inspect[F < FnMut(&T) -> void](self, observe: F) -> Inspect[Self, T, F]:
         Inspect { source: self, observe: observe }
 
     ## The item `n` places ahead, consuming it and the items before it; `.None` when fewer remain.
-    ## See [std-iter.nth](../../spec/std/iter.md#r-std-iter.nth).
     fn nth(&mut self, n: usize) -> T?:
         let left = n
         while left > 0:
@@ -268,7 +246,6 @@ pub trait Iterator[T]:
         self.next()
 
     ## The least item by `compare`, the first of equal ones, or `.None`.
-    ## See [std-iter.min-by](../../spec/std/iter.md#r-std-iter.min-by).
     fn min_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R:
         let mut cursor = self
         let best = match cursor.next():
@@ -284,7 +261,6 @@ pub trait Iterator[T]:
         .Some(best)
 
     ## The greatest item by `compare`, the last of equal ones, or `.None`.
-    ## See [std-iter.max-by](../../spec/std/iter.md#r-std-iter.max-by).
     fn max_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R:
         let mut cursor = self
         let best = match cursor.next():
@@ -300,7 +276,6 @@ pub trait Iterator[T]:
         .Some(best)
 
     ## Two collections: the items `keep` accepts, and the rest, each in order.
-    ## See [std-iter.partition](../../spec/std/iter.md#r-std-iter.partition).
     fn partition[C < FromIterator[T], F < FnMut(&T) -> bool $ R, $ R](
         self,
         mut keep: F,
@@ -318,7 +293,6 @@ pub trait Iterator[T]:
         (C::from_iter(Iterable::[T]::into_iter(kept)), C::from_iter(Iterable::[T]::into_iter(rest)))
 
     ## Two collections: the first and the second halves of each pair item, in order.
-    ## See [std-iter.unzip](../../spec/std/iter.md#r-std-iter.unzip).
     fn unzip[A, B, CA < FromIterator[A], CB < FromIterator[B]](
         self,
     ) -> (CA, CB) where T < PairItem[A, B]:
@@ -338,7 +312,6 @@ pub trait Iterator[T]:
         )
 
     ## Folds items with `step` until it returns `.Err`, which it returns at once; the rest stay unread.
-    ## See [std-iter.try-fold](../../spec/std/iter.md#r-std-iter.try-fold).
     fn try_fold[A, E, F < FnMut(A, T) -> Result[A, E] $ R, $ R](
         &mut self,
         initial: A,
@@ -352,7 +325,6 @@ pub trait Iterator[T]:
         .Ok(total)
 
     ## The first `.Some` that `transform` returns; the rest stay unread.
-    ## See [std-iter.find-map](../../spec/std/iter.md#r-std-iter.find-map).
     fn find_map[U, F < FnMut(T) -> U? $ R, $ R](&mut self, mut transform: F) -> U? $ R:
         while true:
             match self.next():
@@ -364,7 +336,6 @@ pub trait Iterator[T]:
         .None
 
     ## Folds the items with `step`, starting from the first; `.None` for no items.
-    ## See [std-iter.reduce](../../spec/std/iter.md#r-std-iter.reduce).
     fn reduce[F < FnMut(T, T) -> T $ R, $ R](self, mut step: F) -> T? $ R:
         let mut cursor = self
         let total = match cursor.next():
@@ -377,7 +348,6 @@ pub trait Iterator[T]:
         .Some(total)
 
     ## True when `self` and `other` yield equal items, as many of each.
-    ## See [std-iter.eq](../../spec/std/iter.md#r-std-iter.eq).
     fn eq[J < Iterable[T]](self, other: J) -> bool where T < Eq:
         let mut left = self
         let mut right = other.into_iter()
@@ -391,7 +361,6 @@ pub trait Iterator[T]:
         false
 
     ## The lexicographic order of the items of `self` against those of `other`.
-    ## See [std-iter.cmp](../../spec/std/iter.md#r-std-iter.cmp).
     fn cmp[J < Iterable[T]](self, other: J) -> Ordering where T < Ord:
         let mut left = self
         let mut right = other.into_iter()
@@ -407,7 +376,6 @@ pub trait Iterator[T]:
         .Equal
 
     ## True when each item is less than or equal to the next; `false` at an unordered pair.
-    ## See [std-iter.is-sorted](../../spec/std/iter.md#r-std-iter.is-sorted).
     fn is_sorted(self) -> bool where T < PartialOrd:
         let mut cursor = self
         let last = match cursor.next():
@@ -482,7 +450,6 @@ pub struct Peekable[I < Iterator[T], T]:
 
 impl[I < Iterator[T], T] Peekable[I, T]:
     ## Borrows the next item without consuming it from this cursor.
-    ## See [std-iter.peekable.peek](../../spec/std/iter.md#r-std-iter.peekable.peek).
     pub fn peek(&mut self) -> (&T)?:
         # cost: one source call only when the inline cache is empty; no allocation.
         if self.peeked.is_none():
@@ -492,7 +459,6 @@ impl[I < Iterator[T], T] Peekable[I, T]:
             .None => .None
 
     ## Consumes the next item only when `predicate` accepts a reference to it.
-    ## See [std-iter.peekable.next-if](../../spec/std/iter.md#r-std-iter.peekable.next-if).
     pub fn next_if[F < FnMut(&T) -> bool](&mut self, mut predicate: F) -> T?:
         # Rust Peekable::next_if restores a rejected item or an exhausted result.
         # cost: at most one source call and one predicate call, with inline storage.
@@ -728,7 +694,6 @@ impl[T] dyn Iterator[T]:
         DynIterator { source: self }.is_sorted()
 
 ## A cursor yielding the first item of its source, then every `skip + 1`th.
-## See [std-iter.step-by](../../spec/std/iter.md#r-std-iter.step-by).
 pub struct StepBy[I < Iterator[T], T]:
     source: I
     skip: usize
@@ -752,7 +717,6 @@ impl[I < Iterator[T], T] Iterator[T] for StepBy[I, T]:
         self.source.nth(self.skip)
 
 ## A cursor that stays exhausted after its source's first `.None`.
-## See [std-iter.fuse](../../spec/std/iter.md#r-std-iter.fuse).
 pub struct Fuse[I < Iterator[T], T]:
     source: I
     done: bool
@@ -775,7 +739,6 @@ impl[I < Iterator[T], T] Iterator[T] for Fuse[I, T]:
                 .None
 
 ## A cursor threading a state through `step` for each source item.
-## See [std-iter.scan](../../spec/std/iter.md#r-std-iter.scan).
 pub struct Scan[I < Iterator[T], T, S, U, F < FnMut(&mut S, T) -> U?]:
     source: I
     state: S
@@ -794,7 +757,6 @@ impl[I < Iterator[T], T, S, U, F < FnMut(&mut S, T) -> U?] Iterator[U] for Scan[
             .None => .None
 
 ## A cursor skipping a leading run of items its callback accepts.
-## See [std-iter.skip-while](../../spec/std/iter.md#r-std-iter.skip-while).
 pub struct SkipWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
     source: I
     skip: F
@@ -818,7 +780,6 @@ impl[I < Iterator[T], T, F < FnMut(&T) -> bool] Iterator[T] for SkipWhile[I, T, 
         self.source.next()
 
 ## A cursor mapping items while its callback returns `.Some`.
-## See [std-iter.map-while](../../spec/std/iter.md#r-std-iter.map-while).
 pub struct MapWhile[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
     source: I
     transform: F
@@ -836,7 +797,6 @@ impl[I < Iterator[T], T, U, F < FnMut(T) -> U?] Iterator[U] for MapWhile[I, T, U
             .None => .None
 
 ## A cursor that shows each item to a callback before yielding it.
-## See [std-iter.inspect](../../spec/std/iter.md#r-std-iter.inspect).
 pub struct Inspect[I < Iterator[T], T, F < FnMut(&T) -> void = fn(&T) -> void]:
     source: I
     observe: F
@@ -1183,7 +1143,6 @@ impl[I < Iterator[T], T, U, J < Iterable[U], F < FnMut(T) -> J] Iterator[U] for 
 
 # A collection built from the items of an iterator. It is not a prelude name.
 ## What `collect` builds: a target that gathers items of `T`.
-## See [std-iter.collect.generic-noncopy-cursor](../../spec/std/iter.md#r-std-iter.collect.generic-noncopy-cursor).
 pub trait FromIterator[T]:
     fn from_iter[I < Iterator[T]](items: I) -> Self
 
@@ -1193,7 +1152,6 @@ pub trait FromIterator[T]:
 # It is not a prelude name.
 ## A type a list literal builds: an empty value with room for the written
 ## items, then each item and each spread in order.
-## See [expr.list.builder](../../spec/lang/05-expressions.md#r-expr.list.builder).
 pub trait FromListLiteral[T]:
     ## An empty value with room for `capacity` written items.
     fn literal_with_capacity(capacity: usize) -> Self
@@ -1207,7 +1165,6 @@ pub trait FromListLiteral[T]:
     ## Moves a run's items in at the end, in order: by default, one
     ## `literal_push` each. A host boundary builds a decoded sequence
     ## through it, so a contiguous collection moves them in one copy.
-    ## See [std-iter.literal.extend-run](../../spec/std/iter.md#r-std-iter.literal.extend-run).
     fn literal_extend_run(&mut self, run: Run[T]) -> void:
         let mut items = run
         while true:
@@ -1220,7 +1177,6 @@ pub trait FromListLiteral[T]:
 # `literal_insert` per entry, in order. It is not a prelude name.
 ## A type a map literal builds: an empty value with room for the written
 ## entries, then each entry in order.
-## See [expr.map.builder](../../spec/lang/05-expressions.md#r-expr.map.builder).
 pub trait FromMapLiteral[K, V]:
     ## An empty value with room for `capacity` written entries.
     fn literal_with_capacity(capacity: usize) -> Self
@@ -1233,7 +1189,6 @@ pub trait FromMapLiteral[K, V]:
 impl[T] FromListLiteral[T] for List[T]:
     ## `let list: List[T] = [a, b, xs...]` reserves room for the written
     ## items, then pushes each item and moves in each spread's, in order.
-    ## See [std-collections.list.literal](../../spec/std/collections.md#r-std-collections.list.literal).
     fn literal_with_capacity(capacity: usize) -> List[T]:
         List::[T].with_capacity(capacity)
 
@@ -1244,7 +1199,6 @@ impl[T] FromListLiteral[T] for List[T]:
         self.extend(items)
 
     ## Moves the run's items in at the end with one reservation and one copy.
-    ## See [std-collections.list.literal](../../spec/std/collections.md#r-std-collections.list.literal).
     fn literal_extend_run(&mut self, run: Run[T]) -> void:
         list_extend_run(self, run)
 
@@ -1254,7 +1208,6 @@ impl[T] FromListLiteral[T] for List[T]:
 impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V]:
     ## `let map: Map[K, V] = {k: v, ...}` reserves room for the written
     ## entries, then inserts each in order; a later equal key wins.
-    ## See [std-collections.map.literal](../../spec/std/collections.md#r-std-collections.map.literal).
     fn literal_with_capacity(capacity: usize) -> Map[K, V]:
         Map::[K, V].with_capacity(capacity)
 
@@ -1326,7 +1279,6 @@ impl[T, C < FromIterator[T]] FromIterator[T?] for C?:
 # concrete type the implementation names, as Rust's `IntoIterator::IntoIter`,
 # so iterating it needs no trait value.
 ## What `for` iterates: a type whose `into_iter` returns its cursor type `IntoIter`, an iterator of its items.
-## See [flow.for.iterable.into-iter](../../spec/lang/06-control-flow.md#r-flow.for.iterable.into-iter).
 pub trait Iterable[T]:
     type IntoIter < Iterator[T]
     fn into_iter(self) -> Self::IntoIter
@@ -1428,7 +1380,6 @@ impl[T] dyn DoubleEndedIterator[T]:
         DynDoubleEndedIterator { source: self }
 
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(*mut self) -> Rev[DynDoubleEndedIterator[T], T]:
         Rev { source: DynDoubleEndedIterator { source: self } }
 
@@ -1604,67 +1555,56 @@ impl[
 
 impl[I] ByRef[I]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev[T](self) -> Rev[Self, T] where I < DoubleEndedIterator[T]:
         Rev { source: self }
 
 impl[I < DoubleEndedIterator[T], T] Rev[I, T]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
 impl[T] DynDoubleEndedIterator[T]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
 impl[I < DoubleEndedIterator[R], R < CopyItem[U], U < Copy] Copied[I, R, U]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.concrete-rev](../../spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
     pub fn rev(self) -> Rev[Self, U]:
         Rev { source: self }
 
 impl[I < DoubleEndedIterator[R], R < CloneItem[U], U < Clone] Cloned[I, R, U]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.concrete-rev](../../spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
     pub fn rev(self) -> Rev[Self, U]:
         Rev { source: self }
 
 impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U] MapIter[I, T, U, F]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, U]:
         Rev { source: self }
 
 impl[I < DoubleEndedIterator[T], T, F < FnMut(&T) -> bool] Filter[I, T, F]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
 impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U?] FilterMap[I, T, U, F]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, U]:
         Rev { source: self }
 
 impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Take[I, T]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
 impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Skip[I, T]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
 impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Enumerate[I, T]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, (usize, T)]:
         Rev { source: self }
 
@@ -1675,7 +1615,6 @@ impl[
     R < DoubleEndedIterator[T],
 ] Chain[I, T, J]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
@@ -1687,7 +1626,6 @@ impl[
     R < DoubleEndedIterator[U] & ExactSizeIterator[U],
 ] Zip[I, T, U, J]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, (T, U)]:
         Rev { source: self }
 
@@ -1700,12 +1638,10 @@ impl[
     F < FnMut(T) -> J,
 ] FlatMap[I, T, U, J, F]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, U]:
         Rev { source: self }
 
 ## A cursor yielding an optional's payload once, if present.
-## See [std-iter.option.iterable-cursor](../../spec/std/iter.md#r-std-iter.option.iterable-cursor).
 pub struct OptionIter[T]:
     value: T?
 
@@ -1735,7 +1671,6 @@ impl[T] ExactSizeIterator[T] for OptionIter[T]:
 
 impl[T] OptionIter[T]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         DoubleEndedIterator::[T]::rev(self)
 

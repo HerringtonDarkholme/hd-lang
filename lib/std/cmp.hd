@@ -13,7 +13,6 @@ use std.rt.{bytes_mismatch}
 pub use std.core.{Eq}
 
 ## How two values order: `Less`, `Equal`, or `Greater`.
-## See [trait.cmp.ordering](../../spec/lang/09-traits.md#r-trait.cmp.ordering).
 @derive(Debug, Eq)
 pub enum Ordering:
     Less
@@ -22,7 +21,6 @@ pub enum Ordering:
 
 impl Ordering:
     ## `self` unless it is `.Equal`, and `other` for `.Equal`: chains the keys of a comparator.
-    ## See [std-cmp.ordering.then.result](../../spec/std/cmp.md#r-std-cmp.ordering.then.result).
     pub fn then(self, other: Ordering) -> Ordering:
         match self:
             .Equal => other
@@ -32,18 +30,15 @@ impl Ordering:
 
 # `.None` means unordered.
 ## Partial ordering: `partial_cmp` answers `.None` when the two values are unordered, as NaN is.
-## See [trait.cmp.partial-ordering](../../spec/lang/09-traits.md#r-trait.cmp.partial-ordering).
 pub trait PartialOrd < Eq:
     fn partial_cmp(&self, other: &Self) -> Ordering?
 
 ## Total ordering: `cmp` always answers, and agrees with the type's `PartialOrd`.
-## See [trait.cmp.total-ordering](../../spec/lang/09-traits.md#r-trait.cmp.total-ordering).
 pub trait Ord < PartialOrd:
     fn cmp(&self, other: &Self) -> Ordering
 
 # The smaller of two values; `a` when they are equal (r-std-cmp.min-max.tie.v2).
 ## The smaller of the two; the first on a tie.
-## See [std-cmp.min-max.decl](../../spec/std/cmp.md#r-std-cmp.min-max.decl).
 pub fn min[T < Ord](a: T, b: T) -> T:
     match b.cmp(&a):
         .Less => b
@@ -53,7 +48,6 @@ pub fn min[T < Ord](a: T, b: T) -> T:
 # `std::cmp::max` gives, so `min(a, b)` and `max(a, b)` are never the same
 # one of two equal values.
 ## The larger of the two; the second on a tie.
-## See [std-cmp.min-max.decl](../../spec/std/cmp.md#r-std-cmp.min-max.decl).
 pub fn max[T < Ord](a: T, b: T) -> T:
     match a.cmp(&b):
         .Greater => a
@@ -61,7 +55,6 @@ pub fn max[T < Ord](a: T, b: T) -> T:
 
 # `value` limited to `low..=high`; panics when `low > high`.
 ## `value` held between `low` and `high`.
-## See [std-cmp.clamp.decl](../../spec/std/cmp.md#r-std-cmp.clamp.decl).
 pub fn clamp[T < Ord](value: T, low: T, high: T) -> T:
     match high.cmp(&low):
         .Less => panic("clamp: low must not exceed high")
@@ -75,11 +68,9 @@ pub fn clamp[T < Ord](value: T, low: T, high: T) -> T:
 
 # Orders values in reverse.
 ## A wrapper whose order is the wrapped value's order reversed.
-## See [std-cmp.reverse.decl-struct](../../spec/std/cmp.md#r-std-cmp.reverse.decl-struct).
 @derive(Debug)
 pub struct Reverse[T]:
     ## The wrapped value.
-    ## See [std-cmp.reverse.decl-struct](../../spec/std/cmp.md#r-std-cmp.reverse.decl-struct).
     pub value: T
 
 # Keep handwritten Eq: equality follows Ord.cmp, including custom orders.
@@ -308,10 +299,8 @@ impl[T < Tuple] Ord for T by Structure:
         w.result
 
 ## A reference compared and hashed by the place it refers to, not by the value there, so a map keyed by `Id[T]` keys by identity.
-## See [std-cmp.id.decl](../../spec/std/cmp.md#r-std-cmp.id.decl).
 pub struct Id[T]:
     ## The reference.
-    ## See [std-cmp.id.decl](../../spec/std/cmp.md#r-std-cmp.id.decl).
     pub target: *T
 
 # Two ids are equal when their references refer to the same place
@@ -355,17 +344,14 @@ fn identity_of[T](target: &T) -> RefIdentity:
     panic("intrinsic")
 
 ## The pairs of references a `deep_equal` call is comparing; a pair met again counts as equal, which ends a walk around a cycle.
-## See [std-cmp.deep-equal.visits-ref](../../spec/std/cmp.md#r-std-cmp.deep-equal.visits-ref).
 pub struct DeepVisits:
     pairs: Map[(RefIdentity, RefIdentity), bool]
 
 ## Values that `deep_equal` compares member by member, through references, ending on cycles; `@derive(DeepEq)` writes it.
-## See [std-cmp.deep-equal.trait-ref](../../spec/std/cmp.md#r-std-cmp.deep-equal.trait-ref).
 pub trait DeepEq:
     fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool
 
 ## Whether `left` and `right` are equal member by member, through references; a pair of references met again while comparing counts as equal, so a comparison of cyclic structures ends.
-## See [std-cmp.deep-equal.decl](../../spec/std/cmp.md#r-std-cmp.deep-equal.decl).
 pub fn deep_equal[T < DeepEq](left: T, right: T) -> bool:
     let mut visits = DeepVisits { pairs: {} }
     left.deep_eq(&right, &mut visits)

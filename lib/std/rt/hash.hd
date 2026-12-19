@@ -256,7 +256,6 @@ pub struct FoldHasher:
 
 impl FoldHasher:
     ## Returns a fresh hasher value, with no bytes written.
-    ## See [std-hash.default.new-empty](../../../spec/std/hash.md#r-std-hash.default.new-empty).
     pub fn new() -> FoldHasher:
         # foldhash 0.2's ARBITRARY3, the seed of `FixedState::default()`.
         FoldHasher { accumulator: 589684135938649225u64, low: 0, high: 0, bits: 0 }
@@ -330,7 +329,6 @@ impl FoldHasher:
     # The pending block folds into a copy, so `finish` leaves the hasher
     # unchanged (std-hash.default.finish-digest).
     ## The digest of the bytes written so far.
-    ## See [std-hash.default.finish-digest](../../../spec/std/hash.md#r-std-hash.default.finish-digest).
     @inline(.Always)
     pub fn finish(self) -> u64:
         if self.bits == 0:

@@ -43,7 +43,6 @@ struct DropEntry:
 ## Values of any types that live and die together: each `alloc` result
 ## lives while the arena is lent, and `reset` or the arena's drop drops
 ## them all at once. The arena is neither `Send` nor `Sync`.
-## See [std-arena.type](../../spec/std/arena.md#r-std-arena.type).
 pub struct Arena:
     state: *mut State
 
@@ -52,13 +51,11 @@ impl !Clone for Arena
 
 impl Arena:
     ## An empty arena; its first chunk is taken by the first `alloc`.
-    ## See [std-arena.new](../../spec/std/arena.md#r-std-arena.new).
     pub fn new() -> Arena:
         Arena { state: box(State { next: 1, end: 0, chunk: 0, drops: 0 }) }
 
     ## Moves `val` into the arena and lends it writable while the arena is
     ## lent. Each call lends a value no other result shares.
-    ## See [std-arena.alloc](../../spec/std/arena.md#r-std-arena.alloc).
     @inline(.Always)
     pub fn alloc[T](&self, val: T) -> &mut T:
         at := Ptr::[T] { address: self.bump(size_of::[T](), align_of::[T]()) }
@@ -72,7 +69,6 @@ impl Arena:
 
     ## Drops every value, newest first, and frees every chunk but the
     ## newest, which the next values reuse.
-    ## See [std-arena.reset](../../spec/std/arena.md#r-std-arena.reset).
     pub fn reset(&mut self) -> void:
         self.drop_values()
         chunk := self.state.chunk
