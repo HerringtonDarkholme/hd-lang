@@ -270,6 +270,10 @@ impl dyn Read:
 ## assert_equal(out.into_inner(), [1, 2, 3])
 ## ```
 pub trait Write:
+    ## Writes all of `bytes`, or fails with the first error.
+    ##
+    ## A buffered writer may hold the bytes until `Write.flush` or until its
+    ## buffer fills.
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
 
     ## Waits until every byte written so far has reached the destination.
