@@ -1,6 +1,31 @@
 # Module `std.meta`
 
-What the compiler knows about code: domain markers, function facts, type identity and derivation.
+What the compiler knows about code: markers, runtime type identity, call
+sites and annotation machinery.
+
+Most programs never import it. The marker traits [`Send`], [`Sync`] and [`Wire`]
+say what may cross to other threads or memories, and the compiler checks
+them. [`Inspectable`] and [`TypeId`] give a value a runtime identity, so a
+`&dyn Inspectable` can be turned back into its real type with
+[`dyn.downcast_ref`]. `Location::caller` reports where a `@track_caller` function
+was called, which is how `assert_equal` and `dbg` name their line. The rest,
+[`Facts`], [`Member`], [`Variant`], [`Walker`], [`Source`] and [`annotate`], is the API
+for writing derive templates and fact types.
+
+Reach for `TypeId` and `downcast_ref` to test the type behind a trait
+object. Everything else is for library and derive authors.
+
+## Examples
+
+```hd
+use std.meta.{Inspectable, TypeId}
+
+n := 5i32
+let view: &dyn Inspectable = &n
+assert(view.downcast_ref::[i32]().is_some())
+assert(view.downcast_ref::[string]().is_none())
+assert(TypeId::of::[i32]() == TypeId::of::[i32]())
+```
 
 <a id="Annotate"></a>
 ## `Annotate`
@@ -27,13 +52,26 @@ pub struct TypeId:
     # private fields omitted
 ```
 
-The runtime identity of an inspectable type.
+The runtime identity of a type.
+
+Two `TypeId`s are equal when they name the same type. Get one with
+`TypeId::of::[T]()` or from a value with [`Inspectable.runtime_type`].
+
+### Examples
+
+```hd
+use std.meta.TypeId
+
+assert(TypeId::of::[i32]() == TypeId::of::[i32]())
+assert(TypeId::of::[i32]() != TypeId::of::[string]())
+```
 
 `impl TypeId`
 
 <h3 id="TypeId.of"><code>pub fn of[T &lt; Inspectable]() -&gt; TypeId</code></h3>
 
-The `TypeId` of `T`.
+Returns the [`TypeId`] of `T`.
+
 
 <a id="Facts"></a>
 ## `Facts`
@@ -52,7 +90,7 @@ The facts attached to one type, member, variant, or module-level function, in so
 pub items: *List[*dyn Inspectable]
 ```
 
-The fact values, shared by every copy of this `Facts`.
+The fact values, shared by every copy of this [`Facts`].
 
 `impl Facts`
 
@@ -271,7 +309,7 @@ pub struct FieldRecord[HdS, HdF]:
     # private fields omitted
 ```
 
-What a member's handle refers to: its `Member` information plus the calls a template needs.
+What a member's handle refers to: its [`Member`] information plus the calls a template needs.
 
 <a id="FieldRecord.info"></a>
 ### `FieldRecord.info`
@@ -282,7 +320,7 @@ pub info: Member
 
 The member's information.
 
-`impl FieldRecord`
+`impl[HdS, HdF] FieldRecord[HdS, HdF]`
 
 <h3 id="FieldRecord.get"><code>pub fn get['a](&amp;self, s: &amp;'a HdS) -&gt; &amp;'a HdF</code></h3>
 
@@ -309,7 +347,7 @@ pub struct VariantRecord[HdS]:
     # private fields omitted
 ```
 
-What a variant's handle refers to: its `VariantInfo` plus the check that a value holds it.
+What a variant's handle refers to: its [`VariantInfo`] plus the check that a value holds it.
 
 <a id="VariantRecord.info"></a>
 ### `VariantRecord.info`
@@ -320,7 +358,7 @@ pub info: VariantInfo
 
 The variant's information.
 
-`impl VariantRecord`
+`impl[HdS] VariantRecord[HdS]`
 
 <h3 id="VariantRecord.holds"><code>pub fn holds(&amp;self, s: &amp;HdS) -&gt; bool</code></h3>
 
@@ -357,7 +395,7 @@ pub infos: List[Member]
 
 The members' information, in order.
 
-`impl MembersRecord`
+`impl[HdS] MembersRecord[HdS]`
 
 <h3 id="MembersRecord.id"><code>pub fn id(&amp;self) -&gt; usize</code></h3>
 
@@ -400,14 +438,18 @@ pub struct Location:
     # private fields omitted
 ```
 
-Where a call begins in source: the file as diagnostics name it, and the
-1-based line and column, counted in characters.
+Where a call begins in source: the file as diagnostics name it, and the 1-based line and column.
+
+`Location::caller()` inside a `@track_caller` function gives the location of
+its call.
+
 
 `impl Location`
 
 <h3 id="Location.caller"><code>pub fn caller() -&gt; Location</code></h3>
 
-The location of the call of the enclosing `@track_caller` function.
+Returns the location of the call of the enclosing `@track_caller` function.
+
 
 <h3 id="Location.caller_args"><code>pub fn caller_args() -&gt; List[CallArg]</code></h3>
 
@@ -416,7 +458,8 @@ enclosing `@track_caller` function; empty when they are unknown.
 
 <h3 id="Location.in_root_package"><code>pub fn in_root_package(self) -&gt; bool</code></h3>
 
-Whether the call site is in the user's own code.
+Tells whether the call site is in the user's own package, not a dependency.
+
 
 <a id="CallArg"></a>
 ## `CallArg`
@@ -481,7 +524,10 @@ pub trait Marker
 ```
 
 A trait with no members that says what may cross into one kind of domain.
-A trait that names it as a supertrait is a marker.
+
+A trait that names it as a supertrait is a marker; [`Send`], [`Sync`] and [`Wire`]
+are the standard ones.
+
 
 <a id="Send"></a>
 ## `Send`
@@ -490,7 +536,10 @@ A trait that names it as a supertrait is a marker.
 pub trait Send < Marker
 ```
 
-A value that may be copied, moved or lent to another thread of the same memory.
+A value that may be moved or lent to another thread of the same memory.
+
+The compiler checks it for `std.thread` closures and `Handle` results.
+
 
 <a id="Sync"></a>
 ## `Sync`
@@ -499,8 +548,8 @@ A value that may be copied, moved or lent to another thread of the same memory.
 pub trait Sync < Marker
 ```
 
-A value that threads may read at once: it holds no counted buffer, so
-reading it changes no count.
+A value that threads may read at once, because it holds no counted buffer.
+
 
 <a id="Wire"></a>
 ## `Wire`
@@ -509,7 +558,8 @@ reading it changes no count.
 pub trait Wire < Marker
 ```
 
-A value that crosses into separate memory as a self-contained tree.
+A value that may cross into separate memory as a self-contained tree.
+
 
 <a id="Inspectable"></a>
 ## `Inspectable`
@@ -519,7 +569,11 @@ pub trait Inspectable:
     fn runtime_type(&self) -> TypeId
 ```
 
-The sealed trait of types with a runtime identity, which the compiler supplies.
+A type with a runtime identity; the compiler supplies it for every type.
+
+It is sealed. [`Inspectable.runtime_type`] returns the [`TypeId`], and a `&dyn Inspectable`
+can be turned back into the real type with [`dyn.downcast_ref`] and [`dyn.downcast_mut`].
+
 
 <a id="Walker"></a>
 ## `Walker`
@@ -571,7 +625,7 @@ The protocol that builds a value: it chooses a variant and supplies each member.
 pub type Field[HdS, HdF] = *FieldRecord[HdS, HdF]
 ```
 
-A member's handle: a reference to its `FieldRecord`, which holds its `Member` information plus the calls a template needs.
+A member's handle: a reference to its [`FieldRecord`], which holds its [`Member`] information plus the calls a template needs.
 
 <a id="Variant"></a>
 ## `Variant`
@@ -580,7 +634,7 @@ A member's handle: a reference to its `FieldRecord`, which holds its `Member` in
 pub type Variant[HdS] = *VariantRecord[HdS]
 ```
 
-A variant's handle: a reference to its `VariantRecord`, which holds its `VariantInfo` plus the check that a value holds it.
+A variant's handle: a reference to its [`VariantRecord`], which holds its [`VariantInfo`] plus the check that a value holds it.
 
 <a id="Key"></a>
 ## `Key`
@@ -589,7 +643,7 @@ A variant's handle: a reference to its `VariantRecord`, which holds its `Variant
 pub type Key[HdS] = *KeyRecord[HdS]
 ```
 
-A found member's key: a reference to its `KeyRecord`.
+A found member's key: a reference to its [`KeyRecord`].
 
 <a id="Members"></a>
 ## `Members`
@@ -598,7 +652,7 @@ A found member's key: a reference to its `KeyRecord`.
 pub type Members[HdS] = *MembersRecord[HdS]
 ```
 
-The members of the type being derived: a reference to their `MembersRecord`.
+The members of the type being derived: a reference to their [`MembersRecord`].
 
 <a id="facts_of"></a>
 ## `facts_of`
@@ -616,7 +670,11 @@ The facts attached to the module-level function `f`; a compiler intrinsic.
 pub fn annotate[T = &dyn Any](kinds...: List[Target]) -> Annotate
 ```
 
-The `@annotate` decorator: it attaches an `Annotate` fact listing the target `kinds`.
+The `@annotate` decorator: it limits a fact type to targets of the listed kinds.
+
+Write `@annotate(.Field)` on a struct to make it a fact that can be attached
+only to fields.
+
 
 <a id="fills_defaults"></a>
 ## `fills_defaults`

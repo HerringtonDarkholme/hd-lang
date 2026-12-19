@@ -1,51 +1,80 @@
 # Module `std.encoding`
 
-Data formats: JSON, hex and base64, and the format-neutral serialization opt-in.
+Data formats: JSON, hex, base64, and the serialization traits they build on.
+
+Use `std.encoding` to turn data into text and back. `std.encoding.json`
+reads and writes JSON. `std.encoding.hex` and `std.encoding.base64` write
+bytes as text, for hashes, tokens and binary data inside text formats. A
+type takes part in every format by implementing [`Serialize`] and
+[`Deserialize`], which you usually get by writing
+`@derive(Serialize, Deserialize)` on it. Field attributes such as
+`@rename("totalCents")` and `@skip()` shape the written form. To read and
+write files, use `std.fs`; to send values over HTTP as JSON, use `std.http`.
+
+Most programs derive [`Serialize`] and [`Deserialize`] for their types and call
+`std.encoding.json.decode` and `std.encoding.json.encode`. Use `Base64` and
+`hex_encode` for bytes as text.
+
+## Examples
+
+```hd
+use std.encoding.base64.Base64
+use std.encoding.hex.{hex_decode, hex_encode}
+use std.encoding.json.{decode, encode}
+
+bytes := "hi!".to_utf8()
+assert_equal(Base64.Standard.encode(&bytes), "aGkh")
+assert_equal(hex_encode(&bytes), "686921")
+assert_equal(hex_decode("686921"), .Ok(bytes.clone()))
+
+assert_equal(encode(["a", "b"]), .Ok("[\"a\",\"b\"]"))
+assert_equal(decode::[List[i32]]("[1, 2]"), .Ok([1, 2]))
+```
 
 ## Structs
 
-- [`InlineFields`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFields)
-- [`InlineShape`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineShape)
-- [`Flatten`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Flatten): Inlines a member's object entries in its containing record.
-- [`Rest`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Rest): Collects the containing record's remaining keys in a map member.
-- [`UnixSeconds`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#UnixSeconds): Selects signed whole Unix seconds for a timestamp field.
-- [`Rename`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Rename): A member's or variant's document name, independent of its hd source name.
-- [`SkipNone`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#SkipNone): Omits an optional member when it is None.
-- [`Skip`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Skip): Omits a member from serialization and restores its declared default.
-- [`RenameAll`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#RenameAll): The default naming style for a record's members or an enum's variants and members.
+- [`InlineFields`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFields): The key names a flattened type contributes to its parent object, and the descriptions of its own flattened parts; for format authors.
+- [`InlineShape`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineShape): A static description of the keys a derived type can write, used by formats to catch duplicate keys; for format authors.
+- [`Flatten`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Flatten): The attribute value `@flatten()` makes: write the fields of a nested record or map directly inside its parent.
+- [`Rest`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Rest): The attribute value `@rest()` makes: collect the keys no field claims into this map field.
+- [`UnixSeconds`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#UnixSeconds): The attribute value `@unix_seconds()` makes: write a timestamp field as whole seconds since 1970.
+- [`Rename`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Rename): The attribute value `@rename("name")` makes: the name a field or enum variant has in the written form.
+- [`SkipNone`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#SkipNone): The attribute value `@skip_none()` makes: leave an optional field out of the output when it is `.None`.
+- [`Skip`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Skip): The attribute value `@skip()` makes: leave a field out of the written form.
+- [`RenameAll`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#RenameAll): The attribute value `@rename_all(style)` makes: the naming style for all fields, or all variants, of a type.
 
 ## Enums
 
-- [`DecodeError`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#DecodeError): Why decoding failed: the kind, and the byte position.
-- [`RenameCase`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#RenameCase): The eight document member-name styles.
-- [`EnumTagging`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#EnumTagging): How an enum is represented on a document wire.
-- [`MapKeyValue`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#MapKeyValue): The scalar kinds a serialization format may preserve for a map key.
-- [`ValueKind`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#ValueKind): The kind of a single value a `Deserializer` offers.
+- [`DecodeError`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#DecodeError): Why hex or base64 text could not be decoded.
+- [`RenameCase`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#RenameCase): The naming styles [`rename_all`] can apply: `Lowercase`, `Uppercase`, `PascalCase`, `CamelCase`, `SnakeCase`, `ScreamingSnakeCase`, `KebabCase` and `ScreamingKebabCase`.
+- [`EnumTagging`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#EnumTagging): How an enum is written: with its variant name inside the object (`Internal`), next to its payload (`Adjacent`), or not at all (`Untagged`).
+- [`MapKeyValue`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#MapKeyValue): The kinds of value a format can keep as a map key: a `Bool`, an `Int`, a `Uint` or a `Text`.
+- [`ValueKind`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#ValueKind): The kind of the next value in a document that describes its own contents: `Null`, `Bool`, `Int`, `Uint`, `Float`, `Text`, `List`, `Map` or `Bytes`.
 
 ## Traits
 
-- [`Serialize`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Serialize): A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
-- [`Deserialize`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Deserialize): A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
-- [`MapKey`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#MapKey): A value that a serialization format may use as a map key.
-- [`Serializer`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Serializer): The format side of writing: it receives a value's parts, or fails with an error of its own type.
-- [`Deserializer`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Deserializer): The format side of reading: it offers a value's parts, or fails with an error of its own type.
+- [`Serialize`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Serialize): A type that can be written by every format, such as JSON.
+- [`Deserialize`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Deserialize): A type that can be read by every format, such as JSON.
+- [`MapKey`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#MapKey): A type that can be the key of a map in a written document.
+- [`Serializer`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Serializer): The writing side of a format.
+- [`Deserializer`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#Deserializer): The reading side of a format.
 
 ## Type Aliases
 
-- [`InlineFactory`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFactory)
+- [`InlineFactory`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFactory): Makes the key description of a type, or of one of its variants, for a format that checks flattened keys; for format authors.
 
 ## Functions
 
-- [`flatten`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#flatten): Marks a field whose object entries are written in its containing record.
-- [`rest`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#rest): Marks a map field that receives keys not claimed by named members.
-- [`unix_seconds`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#unix_seconds): A timestamp's scalar representation, scoped to one serde derivation.
-- [`rename`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#rename): Names a member or variant on the document wire.
-- [`skip_none`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#skip_none): Marks an optional member for omission when absent.
-- [`skip`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#skip): Marks a member as skipped in this serde derivation.
-- [`rename_all`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#rename_all): Configures the default document member-name style.
-- [`tag`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#tag): Places the variant name under `tag`; `content` selects adjacent form when present.
-- [`untagged`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#untagged): Writes only the variant payload and tries variants in declaration order when reading.
-- [`member_name`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#member_name): Resolves a wire name: member rename, then container rename_all, then source name.
-- [`read_parsed`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#read_parsed): Reads one text value through an existing Parse implementation.
+- [`flatten`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#flatten): Writes the entries of a nested struct or map directly inside the containing object, with no key of their own: write `@flatten()` above the field.
+- [`rest`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#rest): Marks a map field that receives every key the other fields do not name, and writes them back out: write `@rest()` above the field.
+- [`unix_seconds`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#unix_seconds): Writes a [`Timestamp`] field as signed whole Unix seconds, instead of as a date string: write `@unix_seconds()` above the field.
+- [`rename`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#rename): Names a field or variant in the written form: write `@rename("totalCents")` above the field.
+- [`skip_none`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#skip_none): Leaves an optional field out of the written form when it is `.None`: write `@skip_none()` above the field.
+- [`skip`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#skip): Leaves a field out of the written form, and gives it its default value when reading: write `@skip()` above the field.
+- [`rename_all`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#rename_all): Sets the naming style of every field of a struct, or every variant of an enum, in the written form: write `@rename_all(.CamelCase)` above the type.
+- [`tag`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#tag): Writes the variant name under the key `tag`, together with the payload fields: write `@tag("type")` above the enum.
+- [`untagged`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#untagged): Writes only the payload with no variant name: write `@untagged()` above the enum.
+- [`member_name`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#member_name): Returns the name a member has in the written form, applying [`rename`], then [`rename_all`], then its hd name.
+- [`read_parsed`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#read_parsed): Reads a text value and converts it with `T`'s [`Parse`] implementation; a failed parse becomes the format's error.
 
 Reference: [std.encoding](https://herringtondarkholme.github.io/hd-lang/std/encoding.html)

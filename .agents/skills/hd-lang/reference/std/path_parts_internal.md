@@ -10,7 +10,18 @@ pub struct Components:
     # private fields omitted
 ```
 
-A lazy double-ended iterator over one path's lexical components.
+The iterator that `Path.components` returns: the pieces of a path, front to
+back, or back to front with `.rev()`.
+
+### Examples
+
+```hd
+use std.iter.DoubleEndedIterator
+use std.path.{Component, Path}
+
+last := Path("a/b/c").components().rev().next()
+assert_equal(last, .Some(Component.Normal("c")))
+```
 
 <a id="Ancestors"></a>
 ## `Ancestors`
@@ -20,7 +31,19 @@ pub struct Ancestors:
     # private fields omitted
 ```
 
-A lazy path/parent sequence sharing one canonical text after the first value.
+The iterator that `Path.ancestors` returns: the path, then its parent, and
+so on up to the top.
+
+### Examples
+
+```hd
+use std.path.Path
+
+let mut count = 0
+for _ in Path("a/b/c").ancestors():
+    count += 1
+assert_equal(count, 4)
+```
 
 <a id="GlobError"></a>
 ## `GlobError`
@@ -31,7 +54,19 @@ pub struct GlobError:
     pub message: string
 ```
 
-A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
+Why a glob pattern was refused: `pos` is the byte offset where the fault
+starts and `message` says what is wrong.
+
+`Path.matches` returns it for a malformed pattern, and `std.fs.glob` wraps
+it in an `FsError`.
+
+### Examples
+
+```hd
+use std.path.{GlobError, Path}
+
+assert_equal(Path("a").matches("x/[a"), .Err(GlobError { pos: 2, message: "unclosed [" }))
+```
 
 <a id="GlobError.pos"></a>
 ### `GlobError.pos`
@@ -63,7 +98,24 @@ pub enum Component:
     Normal(text: string)
 ```
 
-One lexical path component, with UTF-8 text for prefixes and names.
+One piece of a path, as `Path.components` yields it.
+
+`Prefix` is a Windows drive or share such as `C:`, `RootDir` is the leading
+separator, `CurDir` is `.`, `ParentDir` is `..`, and `Normal` is an ordinary
+name. Match on it to treat each kind differently.
+
+### Examples
+
+```hd
+use std.path.{Component, Path}
+
+let mut names: List[string] = []
+for part in Path("/a/../b").components():
+    match part:
+        .Normal(text) => names.push(text)
+        _ => pass
+assert_equal(&names, &["a", "b"])
+```
 
 <a id="GlobPiece"></a>
 ## `GlobPiece`

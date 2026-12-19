@@ -24,7 +24,13 @@ pub enum FormError:
     Invalid(field: string, text: string)
 ```
 
-A typed query or form conversion failure.
+Why query or form data could not be turned into a typed value, or the reverse.
+
+`Missing` names a field with no pair, `Invalid` gives the field and the text
+that did not fit its type, and `Unsupported` means a field has a type that has
+no form encoding, such as a nested list. It is returned by `Url.query_as`,
+`Request.query_as` and `Request.form`.
+
 
 <a id="UrlComponent"></a>
 ## `UrlComponent`
@@ -37,7 +43,20 @@ pub enum UrlComponent:
     Fragment
 ```
 
-The URI context whose permitted delimiters the text encoder retains.
+The part of a URL that text is being encoded for.
+
+Each part allows different characters unescaped. `Path` keeps `/`,
+`PathSegment` escapes it, `Query` escapes everything except letters, digits
+and `-._~`, and `Fragment` also keeps `?`. Pass one to `encode_component`.
+
+### Examples
+
+```hd
+use std.url.{UrlComponent, encode_component}
+
+assert_equal(encode_component("a/b?c", UrlComponent.Path), "a/b%3Fc")
+assert_equal(encode_component("a/b?c", UrlComponent.Fragment), "a/b?c")
+```
 
 <a id="UrlWire"></a>
 ## `UrlWire`
