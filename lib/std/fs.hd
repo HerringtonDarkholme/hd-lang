@@ -949,6 +949,8 @@ pub fn temp_file!(prefix: string) -> Result[TempFile, FsError] $ FsWrite:
 
 ## Removes the directory at `path` and everything inside it.
 ##
+## Removal is permanent and cannot be undone, so check the path before calling.
+##
 ## Use it to clear a build or cache directory. It removes a symlink inside the
 ## tree without following it. [`remove_dir`] deletes only an empty directory,
 ## which is the safer call when you expect it to be empty. There is no undo.
@@ -1011,6 +1013,9 @@ pub fn read_text!(path: Path) -> Result[string, FsError] $ FsRead:
 # (spec/std/fs.md#r-std-fs.helper.write-text).
 ## Writes `text` to the file at `path`, creating the file or replacing all of
 ## its content.
+##
+## Truncates an existing file before writing, so a crash part way can leave a
+## short file. Use `write_atomic` when readers must never see a partial file.
 ##
 ## Use it for output you build as one string. To add to the end of a file, use
 ## [`append_text`]. If a crash halfway through must never leave a partial file,
@@ -1220,6 +1225,9 @@ pub fn read_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
     $.use(FsRead).read_bytes!(path)
 
 ## Lists the entries directly inside the directory at `path`.
+##
+## The order of the entries is not specified. Sort them if you need a stable
+## order.
 ##
 ## The list has one [`Entry`] per child, without `.` and `..`. Sort it yourself
 ## if you need an order. To go into subdirectories, use [`walk`], and to filter
@@ -1736,6 +1744,9 @@ pub fn set_permissions!(path: Path, mode: u32) -> Result[void, FsError] $ FsWrit
 ## Returns the absolute path of `path` with every symlink, `.` and `..`
 ## resolved, as `realpath` does.
 ##
+## Resolves `.`, `..` and symbolic links, and fails when the path does not
+## exist.
+##
 ## Use it to compare two paths that may name the same file, or to show the user
 ## where a file really is. To tidy a path without touching the file system, use
 ## `Path.normalize`.
@@ -1766,6 +1777,9 @@ pub fn canonicalize!(path: Path) -> Result[Path, FsError] $ FsRead:
 # Walking and globbing, plain hd over the covering `FsRead` provider
 # (spec/std/fs.md#walking-and-globbing).
 ## Lists every entry below `root`, at any depth, in a stable order.
+##
+## The order of the entries is not specified beyond listing a directory before
+## its contents. Sort them if you need a stable order.
 ##
 ## A directory comes before its contents, and each directory's entries are
 ## sorted by path text. Use it to scan a tree, for example to find every file
