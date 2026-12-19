@@ -43,7 +43,6 @@ pub struct Home[S, C]:
 
 The objects one domain serves, and the request factory that gives each
 incoming call record `C` a root and a session.
-See [module.remote.items](spec/lang/10-modules.md#r-module.remote.items).
 
 <a id="LoopbackWorkers"></a>
 ## `LoopbackWorkers`
@@ -55,7 +54,6 @@ pub struct LoopbackWorkers
 Workers that answer in this instance, for tests: each crossing still
 encodes its captures, finds its closure by number and decodes its
 result.
-See [std-remote.workers.loopback](spec/std/remote.md#r-std-remote.workers.loopback).
 
 <a id="CrossError"></a>
 ## `CrossError`
@@ -69,7 +67,6 @@ pub enum CrossError:
 ```
 
 How one crossing failed.
-See [module.cross.decl](spec/lang/10-modules.md#r-module.cross.decl).
 
 <a id="CrossError.Unreachable"></a>
 ### `CrossError.Unreachable`
@@ -145,7 +142,6 @@ pub trait Remote
 
 A marker for interface traits whose methods another target may run.
 Every type has it; a trait that extends it is a remote trait.
-See [module.remote.std](spec/lang/10-modules.md#r-module.remote.std).
 
 <a id="Transport"></a>
 ## `Transport`
@@ -156,7 +152,6 @@ pub trait Transport:
 ```
 
 Carries call frames to one home.
-See [module.remote.items](spec/lang/10-modules.md#r-module.remote.items).
 
 <h3 id="Transport.call"><code>fn call!(&amp;mut self, frame: List[u8]) -&gt; Result[List[u8], CrossError]</code></h3>
 
@@ -171,7 +166,6 @@ pub trait Call[A < Wire, T < Wire, E < Wire] < Remote:
 ```
 
 One served function, such as a server action.
-See [std-remote.action.call](spec/std/remote.md#r-std-remote.action.call).
 
 <a id="Workers"></a>
 ## `Workers`
@@ -185,7 +179,6 @@ Separate instances of this program's module: each crossing runs a
 closure in another memory, so its captures and its result are `Wire`.
 The host supplies one, whose workers run `worker_serve`;
 `LoopbackWorkers` answers in this instance.
-See [std-remote.workers.trait](spec/std/remote.md#r-std-remote.workers.trait).
 
 <h3 id="Workers.send"><code>fn send!(&amp;mut self, frame: List[u8]) -&gt; Result[List[u8], CrossError]</code></h3>
 
@@ -202,7 +195,6 @@ pub trait WorkerPort:
 
 A worker instance's side of its host: the frames its parent sends,
 and their replies. Only `worker_serve` uses it.
-See [std-remote.workers.port](spec/std/remote.md#r-std-remote.workers.port).
 
 <h3 id="WorkerPort.next"><code>fn next(&amp;mut self) -&gt; List[u8]?</code></h3>
 
@@ -228,7 +220,6 @@ as a server does, so a root can hold its verified caller. The home
 outlives the call, so `make` captures no local reference. It draws the
 tokens of the objects it serves from `Random`, and times their leases
 by `Clock`.
-See [std-remote.home.per-request](spec/std/remote.md#r-std-remote.home.per-request).
 
 <a id="home"></a>
 ## `home`
@@ -242,7 +233,6 @@ pub fn home[S < Copy & 'static, C < 'static](
 
 A home with one root and one peer, as a worker has. Each call gets a
 copy of `root`, so state that outlives a call sits behind a box.
-See [std-remote.home.fixed](spec/std/remote.md#r-std-remote.home.fixed).
 
 <a id="action"></a>
 ## `action`
@@ -259,7 +249,6 @@ pub fn action[
 Serves `code` as a remote object of this domain's home. Only a
 reference to it leaves, so its captures need not be `Wire`; they hold
 no local reference, since the object outlives the call.
-See [std-remote.action.closure](spec/std/remote.md#r-std-remote.action.closure).
 
 <a id="http_transport"></a>
 ## `http_transport`
@@ -269,7 +258,6 @@ pub fn http_transport(url: Url) -> *mut dyn Transport $ Http
 ```
 
 A transport that posts each frame to `url` through `Http`.
-See [std-remote.http.transport](spec/std/remote.md#r-std-remote.http.transport).
 
 <a id="http_handler"></a>
 ## `http_handler`
@@ -281,7 +269,6 @@ pub fn http_handler![S](request: Request, home: &mut Home[S, Request]) -> Respon
 Answers one HTTP request for `home`, as a server's handler: a caller its
 factory refuses is a 403, a body that cannot be read a 400, and every
 other request a 200 whose body is an encoded `Reply`.
-See [std-remote.http.handler](spec/std/remote.md#r-std-remote.http.handler).
 
 <a id="worker_answer"></a>
 ## `worker_answer`
@@ -294,7 +281,6 @@ Answers one crossing's frame in this instance: an encoded `Reply` that
 holds the closure's encoded result, or refuses another build
 (`OtherBuild`) and a frame naming no closure of this build or whose
 captures do not decode (`WrongHome`). A worker's host calls it.
-See [std-remote.workers.answer](spec/std/remote.md#r-std-remote.workers.answer).
 
 <a id="worker_serve"></a>
 ## `worker_serve`
@@ -305,7 +291,6 @@ pub fn worker_serve() -> void $ WorkerPort
 
 A worker instance's root, which its host runs from the export
 `hd.worker`: answers each frame its parent sends, in order.
-See [std-remote.workers.serve](spec/std/remote.md#r-std-remote.workers.serve).
 
 <a id="step_run"></a>
 ## `step_run`
@@ -320,7 +305,6 @@ result. The captures
 cross as a worker crossing's do, the instance's host providers serve
 its row, and it may suspend. `std.durable.step_do!` calls it where the
 host runs steps in step instances.
-See [std-remote.steps.run.named](spec/std/remote.md#r-std-remote.steps.run.named).
 
 <a id="step_serve"></a>
 ## `step_serve`
@@ -334,7 +318,6 @@ after `hd.init`: runs the frame `next` gives, and replies with an
 encoded `Reply` that holds the closure's encoded result, as
 `worker_answer` does. The host's providers of the entry point's row
 serve `R`.
-See [std-remote.steps.serve](spec/std/remote.md#r-std-remote.steps.serve).
 
 <a id="step_running_key"></a>
 ## `step_running_key`
@@ -346,7 +329,6 @@ pub fn step_running_key() -> string
 The key of the step this instance runs, as its host gave it: empty
 outside a step instance, or where the host gives none.
 `std.durable.step_key` reads it.
-See [std-remote.steps.key](spec/std/remote.md#r-std-remote.steps.key).
 
 <a id="remote"></a>
 ## `remote`
@@ -357,7 +339,6 @@ pub fn remote[T < Remote](transport: *mut dyn Transport) -> *mut T
 
 Returns the root object at the far end of `transport`, as a stub of the
 remote trait `T`.
-See [module.remote.builtin.remote](spec/lang/10-modules.md#r-module.remote.builtin.remote).
 
 <a id="handle_call"></a>
 ## `handle_call`
@@ -372,6 +353,4 @@ pub fn handle_call![S, C](
 
 Answers one call frame for a home whose root type is `S`, and returns
 an encoded `Reply`.
-See [module.remote.handle-call](spec/lang/10-modules.md#r-module.remote.handle-call).
 
-Reference: [std.remote](spec/std/remote.md)

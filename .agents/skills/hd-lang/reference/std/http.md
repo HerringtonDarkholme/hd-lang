@@ -19,12 +19,10 @@ A shared read-once message body: whole bytes, or a stream read in chunks. Copyin
 <h3 id="Body.pipe"><code>pub fn pipe(capacity: usize = 16) -&gt; (BodySink, Body)</code></h3>
 
 A body whose bytes are what the returned sink writes, sent as they are written; each `write!` waits while `capacity` chunks are unread.
-See [std-http.body.pipe](spec/std/http.md#r-std-http.body.pipe).
 
 <h3 id="Body.reader"><code>pub fn reader(&amp;self) -&gt; Result[BodyReader, BodyError]</code></h3>
 
 Claims the body and reads it in chunks, with no size limit; any copy's later read returns `BodyError.Used`.
-See [std-http.body.reader](spec/std/http.md#r-std-http.body.reader).
 
 <h3 id="Body.bytes"><code>pub fn bytes(&amp;self) -&gt; Result[List[u8], BodyError]</code></h3>
 
@@ -43,14 +41,12 @@ pub struct BodySink:
 ```
 
 The writing end of a pipe body. Each `write!` waits while `capacity` chunks are unread, so a slow client slows the writer.
-See [std-http.body.sink](spec/std/http.md#r-std-http.body.sink).
 
 `impl BodySink`
 
 <h3 id="BodySink.close"><code>pub fn close(&amp;mut self) -&gt; void</code></h3>
 
 Ends the body. A pipe body in a response also ends when every `wait_until` work of its request has ended.
-See [std-http.body.sink-close](spec/std/http.md#r-std-http.body.sink-close).
 
 <a id="BodyReader"></a>
 ## `BodyReader`
@@ -61,7 +57,6 @@ pub struct BodyReader:
 ```
 
 A body read chunk by chunk: an upload, or a pipe body read by a test or a client.
-See [std-http.body.reader](spec/std/http.md#r-std-http.body.reader).
 
 <a id="Headers"></a>
 ## `Headers`
@@ -325,7 +320,6 @@ pub struct DnsResolver:
 ```
 
 A validated list of literal DNS server addresses for a derived host provider.
-See [std-http.settings.dns-servers](spec/std/http.md#r-std-http.settings.dns-servers).
 
 <a id="Certificate"></a>
 ## `Certificate`
@@ -336,14 +330,12 @@ pub struct Certificate:
 ```
 
 One PEM certificate that extends the host's trusted roots.
-See [std-http.settings.certificate](spec/std/http.md#r-std-http.settings.certificate).
 
 `impl Certificate`
 
 <h3 id="Certificate.from_pem"><code>pub fn from_pem(pem: string) -&gt; Result[Certificate, HttpConfigError]</code></h3>
 
 Checks that the text is exactly one PEM `CERTIFICATE` block.
-See [std-http.settings.certificate](spec/std/http.md#r-std-http.settings.certificate).
 
 <a id="Identity"></a>
 ## `Identity`
@@ -354,7 +346,6 @@ pub struct Identity:
 ```
 
 A PEM client certificate chain and its PEM private key, for mutual TLS.
-See [std-http.settings.identity](spec/std/http.md#r-std-http.settings.identity).
 
 `impl Identity`
 
@@ -364,7 +355,6 @@ See [std-http.settings.identity](spec/std/http.md#r-std-http.settings.identity).
 ) -&gt; Result[Identity, HttpConfigError]</code></h3>
 
 Checks a PEM certificate chain and one PEM private key.
-See [std-http.settings.identity](spec/std/http.md#r-std-http.settings.identity).
 
 <a id="ScriptedHttp"></a>
 ## `ScriptedHttp`
@@ -375,24 +365,20 @@ pub struct ScriptedHttp:
 ```
 
 A deterministic Http provider with queued replies and a log of received requests.
-See [std-http.scripted.decl](spec/std/http.md#r-std-http.scripted.decl).
 
 `impl ScriptedHttp`
 
 <h3 id="ScriptedHttp.new"><code>pub fn new() -&gt; *mut ScriptedHttp</code></h3>
 
 Returns a new provider with no replies or received requests.
-See [std-http.scripted.new-empty](spec/std/http.md#r-std-http.scripted.new-empty).
 
 <h3 id="ScriptedHttp.reply"><code>pub fn reply(&amp;mut self, url: string, result: Result[Response, HttpError]) -&gt; void</code></h3>
 
 Appends a result to this URL's reply queue.
-See [std-http.scripted.reply-captured](spec/std/http.md#r-std-http.scripted.reply-captured).
 
 <h3 id="ScriptedHttp.received"><code>pub fn received(&amp;self) -&gt; List[Request]</code></h3>
 
 The received requests in order, including requests without a reply.
-See [std-http.scripted.received-bodies](spec/std/http.md#r-std-http.scripted.received-bodies).
 
 <a id="WireIdentity"></a>
 ## `WireIdentity`
@@ -404,7 +390,6 @@ pub struct WireIdentity:
 ```
 
 A wire request's PEM certificate chain and PEM private key.
-See [std-http.wire.identity](spec/std/http.md#r-std-http.wire.identity).
 
 <a id="WireRequest"></a>
 ## `WireRequest`
@@ -426,7 +411,6 @@ pub struct WireRequest:
 ```
 
 The request bytes and transport settings exchanged with a host.
-See [std-http.wire.request](spec/std/http.md#r-std-http.wire.request).
 
 <a id="WireResponse"></a>
 ## `WireResponse`
@@ -440,7 +424,6 @@ pub struct WireResponse:
 ```
 
 The response bytes exchanged with a host.
-See [std-http.wire.response](spec/std/http.md#r-std-http.wire.response).
 
 <a id="ServerLimits"></a>
 ## `ServerLimits`
@@ -457,7 +440,6 @@ pub struct ServerLimits:
 ```
 
 The server's bounds. The provider enforces each before or around the handler; a deploy platform may lower them.
-See [std-http.limits.decl](spec/std/http.md#r-std-http.limits.decl).
 
 <a id="ServerLimits.concurrency"></a>
 ### `ServerLimits.concurrency`
@@ -532,7 +514,6 @@ pub struct RequestId:
 ```
 
 One request's identity: the provider's generation and a sequence number, so a late answer never reaches a later request.
-See [std-http.server.request-id](spec/std/http.md#r-std-http.server.request-id).
 
 <a id="Incoming"></a>
 ## `Incoming`
@@ -546,7 +527,6 @@ pub struct Incoming:
 ```
 
 An admitted request. Its body holds what the provider has read, up to `limits.body`; the rest streams.
-See [std-http.server.incoming](spec/std/http.md#r-std-http.server.incoming).
 
 <a id="Incoming.budget"></a>
 ### `Incoming.budget`
@@ -568,7 +548,6 @@ pub struct RequestProviders:
 ```
 
 The outgoing providers a host binds for one request.
-See [std-http.server.providers](spec/std/http.md#r-std-http.server.providers).
 
 <a id="WireIncoming"></a>
 ## `WireIncoming`
@@ -584,7 +563,6 @@ pub struct WireIncoming:
 ```
 
 An admitted request in wire form. `request.body` holds the bytes read so far; `more` says further bytes wait behind `read!`.
-See [std-http.wire-server.incoming](spec/std/http.md#r-std-http.wire-server.incoming).
 
 <a id="WireIncoming.scoped"></a>
 ### `WireIncoming.scoped`
@@ -604,34 +582,28 @@ pub struct ScriptedServer:
 ```
 
 The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
-See [std-http.scripted-server.decl](spec/std/http.md#r-std-http.scripted-server.decl).
 
 `impl ScriptedServer`
 
 <h3 id="ScriptedServer.new"><code>pub fn new() -&gt; *mut ScriptedServer</code></h3>
 
 A fake server whose limits run on a new `ManualClock` that starts at the Unix epoch.
-See [std-http.scripted-server.new](spec/std/http.md#r-std-http.scripted-server.new).
 
 <h3 id="ScriptedServer.with_clock"><code>pub fn with_clock(clock: *mut dyn Clock) -&gt; *mut ScriptedServer</code></h3>
 
 A fake server whose limits run on `clock`; a test shares the clock it gives its handlers.
-See [std-http.scripted-server.new](spec/std/http.md#r-std-http.scripted-server.new).
 
 <h3 id="ScriptedServer.send"><code>pub fn send(&amp;mut self, request: Request, client_address: string? = .None) -&gt; void</code></h3>
 
 Sends one request, as if it came from `client_address`. Before `serve!` it waits in the queue; while serving, it gets 503 with `Retry-After: 1` when `concurrency` requests are admitted and unfinished, or a stop has begun.
-See [std-http.scripted-server.send](spec/std/http.md#r-std-http.scripted-server.send).
 
 <h3 id="ScriptedServer.stop"><code>pub fn stop(&amp;mut self) -&gt; void</code></h3>
 
 Begins a graceful stop, as SIGTERM does: `accept!` returns `.None`, queued requests get 503, and requests still in progress after `limits.drain` are cancelled with `Stopping`.
-See [std-http.scripted-server.stop](spec/std/http.md#r-std-http.scripted-server.stop).
 
 <h3 id="ScriptedServer.responses"><code>pub fn responses(&amp;self) -&gt; List[Response]</code></h3>
 
 The responses, in the order of the requests, each with a fresh body; a request with no response yet has none.
-See [std-http.scripted-server.responses](spec/std/http.md#r-std-http.scripted-server.responses).
 
 <a id="HttpStatus"></a>
 ## `HttpStatus`
@@ -811,7 +783,6 @@ pub enum Method:
 ```
 
 An HTTP method: a standard one, or `Other(name)`.
-See [std-http.types.parsed-messages](spec/std/http.md#r-std-http.types.parsed-messages).
 
 <a id="HttpError"></a>
 ## `HttpError`
@@ -835,14 +806,12 @@ pub enum HttpError:
 ```
 
 Why a request failed, including transport, content-decoding and response-size failures.
-See [std-http.error.decl-unsupported-setting](spec/std/http.md#r-std-http.error.decl-unsupported-setting).
 
 `impl HttpError`
 
 <h3 id="HttpError.is_transient"><code>pub fn is_transient(&amp;self) -&gt; bool</code></h3>
 
 Whether a timeout, connection failure or retryable status may succeed on retry.
-See [std-http.error.transient-borrowed](spec/std/http.md#r-std-http.error.transient-borrowed).
 
 <a id="HttpConfigError"></a>
 ## `HttpConfigError`
@@ -855,7 +824,6 @@ pub enum HttpConfigError:
 ```
 
 Why a transport setting could not be constructed.
-See [std-http.settings.config-error](spec/std/http.md#r-std-http.settings.config-error).
 
 <a id="WireHttpError"></a>
 ## `WireHttpError`
@@ -879,7 +847,6 @@ pub enum WireHttpError:
 ```
 
 A host transport failure, including its typed payload.
-See [std-http.wire.error](spec/std/http.md#r-std-http.wire.error).
 
 <a id="ServerError"></a>
 ## `ServerError`
@@ -894,7 +861,6 @@ pub enum ServerError:
 ```
 
 Why `serve!` stopped, or why a provider could not answer.
-See [std-http.server.error](spec/std/http.md#r-std-http.server.error).
 
 <a id="CancelReason"></a>
 ## `CancelReason`
@@ -907,7 +873,6 @@ pub enum CancelReason:
 ```
 
 Why the provider asks a request to stop.
-See [std-http.server.cancel-reason](spec/std/http.md#r-std-http.server.cancel-reason).
 
 <a id="RequestEnd"></a>
 ## `RequestEnd`
@@ -920,7 +885,6 @@ pub enum RequestEnd:
 ```
 
 How a request ended: `Failed` tells the provider to cut a streamed body short, and `Abandoned` that a cleanup was cut short.
-See [std-http.server.request-end](spec/std/http.md#r-std-http.server.request-end).
 
 <a id="Http"></a>
 ## `Http`
@@ -937,37 +901,30 @@ pub trait Http:
 ```
 
 The host capability to send an HTTP request and complete with the whole response.
-See [std-http.trait.decl-borrowed-request](spec/std/http.md#r-std-http.trait.decl-borrowed-request).
 
 <h3 id="Http.resolver"><code>fn resolver(&amp;self, _resolver: DnsResolver) -&gt; *mut dyn Http</code></h3>
 
 A new provider that resolves host names with these DNS servers.
-See [std-http.settings.resolver](spec/std/http.md#r-std-http.settings.resolver).
 
 <h3 id="Http.tls"><code>fn tls(&amp;self, roots: List[Certificate] = [], identity: Identity? = .None) -&gt; *mut dyn Http</code></h3>
 
 A new provider whose TLS adds these trusted roots and presents this client identity.
-See [std-http.settings.tls.extend](spec/std/http.md#r-std-http.settings.tls.extend).
 
 <h3 id="Http.connect_timeout"><code>fn connect_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
 
 A new provider that bounds DNS lookup and TCP connection on each redirect hop.
-See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
 
 <h3 id="Http.tls_handshake_timeout"><code>fn tls_handshake_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
 
 A new provider that bounds the TLS handshake on each HTTPS redirect hop.
-See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
 
 <h3 id="Http.response_header_timeout"><code>fn response_header_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
 
 A new provider that bounds the wait for complete response headers on each redirect hop.
-See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
 
 <h3 id="Http.body_read_timeout"><code>fn body_read_timeout(&amp;self, _limit: Duration) -&gt; *mut dyn Http</code></h3>
 
 A new provider that bounds reading the whole response body on each redirect hop.
-See [std-http.settings.phase-timeouts](spec/std/http.md#r-std-http.settings.phase-timeouts).
 
 <a id="WireHttp"></a>
 ## `WireHttp`
@@ -978,7 +935,6 @@ pub trait WireHttp:
 ```
 
 The host-supplied HTTP transport over wire request and response values.
-See [std-http.wire.host](spec/std/http.md#r-std-http.wire.host).
 
 <a id="HttpServer"></a>
 ## `HttpServer`
@@ -996,7 +952,6 @@ pub trait HttpServer:
 ```
 
 The server capability that `serve!` drives. Node and Wasmtime provide it; `ScriptedServer` is the fake.
-See [std-http.server.trait](spec/std/http.md#r-std-http.server.trait).
 
 <h3 id="HttpServer.start"><code>fn start!(&amp;mut self) -&gt; Result[ServerLimits, ServerError]</code></h3>
 
@@ -1041,7 +996,6 @@ pub trait RequestInfo:
 ```
 
 The context of the request being handled, which `serve!` provides to each handler call.
-See [std-http.request-info.decl](spec/std/http.md#r-std-http.request-info.decl).
 
 <h3 id="RequestInfo.client_address"><code>fn client_address(&amp;self) -&gt; string?</code></h3>
 
@@ -1078,7 +1032,6 @@ pub trait WireServer:
 ```
 
 What a host implements so `serve!` runs on it. Node and Wasmtime implement it in hd's hosts; hd-server-sdk implements it for Vercel and Cloudflare.
-See [std-http.wire-server.trait](spec/std/http.md#r-std-http.wire-server.trait).
 
 <a id="dns_servers"></a>
 ## `dns_servers`
@@ -1088,7 +1041,6 @@ pub fn dns_servers(servers: List[string]) -> Result[DnsResolver, HttpConfigError
 ```
 
 Validates each server as a literal IPv4 or IPv6 address.
-See [std-http.settings.dns-servers](spec/std/http.md#r-std-http.settings.dns-servers).
 
 <a id="request_from_wire"></a>
 ## `request_from_wire`
@@ -1098,7 +1050,6 @@ pub fn request_from_wire(request: WireRequest) -> Result[Request, HttpError]
 ```
 
 Host adapter: builds a public incoming message from its byte DTO.
-See [std-http.wire.request-from](spec/std/http.md#r-std-http.wire.request-from).
 
 <a id="response_to_wire"></a>
 ## `response_to_wire`
@@ -1108,7 +1059,6 @@ pub fn response_to_wire(response: &Response) -> Result[WireResponse, HttpError]
 ```
 
 Host adapter: validates fields, then claims the outgoing body once.
-See [std-http.wire.response-to](spec/std/http.md#r-std-http.wire.response-to).
 
 <a id="get"></a>
 ## `get`
@@ -1118,7 +1068,6 @@ pub fn get!(url: string) -> Result[Response, HttpError] $ Http
 ```
 
 Sends a GET and checks its response for a 400–599 failure.
-See [std-http.helper.get.parsed-response](spec/std/http.md#r-std-http.helper.get.parsed-response).
 
 <a id="post"></a>
 ## `post`
@@ -1138,10 +1087,8 @@ pub fn serve![$ R](
 
 Serves requests with `handler` until the provider stops: at most `limits.concurrency` at once, each with its own `RequestInfo`.
 Returns `.Ok` after a graceful stop has drained every admitted request.
-See [std-http.serve.decl](spec/std/http.md#r-std-http.serve.decl).
 
 ## Enums
 
-- [`FormError`](spec/std/http.md): A typed query or form conversion failure.
+- `FormError`: A typed query or form conversion failure.
 
-Reference: [std.http](spec/std/http.md)

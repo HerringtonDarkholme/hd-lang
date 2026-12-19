@@ -13,7 +13,6 @@ pub enum DecodeError:
 ```
 
 Why decoding failed: the kind, and the byte position.
-See [std-encoding.error.declared](spec/std/encoding.md#r-std-encoding.error.declared).
 
 <a id="zeroes"></a>
 ## `zeroes`
@@ -22,4 +21,3 @@ See [std-encoding.error.declared](spec/std/encoding.md#r-std-encoding.error.decl
 pub fn zeroes(count: usize) -> List[u8]
 ```
 
-Reference: [std.encoding.codec](spec/std/encoding.md)
