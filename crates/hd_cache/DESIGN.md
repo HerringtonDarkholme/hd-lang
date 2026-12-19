@@ -341,7 +341,9 @@ obj/
   storage addresses, never semantic cache keys. The storage namespace
   (`pack-v3`) versions the container independently.
 - **One pending batch, one pack.** `DeferredStore` retains a command's writes
-  in memory, and its reads see those waiting entries. After reporting, it
+  in memory, and its reads see those waiting entries. A key written again
+  before the batch is sent keeps its first place and takes the new bytes,
+  so a batch writes each key once. After reporting, it
   sends the pending batch to `CacheStore::put_many`. `DiskStore` writes one
   data pack; the default batch implementation preserves individual put order
   for memory/browser stores. Explicit publishes can create more than one

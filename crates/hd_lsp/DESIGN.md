@@ -11,7 +11,7 @@ same core runs in three places: `hd lsp` over stdio, the playground's
 worker inside the compiler Wasm the page already loads, and the REPL, in
 process.
 
-What it serves, in order (owner, 2026-12-19): hover and go-to-definition,
+What it serves, in order (owner): hover and go-to-definition,
 then completion, in `hd lsp`, the REPL and the playground worker; then
 formatting and code actions. Diagnostics come last and stay optional:
 `hd check` reports them, and the server publishes none. There is no
