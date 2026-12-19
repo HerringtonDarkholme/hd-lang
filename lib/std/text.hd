@@ -10,6 +10,9 @@
 ## strings, call `join` on the list. To turn values into text, use string
 ## templates such as `"total: $count"`.
 ##
+## Most programs need only [`string.split`], [`string.trim`], [`string.parse`] and
+## [`StringBuilder`].
+##
 ## # Examples
 ##
 ## ```hd
@@ -30,14 +33,6 @@
 ##     out.push("-")
 ## assert_equal(out.build(), "a-b-c-")
 ## ```
-##
-## # Where to start
-##
-## - **Search:** `contains`, [`string.starts_with`], [`string.ends_with`], `find`, [`string.count`], [`string.matches`].
-## - **Split:** `split`, [`string.split_once`], `lines`, `split_whitespace`, [`string.splitn`].
-## - **Clean up and change:** [`string.trim`], [`string.strip_prefix`], [`string.replace`], [`string.lower`], [`string.upper`], [`string.repeat`], [`string.pad_start`].
-## - **Read numbers and other values:** `parse`, and the [`Parse`] trait for your own types.
-## - **Build large text:** `StringBuilder`.
 
 use std.rt.TextBuilderValue
 use std.core.string_to_bytes
@@ -400,7 +395,7 @@ impl string:
     ## back.
     ##
     ## Takes O(n) time to walk the whole string, since characters have
-    ## different widths. Use `len` when you need bytes.
+    ## different widths. Use [`string.len`] when you need bytes.
     ##
     ## Use it to process text one character at a time. Reverse it with `.rev()`
     ## to go from the end.
@@ -852,7 +847,7 @@ impl string:
     ## Tells whether `needle` appears anywhere in the string.
     ##
     ## Takes O(n) time in the length of the string for a short needle. Use
-    ## `find` when you also need the position.
+    ## [`string.find`] when you also need the position.
     ##
     ## The match is exact and case sensitive. To learn where it is, use [`string.find`].
     ##
@@ -1034,7 +1029,7 @@ impl string:
     ## Iterates the places where `needle` occurs, without overlap, as views of
     ## the string.
     ##
-    ## Mostly useful with [`string.count`] and [`string.match_indices`]; `count` is simpler when
+    ## Mostly useful with [`string.count`] and [`string.match_indices`]; [`string.count`] is simpler when
     ## you only need the number.
     ##
     ## # Examples
@@ -1628,7 +1623,7 @@ impl char:
 ## Use it when a loop produces output: a report, a rendered page, a log buffer.
 ## Create it with `StringBuilder::new()`, add with [`StringBuilder.push`] or [`StringBuilder.push_char`], and
 ## call [`StringBuilder.build`] once to get the string and empty the builder. It is shared, so
-## `push` changes it in place, even through a function that receives it. For a
+## [`StringBuilder.push`] changes it in place, even through a function that receives it. For a
 ## short, fixed number of pieces, a string template is simpler.
 ##
 ## # Examples
