@@ -896,7 +896,7 @@ fn test_one(
     if o.filter.is_none() {
         for (i, r) in records.iter().enumerate() {
             if !failed[i] && !unrun[i] && selected.iter().any(|s| s.record == i) {
-                kept.record(&r.id, r.fingerprint);
+                kept.record(&r.id, r.fingerprint, o.affected);
             }
         }
     }
