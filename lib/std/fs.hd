@@ -6,6 +6,10 @@
 ## real file system. In a test, install [`MemoryFs`], an in-memory file system,
 ## so nothing touches the disk.
 ##
+## Most programs only need [`read_text`] and [`write_text`]. Reach for [`open`] and
+## [`create`] for large files or reading in pieces, [`write_atomic`] when a crash
+## must not leave half a file, and [`MemoryFs`] in tests.
+##
 ## # Examples
 ##
 ## ```hd
@@ -22,15 +26,6 @@
 ##     assert_equal(bump!(Path("visits.txt")), .Ok(1))
 ##     assert_equal(bump!(Path("visits.txt")), .Ok(2))
 ## ```
-##
-## # Where to start
-##
-## - **Whole files:** [`read_text`], [`write_text`], [`append_text`], [`read_bytes`], [`write_bytes`].
-## - **Replace a file safely:** [`write_atomic`], so a crash never leaves half a file.
-## - **Directories:** [`list_dir`], [`walk`], [`glob`], [`create_dir_all`], [`remove_dir_all`].
-## - **Large files, or reading in pieces:** [`open`] a [`File`], or [`create`] a [`FileWriter`].
-## - **Scratch space:** [`temp_dir`] and [`temp_file`], removed when closed.
-## - **Tests:** `MemoryFs`.
 
 # std.fs: the host capability traits `FsRead` and `FsWrite`, `FsError`,
 # `Entry`, `File`, and the deterministic provider `MemoryFs`
@@ -510,7 +505,7 @@ pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead:
 ## Use it when [`open`] (read only) and [`create`] (new or emptied, write only) do
 ## not fit: appending to a log, updating part of a file, or creating a file
 ## only when it does not exist yet. Start with `OpenOptions::new()`, switch on
-## what you need, then call `open`. Every flag starts off, and you must turn on
+## what you need, then call [`open`]. Every flag starts off, and you must turn on
 ## [`OpenOptions.read`], [`OpenOptions.write`] or [`OpenOptions.append`].
 ##
 ## # Examples
@@ -566,7 +561,7 @@ impl OpenOptions:
 
     ## Empties an existing file when it is opened; returns the options so calls chain.
     ##
-    ## It needs [`OpenOptions.write`] or [`OpenOptions.append`], and with `append` it also needs [`OpenOptions.create_new`].
+    ## It needs [`OpenOptions.write`] or [`OpenOptions.append`], and with [`OpenOptions.append`] it also needs [`OpenOptions.create_new`].
     ## Otherwise [`open`] fails with `.Err(.Other(..))`.
     pub fn truncate(*mut self, enabled: bool) -> *mut OpenOptions:
         self.truncate_file = enabled
@@ -934,7 +929,7 @@ impl AsyncDisposable for TempFile:
 ## Creates a new empty temporary file, open for reading and writing, and returns it as a [`TempFile`].
 ##
 ## `prefix` starts the name of the directory that holds the file. The file and
-## its directory are removed when the `TempFile` is closed.
+## its directory are removed when the [`TempFile`] is closed.
 pub fn temp_file!(prefix: string) -> Result[TempFile, FsError] $ FsWrite:
     state := box(TempFileState {})
     using! construction = TempFileConstruction { state }
@@ -1015,7 +1010,7 @@ pub fn read_text!(path: Path) -> Result[string, FsError] $ FsRead:
 ## its content.
 ##
 ## Truncates an existing file before writing, so a crash part way can leave a
-## short file. Use `write_atomic` when readers must never see a partial file.
+## short file. Use [`write_atomic`] when readers must never see a partial file.
 ##
 ## Use it for output you build as one string. To add to the end of a file, use
 ## [`append_text`]. If a crash halfway through must never leave a partial file,
