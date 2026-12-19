@@ -325,7 +325,11 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
         }
         sig.member(&text);
         let doc = s.doc(m);
-        if let Some(member) = s.name(m).filter(|_| !doc.is_empty()) {
+        // A trait lists every method, documented or not: its
+        // implementations show them all.
+        let listed = !doc.is_empty()
+            || (node.kind() == SyntaxKind::TraitDecl && m.kind() == SyntaxKind::FnDecl);
+        if let Some(member) = s.name(m).filter(|_| listed) {
             member_sections.push(Section {
                 anchor: format!("{name}.{member}"),
                 signature: text,
