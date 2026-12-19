@@ -1594,7 +1594,7 @@ pub fn basic_blocks(edges: &[ZeroEdges], len: usize) -> (Vec<usize>, Vec<usize>)
 /// block touches, not one per access, and the pass never walks the
 /// instructions again. Dead accesses come from each block's live-out
 /// set and the next access in the block, as LLVM's `LiveVariables`
-/// marks kills within a block. [`Live::dead_accesses`] runs the same
+/// marks kills within a block. [`Live::dead_accesses`] and [`coalesce`] run the same
 /// pass on dense bit rows ([`Rows`]) when they fit.
 pub struct Live {
     edges: Vec<ZeroEdges>,
@@ -1603,9 +1603,11 @@ pub struct Live {
     /// Every edge leads to a later block: the body has no loop.
     pub forward: bool,
     pub sets: Sets,
+    #[cfg(feature = "testing")]
     pub into: Vec<Set>,
     /// What is live out of each block: the union of its successors'
     /// `into`.
+    #[cfg(feature = "testing")]
     pub outs: Vec<Set>,
     /// The first access of each local block `p` touches, in
     /// `firsts[first[p]..first[p + 1]]`: the local, and whether it reads.
@@ -1625,6 +1627,8 @@ impl Drop for Live {
 /// Persistent sets ([`Persistent`]) and dense bit rows ([`Rows`]) both
 /// keep them, so one pass serves both.
 trait Slots {
+    /// The first `limit` locals in a but not b, in ascending order.
+    fn difference(&mut self, a: usize, b: usize, out: &mut Vec<u32>, limit: usize);
     /// Adds slot `from`'s locals to slot `to`'s.
     fn union(&mut self, to: usize, from: usize);
     fn insert(&mut self, slot: usize, l: u32);
@@ -1646,6 +1650,15 @@ struct Persistent {
 }
 
 impl Slots for Persistent {
+    fn difference(&mut self, a: usize, b: usize, out: &mut Vec<u32>, limit: usize) {
+        if limit == usize::MAX {
+            self.sets.difference(self.slots[a], self.slots[b], out);
+        } else {
+            self.sets
+                .difference_upto(self.slots[a], self.slots[b], out, limit);
+        }
+    }
+
     fn union(&mut self, to: usize, from: usize) {
         self.slots[to] = self.sets.union(self.slots[to], self.slots[from]);
     }
@@ -1709,6 +1722,22 @@ impl Rows {
 }
 
 impl Slots for Rows {
+    fn difference(&mut self, a: usize, b: usize, out: &mut Vec<u32>, limit: usize) {
+        // cost: one row scan plus one step per reported local.
+        for (i, base) in (0..self.words).zip((0..=u32::MAX).step_by(64)) {
+            if out.len() == limit {
+                break;
+            }
+            self.work += 1;
+            let mut bits = self.bits[a * self.words + i] & !self.bits[b * self.words + i];
+            while bits != 0 && out.len() < limit {
+                // The row has one bit per Wasm local, numbered by u32.
+                out.push(base + bits.trailing_zeros());
+                bits &= bits - 1;
+            }
+        }
+    }
+
     fn union(&mut self, to: usize, from: usize) {
         let words = self.words;
         self.work += words;
@@ -1839,35 +1868,55 @@ fn loop_root(rep: &mut [usize], mut x: usize) -> usize {
 }
 
 impl Live {
+    #[cfg(feature = "testing")]
     pub fn new(f: &Func, sets: Sets) -> Option<Self> {
         let mut me = Self::blocks(f, None, sets)?;
-        me.settle(f);
+        me.settle_with(f, || {});
         Some(me)
     }
 
-    fn settle(&mut self, f: &Func) {
-        self.settle_with(f, || {});
-    }
-
-    /// Settles every block's sets ([`Self::solve`]) on persistent sets,
-    /// calling `visit` at each block a pass visits.
+    /// Expose every persistent set for the liveness reference tests.
+    #[cfg(feature = "testing")]
     pub fn settle_with(&mut self, f: &Func, mut visit: impl FnMut()) {
         let forest = self.forest(f.body.len());
-        self.settle_in(f.body.len(), &forest, &mut visit);
+        let Persistent { sets, mut slots } = self.persistent(f.body.len(), &forest, &mut visit);
+        self.sets = sets;
+        self.outs = slots.split_off(self.starts.len());
+        self.outs.truncate(self.starts.len());
+        self.into = slots;
     }
 
-    fn settle_in(&mut self, len: usize, forest: &Forest, visit: &mut impl FnMut()) {
-        let blocks = self.starts.len();
+    fn persistent(&mut self, len: usize, forest: &Forest, visit: &mut impl FnMut()) -> Persistent {
         let mut slots = Persistent {
             sets: std::mem::take(&mut self.sets),
-            slots: vec![Set::EMPTY; forest.slots(blocks)],
+            slots: vec![Set::EMPTY; forest.slots(self.starts.len())],
         };
         self.solve(len, forest, &mut slots, visit);
-        let Persistent { sets, mut slots } = slots;
-        self.sets = sets;
-        self.outs = slots.split_off(blocks);
-        self.outs.truncate(blocks);
-        self.into = slots;
+        slots
+    }
+
+    /// Both consumers use the same solved live-out slots. Dense storage
+    /// and row scans are bounded by [`row_words`], otherwise share subtrees.
+    fn with_slots<T>(&mut self, f: &Func, use_slots: impl FnOnce(&Self, &mut dyn Slots) -> T) -> T {
+        let len = f.body.len();
+        let forest = self.forest(len);
+        let slots = forest.slots(self.starts.len());
+        if let Some(words) = row_words(slots, f.params.len() + f.locals.len(), len) {
+            let mut rows = Rows {
+                words,
+                bits: vec![0; slots * words],
+                work: 0,
+            };
+            self.solve(len, &forest, &mut rows, &mut || {});
+            let result = use_slots(self, &mut rows);
+            crate::work::liveness(rows.work);
+            result
+        } else {
+            let mut sets = self.persistent(len, &forest, &mut || {});
+            let result = use_slots(self, &mut sets);
+            self.sets = sets.sets;
+            result
+        }
     }
 
     /// The body's loops, found as Tarjan's reducibility test finds them
@@ -2207,8 +2256,10 @@ impl Live {
         }
         first.push(firsts.len());
         Some(Self {
-            into: vec![Set::EMPTY; blocks],
-            outs: vec![Set::EMPTY; blocks],
+            #[cfg(feature = "testing")]
+            into: Vec::new(),
+            #[cfg(feature = "testing")]
+            outs: Vec::new(),
             forward,
             edges,
             point_at,
@@ -2230,36 +2281,21 @@ impl Live {
     /// persistent sets above that.
     #[must_use]
     pub fn dead_accesses(f: &Func, cfg: Option<Cfg>) -> Option<Vec<bool>> {
-        let body = &f.body;
         let mut me = Self::blocks(f, cfg, Sets::unconsed())?;
-        let blocks = me.starts.len();
-        let forest = me.forest(body.len());
-        let slots = forest.slots(blocks);
-        let rows = row_words(slots, f.params.len() + f.locals.len(), body.len()).map(|words| {
-            let mut rows = Rows {
-                words,
-                bits: vec![0; slots * words],
-                work: 0,
-            };
-            me.solve(body.len(), &forest, &mut rows, &mut || {});
-            crate::work::liveness(rows.work);
-            rows
-        });
-        if rows.is_none() {
-            me.settle_in(body.len(), &forest, &mut || {});
-        }
-        let live_out = |p: usize, l: u32| match &rows {
-            Some(rows) => rows.has(blocks + p, l),
-            None => me.sets.contains(me.outs[p], l),
-        };
+        Some(me.with_slots(f, |live, slots| live.dead(f, slots)))
+    }
+
+    fn dead(&self, f: &Func, slots: &dyn Slots) -> Vec<bool> {
+        let body = &f.body;
+        let blocks = self.starts.len();
         let mut dead = vec![false; body.len()];
         let n = f.params.len() + f.locals.len();
         // `later[l]`: the block whose walk met `l` already;
         // `next_writes[l]`: whether that next access writes it.
         let mut later = vec![usize::MAX; n];
         let mut next_writes = vec![false; n];
-        for p in 0..me.starts.len() {
-            for at in (me.starts[p]..me.end(p, body.len())).rev() {
+        for p in 0..self.starts.len() {
+            for at in (self.starts[p]..self.end(p, body.len())).rev() {
                 let (l, write) = match body[at] {
                     Ins::Op(I::LocalGet(l)) => (l, false),
                     Ins::Op(I::LocalSet(l) | I::LocalTee(l)) => (l, true),
@@ -2269,25 +2305,17 @@ impl Live {
                 dead[at] = if later[i] == p {
                     next_writes[i]
                 } else {
-                    !live_out(p, l)
+                    !slots.has(blocks + p, l)
                 };
                 later[i] = p;
                 next_writes[i] = write;
             }
         }
-        Some(dead)
+        dead
     }
 
     fn end(&self, p: usize, len: usize) -> usize {
         self.starts.get(p + 1).copied().unwrap_or(len)
-    }
-
-    fn step(sets: &mut Sets, ins: &Ins, live: Set) -> Set {
-        match ins {
-            Ins::Op(I::LocalGet(l)) => sets.insert(live, *l),
-            Ins::Op(I::LocalSet(l) | I::LocalTee(l)) => sets.remove(live, *l),
-            _ => live,
-        }
     }
 }
 
@@ -2489,8 +2517,8 @@ impl Scan {
 /// that pays for its hole or a write. So `m` values read past the `n` arms
 /// of an else-if chain make holes only where an arm has accesses, not
 /// `m n`, and a panic guard's arm with no access makes none.
-/// The sets are hash-consed persistent sets, so each difference costs the
-/// locals it finds.
+/// Dense rows fit the linear budget of [`row_words`]. Above it the sets
+/// are hash-consed persistent sets, so each difference costs the locals it finds.
 ///
 /// Each range carries a value number ([`value_numbers`]): a copy's range
 /// holds its source's value. Then, as regalloc2 does before it allocates,
@@ -2527,7 +2555,7 @@ pub fn coalesce(f: &mut Func) {
     if f.raw.is_some() {
         return;
     }
-    let Some(mut live) = Live::new(f, Sets::default()) else {
+    let Some(mut live) = Live::blocks(f, None, Sets::default()) else {
         return;
     };
     let np = f.params.len();
@@ -2553,52 +2581,58 @@ pub fn coalesce(f: &mut Func) {
     let mut ranges: Vec<(u32, u32, u32)> = Vec::new();
     let mut open = vec![NONE; n];
     let mut found = Vec::new();
-    // The open ranges' locals, as a persistent set: those live, and those
-    // not live whose hole no access paid for yet.
-    let mut now = Set::EMPTY;
-    for p in (0..live.starts.len()).rev() {
-        let (start, end) = (live.starts[p], live.end(p, len));
-        // What is open and not live after this block has a hole from here
-        // back to where it is live again, as many of them as the block
-        // has local accesses: a range that fits a hole begins or ends at
-        // an access in it, so more holes than accesses hold no range. So
-        // `m` values read past `n` arms of an else-if chain make no `m n`
-        // holes, and a panic guard `if ... unreachable end` with no
-        // access makes none. The others stay open, and an earlier block's
-        // accesses may pay for theirs. What is live after it and not open
-        // opens.
-        let out = live.outs[p];
-        let accesses = body[start..end]
-            .iter()
-            .filter(|i| matches!(i, Ins::Op(I::LocalGet(_) | I::LocalSet(_) | I::LocalTee(_))))
-            .count();
-        found.clear();
-        live.sets.difference_upto(now, out, &mut found, accesses);
-        for &x in &found {
-            let e = std::mem::replace(&mut open[x as usize], NONE);
-            ranges.push((x, pos(end), e));
-            now = live.sets.remove(now, x);
-        }
-        found.clear();
-        live.sets.difference(out, now, &mut found);
-        for &x in &found {
-            open[x as usize] = pos(end - 1);
-            now = live.sets.insert(now, x);
-        }
-        for at in (start..end).rev() {
-            match body[at] {
-                Ins::Op(I::LocalGet(x)) if open[x as usize] == NONE => {
-                    open[x as usize] = pos(at);
-                }
-                Ins::Op(I::LocalSet(x) | I::LocalTee(x)) => {
-                    let e = std::mem::replace(&mut open[x as usize], NONE);
-                    ranges.push((x, pos(at), if e == NONE { pos(at) } else { e }));
-                }
-                _ => {}
+    live.with_slots(f, |live, slots| {
+        // The open ranges' locals, in a spare live-in slot: those live, and those
+        // not live whose hole no access paid for yet.
+        let now = 0;
+        slots.clear(now);
+        for p in (0..live.starts.len()).rev() {
+            let (start, end) = (live.starts[p], live.end(p, len));
+            // What is open and not live after this block has a hole from here
+            // back to where it is live again, as many of them as the block
+            // has local accesses: a range that fits a hole begins or ends at
+            // an access in it, so more holes than accesses hold no range. So
+            // `m` values read past `n` arms of an else-if chain make no `m n`
+            // holes, and a panic guard `if ... unreachable end` with no
+            // access makes none. The others stay open, and an earlier block's
+            // accesses may pay for theirs. What is live after it and not open
+            // opens.
+            let out = live.starts.len() + p;
+            let accesses = body[start..end]
+                .iter()
+                .filter(|i| matches!(i, Ins::Op(I::LocalGet(_) | I::LocalSet(_) | I::LocalTee(_))))
+                .count();
+            found.clear();
+            slots.difference(now, out, &mut found, accesses);
+            for &x in &found {
+                let e = std::mem::replace(&mut open[x as usize], NONE);
+                ranges.push((x, pos(end), e));
+                slots.remove(now, x);
             }
-            now = Live::step(&mut live.sets, &body[at], now);
+            found.clear();
+            slots.difference(out, now, &mut found, usize::MAX);
+            for &x in &found {
+                open[x as usize] = pos(end - 1);
+                slots.insert(now, x);
+            }
+            for at in (start..end).rev() {
+                match body[at] {
+                    Ins::Op(I::LocalGet(x)) => {
+                        if open[x as usize] == NONE {
+                            open[x as usize] = pos(at);
+                        }
+                        slots.insert(now, x);
+                    }
+                    Ins::Op(I::LocalSet(x) | I::LocalTee(x)) => {
+                        slots.remove(now, x);
+                        let e = std::mem::replace(&mut open[x as usize], NONE);
+                        ranges.push((x, pos(at), if e == NONE { pos(at) } else { e }));
+                    }
+                    _ => {}
+                }
+            }
         }
-    }
+    });
     // What is open at the entry holds a parameter or a zero there, and
     // a parameter is written there whether it is read or not.
     for (x, e) in (0..n32).zip(&open) {

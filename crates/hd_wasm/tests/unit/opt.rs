@@ -2725,6 +2725,49 @@ mod origin_tests {
     }
 
     #[test]
+    fn coalesce_rows_match_persistent_ranges() {
+        let symbols = Symbols::default();
+        for width in [63_u32, 64, 65, 129, 257] {
+            // The short arm pays for only some of the long arm's holes.
+            let mut body = vec![Ins::Op(I::Loop(BlockType::Empty))];
+            for l in 1..width - 1 {
+                body.extend([Ins::Op(I::I32Const(1)), Ins::Op(I::LocalSet(l))]);
+            }
+            body.extend([
+                Ins::Op(I::LocalGet(1)),
+                Ins::Op(I::LocalSet(width - 1)),
+                Ins::Op(I::LocalGet(0)),
+                Ins::Op(I::If(BlockType::Empty)),
+                Ins::Op(I::LocalGet(1)),
+                Ins::Op(I::Drop),
+                Ins::Op(I::Else),
+            ]);
+            for l in 2..width {
+                body.extend([Ins::Op(I::LocalGet(l)), Ins::Op(I::Drop)]);
+            }
+            body.extend([
+                Ins::Op(I::End),
+                Ins::Op(I::LocalGet(0)),
+                Ins::Op(I::BrIf(0)),
+                Ins::Op(I::End),
+            ]);
+            let len = body.len();
+            let mut dense = tracked(&symbols, 1, width as usize - 1, body);
+            let mut sparse = dense.clone();
+            // Unused locals force the same body past the row budget.
+            sparse.locals.resize(64 * len, Val::I32);
+            let before = live_set::hash_probes();
+            let ((), work) = hd_wasm::work::count_liveness(|| coalesce(&mut dense));
+            assert_eq!(live_set::hash_probes(), before);
+            assert!(work <= 64 * len as u64, "{width} locals: {work} steps");
+            coalesce(&mut sparse);
+            assert!(live_set::hash_probes() > before);
+            assert_eq!(format!("{:?}", dense.body), format!("{:?}", sparse.body));
+            assert_eq!(dense.origins, sparse.origins);
+        }
+    }
+
+    #[test]
     fn liveness_hashes_no_set_node_per_access() -> Result<(), &'static str> {
         let symbols = Symbols::default();
         for width in [100u32, 1000] {
