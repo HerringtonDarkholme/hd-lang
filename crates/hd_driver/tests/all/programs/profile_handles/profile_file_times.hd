@@ -1,0 +1,7 @@
+use std.fs.FileTimes
+
+pub trait Times:
+    fn save(&self, times: FileTimes) -> void
+
+pub fn main() -> void $ Times:
+    $.use(Times).save(FileTimes::new())

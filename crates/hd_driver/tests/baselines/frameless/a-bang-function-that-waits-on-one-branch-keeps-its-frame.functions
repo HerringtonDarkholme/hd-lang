@@ -8,7 +8,6 @@ std/time/sleep#0
 std/time/sleep#0.poll
 std/time/sleep#0.cancel
 std/time/sleep#0.drop
-std/encoding.serde/init.init#0
 std/time/unit_nanos#0
 std/rt.cycle/scan#0
 app/main/maybe#0
