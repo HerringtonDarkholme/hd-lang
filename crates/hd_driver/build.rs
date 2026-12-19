@@ -92,12 +92,22 @@ fn main() {
         eprintln!("cannot encode browser std bundle: {error}");
         std::process::exit(1);
     });
-    let native_hash = std_bundle::decode_manifest(&native_manifest)
-        .unwrap_or_else(|error| {
-            eprintln!("cannot read native std manifest: {error}");
+    let native = std_bundle::decode_manifest(&native_manifest).unwrap_or_else(|error| {
+        eprintln!("cannot read native std manifest: {error}");
+        std::process::exit(1);
+    });
+    // A compiler decodes a skim only when a check needs it, so the build
+    // decodes every one before the manifest can be distributed.
+    for file in &native.files {
+        if let Err(error) = std_bundle::decode_skim(&native_manifest[file.metadata.clone()]) {
+            eprintln!(
+                "cannot read native std manifest skim of {}: {error}",
+                file.path
+            );
             std::process::exit(1);
-        })
-        .hash;
+        }
+    }
+    let native_hash = native.hash;
     // The bundle shares the header framing; decoding here also checks the
     // writer's byte ranges before either sidecar can be distributed.
     let browser_hash = std_bundle::decode(&browser_bundle)

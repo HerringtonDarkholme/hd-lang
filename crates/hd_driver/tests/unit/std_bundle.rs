@@ -1,6 +1,8 @@
 use hd_base::StableHasher;
 use hd_project::SourceSet;
-use hd_project::std_bundle::{decode, decode_manifest, encode, encode_manifest, manifest_identity};
+use hd_project::std_bundle::{
+    decode, decode_manifest, decode_skim, encode, encode_manifest, manifest_identity,
+};
 
 #[test]
 fn archive_preserves_all_std_paths_text_and_precomputed_identity() -> Result<(), &'static str> {
@@ -123,7 +125,7 @@ fn build_emits_native_manifest_without_source_payload() -> Result<(), String> {
         assert_eq!(file.size, raw.len() as u64);
         source_bytes += raw.len();
         assert_eq!(
-            *file.metadata,
+            decode_skim(&bytes[file.metadata.clone()])?,
             hd_project::file_skim::FileSkim::of(
                 std::str::from_utf8(&raw).map_err(|error| error.to_string())?
             )

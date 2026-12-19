@@ -1,24 +1,36 @@
-//! Installed std sources: one manifest read, then only requested source files.
+//! Installed std sources: one manifest read, then only requested source files
+//! and skims.
 //! The distributor supplies hashes; opening never walks or hashes the tree.
 //! Each requested file is verified once before its bytes can back cached facts.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use hd_base::Hash128;
+use hd_project::file_skim::FileSkim;
 use hd_project::{SourceEntry, SourceSet};
 
 pub const MANIFEST: &str = "hd-std.manifest";
 
 struct File {
     entry: SourceEntry,
-    skim: Arc<hd_project::file_skim::FileSkim>,
+    /// The file's skim bytes in [`Inner::manifest`].
+    skim_bytes: Range<usize>,
+    /// The decoded skim, once a check asks for it; `None` when its bytes
+    /// do not decode, which is reported as an installation error.
+    skim: OnceLock<Option<Arc<FileSkim>>>,
     text: OnceLock<Result<Arc<str>, String>>,
 }
 
 struct Inner {
     root: PathBuf,
+    /// The manifest file, named by a skim that does not decode.
+    manifest_path: PathBuf,
+    /// The manifest's bytes, kept so each skim is decoded on first use:
+    /// a warm check uses none of them (#3214).
+    manifest: Vec<u8>,
     files: Vec<File>,
     errors: Mutex<Vec<String>>,
     failed: AtomicBool,
@@ -34,7 +46,8 @@ impl StdSources {
     /// `version` is the compiler's release version, which a mismatch names
     /// beside the manifest's (`cli.command.std-version`). `remedy` tells the
     /// user how a missing installation is repaired.
-    /// cost: O(manifest bytes + path bytes + file count), no source reads.
+    /// cost: O(manifest bytes + path bytes + file count), no source reads
+    /// and no skim decoded.
     pub fn open(
         root: &Path,
         manifest: &Path,
@@ -78,7 +91,8 @@ impl StdSources {
             .files
             .into_iter()
             .map(|file| File {
-                skim: file.metadata,
+                skim_bytes: file.metadata,
+                skim: OnceLock::new(),
                 entry: SourceEntry {
                     path: file.path.to_owned(),
                     size: file.size,
@@ -89,6 +103,8 @@ impl StdSources {
             .collect();
         Ok(Self(Arc::new(Inner {
             root: root.to_owned(),
+            manifest_path: manifest.to_owned(),
+            manifest: bytes,
             files,
             errors: Mutex::new(Vec::new()),
             failed: AtomicBool::new(false),
@@ -184,13 +200,35 @@ impl SourceSet for StdSources {
         }).as_ref().ok().cloned()
     }
 
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_project::file_skim::FileSkim>> {
+    fn precomputed_skim(&self, path: &str) -> Option<Arc<FileSkim>> {
         let index = self
             .0
             .files
             .binary_search_by(|file| file.entry.path.as_str().cmp(path))
             .ok()?;
-        Some(Arc::clone(&self.0.files[index].skim))
+        let file = &self.0.files[index];
+        // cost: one O(log F) lookup; a requested file's skim is decoded
+        // once per process, and an unrequested one never.
+        file.skim
+            .get_or_init(|| {
+                match hd_project::std_bundle::decode_skim(&self.0.manifest[file.skim_bytes.clone()]) {
+                    Ok(skim) => Some(Arc::new(skim)),
+                    Err(error) => {
+                        self.0
+                            .errors
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push(format!(
+                                "invalid std manifest {}: {error} of {path}; reinstall the release, or rebuild `hd_command` and repackage std",
+                                self.0.manifest_path.display()
+                            ));
+                        // Publish the message before another worker observes the flag.
+                        self.0.failed.store(true, Ordering::Release);
+                        None
+                    }
+                }
+            })
+            .clone()
     }
 
     fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
@@ -261,6 +299,37 @@ mod tests {
         assert_eq!(sources.errors().len(), 1);
         assert!(sources.has_read_errors());
         assert!(sources.errors()[0].contains("b.hd"));
+    }
+
+    /// A skim is decoded on its first request and kept; one that does not
+    /// decode is an installation error, and the check lexes the source.
+    #[test]
+    fn each_skim_is_decoded_on_first_request_and_a_bad_one_is_reported() {
+        let fixture = Fixture::new();
+        let hash = fixture.manifest();
+        let sources = fixture.open(hash).expect("manifest opens");
+        assert!(sources.0.files.iter().all(|file| file.skim.get().is_none()));
+        let skim = sources.precomputed_skim("a.hd").expect("a.hd skim");
+        assert_eq!(*skim, FileSkim::of("contents"));
+        assert!(Arc::ptr_eq(
+            &skim,
+            &sources.precomputed_skim("a.hd").expect("kept a.hd skim")
+        ));
+        assert!(sources.0.files[1].skim.get().is_none());
+        assert!(sources.precomputed_skim("c.hd").is_none());
+        assert!(!sources.has_read_errors());
+
+        let mut bytes = std::fs::read(fixture.0.join(MANIFEST)).expect("manifest bytes");
+        let manifest = hd_project::std_bundle::decode_manifest(&bytes).expect("framing");
+        let range = manifest.files[1].metadata.clone();
+        bytes[range].fill(0xff);
+        std::fs::write(fixture.0.join(MANIFEST), bytes).expect("corrupt skim");
+        let sources = fixture.open(hash).expect("framing still opens");
+        assert!(sources.precomputed_skim("a.hd").is_some());
+        assert!(!sources.has_read_errors());
+        assert!(sources.precomputed_skim("b.hd").is_none());
+        assert!(sources.has_read_errors());
+        assert!(sources.errors()[0].contains("invalid std file metadata of b.hd"));
     }
 
     #[test]
