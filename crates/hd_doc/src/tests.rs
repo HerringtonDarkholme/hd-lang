@@ -431,7 +431,7 @@ fn name_prints_a_std_entry() {
     let split = name(false, "std.text.split").unwrap();
     assert!(
         split.starts_with(
-            "```hd\npub fn split(self, separator: string) -> Split\n```\n\nSplits the string around each occurrence of `separator`, in order.\n\n"
+            "```hd\npub fn split(self, separator: string) -> Split\n```\n\nIterates the pieces between each occurrence of `separator`, in order.\n\n"
         ),
         "{split}"
     );
