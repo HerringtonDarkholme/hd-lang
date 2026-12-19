@@ -1,0 +1,5 @@
+use dep.place.{from_inside, helper}
+
+pub fn main() -> void $ Console:
+    println(from_inside())
+    println(helper())

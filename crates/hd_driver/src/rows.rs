@@ -1,5 +1,6 @@
 //! Source-set findings and canonical interface records share one row
-//! format, indexed by source set and normal/test checking role.
+//! format. Root and module records distinguish the checking role. Dependency
+//! unit records belong to the dependency across consuming roots and roles.
 //! Every set has two records: its module rows, and its unit rows, which
 //! alone hold its units' interfaces and header findings. Unit rows are
 //! separate from changing check findings, so a body edit never rewrites
@@ -149,10 +150,20 @@ impl<'a> Rows<'a> {
         };
         let sets = identities
             .iter()
-            .flat_map(|&(key, partial)| {
-                [false, true].map(|interfaces| {
+            .enumerate()
+            .flat_map(|(p, &(key, partial))| {
+                [false, true].map(move |interfaces| {
                     let mut record = hd_base::StableHasher::new("source-set-rows");
-                    record.hash(kind);
+                    // A dependency supplies only its library. Key its unit
+                    // record by the source set and its own package identity,
+                    // like reads_key and hdr_key. Every row still checks
+                    // its inputs, including alias resolution (#3214).
+                    if interfaces && p != 0 {
+                        record.str("dependency-units-v1");
+                        record.str(&table.identities[p]);
+                    } else {
+                        record.hash(kind);
+                    }
                     record.u8(u8::from(interfaces));
                     Set {
                         at: ResultKey { toolchain, key },

@@ -338,3 +338,120 @@ fn session_interface_reuse_saves_decodes_and_preserves_linked_inputs() -> Result
     );
     Ok(())
 }
+
+/// A dependency's unit record follows its own identity across consumers,
+/// including different import aliases, checking roles and simultaneous runs.
+#[test]
+fn dependency_units_are_shared_across_roots_and_roles() {
+    use hd_cache::SingleFlight;
+    use hd_driver::Dependency;
+    use hd_project::{SourceEntry, SourceSet};
+    use std::sync::Arc;
+
+    struct Library(MemorySources, bool);
+    impl SourceSet for Library {
+        fn list(&self) -> Vec<SourceEntry> {
+            self.0.list()
+        }
+        fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+            self.0.read(path)
+        }
+        fn identity(&self) -> Option<hd_base::Hash128> {
+            self.0.identity()
+        }
+        fn partial(&self) -> bool {
+            self.1
+        }
+    }
+    let library = |partial: bool| {
+        let mut src = MemorySources::named("shared-library");
+        if partial {
+            src.insert("src/lib.hd", MAIN);
+        } else {
+            src.insert(
+                "src/lib.hd",
+                include_str!("programs/reuse_ifaces/library.hd"),
+            );
+            src.insert("src/extra.hd", MAIN);
+        }
+        Library(src, partial)
+    };
+    let run = |store: &dyn CacheStore, lib: &Library, root: &str, alias: &str, goal: &Goal| {
+        let mut src = MemorySources::default();
+        let main = include_str!("programs/reuse_ifaces/consumer.hd");
+        src.insert(
+            "src/main.hd",
+            &main.replace("dep.place", &format!("dep.{alias}")),
+        );
+        let host = hd_testkit::serial_host(&src, store);
+        let packages = Packages {
+            requires: vec![(alias.to_owned(), 1)],
+            deps: vec![Dependency {
+                name: "place".to_owned(),
+                identity: "/w/place".to_owned(),
+                sources: lib,
+                requires: Vec::new(),
+                fetched: false,
+            }],
+            ..Packages::default()
+        };
+        build_packages(&host, root, &packages, goal)
+    };
+
+    let full = library(false);
+    let store = MemoryStore::default();
+    let first = run(&store, &full, "alpha", "place", &Goal::Analyze);
+    assert!(!first.diags.has_errors(), "{}", first.render());
+    let built = |o: &Output| o.counters.ifaces_built.iter().any(|p| p == "place");
+    assert!(built(&first));
+    assert!(
+        first
+            .counters
+            .ifaces_built
+            .iter()
+            .any(|p| p == "place.extra"),
+        "{:?}",
+        first.counters.ifaces_built
+    );
+    let second =
+        |store: &dyn CacheStore, lib: &Library| run(store, lib, "beta", "other", &Goal::CheckTests);
+    let fresh = MemoryStore::default();
+    let cold = second(&fresh, &full);
+    assert!(!cold.diags.has_errors(), "{}", cold.render());
+    assert!(built(&cold));
+    let warm = second(&store, &full);
+    assert!(!built(&warm));
+    assert_eq!(warm.ifaces, cold.ifaces);
+    assert_eq!(warm.render(), cold.render());
+    for (kind, key) in fresh.drain_new() {
+        if kind == EntryKind::Depfiles {
+            assert!(fresh.get(kind, &key) == store.get(kind, &key), "{key:?}");
+        }
+    }
+
+    let changed = second(&store, &library(true));
+    assert!(built(&changed));
+    assert!(changed.diags.has_errors());
+    let restored = second(&store, &full);
+    assert_eq!(restored.render(), cold.render());
+    assert_eq!(restored.ifaces, cold.ifaces);
+    assert!(
+        !restored
+            .counters
+            .ifaces_built
+            .iter()
+            .any(|p| p == "place.extra")
+    );
+
+    let shared = SingleFlight::new(MemoryStore::default(), &[EntryKind::Graph]);
+    std::thread::scope(|scope| {
+        let other = scope.spawn(|| second(&shared.run(), &full));
+        let a = run(&shared.run(), &full, "alpha", "place", &Goal::Analyze);
+        let b = other
+            .join()
+            .unwrap_or_else(|error| std::panic::resume_unwind(error));
+        assert_eq!(a.ifaces, first.ifaces);
+        assert_eq!(b.ifaces, cold.ifaces);
+        assert_ne!(built(&a), built(&b));
+    });
+}

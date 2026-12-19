@@ -3611,8 +3611,8 @@ fn build_packages_inner(
         key.hash(hosts);
         package_key = key.finish();
     }
-    // Checking and building share canonical interface storage. Test-role
-    // records stay separate; every row still verifies its own query key.
+    // Root and module records distinguish the test role. Dependency
+    // units use the library across roots and roles (Rows::new).
     let kind = {
         let mut k = hd_base::StableHasher::new("rows-kind");
         k.u8(u8::from(matches!(

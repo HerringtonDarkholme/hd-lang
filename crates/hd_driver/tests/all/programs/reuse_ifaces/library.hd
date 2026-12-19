@@ -1,0 +1,4 @@
+pub use self.extra.{helper}
+
+pub fn from_inside() -> string:
+    "library"
