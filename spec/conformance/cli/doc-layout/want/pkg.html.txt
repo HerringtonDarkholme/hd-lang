@@ -61,10 +61,9 @@
 <section class="item">
 <h2 id="Show"><span class="kind trait">trait</span><a class="anchor" href="#Show"><code>Show</code></a></h2>
 <div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Show</span>:</code></pre>
-<details open><summary><span class="show">Show</span><span class="hide">Hide</span> 1 method</summary>
 <pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">show</span>(<span class="hl-literal">self</span>) -&gt; <span class="hl-type">string</span></code></pre>
-</details></div>
+</div>
 <div class="method-tools"><h3>Implementations <span>1</span></h3>
 <input hidden type="search" placeholder="Filter methods" aria-label="Filter methods of Show"></div>
 <p class="no-methods" role="status" hidden>No matching methods</p>
@@ -77,14 +76,13 @@
 <h2 id="Five"><span class="kind trait">trait</span><a class="anchor" href="#Five"><code>Five</code></a></h2>
 <div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Five</span>:
     <span class="hl-keyword">type</span> <span class="hl-type">Item</span></code></pre>
-<details open><summary><span class="show">Show</span><span class="hide">Hide</span> 4 methods</summary>
 <pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">second</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">fourth</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
 <pre><code class="language-hd"><span class="hl-comment">    # Provided methods</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">first</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">third</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
-</details></div>
+</div>
 </section>
 <section class="item">
 <h2 id="Six"><span class="kind trait">trait</span><a class="anchor" href="#Six"><code>Six</code></a></h2>
