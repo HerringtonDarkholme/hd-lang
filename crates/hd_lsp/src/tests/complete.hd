@@ -1,0 +1,14 @@
+use pkg.shapes
+
+struct P:
+    ## Across.
+    x: i64
+
+impl P:
+    fn twice(self) -> i64:
+        self.x * 2
+
+fn main():
+    let p = P { x: 1 }
+    let count = 3
+    println(p.twice().to_string())

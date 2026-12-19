@@ -42,6 +42,9 @@ pub struct BodyFork<'a> {
     fuel: u64,
     verify_tir: bool,
     collect_source_facts: bool,
+    /// The completion probe the facts carry into each forked context,
+    /// and whether they keep the facts of bodies with errors.
+    probe: (Option<hd_base::NodeIdx>, bool),
 }
 
 // Every thread reads the one copy; `BodyLeft` comes back from them.
@@ -90,6 +93,10 @@ impl<'a> BodyCx<'a> {
             fuel: self.fuel,
             verify_tir: self.verify_tir,
             collect_source_facts: self.source_facts.is_some(),
+            probe: self.source_facts.as_ref().map_or((None, false), |f| {
+                let f = f.borrow();
+                (f.probe, f.with_errors)
+            }),
         }
     }
 
@@ -155,7 +162,13 @@ impl<'a> BodyFork<'a> {
             init: RefCell::new(self.init.fork()),
             results: RefCell::new(self.results.fork()),
             dbg_refs: RefCell::default(),
-            source_facts: self.collect_source_facts.then(RefCell::default),
+            source_facts: self.collect_source_facts.then(|| {
+                RefCell::new(crate::comparison::SourceFacts {
+                    probe: self.probe.0,
+                    with_errors: self.probe.1,
+                    ..Default::default()
+                })
+            }),
             locals: self.locals,
             enclosing: std::cell::OnceCell::new(),
             instantiations: RefCell::default(),

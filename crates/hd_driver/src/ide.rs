@@ -8,6 +8,7 @@
 //!
 //! [`Packages::query`]: crate::Packages::query
 
+use hd_base::SliceSort as _;
 use hd_base::{DefId, NodeIdx};
 use hd_intern::PathKind;
 use hd_resolve::show_ty_full;
@@ -22,6 +23,31 @@ use crate::{Run, body_index};
 pub struct Query {
     pub file: String,
     pub offset: u32,
+    /// Ask for the names that may be written at the offset
+    /// ([`crate::Output::completion`]) instead of what the name there
+    /// refers to. The queried module is checked again, with the
+    /// receiver of a `.` before the offset probed.
+    pub completion: bool,
+}
+
+/// A name a completion offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub name: String,
+    pub kind: Kind,
+    /// A field's type; `None` for the rest.
+    pub detail: Option<String>,
+}
+
+/// Where the queried offset is, for a completion.
+enum Context {
+    /// After `.`: the members of the receiver, a module's items for a
+    /// module name, else what the checker probed.
+    Member { receiver: NodeIdx },
+    /// In a `use` path: the modules after the written prefix.
+    UsePath { prefix: String },
+    /// Anywhere else: the names in scope.
+    Scope,
 }
 
 /// What a name refers to.
@@ -67,6 +93,268 @@ struct Hit {
 }
 
 impl Run<'_> {
+    /// Whether module `m` is checked again for a completion query, with
+    /// its facts kept: the queried module, when the query is one.
+    pub(crate) fn probing(&self, m: usize) -> bool {
+        self.query.as_ref().is_some_and(|q| q.completion) && self.queried(m)
+    }
+
+    /// The receiver node the checker probes in module `m`, for a
+    /// completion after `.`.
+    pub(crate) fn probe_node(&self, m: usize) -> Option<NodeIdx> {
+        match self.context(m)? {
+            Context::Member { receiver } => Some(receiver),
+            _ => None,
+        }
+    }
+
+    /// The completion context at the query's offset in module `m`: what
+    /// precedes the identifier being written there, if any.
+    fn context(&self, m: usize) -> Option<Context> {
+        let q = self.query.as_ref()?;
+        let src = self.src(m);
+        let tokens = &src.parse.tokens;
+        // The first token at or after the offset, unless the offset ends
+        // an identifier being written, which counts as before it.
+        let mut at = tokens.start.partition_point(|&s| s < q.offset);
+        if let Some(t) = at.checked_sub(1)
+            && tokens.kind[t] == TokenKind::Ident
+            && tokens.end[t] >= q.offset
+        {
+            at = t;
+        }
+        let line_start = src.text[..q.offset as usize]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
+        let line = src.text[line_start..q.offset as usize].trim_start();
+        let line = line.strip_prefix("pub ").unwrap_or(line);
+        if let Some(path) = line.strip_prefix("use ")
+            && path
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        {
+            return Some(Context::UsePath {
+                prefix: path.rsplit_once('.').map_or_default(|(p, _)| p.to_owned()),
+            });
+        }
+        let dot = at
+            .checked_sub(1)
+            .filter(|&d| tokens.kind[d] == TokenKind::Dot);
+        let Some(dot) = dot else {
+            return Some(Context::Scope);
+        };
+        // The field expression whose `.` that is: its receiver is its
+        // first child.
+        let field = src.root().descendants().find(|n| {
+            n.kind() == hd_syntax::SyntaxKind::FieldExpr
+                && n.direct_tokens().any(|t| t.idx() == dot)
+        })?;
+        let receiver = field.children().next()?;
+        Some(Context::Member {
+            receiver: receiver.index(),
+        })
+    }
+
+    /// Answers a completion query: the names that may be written at the
+    /// offset. Cost: the queried module's check with its facts kept, as
+    /// the driver runs it on a miss, then one pass over the candidates.
+    pub(crate) fn completion(&self) -> Option<Vec<Candidate>> {
+        let q = self.query.as_ref().filter(|q| q.completion)?;
+        let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
+        let names = self.names();
+        let mut out: Vec<Candidate> = match self.context(m)? {
+            Context::UsePath { prefix } => self.module_paths(&prefix),
+            Context::Member { receiver } => {
+                let src = self.src(m);
+                let node = src.parse.tree.node(receiver);
+                let module = (node.kind() == hd_syntax::SyntaxKind::NameExpr)
+                    .then(|| {
+                        let text = src
+                            .text
+                            .get(src.span(node).lo as usize..src.span(node).hi as usize)?;
+                        let scope = self
+                            .lower_module(m, &mut hd_diag::DiagBuf::default())?
+                            .scope
+                            .named(&names);
+                        scope.into_iter().find_map(|(n, b)| match b {
+                            hd_resolve::Named::Module(path) if n == text => Some(path),
+                            _ => None,
+                        })
+                    })
+                    .flatten();
+                match module {
+                    Some(path) => self.module_items(&path),
+                    None => self
+                        .probed
+                        .get()
+                        .into_iter()
+                        .flatten()
+                        .map(|mb| Candidate {
+                            name: mb.name.clone(),
+                            kind: if mb.method { Kind::Method } else { Kind::Field },
+                            detail: (!mb.detail.is_empty()).then(|| mb.detail.clone()),
+                        })
+                        .collect(),
+                }
+            }
+            Context::Scope => self.scope_names(m, q.offset),
+        };
+        // Each name once, a local before the item it shadows; a field
+        // and a method may share a name (names.member.shared-name).
+        out.sort_stable_by(|a, b| {
+            a.name
+                .cmp(&b.name)
+                .then((b.kind == Kind::Local).cmp(&(a.kind == Kind::Local)))
+        });
+        out.dedup_by(|later, kept| {
+            later.name == kept.name
+                && !matches!(
+                    (later.kind, kept.kind),
+                    (Kind::Field, Kind::Method) | (Kind::Method, Kind::Field)
+                )
+        });
+        Some(out)
+    }
+
+    /// The modules a `use` path names after `prefix`: each module's next
+    /// segment, the root package's written as `pkg`, std's from its
+    /// sources.
+    fn module_paths(&self, prefix: &str) -> Vec<Candidate> {
+        let root = self
+            .table
+            .modules
+            .iter()
+            .find(|x| x.package == 0)
+            .map(|x| x.path.split('.').next().unwrap_or_default().to_owned());
+        let mut paths: Vec<String> = self
+            .table
+            .modules
+            .iter()
+            .filter_map(|x| match (&root, x.package) {
+                (Some(root), 0) => Some(format!("pkg{}", x.path.strip_prefix(root.as_str())?)),
+                _ => Some(x.path.clone()),
+            })
+            .collect();
+        paths.extend(
+            hd_project::SourceSet::list(self.host.std)
+                .into_iter()
+                .filter_map(|e| {
+                    let stem = e.path.strip_suffix(".hd")?;
+                    Some(format!("std.{}", stem.replace('/', ".")))
+                }),
+        );
+        let lead = if prefix.is_empty() {
+            String::new()
+        } else {
+            format!("{prefix}.")
+        };
+        paths
+            .iter()
+            .filter_map(|p| {
+                let rest = p.strip_prefix(lead.as_str())?;
+                let next = rest.split('.').next()?;
+                (!next.is_empty()).then(|| Candidate {
+                    name: next.to_owned(),
+                    kind: Kind::Module,
+                    detail: None,
+                })
+            })
+            .collect()
+    }
+
+    /// The public items of the module at `path`, as `module.` offers them.
+    fn module_items(&self, path: &str) -> Vec<Candidate> {
+        let Some(m) = self.table.modules.iter().position(|x| x.path == path) else {
+            return Vec::new();
+        };
+        let names = self.names();
+        self.lower_module(m, &mut hd_diag::DiagBuf::default())
+            .map_or_default(|lowered| {
+                lowered
+                    .items
+                    .iter()
+                    .filter(|it| it.public)
+                    .map(|it| Candidate {
+                        name: names.text(it.name).to_owned(),
+                        kind: Kind::Item,
+                        detail: None,
+                    })
+                    .collect()
+            })
+    }
+
+    /// The names in scope at `offset` of module `m`: the module's items,
+    /// its `use` names and the prelude, and the locals whose binding
+    /// comes before the offset in a block that holds it.
+    fn scope_names(&self, m: usize, offset: u32) -> Vec<Candidate> {
+        let names = self.names();
+        let mut out: Vec<Candidate> = self
+            .lower_module(m, &mut hd_diag::DiagBuf::default())
+            .map_or_default(|lowered| {
+                lowered
+                    .scope
+                    .named(&names)
+                    .into_iter()
+                    .map(|(name, bound)| Candidate {
+                        name,
+                        kind: match bound {
+                            hd_resolve::Named::Item { .. } => Kind::Item,
+                            hd_resolve::Named::Module(_) => Kind::Module,
+                        },
+                        detail: None,
+                    })
+                    .collect()
+            });
+        let src = self.src(m);
+        let tree = &src.parse.tree;
+        let tokens = &src.parse.tokens;
+        for b in self.bindings.get().into_iter().flatten() {
+            let node = tree.node(b.name);
+            let span = src.span(node);
+            if span.lo >= offset {
+                continue;
+            }
+            // Visible from the binding to the end of its enclosing block,
+            // or of the function or closure its parameter list opens.
+            let mut up = tree.parent(b.node);
+            let visible = loop {
+                let Some(p) = up else { break false };
+                let kind = tree.kind(p);
+                if matches!(
+                    kind,
+                    hd_syntax::SyntaxKind::Block
+                        | hd_syntax::SyntaxKind::FnDecl
+                        | hd_syntax::SyntaxKind::ClosureExpr
+                        | hd_syntax::SyntaxKind::MatchArm
+                        | hd_syntax::SyntaxKind::ForExpr
+                ) {
+                    let s = src.span(tree.node(p));
+                    break s.lo <= offset && offset <= s.hi;
+                }
+                up = tree.parent(p);
+            };
+            // The binding's name: the first identifier of its syntax.
+            let (first, last) = (node.first_token().idx(), node.last_token().idx());
+            let Some(name) = (first..=last)
+                .find(|&t| tokens.kind[t] == TokenKind::Ident)
+                .and_then(|t| {
+                    src.text
+                        .get(tokens.start[t] as usize..tokens.end[t] as usize)
+                })
+            else {
+                continue;
+            };
+            if visible && !name.is_empty() {
+                out.push(Candidate {
+                    name: name.to_owned(),
+                    kind: Kind::Local,
+                    detail: None,
+                });
+            }
+        }
+        out
+    }
+
     /// Whether module `m` is the queried one, so its `check` entry is read
     /// whole.
     pub(crate) fn queried(&self, m: usize) -> bool {
@@ -81,7 +369,7 @@ impl Run<'_> {
     /// or one resolution of its scope when no body reads the name; nothing
     /// for a run with no query.
     pub(crate) fn reference(&self) -> Option<Reference> {
-        let q = self.query.as_ref()?;
+        let q = self.query.as_ref().filter(|q| !q.completion)?;
         let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
         let src = self.src(m);
         let tokens = &src.parse.tokens;

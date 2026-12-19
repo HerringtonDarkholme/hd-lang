@@ -693,6 +693,9 @@ pub struct Output {
     pub scopes: Vec<(String, Vec<(String, hd_resolve::Named)>)>,
     /// With [`Packages::query`], what the name there refers to.
     pub reference: Option<ide::Reference>,
+    /// With a completion [`Packages::query`], the names that may be
+    /// written there.
+    pub completion: Option<Vec<ide::Candidate>>,
     /// Readable TIR of the bodies a `Host::render_tir` named, by item path.
     pub tir_text: std::collections::BTreeMap<String, String>,
     /// The bodies a `Host::render_tir` named that collection read, after
@@ -2120,6 +2123,10 @@ struct Run<'a> {
     check_output: CheckOutput,
     /// [`Packages::query`].
     query: Option<ide::Query>,
+    /// For a completion query, the members of the probed receiver's type
+    /// and the queried module's bindings, from its fresh check.
+    probed: OnceLock<Vec<hd_check::comparison::Member>>,
+    bindings: OnceLock<Vec<hd_check::comparison::Binding>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -3798,6 +3805,8 @@ fn build_packages_inner(
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
         query: packages.query.clone(),
+        probed: OnceLock::new(),
+        bindings: OnceLock::new(),
         check_scope: OnceLock::new(),
         language_units: OnceLock::new(),
         language_context: OnceLock::new(),
@@ -4161,6 +4170,7 @@ fn run_output(
         },
         scopes,
         reference: run.reference(),
+        completion: run.completion(),
         tir_text: std::mem::take(&mut *lock(&run.tir_text)),
         own_text: std::mem::take(&mut *lock(&run.own_text)),
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
@@ -4299,6 +4309,7 @@ fn stored_output(
         doc_pages: Vec::new(),
         scopes: Vec::new(),
         reference: None,
+        completion: None,
         tir_text: std::collections::BTreeMap::new(),
         own_text: std::collections::BTreeMap::new(),
         fixture_notes: Vec::new(),
@@ -8195,16 +8206,18 @@ impl Run<'_> {
         };
         let analysis_missing = cached_analysis.is_none() && self.lint_runs(mi);
         // Only a fresh check makes a rendered body's text.
-        let (cached, _owed) = if !parses || analysis_missing || self.renders_module(mi) {
-            (None, None)
-        } else if let Some(sections) = row {
-            (Some((sections, CheckInput::Row)), None)
-        } else {
-            match self.lookup_owed(EntryKind::Check, key) {
-                Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
-                Err(owed) => (None, Some(owed)),
-            }
-        };
+        // A completion checks the queried module again, its facts kept.
+        let (cached, _owed) =
+            if !parses || analysis_missing || self.renders_module(mi) || self.probing(mi) {
+                (None, None)
+            } else if let Some(sections) = row {
+                (Some((sections, CheckInput::Row)), None)
+            } else {
+                match self.lookup_owed(EntryKind::Check, key) {
+                    Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
+                    Err(owed) => (None, Some(owed)),
+                }
+            };
         if let Some((sections, entry)) = cached {
             if let Some(findings) = cached_analysis {
                 self.lint_keep(mi, findings);
@@ -8598,9 +8611,13 @@ impl Run<'_> {
             )),
             results: std::cell::RefCell::default(),
             dbg_refs: std::cell::RefCell::default(),
-            source_facts: self
-                .collect_checked_facts(m)
-                .then(std::cell::RefCell::default),
+            source_facts: (self.collect_checked_facts(m) || self.probing(m)).then(|| {
+                std::cell::RefCell::new(hd_check::comparison::SourceFacts {
+                    probe: self.probe_node(m),
+                    with_errors: self.probing(m),
+                    ..Default::default()
+                })
+            }),
             locals: &locals,
             enclosing: std::cell::OnceCell::new(),
             instantiations: std::cell::RefCell::default(),
@@ -9177,6 +9194,13 @@ impl Run<'_> {
         }
         if failed.is_none() {
             derived = self.opt_ins(m, &cx, &heads, &impls, &mut diags);
+        }
+        if self.probing(m)
+            && let Some(facts) = &cx.source_facts
+        {
+            let mut facts = facts.borrow_mut();
+            let _ = self.probed.set(std::mem::take(&mut facts.members));
+            let _ = self.bindings.set(std::mem::take(&mut facts.bindings));
         }
         if let Some(e) = failed {
             // The module's other reports stand beside the stop.

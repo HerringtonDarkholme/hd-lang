@@ -3,4 +3,4 @@
 run: hd lsp
 lsp-session: session.jsonl
 exit: 0
-stdout-json: [{"result":{"capabilities":{"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-8","textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"result":{"contents":{"kind":"markdown","value":"```hd\nlet s: string\n```"},"range":{"end":{"character":13,"line":2},"start":{"character":12,"line":2}}},"id":2},{"result":{"range":{"end":{"character":9,"line":1},"start":{"character":8,"line":1}},"uri":"${ROOT}/alone.hd"},"id":3},{"result":null,"id":4}]
+stdout-json: [{"result":{"capabilities":{"completionProvider":{"triggerCharacters":["."]},"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-8","textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"result":{"contents":{"kind":"markdown","value":"```hd\nlet s: string\n```"},"range":{"end":{"character":13,"line":2},"start":{"character":12,"line":2}}},"id":2},{"result":{"range":{"end":{"character":9,"line":1},"start":{"character":8,"line":1}},"uri":"${ROOT}/alone.hd"},"id":3},{"result":null,"id":4}]

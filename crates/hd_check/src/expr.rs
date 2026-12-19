@@ -235,6 +235,14 @@ impl Ck<'_, '_> {
         // A projection whose base inference has since fixed (a generic
         // call's `S::Item`) is used by its normal form.
         let t = self.norm_ty(t);
+        if self
+            .cx
+            .source_facts
+            .as_ref()
+            .is_some_and(|f| f.borrow().probe == Some(n.index()))
+        {
+            self.probe_members(t);
+        }
         // A malformed declaration may already have reported its error in
         // another header. Its field/value keeps that error, including one
         // nested inside a type argument, rather than starting fresh inference
@@ -253,6 +261,52 @@ impl Ck<'_, '_> {
                 .set_value(r, Some(cause), self.open_trials != 0);
         }
         Ok((r, t))
+    }
+
+    /// Records the members of the completion probe's type `t`: the fields
+    /// this module sees, through references, and the methods a receiver
+    /// of it may call, as the "did you mean" hints find and test them.
+    /// Cost: the type's fields, and one rolled-back method lookup per
+    /// distinct method name its head may reach, once per completion.
+    fn probe_members(&mut self, t: Ty) {
+        let pool = self.pool();
+        let mut t = self.resolved(t);
+        while let Some((inner, _)) = self.ref_of(t) {
+            t = self.infer.resolve(pool, inner);
+        }
+        let mut members = Vec::new();
+        if let Some((def, _)) = pool.adt(t)
+            && let Some(item) = self.cx.lookup.item(def)
+            && let ItemData::Struct(fields, _) | ItemData::Enum { shared: fields, .. } = &item.data
+        {
+            for f in fields {
+                if self.member_visible(def, f.public || f.embedded) {
+                    members.push(crate::comparison::Member {
+                        name: self.cx.names.text(f.name).to_owned(),
+                        method: false,
+                        detail: self.show(f.ty),
+                    });
+                }
+            }
+        }
+        let mut methods: Vec<String> = self
+            .receiver_method_names(t)
+            .into_iter()
+            .map(|m| self.cx.names.text(m).to_owned())
+            .collect();
+        hd_base::SliceSort::sort_stable(&mut methods[..]);
+        methods.dedup();
+        // The names are those of every impl and trait the receiver's head
+        // may reach; a call keeps only those its lookup resolves here.
+        methods.retain(|m| self.method_applies(t, m));
+        members.extend(methods.into_iter().map(|name| crate::comparison::Member {
+            name,
+            method: true,
+            detail: String::new(),
+        }));
+        if let Some(facts) = &self.cx.source_facts {
+            facts.borrow_mut().members = members;
+        }
     }
 
     fn expr_node(&mut self, n: NodeRef<'_>, want: Option<Ty>) -> StageResult<(Ref, Ty)> {

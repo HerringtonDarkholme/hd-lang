@@ -537,3 +537,4 @@ lsp-single-file	cli.lsp.project,cli.lsp.position,cli.lsp.documents,cli.lsp.hover
 lsp-project-error	cli.lsp.project.error
 lsp-call-package	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
 lsp-call-single-file	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
+lsp-completion	cli.lsp.completion,cli.lsp.documents,cli.lsp.lifecycle.capabilities

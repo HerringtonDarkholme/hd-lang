@@ -5856,7 +5856,7 @@ impl Ck<'_, '_> {
     }
 
     /// Whether `bare` has a method `candidate` here, tried and rolled back.
-    fn method_applies(&mut self, bare: Ty, candidate: &str) -> bool {
+    pub(crate) fn method_applies(&mut self, bare: Ty, candidate: &str) -> bool {
         let checkpoint = self.checkpoint();
         let memo = std::mem::take(&mut self.memo);
         let fuel = std::mem::replace(&mut self.fuel, hd_base::Fuel::new(4096));
@@ -5958,7 +5958,7 @@ impl Ck<'_, '_> {
     /// failing call costs the receiver's methods, not every method name of
     /// the program (#1933). Ruled out: another head that reads rows of
     /// every key, as in [`Self::unavailable_traits_of`].
-    fn receiver_method_names(&mut self, t: Ty) -> Vec<Symbol> {
+    pub(crate) fn receiver_method_names(&mut self, t: Ty) -> Vec<Symbol> {
         let pool = self.pool();
         let mut names = Vec::new();
         self.method_index()
