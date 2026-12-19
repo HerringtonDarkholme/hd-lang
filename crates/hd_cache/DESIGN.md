@@ -787,7 +787,9 @@ It works as follows.
   item or a hidden result, an entry module, a module with test bodies.
   These facts are functions of the check key, so a row never stands for
   a module whose entry the run needs; and an evicted entry is an ordinary
-  miss. As rustc keeps a fingerprint per node of the previous dep graph
+  miss. A caller that asks for diagnostics only (`hd check`,
+  `CheckOutput::Diagnostics`) keeps no whole entry in memory for a freshly
+  checked module that gets a row; the default also keeps it for positions. As rustc keeps a fingerprint per node of the previous dep graph
   (`SerializedDepGraph`) and loads a node's result from the on-disk cache
   only when asked (`OnDiskCache::try_load_query_value`), but without
   rustc's end-of-session promotion of every green result

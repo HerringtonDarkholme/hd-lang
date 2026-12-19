@@ -9,8 +9,9 @@ tree and manifest to `$HD_HOME/std/<hash>/` (`~/.hd` by default) at build
 time; that `hd` reads it when `HD_STD` is unset and no `lib/std` sits beside it.
 
 The native manifest stores precomputed content hashes and the existing
-lexical `FileSkim` facts. Loading decodes it without rehashing source files;
-only needed source text is read, once per file per process. These facts are
+lexical `FileSkim` facts. Loading reads it without rehashing source files;
+a file's skim is decoded when a check first asks for it, and only needed
+source text is read, once per file per process. These facts are
 not checked interfaces. Std interfaces and checked bodies still use the
 ordinary compiler cache.
 
