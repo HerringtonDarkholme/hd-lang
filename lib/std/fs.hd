@@ -1,10 +1,12 @@
 ## Read and write files and directories.
 ##
 ## Use `std.fs` when a program reads a config file, writes a report, lists a
-## directory or moves files around. A function that reads needs `FsRead` in
-## its row, and one that writes needs `FsWrite`. A program run by `hd` gets the
-## real file system. In a test, install `MemoryFs`, an in-memory file system, so nothing
-## touches the disk.
+## directory or moves files around. A function that reads needs [`FsRead`] in its
+## row, and one that writes needs [`FsWrite`]. A program run by `hd` gets the
+## real file system. In a test, install [`MemoryFs`], an in-memory file system,
+## so nothing touches the disk.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, write_text}
@@ -21,12 +23,13 @@
 ##     assert_equal(bump!(Path("visits.txt")), .Ok(2))
 ## ```
 ##
-## Where to start:
-## - **Whole files:** `read_text`, `write_text`, `append_text`, `read_bytes`, `write_bytes`.
-## - **Replace a file safely:** `write_atomic`, so a crash never leaves half a file.
-## - **Directories:** `list_dir`, `walk`, `glob`, `create_dir_all`, `remove_dir_all`.
-## - **Large files, or reading in pieces:** `open` a `File`, or `create` a `FileWriter`.
-## - **Scratch space:** `temp_dir` and `temp_file`, removed when closed.
+## # Where to start
+##
+## - **Whole files:** [`read_text`], [`write_text`], [`append_text`], [`read_bytes`], [`write_bytes`].
+## - **Replace a file safely:** [`write_atomic`], so a crash never leaves half a file.
+## - **Directories:** [`list_dir`], [`walk`], [`glob`], [`create_dir_all`], [`remove_dir_all`].
+## - **Large files, or reading in pieces:** [`open`] a [`File`], or [`create`] a [`FileWriter`].
+## - **Scratch space:** [`temp_dir`] and [`temp_file`], removed when closed.
 ## - **Tests:** `MemoryFs`.
 
 # std.fs: the host capability traits `FsRead` and `FsWrite`, `FsError`,
@@ -56,8 +59,10 @@ use std.time.Timestamp
 ## with `?`. `NotFound`, `PermissionDenied`, `NotGranted`, `AlreadyExists`,
 ## `NotADirectory` and `IsADirectory` carry the path that failed. `InvalidUtf8`
 ## means a text read met bytes that are not UTF-8; read the file with
-## `read_bytes` instead. `NotGranted` means the program was not given access
-## to that path. `Other` carries a message for anything else.
+## [`read_bytes`] instead. `NotGranted` means the program was not given access to
+## that path. `Other` carries a message for anything else.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, MemoryFs, read_text}
@@ -93,11 +98,14 @@ pub enum FsError:
     @error("$message")
     Other(message: string)
 
-## What kind of thing an `Entry` is: a regular `File`, a `Directory`, a `Symlink`, or a special file such as a `Fifo` or `Socket`.
+## What kind of thing an [`Entry`] is: a regular [`File`], a `Directory`, a
+## `Symlink`, or a special file such as a `Fifo` or `Socket`.
 ##
 ## Check it before treating an entry as a file or descending into it. A symlink
-## shows up as `Symlink` only from `lstat`, `list_dir` and `walk`; `stat`
+## shows up as `Symlink` only from [`lstat`], [`list_dir`] and [`walk`]; [`stat`]
 ## follows it and reports the kind of its target.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{EntryKind, FsRead, FsWrite, MemoryFs, create_dir_all, stat, write_text}
@@ -128,7 +136,7 @@ pub enum EntryKind:
 ## An opaque file identity that two entries share when they are the same file, such as hard links to one file.
 ##
 ## Compare or hash it; its contents carry no meaning. It is absent from an
-## `Entry` when the provider cannot report one.
+## [`Entry`] when the provider cannot report one.
 @derive(Eq, Hash, Deserialize)
 pub struct FileId:
     volume: u64
@@ -140,11 +148,14 @@ impl Debug for FileId:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.write("FileId(${self.volume}:${self.index})")
 
-## What the file system knows about one path: its kind, size, name and, when the provider reports them, times and permissions.
+## What the file system knows about one path: its kind, size, name and, when
+## the provider reports them, times and permissions.
 ##
-## `stat`, `lstat`, `list_dir`, `walk` and `File.metadata` return entries. Use
+## [`stat`], [`lstat`], [`list_dir`], [`walk`] and [`File.metadata`] return entries. Use
 ## `name` for the last path component and `path` for the full path. The fields
 ## after `size` are optional because not every provider can report them.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, stat, write_text}
@@ -188,10 +199,12 @@ pub struct Entry:
 
 ## The capability to read the file system.
 ##
-## A function that reads files, lists directories or looks up metadata
-## declares `$ FsRead`. Most code calls the free functions in this module, such
-## as `read_text`, which use the installed provider. Implement the trait only to
+## A function that reads files, lists directories or looks up metadata declares
+## `$ FsRead`. Most code calls the free functions in this module, such as
+## [`read_text`], which use the installed provider. Implement the trait only to
 ## provide a different file system.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, read_text, write_text}
@@ -245,7 +258,7 @@ pub trait FsRead:
 # read on Windows and Node (r-std-fs.open.read-at).
 ## A set of timestamps to change on a file; any time you leave unset stays as it is.
 ##
-## Build it with `FileTimes::new()` and pass it to `File.set_times`.
+## Build it with `FileTimes::new()` and pass it to [`File.set_times`].
 @derive(Debug, Serialize)
 pub struct FileTimes:
     accessed: Timestamp? = .None
@@ -264,12 +277,14 @@ impl FileTimes:
 
 ## An open file that you read, write and seek in pieces.
 ##
-## Get one from `open` for reading, or from `OpenOptions` for writing. Use a
+## Get one from [`open`] for reading, or from [`OpenOptions`] for writing. Use a
 ## `File` for large files, for files you read as they arrive, or when you need
-## to seek. For a small file, `read_text` and `write_text` are simpler. Bind
+## to seek. For a small file, [`read_text`] and [`write_text`] are simpler. Bind
 ## the file with `using!` so it is closed when the scope ends. Which of reading
 ## and writing works depends on how it was opened; the wrong one returns an
-## `IoError`, and every call after closing returns `IoError.Closed`.
+## [`IoError`], and every call after closing returns `IoError.Closed`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, open, write_text}
@@ -293,9 +308,12 @@ pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
     fn host_handle(&self) -> u64?:
         .None
 
-    ## Cuts the file to `length` bytes, or extends it with zero bytes, and leaves the cursor where it is.
+    ## Cuts the file to `length` bytes, or extends it with zero bytes, and
+    ## leaves the cursor where it is.
     ##
     ## The file must be open for writing.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.fs.{FsRead, FsWrite, MemoryFs, OpenOptions, read_text, write_text}
@@ -316,17 +334,19 @@ pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
     ## Waits until the file's data and metadata have reached the storage device.
     ##
     ## Call it before you report a write as saved. For replacing a whole file,
-    ## `write_atomic` is simpler.
+    ## [`write_atomic`] is simpler.
     fn sync_all!(&mut self) -> Result[void, IoError]
 
     ## Waits until the file's data has reached the storage device, without waiting for metadata such as the modification time.
     ##
-    ## Faster than `sync_all` when only the content must survive a crash.
+    ## Faster than [`File.sync_all`] when only the content must survive a crash.
     fn sync_data!(&mut self) -> Result[void, IoError]
 
-    ## Returns the `Entry` for this open file, with its current size.
+    ## Returns the [`Entry`] for this open file, with its current size.
     ##
     ## Use it to learn the length before reading, without a second path lookup.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.fs.{FsRead, FsWrite, MemoryFs, open, write_text}
@@ -452,13 +472,19 @@ impl File for MemoryFile:
     fn sync_data!(&mut self) -> Result[void, IoError]:
         self.sync_all!()
 
-## Opens the file at `path` for reading and returns a `File` you read in pieces.
+## Opens the file at `path` for reading and returns a [`File`] you read in
+## pieces.
 ##
 ## Use it for large files, for reading part of a file, or for seeking. For a
-## small file, `read_text` is simpler. To write, use `OpenOptions` or
-## `create`. A missing file is `.Err(.NotFound(path))`, and a directory is
-## `.Err(.IsADirectory(path))`. Bind the result with `using!` so the file is
-## closed.
+## small file, [`read_text`] is simpler. To write, use [`OpenOptions`] or [`create`].
+## Bind the result with `using!` so the file is closed.
+##
+## # Errors
+##
+## A missing file is `.Err(.NotFound(path))`, and a directory is
+## `.Err(.IsADirectory(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, open, write_text}
@@ -478,13 +504,16 @@ impl File for MemoryFile:
 pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead:
     $.use(FsRead).open!(path)
 
-## A description of how to open a file: for reading, writing or appending, and whether to create or empty it.
+## A description of how to open a file: for reading, writing or appending, and
+## whether to create or empty it.
 ##
-## Use it when `open` (read only) and `create` (new or emptied, write only) do
+## Use it when [`open`] (read only) and [`create`] (new or emptied, write only) do
 ## not fit: appending to a log, updating part of a file, or creating a file
 ## only when it does not exist yet. Start with `OpenOptions::new()`, switch on
 ## what you need, then call `open`. Every flag starts off, and you must turn on
-## `read`, `write` or `append`.
+## [`OpenOptions.read`], [`OpenOptions.write`] or [`OpenOptions.append`].
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, OpenOptions, read_text, write_text}
@@ -513,7 +542,7 @@ pub struct OpenOptions:
 impl OpenOptions:
     ## Returns options with every flag off.
     ##
-    ## Turn on at least one of `read`, `write` or `append` before calling `open`.
+    ## Turn on at least one of [`OpenOptions.read`], [`OpenOptions.write`] or [`OpenOptions.append`] before calling [`open`].
     pub fn new() -> *mut OpenOptions:
         # Boxed so builder calls mutate and return the same options object.
         box(OpenOptions {})
@@ -537,23 +566,26 @@ impl OpenOptions:
 
     ## Empties an existing file when it is opened; returns the options so calls chain.
     ##
-    ## It needs `write` or `append`, and with `append` it also needs `create_new`.
-    ## Otherwise `open` fails with `.Err(.Other(..))`.
+    ## It needs [`OpenOptions.write`] or [`OpenOptions.append`], and with `append` it also needs [`OpenOptions.create_new`].
+    ## Otherwise [`open`] fails with `.Err(.Other(..))`.
     pub fn truncate(*mut self, enabled: bool) -> *mut OpenOptions:
         self.truncate_file = enabled
         self
 
     ## Creates the file when it does not exist; returns the options so calls chain.
     ##
-    ## It needs `write` or `append`, or `open` fails with `.Err(.Other(..))`.
+    ## It needs [`OpenOptions.write`] or [`OpenOptions.append`], or [`open`] fails with `.Err(.Other(..))`.
     pub fn create(*mut self, enabled: bool) -> *mut OpenOptions:
         self.create_file = enabled
         self
 
-    ## Creates the file and fails with `.Err(.AlreadyExists(path))` when something is already there; returns the options so calls chain.
+    ## Creates the file and fails with `.Err(.AlreadyExists(path))` when
+    ## something is already there; returns the options so calls chain.
     ##
     ## Use it to claim a name, such as a lock file, without overwriting another
     ## program's file.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.fs.{FsError, FsWrite, MemoryFs, OpenOptions}
@@ -573,11 +605,14 @@ impl OpenOptions:
         self.create_new_file = enabled
         self
 
-    ## Opens the file at `path` as these options say and returns the `File`.
+    ## Opens the file at `path` as these options say and returns the [`File`].
     ##
-    ## It needs `FsWrite`, and `FsRead` too when the options include `read`.
+    ## It needs [`FsWrite`], and [`FsRead`] too when the options include [`OpenOptions.read`].
+    ##
+    ## # Errors
+    ##
     ## Options that make no sense together, such as no access at all, give
-    ## `.Err(.Other(..))`. A missing file without `create` is
+    ## `.Err(.Other(..))`. A missing file without [`create`] is
     ## `.Err(.NotFound(path))`.
     pub fn open!(self, path: Path) -> Result[*mut dyn File, FsError] $ FsWrite:
         $.use(FsWrite).open_options!(path, self)
@@ -595,12 +630,15 @@ impl OpenOptions:
             return .Err(.Other("append and truncate require create_new"))
         .Ok(())
 
-## The capability to change the file system: write, create, copy, move and remove files and directories.
+## The capability to change the file system: write, create, copy, move and
+## remove files and directories.
 ##
 ## A function that writes declares `$ FsWrite`, and a function that only reads
 ## cannot change anything. Most code calls the free functions in this module,
-## such as `write_text`. Implement the trait only to provide a different file
+## such as [`write_text`]. Implement the trait only to provide a different file
 ## system.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, read_text, write_text}
@@ -650,7 +688,7 @@ pub trait FsWrite:
 
 # A host file opened for writing is a host handle, as `File` is: each
 # method is one host call with the handle's number.
-## A file opened by `create` for writing in chunks.
+## A file opened by [`create`] for writing in chunks.
 ##
 ## Write bytes with `write!`, and bind it with `using!` so it is closed when the
 ## scope ends.
@@ -679,13 +717,19 @@ impl AsyncDisposable for PathWriter:
 
 impl FileWriter for PathWriter
 
-## Creates the file at `path`, or empties it if it exists, and opens it for writing in chunks.
+## Creates the file at `path`, or empties it if it exists, and opens it for
+## writing in chunks.
 ##
-## Use it to produce a large output a piece at a time, such as an export.
-## For one string or one byte list, `write_text` and `write_bytes` are
-## simpler. For a file that must never be seen half written, use
-## `write_atomic`. A missing parent directory is `.Err(.NotFound(path))`.
-## Bind the result with `using!` so the file is closed.
+## Use it to produce a large output a piece at a time, such as an export. For
+## one string or one byte list, [`write_text`] and [`write_bytes`] are simpler. For
+## a file that must never be seen half written, use [`write_atomic`]. Bind the
+## result with `using!` so the file is closed.
+##
+## # Errors
+##
+## A missing parent directory is `.Err(.NotFound(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, create, read_text}
@@ -710,12 +754,15 @@ pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite:
         # Boxed because the returned handle outlives this call.
         .None => .Ok(box(PathWriter { files: files, path: path, closed: false }))
 
-## A fresh temporary directory that is removed, with everything in it, when its `using!` scope ends.
+## A fresh temporary directory that is removed, with everything in it, when its
+## `using!` scope ends.
 ##
-## Use it as scratch space for a job: unpacking an archive, staging a build,
-## or a test that needs real files. Put files under `path`. Call `close` to
-## remove it at a chosen moment and learn whether removal failed, or `keep` to
-## leave it on disk.
+## Use it as scratch space for a job: unpacking an archive, staging a build, or
+## a test that needs real files. Put files under `path`. Call [`TempDir.close`] to remove
+## it at a chosen moment and learn whether removal failed, or [`TempDir.keep`] to leave
+## it on disk.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, temp_dir, write_text}
@@ -743,10 +790,13 @@ struct TempDirState:
     closed: bool = false
 
 impl TempDir:
-    ## Removes the directory and everything in it now, and returns the first error if removal failed.
+    ## Removes the directory and everything in it now, and returns the first
+    ## error if removal failed.
     ##
-    ## Closing twice is harmless. Use it instead of waiting for the scope to end
-    ## when you need to know the cleanup worked.
+    ## Closing twice is harmless. Use it instead of waiting for the scope to
+    ## end when you need to know the cleanup worked.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, stat, temp_dir}
@@ -768,9 +818,12 @@ impl TempDir:
         self.state.closed = true
         self.state.files.remove_temp_dir!(self.state.path)
 
-    ## Stops the cleanup and returns the directory's path, so the directory stays on disk.
+    ## Stops the cleanup and returns the directory's path, so the directory
+    ## stays on disk.
     ##
     ## Use it to keep the output of a failed run for inspection.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.fs.{FsRead, FsWrite, MemoryFs, stat, temp_dir}
@@ -792,11 +845,14 @@ impl AsyncDisposable for TempDir:
     fn dispose!(&mut self) -> void:
         _ := self.close!()
 
-## Creates a new empty directory in the system's temporary location and returns a `TempDir` that removes it when closed.
+## Creates a new empty directory in the system's temporary location and returns
+## a [`TempDir`] that removes it when closed.
 ##
 ## `prefix` starts the directory's name, so you can tell your scratch
 ## directories apart. Every call makes a different directory. For one file,
-## `temp_file` is shorter. Bind the result with `using!`.
+## [`temp_file`] is shorter. Bind the result with `using!`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, list_dir, temp_dir}
@@ -815,10 +871,13 @@ pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite:
     path := files.create_temp_dir!(prefix)?
     .Ok(TempDir { path: path, state: box(TempDirState { path: path, files: files }) })
 
-## A temporary file, open for reading and writing, that is closed and removed when its `using!` scope ends.
+## A temporary file, open for reading and writing, that is closed and removed
+## when its `using!` scope ends.
 ##
-## `path` names the file and `file` is the open `File`. Use it for scratch data
+## `path` names the file and `file` is the open [`File`]. Use it for scratch data
 ## that must not outlive the job.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, read_bytes, temp_file}
@@ -872,7 +931,7 @@ impl AsyncDisposable for TempFile:
     fn dispose!(&mut self) -> void:
         self.state.dispose!()
 
-## Creates a new empty temporary file, open for reading and writing, and returns it as a `TempFile`.
+## Creates a new empty temporary file, open for reading and writing, and returns it as a [`TempFile`].
 ##
 ## `prefix` starts the name of the directory that holds the file. The file and
 ## its directory are removed when the `TempFile` is closed.
@@ -891,9 +950,14 @@ pub fn temp_file!(prefix: string) -> Result[TempFile, FsError] $ FsWrite:
 ## Removes the directory at `path` and everything inside it.
 ##
 ## Use it to clear a build or cache directory. It removes a symlink inside the
-## tree without following it. A missing path is `.Err(.NotFound(path))`.
-## `remove_dir` deletes only an empty directory, which is the safer call when
-## you expect it to be empty. There is no undo.
+## tree without following it. [`remove_dir`] deletes only an empty directory,
+## which is the safer call when you expect it to be empty. There is no undo.
+##
+## # Errors
+##
+## A missing path is `.Err(.NotFound(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, remove_dir_all, stat, write_text}
@@ -918,9 +982,14 @@ pub fn remove_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
 ##
 ## Use it for files small enough to hold in memory: configuration, templates,
 ## fixtures. For a large file, or one you process line by line as it arrives,
-## `open` it and read it in pieces instead. A missing file is
-## `.Err(.NotFound(path))`, and a file that is not UTF-8 is
+## [`open`] it and read it in pieces instead.
+##
+## # Errors
+##
+## A missing file is `.Err(.NotFound(path))`, and a file that is not UTF-8 is
 ## `.Err(.InvalidUtf8(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, write_text}
@@ -940,13 +1009,19 @@ pub fn read_text!(path: Path) -> Result[string, FsError] $ FsRead:
 
 # Writes a file through the covering `FsWrite` provider
 # (spec/std/fs.md#r-std-fs.helper.write-text).
-## Writes `text` to the file at `path`, creating the file or replacing all of its content.
+## Writes `text` to the file at `path`, creating the file or replacing all of
+## its content.
 ##
 ## Use it for output you build as one string. To add to the end of a file, use
-## `append_text`. If a crash halfway through must never leave a partial file,
-## use `write_atomic`. A missing parent directory is
-## `.Err(.NotFound(path))`, and a directory at `path` is
-## `.Err(.IsADirectory(path))`.
+## [`append_text`]. If a crash halfway through must never leave a partial file,
+## use [`write_atomic`].
+##
+## # Errors
+##
+## A missing parent directory is `.Err(.NotFound(path))`, and a directory at
+## `path` is `.Err(.IsADirectory(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, write_text}
@@ -967,8 +1042,13 @@ pub fn write_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite:
 
 ## Copies the file at `from` to `to`, replacing any file already at `to`.
 ##
-## It copies one file. For a directory, use `copy_dir_all`. A missing source is
-## `.Err(.NotFound(from))`.
+## It copies one file. For a directory, use [`copy_dir_all`].
+##
+## # Errors
+##
+## A missing source is `.Err(.NotFound(from))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, copy, read_text, write_text}
@@ -987,9 +1067,9 @@ pub fn copy!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
     files := $.use(FsWrite)
     files.copy!(from, to)
 
-## Why `copy_dir_all` failed: a file system error, or a destination inside the tree being copied.
+## Why [`copy_dir_all`] failed: a file system error, or a destination inside the tree being copied.
 ##
-## `Fs` wraps the `FsError`. `DestinationInsideSource` is returned before any
+## `Fs` wraps the [`FsError`]. `DestinationInsideSource` is returned before any
 ## copying starts, because the copy would never finish.
 @error
 @derive(Debug, Eq)
@@ -999,12 +1079,19 @@ pub enum CopyTreeError:
     @error("destination $to is inside source $from")
     DestinationInsideSource(from: Path, to: Path)
 
-## Copies the directory tree at `from` to a new directory `to`, keeping symlinks as symlinks.
+## Copies the directory tree at `from` to a new directory `to`, keeping
+## symlinks as symlinks.
 ##
-## Use it to duplicate a project or a fixture directory. `to` must not exist:
-## an existing path is `.Err(.Fs(.AlreadyExists(to)))`. A `to` inside `from` is
-## `.Err(.DestinationInsideSource(from, to))`. If a copy fails halfway, the
-## files already copied stay where they are. For a single file, use `copy`.
+## Use it to duplicate a project or a fixture directory. If a copy fails
+## halfway, the files already copied stay where they are. For a single file,
+## use [`copy`].
+##
+## # Errors
+##
+## `to` must not exist: an existing path is `.Err(.Fs(.AlreadyExists(to)))`. A
+## `to` inside `from` is `.Err(.DestinationInsideSource(from, to))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{CopyTreeError, FsRead, FsWrite, MemoryFs, copy_dir_all, create_dir_all, read_text, write_text}
@@ -1109,8 +1196,13 @@ fn copy_tree_target!(reader: &dyn FsRead, path: Path) -> Result[Path, FsError]:
 ## Reads the whole file at `path` as bytes.
 ##
 ## Use it for binary data, or for text that may not be UTF-8. For text, use
-## `read_text`. For a file too large to hold in memory, `open` it. A missing
-## file is `.Err(.NotFound(path))`.
+## [`read_text`]. For a file too large to hold in memory, [`open`] it.
+##
+## # Errors
+##
+## A missing file is `.Err(.NotFound(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_bytes, write_bytes}
@@ -1129,10 +1221,16 @@ pub fn read_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
 
 ## Lists the entries directly inside the directory at `path`.
 ##
-## The list has one `Entry` per child, without `.` and `..`. Sort it yourself
-## if you need an order. To go into subdirectories, use `walk`, and to filter by
-## name, use `glob`. A missing path is `.Err(.NotFound(path))`, and a file is
+## The list has one [`Entry`] per child, without `.` and `..`. Sort it yourself
+## if you need an order. To go into subdirectories, use [`walk`], and to filter
+## by name, use [`glob`].
+##
+## # Errors
+##
+## A missing path is `.Err(.NotFound(path))`, and a file is
 ## `.Err(.NotADirectory(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, list_dir, write_text}
@@ -1151,11 +1249,14 @@ pub fn read_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
 pub fn list_dir!(path: Path) -> Result[List[Entry], FsError] $ FsRead:
     $.use(FsRead).list_dir!(path)
 
-## Looks up `path`, following symlinks, and returns its `Entry`, or `.None` when nothing is there.
+## Looks up `path`, following symlinks, and returns its [`Entry`], or `.None`
+## when nothing is there.
 ##
-## Use it to test whether a path exists, or to get a size or kind. A missing path
-## is not an error; it is `.Ok(.None)`. To describe a symlink itself, use
-## `lstat`.
+## Use it to test whether a path exists, or to get a size or kind. A missing
+## path is not an error; it is `.Ok(.None)`. To describe a symlink itself, use
+## [`lstat`].
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, stat, write_text}
@@ -1173,10 +1274,13 @@ pub fn list_dir!(path: Path) -> Result[List[Entry], FsError] $ FsRead:
 pub fn stat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
     $.use(FsRead).stat!(path)
 
-## Looks up `path` without following a final symlink, and returns its `Entry`, or `.None` when nothing is there.
+## Looks up `path` without following a final symlink, and returns its [`Entry`],
+## or `.None` when nothing is there.
 ##
-## Use it instead of `stat` when you must tell a symlink from the file it points
-## to, for example before deleting or copying a tree.
+## Use it instead of [`stat`] when you must tell a symlink from the file it
+## points to, for example before deleting or copying a tree.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{EntryKind, FsRead, FsWrite, MemoryFs, lstat, symlink, write_text}
@@ -1197,10 +1301,13 @@ pub fn stat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
 pub fn lstat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
     $.use(FsRead).lstat!(path)
 
-## Returns the path the symlink at `path` points to, or `.None` when `path` is not a symlink.
+## Returns the path the symlink at `path` points to, or `.None` when `path` is
+## not a symlink.
 ##
-## The target is returned as written, not resolved. Use `canonicalize` to
+## The target is returned as written, not resolved. Use [`canonicalize`] to
 ## resolve it fully.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, read_link, symlink, write_text}
@@ -1219,11 +1326,17 @@ pub fn lstat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
 pub fn read_link!(path: Path) -> Result[Path?, FsError] $ FsRead:
     $.use(FsRead).read_link!(path)
 
-## Writes `bytes` to the file at `path`, creating the file or replacing all of its content.
+## Writes `bytes` to the file at `path`, creating the file or replacing all of
+## its content.
 ##
-## Use it for binary data. For text, use `write_text`. For a file that must
-## never be seen half written, use `write_atomic`. A missing parent directory is
-## `.Err(.NotFound(path))`.
+## Use it for binary data. For text, use [`write_text`]. For a file that must
+## never be seen half written, use [`write_atomic`].
+##
+## # Errors
+##
+## A missing parent directory is `.Err(.NotFound(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_bytes, write_bytes}
@@ -1241,11 +1354,14 @@ pub fn write_bytes!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWr
     files := $.use(FsWrite)
     files.write_bytes!(path, bytes)
 
-## Adds `text` to the end of the file at `path`, creating the file when it does not exist.
+## Adds `text` to the end of the file at `path`, creating the file when it does
+## not exist.
 ##
 ## Use it for logs and other files that only grow. Each call is a separate
-## write, so a program that appends many small pieces should `open` the file
-## once with `OpenOptions` instead.
+## write, so a program that appends many small pieces should [`open`] the file
+## once with [`OpenOptions`] instead.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, append_text, read_text}
@@ -1266,10 +1382,15 @@ pub fn append_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite
 
 ## Creates the directory at `path` and any missing directories above it.
 ##
-## Use it to be sure a directory exists before writing into it. It succeeds when
-## the directory is already there. A file in the way is
-## `.Err(.NotADirectory(path))`. To create exactly one level and fail
-## otherwise, use `create_dir`.
+## Use it to be sure a directory exists before writing into it. It succeeds
+## when the directory is already there. To create exactly one level and fail
+## otherwise, use [`create_dir`].
+##
+## # Errors
+##
+## A file in the way is `.Err(.NotADirectory(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, stat}
@@ -1290,9 +1411,15 @@ pub fn create_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
 
 ## Creates one directory; its parent must exist and `path` must not.
 ##
-## Use it when an existing directory is a conflict, such as claiming a
-## work directory. A missing parent is `.Err(.NotFound(path))` and an existing
-## path is `.Err(.AlreadyExists(path))`. Otherwise use `create_dir_all`.
+## Use it when an existing directory is a conflict, such as claiming a work
+## directory. Otherwise use [`create_dir_all`].
+##
+## # Errors
+##
+## A missing parent is `.Err(.NotFound(path))` and an existing path is
+## `.Err(.AlreadyExists(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsWrite, MemoryFs, create_dir}
@@ -1311,8 +1438,14 @@ pub fn create_dir!(path: Path) -> Result[void, FsError] $ FsWrite:
 
 ## Deletes the file or symlink at `path`; it refuses to delete a directory.
 ##
-## Removing a symlink removes the link and leaves its target. A missing path is
-## `.Err(.NotFound(path))`, and a directory is `.Err(.IsADirectory(path))`.
+## Removing a symlink removes the link and leaves its target.
+##
+## # Errors
+##
+## A missing path is `.Err(.NotFound(path))`, and a directory is
+## `.Err(.IsADirectory(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, remove_file, stat, write_text}
@@ -1333,8 +1466,14 @@ pub fn remove_file!(path: Path) -> Result[void, FsError] $ FsWrite:
 ## Deletes the directory at `path` only if it is empty.
 ##
 ## Use it when a non-empty directory means something is wrong. To delete a
-## directory and everything in it, use `remove_dir_all`. A missing path is
-## `.Err(.NotFound(path))`, and a file is `.Err(.NotADirectory(path))`.
+## directory and everything in it, use [`remove_dir_all`].
+##
+## # Errors
+##
+## A missing path is `.Err(.NotFound(path))`, and a file is
+## `.Err(.NotADirectory(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, create_dir, remove_dir, stat}
@@ -1354,9 +1493,14 @@ pub fn remove_dir!(path: Path) -> Result[void, FsError] $ FsWrite:
 
 ## Deletes the file or the empty directory at `path`, whichever is there.
 ##
-## Use it when you do not know which kind `path` is. A missing path is
-## `.Err(.NotFound(path))`. To delete a directory with contents, use
-## `remove_dir_all`.
+## Use it when you do not know which kind `path` is. To delete a directory with
+## contents, use [`remove_dir_all`].
+##
+## # Errors
+##
+## A missing path is `.Err(.NotFound(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, remove, stat, write_text}
@@ -1377,9 +1521,14 @@ pub fn remove!(path: Path) -> Result[void, FsError] $ FsWrite:
 
 ## Moves the file or directory at `from` to `to`.
 ##
-## Use it to move or rename within one file system. It replaces an existing file
-## at `to`. A missing `from` is `.Err(.NotFound(from))`. To keep the original, use
-## `copy`.
+## Use it to move or rename within one file system. It replaces an existing
+## file at `to`. To keep the original, use [`copy`].
+##
+## # Errors
+##
+## A missing `from` is `.Err(.NotFound(from))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, rename, stat, write_text}
@@ -1403,14 +1552,17 @@ pub fn rename!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
 # provider has it with no code of its own (owner decision 7). The staging
 # file is a sibling, so the rename stays on one device. cost: one write
 # of `bytes` and one rename.
-## Replaces the file at `path` with `bytes` so a reader sees either the whole old file or the whole new one.
+## Replaces the file at `path` with `bytes` so a reader sees either the whole
+## old file or the whole new one.
 ##
 ## Use it for files that other programs read while you write, such as
 ## configuration, caches or saved state, and for anything that must survive a
 ## crash half way through. It writes a sibling file named `<path>.hd-tmp`, then
 ## renames it over `path`. The parent directory must exist, and a failure
 ## leaves the old file as it was. For output where nobody can observe the
-## middle, `write_text` is enough.
+## middle, [`write_text`] is enough.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_bytes, stat, write_atomic}
@@ -1460,8 +1612,13 @@ fn at_path(error: FsError, staging: Path, path: Path) -> FsError:
 ## Creates a symbolic link at `link` that points to `target`.
 ##
 ## The target is stored as written, relative to the directory of `link`, and
-## need not exist. An existing `link` is `.Err(.AlreadyExists(link))`. Use
-## `read_link` to read it back.
+## need not exist. Use [`read_link`] to read it back.
+##
+## # Errors
+##
+## An existing `link` is `.Err(.AlreadyExists(link))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, symlink, write_text}
@@ -1480,12 +1637,19 @@ pub fn symlink!(target: Path, link: Path) -> Result[void, FsError] $ FsWrite:
     files := $.use(FsWrite)
     files.symlink!(target, link)
 
-## Adds a second name, `link`, for the existing file `original`; both names are the same file.
+## Adds a second name, `link`, for the existing file `original`; both names are
+## the same file.
 ##
 ## Changing the content through one name shows through the other, and the
-## content lives until both names are removed. Use `copy` for an independent
-## duplicate. A missing `original` is `.Err(.NotFound(original))`, and an
-## existing `link` is `.Err(.AlreadyExists(link))`.
+## content lives until both names are removed. Use [`copy`] for an independent
+## duplicate.
+##
+## # Errors
+##
+## A missing `original` is `.Err(.NotFound(original))`, and an existing `link`
+## is `.Err(.AlreadyExists(link))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, hard_link, read_text, write_text}
@@ -1505,10 +1669,17 @@ pub fn hard_link!(original: Path, link: Path) -> Result[void, FsError] $ FsWrite
     files := $.use(FsWrite)
     files.hard_link!(original, link)
 
-## Marks the entry at `path` read-only, or writable again, and keeps its other permission bits.
+## Marks the entry at `path` read-only, or writable again, and keeps its other
+## permission bits.
 ##
 ## Use it to protect a file from accidental edits. `Entry.readonly` reports the
-## state. A missing path is `.Err(.NotFound(path))`.
+## state.
+##
+## # Errors
+##
+## A missing path is `.Err(.NotFound(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, set_readonly, stat, write_text}
@@ -1526,12 +1697,22 @@ pub fn hard_link!(original: Path, link: Path) -> Result[void, FsError] $ FsWrite
 pub fn set_readonly!(path: Path, readonly: bool) -> Result[void, FsError] $ FsWrite:
     $.use(FsWrite).set_readonly!(path, readonly)
 
-## Sets the permission bits of the entry at `path`, as `chmod` does, following symlinks.
+## Sets the permission bits of the entry at `path`, as `chmod` does, following
+## symlinks.
+##
+## Use it on Unix-style hosts, for example to make a script executable. To
+## change only the read-only state, use [`set_readonly`].
+##
+## # Errors
+##
+## A missing path is `.Err(.NotFound(path))`.
+##
+## # Panics
 ##
 ## `mode` holds the permission bits only, such as `0o644` or `0o755`; a larger
-## value panics. Use it on Unix-style hosts, for example to make a script
-## executable. To change only the read-only state, use `set_readonly`. A missing
-## path is `.Err(.NotFound(path))`.
+## value panics.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, set_permissions, stat, write_text}
@@ -1552,12 +1733,18 @@ pub fn set_permissions!(path: Path, mode: u32) -> Result[void, FsError] $ FsWrit
     files := $.use(FsWrite)
     files.set_permissions!(path, mode)
 
-## Returns the absolute path of `path` with every symlink, `.` and `..` resolved, as `realpath` does.
+## Returns the absolute path of `path` with every symlink, `.` and `..`
+## resolved, as `realpath` does.
 ##
 ## Use it to compare two paths that may name the same file, or to show the user
-## where a file really is. The path must exist: a missing one is
-## `.Err(.NotFound(path))`. To tidy a path without touching the file system,
-## use `Path.normalize`.
+## where a file really is. To tidy a path without touching the file system, use
+## `Path.normalize`.
+##
+## # Errors
+##
+## The path must exist: a missing one is `.Err(.NotFound(path))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, canonicalize, create_dir_all, symlink, write_text}
@@ -1581,10 +1768,15 @@ pub fn canonicalize!(path: Path) -> Result[Path, FsError] $ FsRead:
 ## Lists every entry below `root`, at any depth, in a stable order.
 ##
 ## A directory comes before its contents, and each directory's entries are
-## sorted by path text. Use it to scan a tree, for example to find every file of
-## some kind. To match by name pattern, use `glob`, and for one level, use
-## `list_dir`. The whole list is built in memory. A missing `root` is
-## `.Err(.NotFound(root))`.
+## sorted by path text. Use it to scan a tree, for example to find every file
+## of some kind. To match by name pattern, use [`glob`], and for one level, use
+## [`list_dir`]. The whole list is built in memory.
+##
+## # Errors
+##
+## A missing `root` is `.Err(.NotFound(root))`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, walk, write_text}
@@ -1621,8 +1813,14 @@ fn sorted_entries!(dir: Path) -> Result[List[Entry], FsError] $ FsRead:
 ## In a pattern, `*` matches any run of characters inside one name, `?` matches
 ## one character, `[abc]` matches one of a set, and `**` matches any number of
 ## directories. Use it to pick files by name, such as every `.hd` file under
-## `src`. No match is an empty list, not an error. A malformed pattern is
-## `.Err(.Other(message))`, reported before any directory is read.
+## `src`. No match is an empty list, not an error.
+##
+## # Errors
+##
+## A malformed pattern is `.Err(.Other(message))`, reported before any
+## directory is read.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, create_dir_all, glob, write_text}
@@ -1765,9 +1963,12 @@ fn same_record(left: *StoredFile, right: *StoredFile) -> bool:
 ## A file system kept in memory, for tests.
 ##
 ## Install it as both providers and the code under test reads and writes files
-## that vanish when the test ends, and every run starts empty. Create it with `MemoryFs::new()`. Like a
-## real disk, it does not create parent directories for you: call
-## `create_dir_all` before writing into a new directory. Use `set_modified` and `set_kind` to script details a test needs.
+## that vanish when the test ends, and every run starts empty. Create it with
+## `MemoryFs::new()`. Like a real disk, it does not create parent directories
+## for you: call [`create_dir_all`] before writing into a new directory. Use
+## `set_modified` and [`MemoryFs.set_kind`] to script details a test needs.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, write_text}
@@ -2069,10 +2270,13 @@ impl MemoryFs:
         # Boxed because providers and the test retain the returned file system after this call.
         MemoryFs::with_dialect(.Posix)
 
-    ## Returns an empty in-memory file system whose paths follow the `Posix` or the `Windows` rules.
+    ## Returns an empty in-memory file system whose paths follow the `Posix` or
+    ## the `Windows` rules.
     ##
-    ## Use it to test code that handles Windows paths, such as drive letters and
-    ## backslashes, on any machine. `MemoryFs::new()` uses `Posix`.
+    ## Use it to test code that handles Windows paths, such as drive letters
+    ## and backslashes, on any machine. `MemoryFs::new()` uses `Posix`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.fs.{FsError, FsRead, FsWrite, MemoryFs, create_dir_all, read_text, write_text}
@@ -2162,9 +2366,14 @@ impl MemoryFs:
             return memory_link_target(parent, target)
         self.key(windows.normalize(windows.join(self.path(parent), target)))
 
-    ## Sets the modification time of an existing entry, so a test can control `Entry.modified` without a clock.
+    ## Sets the modification time of an existing entry, so a test can control
+    ## `Entry.modified` without a clock.
+    ##
+    ## # Errors
     ##
     ## A missing path is `.Err(.NotFound(path))`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.fs.{FsRead, FsWrite, MemoryFs, stat, write_text}
@@ -2190,10 +2399,16 @@ impl MemoryFs:
             .None => self.modified[key] = time
         .Ok(())
 
-    ## Makes an existing file report a different `EntryKind`, such as `Fifo` or `Socket`, so a test can exercise code that skips special files.
+    ## Makes an existing file report a different [`EntryKind`], such as `Fifo` or
+    ## `Socket`, so a test can exercise code that skips special files.
     ##
-    ## Only `File`, `Fifo`, `Socket`, `BlockDevice` and `CharDevice` are accepted;
-    ## anything else is `.Err(.Other(..))`. A missing path is `.Err(.NotFound(path))`.
+    ## # Errors
+    ##
+    ## Only [`File`], `Fifo`, `Socket`, `BlockDevice` and `CharDevice` are
+    ## accepted; anything else is `.Err(.Other(..))`. A missing path is
+    ## `.Err(.NotFound(path))`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.fs.{EntryKind, FsRead, FsWrite, MemoryFs, stat, write_text}
