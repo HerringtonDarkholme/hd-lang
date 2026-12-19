@@ -12,8 +12,42 @@ use hd_resolve::{ImplKind, ItemData, KnownItems, Names, decode_items, show_ty_fu
 use hd_types::AdtId;
 use hd_types::{InternPool, TyData};
 
-/// The implementation lines of each type, by (module path, type name).
-pub(crate) type ImplLines = HashMap<(String, String), Vec<String>>;
+/// The trait implementation heads of each type, by (module path, type
+/// name).
+pub(crate) type ImplLines = HashMap<(String, String), Vec<ImplHead>>;
+
+/// One trait implementation of a type: `impl Write for Md5`.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct ImplHead {
+    /// The module that declares the trait, and the trait's name there.
+    pub trait_module: String,
+    pub trait_name: String,
+    /// The trait as a documentation link resolves it: `pkg.shapes.Shape`,
+    /// `std.io.Write`.
+    pub trait_path: String,
+    /// The trait's arguments as written, `[string]`, or empty.
+    pub args: String,
+    /// The implementing type as written, `Md5`.
+    pub self_ty: String,
+    /// Whether `@derive` wrote it.
+    pub derived: bool,
+}
+
+impl ImplHead {
+    /// `impl Write for Md5`.
+    pub fn head(&self) -> String {
+        format!("impl {}{} for {}", self.trait_name, self.args, self.self_ty)
+    }
+
+    /// The head as a Markdown list line, derived ones marked.
+    pub fn line(&self) -> String {
+        if self.derived {
+            format!("`{}` (derived)", self.head())
+        } else {
+            format!("`{}`", self.head())
+        }
+    }
+}
 
 /// The implementation lines of the units of the package whose module
 /// root is `root`.
@@ -74,21 +108,32 @@ pub(crate) fn impl_lines(root: &str, ifaces: &[(String, Arc<[u8]>)]) -> ImplLine
             } else {
                 format!("[{}]", args.join(", "))
             };
-            let head = format!(
-                "impl {}{args} for {}",
-                names.display_name(trait_),
-                show_ty_full(&names, self_ty)
-            );
-            let (bucket, line) = if matches!(kind, ImplKind::Derived | ImplKind::Derivation) {
-                (&mut derived, format!("`{head}` (derived)"))
+            let trait_module = names.module_of(trait_);
+            let local = if trait_module == root {
+                Some("")
             } else {
-                (&mut out, format!("`{head}`"))
+                trait_module.strip_prefix(&below)
             };
-            if seen.insert((def, line.clone())) {
+            let trait_name = names.display_name(trait_).to_owned();
+            let trait_path = match local {
+                Some("") => format!("pkg.{trait_name}"),
+                Some(rest) => format!("pkg.{rest}.{trait_name}"),
+                None => format!("{trait_module}.{trait_name}"),
+            };
+            let head = ImplHead {
+                trait_module,
+                trait_path,
+                trait_name,
+                args,
+                self_ty: show_ty_full(&names, self_ty),
+                derived: matches!(kind, ImplKind::Derived | ImplKind::Derivation),
+            };
+            let bucket = if head.derived { &mut derived } else { &mut out };
+            if seen.insert((def, head.clone())) {
                 bucket
                     .entry((names.module_of(def), names.display_name(def).to_owned()))
                     .or_default()
-                    .push(line);
+                    .push(head);
             }
         }
     }

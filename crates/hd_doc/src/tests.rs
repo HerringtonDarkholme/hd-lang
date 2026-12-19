@@ -955,13 +955,16 @@ fn methods_are_single_headings_and_impls_follow_members() {
     assert_eq!(html.matches("id=\"Line.new\"").count(), 1);
     let mut rest = html;
     for part in [
-        "impl Line",
+        ">Implementations <span>",
+        "<h4 class=\"method impl-head inherent\"><code><span class=\"hl-keyword\">impl</span>",
         "<h3 id=\"Line.new\"",
         "Makes a line.",
-        "<div class=\"member impl\">",
-        "Show",
-        "<div class=\"member impl\">",
-        "Eq",
+        ">Trait implementations<",
+        "<details class=\"impl\" open><summary><h4 id=\"Line.impl-Show\"",
+        "<a href=\"#Show\">",
+        "<a href=\"#Line\">",
+        "The text. <a class=\"read-more\" href=\"#Show.show\">Read more</a>",
+        "id=\"Line.impl-Eq\"",
         "class=\"derived\">derived<",
         "On this page",
         ">Structs<",

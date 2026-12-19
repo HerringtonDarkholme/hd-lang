@@ -22,6 +22,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use exports::Exports;
+use impls::ImplHead;
 use items::{Item, Section};
 use links::{Links, Site};
 
@@ -474,35 +475,87 @@ impl Page {
         self.md.push('\n');
         self.html.push_str("</ul>\n");
     }
-    /// An item's trait implementations (`impl Debug for Entry`, derived
-    /// ones marked): a list in Markdown, and in HTML one row each after
-    /// the item's methods, so every method and implementation sits in one
-    /// place. With no inherent methods they get their own title.
-    fn impls(&mut self, lines: &[String], after_methods: bool) {
-        if lines.is_empty() {
+    /// An item's trait implementations, after its methods so every method
+    /// sits in one place (`cli.doc.impls.order`). Markdown lists the
+    /// heads. HTML shows each as an open block, as rustdoc does: the head
+    /// with the trait and the type linked, then each method the trait
+    /// documents, with its signature, its summary and a link to the
+    /// trait's full entry.
+    fn impls(&mut self, heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>) {
+        if heads.is_empty() {
             return;
         }
-        if !after_methods {
-            self.html
-                .push_str("<h3 class=\"members-title\">Trait implementations</h3>\n");
-        }
-        for l in lines {
-            let _ = writeln!(self.md, "- {l}");
-            let (head, derived) = match l.strip_suffix(" (derived)") {
-                Some(head) => (head, true),
-                None => (l.as_str(), false),
+        self.html
+            .push_str("<h3 class=\"members-title\">Trait implementations</h3>\n");
+        let link = |path: &str, module: &str| {
+            let at = |ext| Site {
+                module,
+                ..cx.site(ext)
             };
-            let head = head.trim_matches('`');
-            let badge = if derived {
+            cx.links
+                .and_then(|l| l.signature(path, &at("md"), &at("html")))
+                .map(|(_, h)| h)
+        };
+        let a = |href: Option<String>, text: &str| match href {
+            Some(href) => format!(
+                "<a href=\"{}\">{}</a>",
+                html::escape(&href),
+                html::highlight(text)
+            ),
+            None => html::highlight(text),
+        };
+        for (h, methods) in heads {
+            let _ = writeln!(self.md, "- {}", h.line());
+            let trait_path = &h.trait_path;
+            let trait_href = link(trait_path, &cx.module);
+            let id: String = format!("{owner}.impl-{}{}", h.trait_name, h.args)
+                .chars()
+                .map(|c| {
+                    if c.is_alphanumeric() || "._-".contains(c) {
+                        c
+                    } else {
+                        '-'
+                    }
+                })
+                .collect();
+            let badge = if h.derived {
                 " <span class=\"derived\">derived</span>"
             } else {
                 ""
             };
             let _ = writeln!(
                 self.html,
-                "<div class=\"member impl\"><h3 class=\"method\"><code>{}</code>{badge}</h3></div>",
-                html::highlight(head)
+                "<details class=\"impl\" open><summary><h4 id=\"{id}\" class=\"method impl-head\"><code>{}{}{}{}{}</code>{badge} <a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to {id}\">§</a></h4></summary>",
+                html::highlight("impl "),
+                a(trait_href.clone(), &h.trait_name),
+                html::highlight(&h.args),
+                html::highlight(" for "),
+                a(Some(format!("#{owner}")), &h.self_ty),
             );
+            for m in methods {
+                let name = html::method_name(&m.anchor);
+                let more = link(&format!("{trait_path}.{name}"), &cx.module)
+                    .or_else(|| trait_href.clone());
+                let summary = summary(&m.doc);
+                let (_, summary) = cx.in_module(&summary, &h.trait_module);
+                let _ = writeln!(
+                    self.html,
+                    "<div class=\"member impl-method\" data-method=\"{}\"><h4 class=\"method\"><code>{}</code></h4>",
+                    html::escape(name),
+                    linked_html(&m.signature, Some(name), &h.trait_module, cx),
+                );
+                if !summary.is_empty() || more.is_some() {
+                    let more = more.map_or_else(String::new, |href| {
+                        format!(
+                            " <a class=\"read-more\" href=\"{}\">Read more</a>",
+                            html::escape(&href)
+                        )
+                    });
+                    let _ = writeln!(self.html, "<p>{}{more}</p>", html::inline(&summary));
+                }
+                self.html.push_str("</div>\n");
+            }
+            self.html.push_str("</details>\n");
         }
         self.md.push('\n');
     }
@@ -528,6 +581,55 @@ impl Page {
         self.text(&md, &html);
         start
     }
+}
+
+/// A signature as highlighted HTML, the function `name` marked and its
+/// type names linked from the module `module`.
+/// cost: one pass over the signature and its sorted type spans.
+fn linked_html(
+    sig: &items::Signature,
+    name: Option<&str>,
+    module: &str,
+    cx: &Cx<'_, '_>,
+) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    let site = |ext| Site {
+        module,
+        ..cx.site(ext)
+    };
+    if let Some(name) = name
+        && let Some(start) = sig.text.find(&format!("fn {name}"))
+    {
+        let start = start + "fn ".len();
+        out.push_str(&html::highlight(&sig.text[..start]));
+        let _ = write!(
+            out,
+            "<span class=\"hl-function\">{}</span>",
+            html::escape(name)
+        );
+        at = start + name.len();
+    }
+    let from = at;
+    for range in sig.types.iter().filter(|r| r.start >= from) {
+        let path = &sig.text[range.clone()];
+        let Some((_, href)) = cx
+            .links
+            .and_then(|l| l.signature(path, &site("md"), &site("html")))
+        else {
+            continue;
+        };
+        out.push_str(&html::highlight(&sig.text[at..range.start]));
+        let _ = write!(
+            out,
+            "<a href=\"{}\">{}</a>",
+            html::escape(&href),
+            html::highlight(path)
+        );
+        at = range.end;
+    }
+    out.push_str(&html::highlight(&sig.text[at..]));
+    out
 }
 
 /// What a module page is built against.
@@ -675,8 +777,24 @@ fn module_page(
         page.html.push_str("<section class=\"item\">\n");
         cx.module.clone_from(source);
         let start = page.section(2, &it.section, &mut cx);
+        // Each trait implementation with the methods its trait documents,
+        // read from the trait's declaration.
+        let heads: Vec<(ImplHead, Vec<Section>)> = it
+            .section
+            .impls
+            .iter()
+            .map(|h| {
+                let methods = ex
+                    .inline_item(&h.trait_module, &h.trait_name, links.is_some())
+                    .map_or_else(Vec::new, |t| {
+                        t.members.into_iter().filter(|m| m.method).collect()
+                    });
+                (h.clone(), methods)
+            })
+            .collect();
         let mut first_method = true;
         let mut first_field = true;
+        let mut block = None;
         for member in &it.members {
             if !member.method && first_field {
                 first_field = false;
@@ -688,22 +806,30 @@ fn module_page(
                 let _ = writeln!(page.html, "<h3 class=\"members-title\">{title}</h3>");
             }
             if member.method {
+                let name = &it.section.anchor;
                 if first_method {
                     first_method = false;
-                    let name = &it.section.anchor;
-                    if it.type_name.is_some() && !it.section.signature.text.starts_with("impl") {
-                        let _ = writeln!(page.md, "`impl {name}`\n");
-                        let _ = writeln!(
-                            page.html,
-                            "<p class=\"inherent\"><code>impl {}</code></p>",
-                            html::escape(name)
-                        );
-                    }
                     html::method_tools(
                         &mut page.html,
                         name,
-                        it.members.iter().filter(|m| m.method).count(),
+                        it.members.iter().filter(|m| m.method).count()
+                            + heads.iter().map(|(_, m)| m.len()).sum::<usize>(),
                     );
+                }
+                // Each inherent `impl` block's head before its methods:
+                // `impl List[T]`, then `impl[T < Ord] List[T]`.
+                if member.block != block {
+                    block = member.block;
+                    if let Some(head) = block.and_then(|b| it.blocks.get(b))
+                        && head.text != it.section.signature.text
+                    {
+                        let _ = writeln!(page.md, "`{}`\n", head.text);
+                        let _ = writeln!(
+                            page.html,
+                            "<h4 class=\"method impl-head inherent\"><code>{}</code></h4>",
+                            linked_html(head, None, &cx.module, &cx)
+                        );
+                    }
                 }
                 let _ = writeln!(
                     page.html,
@@ -718,7 +844,7 @@ fn module_page(
                 .push((member.anchor.clone(), at..page.md.len()));
             page.html.push_str("</div>\n");
         }
-        page.impls(&it.section.impls, !first_method);
+        page.impls(&heads, &it.section.anchor, &cx);
         page.sections
             .push((it.section.anchor.clone(), start..page.md.len()));
         page.html.push_str("</section>\n");
