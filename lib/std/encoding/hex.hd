@@ -5,6 +5,8 @@
 ## as long as the bytes. For binary data inside other text formats, base64 is
 ## shorter.
 ##
+## Most code needs only [`hex_encode`] and [`hex_decode`].
+##
 ## # Examples
 ##
 ## ```hd
@@ -13,11 +15,6 @@
 ## assert_equal(hex_encode(&[222, 173, 190, 239]), "deadbeef")
 ## assert_equal(hex_decode("DEADBEEF"), .Ok([222, 173, 190, 239]))
 ## ```
-##
-## # Where to start
-##
-## - **Encode:** `hex_encode(&bytes)`.
-## - **Decode:** `hex_decode(text)`, which returns a [`DecodeError`] for bad text.
 
 # std.encoding.hex: bytes as hex text (spec/std/encoding.md#hex).
 #

@@ -9,6 +9,10 @@
 ## `@rename("totalCents")` and `@skip()` shape the written form. To read and
 ## write files, use `std.fs`; to send values over HTTP as JSON, use `std.http`.
 ##
+## Most programs derive [`Serialize`] and [`Deserialize`] for their types and call
+## `std.encoding.json.decode` and `std.encoding.json.encode`. Use `Base64` and
+## `hex_encode` for bytes as text.
+##
 ## # Examples
 ##
 ## ```hd
@@ -24,15 +28,6 @@
 ## assert_equal(encode(["a", "b"]), .Ok("[\"a\",\"b\"]"))
 ## assert_equal(decode::[List[i32]]("[1, 2]"), .Ok([1, 2]))
 ## ```
-##
-## # Where to start
-##
-## - **JSON:** `std.encoding.json`, with `decode` and `encode`.
-## - **Bytes as text:** `Base64` for tokens and data URLs, `hex_encode` for hashes and dumps.
-## - **Your own types:** `@derive(Serialize, Deserialize)`, then the field attributes `rename`, `rename_all`, `skip`, `skip_none` and `flatten`.
-## - **Enums:** `tag` and `untagged` choose how a variant is written.
-## - **A new format:** implement [`Serializer`] and [`Deserializer`].
-## - **Errors:** [`DecodeError`] for hex and base64.
 
 # std.encoding: data formats. The format-neutral serialization opt-in
 # (`Serialize`, `Deserialize`, `Serializer`, `Deserializer`, declared in

@@ -10,6 +10,10 @@
 ## with `@tag("type")` or `@untagged()`. Numbers, strings, `bool`, lists, maps,
 ## sets, tuples and options already implement both traits.
 ##
+## Most types only need `@derive(Serialize, Deserialize)`. Add [`rename`],
+## [`skip`] or [`flatten`] on fields, and [`tag`] on enums, to match an existing
+## format.
+##
 ## # Examples
 ##
 ## ```hd
@@ -20,15 +24,6 @@
 ## assert_equal(encode(maybe), .Ok("[1,null]"))
 ## assert_equal(decode::[Map[string, List[i32]]]("{\"a\": [1, 2]}"), .Ok({"a": [1, 2]}))
 ## ```
-##
-## # Where to start
-##
-## - **Make your type serializable:** `@derive(Serialize, Deserialize)`.
-## - **Rename fields:** [`rename`], [`rename_all`] with a [`RenameCase`].
-## - **Leave fields out:** [`skip`], [`skip_none`].
-## - **Merge or collect fields:** [`flatten`], [`rest`].
-## - **Enum layout:** [`tag`], [`untagged`].
-## - **Write a new format:** `Serializer`, `Deserializer`.
 
 # std.encoding: the format-neutral opt-in to serialization
 # (spec/lang/14-annotations.md#serialization). A type opts in once with

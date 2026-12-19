@@ -6,6 +6,9 @@
 ## text in a URL or a file name. The `NoPad` variants leave off the trailing
 ## `=`. For hashes and dumps people read, `std.encoding.hex` is easier.
 ##
+## Most code needs only `Base64.Standard.encode` and `Base64.Standard.decode`;
+## choose `Url` for tokens in URLs.
+##
 ## # Examples
 ##
 ## ```hd
@@ -15,12 +18,6 @@
 ## assert_equal(token, "dXNlcjpzZWNyZXQ_")
 ## assert_equal(Base64.Url.decode(token), .Ok("user:secret?".to_utf8()))
 ## ```
-##
-## # Where to start
-##
-## - **Encode:** `Base64.Standard.encode(&bytes)`.
-## - **Decode:** `Base64.Standard.decode(text)`, which returns a [`DecodeError`] for bad text.
-## - **Variants:** `Standard`, `StandardNoPad`, `Url`, `UrlNoPad`.
 
 # std.encoding.base64: bytes as base64 text (spec/std/encoding.md#base64).
 #
