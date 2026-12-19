@@ -92,7 +92,7 @@
 //!    local's use, so its drop, or a move of it, follows the closure's
 //!    last use. The environment's slot is the closure's, so a holder must
 //!    not outlive the closure's loop round. Only insertion's run decides
-//!    ([`plan`]); the move pass moves no capture of such a closure, and
+//!    ([`Query::Insertion`]); the move pass moves no capture of such a closure, and
 //!    the count packets state no copy of its captures. This is Swift's
 //!    `partial_apply [on_stack]` of a non-escaping closure
 //!    (`ClosureLifetimeFixup`), whose context borrows its captures and is
@@ -217,7 +217,7 @@ pub(crate) struct Tables {
     /// in the frame and the local whose value it reads (rule 8), then
     /// those whose object does.
     coerces: Vec<(u32, u32)>,
-    /// Insertion's run ([`plan`]): no `copy` is decided yet, since the
+    /// Insertion's run ([`Query::Insertion`]): no `copy` is decided yet, since the
     /// counted-copy elision may still lend one ([`super::derive`]).
     undecided: bool,
     /// Frame cells only, per instruction: the local a rule 8 coercion
@@ -257,7 +257,7 @@ impl Tables {
         grew
     }
 
-    /// Whether the last [`run`] found local `l` a frame local.
+    /// Whether the last [`Query::run`] found local `l` a frame local.
     pub(crate) fn is_frame(&self, l: usize) -> bool {
         self.bit
             .get(l)
@@ -463,65 +463,61 @@ fn bits(mut m: u64) -> impl Iterator<Item = usize> {
     })
 }
 
-/// Finds the body's frame locals, sets `ref_word::FRAME` on their `Ref`s,
-/// and calls `uses` with each instruction that uses a tracked local (a
-/// frame local or a cell local, rule 4) through a value or a local that
-/// may point into it: (instruction, local, whether it is a frame local,
-/// how it uses it).
-pub(crate) fn run(
-    b: &mut Body,
-    topo: &Topology,
-    cx: &dyn OwnCx,
-    t: &mut Tables,
-    uses: impl FnMut(u32, u32, bool, UseKind),
-) {
-    run_marking(b, topo, cx, t, uses, false);
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Query {
+    /// Before copy elision, also place closure environments (rule 8).
+    Insertion,
+    /// All uses after insertion, including roots and cells.
+    All,
+    /// Only frame results matter. Skip independent non-frame walks.
+    Frames,
 }
 
-/// [`run`] as insertion runs it, before any drop exists: it also moves
-/// each frame environment's closure there (rule 8,
-/// `sub_flags::FRAME_ENV`). Only insertion decides that, since it places
-/// the drops that keep the copied locals alive; a later run reads the
-/// flag and never adds one.
-pub(crate) fn plan(
-    b: &mut Body,
-    topo: &Topology,
-    cx: &dyn OwnCx,
-    t: &mut Tables,
-    uses: impl FnMut(u32, u32, bool, UseKind),
-) {
-    run_marking(b, topo, cx, t, uses, true);
-}
-
-fn run_marking(
-    b: &mut Body,
-    topo: &Topology,
-    cx: &dyn OwnCx,
-    t: &mut Tables,
-    uses: impl FnMut(u32, u32, bool, UseKind),
-    envs: bool,
-) {
-    let mut marks = std::mem::take(&mut t.marks);
-    marks.clear();
-    t.undecided = envs;
-    analyze(b, topo, cx, t, uses, &mut |mark| marks.push(mark));
-    for mark in marks.drain(..) {
-        match mark {
-            Mark::Reference(i) => b.data[i][1] |= crate::ir::ref_word::FRAME,
-            Mark::Capture(c) => b.cap_mode[c] = crate::ir::CaptureMode::Frame,
-            Mark::Env(sub) => {
-                if envs {
-                    b.sub_flags[sub] |= crate::ir::sub_flags::FRAME_ENV;
+impl Query {
+    /// Finds frame locals and marks their references. Insertion also marks
+    /// closure environments (rule 8) and needs every use for drop placement.
+    /// The move pass reads only frame uses here and queries roots separately.
+    pub(crate) fn run(
+        self,
+        b: &mut Body,
+        topo: &Topology,
+        cx: &dyn OwnCx,
+        t: &mut Tables,
+        uses: impl FnMut(u32, u32, bool, UseKind),
+    ) {
+        let mut marks = std::mem::take(&mut t.marks);
+        marks.clear();
+        analyze(b, topo, cx, t, self, uses, &mut |mark| marks.push(mark));
+        for mark in marks.drain(..) {
+            match mark {
+                Mark::Reference(i) => b.data[i][1] |= crate::ir::ref_word::FRAME,
+                Mark::Capture(c) => b.cap_mode[c] = crate::ir::CaptureMode::Frame,
+                Mark::Env(sub) => {
+                    if self == Self::Insertion {
+                        b.sub_flags[sub] |= crate::ir::sub_flags::FRAME_ENV;
+                    }
                 }
-            }
-            Mark::Coerce(i) => {
-                if envs && !b.closure_to_frame_fn(i) {
-                    b.set_closure_in_frame(i);
+                Mark::Coerce(i) => {
+                    if self == Self::Insertion && !b.closure_to_frame_fn(i) {
+                        b.set_closure_in_frame(i);
+                    }
                 }
             }
         }
+        t.marks = marks;
     }
-    t.marks = marks;
+
+    /// Observe frame/cell uses without changing reference or capture marks.
+    pub(crate) fn uses(
+        self,
+        b: &Body,
+        topo: &Topology,
+        cx: &dyn OwnCx,
+        t: &mut Tables,
+        uses: impl FnMut(u32, u32, bool, UseKind),
+    ) {
+        analyze(b, topo, cx, t, self, uses, &mut |_| {});
+    }
 }
 
 /// The sub-body whose frame holds each local's view slot, or `NONE`
@@ -593,27 +589,17 @@ fn view_slots(b: &Body, topo: &Topology, marks: &mut impl FnMut(Mark)) {
     }
 }
 
-/// Observe frame/cell uses without changing reference or capture marks.
-pub(crate) fn uses(
-    b: &Body,
-    topo: &Topology,
-    cx: &dyn OwnCx,
-    t: &mut Tables,
-    uses: impl FnMut(u32, u32, bool, UseKind),
-) {
-    t.undecided = false;
-    analyze(b, topo, cx, t, uses, &mut |_| {});
-}
-
 fn analyze(
     b: &Body,
     topo: &Topology,
     cx: &dyn OwnCx,
     t: &mut Tables,
+    query: Query,
     mut uses: impl FnMut(u32, u32, bool, UseKind),
     marks: &mut impl FnMut(Mark),
 ) {
     let (n, locals) = (b.len(), b.local_ty.len());
+    t.undecided = query == Query::Insertion;
     fill(&mut t.bit, locals, Origins::default());
     fill(&mut t.bad, locals, false);
     t.cands.clear();
@@ -625,8 +611,10 @@ fn analyze(
     // a frame slot but a view's, and a reference into one of its cells,
     // or one its synchronous closures lend, holds no count of the cell.
     if runs_framed(b, topo, cx) {
-        extra_cell_uses(b, cx, t, |_| true, &mut uses);
-        root_uses(b, cx, t.undecided, &mut uses);
+        if query != Query::Frames {
+            extra_cell_uses(b, cx, t, |_| true, &mut uses);
+            root_uses(b, cx, t.undecided, &mut uses);
+        }
         return;
     }
     cell_uses(b, topo, cx, t.undecided, &mut uses, marks);
@@ -674,7 +662,9 @@ fn analyze(
         }
     }
     if t.cands.is_empty() {
-        root_uses(b, cx, t.undecided, &mut uses);
+        if query != Query::Frames {
+            root_uses(b, cx, t.undecided, &mut uses);
+        }
         return;
     }
     fill(&mut t.val, n, Origins::default());
@@ -715,8 +705,11 @@ fn analyze(
         }
     }
     t.ops = ops;
-    extra_cell_uses(b, cx, t, |_| true, &mut uses);
-    root_uses(b, cx, t.undecided, &mut uses);
+    // Both queries report only non-frame uses and change no marks.
+    if query != Query::Frames {
+        extra_cell_uses(b, cx, t, |_| true, &mut uses);
+        root_uses(b, cx, t.undecided, &mut uses);
+    }
 }
 
 /// Each call that makes a reference from an address one local's own
@@ -1369,7 +1362,6 @@ fn root_uses(
     // `Arc` whose `block` field becomes a `Ptr`) roots that address too.
     let mut probe = Tables::default();
     addresses(b, cx, &mut probe);
-    index_loans(b, &mut probe);
     for i in 0..b.len() {
         if !matches!(b.tags[i], Tag::Ref | Tag::Read) {
             continue;
@@ -1402,7 +1394,7 @@ fn root_uses(
         whole: true,
         read_roots,
         undecided,
-        ..Tables::default()
+        ..probe
     };
     let targets: Vec<_> = locals
         .iter()
@@ -1633,7 +1625,10 @@ fn origin_uses(
             Origins::bit(targets.len() + j),
         );
     }
-    addresses(b, cx, t);
+    // Root selection has already computed addresses on this body.
+    if !t.roots {
+        addresses(b, cx, t);
+    }
     index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
     note_inert(b, cx, t);
@@ -1786,6 +1781,7 @@ fn grow(set: &mut Origins, m: Origins) -> bool {
 /// addressed places, whose number the local's type bounds (each distinct
 /// field path), not the body.
 fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
+    crate::ir::flow::charge(b.len());
     fill(&mut t.addr, b.len(), false);
     fill(&mut t.viewed, b.len(), false);
     t.laddr.truncate(b.local_ty.len());

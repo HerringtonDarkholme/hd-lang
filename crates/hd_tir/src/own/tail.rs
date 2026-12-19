@@ -241,7 +241,7 @@ pub fn mark(b: &mut Body, cx: &dyn OwnCx, wraps: bool) {
     if framed.contains(&true) {
         let mut uses = vec![false; n];
         let mut t = super::frame::Tables::default();
-        super::frame::uses(b, &topo, cx, &mut t, |i, l, in_frame, _| {
+        super::frame::Query::All.uses(b, &topo, cx, &mut t, |i, l, in_frame, _| {
             if (in_frame || framed.get(l as usize) == Some(&true))
                 && let Some(u) = uses.get_mut(i as usize)
             {

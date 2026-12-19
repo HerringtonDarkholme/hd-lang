@@ -295,13 +295,13 @@ fn immutable_frame_queries_match_marking_at_width_and_depth() {
         let before = (body.data.clone(), body.cap_mode.clone());
         let cx = Cx::default();
         let mut observed = Vec::new();
-        uses(&body, &topo, &cx, &mut Tables::default(), |i, l, f, k| {
+        Query::All.uses(&body, &topo, &cx, &mut Tables::default(), |i, l, f, k| {
             observed.push((i, l, f, k));
         });
         assert_eq!((&body.data, &body.cap_mode), (&before.0, &before.1));
         let marking = Cx::default();
         let mut marked = Vec::new();
-        run(
+        Query::All.run(
             &mut body,
             &topo,
             &marking,
@@ -416,7 +416,7 @@ fn frame_environments_are_planned_in_linear_work_at_width_and_depth() {
         let topo = Topology::new(&body);
         let cx = EnvCx::default();
         let mut copied = hd_base::HashSet::default();
-        plan(
+        Query::Insertion.run(
             &mut body,
             &topo,
             &cx,
@@ -443,7 +443,7 @@ fn frame_environments_are_planned_in_linear_work_at_width_and_depth() {
     // A returned closure leaves the frame; a later run marks nothing new.
     let mut body = closure_chains(3, 2, true);
     let topo = Topology::new(&body);
-    plan(
+    Query::Insertion.run(
         &mut body,
         &topo,
         &EnvCx::default(),
@@ -457,7 +457,7 @@ fn frame_environments_are_planned_in_linear_work_at_width_and_depth() {
     );
     let mut again = closure_chains(3, 2, false);
     let topo = Topology::new(&again);
-    run(
+    Query::All.run(
         &mut again,
         &topo,
         &EnvCx::default(),
@@ -522,7 +522,7 @@ fn a_store_through_a_pointer_fills_only_locals_whose_type_holds_it() {
         let (body, list, cells) = stored_elements(width, Ty::I32);
         let topo = Topology::new(&body);
         let mut t = Tables::default();
-        uses(&body, &topo, &Cx::default(), &mut t, |_, _, _, _| {});
+        Query::All.uses(&body, &topo, &Cx::default(), &mut t, |_, _, _, _| {});
         let held = |l: u32| t.held[l as usize].bits().count();
         assert_eq!(held(list), width, "the list holds every stored element");
         assert!(
@@ -534,7 +534,7 @@ fn a_store_through_a_pointer_fills_only_locals_whose_type_holds_it() {
     let (body, _, cells) = stored_elements(100, MIXED);
     let topo = Topology::new(&body);
     let mut t = Tables::default();
-    uses(&body, &topo, &Cx::default(), &mut t, |_, _, _, _| {});
+    Query::All.uses(&body, &topo, &Cx::default(), &mut t, |_, _, _, _| {});
     assert!(
         cells
             .iter()
