@@ -338,6 +338,11 @@ pub struct KnownItems {
     pub free_room: DefId,
     pub cycle_collect: DefId,
     pub free_block: DefId,
+    /// `std.rt.alloc.free_sized`, the free in `free_room`, which a checked
+    /// build swaps for `std.rt.checked.free_sized`, as it swaps
+    /// `free_block` in `collect` for `checked_free_acyclic`.
+    pub free_sized: DefId,
+    pub checked_free_sized: DefId,
     /// `std.rt.cycle.hold_room`, which keeps a room's block for the
     /// collector to free: with `free_block`, a write through its block.
     pub hold_room: DefId,
@@ -546,6 +551,8 @@ impl KnownItems {
             free_room: item("std.rt.memory", "free_room"),
             cycle_collect: item("std.rt.cycle", "collect"),
             free_block: item("std.rt.alloc", "free_block"),
+            free_sized: item("std.rt.alloc", "free_sized"),
+            checked_free_sized: item(CHECKED_MODULE, "free_sized"),
             hold_room: item("std.rt.cycle", "hold_room"),
             checked_free_acyclic: item(CHECKED_MODULE, "free_acyclic"),
             host_encode: item("std.host", "host_encode"),

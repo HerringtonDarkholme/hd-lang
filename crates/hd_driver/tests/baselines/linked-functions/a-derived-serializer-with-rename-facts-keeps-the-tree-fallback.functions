@@ -50,6 +50,7 @@ std/meta/Structure.structure tuple.structure members 2#1 [std.encoding.json.Json
 std/meta/Structure.structure tuple.structure handle 4#0 [std.encoding.json.Json]
 std/rt.cycle/suspect#0
 std/collections.map/impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V].clone#0 [string, usize]
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [std.encoding.json.ObjectEntry]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.encoding.json.Json, bool]
@@ -90,6 +91,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [s
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[std.encoding.json.Json]]
 std/float_text_internal/shortest#0
 std/rt.alloc/block_of#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, usize]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [usize, usize]
 std/encoding.json/impl Serializer for JsonWriter.member#0
 app/main/main#0
@@ -111,9 +113,12 @@ std/encoding.json/impl JsonWriter.closed_value_path#0
 app/main/derive Serialize for Pair.inline_shape#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].int#0 [std.encoding.json.Irregular]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, bool]
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.Json]
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].push#0 [u8]
 std/text/impl StringBuilder.room_unsigned#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.inline_keys.Node]
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectIndex]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [usize, bool]
 std/meta/Structure.structure tuple.structure handle 5 0#2 [std.encoding.json.Json, std.encoding.json.JsonObject]
 std/meta/Structure.structure tuple.structure handle 1 0#2 [std.encoding.json.Json, bool]
@@ -131,6 +136,7 @@ std/encoding.json/enum_tagging#0
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/encoding.json/impl Serializer for JsonWriter.key#0
 std/float_text_internal/f64_text#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/meta/Structure.structure tuple.structure handle 1#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/write_quoted#0
 std/encoding.json/impl JsonWriter.open#0
@@ -212,6 +218,7 @@ std/collections.list/impl[T] List[T].pop#0 [string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.ObjectIndex]
 std/rt.memory/impl[T] Buffer[T].grow#0 [List[usize]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectEntry]
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/encoding.json/impl JsonObject.index_dense#0
 std/collections.list/impl[T] List[T].reserve_for#0 [List[usize]]
 std/rt.alloc/alloc#0
@@ -219,6 +226,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, usize]
 std/encoding.json/impl JsonWriter.close#0
 std/rt.bytes/impl TextRoom.grow#0
 std/rt.cycle/release#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/meta/Structure.structure tuple.structure handle 5#1 [std.encoding.json.Json]
 std/encoding.serde/uppercase_name#0
 std/encoding.serde/Serialize.inline_fields#adapter
@@ -234,6 +242,7 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].add_key#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.bytes/unsigned_width#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[(usize, usize?), *Map[string, bool]]]
 std/encoding.json/encode#0 [app.main.Pair]
 std/encoding.json/impl JsonObject.get#0
 app/main/Pair.structure member facts 0 0#0
@@ -282,6 +291,7 @@ std/text/impl StringBuilder.build#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, bool]
 std/rt.hash/impl FoldHasher.write_long_str#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.serde/write_inline#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout], i64]
 std/encoding.serde/impl InlineFrame.kind#0
@@ -335,26 +345,33 @@ std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectIndex]
 std/rt.alloc/release_value#0 [std.encoding.serde.InlineWriter[std.encoding.json.JsonWriteError, &()]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.serde.InlineFrame]]
 std/rt.alloc/release_value#0 [std.encoding.serde.InlineWriter[std.encoding.json.JsonWriteError, &()]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [List[List[usize]]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[List[usize]]]
 std/rt.alloc/release_value#0 [std.iter.Enumerate[std.collections.list.ListIntoIter[std.encoding.json.Json], std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, bool]]
 std/rt.alloc/release_value#0 [std.encoding.json.OpenFrame]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, usize]]]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.meta.Facts]]
 std/rt.alloc/release_value#0 [List[std.meta.Facts]]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.WriteEnd]?]
 std/rt.alloc/release_value#0 [(std.encoding.json.OpenFrame, List[string], List[std.encoding.json.Json])]
 std/rt.alloc/release_value#0 [Result[std.encoding.json.Json, std.encoding.json.JsonWriteError]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriter]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.OpenFrame]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.OpenFrame]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriter]
 std/rt.alloc/release_value#0 [std.encoding.serde.InlineFieldChildren[std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]]
 std/rt.alloc/release_value#0 [std.encoding.serde.InlineFieldChildren[std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectIndex]?]
 std/rt.alloc/release_value#0 [std.encoding.inline_keys.InlineCache]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[(usize, usize?), *Map[string, bool]]]]
 std/rt.alloc/release_value#0 [std.encoding.inline_keys.InlineCache]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging]
@@ -374,6 +391,7 @@ std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObjectIter]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json?]
@@ -388,6 +406,7 @@ std/rt.alloc/release_value#0 [Map[(usize, usize?), *Map[string, bool]]]
 std/rt.alloc/release_value#0 [Result[(), std.encoding.json.JsonWriteError]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[std.encoding.inline_keys.Node]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.inline_keys.Node]]
 std/rt.alloc/release_value#0 [List[std.encoding.inline_keys.Node]]
 std/rt.alloc/release_value#0 [std.encoding.inline_keys.Components]
 std/rt.alloc/release_value#0 [Map[string, bool]]
@@ -456,6 +475,11 @@ rt:release_spilled#20
 rt:release_spilled#21
 rt:release_spilled#22
 rt:release_spilled#23
+rt:release_spilled#24
+rt:release_spilled#25
+rt:release_spilled#26
+rt:release_spilled#27
+rt:release_spilled#28
 rt:drop
 rt:map_seed
 rt:dyn_slot#0

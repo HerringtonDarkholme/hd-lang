@@ -2,7 +2,7 @@
 (module
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "free_room" (func $free_room (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[()]" (func $"impl[T] Buffer[T].capacity[()]" (param i32) (result i32)))
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
@@ -72,14 +72,22 @@
         local.get $t5
         local.get $t1
         i32.mul
-        local.set $t1
+        local.set $t5
         local.get $t3
         local.get $t4
-        local.get $t1
+        local.get $t5
         call $rt:memory_copy/0/0
         local.get $t0
         i32.load $heap
+        local.set $t4
+        local.get $t0
+        i32.load $heap offset=4
+        local.set $t5
+        local.get $t5
+        local.get $t1
+        i32.mul
         local.set $t1
+        local.get $t4
         local.get $t1
         call $free_room
       end
@@ -254,14 +262,22 @@
         local.get $t5
         local.get $t1
         i32.mul
-        local.set $t1
+        local.set $t5
         local.get $t3
         local.get $t4
-        local.get $t1
+        local.get $t5
         call $rt:memory_copy/0/0
         local.get $t0
         i32.load $heap
+        local.set $t4
+        local.get $t0
+        i32.load $heap offset=4
+        local.set $t5
+        local.get $t5
+        local.get $t1
+        i32.mul
         local.set $t1
+        local.get $t4
         local.get $t1
         call $free_room
       end

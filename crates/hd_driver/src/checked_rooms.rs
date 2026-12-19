@@ -16,7 +16,9 @@ impl Run<'_> {
         let known = names.known;
         let (from, to) = if body.item == known.room {
             (known.alloc, known.checked_allocate)
-        } else if body.item == known.free_room || body.item == known.cycle_collect {
+        } else if body.item == known.free_room {
+            (known.free_sized, known.checked_free_sized)
+        } else if body.item == known.cycle_collect {
             (known.free_block, known.checked_free_acyclic)
         } else {
             return hash;

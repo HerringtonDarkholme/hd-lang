@@ -77,6 +77,7 @@ std/option/impl[T] T?.expect#0 [std.path.Path]
 std/rt.hash/impl HashBytes for string.byte#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.index_entry#0 [string, string]
 std/rt.alloc/span_pages#0
+std/rt.checked/free_sized#0
 std/option/impl[T] T?.is_some#0 [std.path.Path]
 std/rt.checked/fail#0
 std/rt.checked/link#0
@@ -173,6 +174,7 @@ std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/rt.checked/first_live#0
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/host/user_directory#0

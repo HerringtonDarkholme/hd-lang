@@ -3,6 +3,7 @@ std/console/println#0 [string]
 std/rt.alloc/class_of#0
 std/collections.list/impl[T] List[T].with_capacity#0 [string]
 std/rt.cycle/push#0
+std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0

@@ -138,7 +138,7 @@ fn free_chunks(chunk: usize) -> void:
     let mut c = chunk
     while c != 0:
         before := Ptr::[usize] { address: c }.read()
-        free_room(c)
+        free_room(c, 0)
         c = before
 
 # Drops the value of `T` at `address`: reading it out moves it here, and

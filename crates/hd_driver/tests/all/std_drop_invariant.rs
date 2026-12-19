@@ -271,7 +271,7 @@ fn pointer_write_screen_distinguishes_own_borrowed_and_foreign_storage() {
         ("Ptr[usize]", "self.target.write(1)", true),
         ("usize", "store_u32(self.target + 4, 1u32)", true),
         ("usize", "self.target += 1", false),
-        ("usize", "free_room(self.target)", false),
+        ("usize", "free_room(self.target, 0)", false),
         ("usize", "copy_bytes(target, source, self.target)", false),
         ("&'a mut List[usize]", "self.target.push(1)", false),
         ("usize", "counter += 1", false),

@@ -607,7 +607,7 @@ pub fn fixed_text(value: f64, places: usize) -> string:
         put_digits(end, u64(load_u32(groups + 4 * index)))
         end -= 9
         index += 1
-    free_room(space)
+    free_room(space, 96 * 4)
     if places > 0:
         let at = width
         while at > width - places:
@@ -721,7 +721,7 @@ pub fn precision_text(value: f64, digits: usize) -> string:
         written
     if sign == 1:
         store_u8(string_bytes(text).address, 45)
-    free_room(space)
+    free_room(space, 128 * 4)
     text
 
 # 10^count for count from 0 to 19.
@@ -996,7 +996,7 @@ fn exact_decimal(text: &string, guess: u64, exponent: i64) -> f64:
             if side > 0:
                 continue
         break
-    free_room(space)
+    free_room(space, 768 * 4)
     if k > 971:
         return f64_from(9218868437227405312)
     if m < 4503599627370496:

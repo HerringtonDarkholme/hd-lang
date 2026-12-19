@@ -4,7 +4,7 @@
   (import "fixture" "impl[T] List[T].capacity[usize]" (func $"impl[T] List[T].capacity[usize]" (param i32) (result i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "free_room" (func $free_room (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl[T] List[T].reserve[usize]" (param $t0 i32) (param $t2 i32) (local $t1 i32)
     block
@@ -94,14 +94,22 @@
         local.get $t5
         local.get $t1
         i32.mul
-        local.set $t1
+        local.set $t5
         local.get $t3
         local.get $t4
-        local.get $t1
+        local.get $t5
         call $rt:memory_copy/0/0
         local.get $t0
         i32.load $heap
+        local.set $t4
+        local.get $t0
+        i32.load $heap offset=4
+        local.set $t5
+        local.get $t5
+        local.get $t1
+        i32.mul
         local.set $t1
+        local.get $t4
         local.get $t1
         call $free_room
       end

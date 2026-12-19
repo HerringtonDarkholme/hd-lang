@@ -29,6 +29,7 @@ std/fs/impl FsRead for MemoryFs.read_text#0
 std/meta/Structure.structure tuple.structure handle 0 5#0 [std.fs.StoredFile, std.time.Timestamp?]
 std/rt.cycle/scan#0
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
+std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, u64]

@@ -142,6 +142,10 @@ pub fn free_acyclic(block: usize) -> void:
     notify(block, 0, 2)
     poison(block)
 
+## Frees the room block at `block` as `free_acyclic` does, whatever its `size`: a checked build's `std.rt.alloc.free_sized` in `free_room`.
+pub fn free_sized(block: usize, size: usize) -> void:
+    free_acyclic(block)
+
 # Panics unless `block` is the start of a block that is not yet freed.
 fn freeable(block: usize) -> void:
     if block == 0 || block_of(block) != block:

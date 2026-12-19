@@ -11,6 +11,7 @@ use std.rt.alloc.{
     block_size,
     free,
     free_class,
+    free_sized,
     reclaim,
     release,
     release_known,
@@ -71,6 +72,15 @@ tests:
         free(a)
         assert(alloc(24) == a, "the last freed slot comes back first")
         assert(alloc(24) == b, "then the one freed before it")
+
+    it("a sized free gives the block back to the size's class or pages"):
+        # 24 bytes is a small class, 1000 a larger one, and 70000 a run
+        # of pages.
+        for size in [24, 1000, 70000]:
+            a := alloc(size)
+            _ := alloc(size)
+            free_sized(a, size)
+            assert(alloc(size) == a, "the freed block comes back first")
 
     it("an address inside a block finds the block"):
         a := alloc(100)

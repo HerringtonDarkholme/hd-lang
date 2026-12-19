@@ -7,6 +7,7 @@ std/rt.cycle/push#0
 std/collections.list/impl[T] List[T].with_capacity#0 [u8]
 std/rt.cycle/scan#0
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
+std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/collections.list/impl[T] AsSpan[T] for List[T].span_base#0 [i32]

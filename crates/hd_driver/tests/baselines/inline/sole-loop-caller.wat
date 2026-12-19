@@ -6,7 +6,8 @@
   (import "fixture" "impl[T] List[T].push[List[(usize, usize)]]" (func $"impl[T] List[T].push[List[(usize, usize)]]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[(usize, usize)]" (func $"impl[T] List[T].push[(usize, usize)]" (param i32 i32 i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -474,11 +475,11 @@
     local.get $paths.buffer.ptr
     local.get $paths.buffer.capacity
     local.get $block'2
-    call $rt:release_spilled
+    call $rt:release_spilled'1
     local.get $rows.buffer.ptr
     local.get $rows.buffer.capacity
     local.get $block'1
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     local.get $t0
     i32.const 168
     i32.add

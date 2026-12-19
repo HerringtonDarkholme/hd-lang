@@ -3,9 +3,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
@@ -210,7 +211,7 @@
     local.get $capacity'1
     local.get $t1
     local.get $t2
-    call $rt:release_spilled
+    call $rt:release_spilled'1
     local.get $n'1
     local.get $provider0
     local.get $provider0.vtable
@@ -390,7 +391,7 @@
     local.get $capacity'1
     local.get $t1
     local.get $t5
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     local.get $s
     local.get $provider0
     local.get $provider0.vtable
@@ -640,7 +641,7 @@
     local.get $flags.buffer.capacity
     local.get $flags.buffer.ptr
     local.get $flags.len
-    call $rt:release_spilled
+    call $rt:release_spilled'1
     ;; 13 |     n
     local.get $n
   )
@@ -682,7 +683,7 @@
     local.get $xs.buffer.capacity
     local.get $xs.buffer.ptr
     local.get $xs.len
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     ;; 19 |     s
     local.get $s
   )

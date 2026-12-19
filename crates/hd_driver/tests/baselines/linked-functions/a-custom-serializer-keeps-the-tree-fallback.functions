@@ -13,6 +13,7 @@ std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/encoding.json/impl JsonWriter.finish#0
 std/rt.cycle/suspect#0
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/encoding.json/push_escaped_from#0
 std/rt.alloc/release_known#0
@@ -31,9 +32,11 @@ std/encoding.json/impl JsonWriter.fail#0
 std/format/Display.write#0 [std.encoding.json.Json]
 std/encoding.json/encode_fallback#0 [app.main.Odd]
 std/encoding.json/impl JsonWriter.start_value#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.Json]
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].push#0 [u8]
 std/text/impl StringBuilder.room_unsigned#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectIndex]
 std/float_text_internal/pow5#0
 std/rt.bytes/impl TextRoom.take_text#0
 app/main/impl Serialize for Odd.serialize#0 [std.encoding.json.JsonWriter]
@@ -41,6 +44,7 @@ std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/enum_tagging#0
 std/float_text_internal/f64_text#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/encoding.json/write_quoted#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.encoding.json.OpenFrame, usize]
 std/text/impl StringBuilder.push#0
@@ -59,9 +63,11 @@ std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.entry/host_provider#0 [Console]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectEntry]
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/alloc#0
 std/rt.bytes/impl TextRoom.grow#0
 std/rt.cycle/release#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/float_text_internal/mul_shift#0
 std/encoding.json/impl Display for Json.to_string#0
 std/encoding.json/to_json#0 [app.main.Odd]
@@ -78,6 +84,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/rt.cycle/trace_resolved#0
 std/text/impl StringBuilder.build#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectEntry]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIndex]
 std/rt.cycle/mark#0
@@ -98,8 +105,13 @@ std/rt.alloc/release_value#0 [std.encoding.json.ObjectIndex]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[usize, usize]]]
 std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriter]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.OpenFrame]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.OpenFrame]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriter]
 std/rt.alloc/release_value#0 [List[string]]
@@ -113,6 +125,7 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/rt.alloc/release_value#0 [List[std.meta.Facts]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.WriteEnd]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.WriteEnd]?]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]

@@ -12,9 +12,11 @@
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i64]" (func $"impl[T < Clone] Clone for List[T].clone[i64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
-  (import "fixture" "release_value[Queue[(i64, usize)]]" (func $"release_value[Queue[(i64, usize)]]" (param i32)))
+  (import "fixture" "release_value[Queue[i64]]" (func $"release_value[Queue[i64]]" (param i32)))
   (import "fixture" "impl[T] List[T].push[(i64, usize)]" (func $"impl[T] List[T].push[(i64, usize)]" (param i32 i64 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (func $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32)))
+  (import "fixture" "release_value[Queue[(i64, usize)]]" (func $"release_value[Queue[(i64, usize)]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -1003,7 +1005,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Queue[(i64, usize)]]"
+    call $"release_value[Queue[i64]]"
     local.get $t0
     i32.const 48
     i32.add
@@ -1130,7 +1132,7 @@
     local.get $saved.buffer.ptr
     local.get $saved.buffer.capacity
     local.get $alignment
-    call $rt:release_spilled'2
+    call $rt:release_spilled'3
     local.get $t0
     i32.const 8
     i32.add
