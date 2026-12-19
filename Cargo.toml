@@ -111,6 +111,6 @@ opt-level = "z"
 panic = "abort"
 strip = true
 
-# vendor/cranelift-codegen/README.md: the upstream fix and when to delete it.
+# vendor/cranelift-codegen/README.md: the hd patches and when to drop each.
 [patch.crates-io]
 cranelift-codegen = { path = "vendor/cranelift-codegen" }

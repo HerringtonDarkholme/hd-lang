@@ -2506,6 +2506,38 @@ pub struct MachBufferDebugTagList<'a> {
     pub tags: &'a [DebugTag],
 }
 
+/// hd patch (#3047): the longest loop, branch included, that the text section
+/// builder keeps inside one 4 KiB page.
+const SMALL_LOOP_SPAN: u32 = 1024;
+
+/// hd patch (#3047): the boundary small loops must not span. On Apple M
+/// cores, a hot loop that spans a 4 KiB boundary of its addresses runs up
+/// to 18% slower at some placements.
+const LOOP_PAGE: u32 = 4096;
+
+/// hd patch (#3047): the bytes to add after aligning `offset` to `align` so
+/// that no range of `loops`, relative to the function start, spans a
+/// [`LOOP_PAGE`] boundary: the least multiple of `align` that does it, or 0
+/// when none does. Positions repeat every page, so at most a page of
+/// candidates is tried.
+fn loop_padding(offset: CodeOffset, align: u32, loops: &[core::ops::Range<u32>]) -> u32 {
+    if loops.is_empty() {
+        return 0;
+    }
+    let align = align.max(1);
+    let start = offset.next_multiple_of(align);
+    (0..LOOP_PAGE)
+        .step_by(align as usize)
+        .find(|pad| {
+            loops.iter().all(|range| {
+                let from = start + pad + range.start;
+                let to = start + pad + range.end - 1;
+                from / LOOP_PAGE == to / LOOP_PAGE
+            })
+        })
+        .unwrap_or(0)
+}
+
 /// Implementation of the `TextSectionBuilder` trait backed by `MachBuffer`.
 ///
 /// Note that `MachBuffer` was primarily written for intra-function references
@@ -2541,15 +2573,28 @@ impl<I: VCodeInst> TextSectionBuilder for MachTextSectionBuilder<I> {
         align: u32,
         ctrl_plane: &mut ControlPlane,
     ) -> u64 {
+        // hd patch (#3047): the function's small loops, placed below so that
+        // none spans a 4 KiB boundary.
+        let loops = I::small_loops(func, SMALL_LOOP_SPAN);
+
         // Conditionally emit an island if it's necessary to resolve jumps
         // between functions which are too far away.
         let size = func.len() as u32;
-        if self.force_veneers == ForceVeneers::Yes || self.buf.island_needed(size) {
+        let mut pad = loop_padding(self.buf.cur_offset(), align, &loops);
+        if self.force_veneers == ForceVeneers::Yes || self.buf.island_needed(pad + size) {
+            // The padding after the island is not known yet: plan for the most.
+            let most = if loops.is_empty() {
+                0
+            } else {
+                LOOP_PAGE - align.min(LOOP_PAGE)
+            };
             self.buf
-                .emit_island_maybe_forced(self.force_veneers, size, ctrl_plane);
+                .emit_island_maybe_forced(self.force_veneers, most + size, ctrl_plane);
+            pad = loop_padding(self.buf.cur_offset(), align, &loops);
         }
 
         self.buf.align_to(align);
+        self.buf.get_appended_space(pad as usize);
         let pos = self.buf.cur_offset();
         if labeled {
             self.buf.bind_label(
@@ -3202,5 +3247,61 @@ mod test {
 
         let buf = buf.finish(&constants, state.ctrl_plane_mut());
         let _ = buf.total_size();
+    }
+
+    /// hd patch (#3047): aarch64 words of `code`, as bytes.
+    fn words(code: &[u32]) -> Vec<u8> {
+        code.iter().flat_map(|word| word.to_le_bytes()).collect()
+    }
+
+    const NOP: u32 = 0xd503_201f;
+
+    #[test]
+    fn aarch64_small_loops_are_backward_branches_within_the_span() {
+        let back = |words: i32, bits: u32| (words as u32) & ((1 << bits) - 1);
+        let code = words(&[
+            NOP,
+            NOP,
+            0x1400_0000 | back(-2, 26),            // B to 0: [0, 12)
+            0x5400_0000 | (back(-3, 19) << 5) | 1, // B.ne to 0: [0, 16)
+            0xb400_0000 | (back(-1, 19) << 5) | 3, // CBZ x3 to 12: [12, 20)
+            0x3700_0000 | (back(-2, 14) << 5) | 4, // TBNZ w4, #0 to 12: [12, 24)
+            0x1400_0002,                           // B forward: no loop
+            0x9400_0000 | back(-7, 26),            // BL back: a call, no loop
+            0x1400_0000 | back(-9, 26),            // B before the function: no loop
+        ]);
+        assert_eq!(
+            Inst::small_loops(&code, 1024),
+            vec![0..12, 0..16, 12..20, 12..24]
+        );
+        assert_eq!(Inst::small_loops(&code, 12), vec![0..12, 12..20, 12..24]);
+    }
+
+    #[test]
+    fn loop_padding_is_the_least_aligned_step_that_keeps_each_loop_in_a_page() {
+        assert_eq!(loop_padding(4032, 32, &[]), 0);
+        assert_eq!(loop_padding(4032, 32, &[0..64]), 0);
+        assert_eq!(loop_padding(4032, 32, &[0..65]), 64);
+        assert_eq!(loop_padding(4030, 32, &[0..65]), 64);
+        assert_eq!(loop_padding(0, 32, &[4000..4200]), 96);
+        // Loops 512 bytes apart: every position puts one across a page.
+        let spread: Vec<_> = (0..8).map(|k| k * 512..k * 512 + 1024).collect();
+        assert_eq!(loop_padding(32, 32, &spread), 0);
+    }
+
+    #[test]
+    fn text_section_pads_a_function_so_its_loop_stays_in_a_page() {
+        let mut ctrl_plane = ControlPlane::default();
+        let mut text = MachTextSectionBuilder::<Inst>::new(2);
+        let first = vec![0; 4064];
+        assert_eq!(text.append(true, &first, 32, &mut ctrl_plane), 0);
+        let mut second = vec![NOP; 9];
+        second.push(0x1400_0000 | ((-9_i32 as u32) & 0x03ff_ffff));
+        assert_eq!(
+            text.append(true, &words(&second), 32, &mut ctrl_plane),
+            4096
+        );
+        let bytes = text.finish(&mut ctrl_plane);
+        assert_eq!(bytes.len(), 4096 + 40);
     }
 }
