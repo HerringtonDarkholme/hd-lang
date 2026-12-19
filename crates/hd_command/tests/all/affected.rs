@@ -91,6 +91,45 @@ fn a_full_pass_records_and_affected_then_runs_nothing() {
     assert_eq!(summary(&root, &[]), ALL_PASS);
 }
 
+/// A full run still executes every test, but publishes only changed
+/// fingerprints. Use a fixed old time so this works on coarse clocks.
+#[test]
+fn full_runs_rewrite_only_changed_records() -> std::io::Result<()> {
+    let root = package("hd-affected-rewrite");
+    assert_eq!(summary(&root, &[]), ALL_PASS);
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    let mut records = Vec::new();
+    for entry in std::fs::read_dir(root.join("build/test-records"))? {
+        let entry = entry?;
+        if entry.file_name() != "stamps" {
+            let path = entry.path();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)?
+                .set_modified(old)?;
+            let modified = path.metadata()?.modified()?;
+            records.push((path, modified));
+        }
+    }
+    assert_eq!(records.len(), 5);
+    assert_eq!(summary(&root, &[]), ALL_PASS);
+    for (path, time) in &records {
+        assert_eq!(path.metadata()?.modified()?, *time);
+    }
+    std::fs::write(
+        root.join("src/billing.hd"),
+        BILLING.replace("    3\n", "    1 + 2\n"),
+    )?;
+    assert_eq!(summary(&root, &[]), ALL_PASS);
+    let mut changed = 0;
+    for (path, time) in records {
+        changed += usize::from(path.metadata()?.modified()? != time);
+    }
+    assert_eq!(changed, 3);
+    assert_eq!(summary(&root, &["--affected"]), ALL_SKIPPED);
+    Ok(())
+}
+
 /// `cli.test.fingerprint`: an edit of `src/billing.hd` reruns its unit
 /// tests and those of `src/invoice.hd` and `tests/bill.hd`, which reach
 /// it, and skips `src/stock.hd` and `tests/count.hd`, which do not.

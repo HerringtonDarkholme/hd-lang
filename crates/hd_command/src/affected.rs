@@ -10,6 +10,7 @@
 
 use hd_base::SliceSort as _;
 use std::fmt::Write as _;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use hd_base::{Hash128, StableHasher};
@@ -52,14 +53,37 @@ impl Records {
         std::fs::read_to_string(self.file(id)).is_ok_and(|t| t == Records::text(id, fingerprint))
     }
 
+    /// Like Cargo's `write_if_changed`, keep an identical record in place.
+    /// cost: one metadata lookup and at most the expected length plus one
+    /// byte, even if the file grows between the lookup and the read.
+    fn unchanged(file: &Path, text: &[u8]) -> bool {
+        let len = text.len() as u64;
+        if !file
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == len)
+        {
+            return false;
+        }
+        let mut bytes = Vec::with_capacity(text.len() + 1);
+        std::fs::File::open(file)
+            .and_then(|f| f.take(len + 1).read_to_end(&mut bytes))
+            .is_ok()
+            && bytes == text
+    }
+
     /// Records that `id` passed in full (`cli.test.affected.record`). A
     /// record that cannot be written is left out: the program then runs
     /// again next time, which is only slower.
-    pub(crate) fn record(&self, id: &str, fingerprint: Hash128) {
+    pub(crate) fn record(&self, id: &str, fingerprint: Hash128, affected: bool) {
         let file = self.file(id);
+        let text = Records::text(id, fingerprint);
+        // --affected already read the record and skipped every match.
+        if !affected && Self::unchanged(&file, text.as_bytes()) {
+            return;
+        }
         let partial = file.with_extension("partial");
         let _ = std::fs::create_dir_all(&self.dir)
-            .and_then(|()| std::fs::write(&partial, Records::text(id, fingerprint)))
+            .and_then(|()| std::fs::write(&partial, text))
             .and_then(|()| std::fs::rename(&partial, &file));
     }
 
