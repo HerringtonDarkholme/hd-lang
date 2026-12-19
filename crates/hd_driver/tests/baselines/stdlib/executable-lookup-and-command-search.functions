@@ -82,6 +82,7 @@ std/collections.list/impl[T] List[T].len#0 [std.meta.Member]
 std/format/impl DebugTuple.part#0 [&std.path.Path?]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.KeyRecord[(string, string?)]]
 std/rt.cycle/suspect#0
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/meta/Structure.structure tuple.structure handle 0 5#0 [std.process.Command, std.process.Stdio?]
 std/rt.alloc/block_bytes#0
@@ -393,7 +394,6 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [std.meta.Member]
 std/rt.memory/impl[T] Run[T].remaining#0 [string]
 std/format/impl Display for string.to_string#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.path.Path]
-std/rt.memory/freed_room#0
 std/process/ProcessError.structure handle 3#0
 std/rt.memory/impl[T] Buffer[T].new#0 [std.meta.Member]
 std/text/impl StringBuilder.room_signed#0
@@ -418,7 +418,6 @@ std/process/ProcessError.structure handle 5#1
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.path.Path?]
 std/collections.list/impl[T] List[T].iter#0 [*std.meta.Inspectable]
-std/rt.memory/free_room_sized#0
 std/format/dbg_nested#0 [&i32]
 std/format/impl[S] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessOutput, i32]
 std/process/ProcessOutput.structure handle 0 4#0
@@ -806,6 +805,7 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.meta.Member]
 std/rt.checked/first_live#0
 std/core/impl[T < Eq] Eq for T?.eq#0 [std.path.Path]
 std/rt.cycle/suspect#0
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.memory/impl[T] Drop for Run[T].drop#0 [string]
@@ -942,7 +942,6 @@ std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/rt.checked/release#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.path.Path?]
-std/rt.memory/free_room_sized#0
 std/format/dbg_nested#0 [&i32]
 std/format/dbg_nested#0 [string]
 std/format/impl DebugTuple.part#0 [&std.process.ProcessError]

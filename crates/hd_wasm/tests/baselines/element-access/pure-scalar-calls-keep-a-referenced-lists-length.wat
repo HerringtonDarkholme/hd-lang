@@ -3,9 +3,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[f64]" (func $"impl[T] List[T].push[f64]" (param i32 f64)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[List[f64]]" (func $"release_value[List[f64]]" (param i32)))
   (import "fixture" "println[f64]" (func $"println[f64]" (param f64 i32 i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
+  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -143,7 +144,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[List[usize]]"
+    call $"release_value[List[f64]]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[f64]"

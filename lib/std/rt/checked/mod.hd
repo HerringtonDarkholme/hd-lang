@@ -142,7 +142,7 @@ pub fn free_acyclic(block: usize) -> void:
     notify(block, 0, 2)
     poison(block)
 
-## Frees the room block at `block` of `size` bytes as `free_acyclic` does: a checked build's `std.rt.alloc.free_sized` for rooms.
+## Frees the room block at `block` as `free_acyclic` does, whatever its `size`: a checked build's `std.rt.alloc.free_sized` in `free_room`.
 pub fn free_sized(block: usize, size: usize) -> void:
     free_acyclic(block)
 

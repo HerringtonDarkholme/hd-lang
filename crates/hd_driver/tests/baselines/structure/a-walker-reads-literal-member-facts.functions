@@ -6,6 +6,7 @@ std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/rt.cycle/suspect#0
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/rt.alloc/release_known#0
@@ -29,7 +30,6 @@ std/rt.cycle/release#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.cycle/hold_room#0
-std/rt.memory/free_room_sized#0
 std/rt.cycle/trace_resolved#0
 std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.Inspectable]
 app/main/impl Weigh for Row by Structure.structure member facts 0 4#0

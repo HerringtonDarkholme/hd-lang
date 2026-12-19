@@ -223,7 +223,7 @@ pub fn free_class(address: usize, class: usize) -> void:
     store_u32(address, load_u32(at))
     store_u32(at, u32(address))
 
-## Frees the block at `address` that `alloc(size)` gave, given that `size`, as C23's `free_sized` does: a small block goes on its class's freed list with no page lookup, any other back to its page.
+## Frees the block at `address` that `alloc(size)` gave, given that `size`, as C23's `free_sized` does: a block up to 128 bytes goes on its class's freed list with no page lookup, any other, or one of unknown size 0, back to its page.
 @inline(.Always)
 pub fn free_sized(address: usize, size: usize) -> void:
     # The classes up to 128 bytes are 16 apart (`class_of`); class 0 is

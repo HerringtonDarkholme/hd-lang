@@ -106,6 +106,7 @@ std/meta/Structure.structure tuple.structure handle 4#0 [std.encoding.json.Json]
 std/rt.memory/impl[T] Buffer[T].new#0 [(usize, usize)]
 std/rt.cycle/suspect#0
 std/collections.map/impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V].clone#0 [string, usize]
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 app/main/Row.structure handle 0#0
 std/encoding.json/impl Parser.hex4#0
@@ -558,7 +559,6 @@ app/main/Row.structure walk#0 [std.encoding.serde.RestWriter[app.main.Row, std.e
 std/format/impl Display for string.to_string#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.encoding.json.Json, std.encoding.json.Number]
 std/meta/Structure.walk#0 [(usize, usize?), std.core.EqualWalker[(usize, usize?), &()]]
-std/rt.memory/freed_room#0
 std/encoding.json/JsonWriter.inline_names#0
 std/rt.memory/impl[T] Buffer[T].new#0 [std.meta.Member]
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
@@ -591,7 +591,6 @@ std/encoding.json/impl Serializer for JsonWriter.text#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [(usize, usize?), usize]
 std/collections.list/impl[T] List[T].iter#0 [*std.meta.Inspectable]
-std/rt.memory/free_room_sized#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, usize]
 std/rt.cycle/trace_resolved#0
 std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [std.encoding.inline_keys.Node]
@@ -987,6 +986,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, usize]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [app.main.Row]
 std/rt.cycle/suspect#0
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 app/main/Row.structure handle 0#0
 std/encoding.json/impl Parser.hex4#0
@@ -1092,7 +1092,6 @@ app/main/Row.structure handle 0 0#1
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/encoding.serde/case_name#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
-std/rt.memory/free_room_sized#0
 std/rt.cycle/trace_resolved#0
 std/rt.bytes/concat_all#0
 std/text/slice_inside_character#0

@@ -13,6 +13,7 @@ std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/encoding.json/impl JsonWriter.finish#0
 std/rt.cycle/suspect#0
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/encoding.json/push_escaped_from#0
 std/rt.alloc/release_known#0
@@ -81,7 +82,6 @@ std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
-std/rt.memory/free_room_sized#0
 std/rt.cycle/trace_resolved#0
 std/text/impl StringBuilder.build#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectEntry]

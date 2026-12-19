@@ -50,6 +50,7 @@ std/meta/Structure.structure tuple.structure members 2#1 [std.encoding.json.Json
 std/meta/Structure.structure tuple.structure handle 4#0 [std.encoding.json.Json]
 std/rt.cycle/suspect#0
 std/collections.map/impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V].clone#0 [string, usize]
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [std.encoding.json.ObjectEntry]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.encoding.json.Json, bool]
@@ -263,7 +264,6 @@ std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.OpenFrame]
 std/meta/Structure.structure tuple.structure handle 2#0 [std.encoding.json.ObjectEntry]
 std/encoding.serde/case_name#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
-std/rt.memory/free_room_sized#0
 std/meta/Structure.structure tuple.structure handle 3#1 [std.encoding.json.Json]
 app/main/Pair.structure member facts 0 1#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, usize]

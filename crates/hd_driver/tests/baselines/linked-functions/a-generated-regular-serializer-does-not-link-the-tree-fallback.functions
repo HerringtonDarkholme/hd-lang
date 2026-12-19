@@ -14,6 +14,7 @@ std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [app.main.Row]
 std/rt.cycle/suspect#0
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 app/main/Row.structure handle 0#0
@@ -82,7 +83,6 @@ app/main/Row.structure handle 0 0#1
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/encoding.serde/case_name#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
-std/rt.memory/free_room_sized#0
 std/rt.cycle/trace_resolved#0
 std/rt.bytes/concat_all#0
 std/encoding.serde/joined_name#0

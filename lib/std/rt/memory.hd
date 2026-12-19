@@ -6,7 +6,7 @@
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 use std.core.{Clone, Copy}
 use std.rt.Drop
-use std.rt.alloc.{alloc, free_block, free_sized}
+use std.rt.alloc.{alloc, free_sized}
 use std.rt.cycle.hold_room
 use std.rt.hint.allocator
 
@@ -312,7 +312,7 @@ impl[T] Buffer[T]:
         next := room(capacity, size, zero_alignment)
         if self.capacity > 0 && size > 0:
             copy(next, self.ptr.address, self.capacity * size)
-            free_room_sized(self.ptr.address, self.capacity, size)
+            free_room(self.ptr.address, self.capacity * size)
         self.ptr = Ptr::[T] { address: next }
         self.capacity = capacity
 
@@ -321,7 +321,7 @@ impl[T] Drop for Buffer[T]:
     # the holder's references into it borrow, so none is live here.
     fn drop(&mut self) -> void:
         if self.capacity > 0 && size_of::[T]() > 0:
-            free_room_sized(self.ptr.address, self.capacity, size_of::[T]())
+            free_room(self.ptr.address, self.capacity * size_of::[T]())
 
 ## A collection whose values of `T` sit one after another in the heap: a host boundary reads them at `span_base()`, `span_len()` of them.
 ## See [module.rt.as-span.decl](../../../spec/lang/10-modules.md#r-module.rt.as-span.decl).
@@ -418,32 +418,20 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
     store_u32(block + 4, 0)
     block + 8
 
-## Frees an allocated room at `address`, leaving null, zero-byte and static rooms alone. While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
-pub fn free_room(address: usize) -> void:
-    block := freed_room(address)
-    if block != 0:
-        free_block(block)
-
-## Frees the room at `address` that `room(capacity, size, alignment)` made, as `free_room` does; knowing its size, the allocator frees its block by size class, with no page lookup (`std.rt.alloc.free_sized`).
+## Frees an allocated room at `address` of `bytes` bytes, or of a size the caller does not know when `bytes` is 0, leaving null, zero-byte and static rooms alone. A known size frees its block by size class, with no page lookup (`std.rt.alloc.free_sized`). While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
 @allocator(.Free)
-pub fn free_room_sized(address: usize, capacity: usize, size: usize) -> void:
-    block := freed_room(address)
-    if block != 0:
-        free_sized(block, capacity * size + 8)
-
-# The block of the room at `address` to free now, or 0 for a null,
-# zero-byte or static room, or one the collector keeps (`hold_room`).
-fn freed_room(address: usize) -> usize:
+pub fn free_room(address: usize, bytes: usize) -> void:
     # Type alignments are at most 16, below the allocator's first heap
     # page. No alignment sentinel names an allocated room or its header.
     if address <= 16:
-        return 0
+        return
     block := address - 8
     # A constant list's room is static data whose count word is 0, as a
     # static object's is (module.init.constant); an allocated room's is 1.
-    if load_u32(block) == 0 || hold_room(block):
-        return 0
-    block
+    if load_u32(block) == 0:
+        return
+    if !hold_room(block):
+        free_sized(block, if bytes == 0: 0 else: bytes + 8)
 
 ## The address of the first of the bytes of `text`, which stay where they are while `text` or a copy of it lives.
 ## See [module.rt.string.bytes](../../../spec/lang/10-modules.md#r-module.rt.string.bytes).

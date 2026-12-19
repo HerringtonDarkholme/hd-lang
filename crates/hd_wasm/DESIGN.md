@@ -564,8 +564,10 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   transfer: a count word of 1 and a descriptor word of 0, then its values.
   While the buffer owns the room, neither it nor an element reference
   changes that count word (`std.rt.memory::room`).
-  `Drop` and `grow` call `free_room`, which returns the raw block through
-  `free_block`; no reference-count decrement controls that free.
+  `Drop` and `grow` call `free_room` with the room's byte size, which
+  returns the raw block through `free_sized`: by its size class up to
+  128 bytes, else by its page; no reference-count decrement controls
+  that free.
   The collector's `hold_room` defers it while tracing (§23.28).
   Reference dependencies keep the owner live (§23.20).
   A string's bytes are its address, and a new string is a `Str` block,

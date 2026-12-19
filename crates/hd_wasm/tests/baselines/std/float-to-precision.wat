@@ -9,7 +9,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "free_block" (func $free_block (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $big_shr (param $t5 i32) (param $t4 i32) (param $t0 i64) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
@@ -993,27 +993,9 @@
       i32.const 45
       i32.store8 $heap
     end
-    block
-      local.get $t4
-      i32.const 16
-      i32.le_u
-      br_if 0
-      local.get $t4
-      i32.const 8
-      i32.sub
-      local.tee $t16
-      i32.load $heap
-      i32.eqz
-      br_if 0
-      local.get $t16
-      drop
-      i32.const 0
-      i32.eqz
-      if
-        local.get $t16
-        call $free_block
-      end
-    end
+    local.get $t4
+    i32.const 512
+    call $free_room
     local.get $t7
     local.get $t11
   )
