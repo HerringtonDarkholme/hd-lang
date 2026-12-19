@@ -195,6 +195,12 @@ jobs:
           tar -cf - -T target/ci-files.txt | zstd -T0 -3 -q -o target/ci-build.tar.zst
           echo "$(wc -l < target/ci-tests.tsv) test binaries, $(du -h target/ci-build.tar.zst | cut -f1) packed"
 
+          # Each conformance shard runs only this binary. Keep the same
+          # test manifest and HD_STD fixture used by scripts/ci-tests.sh.
+          conformance=$(awk -F'\t' '$1 == "crates/hd_driver" && $2 == "conformance" { print $3 }' target/ci-tests.tsv)
+          test -x "$conformance"
+          tar -cf - "$conformance" target/ci-tests.tsv target/tools/lib/std | zstd -T0 -3 -q -o target/conformance.tar.zst
+
       # The commit’s compiler runs both the generator and hd doc.
       # Keep this strict even when local doc-only check-spec skips for no SDK.
       - name: Check generated std API references
@@ -212,6 +218,15 @@ jobs:
         with:
           name: release-build
           path: target/ci-build.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Store the conformance build
+        uses: actions/upload-artifact@v7
+        with:
+          name: conformance-build
+          path: target/conformance.tar.zst
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -1219,13 +1234,12 @@ jobs:
       - name: Fetch the build
         uses: actions/download-artifact@v8
         with:
-          name: release-build
+          name: conformance-build
           path: target
 
       - name: Unpack the build
         run: |
-          zstd -dc target/ci-build.tar.zst | tar -xf -
-          echo "$PWD/target/tools" >> "$GITHUB_PATH"
+          zstd -dc target/conformance.tar.zst | tar -xf -
 
       # Only the suite that depends on the engine and the pipeline: the
       # binary's other tests (the formatter pass over every fixture, the std
