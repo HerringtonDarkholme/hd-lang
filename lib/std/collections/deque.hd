@@ -116,6 +116,9 @@ impl[T] Deque[T]:
 
     ## Adds `value` after the last item.
     ##
+    ## Takes O(1) amortized time. The deque is a ring buffer, so it only copies
+    ## when its storage grows.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -132,6 +135,9 @@ impl[T] Deque[T]:
         self.count = self.count + 1
 
     ## Adds `value` before the first item.
+    ##
+    ## Takes O(1) amortized time, which is what a `List` cannot do:
+    ## `List.insert(0, ..)` is O(n).
     ##
     ## # Examples
     ##
@@ -151,6 +157,8 @@ impl[T] Deque[T]:
 
     ## Removes the first item and returns it, or returns `.None` when the deque
     ## is empty.
+    ##
+    ## Takes O(1) time, which makes the deque a queue with no shifting.
     ##
     ## Use it to take the oldest item from a queue.
     ##
@@ -176,6 +184,8 @@ impl[T] Deque[T]:
 
     ## Removes the last item and returns it, or returns `.None` when the deque
     ## is empty.
+    ##
+    ## Takes O(1) time.
     ##
     ## # Examples
     ##
@@ -236,6 +246,8 @@ impl[T < Clone] Deque[T]:
     ## Returns a copy of the item `index` places from the front, or `.None`
     ## when there is no such item.
     ##
+    ## Takes O(1) time. Index 0 is the front.
+    ##
     ## `get(0)` is the front.
     ##
     ## # Examples
@@ -270,6 +282,8 @@ impl[T] Deque[T]:
     ## Inserts `value` so that `get(index)` returns it, moving the items on the
     ## shorter side.
     ##
+    ## Takes O(n) time, because the elements on one side shift.
+    ##
     ## # Panics
     ##
     ## `index` may equal [`Deque.len`] to add at the back; a larger index panics.
@@ -298,6 +312,9 @@ impl[T] Deque[T]:
 
     ## Removes the item at `index` and returns it, or returns `.None` and
     ## changes nothing when there is no such item.
+    ##
+    ## Takes O(n) time, because the elements on one side shift. Prefer
+    ## `pop_front` and `pop_back` at the ends.
     ##
     ## # Examples
     ##
@@ -359,6 +376,8 @@ impl[T] Deque[T]:
 
     ## Cuts the deque at `at` and returns the items from `at` on; this deque
     ## keeps the first `at`.
+    ##
+    ## Takes O(n) time in the number of elements moved.
     ##
     ## # Panics
     ##
@@ -496,6 +515,8 @@ impl[T] Deque[T]:
 
 impl[T < Eq] Deque[T]:
     ## Tells whether some item equals `value`.
+    ##
+    ## Takes O(n) time.
     pub fn contains(&self, value: &T) -> bool:
         for index in 0..self.count:
             match self.slots[self.slot(index)].as_ref():

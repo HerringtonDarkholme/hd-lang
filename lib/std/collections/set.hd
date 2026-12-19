@@ -106,6 +106,8 @@ impl[T < Eq & Hash] Set[T]:
 
     ## Keeps the values for which `keep` is true and removes the rest.
     ##
+    ## Visits each value once, in iteration order.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -174,6 +176,8 @@ impl[T < Eq & Hash] Set[T]:
 
     ## Iterates over the values in this set that are not in `other`.
     ##
+    ## Takes O(n) time in the size of `self` when fully consumed.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -211,6 +215,8 @@ impl[T < Eq & Hash] Set[T]:
         }
 
     ## Tells whether every value of this set is also in `other`.
+    ##
+    ## Takes O(n) time in the size of `self`.
     ##
     ## # Examples
     ##
@@ -252,6 +258,8 @@ impl[T < Eq & Hash] Set[T]:
         common.next().is_none()
 
     ## Iterates over every value that is in either set, each once.
+    ##
+    ## Takes O(n + m) time when fully consumed, and yields each value once.
     ##
     ## Collect the result into a new set to keep it.
     ##
@@ -303,6 +311,8 @@ impl[T < Eq & Hash] Set[T]:
 
     ## Tells whether the set has a value equal to `value`.
     ##
+    ## Takes O(1) time on average.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -319,6 +329,9 @@ impl[T < Eq & Hash] Set[T]:
     # Adds `value`, and is true when it was not already there.
     ## Adds `value` and returns true when it was new, or returns false and
     ## changes nothing when it was already there.
+    ##
+    ## Takes O(1) time on average. Returns `false` when the value was already
+    ## present, and the stored value is left as it was.
     ##
     ## The result makes a first-seen check one line: `if seen.insert(x):`.
     ##
@@ -341,6 +354,8 @@ impl[T < Eq & Hash] Set[T]:
     # Removes `value`, and is true when it was there.
     ## Removes the value equal to `value` and returns true, or returns false
     ## when there was none.
+    ##
+    ## Takes O(1) time on average.
     ##
     ## # Examples
     ##

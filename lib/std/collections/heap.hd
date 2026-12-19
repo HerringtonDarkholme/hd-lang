@@ -87,6 +87,8 @@ impl[T < Ord] Heap[T]:
 
     ## Adds `value` to the heap.
     ##
+    ## Takes O(log n) time.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -104,6 +106,9 @@ impl[T < Ord] Heap[T]:
     # The largest element, removed (r-std-collections.heap.pop).
     ## Removes the largest item and returns it, or returns `.None` when the
     ## heap is empty.
+    ##
+    ## Takes O(log n) time. Items that compare equal can come out in either
+    ## order.
     ##
     ## Among equal items, which comes out first is not specified.
     ##
@@ -175,6 +180,8 @@ impl[T < Ord] Heap[T]:
     ## Returns a reference to the largest item without removing it, or `.None`
     ## when the heap is empty.
     ##
+    ## Takes O(1) time and does not remove the item.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -192,6 +199,8 @@ impl[T < Ord] Heap[T]:
 impl[T < Clone & Ord] Heap[T]:
     ## Returns a list of all items from smallest to largest and leaves the heap
     ## unchanged.
+    ##
+    ## Takes O(n log n) time and clones the items; the heap is unchanged.
     ##
     ## # Examples
     ##
