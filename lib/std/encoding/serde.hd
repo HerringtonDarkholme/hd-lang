@@ -1,4 +1,30 @@
-## Format-neutral serialization: data kinds, field facts, and derive templates.
+## Serialization that does not depend on a format: the traits, the field attributes and the enum styles.
+##
+## A type opts in once, with `@derive(Serialize, Deserialize)`, and then every
+## format can write and read it: JSON today, and any format that implements
+## `Serializer` and `Deserializer`. Most programs only derive the traits and use
+## `std.encoding.json`. Change how a type looks on the wire with field
+## attributes: `@rename("totalCents")`, `@rename_all(.CamelCase)`, `@skip()`,
+## `@skip_none()`, `@flatten()` and `@rest()`. Choose how an enum is written
+## with `@tag("type")` or `@untagged()`. Numbers, strings, `bool`, lists, maps,
+## sets, tuples and options already implement both traits.
+##
+## ```hd
+## use std.encoding.json.{decode, encode}
+##
+## # Built-in types need no derive.
+## let maybe: List[i32?] = [.Some(1), .None]
+## assert_equal(encode(maybe), .Ok("[1,null]"))
+## assert_equal(decode::[Map[string, List[i32]]]("{\"a\": [1, 2]}"), .Ok({"a": [1, 2]}))
+## ```
+##
+## Where to start:
+## - **Make your type serializable:** `@derive(Serialize, Deserialize)`.
+## - **Rename fields:** `rename`, `rename_all` with a `RenameCase`.
+## - **Leave fields out:** `skip`, `skip_none`.
+## - **Merge or collect fields:** `flatten`, `rest`.
+## - **Enum layout:** `tag`, `untagged`.
+## - **Write a new format:** `Serializer`, `Deserializer`.
 
 # std.encoding: the format-neutral opt-in to serialization
 # (spec/lang/14-annotations.md#serialization). A type opts in once with
@@ -36,56 +62,85 @@ use std.rt.{string_from_bytes, address_of}
 # variants: none, in one list every copy shares.
 let no_facts: Facts = Facts { items: box::[List[*dyn Inspectable]]([]) }
 
-## A member's or variant's document name, independent of its hd source name.
+## The attribute value `@rename("name")` makes: the name a field or enum variant has in the written form.
+##
+## Use it when the document's name is not a valid or pleasant hd name, such as
+## `totalCents` for a field written `total_cents`. It wins over `rename_all`.
 @annotate(.Field, .Variant)
 pub struct Rename:
     pub name: string
 
-## Names a member or variant on the document wire.
+## Names a field or variant in the written form: write `@rename("totalCents")` above the field.
+##
+## Use it when the wire name differs from the hd name. For a whole type, use
+## `rename_all`.
+##
+## ```hd
+## use std.encoding.rename
+##
+## assert_equal(rename("totalCents").name, "totalCents")
+## ```
 pub fn rename(name: string) -> Rename:
     Rename { name: name }
 
-## Omits an optional member when it is None.
+## The attribute value `@skip_none()` makes: leave an optional field out of the output when it is `.None`.
 @annotate::[F](.Field)
 pub struct SkipNone[F]: pass
 
-## Marks an optional member for omission when absent.
+## Leaves an optional field out of the written form when it is `.None`: write `@skip_none()` above the field.
+##
+## Without it, `.None` is written as `null`. Reading is unchanged: a missing
+## optional field reads as `.None` either way.
 pub fn skip_none[T]() -> SkipNone[T?]:
     SkipNone::[T?] {}
 
-## Omits a member from serialization and restores its declared default.
+## The attribute value `@skip()` makes: leave a field out of the written form.
 @annotate(.Field)
 pub struct Skip: pass
 
-## Marks a member as skipped in this serde derivation.
+## Leaves a field out of the written form, and gives it its default value when reading: write `@skip()` above the field.
+##
+## Use it for caches and runtime state that must not be saved. The field needs a
+## default value.
 pub fn skip() -> Skip:
     Skip {}
 
-## Inlines a member's object entries in its containing record.
+## The attribute value `@flatten()` makes: write the fields of a nested record or map directly inside its parent.
 @annotate(.Field)
 pub struct Flatten: pass
 
-## Marks a field whose object entries are written in its containing record.
+## Writes the entries of a nested struct or map directly inside the containing object, with no key of their own: write `@flatten()` above the field.
+##
+## Use it to share a group of fields between several types. Only structs and
+## maps can be flattened.
 pub fn flatten() -> Flatten:
     Flatten {}
 
-## Collects the containing record's remaining keys in a map member.
+## The attribute value `@rest()` makes: collect the keys no field claims into this map field.
 @annotate(.Field)
 pub struct Rest: pass
 
-## Marks a map field that receives keys not claimed by named members.
+## Marks a map field that receives every key the other fields do not name, and writes them back out: write `@rest()` above the field.
+##
+## Use it to keep unknown keys when reading and rewriting a document.
 pub fn rest() -> Rest:
     Rest {}
 
-## Selects signed whole Unix seconds for a timestamp field.
+## The attribute value `@unix_seconds()` makes: write a timestamp field as whole seconds since 1970.
 @annotate::[Timestamp](.Field)
 pub struct UnixSeconds: pass
 
-## A timestamp's scalar representation, scoped to one serde derivation.
+## Writes a `Timestamp` field as signed whole Unix seconds, instead of as a date string: write `@unix_seconds()` above the field.
 pub fn unix_seconds() -> UnixSeconds:
     UnixSeconds {}
 
-## The eight document member-name styles.
+## The naming styles `rename_all` can apply: `Lowercase`, `Uppercase`, `PascalCase`, `CamelCase`, `SnakeCase`, `ScreamingSnakeCase`, `KebabCase` and `ScreamingKebabCase`.
+##
+## ```hd
+## use std.encoding.RenameCase
+##
+## assert(RenameCase.CamelCase != RenameCase.SnakeCase)
+## ```
 @derive(Debug, Eq)
 pub enum RenameCase:
     Lowercase
@@ -97,16 +152,20 @@ pub enum RenameCase:
     KebabCase
     ScreamingKebabCase
 
-## The default naming style for a record's members or an enum's variants and members.
+## The attribute value `@rename_all(style)` makes: the naming style for all fields, or all variants, of a type.
 @annotate(.Data, .Enum)
 pub struct RenameAll:
     pub style: RenameCase
 
-## Configures the default document member-name style.
+## Sets the naming style of every field of a struct, or every variant of an enum, in the written form: write `@rename_all(.CamelCase)` above the type.
+##
+## An explicit `@rename` on one field still wins over it.
 pub fn rename_all(style: RenameCase) -> RenameAll:
     RenameAll { style: style }
 
-## How an enum is represented on a document wire.
+## How an enum is written: with its variant name inside the object (`Internal`), next to its payload (`Adjacent`), or not at all (`Untagged`).
+##
+## Pick one with `tag` or `untagged`.
 @derive(Debug, Eq)
 @annotate(.Enum)
 pub enum EnumTagging:
@@ -114,17 +173,25 @@ pub enum EnumTagging:
     Adjacent(tag: string, content: string)
     Untagged
 
-## Places the variant name under `tag`; `content` selects adjacent form when present.
+## Writes the variant name under the key `tag`, together with the payload fields: write `@tag("type")` above the enum.
+##
+## With a `content` key, as in `@tag("type", "data")`, the payload goes under
+## that key beside the tag instead. Use it to match APIs that carry a type field.
 pub fn tag(tag: string, content: string? = .None) -> EnumTagging:
     match content:
         .Some(name) => EnumTagging.Adjacent(tag, name)
         .None => EnumTagging.Internal(tag)
 
-## Writes only the variant payload and tries variants in declaration order when reading.
+## Writes only the payload with no variant name: write `@untagged()` above the enum.
+##
+## When reading, the variants are tried in the order they are declared and the
+## first that fits wins, so put the most specific first.
 pub fn untagged() -> EnumTagging:
     EnumTagging.Untagged
 
-## Resolves a wire name: member rename, then container rename_all, then source name.
+## Returns the name a member has in the written form, applying `rename`, then `rename_all`, then its hd name.
+##
+## It is for authors of formats; ordinary programs never call it.
 @inline(.Always)
 pub fn member_name(member: &Member, container: Facts) -> string:
     if member.facts.items.is_empty() && container.items.is_empty():
@@ -276,7 +343,20 @@ fn joined_name(name: string, camel: bool) -> string:
 
 # A value that opts in to be written by every format
 # (r-annot.serde.definition).
-## A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
+## A type that can be written by every format, such as JSON.
+##
+## Mark your type with `@derive(Serialize)` and `std.encoding.json.encode` can
+## write it. Numbers, strings, `bool`, lists, maps, sets, tuples and options
+## already implement it. Implement it by hand only for a type that needs its own
+## shape on the wire.
+##
+## ```hd
+## use std.encoding.json.encode
+##
+## assert_equal(encode(1.5), .Ok("1.5"))
+## assert_equal(encode(Option::[string].Some("x")), .Ok("\"x\""))
+## assert_equal(encode((1, true)), .Ok("[1,true]"))
+## ```
 pub trait Serialize:
     fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]
 
@@ -299,7 +379,20 @@ pub trait Serialize:
 
 # A value that opts in to be built by every format
 # (r-annot.serde.definition).
-## A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
+## A type that can be read by every format, such as JSON.
+##
+## Mark your type with `@derive(Deserialize)` and `std.encoding.json.decode` can
+## read it. Numbers, strings, `bool`, lists, maps, sets, tuples and options
+## already implement it. Implement it by hand only for a type that needs its own
+## shape on the wire.
+##
+## ```hd
+## use std.encoding.json.decode
+##
+## assert_equal(decode::[f64]("1.5"), .Ok(1.5))
+## assert_equal(decode::[Option[string]]("null"), .Ok(.None))
+## assert_equal(decode::[(i32, bool)]("[1, true]"), .Ok((1, true)))
+## ```
 pub trait Deserialize:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
 
@@ -309,7 +402,10 @@ pub trait Deserialize:
     fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[Self, R::Error]:
         Self::deserialize(input)
 
-## Reads one text value through an existing Parse implementation.
+## Reads a text value and converts it with `T`'s `Parse` implementation; a failed parse becomes the format's error.
+##
+## Use it in a hand-written `Deserialize` for a type that is written as a
+## string.
 pub fn read_parsed[T < Parse, R < Deserializer](
     input: &mut R,
     expected: string,
@@ -320,7 +416,7 @@ pub fn read_parsed[T < Parse, R < Deserializer](
         .Ok(value) => .Ok(value)
         .Err(_) => .Err(input.invalid(expected))
 
-## The scalar kinds a serialization format may preserve for a map key.
+## The kinds of value a format can keep as a map key: a `Bool`, an `Int`, a `Uint` or a `Text`.
 pub enum MapKeyValue:
     Bool(value: bool)
     Int(value: i64)
@@ -335,7 +431,19 @@ impl MapKeyValue:
             .Uint(value) => "$value"
             .Text(value) => value
 
-## A value that a serialization format may use as a map key.
+## A type that can be the key of a map in a written document.
+##
+## Strings and integers already are. Keys are written as text in JSON, so
+## `Map[i32, string]` writes `{"1": "a"}`.
+##
+## ```hd
+## use std.encoding.json.{decode, encode}
+##
+## let mut by_id: Map[i32, string] = {}
+## by_id[1] = "a"
+## assert_equal(encode(by_id), .Ok("{\"1\":\"a\"}"))
+## assert_equal(decode::[Map[i32, string]]("{\"1\": \"a\"}"), .Ok({1: "a"}))
+## ```
 pub trait MapKey:
     fn to_key(&self) -> MapKeyValue
     fn from_key(value: MapKeyValue) -> Self?
@@ -346,7 +454,12 @@ pub trait MapKey:
 
 # A format's writer: one call per value of the data model
 # (r-std-serde.model.one-value).
-## The format side of writing: it receives a value's parts, or fails with an error of its own type.
+## The writing side of a format.
+##
+## A format implements it so every `Serialize` type can be written in that
+## format: one method per kind of value (`int`, `text`, `begin_list`, `begin_map`
+## and so on). Programs that only use JSON never touch it. Implement it to add a
+## new format.
 pub trait Serializer:
     # Infallible formats use the same explicit panic route as invalid tagged payloads.
     fn invalid(&mut self, expected: string) -> Self::Error:
@@ -422,7 +535,9 @@ pub trait Serializer:
     fn end_variant(&mut self) -> Result[void, Self::Error]
 
 # What a self-describing format holds next (r-std-serde.read.peek).
-## The kind of a single value a `Deserializer` offers.
+## The kind of the next value in a document that describes its own contents: `Null`, `Bool`, `Int`, `Uint`, `Float`, `Text`, `List`, `Map` or `Bytes`.
+##
+## A `Deserializer` reports it from `peek`, so a reader can decide how to read.
 pub enum ValueKind:
     Null
     Bool
@@ -436,7 +551,11 @@ pub enum ValueKind:
 
 # A format's reader: it pulls one value of the data model at a time
 # (r-std-serde.read.one-value).
-## The format side of reading: it offers a value's parts, or fails with an error of its own type.
+## The reading side of a format.
+##
+## A format implements it so every `Deserialize` type can be read from that
+## format: it hands out one value at a time, in the kinds of `ValueKind`.
+## Programs that only use JSON never touch it. Implement it to add a new format.
 pub trait Deserializer:
     type Error
     type Mark < Copy
@@ -1443,6 +1562,7 @@ fn remaining_index(infos: &List[Member], keyed: bool, walk: &mut KeyWalk) -> usi
         walk.at = 0
     .None
 
+## Tells how a member is merged into its parent: 0 for an ordinary field, 1 for `flatten`, 2 for `rest`. For format authors.
 @inline(.Always)
 pub fn inline_kind(m: &Member) -> u8:
     if m.facts.items.is_empty():
@@ -1458,6 +1578,7 @@ fn inline_kind_nonempty(m: &Member) -> u8:
     0
 
 # cost: one indexed metadata pass, with no iterator count or copied facts.
+## Tells whether any member is flattened or collects the rest. For format authors.
 pub fn has_inline(members: &List[Member]) -> bool:
     let at: usize = 0
     while at < members.len():
