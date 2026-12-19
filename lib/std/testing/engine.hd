@@ -14,7 +14,6 @@ use std.testing.CaseRequest
 use std.mem.replace
 
 ## The host capability of the property engine: the host's input for one step, and the engine's answer.
-## See [std-testing.runner.declares-ref.reference-values](../../../spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
 pub trait TestEngine:
     # The input of this step: a property to start, or how the run the
     # last answer named ended.
@@ -23,7 +22,6 @@ pub trait TestEngine:
     fn answer(&mut self, step: EngineStep) -> void
 
 ## A property the engine starts: its caps and example count, which its first execution reports, its base seed, its saved regression file, and what the test command says about it.
-## See [std-testing.runner.engine.steps](../../../spec/std/testing.md#r-std-testing.runner.engine.steps).
 pub struct PropertySpec:
     ## The number of generated cases that must pass.
     pub cases: usize
@@ -43,7 +41,6 @@ pub struct PropertySpec:
     pub strict: bool
 
 ## How one run of a case ended, as the host saw it: the request it ran, `.None` when it never asked for one; its draw buffer's bytes, header first, `.None` when the heap could not be read; whether it trapped or exited nonzero; whether it found no case left to run; its panic; its trap's frames, innermost first, each `function << 32 | offset`; its input's text; and whether it ran in an instance an earlier run had used.
-## See [std-testing.prop.outcome](../../../spec/std/testing.md#r-std-testing.prop.outcome).
 pub struct CaseRecord:
     pub request: CaseRequest?
     pub buffer: List[u8]?
@@ -58,13 +55,11 @@ pub struct CaseRecord:
     pub reused: bool
 
 ## How a batch of generated cases ended: the cases that passed, and the run that stopped it, `.None` when every case passed.
-## See [std-testing.runner.engine.steps](../../../spec/std/testing.md#r-std-testing.runner.engine.steps).
 pub struct BatchResult:
     pub passed: usize
     pub stopped: CaseRecord?
 
 ## A property's report: the record the test command judges. A passing report is the property's first run's, passed; a failing one shows the kept run `run`, with its panic when `panicked`, or the stderr text alone when `run` is `.None`.
-## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
 pub struct PropertyReport:
     ## Keep the run that just ended before reporting, as for `RunRequest.keep`.
     pub keep: bool
@@ -86,7 +81,6 @@ pub struct PropertyReport:
     pub shrink: string?
 
 ## A case to run: its request, whether it needs a fresh instance, whether the host keeps the run that just ended (each kept run is numbered from 0, in order), and the report to give if the worker stops before shrinking ends.
-## See [std-testing.prop.shrink-fresh](../../../spec/std/testing.md#r-std-testing.prop.shrink-fresh).
 pub struct RunRequest:
     pub request: CaseRequest
     pub fresh: bool
@@ -94,7 +88,6 @@ pub struct RunRequest:
     pub fallback: PropertyReport?
 
 ## One input of a step.
-## See [std-testing.runner.engine.steps](../../../spec/std/testing.md#r-std-testing.runner.engine.steps).
 pub enum EngineInput:
     Start(spec: PropertySpec)
     ## How the run the last answer named ended.
@@ -103,7 +96,6 @@ pub enum EngineInput:
     Batched(result: BatchResult)
 
 ## The engine's answer: a case to run, a batch of generated cases, or the property's report.
-## See [std-testing.runner.engine.steps](../../../spec/std/testing.md#r-std-testing.runner.engine.steps).
 pub enum EngineStep:
     Run(run: RunRequest)
     ## Run up to `count` generated cases: the `i`th is `request` with its seed and its size `i` more, and the first that does not pass stops the batch.

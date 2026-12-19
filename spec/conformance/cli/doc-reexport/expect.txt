@@ -45,5 +45,5 @@ stdout: ```
 stdout:
 stdout: The URI context whose permitted delimiters the text encoder retains.
 stdout:
-stdout: Reference: [std.url.UrlComponent](spec/std/url.md)
+stdout: Reference: [std.url.UrlComponent](https://herringtondarkholme.github.io/hd-lang/std/url.html#UrlComponent)
 run: hd doc std.hash.Hash

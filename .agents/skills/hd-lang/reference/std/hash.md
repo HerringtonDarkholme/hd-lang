@@ -12,19 +12,16 @@ pub struct Fnv1a:
 
 A hasher computing 64-bit FNV-1a over the bytes written to it. Its
 digests never change, so a program may persist them.
-See [std-hash.fnv1a.declarations](spec/std/hash.md#r-std-hash.fnv1a.declarations).
 
 `impl Fnv1a`
 
 <h3 id="Fnv1a.new"><code>pub fn new() -&gt; Fnv1a</code></h3>
 
 Returns a fresh hasher value whose state is the FNV offset basis.
-See [std-hash.fnv1a.new-value](spec/std/hash.md#r-std-hash.fnv1a.new-value).
 
 <h3 id="Fnv1a.finish"><code>pub fn finish(self) -&gt; u64</code></h3>
 
 The FNV-1a hash of the bytes written so far.
-See [std-hash.fnv1a.finish](spec/std/hash.md#r-std-hash.fnv1a.finish).
 
 <a id="DefaultHasher"></a>
 ## `DefaultHasher`
@@ -38,19 +35,16 @@ The standard hasher. For one hd toolchain it gives the same digest for the
 same bytes in every run, replay and platform; its algorithm may change
 between toolchain versions, so do not persist a digest. Use `Fnv1a` for a
 digest that never changes.
-See [std-hash.default.declarations](spec/std/hash.md#r-std-hash.default.declarations).
 
 `impl DefaultHasher`
 
 <h3 id="DefaultHasher.new"><code>pub fn new() -&gt; DefaultHasher</code></h3>
 
 Returns a fresh hasher value, with no bytes written.
-See [std-hash.default.new-empty](spec/std/hash.md#r-std-hash.default.new-empty).
 
 <h3 id="DefaultHasher.finish"><code>pub fn finish(self) -&gt; u64</code></h3>
 
 The digest of the bytes written so far.
-See [std-hash.default.finish-digest](spec/std/hash.md#r-std-hash.default.finish-digest).
 
 <a id="hash_of"></a>
 ## `hash_of`
@@ -60,7 +54,6 @@ pub fn hash_of[T < Hash](value: T) -> u64
 ```
 
 `value`'s hash under a fresh `DefaultHasher`.
-See [std-hash.hash-of-local](spec/std/hash.md#r-std-hash.hash-of-local).
 
 <a id="crc32"></a>
 ## `crc32`
@@ -70,7 +63,6 @@ pub fn crc32(bytes: &List[u8], start: u32 = 0) -> u32
 ```
 
 The CRC-32 of `bytes`, continuing from `start`: gzip's, zip's and PNG's checksum. `crc32(&b, crc32(&a))` equals `crc32(&(a + b))`.
-See [std-hash.crc32.value](spec/std/hash.md#r-std-hash.crc32.value).
 
 <a id="adler32"></a>
 ## `adler32`
@@ -80,11 +72,10 @@ pub fn adler32(bytes: &List[u8], start: u32 = 1) -> u32
 ```
 
 The Adler-32 of `bytes`, continuing from `start`: zlib's checksum. `adler32(&b, adler32(&a))` equals `adler32(&(a + b))`.
-See [std-hash.adler32.value](spec/std/hash.md#r-std-hash.adler32.value).
 
 ## Traits
 
-- [`Hash`](spec/std/hash.md): A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
-- [`Hasher`](spec/std/hash.md): A sink that hashes the bytes written to it; its methods change it through `&mut self`.
+- [`Hash`](https://herringtondarkholme.github.io/hd-lang/std/core.html#Hash): A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
+- [`Hasher`](https://herringtondarkholme.github.io/hd-lang/std/core.html#Hasher): A sink that hashes the bytes written to it; its methods change it through `&mut self`.
 
-Reference: [std.hash](spec/std/hash.md)
+Reference: [std.hash](https://herringtondarkholme.github.io/hd-lang/std/hash.html)

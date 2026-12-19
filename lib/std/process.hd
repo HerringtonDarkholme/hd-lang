@@ -18,12 +18,10 @@ use std.rt.{marking}
 use std.rt
 
 ## The exit status a `main` returns: a small integer the process exits with.
-## See [module.entry.exit-code](../../spec/lang/10-modules.md#r-module.entry.exit-code).
 @derive(Eq)
 pub type ExitCode(u8)
 
 ## What a `main` may return: `void`, an `ExitCode`, or a `Result` whose error is reported.
-## See [module.entry.termination](../../spec/lang/10-modules.md#r-module.entry.termination).
 pub trait Termination:
     fn report(self) -> ExitCode
 
@@ -43,27 +41,20 @@ impl[T < Termination, E < Error] Termination for Result[T, E]:
 
 # The host capability to start a program (spec/lang/10-modules.md#processes).
 ## What `run!` returns for a started program: its output, exit status, and program name.
-## See [module.process.named-output](../../spec/lang/10-modules.md#r-module.process.named-output).
 @derive(Debug, Eq)
 pub struct ProcessOutput:
     ## The text captured from the program's standard output.
-    ## See [module.process.named-output](../../spec/lang/10-modules.md#r-module.process.named-output).
     pub stdout: string = ""
     ## The text captured from the program's standard error.
-    ## See [module.process.named-output](../../spec/lang/10-modules.md#r-module.process.named-output).
     pub stderr: string = ""
     ## The status the program exited with; non-zero is still an ordinary `.Ok`; 128 plus the signal when a signal ended it.
-    ## See [module.process.nonzero-ok](../../spec/lang/10-modules.md#r-module.process.nonzero-ok).
     pub status: i32 = 0
     ## The signal that ended the program, or `.None` when it exited by itself.
-    ## See [std-process.output.signal](../../spec/std/process.md#r-std-process.output.signal).
     pub signal: i32? = .None
     ## The program named by the command, or empty for a literal without one.
-    ## See [module.process.output-program](../../spec/lang/10-modules.md#r-module.process.output-program).
     pub program: string = ""
 
 ## A captured process result whose output bytes have not been decoded as UTF-8.
-## See [std-process.output-bytes.decl](../../spec/std/process.md#r-std-process.output-bytes.decl).
 @derive(Debug, Eq)
 pub struct ProcessOutputBytes:
     pub stdout: List[u8] = []
@@ -74,7 +65,6 @@ pub struct ProcessOutputBytes:
 
 impl ProcessOutput:
     ## Returns the complete output on zero status, or Exited carrying it on nonzero status.
-    ## See [std-process.output.ok](../../spec/std/process.md#r-std-process.output.ok).
     pub fn ok(self) -> Result[ProcessOutput, ProcessError]:
         if self.status == 0: .Ok(self) else: .Err(.Exited(self))
 
@@ -88,7 +78,6 @@ fn exited_message(output: ProcessOutput) -> string:
 # Why a program did not start (r-module.process.decl-struct). A program that
 # started and exited non-zero is `.Ok` (r-module.process.nonzero-ok).
 ## Why a program did not start: not found or denied (each naming the program), not granted, or another reason with a message.
-## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
 @error
 @derive(Debug, Eq)
 pub enum ProcessError:
@@ -106,7 +95,6 @@ pub enum ProcessError:
     OutputNotGranted(path: string)
 
 ## A command stream destination: inherited, discarded, appended, piped, or standard error merged into standard output.
-## See [std-process.stdio.output-destinations](../../spec/std/process.md#r-std-process.stdio.output-destinations).
 @derive(Debug, Eq)
 pub enum Stdio:
     Inherit
@@ -117,7 +105,6 @@ pub enum Stdio:
     Handle(source: StdioSource)
 
 ## An opaque routed host resource, constructed through Stdio.
-## See [std-process.stdio.source](../../spec/std/process.md#r-std-process.stdio.source).
 @derive(Debug, Eq, Serialize)
 pub struct StdioSource:
     # The namespace distinguishes file ids from child-pipe ids on each host.
@@ -126,17 +113,14 @@ pub struct StdioSource:
 
 impl Stdio:
     ## Routes an open host file; ordinary providers have no transferable host handle.
-    ## See [std-process.stdio.from](../../spec/std/process.md#r-std-process.stdio.from).
     pub fn from(source: &dyn File) -> Result[Stdio, IoError]:
         routed_source(source.host_handle(), 0u32)
 
     ## Routes a child input pipe as the new child's output destination.
-    ## See [std-process.stdio.from-stdin](../../spec/std/process.md#r-std-process.stdio.from-stdin).
     pub fn from_stdin(source: &dyn ChildStdin) -> Result[Stdio, IoError]:
         routed_source(source.host_handle(), 1u32)
 
     ## Routes a child output pipe as the new child's input source.
-    ## See [std-process.stdio.from-output](../../spec/std/process.md#r-std-process.stdio.from-output).
     pub fn from_output(source: &dyn ChildOutput) -> Result[Stdio, IoError]:
         routed_source(source.host_handle(), 2u32)
 
@@ -146,49 +130,35 @@ fn routed_source(id: u64?, kind: u32) -> Result[Stdio, IoError]:
         .None => .Err(.Other("stdio source has no host handle"))
 
 ## A program to start with its arguments, environment, working directory, and standard input. `run!` starts it.
-## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
 @derive(Debug, Eq)
 pub struct Command:
     ## The program to start.
-    ## See [module.process.run-command](../../spec/lang/10-modules.md#r-module.process.run-command).
     pub program: string
     ## The arguments, each one item with no shell.
-    ## See [module.process.args-no-shell](../../spec/lang/10-modules.md#r-module.process.args-no-shell).
     pub args: List[string] = []
     ## Ordered child environment edits: Some sets a variable and None removes it.
-    ## See [module.process.environment-edits](../../spec/lang/10-modules.md#r-module.process.environment-edits).
     pub env: List[(string, string?)] = []
     ## The directory the child starts in, or `.None` for the program's own.
-    ## See [module.process.current-dir](../../spec/lang/10-modules.md#r-module.process.current-dir).
     pub current_dir: Path? = .None
     ## The text written to the child's standard input.
-    ## See [module.process.stdin](../../spec/lang/10-modules.md#r-module.process.stdin).
     pub stdin: string = ""
     ## An output destination, or the terminal operation's default.
-    ## See [std-process.command.stdio-fields](../../spec/std/process.md#r-std-process.command.stdio-fields).
     pub stdout: Stdio? = .None
     ## An error destination, or the terminal operation's default.
-    ## See [std-process.command.stdio-fields](../../spec/std/process.md#r-std-process.command.stdio-fields).
     pub stderr: Stdio? = .None
     ## Where `spawn!` connects standard input; unset inherits it. `run!` and `status!` ignore it.
-    ## See [std-process.command.input](../../spec/std/process.md#r-std-process.command.input).
     pub input: Stdio? = .None
     ## Whether this command starts without inheriting the caller's environment.
-    ## See [std-process.command.env-clear](../../spec/std/process.md#r-std-process.command.env-clear).
     pub env_cleared: bool = false
     ## Raw input overrides `stdin` when present; either setter clears the other kind.
-    ## See [std-process.command.stdin-bytes](../../spec/std/process.md#r-std-process.command.stdin-bytes).
     pub stdin_bytes: List[u8]? = .None
 
 ## The host capability to start a program, and wait for it to exit.
-## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
 pub trait Process:
     ## The current process id, or the id supplied by a deterministic provider.
-    ## See [std-process.current-id.method](../../spec/std/process.md#r-std-process.current-id.method).
     fn id(&self) -> u32
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
     ## The compatibility default encodes a text provider's output; hosts capture bytes directly.
-    ## See [std-process.output-bytes.provider](../../spec/std/process.md#r-std-process.output-bytes.provider).
     fn output_bytes!(&mut self, command: Command) -> Result[ProcessOutputBytes, ProcessError]:
         output := self.run!(command)?
         .Ok(
@@ -202,7 +172,6 @@ pub trait Process:
         )
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]
     ## Resolves without starting; the compatibility default has no known program.
-    ## See [std-process.which.default](../../spec/std/process.md#r-std-process.which.default).
     fn which!(&mut self, name: string) -> Result[Path?, ProcessError]:
         .Ok(.None)
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]
@@ -210,7 +179,6 @@ pub trait Process:
 # The provider's side of one started child: a host handle, or the fake's
 # record (r-std-process.child.provider). `Child` owns one and drives it.
 ## The provider's handle of one started child, which `Child` owns.
-## See [std-process.child.provider](../../spec/std/process.md#r-std-process.child.provider).
 pub trait ChildProcess:
     fn id(&mut self) -> u32
     fn kill(&mut self) -> void
@@ -223,20 +191,16 @@ pub trait ChildProcess:
     fn release(&mut self) -> void
 
 ## A child's standard input pipe: a `Write` sink; `close` ends the child's input.
-## See [std-process.pipe.stdin](../../spec/std/process.md#r-std-process.pipe.stdin).
 pub trait ChildStdin < Write:
     ## An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
-    ## See [std-process.pipe.host-handle](../../spec/std/process.md#r-std-process.pipe.host-handle).
     fn host_handle(&self) -> u64?:
         .None
 
     fn close(&mut self) -> void
 
 ## A child's standard output or error pipe: a `Read` source, empty at the child's end of output.
-## See [std-process.pipe.output](../../spec/std/process.md#r-std-process.pipe.output).
 pub trait ChildOutput < Read:
     ## An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
-    ## See [std-process.pipe.host-handle](../../spec/std/process.md#r-std-process.pipe.host-handle).
     fn host_handle(&self) -> u64?:
         .None
 
@@ -244,7 +208,6 @@ pub trait ChildOutput < Read:
 # on, and its drop kills the child's process group at once, without
 # waiting; the host reaps it (r-std-process.child.drop).
 ## A running child process. Dropping it kills the child's process group; `wait!` consumes it.
-## See [std-process.child.decl](../../spec/std/process.md#r-std-process.child.decl).
 pub struct Child:
     control: *mut dyn ChildProcess
     # Set by `wait!`, whose provider call ends the handle itself.
@@ -255,43 +218,35 @@ impl !Clone for Child
 
 impl Child:
     ## The operating system's process id, or the fake's number.
-    ## See [std-process.child.id](../../spec/std/process.md#r-std-process.child.id).
     pub fn id(&self) -> u32:
         self.control.id()
 
     ## Takes the pipe of a child spawned with `input(.Piped)`, once.
-    ## See [std-process.child.take](../../spec/std/process.md#r-std-process.child.take).
     pub fn take_stdin(&mut self) -> (*mut dyn ChildStdin)?:
         self.control.take_stdin()
 
     ## Takes the pipe of a child spawned with `stdout(.Piped)`, once.
-    ## See [std-process.child.take](../../spec/std/process.md#r-std-process.child.take).
     pub fn take_stdout(&mut self) -> (*mut dyn ChildOutput)?:
         self.control.take_stdout()
 
     ## Takes the pipe of a child spawned with `stderr(.Piped)`, once.
-    ## See [std-process.child.take](../../spec/std/process.md#r-std-process.child.take).
     pub fn take_stderr(&mut self) -> (*mut dyn ChildOutput)?:
         self.control.take_stderr()
 
     ## Sends the kill to the child's process group and returns without waiting.
-    ## See [std-process.child.kill](../../spec/std/process.md#r-std-process.child.kill).
     pub fn kill(&mut self) -> void:
         self.control.kill()
 
     ## Requests termination of the child group without waiting; Unix children may handle SIGTERM.
-    ## See [std-process.child.terminate](../../spec/std/process.md#r-std-process.child.terminate).
     pub fn terminate(&mut self) -> void:
         self.control.terminate()
 
     ## Polls exit status without closing input, collecting output, or consuming the child.
-    ## See [std-process.child.try-wait](../../spec/std/process.md#r-std-process.child.try-wait).
     pub fn try_wait!(&mut self) -> Result[i32?, ProcessError]:
         self.control.try_wait!()
 
     # The provider ends the child; the drop that follows only releases it.
     ## Closes standard input, reads each pipe still attached to its end, waits for the exit, and returns the output.
-    ## See [std-process.child.wait](../../spec/std/process.md#r-std-process.child.wait).
     pub fn wait!(self) -> Result[ProcessOutput, ProcessError]:
         # The provider's `wait!` ends the handle, so the drop of `me` after
         # the wait releases nothing.
@@ -308,32 +263,27 @@ impl Drop for Child:
 
 impl Command:
     ## Returns a command for `program` with no arguments, no environment, the program's own directory, and no standard input.
-    ## See [std-process.command.new-ref](../../spec/std/process.md#r-std-process.command.new-ref).
     pub fn new(program: string) -> *mut Command:
         # Boxed because the returned command is mutated by later builder calls.
         box(Command { program: program })
 
     ## Appends one argument and returns the command, so calls chain.
-    ## See [std-process.command.arg-ref](../../spec/std/process.md#r-std-process.command.arg-ref).
     pub fn arg(*mut self, value: string) -> *mut Command:
         self.args.push(value)
         self
 
     ## Appends each of `values` as its own argument and returns the command.
-    ## See [std-process.command.args-ref](../../spec/std/process.md#r-std-process.command.args-ref).
     pub fn args(*mut self, values: List[string]) -> *mut Command:
         for value in values:
             self.args.push(value)
         self
 
     ## Appends one environment pair and returns the command.
-    ## See [std-process.command.env-set](../../spec/std/process.md#r-std-process.command.env-set).
     pub fn env(*mut self, name: string, value: string) -> *mut Command:
         self.env.push((name, .Some(value)))
         self
 
     ## Appends each environment setting in order and returns the same command reference.
-    ## See [std-process.command.envs](../../spec/std/process.md#r-std-process.command.envs).
     pub fn envs(*mut self, values: List[(string, string)]) -> *mut Command:
         # cost: O(values.len()) amortized appends; no scan of prior edits.
         for (name, value) in values:
@@ -341,96 +291,80 @@ impl Command:
         self
 
     ## Removes a child environment variable, including an inherited value.
-    ## See [std-process.command.env-remove](../../spec/std/process.md#r-std-process.command.env-remove).
     pub fn env_remove(*mut self, name: string) -> *mut Command:
         self.env.push((name, .None))
         self
 
     ## Clears earlier edits and starts the child without inherited variables.
-    ## See [std-process.command.env-clear](../../spec/std/process.md#r-std-process.command.env-clear).
     pub fn env_clear(*mut self) -> *mut Command:
         self.env.clear()
         self.env_cleared = true
         self
 
     ## Sets the directory the child starts in and returns the command.
-    ## See [std-process.command.current-dir-ref](../../spec/std/process.md#r-std-process.command.current-dir-ref).
     pub fn current_dir(*mut self, dir: Path) -> *mut Command:
         self.current_dir = .Some(dir)
         self
 
     ## Sets the text written to the child's standard input and returns the command.
-    ## See [std-process.command.stdin-ref](../../spec/std/process.md#r-std-process.command.stdin-ref).
     pub fn stdin(*mut self, text: string) -> *mut Command:
         self.stdin = text
         self.stdin_bytes = .None
         self
 
     ## Sets raw standard input, superseding the previous text or byte input.
-    ## See [std-process.command.stdin-bytes](../../spec/std/process.md#r-std-process.command.stdin-bytes).
     pub fn stdin_bytes(*mut self, bytes: List[u8]) -> *mut Command:
         self.stdin_bytes = .Some(bytes)
         self.stdin = ""
         self
 
     ## Sets the child's output destination and returns this command.
-    ## See [std-process.command.stdout-ref](../../spec/std/process.md#r-std-process.command.stdout-ref).
     pub fn stdout(*mut self, to: Stdio) -> *mut Command:
         self.stdout = .Some(to)
         self
 
     ## Sets the child's error destination and returns this command.
-    ## See [std-process.command.stderr-ref](../../spec/std/process.md#r-std-process.command.stderr-ref).
     pub fn stderr(*mut self, to: Stdio) -> *mut Command:
         self.stderr = .Some(to)
         self
 
     ## Starts the program through the covering `Process` provider, waits for it to exit, and returns its output.
-    ## See [std-process.command.run](../../spec/std/process.md#r-std-process.command.run).
     pub fn run!(&mut self) -> Result[ProcessOutput, ProcessError] $ Process:
         process := $.use(Process)
         process.run!(self.clone())
 
     ## Captures stdout and stderr exactly as bytes, preserving all other command behavior.
-    ## See [std-process.output-bytes.command](../../spec/std/process.md#r-std-process.output-bytes.command).
     pub fn output_bytes!(&mut self) -> Result[ProcessOutputBytes, ProcessError] $ Process:
         $.use(Process).output_bytes!(self.clone())
 
     ## Sets where `spawn!` connects the child's standard input and returns this command.
-    ## See [std-process.command.input](../../spec/std/process.md#r-std-process.command.input).
     pub fn input(*mut self, from: Stdio) -> *mut Command:
         self.input = .Some(from)
         self
 
     ## Starts the program through the covering provider and returns at once; unset streams are inherited.
-    ## See [std-process.spawn](../../spec/std/process.md#r-std-process.spawn).
     pub fn spawn!(&mut self) -> Result[Child, ProcessError] $ Process:
         process := $.use(Process)
         .Ok(Child { control: process.spawn!(self.clone())? })
 
     ## Runs with the configured standard streams and returns the exit status.
-    ## See [std-process.command.status](../../spec/std/process.md#r-std-process.command.status).
     pub fn status!(&mut self) -> Result[i32, ProcessError] $ Process:
         process := $.use(Process)
         process.status!(self.clone())
 
 ## Runs a command with its configured standard streams and returns its exit status.
-## See [std-process.command.status](../../spec/std/process.md#r-std-process.command.status).
 pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process:
     $.use(Process).status!(command)
 
 ## Returns the current process id through the covering Process provider.
-## See [std-process.current-id.helper](../../spec/std/process.md#r-std-process.current-id.helper).
 pub fn id() -> u32 $ Process:
     $.use(Process).id()
 
 ## Resolves a program through the covering Process provider without starting it.
-## See [std-process.which.helper](../../spec/std/process.md#r-std-process.which.helper).
 pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process:
     $.use(Process).which!(name)
 
 ## Runs a command and rejects a nonzero exit while preserving its complete output.
-## See [std-process.helper.run-checked](../../spec/std/process.md#r-std-process.helper.run-checked).
 pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
     output := $.use(Process).run!(command)?
     output.ok()
@@ -438,10 +372,8 @@ pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
 # Answers each program with the results scripted for it
 # (r-std-process.scripted.decl).
 ## The deterministic `Process` provider: it answers each program from queued results and records each command, with no host access.
-## See [std-process.scripted.decl](../../spec/std/process.md#r-std-process.scripted.decl).
 pub struct ScriptedProcess:
     ## The deterministic id returned by this provider; zero by default.
-    ## See [std-process.current-id.scripted](../../spec/std/process.md#r-std-process.current-id.scripted).
     pub process_id: u32 = 0
     answers: Map[string, List[Result[ProcessOutput, ProcessError]]]
     served: Map[string, usize]
@@ -458,7 +390,6 @@ pub struct ScriptedProcess:
     lookup_seen: List[string] = []
 
 ## One scripted child for `spawn!`: what it writes to each pipe, then how it ends.
-## See [std-process.scripted.spawn](../../spec/std/process.md#r-std-process.scripted.spawn).
 @derive(Debug, Eq)
 pub struct ScriptedChild:
     ## The bytes of its standard output, as text.
@@ -471,7 +402,6 @@ pub struct ScriptedChild:
     pub runs_until_killed: bool = false
 
 ## How a scripted child's life ended, as a test reads it back.
-## See [std-process.scripted.spawned](../../spec/std/process.md#r-std-process.scripted.spawned).
 @derive(Debug, Eq)
 pub enum ChildEnd:
     Running
@@ -480,7 +410,6 @@ pub enum ChildEnd:
     Dropped
 
 ## What the fake saw of one spawned child: its command, the bytes written to its standard input, and how it ended.
-## See [std-process.scripted.spawned](../../spec/std/process.md#r-std-process.scripted.spawned).
 @derive(Debug, Eq)
 pub struct SpawnRecord:
     pub command: Command
@@ -622,35 +551,30 @@ impl ChildProcess for FakeChild:
 impl ScriptedProcess:
     # A provider that has no answer yet (r-std-process.scripted.empty-ref).
     ## Returns a provider with no replies and no recorded commands.
-    ## See [std-process.scripted.empty-ref](../../spec/std/process.md#r-std-process.scripted.empty-ref).
     pub fn new() -> *mut ScriptedProcess:
         # Boxed because the returned provider is configured and inspected after this call.
         box(ScriptedProcess { answers: {}, served: {}, seen: [] })
 
     # Queues one answer for `program` (r-std-process.scripted.reply-ref).
     ## Queues `result` as the next answer for `program`; once the queue runs out, its last answer repeats.
-    ## See [std-process.scripted.reply-ref](../../spec/std/process.md#r-std-process.scripted.reply-ref).
     pub fn reply(&mut self, program: string, result: Result[ProcessOutput, ProcessError]) -> void:
         match self.answers.get_ref(&(program)):
             .Some(_) => self.answers[&(program)].push(result)
             .None => self.answers[program] = [result]
 
     ## Queues an inherited-stdio status answer, repeating the last answer.
-    ## See [std-process.scripted.status](../../spec/std/process.md#r-std-process.scripted.status).
     pub fn reply_status(&mut self, program: string, result: Result[i32, ProcessError]) -> void:
         match self.status_answers.get_ref(&(program)):
             .Some(_) => self.status_answers[&(program)].push(result)
             .None => self.status_answers[program] = [result]
 
     ## Queues `child` as the next one `spawn!` of `program` starts; once the queue runs out, its last child repeats.
-    ## See [std-process.scripted.spawn](../../spec/std/process.md#r-std-process.scripted.spawn).
     pub fn reply_spawn(&mut self, program: string, child: ScriptedChild) -> void:
         match self.children.get_ref(&(program)):
             .Some(_) => self.children[&(program)].push(child)
             .None => self.children[program] = [child]
 
     ## Every spawned child in order: its command, what it read, and how it ended.
-    ## See [std-process.scripted.spawned](../../spec/std/process.md#r-std-process.scripted.spawned).
     pub fn spawned(&self) -> List[SpawnRecord]:
         let mut found: List[SpawnRecord] = []
         for record in &self.records:
@@ -659,7 +583,6 @@ impl ScriptedProcess:
         found
 
     ## The inherited-stdio commands, including failed starts, in call order.
-    ## See [std-process.scripted.status](../../spec/std/process.md#r-std-process.scripted.status).
     pub fn received_status(&self) -> List[Command]:
         # The provider keeps its history for subsequent queries.
         self.status_seen.clone()
@@ -677,7 +600,6 @@ impl ScriptedProcess:
 
     # Every command the provider ran, in order (r-std-process.scripted.received-ref).
     ## The commands the provider ran, in order, including those it answered with `NotFound`.
-    ## See [std-process.scripted.received-ref](../../spec/std/process.md#r-std-process.scripted.received-ref).
     pub fn received(&self) -> List[Command]:
         # The provider keeps its history for subsequent queries.
         self.seen.clone()

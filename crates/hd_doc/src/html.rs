@@ -201,7 +201,11 @@ pub(crate) fn blocks(md: &str) -> String {
             list.push(item);
         } else if let Some((level, text)) = heading(t) {
             flush(&mut out, &mut para, &mut list);
-            let _ = writeln!(out, "<h{level}>{}</h{level}>", inline(text));
+            let _ = writeln!(
+                out,
+                "<h{level} class=\"doc-heading\">{}</h{level}>",
+                inline(text)
+            );
         } else {
             if !list.is_empty() {
                 flush(&mut out, &mut para, &mut list);
@@ -210,6 +214,29 @@ pub(crate) fn blocks(md: &str) -> String {
         }
     }
     flush(&mut out, &mut para, &mut list);
+    out
+}
+
+/// `md` with each ATX heading outside code fences moved `by` levels
+/// down, at most to level 6, so a documentation text's `# Examples` sits
+/// under the heading of the item it documents.
+/// cost: one pass over the lines.
+pub(crate) fn nest_headings(md: &str, by: usize) -> String {
+    let mut out = String::with_capacity(md.len() + 16);
+    let mut fenced = false;
+    for line in md.split_inclusive('\n') {
+        let t = line.trim_start();
+        if t.starts_with("```") {
+            fenced = !fenced;
+        } else if !fenced && let Some((level, _)) = heading(t.trim_end()) {
+            let indent = line.len() - t.len();
+            out.push_str(&line[..indent]);
+            out.push_str(&"#".repeat((level + by).min(6)));
+            out.push_str(&t[level..]);
+            continue;
+        }
+        out.push_str(line);
+    }
     out
 }
 
@@ -457,7 +484,7 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{blocks, inline};
+    use super::{blocks, inline, nest_headings};
 
     #[test]
     fn subset() {
@@ -468,6 +495,25 @@ mod tests {
         assert_eq!(
             blocks("One\ntwo.\n\n- a\n- b\n\n```hd\nf(1)\n```"),
             "<p>One\ntwo.</p>\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<pre class=\"code\"><code class=\"language-hd\"><span class=\"hl-function\">f</span>(<span class=\"hl-number\">1</span>)</code></pre>\n"
+        );
+    }
+
+    #[test]
+    fn documentation_headings_nest_under_their_item() {
+        let doc = "Reads.\n\n# Errors\n\n```hd\n# a comment, not a heading\n```\n\n##### Deep";
+        let nested = nest_headings(doc, 2);
+        assert_eq!(
+            nested,
+            "Reads.\n\n### Errors\n\n```hd\n# a comment, not a heading\n```\n\n###### Deep"
+        );
+        assert!(
+            blocks(&nested).contains("<h3 class=\"doc-heading\">Errors</h3>"),
+            "{}",
+            blocks(&nested)
+        );
+        assert_eq!(
+            nest_headings("#hashtag and # not a heading", 1),
+            "#hashtag and # not a heading"
         );
     }
 }

@@ -361,3 +361,4 @@ pub fn check[F, G < 'static & Fn(&F) -> Result[void, Problem]](
 
 A custom field check; it runs after every built-in fact on the field.
 
+Reference: [std.validate](https://herringtondarkholme.github.io/hd-lang/std/validate.html)

@@ -10,7 +10,6 @@ pub fn is_separator(value: char) -> bool
 ```
 
 Whether the character is a separator in this dialect.
-See [std-path.separator.test](spec/std/path.md#r-std-path.separator.test).
 
 <a id="components"></a>
 ## `components`
@@ -20,7 +19,6 @@ pub fn components(path: Path) -> Components
 ```
 
 Returns a lazy double-ended cursor over the path components.
-See [std-path.components.iterator](spec/std/path.md#r-std-path.components.iterator).
 
 <a id="ancestors"></a>
 ## `ancestors`
@@ -30,7 +28,6 @@ pub fn ancestors(path: Path) -> Ancestors
 ```
 
 Returns the original path followed by its canonical parent chain.
-See [std-path.ancestors.iterator](spec/std/path.md#r-std-path.ancestors.iterator).
 
 <a id="starts_with"></a>
 ## `starts_with`
@@ -40,7 +37,6 @@ pub fn starts_with(path: Path, base: Path) -> bool
 ```
 
 Whether base is a prefix of complete lexical components.
-See [std-path.starts-with](spec/std/path.md#r-std-path.starts-with).
 
 <a id="ends_with"></a>
 ## `ends_with`
@@ -50,7 +46,6 @@ pub fn ends_with(path: Path, suffix: Path) -> bool
 ```
 
 Whether suffix is a suffix of complete lexical components.
-See [std-path.ends-with](spec/std/path.md#r-std-path.ends-with).
 
 <a id="matches"></a>
 ## `matches`
@@ -60,7 +55,6 @@ pub fn matches(path: Path, pattern: string) -> Result[bool, GlobError]
 ```
 
 Whether the whole path fits a `glob!` pattern in this dialect, lexically, or the pattern's first fault.
-See [std-path.matches.explicit](spec/std/path.md#r-std-path.matches.explicit).
 
 <a id="file_prefix"></a>
 ## `file_prefix`
@@ -70,7 +64,6 @@ pub fn file_prefix(path: Path) -> string?
 ```
 
 The file name before its first non-leading dot, or none without a file name.
-See [std-path.file-prefix.value](spec/std/path.md#r-std-path.file-prefix.value).
 
 <a id="with_file_name"></a>
 ## `with_file_name`
@@ -80,7 +73,6 @@ pub fn with_file_name(path: Path, name: string) -> Path
 ```
 
 Returns a path with its file name replaced through the dialect joining rules.
-See [std-path.with-file-name.value](spec/std/path.md#r-std-path.with-file-name.value).
 
 <a id="add_extension"></a>
 ## `add_extension`
@@ -90,7 +82,6 @@ pub fn add_extension(path: Path, extension: string) -> Path
 ```
 
 Appends an extension to the complete file name, accepting the extension text verbatim.
-See [std-path.add-extension.value](spec/std/path.md#r-std-path.add-extension.value).
 
 <a id="MAIN_SEPARATOR"></a>
 ## `MAIN_SEPARATOR`
@@ -100,19 +91,18 @@ pub let MAIN_SEPARATOR: char
 ```
 
 The preferred separator of this explicit dialect.
-See [std-path.separator.constants](spec/std/path.md#r-std-path.separator.constants).
 
 ## Functions
 
-- [`is_absolute`](spec/std/path.md)
-- [`join`](spec/std/path.md)
-- [`parent`](spec/std/path.md)
-- [`file_name`](spec/std/path.md)
-- [`extension`](spec/std/path.md)
-- [`file_stem`](spec/std/path.md)
-- [`with_extension`](spec/std/path.md)
-- [`normalize`](spec/std/path.md)
-- [`strip_prefix`](spec/std/path.md)
-- [`relative_to`](spec/std/path.md)
+- [`is_absolute`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#is_absolute)
+- [`join`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#join)
+- [`parent`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#parent)
+- [`file_name`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#file_name)
+- [`extension`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#extension)
+- [`file_stem`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#file_stem)
+- [`with_extension`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#with_extension)
+- [`normalize`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#normalize)
+- [`strip_prefix`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#strip_prefix)
+- [`relative_to`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#relative_to)
 
-Reference: [std.path.windows](spec/std/path.md)
+Reference: [std.path.windows](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html)

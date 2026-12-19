@@ -11,7 +11,6 @@ pub struct Rename:
 ```
 
 A member's or variant's document name, independent of its hd source name.
-See [std-serde.rename.variant-fact](spec/std/serde.md#r-std-serde.rename.variant-fact).
 
 <a id="SkipNone"></a>
 ## `SkipNone`
@@ -21,7 +20,6 @@ pub struct SkipNone[F]
 ```
 
 Omits an optional member when it is None.
-See [std-serde.skip-none.fact.phantom](spec/std/serde.md#r-std-serde.skip-none.fact.phantom).
 
 <a id="Skip"></a>
 ## `Skip`
@@ -31,7 +29,6 @@ pub struct Skip
 ```
 
 Omits a member from serialization and restores its declared default.
-See [std-serde.skip.fact](spec/std/serde.md#r-std-serde.skip.fact).
 
 <a id="Flatten"></a>
 ## `Flatten`
@@ -69,7 +66,6 @@ pub struct RenameAll:
 ```
 
 The default naming style for a record's members or an enum's variants and members.
-See [std-serde.rename-all.fact](spec/std/serde.md#r-std-serde.rename-all.fact).
 
 <a id="RenameCase"></a>
 ## `RenameCase`
@@ -87,7 +83,6 @@ pub enum RenameCase:
 ```
 
 The eight document member-name styles.
-See [std-serde.rename-all.styles](spec/std/serde.md#r-std-serde.rename-all.styles).
 
 <a id="EnumTagging"></a>
 ## `EnumTagging`
@@ -100,7 +95,6 @@ pub enum EnumTagging:
 ```
 
 How an enum is represented on a document wire.
-See [std-serde.enum-tagging.fact](spec/std/serde.md#r-std-serde.enum-tagging.fact).
 
 <a id="MapKeyValue"></a>
 ## `MapKeyValue`
@@ -114,7 +108,6 @@ pub enum MapKeyValue:
 ```
 
 The scalar kinds a serialization format may preserve for a map key.
-See [std-serde.map-key.value](spec/std/serde.md#r-std-serde.map-key.value).
 
 <a id="ValueKind"></a>
 ## `ValueKind`
@@ -133,7 +126,6 @@ pub enum ValueKind:
 ```
 
 The kind of a single value a `Deserializer` offers.
-See [annot.serde.module.v3](spec/lang/14-annotations.md#r-annot.serde.module.v3).
 
 <a id="Serialize"></a>
 ## `Serialize`
@@ -149,12 +141,10 @@ pub trait Serialize:
 ```
 
 A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
-See [annot.serde.module.v3](spec/lang/14-annotations.md#r-annot.serde.module.v3).
 
 <h3 id="Serialize.regular"><code>fn regular() -&gt; bool</code></h3>
 
 Whether every value's `serialize` makes a regular walk, so a format may write it directly: one value, a key before each map or member value, every key new in its object, and each end matching its begin.
-See [std-serde.regular](spec/std/serde.md#r-std-serde.regular).
 
 <a id="Deserialize"></a>
 ## `Deserialize`
@@ -167,7 +157,6 @@ pub trait Deserialize:
 ```
 
 A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
-See [annot.serde.module.v3](spec/lang/14-annotations.md#r-annot.serde.module.v3).
 
 <a id="MapKey"></a>
 ## `MapKey`
@@ -180,12 +169,10 @@ pub trait MapKey:
 ```
 
 A value that a serialization format may use as a map key.
-See [std-serde.map-key.trait](spec/std/serde.md#r-std-serde.map-key.trait).
 
 <h3 id="MapKey.distinct"><code>fn distinct() -&gt; bool</code></h3>
 
 Whether two different keys always write different `to_key` values, so a map's keys stay new in its object.
-See [std-serde.regular](spec/std/serde.md#r-std-serde.regular).
 
 <a id="Serializer"></a>
 ## `Serializer`
@@ -233,7 +220,6 @@ pub trait Serializer:
 ```
 
 The format side of writing: it receives a value's parts, or fails with an error of its own type.
-See [annot.serde.module.v3](spec/lang/14-annotations.md#r-annot.serde.module.v3).
 
 <a id="Deserializer"></a>
 ## `Deserializer`
@@ -287,7 +273,6 @@ pub trait Deserializer:
 ```
 
 The format side of reading: it offers a value's parts, or fails with an error of its own type.
-See [annot.serde.module.v3](spec/lang/14-annotations.md#r-annot.serde.module.v3).
 
 <a id="rename"></a>
 ## `rename`
@@ -297,7 +282,6 @@ pub fn rename(name: string) -> Rename
 ```
 
 Names a member or variant on the document wire.
-See [std-serde.rename.variant-fact](spec/std/serde.md#r-std-serde.rename.variant-fact).
 
 <a id="skip_none"></a>
 ## `skip_none`
@@ -307,7 +291,6 @@ pub fn skip_none[T]() -> SkipNone[T?]
 ```
 
 Marks an optional member for omission when absent.
-See [std-serde.skip-none.constructor](spec/std/serde.md#r-std-serde.skip-none.constructor).
 
 <a id="skip"></a>
 ## `skip`
@@ -317,7 +300,6 @@ pub fn skip() -> Skip
 ```
 
 Marks a member as skipped in this serde derivation.
-See [std-serde.skip.constructor](spec/std/serde.md#r-std-serde.skip.constructor).
 
 <a id="flatten"></a>
 ## `flatten`
@@ -327,7 +309,6 @@ pub fn flatten() -> Flatten
 ```
 
 Marks a field whose object entries are written in its containing record.
-See [std-serde.flatten.fact](spec/std/serde.md#r-std-serde.flatten.fact).
 
 <a id="rest"></a>
 ## `rest`
@@ -337,7 +318,6 @@ pub fn rest() -> Rest
 ```
 
 Marks a map field that receives keys not claimed by named members.
-See [std-serde.rest.fact](spec/std/serde.md#r-std-serde.rest.fact).
 
 <a id="unix_seconds"></a>
 ## `unix_seconds`
@@ -356,7 +336,6 @@ pub fn rename_all(style: RenameCase) -> RenameAll
 ```
 
 Configures the default document member-name style.
-See [std-serde.rename-all.constructor](spec/std/serde.md#r-std-serde.rename-all.constructor).
 
 <a id="tag"></a>
 ## `tag`
@@ -366,7 +345,6 @@ pub fn tag(tag: string, content: string? = .None) -> EnumTagging
 ```
 
 Places the variant name under `tag`; `content` selects adjacent form when present.
-See [std-serde.enum-tagging.constructors](spec/std/serde.md#r-std-serde.enum-tagging.constructors).
 
 <a id="untagged"></a>
 ## `untagged`
@@ -376,7 +354,6 @@ pub fn untagged() -> EnumTagging
 ```
 
 Writes only the variant payload and tries variants in declaration order when reading.
-See [std-serde.enum-tagging.constructors](spec/std/serde.md#r-std-serde.enum-tagging.constructors).
 
 <a id="member_name"></a>
 ## `member_name`
@@ -386,7 +363,6 @@ pub fn member_name(member: &Member, container: Facts) -> string
 ```
 
 Resolves a wire name: member rename, then container rename_all, then source name.
-See [std-serde.member-name.precedence](spec/std/serde.md#r-std-serde.member-name.precedence).
 
 <a id="read_parsed"></a>
 ## `read_parsed`
@@ -399,7 +375,6 @@ pub fn read_parsed[T < Parse, R < Deserializer](
 ```
 
 Reads one text value through an existing Parse implementation.
-See [std-serde.read-parsed.decl](spec/std/serde.md#r-std-serde.read-parsed.decl).
 
 <a id="inline_kind"></a>
 ## `inline_kind`
@@ -417,11 +392,11 @@ pub fn has_inline(members: &List[Member]) -> bool
 
 ## Structs
 
-- [`InlineFields`](spec/std/serde.md)
-- [`InlineShape`](spec/std/serde.md)
+- [`InlineFields`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFields)
+- [`InlineShape`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineShape)
 
 ## Type Aliases
 
-- [`InlineFactory`](spec/std/serde.md)
+- [`InlineFactory`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFactory)
 
-Reference: [std.encoding.serde](spec/std/serde.md)
+Reference: [std.encoding.serde](https://herringtondarkholme.github.io/hd-lang/std/encoding.html)

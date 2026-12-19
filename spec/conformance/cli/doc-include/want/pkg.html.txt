@@ -27,7 +27,6 @@
 <h2 id="answer"><span class="kind fn">fn</span><a class="anchor" href="#answer"><code>answer</code></a></h2>
 <pre class="code sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">fn</span> <span class="hl-function">answer</span>() -&gt; <span class="hl-type">i32</span></code></pre>
 <p>Included answer summary. More detail.</p>
-<p>Example <code>doc pkg.answer[0]</code>:</p>
 <pre class="code"><code class="language-hd"><span class="hl-keyword">use</span> pkg.{answer}
 <span class="hl-keyword">use</span> std.testing.assert_equal
 

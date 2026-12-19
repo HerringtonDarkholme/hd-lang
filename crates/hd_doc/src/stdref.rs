@@ -1,7 +1,7 @@
 //! `hd doc std.MODULE.ITEM` (`cli.doc.name.std`): a standard library
 //! module or item, rendered from the `lib/std` source in `Package::std` by
-//! the renderer that user packages use. An item's reference link is the
-//! `spec/std` link its documentation holds.
+//! the renderer that user packages use. An item's reference link is its
+//! section of the published standard library API pages (`hd doc --std`).
 
 use std::fmt::Write as _;
 
@@ -62,20 +62,20 @@ fn named<'a>(items: &'a [Item], item: &str) -> Vec<&'a Section> {
         .collect()
 }
 
-/// The target of the first `spec/std` link in a documentation text, as
-/// `spec/std/text.md#r-std-text.string.split`.
-fn spec_link(doc: &str) -> Option<&str> {
-    let rest = &doc[doc.find("spec/std/")?..];
-    let end = rest.find(|c: char| c == ')' || c.is_whitespace())?;
-    Some(&rest[..end])
-}
+/// The site that publishes the standard library API pages.
+const SITE: &str = "https://herringtondarkholme.github.io/hd-lang";
 
-/// The reference link of a module: the file of the first link its items
-/// carry.
-fn module_link(items: &[Item]) -> Option<&str> {
-    sections(items)
-        .find_map(|s| spec_link(&s.doc))
-        .map(|l| l.split_once('#').map_or(l, |(file, _)| file))
+/// The published page of std module `module` (`std.text`), at `anchor`:
+/// the page `hd doc --std` writes for it, as the site serves it.
+pub(crate) fn url(module: &str, anchor: Option<&str>) -> String {
+    let stem = match module.strip_prefix("std.") {
+        Some(rest) => rest.replace('.', "/"),
+        None => "index".to_owned(),
+    };
+    match anchor {
+        Some(a) => format!("{SITE}/std/{stem}.html#{a}"),
+        None => format!("{SITE}/std/{stem}.html"),
+    }
 }
 
 /// The page of `std.MODULE.ITEM` (`cli.doc.name.std.output`), where `rest`
@@ -93,7 +93,6 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         return Err(rank(modules, &format!("std.{rest}")));
     };
     let shown = format!("std.{}", m.path);
-    let items = read(m);
     if k == parts.len() {
         let doc = Module {
             path: &shown,
@@ -101,10 +100,9 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         };
         let lines = impls::impl_lines(p.root, &[]);
         let (page, _) = module_page(&doc, p, ex, &lines, None, false, true);
-        // The sources link the specification from `lib/std`.
         let mut out = spec_paths(&page.md, false);
-        if let Some(link) = module_link(&items) {
-            let _ = writeln!(out, "Reference: [{shown}]({link})");
+        if let Some(page) = ex.std_page_of(&shown) {
+            let _ = writeln!(out, "Reference: [{shown}]({})", url(&page, None));
         }
         return Ok(out);
     }
@@ -135,8 +133,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         }
         // A re-exported item shows its public path.
         let public = if local == item { &s.anchor } else { &item };
-        let link = spec_link(&s.doc).or_else(|| module_link(&items));
-        if let Some(link) = link.map(str::to_owned).or_else(|| public_link(m)) {
+        if let Some(link) = ex.reference(&shown, public) {
             let _ = writeln!(out, "Reference: [{shown}.{public}]({link})");
         }
     }
@@ -190,32 +187,24 @@ pub(crate) fn published(reference: &str) -> String {
 }
 
 /// Index exact names and the first member of each short name, matching
-/// `named` without rescanning the module for every signature.
+/// `named` without rescanning the module for every signature: each name
+/// maps to its section's anchor.
 #[derive(Default)]
 pub(crate) struct References {
-    pub module: Option<String>,
-    pub names: hd_base::HashMap<String, Option<String>>,
+    pub names: hd_base::HashMap<String, String>,
 }
 
 impl References {
     pub fn new(items: &[Item]) -> Self {
         let mut names = hd_base::HashMap::default();
         for s in sections(items) {
-            let url = spec_link(&s.doc).map(str::to_owned);
             if let Some((_, short)) = s.anchor.split_once('.') {
-                names.entry(short.to_owned()).or_insert_with(|| url.clone());
+                names
+                    .entry(short.to_owned())
+                    .or_insert_with(|| s.anchor.clone());
             }
-            names.insert(s.anchor.clone(), url);
+            names.insert(s.anchor.clone(), s.anchor.clone());
         }
-        Self {
-            module: module_link(items).map(str::to_owned),
-            names,
-        }
+        Self { names }
     }
-}
-
-/// The reference of the module an item is named through, for a
-/// re-exported item whose own module the reference has no page for.
-fn public_link(m: &Module<'_>) -> Option<String> {
-    module_link(&read(m)).map(str::to_owned)
 }

@@ -11,7 +11,6 @@ pub struct With[F]:
 ```
 
 The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
-See [std-testing.arbitrary.with.module-typed-struct.generic](spec/std/testing.md#r-std-testing.arbitrary.with.module-typed-struct.generic).
 
 <a id="With.gen"></a>
 ### `With.gen`
@@ -21,7 +20,6 @@ pub gen: fn(&mut Choices) -> F
 ```
 
 The generator that draws the member instead of its type's `Arbitrary`.
-See [std-testing.arbitrary.with.capture-free](spec/std/testing.md#r-std-testing.arbitrary.with.capture-free).
 
 <a id="with"></a>
 ## `with`
@@ -31,6 +29,5 @@ pub fn with[F, G < Fn(&mut Choices) -> F & 'static](gen: G) -> With[F]
 ```
 
 Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.
-See [std-testing.arbitrary.with.capture-free](spec/std/testing.md#r-std-testing.arbitrary.with.capture-free).
 
-Reference: [std.testing.arbitrary](spec/std/testing.md)
+Reference: [std.testing.arbitrary](https://herringtondarkholme.github.io/hd-lang/std/testing/arbitrary.html)

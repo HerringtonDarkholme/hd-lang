@@ -18,7 +18,6 @@ use std.simd.{Mask, Simd, lookup16}
 
 # Lowercase hex, two digits per byte (r-std-encoding.hex.encode).
 ## The bytes as lowercase hex text, two digits per byte.
-## See [std-encoding.hex.encode](../../../spec/std/encoding.md#r-std-encoding.hex.encode).
 pub fn hex_encode(bytes: &List[u8]) -> string:
     size := bytes.len()
     # 16 bytes, one vector, is the cutoff: a tuning constant (bench, SIMD
@@ -63,7 +62,6 @@ fn encode_vectors(bytes: &List[u8]) -> string:
 # Either case; the length is checked first, then each character from the
 # left (r-std-encoding.hex.decode.order).
 ## Reads hex text into bytes, or returns the first error.
-## See [std-encoding.hex.decode](../../../spec/std/encoding.md#r-std-encoding.hex.decode).
 pub fn hex_decode(text: string) -> Result[List[u8], DecodeError]:
     size := bytes_len(text)
     if size % 2 != 0:

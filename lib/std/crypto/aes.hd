@@ -31,7 +31,6 @@
 type Planes = (u32, u32, u32, u32, u32, u32, u32, u32)
 
 ## Why an AES key was rejected.
-## See [std-crypto-aes.key-error](../../../spec/std/crypto-aes.md#r-std-crypto-aes.key-error).
 @derive(Debug, Eq)
 @error
 pub enum AesError:
@@ -39,32 +38,27 @@ pub enum AesError:
     InvalidKeyLength(length: usize)
 
 ## An immutable expanded AES key for encryption and decryption.
-## See [std-crypto-aes.type](../../../spec/std/crypto-aes.md#r-std-crypto-aes.type).
 pub struct Aes:
     keys: List[Planes]
 
 impl Aes:
     ## Expands a 16-, 24-, or 32-byte AES key.
-    ## See [std-crypto-aes.new](../../../spec/std/crypto-aes.md#r-std-crypto-aes.new).
     pub fn new(key: List[u8]) -> Result[Aes, AesError]:
         if key.len() != 16 && key.len() != 24 && key.len() != 32:
             return .Err(.InvalidKeyLength(key.len()))
         .Ok(Aes { keys: expand_key(key) })
 
     ## AES always processes 16-byte blocks.
-    ## See [std-crypto-aes.block-size](../../../spec/std/crypto-aes.md#r-std-crypto-aes.block-size).
     pub fn block_size(&self) -> usize:
         16
 
     ## Encrypts one block, returning a new 16-byte list.
-    ## See [std-crypto-aes.encrypt](../../../spec/std/crypto-aes.md#r-std-crypto-aes.encrypt).
     pub fn encrypt_block(&self, block: List[u8]) -> List[u8]:
         if block.len() != 16:
             panic("AES encryption requires exactly 16 bytes")
         encrypt(&self.keys, block)
 
     ## Encrypts sixteen bytes in a caller buffer, starting at offset.
-    ## See [std-crypto-aes.encrypt-into](../../../spec/std/crypto-aes.md#r-std-crypto-aes.encrypt-into).
     pub fn encrypt_block_into(&self, block: &mut List[u8], offset: usize) -> void:
         if offset > block.len() || block.len() - offset < 16:
             panic("AES encryption requires sixteen bytes at the given offset")
@@ -73,7 +67,6 @@ impl Aes:
             block[offset + byte] = lane(state, byte)
 
     ## Decrypts one block, returning a new 16-byte list.
-    ## See [std-crypto-aes.decrypt](../../../spec/std/crypto-aes.md#r-std-crypto-aes.decrypt).
     pub fn decrypt_block(&self, block: List[u8]) -> List[u8]:
         if block.len() != 16:
             panic("AES decryption requires exactly 16 bytes")

@@ -15,7 +15,6 @@ use std.text.Parse
 use std.encoding.{Serialize, Deserialize, Serializer, Deserializer}
 
 ## An explicit lexical path dialect for deterministic filesystem providers.
-## See [std-path.dialect.decl](../../spec/std/path.md#r-std-path.dialect.decl).
 @derive(Eq, Debug)
 pub enum Dialect:
     Posix
@@ -24,7 +23,6 @@ pub enum Dialect:
 # Holds its text as written, without checks or normalization
 # (r-std-path.text).
 ## A file system path whose lexical operations use the runtime host dialect.
-## See [std-path.decl](../../spec/std/path.md#r-std-path.decl).
 @derive(Eq, Hash, PartialOrd, Ord)
 pub type Path(string)
 
@@ -37,38 +35,31 @@ impl Display for Path:
 # Explicit posix/windows functions remain independent of this dispatcher.
 impl Path:
     ## Returns a lazy double-ended cursor over the path components.
-    ## See [std-path.components.iterator](../../spec/std/path.md#r-std-path.components.iterator).
     pub fn components(&self) -> Components:
         parts.components(*self, rt.path_is_windows())
 
     ## Returns the original path followed by its canonical parent chain.
-    ## See [std-path.ancestors.iterator](../../spec/std/path.md#r-std-path.ancestors.iterator).
     pub fn ancestors(&self) -> Ancestors:
         parts.ancestors(*self, rt.path_is_windows())
 
     ## Whether base is a prefix of complete lexical components.
-    ## See [std-path.starts-with](../../spec/std/path.md#r-std-path.starts-with).
     pub fn starts_with(&self, base: Path) -> bool:
         parts.starts_with(*self, base, rt.path_is_windows())
 
     ## Whether suffix is a suffix of complete lexical components.
-    ## See [std-path.ends-with](../../spec/std/path.md#r-std-path.ends-with).
     pub fn ends_with(&self, suffix: Path) -> bool:
         parts.ends_with(*self, suffix, rt.path_is_windows())
 
     ## Whether the whole path fits a `glob!` pattern, lexically, with no file system access, or the pattern's first fault.
     ## Example: `Path("src/a/b.hd").matches("src/**/*.hd")` is `.Ok(true)`; `Path("a").matches("x/[a")` is `.Err(GlobError { pos: 2, message: "unclosed [" })`.
-    ## See [std-path.matches.decl](../../spec/std/path.md#r-std-path.matches.decl).
     pub fn matches(&self, pattern: string) -> Result[bool, GlobError]:
         parts.glob_matches(*self, pattern, rt.path_is_windows())
 
     ## The file name before its first non-leading dot, or none without a file name.
-    ## See [std-path.file-prefix.value](../../spec/std/path.md#r-std-path.file-prefix.value).
     pub fn file_prefix(&self) -> string?:
         parts.file_prefix(*self, rt.path_is_windows())
 
     ## Returns a path with its file name replaced through the dialect joining rules.
-    ## See [std-path.with-file-name.value](../../spec/std/path.md#r-std-path.with-file-name.value).
     pub fn with_file_name(&self, name: string) -> Path:
         if rt.path_is_windows():
             windows.join(parts.filename_parent(*self, true).unwrap_or(*self), name)
@@ -76,42 +67,36 @@ impl Path:
             posix.join(parts.filename_parent(*self, false).unwrap_or(*self), name)
 
     ## Appends an extension to the complete file name, accepting the extension text verbatim.
-    ## See [std-path.add-extension.value](../../spec/std/path.md#r-std-path.add-extension.value).
     pub fn add_extension(&self, extension: string) -> Path:
         parts.add_extension(*self, extension, rt.path_is_windows())
 
     # The selected dialect supplies its prefix, root and separator rules
     # (r-std-path.join).
     ## Joins `part` using the host dialect’s prefix and root replacement rules.
-    ## See [std-path.join](../../spec/std/path.md#r-std-path.join).
     pub fn join(&self, part: string) -> Path:
         if rt.path_is_windows(): windows.join(*self, part) else: posix.join(*self, part)
 
     # Everything before the last component, preserving the dialect's prefix
     # and root (r-std-path.parent).
     ## The path without its last component, in `.Some`, or `.None` when it has none.
-    ## See [std-path.parent](../../spec/std/path.md#r-std-path.parent).
     pub fn parent(&self) -> Path?:
         if rt.path_is_windows(): windows.parent(*self) else: posix.parent(*self)
 
     # The last component, unless the path has none or it is `.` or `..`
     # (r-std-path.file-name).
     ## The path's last component, in `.Some`, or `.None` when it has none.
-    ## See [std-path.file-name](../../spec/std/path.md#r-std-path.file-name).
     pub fn file_name(&self) -> string?:
         if rt.path_is_windows(): windows.file_name(*self) else: posix.file_name(*self)
 
     # The text after the last `.` of the file name, none when the name has no
     # `.` or only a leading one (r-std-path.extension).
     ## The text after the last dot of the file name, in `.Some`, or `.None`.
-    ## See [std-path.extension](../../spec/std/path.md#r-std-path.extension).
     pub fn extension(&self) -> string?:
         if rt.path_is_windows(): windows.extension(*self) else: posix.extension(*self)
 
     # The file name without its extension: the name up to the last `.`, or the
     # whole name when `extension` is none (r-std-path.file-stem.value).
     ## The file name without its extension, in `.Some`, or `.None` when there is no file name.
-    ## See [std-path.file-stem](../../spec/std/path.md#r-std-path.file-stem).
     pub fn file_stem(&self) -> string?:
         if rt.path_is_windows(): windows.file_stem(*self) else: posix.file_stem(*self)
 
@@ -120,7 +105,6 @@ impl Path:
     # (r-std-path.with-extension.value). A path without a file name is
     # returned as it is.
     ## The path with the extension of its file name replaced by `extension`, or removed when it is empty.
-    ## See [std-path.with-extension](../../spec/std/path.md#r-std-path.with-extension).
     pub fn with_extension(&self, extension: string) -> Path:
         if rt.path_is_windows():
             windows.with_extension(*self, extension)
@@ -128,17 +112,14 @@ impl Path:
             posix.with_extension(*self, extension)
 
     ## Whether this path has an absolute root in the host dialect.
-    ## See [std-path.is-absolute](../../spec/std/path.md#r-std-path.is-absolute).
     pub fn is_absolute(&self) -> bool:
         if rt.path_is_windows(): windows.is_absolute(*self) else: posix.is_absolute(*self)
 
     ## Lexically collapses dot and parent components without filesystem access.
-    ## See [std-path.normalize](../../spec/std/path.md#r-std-path.normalize).
     pub fn normalize(&self) -> Path:
         if rt.path_is_windows(): windows.normalize(*self) else: posix.normalize(*self)
 
     ## The suffix after a matching component prefix, preserving its written text.
-    ## See [std-path.strip-prefix](../../spec/std/path.md#r-std-path.strip-prefix).
     pub fn strip_prefix(&self, base: Path) -> Path?:
         if rt.path_is_windows():
             windows.strip_prefix(*self, base)
@@ -146,7 +127,6 @@ impl Path:
             posix.strip_prefix(*self, base)
 
     ## A lexical relative path from base, or none for incompatible roots.
-    ## See [std-path.relative-to](../../spec/std/path.md#r-std-path.relative-to).
     pub fn relative_to(&self, base: Path) -> Path?:
         if rt.path_is_windows():
             windows.relative_to(*self, base)
@@ -181,16 +161,13 @@ impl Debug for Path:
         out.debug_tuple("Path").field(string(*self)).finish()
 
 ## Resolves a path against the covering Sys provider without filesystem access.
-## See [std-path.absolute.decl](../../spec/std/path.md#r-std-path.absolute.decl).
 pub fn absolute(path: Path) -> Result[Path, HostError] $ Sys:
     $.use(Sys).absolute(path)
 
 ## The host's preferred separator, selected lazily for a portable module.
-## See [std-path.separator.runtime](../../spec/std/path.md#r-std-path.separator.runtime).
 pub fn main_separator() -> char:
     if rt.path_is_windows(): '\\' else: '/'
 
 ## Whether a character is a path separator in the host dialect.
-## See [std-path.separator.test](../../spec/std/path.md#r-std-path.separator.test).
 pub fn is_separator(value: char) -> bool:
     value == '/' || (rt.path_is_windows() && value == '\\')

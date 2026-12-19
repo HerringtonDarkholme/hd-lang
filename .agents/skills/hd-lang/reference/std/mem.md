@@ -10,7 +10,6 @@ pub fn replace[T](dest: &mut T, value: T) -> T
 ```
 
 Puts `value` in the place `dest` refers to and gives back the value it held.
-See [std-mem.replace](spec/std/mem.md#r-std-mem.replace).
 
 <a id="swap"></a>
 ## `swap`
@@ -20,7 +19,6 @@ pub fn swap[T](a: &mut T, b: &mut T) -> void
 ```
 
 Exchanges the values of the two places.
-See [std-mem.swap](spec/std/mem.md#r-std-mem.swap).
 
 <a id="take"></a>
 ## `take`
@@ -30,6 +28,5 @@ pub fn take[T < Default](dest: &mut T) -> T
 ```
 
 Gives back the value of the place `dest` refers to, leaving `T::default()` there.
-See [std-mem.take](spec/std/mem.md#r-std-mem.take).
 
-Reference: [std.mem](spec/std/mem.md)
+Reference: [std.mem](https://herringtondarkholme.github.io/hd-lang/std/mem.html)

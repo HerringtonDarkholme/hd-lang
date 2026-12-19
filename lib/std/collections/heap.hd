@@ -12,43 +12,35 @@ use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
 # as large as its children at `2 * i + 1` and `2 * i + 2`. Sifting moves
 # elements into a hole instead of swapping at every level.
 ## A max-heap: `pop` and `peek` see a largest element.
-## See [std-collections.heap.surface-borrowed](../../../spec/std/collections.md#r-std-collections.heap.surface-borrowed).
 pub struct Heap[T < Ord]:
     items: List[T]
 
 impl[T < Ord] Heap[T]:
     ## Returns an empty heap.
-    ## See [std-collections.heap.len](../../../spec/std/collections.md#r-std-collections.heap.len).
     pub fn new() -> Heap[T]:
         Heap::[T] { items: [] }
 
     ## Returns an empty heap with room for at least `capacity` elements.
-    ## See [std-collections.heap.with-capacity](../../../spec/std/collections.md#r-std-collections.heap.with-capacity).
     pub fn with_capacity(capacity: usize) -> Heap[T]:
         Heap::[T] { items: List::[T].with_capacity(capacity) }
 
     ## Reserves room for `additional` elements, preserving heap order.
-    ## See [std-collections.heap.reserve](../../../spec/std/collections.md#r-std-collections.heap.reserve).
     pub fn reserve(&mut self, additional: usize) -> void:
         self.items.reserve(additional)
 
     ## Returns the number of elements this storage can hold before growing.
-    ## See [std-collections.heap.capacity](../../../spec/std/collections.md#r-std-collections.heap.capacity).
     pub fn capacity(&self) -> usize:
         self.items.capacity()
 
     ## Returns the number of elements.
-    ## See [std-collections.heap.len](../../../spec/std/collections.md#r-std-collections.heap.len).
     pub fn len(&self) -> usize:
         self.items.len()
 
     ## True exactly when the heap has no elements.
-    ## See [std-collections.heap.len](../../../spec/std/collections.md#r-std-collections.heap.len).
     pub fn is_empty(&self) -> bool:
         self.items.len() == 0
 
     ## Adds `value` to the heap.
-    ## See [std-collections.heap.push](../../../spec/std/collections.md#r-std-collections.heap.push).
     pub fn push(&mut self, value: T) -> void:
         self.items.push(value)
         last := self.items.len() - 1
@@ -56,7 +48,6 @@ impl[T < Ord] Heap[T]:
 
     # The largest element, removed (r-std-collections.heap.pop).
     ## Removes a largest element by `Ord` and returns it in `.Some`. On an empty heap, it returns `.None`.
-    ## See [std-collections.heap.pop](../../../spec/std/collections.md#r-std-collections.heap.pop).
     pub fn pop(&mut self) -> T?:
         last := self.items.pop()?
         if self.items.len() == 0:
@@ -111,13 +102,11 @@ impl[T < Ord] Heap[T]:
         self.fill_down(start, destination, value)
 
     ## Returns a reference to a largest element without removing it, or `.None` when the heap is empty.
-    ## See [std-collections.heap.peek-ref](../../../spec/std/collections.md#r-std-collections.heap.peek-ref).
     pub fn peek(&self) -> (&T)?:
         self.items.first_ref()
 
 impl[T < Clone & Ord] Heap[T]:
     ## Returns a new list of every element in ascending order by `Ord`, and leaves the heap unchanged.
-    ## See [std-collections.heap.sorted-clone](../../../spec/std/collections.md#r-std-collections.heap.sorted-clone).
     pub fn to_sorted_list(&self) -> List[T]:
         let mut items = self.items.clone()
         items.sort_by(fn(left: &T, right: &T) -> Ordering: left.cmp(right))
@@ -207,13 +196,11 @@ impl[T < Ord] Heap[T]:
             self.sift_up(index)
 
     ## Removes every element, keeping the storage.
-    ## See [std-collections.heap.clear](../../../spec/std/collections.md#r-std-collections.heap.clear).
     pub fn clear(&mut self) -> void:
         self.items.clear()
 
     ## Adds each element of `other`, in O(added * log(len)) or O(len)
     ## comparisons, whichever is fewer.
-    ## See [std-collections.heap.extend](../../../spec/std/collections.md#r-std-collections.heap.extend).
     pub fn extend[I < Iterable[T]](&mut self, other: I) -> void:
         start := self.items.len()
         for item in other:
@@ -222,7 +209,6 @@ impl[T < Ord] Heap[T]:
 
     ## Moves every element of `other` into this heap, leaving `other` empty;
     ## the smaller heap's elements are the ones added.
-    ## See [std-collections.heap.append](../../../spec/std/collections.md#r-std-collections.heap.append).
     pub fn append(&mut self, other: &mut Heap[T]) -> void:
         if self.items.len() < other.items.len():
             swap(&mut self.items, &mut other.items)
@@ -232,7 +218,6 @@ impl[T < Ord] Heap[T]:
 
     ## Keeps the elements for which `keep` is true and removes the rest;
     ## `keep` runs once per element, in an unspecified order.
-    ## See [std-collections.heap.retain](../../../spec/std/collections.md#r-std-collections.heap.retain).
     pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
         size := self.items.len()
         # The elements before the first one removed keep their places, so
@@ -251,19 +236,16 @@ impl[T < Ord] Heap[T]:
 
     ## Removes every element and returns a cursor over them, in an
     ## unspecified order; the heap keeps its capacity.
-    ## See [std-collections.heap.drain](../../../spec/std/collections.md#r-std-collections.heap.drain).
     pub fn drain(&mut self) -> HeapDrain[T]:
         capacity := self.items.capacity()
         items := replace(&mut self.items, List::[T].with_capacity(capacity))
         HeapDrain { items: Iterable::[T]::into_iter(items) }
 
     ## Returns the heap's elements as a list, in an unspecified order.
-    ## See [std-collections.heap.into-list](../../../spec/std/collections.md#r-std-collections.heap.into-list).
     pub fn into_list(self) -> List[T]:
         self.items
 
 ## The cursor `Heap.drain` returns: the removed elements, in an unspecified order.
-## See [std-collections.heap.drain](../../../spec/std/collections.md#r-std-collections.heap.drain).
 pub struct HeapDrain[T]:
     items: ListIntoIter[T]
 
@@ -285,7 +267,6 @@ impl[T] ExactSizeIterator[T] for HeapDrain[T]:
 
 impl[T] HeapDrain[T]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         DoubleEndedIterator::[T]::rev(self)
 
@@ -296,7 +277,6 @@ use std.collections.span.SpanIter
 impl[T < Ord] Heap[T]:
     # cost: O(1) cursor construction and advance; no element copies or sorting.
     ## Borrows every element in deterministic storage order, without removing it.
-    ## See [std-collections.heap.iter.borrowed](../../../spec/std/collections.md#r-std-collections.heap.iter.borrowed).
     pub fn iter['a](&'a self) -> SpanIter[T, 'a]:
         self.items.span().iter()
 

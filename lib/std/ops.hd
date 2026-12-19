@@ -33,110 +33,91 @@ pub use std.core.{Copy, Clone}
 # (r-expr.literal-fn.row).
 @annotate::[F](.Fn)
 ## The marker a suffix function carries, written `@num_suffix`.
-## See [expr.literal-fn.marker](../../spec/lang/05-expressions.md#r-expr.literal-fn.marker).
 @derive(Debug)
 pub struct NumSuffix[F]: pass
 
 ## Returns the `@num_suffix` marker for a suffix function of that signature.
-## See [expr.literal-fn.fn-only](../../spec/lang/05-expressions.md#r-expr.literal-fn.fn-only).
 pub fn num_suffix[N < Num, R, $ Q]() -> NumSuffix[fn(N) -> R $ Q]:
     NumSuffix::[fn(N) -> R $ Q] {}
 
 @annotate::[F](.Fn)
 ## The marker a prefix function carries, written `@str_prefix`.
-## See [expr.literal-fn.marker](../../spec/lang/05-expressions.md#r-expr.literal-fn.marker).
 @derive(Debug)
 pub struct StrPrefix[F]: pass
 
 ## Returns the `@str_prefix` marker for a prefix function of that signature.
-## See [expr.literal-fn.fn-only](../../spec/lang/05-expressions.md#r-expr.literal-fn.fn-only).
 pub fn str_prefix[T, R, $ Q]() -> StrPrefix[fn(Template[T]) -> R $ Q]:
     StrPrefix::[fn(Template[T]) -> R $ Q] {}
 
 # The argument of a prefix function: the `n + 1` raw text pieces around the
 # `n` interpolated values (r-expr.prefix.template).
 ## The pieces of a string prefix's literal: the raw parts and the values between them, which the compiler recognizes by its qualified name.
-## See [expr.literal-fn.marker](../../spec/lang/05-expressions.md#r-expr.literal-fn.marker).
 @derive(Debug)
 pub struct Template[T]:
     ## The literal's raw text pieces, in order.
-    ## See [expr.literal-fn.fn-only](../../spec/lang/05-expressions.md#r-expr.literal-fn.fn-only).
     pub raw_parts: List[string]
     ## The interpolated values between the raw parts, in order.
-    ## See [expr.literal-fn.fn-only](../../spec/lang/05-expressions.md#r-expr.literal-fn.fn-only).
     pub values: List[T]
 
 # The operator traits (spec/lang/05-expressions.md#operator-traits). An operator
 # on a primitive operand never searches them; any other operand calls the
 # left operand's implementation (r-expr.op.desugar).
 ## The trait of the `+` operator: `a + b` is the call `Add::add(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait Add[Rhs = Self]:
     type Out
     fn add(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the binary `-` operator: `a - b` is the call `Sub::sub(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait Sub[Rhs = Self]:
     type Out
     fn sub(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `*` operator: `a * b` is the call `Mul::mul(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait Mul[Rhs = Self]:
     type Out
     fn mul(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `/` operator: `a / b` is the call `Div::div(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait Div[Rhs = Self]:
     type Out
     fn div(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `%` operator: `a % b` is the call `Rem::rem(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait Rem[Rhs = Self]:
     type Out
     fn rem(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the unary `-` operator: `-a` is the call `Neg::neg(a)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait Neg:
     type Out
     fn neg(self) -> Self::Out
 
 ## The trait of the `&` operator: `a & b` is the call `BitAnd::bitand(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait BitAnd[Rhs = Self]:
     type Out
     fn bit_and(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `|` operator: `a | b` is the call `BitOr::bitor(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait BitOr[Rhs = Self]:
     type Out
     fn bit_or(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `^` operator: `a ^ b` is the call `BitXor::bitxor(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait BitXor[Rhs = Self]:
     type Out
     fn bit_xor(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `!` operator: `!a` is the call `Not::not(a)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait Not:
     type Out
     fn not(self) -> Self::Out
 
 ## The trait of the `<<` operator: `a << b` is the call `Shl::shl(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait Shl[Rhs = Self]:
     type Out
     fn shl(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `>>` operator: `a >> b` is the call `Shr::shr(a, b)`.
-## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
 pub trait Shr[Rhs = Self]:
     type Out
     fn shr(self, rhs: Rhs) -> Self::Out
@@ -144,18 +125,15 @@ pub trait Shr[Rhs = Self]:
 # `r[k]` and `r[k] = v` on a type other than `List`, `Map`, and `string`
 # (spec/lang/05-expressions.md#index-traits).
 ## Lends the element place of `r[k]`. Reading copies its value; `&r[k]` borrows it.
-## See [expr.index.trait.std-places](../../spec/lang/05-expressions.md#r-expr.index.trait.std-places).
 pub trait Index[K]:
     type Out
     fn index(&self, key: K) -> &Self::Out
 
 ## Lends a mutable element place for `&mut r[k]`, field writes, and compound assignment.
-## See [expr.index.trait.mutable-place](../../spec/lang/05-expressions.md#r-expr.index.trait.mutable-place).
 pub trait IndexMut[K] < Index[K]:
     fn index_mut(&mut self, key: K) -> &mut Self::Out
 
 ## The trait of assigning `r[k] = v`: it is the call `IndexSet::[K, V]::index_set(r, k, v)`.
-## See [expr.index.trait.std-places](../../spec/lang/05-expressions.md#r-expr.index.trait.std-places).
 pub trait IndexSet[K, V]:
     fn index_set(&mut self, key: K, value: V) -> void
 
@@ -163,13 +141,11 @@ pub trait IndexSet[K, V]:
 # reads through `Apply` and, when it also implements `Update`, stores
 # through it (spec/lang/05-expressions.md#callable-values). Neither takes a key.
 ## The trait of calling a value: `v()` is the call `Apply::apply(v)`.
-## See [expr.call.apply.std-ref](../../spec/lang/05-expressions.md#r-expr.call.apply.std-ref).
 pub trait Apply:
     type Out
     fn apply(self) -> Self::Out
 
 ## The trait of assigning to a call: `v() = x` is the call `Update::[V]::update(v, x)`.
-## See [expr.call.apply.std-ref](../../spec/lang/05-expressions.md#r-expr.call.apply.std-ref).
 pub trait Update[V]:
     fn update(&mut self, value: V) -> void
 
@@ -177,7 +153,6 @@ pub trait Update[V]:
 # (spec/lang/06-control-flow.md#using-bindings). It is not a prelude name;
 # `using` needs no import.
 ## A value that releases what it holds synchronously when a `using` binding of it ends. `dispose` is best-effort and reports nothing. Its cleanup may require the row `R`, which defaults to the empty row.
-## See [flow.using.disposable.row](../../spec/lang/06-control-flow.md#r-flow.using.disposable.row).
 pub trait Disposable[$ R = $()]:
     fn dispose(&mut self) -> void $ R
 
@@ -185,21 +160,18 @@ pub trait Disposable[$ R = $()]:
 # (spec/lang/06-control-flow.md#using-bindings). It is not a prelude name;
 # `using!` needs no import.
 ## A value that releases what it holds when a `using!` binding of it ends. `dispose!` may suspend, is best-effort, and reports nothing. Its cleanup may require the row `R`, which defaults to the empty row.
-## See [flow.using.async-disposable.row](../../spec/lang/06-control-flow.md#r-flow.using.async-disposable.row).
 pub trait AsyncDisposable[$ R = $()]:
     fn dispose!(&mut self) -> void $ R
 
 # The compiler-known marker for a value returned by an `@auto_closing`
 # function and registered as cleanup at its call statement.
 ## Marks a guard-like value that an `@auto_closing` call registers immediately. The type also implements `Disposable` or `AsyncDisposable` to select its cleanup protocol.
-## See [flow.auto-closing.marker](../../spec/lang/06-control-flow.md#r-flow.auto-closing.marker).
 pub trait AutoClosing:
     pass
 
 # An auto-closing defer guard is created only by `defer` and registered at
 # that call statement.
 ## A guard registered by `defer`; its action runs when the calling scope exits.
-## See [std-ops.defer.guard](../../spec/std/ops.md#r-std-ops.defer.guard).
 pub struct DeferGuard[F < FnMut() -> void $ R & 'a, $ R, 'a]:
     action: F
 
@@ -211,7 +183,6 @@ impl[$ R, 'a, F < FnMut() -> void $ R & 'a] AutoClosing for DeferGuard[F, $ R, '
     pass
 
 ## Registers `action` to run when the calling scope exits.
-## See [std-ops.defer.decl](../../spec/std/ops.md#r-std-ops.defer.decl).
 @auto_closing
 pub fn defer[F < FnMut() -> void $ R & 'a, $ R, 'a](action: F) -> DeferGuard[F, $ R, 'a]:
     DeferGuard { action: action }
@@ -219,12 +190,10 @@ pub fn defer[F < FnMut() -> void $ R & 'a, $ R, 'a](action: F) -> DeferGuard[F, 
 # A scope guard turns a synchronous callback into explicit `using` cleanup.
 # It is ordinary standard-library code over `Disposable`.
 ## A guard that runs `action` when a `using` binding of it ends. The action may require `R` and may capture references of lifetime `'a`.
-## See [std-ops.scope-guard.type.generic](../../spec/std/ops.md#r-std-ops.scope-guard.type.generic).
 pub struct ScopeGuard[F < FnMut() -> void $ R & 'a, $ R, 'a]:
     action: F
 
 ## Builds a scope guard whose cleanup runs `action`.
-## See [std-ops.scope-guard.on-exit.generic](../../spec/std/ops.md#r-std-ops.scope-guard.on-exit.generic).
 pub fn on_exit[F < FnMut() -> void $ R & 'a, $ R, 'a](action: F) -> ScopeGuard[F, $ R, 'a]:
     ScopeGuard { action: action }
 
@@ -245,40 +214,30 @@ impl Index[usize] for string:
 # and `..b` and `..=b` both a `RangeTo`; `inclusive` tells them apart
 # (r-expr.range.inclusive-field).
 ## The range `a..b` or `a..=b`: a lower and an upper bound.
-## See [expr.range.declared.struct](../../spec/lang/05-expressions.md#r-expr.range.declared.struct).
 @derive(Debug, Eq)
 pub struct Range[T]:
     ## The range's lower bound.
-    ## See [expr.range.value.fields](../../spec/lang/05-expressions.md#r-expr.range.value.fields).
     pub start: T
     ## The range's upper bound.
-    ## See [expr.range.value.fields](../../spec/lang/05-expressions.md#r-expr.range.value.fields).
     pub end: T
     ## True for the `..=` form, false for the `..` form.
-    ## See [expr.range.inclusive-field](../../spec/lang/05-expressions.md#r-expr.range.inclusive-field).
     pub inclusive: bool
 
 ## The range `a..`: a lower bound and no end.
-## See [expr.range.declared.struct](../../spec/lang/05-expressions.md#r-expr.range.declared.struct).
 @derive(Debug, Eq)
 pub struct RangeFrom[T]:
     ## The range's lower bound.
-    ## See [expr.range.value.fields](../../spec/lang/05-expressions.md#r-expr.range.value.fields).
     pub start: T
 
 ## The range `..b` or `..=b`: an upper bound and no start.
-## See [expr.range.declared.struct](../../spec/lang/05-expressions.md#r-expr.range.declared.struct).
 @derive(Debug, Eq)
 pub struct RangeTo[T]:
     ## The range's upper bound.
-    ## See [expr.range.value.fields](../../spec/lang/05-expressions.md#r-expr.range.value.fields).
     pub end: T
     ## True for the `..=` form, false for the `..` form.
-    ## See [expr.range.inclusive-field](../../spec/lang/05-expressions.md#r-expr.range.inclusive-field).
     pub inclusive: bool
 
 ## The range `..`: the whole extent.
-## See [expr.range.declared.struct](../../spec/lang/05-expressions.md#r-expr.range.declared.struct).
 @derive(Debug, Eq)
 pub struct RangeFull: pass
 
@@ -294,7 +253,6 @@ pub struct RangeFull: pass
 # the checked `integer-overflow` panic (r-flow.for.range.from-overflow).
 
 ## The cursor of a range's `into_iter`: the integers from its start up to its end.
-## See [flow.for.range.cursor](../../spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 pub struct RangeIter[T]:
     at: T
     end: T
@@ -302,7 +260,6 @@ pub struct RangeIter[T]:
     done: bool
 
 ## The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
-## See [flow.for.range.cursor](../../spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 pub struct RangeFromIter[T]:
     at: T
     started: bool
@@ -574,7 +531,6 @@ impl Add[string] for string:
 # `Default`: a type's default value (spec/std/ops.md#default-trait). It is
 # not a prelude name; code imports it as `use std.ops.Default`.
 ## A type's default value, which `T::default()` returns.
-## See [std-ops.default.trait](../../spec/std/ops.md#r-std-ops.default.trait).
 pub trait Default:
     fn default() -> Self
 
@@ -689,12 +645,10 @@ impl[T] Default for T by Structure:
 # `default()`.
 @annotate(.Variant)
 ## The `@default` variant marker's fact type: `@default` on a variant attaches `default()`.
-## See [std-ops.default.derive.marker](../../spec/std/ops.md#r-std-ops.default.derive.marker).
 @derive(Debug)
 pub struct DefaultVariant: pass
 
 ## The marker function of `@default`: it attaches a `DefaultVariant` fact to the variant.
-## See [std-ops.default.derive.marker](../../spec/std/ops.md#r-std-ops.default.derive.marker).
 pub fn default() -> DefaultVariant:
     DefaultVariant {}
 
@@ -748,7 +702,6 @@ impl[T < Integer] DoubleEndedIterator[T] for RangeIter[T]:
 
 impl[T < Integer] RangeIter[T]:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         DoubleEndedIterator::[T]::rev(self)
 
@@ -769,18 +722,15 @@ impl ExactSizeIterator[u16] for RangeIter[u16]
 # (r-fn.type.ctor.tuple-trait, r-fn.type.ctor.tuple-trait.rest). Only the
 # compiler implements it, as it does `Inspectable` (r-trait.sealed.tuple).
 ## The empty sealed marker trait that every tuple type implements, `()` and `(A,)` included.
-## See [fn.type.ctor.tuple-trait](../../spec/lang/07-functions.md#r-fn.type.ctor.tuple-trait).
 pub trait Tuple
 
 ## The static-dispatch trait implemented by every function value, for a callee that may change its captures.
-## See [fn.trait.mut.decl](../../spec/lang/07-functions.md#r-fn.trait.mut.decl).
 pub trait FnMut[I < Tuple, O, $ R = $()]:
     ## Calls this function with the parameter tuple `args`; the call may change its captures.
     @intrinsic("fn_mut_call")
     fn call_mut(&mut self, args: I) -> O $ R
 
 ## The static-dispatch trait for a function value that changes none of its captures; it extends `FnMut`.
-## See [fn.trait.decl](../../spec/lang/07-functions.md#r-fn.trait.decl).
 pub trait Fn[I < Tuple, O, $ R = $()] < FnMut[I, O, $ R]:
     ## Calls this function with the parameter tuple `args`.
     @intrinsic("fn_call")

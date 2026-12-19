@@ -11,7 +11,6 @@ pub struct Components:
 ```
 
 A lazy double-ended iterator over one path's lexical components.
-See [std-path.components.iterator](spec/std/path.md#r-std-path.components.iterator).
 
 <a id="Ancestors"></a>
 ## `Ancestors`
@@ -22,7 +21,6 @@ pub struct Ancestors:
 ```
 
 A lazy path/parent sequence sharing one canonical text after the first value.
-See [std-path.ancestors.iterator](spec/std/path.md#r-std-path.ancestors.iterator).
 
 <a id="GlobError"></a>
 ## `GlobError`
@@ -34,7 +32,6 @@ pub struct GlobError:
 ```
 
 A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
-See [std-path.glob-error.decl](spec/std/path.md#r-std-path.glob-error.decl).
 
 <a id="GlobError.pos"></a>
 ### `GlobError.pos`
@@ -44,7 +41,6 @@ pub pos: usize
 ```
 
 The byte offset in the whole pattern: a class's `[`, or a backwards range's low end.
-See [std-path.glob-error.pos](spec/std/path.md#r-std-path.glob-error.pos).
 
 <a id="GlobError.message"></a>
 ### `GlobError.message`
@@ -54,7 +50,6 @@ pub message: string
 ```
 
 What is wrong: `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`.
-See [std-path.glob-error.message](spec/std/path.md#r-std-path.glob-error.message).
 
 <a id="Component"></a>
 ## `Component`
@@ -69,7 +64,6 @@ pub enum Component:
 ```
 
 One lexical path component, with UTF-8 text for prefixes and names.
-See [std-path.components.variants](spec/std/path.md#r-std-path.components.variants).
 
 <a id="GlobPiece"></a>
 ## `GlobPiece`
@@ -165,4 +159,3 @@ pub fn parse_glob_component(component: string, base: usize) -> Result[List[GlobP
 pub fn glob_matches(path: Path, pattern: string, windows: bool) -> Result[bool, GlobError]
 ```
 
-Reference: [std.path_parts_internal](spec/std/path.md)

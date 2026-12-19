@@ -297,11 +297,11 @@ fn items_signatures_members_impls_and_examples() {
         "# Module `pkg`\n\nTools for the shop.\n\n",
         "<a id=\"Line\"></a>\n## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",
         "<a id=\"Line.name\"></a>\n### `Line.name`\n\n```hd\npub name: string\n```\n\nThe product.\n\n",
-        "`impl Line`\n\n<h3 id=\"Line.new\"><code>pub fn new(name: string) -&gt; <a href=\"#Line\">Line</a></code></h3>\n\nMakes a line.\n\nExample `doc pkg.Line.new[0]`:\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
+        "`impl Line`\n\n<h3 id=\"Line.new\"><code>pub fn new(name: string) -&gt; <a href=\"#Line\">Line</a></code></h3>\n\nMakes a line.\n\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
         "- `impl Show for Line`\n- `impl Eq for Line` (derived)\n\n",
         "## `Show`\n\n```hd\npub trait Show:\n    fn show(self) -> string\n```\n",
         "```hd\npub type Price = i32\n```\n",
-        "<pre><code class=\"language-hd\">pub fn total(\n    prices: <a href=\"https://herringtondarkholme.github.io/hd-lang/spec/std/collections.html#r-std-collections.list.type\">List</a>[i32],\n) -&gt; i32</code></pre>\n\nAdds the prices\nof a cart. Then rounds.\n\nExample `doc pkg.total[0]`, Does not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
+        "<pre><code class=\"language-hd\">pub fn total(\n    prices: <a href=\"https://herringtondarkholme.github.io/hd-lang/std/collections.html#List\">List</a>[i32],\n) -&gt; i32</code></pre>\n\nAdds the prices\nof a cart. Then rounds.\n\nDoes not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
     ];
     let mut at = 0;
     for w in want {
@@ -322,7 +322,7 @@ fn items_signatures_members_impls_and_examples() {
         html.contains("<h3 id=\"Line.new\" class=\"method\"><code>"),
         "{html}"
     );
-    assert!(html.contains("<code>doc pkg.Line.new[0]</code>"), "{html}");
+    assert!(!html.contains("doc pkg.Line.new[0]"), "{html}");
 }
 
 #[test]
@@ -437,7 +437,7 @@ fn name_prints_a_std_entry() {
     );
     assert!(
         split.ends_with(
-            "Reference: [std.text.string.split](spec/std/text.md#r-std-text.string.split)\n"
+            "Reference: [std.text.string.split](https://herringtondarkholme.github.io/hd-lang/std/text.html#string.split)\n"
         ),
         "{split}"
     );
@@ -455,7 +455,9 @@ fn name_prints_a_std_module_page() {
     assert!(page.contains("## `process_escapes`"), "{page}");
     assert!(page.contains("<h3 id=\"string.split\"><code>"), "{page}");
     assert!(
-        page.ends_with("Reference: [std.text](spec/std/text.md)\n"),
+        page.ends_with(
+            "Reference: [std.text](https://herringtondarkholme.github.io/hd-lang/std/text.html)\n"
+        ),
         "{page}"
     );
     assert!(!page.contains("](../../spec/"), "{page}");
@@ -630,12 +632,14 @@ fn a_std_name_links_to_the_reference() {
     let out = link_files(false);
     let pkg = file(&out.files, "pkg.md");
     assert!(
-        pkg.contains("[`std.text.split`](spec/std/text.md#r-std-text.string.split)"),
+        pkg.contains("[`std.text.split`](https://herringtondarkholme.github.io/hd-lang/std/text.html#string.split)"),
         "{pkg}"
     );
     let html = file(&out.files, "pkg.html");
     assert!(
-        html.contains("<a href=\"spec/std/text.md#r-std-text.string.split\">"),
+        html.contains(
+            "<a href=\"https://herringtondarkholme.github.io/hd-lang/std/text.html#string.split\">"
+        ),
         "{html}"
     );
 }
@@ -817,7 +821,7 @@ fn std_names_follow_pub_use_not_child_modules() {
 fn a_std_module_page_lists_its_reexports() {
     let page = name(false, "std.hash").unwrap();
     assert!(
-        page.contains("- [`Hash`](spec/std/hash.md): A type whose values write their hash bytes"),
+        page.contains("- [`Hash`](https://herringtondarkholme.github.io/hd-lang/std/core.html#Hash): A type whose values write their hash bytes"),
         "{page}"
     );
     assert!(!page.contains("## `Hash`"), "{page}");
@@ -877,7 +881,7 @@ fn links_and_pages_follow_reexports() {
         "{pkg}"
     );
     assert!(
-        pkg.contains("[`std.url.UrlComponent`](spec/std/url.md)"),
+        pkg.contains("[`std.url.UrlComponent`](https://herringtondarkholme.github.io/hd-lang/std/url.html#UrlComponent)"),
         "{pkg}"
     );
     assert!(pkg.contains("- [`Renamed`](#Thing): A thing.\n"), "{pkg}");

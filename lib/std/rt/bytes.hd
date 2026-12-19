@@ -269,7 +269,6 @@ impl TextRoom:
     # The float writer appends ASCII backward, then reverses that suffix.
     @inline(.Never)
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn reverse_bytes(&mut self, start: usize) -> void:
         _ := self.spare(0)
         address := string_bytes(self.room).address

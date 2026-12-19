@@ -4,5 +4,6 @@ Secure random bytes from the host's `Random` provider.
 
 ## Functions
 
-- [`fill`](spec/std/random.md#r-std-random.fill-free): `count` random bytes of the covering `Random` provider.
+- [`fill`](https://herringtondarkholme.github.io/hd-lang/std/random.html#fill): `count` random bytes of the covering `Random` provider.
 
+Reference: [std.crypto.rand](https://herringtondarkholme.github.io/hd-lang/std/crypto/rand.html)

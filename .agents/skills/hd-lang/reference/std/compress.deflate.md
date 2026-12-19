@@ -34,3 +34,4 @@ Encodes every byte so far as the last block and pads the last byte.
 
 Moves the finished output bytes out.
 
+Reference: [std.compress.deflate](https://herringtondarkholme.github.io/hd-lang/std/compress.html)

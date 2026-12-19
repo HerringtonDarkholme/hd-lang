@@ -16,7 +16,6 @@ use std.rt.{AsSpan, Ptr, WaitCell, run_of_room, wait_cell, wait_signal}
 use std.collections.list_extend_run
 
 ## A configuration that wraps work and declares the resulting type.
-## See [std-task.layer.decl](../../spec/std/task.md#r-std-task.layer.decl).
 pub trait Layer[W]:
     type Wrapped
     fn wrap(self, work: W) -> Self::Wrapped
@@ -32,7 +31,6 @@ impl[W, I < Layer[W], O < Layer[I::Wrapped]] Layer[W] for (I, O):
         self._1.wrap(self._0.wrap(work))
 
 ## Wraps work with a policy and invokes the returned function once.
-## See [std-task.apply.decl](../../spec/std/task.md#r-std-task.apply.decl).
 pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](
     policy: P,
     work: fn!() -> T $ R,
@@ -46,7 +44,6 @@ pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S
 # it drives the frame that `race_frame` builds, whose polling body is the
 # compiler's.
 ## Drives the tasks together and returns the first one's value; the losers are cancelled. A compiler intrinsic.
-## See [req.combinator.race-signature](../../spec/lang/11-requirements-and-suspension.md#r-req.combinator.race-signature).
 pub fn race![T](tasks...: List[Suspend[T]]) -> T:
     let mut tasks = tasks
     base := tasks.span_base()
@@ -56,7 +53,6 @@ pub fn race![T](tasks...: List[Suspend[T]]) -> T:
 
 # How a `block_on` drive ended (spec/std/task.md#block-on).
 ## How a `block_on` drive ended: `Completed` with the suspension's value, or `Cancelled` or `Abandoned` when the suspension was cancelled and its cleanup ran to its end or was cut short.
-## See [std-task.block-on.decl](../../spec/std/task.md#r-std-task.block-on.decl).
 pub enum BlockOn[T]:
     Completed(T)
     Cancelled
@@ -67,7 +63,6 @@ pub enum BlockOn[T]:
 # pending. A cancelled `s` is driven on until its cleanup has ended
 # (r-req.drive.block-on.cancelled).
 ## Drives `s` from code that does not suspend, and returns how the drive ended. A compiler intrinsic.
-## See [req.drive.block-on.signature](../../spec/lang/11-requirements-and-suspension.md#r-req.drive.block-on.signature).
 @intrinsic("block_on")
 pub fn block_on[T](s: Suspend[T]) -> BlockOn[T]:
     panic("intrinsic")
@@ -75,7 +70,6 @@ pub fn block_on[T](s: Suspend[T]) -> BlockOn[T]:
 # How a job's cleanup ended (spec/std/task.md#cleanup-end). A kept
 # `.Abandoned` comes from the job's frame.
 ## How a job's cleanup ended: `Finished` when it ran to its end, `Abandoned` when a part of it was cut short.
-## See [std-task.cleanup-end.decl](../../spec/std/task.md#r-std-task.cleanup-end.decl).
 @derive(Debug, Eq)
 pub enum CleanupEnd:
     Finished
@@ -87,13 +81,11 @@ pub enum CleanupEnd:
 # share the cleanup and none restarts it (r-req.cancel.shared).
 impl[T] Suspend[T]:
     ## Stops the job, waits until its cleanup has ended, and returns how it ended.
-    ## See [req.cancel.bang.v2](../../spec/lang/11-requirements-and-suspension.md#r-req.cancel.bang.v2).
     pub fn cancel!(self) -> CleanupEnd:
         let cleanup: Suspend[bool] = cleanup_frame(self)
         if cleanup!(): .Abandoned else: .Finished
 
     ## Stops the job and unwinds it at once: its `defer` blocks run, and each `dispose!` is cut short at its suspension point.
-    ## See [req.abandon.unwind](../../spec/lang/11-requirements-and-suspension.md#r-req.abandon.unwind).
     pub fn abandon(self) -> void:
         abandon_task(self)
 
@@ -156,7 +148,6 @@ fn should_retry[T, E, F < FnMut(&E) -> bool](result: &Result[T, E], when: &mut F
         .Err(error) => (*when)(error)
 
 ## How many times to try, how long to wait, and the wait's cap.
-## See [std-task.backoff.decl.defaults](../../spec/std/task.md#r-std-task.backoff.decl.defaults).
 @derive(Eq)
 pub struct Backoff:
     pub attempts: usize = 3
@@ -165,7 +156,6 @@ pub struct Backoff:
     pub max: Duration = 10s
 
 ## Retries with the policy's delays until success, a rejected error, or the final attempt.
-## See [std-task.policy.retry.layer](../../spec/std/task.md#r-std-task.policy.retry.layer).
 fn retry_work![T, E, F < FnMut(&E) -> bool, $ R](
     policy: Backoff,
     mut when: F,
@@ -192,25 +182,21 @@ fn retry_work![T, E, F < FnMut(&E) -> bool, $ R](
 # The error of `timeout!` when the limit passes first, with how the work's
 # cleanup ended (spec/std/task.md#timeout).
 ## The error when a TimeLimit deadline wins; cleanup says how the work’s cleanup ended.
-## See [std-task.timeout.fields-value](../../spec/std/task.md#r-std-task.timeout.fields-value).
 @derive(Debug, Eq)
 pub struct TimedOut:
     pub limit: Duration
     pub cleanup: CleanupEnd
 
 ## Converts a timeout to itself without changing its limit or cleanup outcome.
-## See [std-task.policy.timed-out.from-self](../../spec/std/task.md#r-std-task.policy.timed-out.from-self).
 impl From[TimedOut] for TimedOut:
     fn from(value: TimedOut) -> TimedOut:
         value
 
 ## A deadline configuration; wrapping Result work adds Clock and converts TimedOut into its error type.
-## See [std-task.policy.time-limit.decl](../../spec/std/task.md#r-std-task.policy.time-limit.decl).
 pub struct TimeLimit:
     limit: Duration
     cleanup: Duration? = .None
 
-## See [std-task.policy.time-limit.layer](../../spec/std/task.md#r-std-task.policy.time-limit.layer).
 impl[T, E < From[TimedOut], $ R] Layer[fn!() -> Result[T, E] $ R] for TimeLimit:
     type Wrapped = fn!() -> Result[T, E] $ R + Clock
     fn wrap(self, work: fn!() -> Result[T, E] $ R) -> (fn!() -> Result[T, E] $ R + Clock):
@@ -218,11 +204,9 @@ impl[T, E < From[TimedOut], $ R] Layer[fn!() -> Result[T, E] $ R] for TimeLimit:
             timeout_result!(self.limit, cleanup=self.cleanup, work=work)
 
 ## A retry configuration whose error type is selected when work is applied.
-## See [std-task.policy.retry.decl](../../spec/std/task.md#r-std-task.policy.retry.decl).
 pub struct Retry:
     backoff: Backoff
 
-## See [std-task.policy.retry.layer](../../spec/std/task.md#r-std-task.policy.retry.layer).
 impl[T, E, $ R] Layer[fn!() -> Result[T, E] $ R] for Retry:
     type Wrapped = fn!() -> Result[T, E] $ R + Clock
     fn wrap(self, work: fn!() -> Result[T, E] $ R) -> (fn!() -> Result[T, E] $ R + Clock):
@@ -230,18 +214,15 @@ impl[T, E, $ R] Layer[fn!() -> Result[T, E] $ R] for Retry:
             retry_work!(self.backoff, fn(error: &E): true, attempt=work)
 
 ## A retry configuration with a predicate for one concrete error type.
-## See [std-task.policy.selective-retry.decl.fn-mut-ref](../../spec/std/task.md#r-std-task.policy.selective-retry.decl.fn-mut-ref).
 pub struct SelectiveRetry[E, F < FnMut(&E) -> bool = fn(&E) -> bool]:
     backoff: Backoff
     when: F
 
 impl Retry:
     ## Selects which errors allow another attempt.
-    ## See [std-task.policy.retry.when.fn-mut-ref](../../spec/std/task.md#r-std-task.policy.retry.when.fn-mut-ref).
     pub fn when[E, F < FnMut(&E) -> bool](self, predicate: F) -> SelectiveRetry[E, F]:
         SelectiveRetry { backoff: self.backoff, when: predicate }
 
-## See [std-task.policy.selective-retry.layer.fn-mut-ref](../../spec/std/task.md#r-std-task.policy.selective-retry.layer.fn-mut-ref).
 impl[T, E < 'static, F < FnMut(&E) -> bool & 'static, $ R] Layer[
     fn!() -> Result[T, E] $ R,
 ] for SelectiveRetry[E, F]:
@@ -255,11 +236,9 @@ impl[T, E < 'static, F < FnMut(&E) -> bool & 'static, $ R] Layer[
             retry_work!(backoff, when=fn(error: &E): (*when)(error), attempt=work)
 
 ## A backup configuration that retains its concrete work function and row.
-## See [std-task.policy.fallback.decl](../../spec/std/task.md#r-std-task.policy.fallback.decl).
 pub struct Fallback[F]:
     other: F
 
-## See [std-task.policy.fallback.layer](../../spec/std/task.md#r-std-task.policy.fallback.layer).
 impl[T, E, $ R, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static] Layer[
     fn!() -> Result[T, E] $ R,
 ] for Fallback[F]:
@@ -273,22 +252,18 @@ impl[T, E, $ R, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static] Layer[
                     backup!()
 
 ## A marker converted into the work's error type when a guard refuses it.
-## See [std-task.policy.circuit-open.decl](../../spec/std/task.md#r-std-task.policy.circuit-open.decl).
 pub struct CircuitOpen: pass
 
 ## Caller-owned state for a consecutive-failure circuit breaker.
-## See [std-task.policy.breaker.decl](../../spec/std/task.md#r-std-task.policy.breaker.decl).
 pub struct Breaker:
     pub failures: usize
     pub limit: usize
     pub calls: usize
 
 ## A guard retaining shared mutable breaker state across applications.
-## See [std-task.policy.guard.decl](../../spec/std/task.md#r-std-task.policy.guard.decl).
 pub struct Guard:
     state: *mut Breaker
 
-## See [std-task.policy.guard.layer](../../spec/std/task.md#r-std-task.policy.guard.layer).
 impl[T, E < From[CircuitOpen], $ R] Layer[fn!() -> Result[T, E] $ R] for Guard:
     type Wrapped = fn!() -> Result[T, E] $ R
     fn wrap(self, work: fn!() -> Result[T, E] $ R) -> (fn!() -> Result[T, E] $ R):
@@ -301,11 +276,9 @@ impl[T, E < From[CircuitOpen], $ R] Layer[fn!() -> Result[T, E] $ R] for Guard:
             result
 
 ## A delay configuration for racing an immediate invocation against a later copy.
-## See [std-task.policy.hedge.decl](../../spec/std/task.md#r-std-task.policy.hedge.decl).
 pub struct Hedge:
     delay: Duration
 
-## See [std-task.policy.hedge.layer](../../spec/std/task.md#r-std-task.policy.hedge.layer).
 impl[T, E, $ R] Layer[fn!() -> Result[T, E] $ R] for Hedge:
     type Wrapped = fn!() -> Result[T, E] $ R + Clock
     fn wrap(self, work: fn!() -> Result[T, E] $ R) -> (fn!() -> Result[T, E] $ R + Clock):
@@ -319,22 +292,18 @@ fn late_copy![T, E, $ R](
     work!()
 
 ## Builds a retry configuration without acquiring a provider.
-## See [std-task.policy.retry.builder](../../spec/std/task.md#r-std-task.policy.retry.builder).
 pub fn retry(backoff: Backoff) -> Retry:
     Retry { backoff: backoff }
 
 ## Builds a deadline configuration without starting work.
-## See [std-task.policy.timeout.builder](../../spec/std/task.md#r-std-task.policy.timeout.builder).
 pub fn timeout(limit: Duration, cleanup: Duration? = .None) -> TimeLimit:
     TimeLimit { limit: limit, cleanup: cleanup }
 
 ## Places a deadline outside an inner policy.
-## See [std-task.policy.with-timeout.builder](../../spec/std/task.md#r-std-task.policy.with-timeout.builder).
 pub fn with_timeout[I](limit: Duration, inner: I, cleanup: Duration? = .None) -> (I, TimeLimit):
     (inner, timeout(limit, cleanup=cleanup))
 
 ## Places a backup outside an inner policy without starting work.
-## See [std-task.policy.fallback.builder](../../spec/std/task.md#r-std-task.policy.fallback.builder).
 pub fn fallback[T, E, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static, I](
     other: F,
     inner: I,
@@ -342,12 +311,10 @@ pub fn fallback[T, E, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static, I](
     (inner, Fallback { other: other })
 
 ## Builds a guard retaining the caller's shared mutable breaker state.
-## See [std-task.policy.guard.builder](../../spec/std/task.md#r-std-task.policy.guard.builder).
 pub fn guarded(state: *mut Breaker) -> Guard:
     Guard { state: state }
 
 ## Builds a hedge configuration without acquiring a clock or starting work.
-## See [std-task.policy.hedge.builder](../../spec/std/task.md#r-std-task.policy.hedge.builder).
 pub fn hedged(delay: Duration) -> Hedge:
     Hedge { delay: delay }
 
@@ -377,7 +344,6 @@ impl Error for TimedOut
 # the work's cleanup, waits for it, and abandons the work once the
 # deadline passes (r-std-task.policy.time-limit.cleanup-deadline).
 ## Runs `work` and returns its value, or `.Err(TimedOut)` when `limit` passes first; `cleanup` bounds the wait for the work's cleanup.
-## See [std-task.policy.time-limit.layer](../../spec/std/task.md#r-std-task.policy.time-limit.layer).
 fn timeout_value![T, $ R](
     limit: Duration,
     cleanup: Duration? = .None,
@@ -392,7 +358,6 @@ fn timeout_value![T, $ R](
         .Expired => .Err(TimedOut { limit: limit, cleanup: job.cancel!() })
 
 ## Returns the work's Result directly, converting a timeout into its error type.
-## See [std-task.policy.time-limit.layer](../../spec/std/task.md#r-std-task.policy.time-limit.layer).
 fn timeout_result![T, E < From[TimedOut], $ R](
     limit: Duration,
     cleanup: Duration? = .None,
@@ -469,7 +434,6 @@ fn pending_frame[T]() -> Suspend[T]:
 # call is the only yield point (r-req.schedule.yield-points), so the
 # shared counter needs no lock.
 ## Runs `work` on every item, at most `limit` at a time, and returns the values in item order.
-## See [std-task.map-all.generic](../../spec/std/task.md#r-std-task.map-all.generic).
 pub fn map_join![T < 'static, U < 'static, F < Copy & Fn(T) -> Suspend[U] $ R, $ R](
     items: List[T],
     limit: usize,
@@ -530,17 +494,14 @@ struct ChannelState[T < 'static]:
     writers: *mut WaitCell
 
 ## The sending handle of a channel; copies send into the same channel.
-## See [std-task.channel.make](../../spec/std/task.md#r-std-task.channel.make).
 pub struct Sender[T < 'static]:
     state: *mut ChannelState[T]
 
 ## The receiving handle of a channel; copies receive from the same channel.
-## See [std-task.channel.make](../../spec/std/task.md#r-std-task.channel.make).
 pub struct Receiver[T < 'static]:
     state: *mut ChannelState[T]
 
 ## A new channel that holds at most `capacity` items, as its two handles.
-## See [std-task.channel.make](../../spec/std/task.md#r-std-task.channel.make).
 pub fn channel[T < Copy & 'static](capacity: usize) -> (Sender[T], Receiver[T]):
     let room = if capacity == 0: 1 else: capacity
     state := box(
@@ -558,7 +519,6 @@ impl[T < Copy & 'static] Sender[T]:
     # Waits while the channel is full; a send to a closed channel panics
     # (r-std-task.channel.send-closed).
     ## Puts `value` at the back of the channel, waiting while it is full.
-    ## See [std-task.channel.send](../../spec/std/task.md#r-std-task.channel.send).
     pub fn send!(&self, value: T) -> void:
         while !self.state.closed && self.state.items.len() >= self.state.capacity:
             let room: Suspend[void] = wait_frame(self.state.writers)
@@ -569,7 +529,6 @@ impl[T < Copy & 'static] Sender[T]:
         wait_signal(self.state.readers)
 
     ## Closes the channel: receivers drain what it holds, then get `.None`.
-    ## See [std-task.channel.close](../../spec/std/task.md#r-std-task.channel.close).
     pub fn close(&self) -> void:
         if !self.state.closed:
             self.state.closed = true
@@ -578,7 +537,6 @@ impl[T < Copy & 'static] Sender[T]:
 
 impl[T < Copy & 'static] Receiver[T]:
     ## The item at the front of the channel, waiting while it is empty and open; `.None` once it is closed and drained.
-    ## See [std-task.channel.recv](../../spec/std/task.md#r-std-task.channel.recv).
     pub fn recv!(&self) -> T?:
         while true:
             match self.state.items.pop_front():

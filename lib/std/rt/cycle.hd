@@ -228,7 +228,6 @@ fn visit_resolved(address: usize, block: usize) -> bool:
     true
 
 ## True while a collection traces release glue only to mark or scan, when a `std.rt.Drop` implementation changes nothing but through its releases.
-## See [module.rt.drop.trace](../../../spec/lang/10-modules.md#r-module.rt.drop.trace).
 pub fn marking() -> bool:
     mode != IDLE && mode != COLLECT
 

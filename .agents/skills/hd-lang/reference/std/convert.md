@@ -10,7 +10,6 @@ pub struct CharTryFromError
 ```
 
 A scalar conversion failed because the number is not a Unicode scalar value.
-See [std-text.char.try-from-u32](spec/std/text.md#r-std-text.char.try-from-u32).
 
 <a id="From"></a>
 ## `From`
@@ -21,7 +20,6 @@ pub trait From[T]:
 ```
 
 The general conversion trait: `from(value)` builds a `Self` from a `T`, and postfix `?` finds it without an import.
-See [trait.from.module](spec/lang/09-traits.md#r-trait.from.module).
 
 <a id="TryFrom"></a>
 ## `TryFrom`
@@ -33,6 +31,5 @@ pub trait TryFrom[T]:
 ```
 
 An explicit conversion that returns an error when the source cannot be represented.
-See [std-convert.try-from.decl](spec/std/convert.md#r-std-convert.try-from.decl).
 
-Reference: [std.convert](spec/std/convert.md)
+Reference: [std.convert](https://herringtondarkholme.github.io/hd-lang/std/convert.html)

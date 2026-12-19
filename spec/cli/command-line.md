@@ -1322,8 +1322,8 @@ build/doc/llms.txt        # the index for agents
 5. r[cli.doc.signature.format] A signature copies the declaration as written and links each type name that resolves in the [item's scope](#r-cli.doc.link.scope) in both Markdown and HTML, by [Links](#r-cli.doc.link.resolved). [Dependency names](#r-cli.doc.link.external) and names without a documented target stay plain. Outside method headings, Markdown uses a `<pre><code class="language-hd">` block for a signature with links and a fenced `hd` block otherwise.
 6. r[cli.doc.impls.order] A type groups its inherent methods under one `impl Type` line. Written trait implementations follow the methods, then derived implementations, one line for each implementation head. That includes implementations in other modules of the package. A derived implementation is marked `(derived)`.
 7. r[cli.doc.concise] A page holds no function body and no navigation text.
-8. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block. The word `Example` and the doc test's name in code, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, come before the block.
-9. r[cli.doc.example.compile-fail] A compile-fail doc test is labelled `Does not compile (CODE)`, with its error code, and its block keeps the `# error: CODE` line.
+8. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block, with no label. Its name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, appears only in `hd test` output.
+9. r[cli.doc.example.compile-fail] A compile-fail doc test is preceded by `Does not compile (CODE):`, with its error code, and its block keeps the `# error: CODE` line.
 10. r[cli.doc.trait.methods] In HTML, a trait declaration shows its associated types and a toggle for its method signatures when it has methods. The methods start hidden when the trait declares more than five methods and associated types in total. Required methods come first, then provided methods (those with a body), each group in source order. Empty groups are omitted.
 11. r[cli.doc.outline.modules] The HTML sidebar links to the module's item sections under **On this page**. The groups appear in the order Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`) and Modules, skipping empty groups.
 
@@ -1363,14 +1363,14 @@ Here `Cart` comes from a dependency.
 1. r[cli.doc.link.form] A documentation comment links to an item with the Markdown shortcut `` [`NAME`] ``, as in `` [`Slug.new`] ``. A Markdown link with a target is ordinary Markdown and is not checked.
 2. r[cli.doc.link.scope] NAME resolves in the module scope of the documented item: its own declarations and the names its `use` declarations bind. A dotted NAME names a member or a path through modules.
 3. r[cli.doc.link.resolved] A resolved link becomes a link to the target's anchor, on the target's page.
-4. r[cli.doc.link.external] A NAME that resolves to a `std` item links to the page for that item in the standard library reference. A NAME that resolves into a dependency is checked, but shows as plain code.
+4. r[cli.doc.link.external] A NAME that resolves to a `std` item links to that item on the published standard library API pages, which `hd doc --std` generates: its declaring module's page, or else the page that shows it as a re-export. A NAME that resolves into a dependency is checked, but shows as plain code.
 5. r[cli.doc.link.broken.lint] An unresolved documentation NAME or an undocumented private target produces a lint finding. Warning: `broken-doc-link`.
 6. r[cli.doc.link.unresolved-text] Documentation renders an unresolved NAME or an undocumented private target as plain code.
 
 ```sh
 # in the doc comments of src/text.hd:
 # /// Reads what [`slugify`] wrote.         # a link to #slugify on this page
-# /// See [`std.encoding.json.parse`].     # a link to the standard library reference
+# /// See [`std.encoding.json.parse`].     # a link to the std API pages
 # /// See [`sluggify`].                     # warning: broken-doc-link
 ```
 
@@ -1389,7 +1389,7 @@ Here `Cart` comes from a dependency.
 3. r[cli.doc.name.module] A NAME that names only a module prints that module's whole Markdown page.
 4. r[cli.doc.name.dependency] A NAME that starts with `dep.` and a dependency's key, as in `dep.json.parse`, names an item of that dependency. Only its `pub` items are found.
 5. r[cli.doc.name.std] A NAME that starts with `std.`, as in `std.text.split`, names an item of the standard library: `std`, a module, and an item of that module.
-6. r[cli.doc.name.std.output] It prints the item's signature in an `hd` block, its summary, and a link to the item's section of the standard library reference.
+6. r[cli.doc.name.std.output] It prints the item's signature in an `hd` block, its summary, and a link to the item on the published standard library API pages.
 7. r[cli.doc.name.missing] A NAME that names no documented item is an error. That includes a `std` NAME that names no item the standard library reference specifies.
 
 ```sh

@@ -11,7 +11,6 @@ pub struct EnsureGuard[F < Fn() -> bool & 'a, 'a]:
 ```
 
 A postcondition guard registered by `ensure`.
-See [std-contract.ensure.guard](spec/std/contract.md#r-std-contract.ensure.guard).
 
 <a id="ensure"></a>
 ## `ensure`
@@ -21,7 +20,6 @@ pub fn ensure[F < Fn() -> bool & 'a, 'a](message: string, condition: F) -> Ensur
 ```
 
 Registers a postcondition checked at every normal exit of the calling scope.
-See [std-contract.ensure.decl](spec/std/contract.md#r-std-contract.ensure.decl).
 
 <a id="require"></a>
 ## `require`
@@ -31,7 +29,6 @@ pub fn require[F < Fn() -> bool](message: string = "requirement failed", conditi
 ```
 
 Panics unless `condition` returns true.
-See [std-contract.require.decl](spec/std/contract.md#r-std-contract.require.decl).
 
 <a id="require"></a>
 ## `require`
@@ -40,4 +37,4 @@ See [std-contract.require.decl](spec/std/contract.md#r-std-contract.require.decl
 pub fn require[F < Fn() -> bool](message: string = "requirement failed", condition: F) -> void
 ```
 
-Reference: [std.contract](spec/std/contract.md)
+Reference: [std.contract](https://herringtondarkholme.github.io/hd-lang/std/contract.html)

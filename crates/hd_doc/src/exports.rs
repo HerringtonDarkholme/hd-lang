@@ -198,18 +198,52 @@ impl<'a> Exports<'a> {
         self.describe(module, |d| d.summaries.get(name).cloned())
     }
 
+    /// The published std page and anchor of `name`, as named through
+    /// `module`: its declaring module's page when that module has one,
+    /// else the page that inlines it (`cli.doc.reexport.inline`).
     pub(crate) fn reference(&self, module: &str, name: &str) -> Option<String> {
         let (home, local) = self
             .resolve_item(module, name)
             .unwrap_or_else(|| (module.to_owned(), name.to_owned()));
-        // Only a known item can fall back to the facade's reference.
-        let target = self.describe(&home, |d| {
-            d.references
-                .names
-                .get(&local)
-                .map(|url| url.clone().or_else(|| d.references.module.clone()))
-        })?;
-        target.or_else(|| self.describe(module, |d| d.references.module.clone()))
+        let anchor = self.describe(&home, |d| d.references.names.get(&local).cloned())?;
+        if self.std_page(&home) {
+            return Some(stdref::url(&home, Some(&anchor)));
+        }
+        let page = if self.std_page(module) {
+            module.to_owned()
+        } else {
+            self.std_page_of(&home)?
+        };
+        // The inlining page anchors the item by the name it publishes.
+        let public = match (name.split_once('.'), anchor.split_once('.')) {
+            (Some((head, _)), Some((_, rest))) if page == module => format!("{head}.{rest}"),
+            (None, None) if page == module => name.to_owned(),
+            _ => anchor,
+        };
+        Some(stdref::url(&page, Some(&public)))
+    }
+
+    /// The page that shows std module `module`: its own, or else its
+    /// nearest ancestor's.
+    pub(crate) fn std_page_of(&self, module: &str) -> Option<String> {
+        let mut at = module;
+        while !self.std_page(at) {
+            at = at.rsplit_once('.')?.0;
+        }
+        Some(at.to_owned())
+    }
+
+    /// Whether std module `module` has its own page: its parent re-exports
+    /// it as a module (`pub use std.{fs}`, `pub use std.encoding.{json}`).
+    fn std_page(&self, module: &str) -> bool {
+        let Some((parent, child)) = module.rsplit_once('.') else {
+            return false;
+        };
+        self.texts.contains_key(module)
+            && self.facts(parent).is_some_and(|f| {
+                f.1.iter()
+                    .any(|(public, from, name)| public == child && from == parent && name == child)
+            })
     }
 
     /// The facts of `module`, parsed at its first use; `None` without its

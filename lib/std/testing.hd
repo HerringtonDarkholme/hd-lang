@@ -33,7 +33,6 @@ use std.path.Path
 # or `it_prop_with` test case or a `timeout` option, never for the test
 # body itself (crates/hd_run_wasmtime/src/test_engine/runner.rs).
 ## The host capability of the test runner: it reports the run and answers the checks of a test case.
-## See [std-testing.runner.declares-ref.reference-values](../../spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
 pub trait TestRunner:
     # The table has `count` rows; the index of the row this case runs.
     fn row(&mut self, count: usize) -> usize
@@ -52,29 +51,22 @@ pub trait TestRunner:
 # The case an execution instance runs, which the property engine chose
 # and `TestExecution.request` returns (r-std-testing.runner.case-type-struct).
 ## The case an execution instance runs, which the property engine chose.
-## See [std-testing.runner.case-type-struct](../../spec/std/testing.md#r-std-testing.runner.case-type-struct).
 @derive(Debug)
 pub struct CaseRequest:
     ## The index of the example that the case runs, or `.None` for a generated case.
-    ## See [std-testing.runner.case.example](../../spec/std/testing.md#r-std-testing.runner.case.example).
     pub example: usize?
     ## The seed of the case's fresh draws.
-    ## See [std-testing.runner.case.seed](../../spec/std/testing.md#r-std-testing.runner.case.seed).
     pub seed: i64
     ## How far the case's fresh draws reach, which grows from case to case.
-    ## See [std-testing.runner.case.size](../../spec/std/testing.md#r-std-testing.runner.case.size).
     pub size: i32
     ## The recorded draws that the case replays or shrinks, in order; empty for a fresh case.
-    ## See [std-testing.runner.case.replay](../../spec/std/testing.md#r-std-testing.runner.case.replay).
     pub replay: List[i64]
     ## How the case reads `replay`: 0 draws fresh, 1 guided by node keys, 2 exactly, node by node.
-    ## See [std-testing.runner.case.mode](../../spec/std/testing.md#r-std-testing.runner.case.mode).
     pub mode: i32
 
 # All an execution instance of a property test gets: the case the engine
 # (`std.testing.engine`) chose, its draws, its input's text.
 ## The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
-## See [std-testing.runner.declares-ref.reference-values](../../spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
 pub trait TestExecution:
     # Reports the caps and the example count, and returns the case to run
     # (r-std-testing.runner.start-case). Once the engine has nothing left to
@@ -109,7 +101,6 @@ pub trait TestExecution:
 ## For long inputs, draw a seed and expand it with a deterministic generator.
 ## After half the draw limit, recursive members and their containers stop growing.
 ## The limit cannot be changed through `Choices`.
-## See [std-testing.choices.declare-ref](../../spec/std/testing.md#r-std-testing.choices.declare-ref).
 pub struct Choices:
     runner: *mut dyn TestExecution
     random: *mut dyn Random
@@ -729,7 +720,6 @@ impl Choices:
     # start fits a `u64`, with signed values ordered by flipping their sign
     # bit.
     ## Draws an integer of `range`.
-    ## See [std-testing.choices.int-range](../../spec/std/testing.md#r-std-testing.choices.int-range).
     pub fn int[N < Integer](&mut self, range: Range[N]) -> N:
         let last: N = range.end
         if !range.inclusive:
@@ -755,7 +745,6 @@ impl Choices:
     # with the least key (`FloatRange.simplest`). The `..` form never
     # returns its end.
     ## Draws a finite float of `range`.
-    ## See [std-testing.choices.float-range](../../spec/std/testing.md#r-std-testing.choices.float-range).
     pub fn float[F < Float](&mut self, range: Range[F]) -> F:
         lo := range.start
         hi := range.end
@@ -781,7 +770,6 @@ impl Choices:
         self.float_node(FloatRange { lo: 0.0, hi: 0.0, inclusive: true, any: true, narrow: narrow })
 
     ## Draws a `bool`.
-    ## See [std-testing.choices.bool](../../spec/std/testing.md#r-std-testing.choices.bool).
     pub fn bool(&mut self) -> bool:
         if self.spent():
             return false
@@ -790,7 +778,6 @@ impl Choices:
     # One of `items`; earlier items shrink first, and the simplest is the first.
     # An empty list panics (r-std-testing.choices.choose.empty).
     ## Draws one of `items`; earlier items shrink first.
-    ## See [std-testing.choices.choose](../../spec/std/testing.md#r-std-testing.choices.choose).
     pub fn choose[T](&mut self, mut items: List[T]) -> T:
         items.swap_remove(self.choose_index(items.len()))
 
@@ -807,7 +794,6 @@ impl Choices:
         usize(self.int_node(top, 0, 0, self.reach(top), false, 0, 0))
 
     ## Draws at most `max` items, each drawn by `item`.
-    ## See [std-testing.choices.list-max-ref](../../spec/std/testing.md#r-std-testing.choices.list-max-ref).
     pub fn list[T](&mut self, max: usize, item: fn(&mut Choices) -> T) -> List[T]:
         let mut items: List[T] = []
         while self.more(items.len(), max):
@@ -819,7 +805,6 @@ impl Choices:
     # At most `max` entries, each key drawn before its value. A key drawn
     # again keeps the later value (r-std-testing.choices.map.duplicate).
     ## Draws at most `max` entries, each key drawn by `key` and its value by `value`.
-    ## See [std-testing.choices.map-max-ref](../../spec/std/testing.md#r-std-testing.choices.map-max-ref).
     pub fn map[K < Copy & Eq & Hash, V](
         &mut self,
         max: usize,
@@ -838,7 +823,6 @@ impl Choices:
 
     # At most `max_chars` chars (r-std-testing.choices.string-limit).
     ## Draws a string of at most `max_chars` chars.
-    ## See [std-testing.choices.string-max-chars](../../spec/std/testing.md#r-std-testing.choices.string-max-chars).
     pub fn string(&mut self, max_chars: usize) -> string:
         letters := ["a", "b", "z", " ", "0", "\u{E9}", "\u{3C0}", "\u{1F600}"]
         let mut chosen: List[string] = []
@@ -853,14 +837,12 @@ impl Choices:
     # run, and a panic after it is still a discard
     # (r-std-testing.runner.discard-returns).
     ## Discards the case when `ok` is false, and returns `ok`.
-    ## See [std-testing.choices.assume](../../spec/std/testing.md#r-std-testing.choices.assume).
     pub fn assume(&mut self, ok: bool) -> bool:
         if !ok:
             self.stop(1)
         ok
 
     ## Draws `T::arbitrary(self)`, the type's default generator.
-    ## See [std-testing.choices.draw](../../spec/std/testing.md#r-std-testing.choices.draw).
     pub fn draw[T < Arbitrary](&mut self) -> T:
         self.span(draw_label())
         value := T::arbitrary(self)
@@ -890,7 +872,6 @@ impl Choices:
 
 # A type's default generator (spec/std/testing.md#property-tests).
 ## A type's default generator, which `it_prop` and `Choices.draw` use.
-## See [std-testing.arbitrary](../../spec/std/testing.md#r-std-testing.arbitrary).
 pub trait Arbitrary:
     fn arbitrary(c: &mut Choices) -> Self
 
@@ -1088,7 +1069,6 @@ impl[A < Arbitrary, B < Arbitrary, C < Arbitrary] Arbitrary for (A, B, C):
 # the call's arguments that body takes. Any other call is an error
 # (module.testing.direct-call), so these bodies never run.
 ## Registers one test case for each element of `rows`, named `name[i]`, which runs `body` with that element.
-## See [module.testing.reg.calls-clone-input](../../spec/lang/10-modules.md#r-module.testing.reg.calls-clone-input).
 pub fn it_each[A, T < Termination, $ R](
     name: string,
     rows: List[A],
@@ -1102,7 +1082,6 @@ pub fn it_each[A, T < Termination, $ R](
 ## Registers one property test case, whose inputs `T`'s `Arbitrary` draws.
 ## After half the draw limit, derived recursive members take their simplest
 ## values, and containers in those members stop at their next continuation.
-## See [module.testing.reg.calls-clone-input](../../spec/lang/10-modules.md#r-module.testing.reg.calls-clone-input).
 pub fn it_prop[T < Arbitrary & Clone & Debug, R < Termination, $ Q](
     name: string,
     ignore: string? = .None,
@@ -1120,7 +1099,6 @@ pub fn it_prop[T < Arbitrary & Clone & Debug, R < Termination, $ Q](
 ## that case; the result names the dropped count and limits. Twenty overruns
 ## before ten valid cases fail the test. Draw a seed and expand it into a
 ## long input when the input needs more than 256 choices.
-## See [module.testing.reg.calls-clone-input](../../spec/lang/10-modules.md#r-module.testing.reg.calls-clone-input).
 pub fn it_prop_with[T < Clone & Debug, R < Termination, $ Q](
     name: string,
     gen: fn(&mut Choices) -> T,
@@ -1282,7 +1260,6 @@ fn case_timeout(limit: Duration) -> void $ TestRunner:
 # (spec/lang/10-modules.md#r-module.testing.assert-panic) that shows a
 # nonempty `reason` (spec/lang/10-modules.md#r-module.testing.assertions.reason-shown).
 ## A false `condition` is a failed assertion: a checked runtime panic that shows a nonempty `reason`.
-## See [module.testing.assert-panic](../../spec/lang/10-modules.md#r-module.testing.assert-panic).
 pub fn assert(condition: bool, reason: string = "") -> void:
     if !condition:
         panic_with("assertion-failed", reason)
@@ -1291,7 +1268,6 @@ pub fn assert(condition: bool, reason: string = "") -> void:
 # out of a failure's frames, which go from `check_equal` to the caller
 # (spec/lang/10-modules.md#r-module.testing.assert-equal.caller).
 ## Compares two values and fails the assertion when they are unequal.
-## See [module.testing.assertions.signatures](../../spec/lang/10-modules.md#r-module.testing.assertions.signatures).
 @track_caller
 pub fn assert_equal[T < Eq & Debug](actual: T, expected: T, reason: string = "") -> void:
     check_equal(actual, expected, reason)
@@ -1310,7 +1286,6 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 # `hd test --update` needs a literal there (cli.test.snapshot.update.non-literal).
 # A difference is a failed assertion (r-std-testing.snapshot.mismatch).
 ## Compares `text` with `expect`, the expected text written in the source; a difference is a failed assertion.
-## See [std-testing.snapshot](../../spec/std/testing.md#r-std-testing.snapshot).
 @track_caller
 pub fn snapshot(text: string, expect: string = "") -> void:
     if text != expect:
@@ -1373,7 +1348,6 @@ fn snapshot_site(at: Location, args: List[CallArg], text: string) -> string:
 # the `TestRunner` provider that covers the call
 # (r-std-testing.snapshot-file.runner).
 ## Compares `text` with the snapshot file the runner names from the running test case; a mismatch or a missing file is a failed assertion.
-## See [std-testing.snapshot-file](../../spec/std/testing.md#r-std-testing.snapshot-file).
 pub fn snapshot_file(text: string) -> void $ TestRunner:
     problem := $.use(TestRunner).snapshot_check(text)
     assert(problem == "", problem)
@@ -1381,7 +1355,6 @@ pub fn snapshot_file(text: string) -> void $ TestRunner:
 # Runs the package executable or task named by command.program through
 # the integration test's Process provider; any exit status is ordinary data.
 ## Runs `command` and returns the program's output and exit status.
-## See [std-testing.hd-run.command-runs](../../spec/std/testing.md#r-std-testing.hd-run.command-runs).
 pub fn hd_run!(command: Command) -> ProcessOutput $ Process:
     program := command.program
     match $.use(Process).run!(command):
@@ -1393,19 +1366,16 @@ pub fn hd_run!(command: Command) -> ProcessOutput $ Process:
 # The running test case's own temporary directory, which the runner
 # removes once the run ends (spec/std/testing.md#temporary-directories).
 ## Returns the absolute path of a fresh, empty directory that belongs to the running test case alone.
-## See [std-testing.temp-dir.decl](../../spec/std/testing.md#r-std-testing.temp-dir.decl).
 pub fn temp_dir() -> Path $ TestRunner:
     Path($.use(TestRunner).temp_dir())
 
 ## Ends the running test with an ignored outcome and the given reason.
-## See [std-testing.skip.outcome](../../spec/std/testing.md#r-std-testing.skip.outcome).
 pub fn skip(reason: string) -> never $ TestRunner:
     $.use(TestRunner).skip(reason)
 
 ## Draws a bounded command history while advancing a pure model.
 ## `next` chooses a command valid for its model, or returns `.None` to stop.
 ## Replay regenerates the model and commands from the same choices.
-## See [std-testing.commands.declare](../../spec/std/testing.md#r-std-testing.commands.declare).
 ##
 ## The same recipe can be written directly with `Choices` and `it_prop_with`:
 ## ```hd

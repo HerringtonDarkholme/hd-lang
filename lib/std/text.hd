@@ -51,14 +51,12 @@ use std.rt.{
 # no escape is processed.
 @str_prefix
 ## The standard string prefix: raw text with the values' `Display` text interpolated, as in `r"cost $5"`.
-## See [std-text.prefix.std.r.reference-values](../../spec/std/text.md#r-std-text.prefix.std.r.reference-values).
 pub fn r(t: Template[*dyn Display]) -> string:
     interpolate(t)
 
 # The raw pieces joined with the values' `Display` text, in order
 # (the specification names only `r`).
 ## Joins a template's pieces with the `Display` text of each value, which every literal function uses.
-## See [std-text.prefix-helper.interpolate](../../spec/std/text.md#r-std-text.prefix-helper.interpolate).
 pub fn interpolate[T < Display](t: Template[T]) -> string:
     let mut pieces: List[string] = [t.raw_parts[0]]
     let index: usize = 0
@@ -71,11 +69,9 @@ pub fn interpolate[T < Display](t: Template[T]) -> string:
 # An invalid escape sequence: `position` is the byte offset of its backslash
 # (Literal Suffixes L21, L22; Strings STR10).
 ## A template expression that is not well formed, at a byte position.
-## See [std-text.prefix-helper.escape-error-value](../../spec/std/text.md#r-std-text.prefix-helper.escape-error-value).
 @derive(Debug, Eq)
 pub struct EscapeError:
     ## The byte offset of the first character that makes the expression malformed.
-    ## See [std-text.prefix-helper.escape-error-value](../../spec/std/text.md#r-std-text.prefix-helper.escape-error-value).
     pub position: usize
 
 # The text with each escape sequence replaced by its meaning, or an
@@ -83,7 +79,6 @@ pub struct EscapeError:
 # the walk reads bytes and copies each run of plain text whole. The pieces
 # are joined once at the end (see `replace`).
 ## Reads one template expression's escapes: `\n`, `\t`, `\r`, `\u{...}`, `\"`, `\$`, `\\`, `\{`, and `\}`.
-## See [std-text.prefix-helper.escapes](../../spec/std/text.md#r-std-text.prefix-helper.escapes).
 pub fn process_escapes(text: string) -> Result[string, EscapeError]:
     size := bytes_len(text)
     let mut pieces: List[string] = []
@@ -172,7 +167,6 @@ fn scalar_value(point: i32) -> bool:
 
 # A malformed byte sequence given to `string::from_utf8`.
 ## A malformed byte sequence given to `string::from_utf8`.
-## See [std-text.utf8.error.declared-positions](../../spec/std/text.md#r-std-text.utf8.error.declared-positions).
 @derive(Debug, Eq)
 @error
 pub enum Utf8Error:
@@ -189,14 +183,12 @@ pub enum Utf8Error:
 # reads a `T` from the whole of `text`, and `string.parse::[T]()` calls it.
 # It is not a prelude name.
 ## A type that reads itself from text: `parse` builds a `Self` from the whole text, or an `Error`.
-## See [std-text.parse.trait](../../spec/std/text.md#r-std-text.parse.trait).
 pub trait Parse:
     type Error
     fn parse(text: string) -> Result[Self, Self::Error]
 
 # The error of `bool::parse` (r-std-text.parse.bool).
 ## Why `bool` text was refused: it was neither `true` nor `false`.
-## See [std-text.parse.bool](../../spec/std/text.md#r-std-text.parse.bool).
 @derive(Debug, Eq)
 @error
 pub enum ParseBoolError:
@@ -205,7 +197,6 @@ pub enum ParseBoolError:
 
 # The error of `char::parse` (r-std-text.parse.char).
 ## Why `char` text was refused: it was empty or held more than one character.
-## See [std-text.parse.char](../../spec/std/text.md#r-std-text.parse.char).
 @derive(Debug, Eq)
 @error
 pub enum ParseCharError:
@@ -244,39 +235,33 @@ impl Parse for string:
 
 impl string:
     ## Returns the string's bytes as a new list.
-    ## See [std-text.utf8.round-trip](../../spec/std/text.md#r-std-text.utf8.round-trip).
     @inline(.Always)
     pub fn to_utf8(self) -> List[u8]:
         string_to_bytes(self)
 
     # The number of bytes (spec/lang/04-type-system.md#r-types.string.len-bytes).
     ## Returns the number of bytes in the string.
-    ## See [ilt-in-methods](../../spec/lang/10-modules.md#built-in-methods).
     pub fn len(&self) -> usize:
         bytes_len(*self)
 
     # Reads the whole text as a `T` (r-std-text.parse.method).
     ## Reads the whole string as a `T` through `T::parse`.
-    ## See [std-text.parse.method](../../spec/std/text.md#r-std-text.parse.method).
     pub fn parse[T < Parse](self) -> Result[T, T::Error]:
         T::parse(self)
 
     # The scalar values in order (spec/lang/10-modules.md#r-module.string.chars).
     ## Iterates the string's characters, one Unicode scalar value at a time.
-    ## See [module.string.chars](../../spec/lang/10-modules.md#r-module.string.chars).
     pub fn chars(self) -> Chars:
         Chars { text: self, at: 0, end: bytes_len(self) }
 
     # Each scalar value with the byte offset where its encoding starts
     # (spec/lang/10-modules.md#r-module.string.char-indices).
     ## Iterates `(byte offset, character)` pairs, one per character.
-    ## See [module.string.char-indices](../../spec/lang/10-modules.md#r-module.string.char-indices).
     pub fn char_indices(self) -> CharIndices:
         CharIndices { text: self, at: 0, end: bytes_len(self) }
 
     # The bytes in order (spec/lang/10-modules.md#r-module.string.bytes).
     ## Iterates the string's bytes, one `u8` at a time.
-    ## See [module.string.bytes](../../spec/lang/10-modules.md#r-module.string.bytes).
     pub fn bytes(self) -> Bytes:
         Bytes { text: self, at: 0, end: bytes_len(self) }
 
@@ -285,7 +270,6 @@ impl string:
     # (spec/lang/10-modules.md#r-module.string.slice.bad-offset). The result
     # shares the bytes (spec/lang/10-modules.md#r-module.string.slice.shared).
     ## Returns the characters from byte offset `start` up to `end`, sharing the string's bytes.
-    ## See [module.string.slice](../../spec/lang/10-modules.md#r-module.string.slice).
     @inline
     pub fn slice(self, start: usize, end: usize) -> string:
         size := bytes_len(self)
@@ -299,41 +283,34 @@ impl string:
         bytes_slice(self, start, end)
 
     ## Whether index is a UTF-8 scalar boundary, including the end of the string.
-    ## See [std-text.boundary.public](../../spec/std/text.md#r-std-text.boundary.public).
     pub fn is_char_boundary(&self, index: usize) -> bool:
         boundary(*self, index)
 
     ## Returns a shared byte-range view, or none for reversed, out-of-range, or non-boundary offsets.
-    ## See [std-text.get.decl](../../spec/std/text.md#r-std-text.get.decl).
     pub fn get(self, start: usize, end: usize) -> string?:
         if start > end || !boundary(self, start) || !boundary(self, end):
             return .None
         .Some(bytes_slice(self, start, end))
 
     ## Splits into two shared views at a scalar boundary, panicking for an invalid offset.
-    ## See [std-text.split-at.decl](../../spec/std/text.md#r-std-text.split-at.decl).
     pub fn split_at(self, index: usize) -> (string, string):
         if !boundary(self, index):
             panic_with("index-out-of-bounds", "string split offset is not a scalar boundary")
         (bytes_slice(self, 0, index), bytes_slice(self, index, bytes_len(self)))
 
     ## Whether every byte is ASCII, with the empty string included.
-    ## See [std-text.ascii.test](../../spec/std/text.md#r-std-text.ascii.test).
     pub fn is_ascii(&self) -> bool:
         case_ascii_only(*self)
 
     ## Converts only ASCII uppercase letters, preserving all other UTF-8 bytes.
-    ## See [std-text.ascii.lower](../../spec/std/text.md#r-std-text.ascii.lower).
     pub fn to_ascii_lowercase(self) -> string:
         map_ascii_case(self, false)
 
     ## Converts only ASCII lowercase letters, preserving all other UTF-8 bytes.
-    ## See [std-text.ascii.upper](../../spec/std/text.md#r-std-text.ascii.upper).
     pub fn to_ascii_uppercase(self) -> string:
         map_ascii_case(self, true)
 
     ## Compares bytes after folding ASCII letters, with non-ASCII bytes unchanged.
-    ## See [std-text.ascii.eq](../../spec/std/text.md#r-std-text.ascii.eq).
     pub fn eq_ignore_ascii_case(&self, other: string) -> bool:
         size := bytes_len(*self)
         if size != bytes_len(other):
@@ -355,7 +332,6 @@ impl string:
     # (r-std-format.debug.source.string). Non-ASCII text is never escaped.
     ## Returns the text as `Debug` writes it, without the outer quotes.
     ## Example: `"tab\there".escape_debug() == "tab\\there"`.
-    ## See [std-text.escape.debug](../../spec/std/text.md#r-std-text.escape.debug).
     pub fn escape_debug(self) -> string:
         let mut pieces: List[string] = []
         let start: usize = 0
@@ -390,7 +366,6 @@ impl string:
     # returned as is. cost: O(input bytes), one output buffer.
     ## Escapes everything outside printable ASCII, Rust's `escape_default`: `\t`, `\r`, `\n`, `\'`, `\"` and `\\`, other scalars as `\u{hex}`.
     ## Example: `"é\n".escape_default() == "\\u{e9}\\n"`.
-    ## See [std-text.escape.default](../../spec/std/text.md#r-std-text.escape.default).
     pub fn escape_default(self) -> string:
         size := bytes_len(self)
         let at = next_default_escape(self, 0)
@@ -424,7 +399,6 @@ impl string:
     # The string whose UTF-8 encoding is `bytes`, or where they are not
     # valid UTF-8 (spec/lang/04-type-system.md#r-types.string.from-bytes).
     ## Decodes well-formed UTF-8 bytes into a string, or the first malformed sequence.
-    ## See [std-text.utf8.round-trip](../../spec/std/text.md#r-std-text.utf8.round-trip).
     pub fn from_utf8(bytes: List[u8]) -> Result[string, Utf8Error]:
         # The bytes before `index` are valid; the loop only names the error
         # of the sequence that starts there.
@@ -466,7 +440,6 @@ impl string:
         .Ok(string_from_bytes(bytes))
 
     ## Decodes UTF-8, replacing each malformed sequence with U+FFFD as Rust does.
-    ## See [std-text.utf8.from-utf8-lossy](../../spec/std/text.md#r-std-text.utf8.from-utf8-lossy).
     pub fn from_utf8_lossy(bytes: List[u8]) -> string:
         let index = utf8_valid_len(&bytes)
         size := bytes.len()
@@ -520,17 +493,14 @@ impl string:
         string_from_bytes(out)
 
     ## True exactly when the string has no characters.
-    ## See [std-text.more.is-empty](../../spec/std/text.md#r-std-text.more.is-empty).
     pub fn is_empty(&self) -> bool:
         bytes_len(*self) == 0
 
     ## True when the string begins with `prefix`.
-    ## See [std-text.string.starts-with](../../spec/std/text.md#r-std-text.string.starts-with).
     pub fn starts_with(&self, prefix: string) -> bool:
         bytes_len(prefix) <= bytes_len(*self) && bytes_match(*self, prefix, 0)
 
     ## True when the string ends with `suffix`.
-    ## See [std-text.more.ends-with](../../spec/std/text.md#r-std-text.more.ends-with).
     pub fn ends_with(&self, suffix: string) -> bool:
         (
             bytes_len(suffix) <= bytes_len(*self)
@@ -538,7 +508,6 @@ impl string:
         )
 
     ## True when `needle` occurs in the string.
-    ## See [std-text.more.contains](../../spec/std/text.md#r-std-text.more.contains).
     pub fn contains(&self, needle: string) -> bool:
         match byte_find(*self, needle, 0):
             .Some(_) => true
@@ -546,20 +515,17 @@ impl string:
 
     # The byte offset of the first `needle`; an empty needle is at 0.
     ## Returns the byte offset of the first occurrence of `needle`, in `.Some`, or `.None`.
-    ## See [std-text.more.find](../../spec/std/text.md#r-std-text.more.find).
     pub fn find(&self, needle: string) -> usize?:
         byte_find(*self, needle, 0)
 
     # The byte offset of the last `needle`; an empty needle is at the end.
     ## Returns the byte offset of the last occurrence of `needle`, in `.Some`, or `.None`.
-    ## See [std-text.rfind](../../spec/std/text.md#r-std-text.rfind).
     pub fn rfind(&self, needle: string) -> usize?:
         byte_rfind(*self, needle)
 
     # At most `n` pieces: the first `n - 1` that `split` gives, then the
     # rest of the string.
     ## Splits at the first `n - 1` occurrences of `separator`; the last piece holds the rest.
-    ## See [std-text.splitn](../../spec/std/text.md#r-std-text.splitn).
     pub fn splitn(self, separator: string, n: usize) -> List[string]:
         let mut pieces: List[string] = []
         if n == 0:
@@ -588,12 +554,10 @@ impl string:
     # The pieces between separators, keeping empty ones. An empty separator
     # splits into one-scalar strings.
     ## Splits the string around each occurrence of `separator`, in order.
-    ## See [std-text.string.split](../../spec/std/text.md#r-std-text.string.split).
     pub fn split(self, separator: string) -> Split:
         Split { text: self, finder: split_searcher(separator), at: 0, finished: false }
 
     ## Splits from the end, preserving the same empty-separator scalar convention as split.
-    ## See [std-text.rsplit.decl](../../spec/std/text.md#r-std-text.rsplit.decl).
     pub fn rsplit(self, separator: string) -> RSplit:
         RSplit {
             text: self,
@@ -603,7 +567,6 @@ impl string:
         }
 
     ## Returns at most n pieces from the end; the final piece holds the remaining prefix.
-    ## See [std-text.rsplitn.decl](../../spec/std/text.md#r-std-text.rsplitn.decl).
     pub fn rsplitn(self, separator: string, n: usize) -> List[string]:
         let mut pieces: List[string] = []
         if n == 0:
@@ -622,7 +585,6 @@ impl string:
         pieces
 
     ## Splits around the last occurrence of a literal separator.
-    ## See [std-text.rsplit-once.decl](../../spec/std/text.md#r-std-text.rsplit-once.decl).
     pub fn rsplit_once(self, separator: string) -> (string, string)?:
         match byte_rfind(self, separator):
             .Some(found) =>
@@ -635,40 +597,33 @@ impl string:
             .None => .None
 
     ## Splits in source order, omitting the final empty piece.
-    ## See [std-text.split-terminator.decl](../../spec/std/text.md#r-std-text.split-terminator.decl).
     pub fn split_terminator(self, separator: string) -> SplitTerminator:
         SplitTerminator { pieces: self.split(separator) }
 
     ## Returns non-overlapping literal matches in source order.
-    ## See [std-text.matches.decl](../../spec/std/text.md#r-std-text.matches.decl).
     pub fn matches(self, needle: string) -> Matches:
         Matches { indices: self.match_indices(needle) }
 
     ## Returns byte offsets and views of non-overlapping literal matches.
-    ## See [std-text.match-indices.decl](../../spec/std/text.md#r-std-text.match-indices.decl).
     pub fn match_indices(self, needle: string) -> MatchIndices:
         MatchIndices { text: self, finder: searcher(needle), at: 0, finished: false }
 
     # Replaces non-overlapping matches from left to right. An empty `old`
     # inserts `replacement` at every scalar boundary.
     ## Returns the string with each occurrence of `old` replaced by `replacement`.
-    ## See [std-text.string.replace](../../spec/std/text.md#r-std-text.string.replace).
     pub fn replace(self, old: string, replacement: string) -> string:
         replace_text(self, old, replacement, .None)
 
     ## Replaces at most count non-overlapping occurrences, including empty-pattern scalar boundaries.
-    ## See [std-text.replacen.decl](../../spec/std/text.md#r-std-text.replacen.decl).
     pub fn replacen(self, old: string, replacement: string, count: usize) -> string:
         replace_text(self, old, replacement, .Some(count))
 
     # Removes the Unicode White_Space property at both ends.
     ## Returns the string without whitespace at either end.
-    ## See [std-text.string.trim](../../spec/std/text.md#r-std-text.string.trim).
     pub fn trim(self) -> string:
         self.trim_start().trim_end()
 
     ## Returns the string without whitespace at its start.
-    ## See [std-text.more.trim-ends](../../spec/std/text.md#r-std-text.more.trim-ends).
     pub fn trim_start(self) -> string:
         size := bytes_len(self)
         let start: usize = 0
@@ -677,7 +632,6 @@ impl string:
         bytes_slice(self, start, size)
 
     ## Returns the string without whitespace at its end.
-    ## See [std-text.more.trim-ends](../../spec/std/text.md#r-std-text.more.trim-ends).
     pub fn trim_end(self) -> string:
         let end = bytes_len(self)
         let trimming = end > 0
@@ -691,32 +645,26 @@ impl string:
         bytes_slice(self, 0, end)
 
     ## Removes any scalar in chars from both ends, returning a shared view.
-    ## See [std-text.trim-matches.decl](../../spec/std/text.md#r-std-text.trim-matches.decl).
     pub fn trim_matches(self, chars: string) -> string:
         trim_charset(self, chars, true, true)
 
     ## Removes any scalar in chars from the start.
-    ## See [std-text.trim-matches.start](../../spec/std/text.md#r-std-text.trim-matches.start).
     pub fn trim_start_matches(self, chars: string) -> string:
         trim_charset(self, chars, true, false)
 
     ## Removes any scalar in chars from the end.
-    ## See [std-text.trim-matches.end](../../spec/std/text.md#r-std-text.trim-matches.end).
     pub fn trim_end_matches(self, chars: string) -> string:
         trim_charset(self, chars, false, true)
 
     ## Returns the string in lowercase.
-    ## See [std-text.string.lower](../../spec/std/text.md#r-std-text.string.lower).
     pub fn lower(self) -> string:
         ascii_case(self, false)
 
     ## Returns the string in uppercase.
-    ## See [std-text.more.upper](../../spec/std/text.md#r-std-text.more.upper).
     pub fn upper(self) -> string:
         ascii_case(self, true)
 
     ## Returns the string without its `prefix` when it starts with it, in `.Some`, or `.None`.
-    ## See [std-text.more.strip](../../spec/std/text.md#r-std-text.more.strip).
     pub fn strip_prefix(self, prefix: string) -> string?:
         if self.starts_with(prefix):
             .Some(bytes_slice(self, bytes_len(prefix), bytes_len(self)))
@@ -724,7 +672,6 @@ impl string:
             .None
 
     ## Returns the string without its `suffix` when it ends with it, in `.Some`, or `.None`.
-    ## See [std-text.more.strip](../../spec/std/text.md#r-std-text.more.strip).
     pub fn strip_suffix(self, suffix: string) -> string?:
         if self.ends_with(suffix):
             .Some(bytes_slice(self, 0, bytes_len(self) - bytes_len(suffix)))
@@ -736,14 +683,12 @@ impl string:
     # a "\n" is removed (r-std-text.string.lines); it is written `\u{d}`
     # for the reason that `simple_escape` gives.
     ## Splits the string into its lines, without their endings.
-    ## See [std-text.string.lines](../../spec/std/text.md#r-std-text.string.lines).
     pub fn lines(self) -> Lines:
         Lines { pieces: self.split("\n") }
 
     # Doubles a run of copies and adds the runs that the bits of `count`
     # name, so the bytes copied stay proportional to the result's length.
     ## Joins `count` copies of the string.
-    ## See [std-text.string.repeat](../../spec/std/text.md#r-std-text.string.repeat).
     pub fn repeat(self, count: usize) -> string:
         let repeated = ""
         let run = self
@@ -760,7 +705,6 @@ impl string:
     # does not occur. An empty separator is found at 0
     # (spec/std/text.md#splitting-and-padding).
     ## Splits around the first occurrence of `separator`, in `.Some`, or `.None` when there is none.
-    ## See [std-text.split-once](../../spec/std/text.md#r-std-text.split-once).
     pub fn split_once(self, separator: string) -> (string, string)?:
         match byte_find(self, separator, 0):
             .Some(found) =>
@@ -775,25 +719,21 @@ impl string:
     # The runs of scalars between runs of Unicode White_Space, with no
     # empty piece.
     ## Splits on runs of whitespace, with no empty pieces.
-    ## See [std-text.split-whitespace](../../spec/std/text.md#r-std-text.split-whitespace).
     pub fn split_whitespace(self) -> SplitWhitespace:
         SplitWhitespace { text: self, at: 0 }
 
     # The spec gives `fill` the default ' ' (r-std-text.pad.fill-default).
     ## Pads the string on the left with `fill` until it is `width` characters long.
-    ## See [std-text.pad.start](../../spec/std/text.md#r-std-text.pad.start).
     pub fn pad_start(self, width: usize, fill: char = ' ') -> string:
         size := scalar_count(self)
         if width <= size: self else: "$fill".repeat(width - size) + self
 
     ## Pads the string on the right with `fill` until it is `width` characters long.
-    ## See [std-text.pad.end](../../spec/std/text.md#r-std-text.pad.end).
     pub fn pad_end(self, width: usize, fill: char = ' ') -> string:
         size := scalar_count(self)
         if width <= size: self else: self + "$fill".repeat(width - size)
 
     ## Centers the string to width scalars; an odd extra fill goes on the right.
-    ## See [std-text.pad.center](../../spec/std/text.md#r-std-text.pad.center).
     pub fn pad_center(self, width: usize, fill: char = ' ') -> string:
         size := scalar_count(self)
         if width <= size:
@@ -806,7 +746,6 @@ impl string:
     # Non-overlapping matches from left to right. An empty needle matches
     # at every scalar boundary, so it counts the scalars plus one.
     ## Returns the number of occurrences of `needle` in the string.
-    ## See [std-text.count](../../spec/std/text.md#r-std-text.count).
     pub fn count(&self, needle: string) -> usize:
         if bytes_len(needle) == 0:
             return scalar_count(*self) + 1
@@ -827,19 +766,16 @@ impl string:
 # (r-std-text.char.unicode-version).
 impl char:
     ## True when the character is an ASCII digit `0` to `9`.
-    ## See [std-text.char.ascii-digit](../../spec/std/text.md#r-std-text.char.ascii-digit).
     pub fn is_ascii_digit(self) -> bool:
         point := i32(char_scalar(self))
         point >= 48 && point <= 57
 
     # The Unicode Alphabetic property (r-std-text.char.alphabetic).
     ## True when the character has the Unicode Alphabetic property.
-    ## See [std-text.char.alphabetic](../../spec/std/text.md#r-std-text.char.alphabetic).
     pub fn is_alphabetic(self) -> bool:
         alphabetic_point(i32(char_scalar(self)))
 
     ## True when the character has the Unicode Uppercase property.
-    ## See [std-text.char.uppercase](../../spec/std/text.md#r-std-text.char.uppercase).
     pub fn is_uppercase(self) -> bool:
         point := i32(char_scalar(self))
         # U+00C0 is the first non-ASCII uppercase scalar.
@@ -850,7 +786,6 @@ impl char:
     # Alphabetic, or the general category Nd, Nl, or No
     # (r-std-text.char.alphanumeric).
     ## True when the character is alphabetic or a digit.
-    ## See [std-text.char.alphanumeric](../../spec/std/text.md#r-std-text.char.alphanumeric).
     pub fn is_alphanumeric(self) -> bool:
         point := i32(char_scalar(self))
         alphabetic_point(point) || in_ranges(numeric_ranges(), point)
@@ -858,14 +793,12 @@ impl char:
     # The Unicode White_Space property, the one `trim` removes
     # (r-std-text.char.whitespace).
     ## True when the character has the Unicode White_Space property.
-    ## See [std-text.char.whitespace](../../spec/std/text.md#r-std-text.char.whitespace).
     pub fn is_whitespace(self) -> bool:
         white_space(i32(char_scalar(self)))
 
     # The value of an ASCII digit or letter in `radix`, as Rust's
     # `char::to_digit` gives it (r-std-text.char.to-digit).
     ## Reads the character as a digit of `radix` (2 to 36), or `.None` when it is not one.
-    ## See [std-text.char.to-digit](../../spec/std/text.md#r-std-text.char.to-digit).
     pub fn to_digit(self, radix: u32) -> u32?:
         if radix < 2 || radix > 36:
             panic("to_digit: the radix must be 2 to 36")
@@ -882,35 +815,29 @@ impl char:
     # The scalar value, as Rust's `u32::from(c)` gives it
     # (r-std-text.char.to-u32).
     ## Returns the character's Unicode scalar value.
-    ## See [std-text.char.to-u32](../../spec/std/text.md#r-std-text.char.to-u32).
     pub fn to_u32(self) -> u32:
         char_scalar(self)
 
     ## True for the ASCII range, U+0000 to U+007F.
-    ## See [std-text.char.ascii](../../spec/std/text.md#r-std-text.char.ascii).
     pub fn is_ascii(self) -> bool:
         char_scalar(self) < 128
 
     ## True for an ASCII letter, `A` to `Z` or `a` to `z`.
-    ## See [std-text.char.ascii-alphabetic](../../spec/std/text.md#r-std-text.char.ascii-alphabetic).
     pub fn is_ascii_alphabetic(self) -> bool:
         # Setting bit 5 folds `A`-`Z` onto `a`-`z` and leaves no other byte there.
         folded := char_scalar(self) | 32
         folded >= 97 && folded <= 122
 
     ## True for an ASCII letter or digit.
-    ## See [std-text.char.ascii-alphanumeric](../../spec/std/text.md#r-std-text.char.ascii-alphanumeric).
     pub fn is_ascii_alphanumeric(self) -> bool:
         self.is_ascii_alphabetic() || self.is_ascii_digit()
 
     ## True for ASCII whitespace as WHATWG defines it: space, tab, line feed, form feed and carriage return.
-    ## See [std-text.char.ascii-whitespace](../../spec/std/text.md#r-std-text.char.ascii-whitespace).
     pub fn is_ascii_whitespace(self) -> bool:
         point := char_scalar(self)
         point == 32 || point == 9 || point == 10 || point == 12 || point == 13
 
     ## True for an ASCII punctuation or symbol character: the graphic ASCII characters that are not letters or digits.
-    ## See [std-text.char.ascii-punctuation](../../spec/std/text.md#r-std-text.char.ascii-punctuation).
     pub fn is_ascii_punctuation(self) -> bool:
         point := char_scalar(self)
         (
@@ -921,25 +848,21 @@ impl char:
         )
 
     ## True for an ASCII hexadecimal digit: `0` to `9`, `a` to `f` or `A` to `F`.
-    ## See [std-text.char.ascii-hexdigit](../../spec/std/text.md#r-std-text.char.ascii-hexdigit).
     pub fn is_ascii_hexdigit(self) -> bool:
         folded := char_scalar(self) | 32
         self.is_ascii_digit() || (folded >= 97 && folded <= 102)
 
     ## True for an ASCII lowercase letter, `a` to `z`.
-    ## See [std-text.char.ascii-lowercase](../../spec/std/text.md#r-std-text.char.ascii-lowercase).
     pub fn is_ascii_lowercase(self) -> bool:
         point := char_scalar(self)
         point >= 97 && point <= 122
 
     ## True for an ASCII uppercase letter, `A` to `Z`.
-    ## See [std-text.char.ascii-uppercase](../../spec/std/text.md#r-std-text.char.ascii-uppercase).
     pub fn is_ascii_uppercase(self) -> bool:
         point := char_scalar(self)
         point >= 65 && point <= 90
 
     ## True for an ASCII control character: U+0000 to U+001F, or U+007F.
-    ## See [std-text.char.ascii-control](../../spec/std/text.md#r-std-text.char.ascii-control).
     pub fn is_ascii_control(self) -> bool:
         point := char_scalar(self)
         point < 32 || point == 127
@@ -947,20 +870,17 @@ impl char:
     # The general category Cc is these two ranges, fixed by Unicode's
     # stability policy.
     ## True for a control character: general category Cc, U+0000 to U+001F and U+007F to U+009F.
-    ## See [std-text.char.control](../../spec/std/text.md#r-std-text.char.control).
     pub fn is_control(self) -> bool:
         point := char_scalar(self)
         point < 32 || (point >= 127 && point <= 159)
 
     ## True when the character is a digit of `radix` (2 to 36), as `to_digit` reads it.
-    ## See [std-text.char.digit](../../spec/std/text.md#r-std-text.char.digit).
     pub fn is_digit(self, radix: u32) -> bool:
         match self.to_digit(radix):
             .Some(_) => true
             .None => false
 
     ## True when the character has the Unicode Lowercase property.
-    ## See [std-text.char.lowercase](../../spec/std/text.md#r-std-text.char.lowercase).
     pub fn is_lowercase(self) -> bool:
         point := i32(char_scalar(self))
         # U+00AA is the first non-ASCII lowercase scalar.
@@ -969,7 +889,6 @@ impl char:
         in_ranges(lowercase_ranges(), point)
 
     ## True when the character's general category is Nd, Nl or No.
-    ## See [std-text.char.numeric](../../spec/std/text.md#r-std-text.char.numeric).
     pub fn is_numeric(self) -> bool:
         point := i32(char_scalar(self))
         if point < 128:
@@ -977,37 +896,30 @@ impl char:
         in_ranges(numeric_ranges(), point)
 
     ## The lowercase mapping, which may be several characters, as `string.lower` gives it.
-    ## See [std-text.char.to-lowercase](../../spec/std/text.md#r-std-text.char.to-lowercase).
     pub fn to_lowercase(self) -> string:
         if char_scalar(self) < 128: "${self.to_ascii_lowercase()}" else: host_lower("$self")
 
     ## The uppercase mapping, which may be several characters, as `string.upper` gives it.
-    ## See [std-text.char.to-uppercase](../../spec/std/text.md#r-std-text.char.to-uppercase).
     pub fn to_uppercase(self) -> string:
         if char_scalar(self) < 128: "${self.to_ascii_uppercase()}" else: host_upper("$self")
 
     ## The character with an ASCII uppercase letter made lowercase; any other character unchanged.
-    ## See [std-text.char.to-ascii-lowercase](../../spec/std/text.md#r-std-text.char.to-ascii-lowercase).
     pub fn to_ascii_lowercase(self) -> char:
         if self.is_ascii_uppercase(): ascii_char(char_scalar(self) + 32, self) else: self
 
     ## The character with an ASCII lowercase letter made uppercase; any other character unchanged.
-    ## See [std-text.char.to-ascii-uppercase](../../spec/std/text.md#r-std-text.char.to-ascii-uppercase).
     pub fn to_ascii_uppercase(self) -> char:
         if self.is_ascii_lowercase(): ascii_char(char_scalar(self) - 32, self) else: self
 
     ## True when the two characters are equal once ASCII letters are made lowercase.
-    ## See [std-text.char.eq-ignore-ascii-case](../../spec/std/text.md#r-std-text.char.eq-ignore-ascii-case).
     pub fn eq_ignore_ascii_case(self, other: char) -> bool:
         self.to_ascii_lowercase() == other.to_ascii_lowercase()
 
     ## The number of bytes the character takes in UTF-8: 1 to 4.
-    ## See [std-text.char.len-utf8](../../spec/std/text.md#r-std-text.char.len-utf8).
     pub fn len_utf8(self) -> usize:
         char_width(self)
 
 ## Joins many pieces of text by pushing them, cheaper than repeated concatenation.
-## See [std-text.builder.decl-struct](../../spec/std/text.md#r-std-text.builder.decl-struct).
 pub struct StringBuilder:
     # The UTF-8 bytes pushed since the last build, the string `build` takes over.
     bytes: TextBuffer
@@ -1048,33 +960,27 @@ impl StringBuilder:
         write_char_sized(value, Ptr::[u8] { address: at + offset })
 
     ## Returns an empty builder, a new object that `push` changes.
-    ## See [std-text.builder.new-ref](../../spec/std/text.md#r-std-text.builder.new-ref).
     pub fn new() -> *mut StringBuilder:
         # Boxed because the returned builder is mutated across later calls.
         box(StringBuilder { bytes: TextBuffer::new() })
 
     ## Returns an empty builder with room for at least `capacity` UTF-8 bytes.
-    ## See [std-text.builder.with-capacity](../../spec/std/text.md#r-std-text.builder.with-capacity).
     pub fn with_capacity(capacity: usize) -> *mut StringBuilder:
         box(StringBuilder { bytes: TextBuffer::with_capacity(capacity) })
 
     ## Returns the number of bytes the current storage can hold before growing.
-    ## See [std-text.builder.capacity](../../spec/std/text.md#r-std-text.builder.capacity).
     pub fn capacity(&self) -> usize:
         self.bytes.capacity()
 
     ## Releases excess storage without changing the current text.
-    ## See [std-text.builder.shrink-to-fit](../../spec/std/text.md#r-std-text.builder.shrink-to-fit).
     pub fn shrink_to_fit(&mut self) -> void:
         self.bytes.shrink_to_fit()
 
     ## Appends `text` to the builder.
-    ## See [std-text.builder.push-local](../../spec/std/text.md#r-std-text.builder.push-local).
     pub fn push(&mut self, text: string) -> void:
         self.bytes.append_text(text)
 
     ## Appends the character `c` to the builder.
-    ## See [std-text.builder.push-char-local](../../spec/std/text.md#r-std-text.builder.push-char-local).
     pub fn push_char(&mut self, c: char) -> void:
         point := i32(char_scalar(c))
         if point < 128:
@@ -1093,39 +999,32 @@ impl StringBuilder:
             self.bytes.push_byte(u8(128 + point % 64))
 
     ## Appends the ASCII byte `byte`. A byte of 128 or more panics.
-    ## See [std-text.builder.push-ascii-local](../../spec/std/text.md#r-std-text.builder.push-ascii-local).
     pub fn push_ascii(&mut self, byte: u8) -> void:
         if byte >= 128:
             panic("push_ascii: the byte must be ASCII, below 128")
         self.bytes.push_byte(byte)
 
     ## Makes room for at least `count` more bytes and appends nothing.
-    ## See [std-text.builder.reserve-local](../../spec/std/text.md#r-std-text.builder.reserve-local).
     pub fn reserve(&mut self, count: usize) -> void:
         _ := self.bytes.spare(count)
 
     ## Removes bytes after a scalar boundary, retaining capacity; a larger length changes nothing.
-    ## See [std-text.builder.truncate](../../spec/std/text.md#r-std-text.builder.truncate).
     pub fn truncate(&mut self, length: usize) -> void:
         self.bytes.truncate(length)
 
     ## Removes and returns the last scalar, or none when empty, retaining capacity.
-    ## See [std-text.builder.pop](../../spec/std/text.md#r-std-text.builder.pop).
     pub fn pop(&mut self) -> char?:
         self.bytes.pop()
 
     ## Inserts a scalar at a byte boundary, shifting the suffix once.
-    ## See [std-text.builder.insert](../../spec/std/text.md#r-std-text.builder.insert).
     pub fn insert(&mut self, index: usize, value: char) -> void:
         self.bytes.insert(index, value)
 
     ## Empties the builder while retaining its allocated capacity.
-    ## See [std-text.builder.clear](../../spec/std/text.md#r-std-text.builder.clear).
     pub fn clear(&mut self) -> void:
         self.bytes.clear()
 
     ## Returns every text pushed since the builder was made or last built, in push order, joined with nothing between, and empties the builder.
-    ## See [std-text.builder.build-local](../../spec/std/text.md#r-std-text.builder.build-local).
     pub fn build(&mut self) -> string:
         self.bytes.take_text()
 
@@ -1241,7 +1140,6 @@ fn split_searcher(separator: string) -> SplitSearcher:
     .Text(searcher(separator))
 
 ## A lazy cursor over the pieces from `string.split`.
-## See [std-text.string.split.iterator](../../spec/std/text.md#r-std-text.string.split.iterator).
 pub struct Split:
     text: string
     finder: SplitSearcher
@@ -1297,7 +1195,6 @@ fn reverse_split_searcher(separator: string) -> ReverseSplitSearcher:
     .Text(reverse_searcher(separator))
 
 ## A lazy cursor over pieces from the end of a string.
-## See [std-text.rsplit.decl](../../spec/std/text.md#r-std-text.rsplit.decl).
 pub struct RSplit:
     text: string
     finder: ReverseSplitSearcher
@@ -1341,7 +1238,6 @@ impl Iterator[string] for RSplit:
                 .Some(bytes_slice(self.text, 0, self.end))
 
 ## A split cursor that omits its final empty piece.
-## See [std-text.split-terminator.decl](../../spec/std/text.md#r-std-text.split-terminator.decl).
 pub struct SplitTerminator:
     pieces: Split
 
@@ -1353,7 +1249,6 @@ impl Iterator[string] for SplitTerminator:
         .Some(piece)
 
 ## A lazy cursor over literal match byte offsets and source views.
-## See [std-text.match-indices.decl](../../spec/std/text.md#r-std-text.match-indices.decl).
 pub struct MatchIndices:
     text: string
     finder: Searcher
@@ -1381,7 +1276,6 @@ impl Iterator[(usize, string)] for MatchIndices:
                 .None
 
 ## A lazy cursor over non-overlapping literal source views.
-## See [std-text.matches.decl](../../spec/std/text.md#r-std-text.matches.decl).
 pub struct Matches:
     indices: MatchIndices
 
@@ -1391,7 +1285,6 @@ impl Iterator[string] for Matches:
         .Some(found._1)
 
 ## A lazy cursor over the lines from `string.lines`.
-## See [std-text.string.lines.iterator](../../spec/std/text.md#r-std-text.string.lines.iterator).
 pub struct Lines:
     pieces: Split
 
@@ -1407,7 +1300,6 @@ impl Iterator[string] for Lines:
         .Some(piece)
 
 ## A lazy cursor over the Unicode whitespace-separated words of a string.
-## See [std-text.split-whitespace.iterator](../../spec/std/text.md#r-std-text.split-whitespace.iterator).
 pub struct SplitWhitespace:
     text: string
     at: usize
@@ -2172,7 +2064,6 @@ impl Debug for StringBuilder:
         out.debug_struct("StringBuilder").field("text", self.bytes.copy_text()).finish()
 
 ## The cursor of a string's `chars`: its characters in order.
-## See [module.string.chars](../../spec/lang/10-modules.md#r-module.string.chars).
 pub struct Chars:
     text: string
     at: usize
@@ -2187,7 +2078,6 @@ impl Iterator[char] for Chars:
         char_from_scalar(u32(point))
 
 ## The cursor of a string's `char_indices`: `(byte offset, character)` pairs in order.
-## See [module.string.char-indices](../../spec/lang/10-modules.md#r-module.string.char-indices).
 pub struct CharIndices:
     text: string
     at: usize
@@ -2204,7 +2094,6 @@ impl Iterator[(usize, char)] for CharIndices:
             .None => .None
 
 ## The cursor of a string's `bytes`: its bytes in order.
-## See [module.string.bytes](../../spec/lang/10-modules.md#r-module.string.bytes).
 pub struct Bytes:
     text: string
     at: usize
@@ -2321,7 +2210,6 @@ impl DoubleEndedIterator[char] for Chars:
 
 impl Chars:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, char]:
         DoubleEndedIterator::[char]::rev(self)
 
@@ -2336,7 +2224,6 @@ impl DoubleEndedIterator[(usize, char)] for CharIndices:
 
 impl CharIndices:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, (usize, char)]:
         DoubleEndedIterator::[(usize, char)]::rev(self)
 
@@ -2353,7 +2240,6 @@ impl ExactSizeIterator[u8] for Bytes:
 
 impl Bytes:
     ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, u8]:
         DoubleEndedIterator::[u8]::rev(self)
 
@@ -2764,59 +2650,48 @@ use std.ops.{FnMut, Range}
 
 impl StringBuilder:
     ## Returns the builder's length in bytes.
-    ## See [std-text.builder.len](../../spec/std/text.md#r-std-text.builder.len).
     pub fn len(&self) -> usize:
         self.bytes.len()
 
     ## Returns whether the builder holds no text.
-    ## See [std-text.builder.len](../../spec/std/text.md#r-std-text.builder.len).
     pub fn is_empty(&self) -> bool:
         self.bytes.len() == 0
 
     ## Inserts `text` at a byte boundary, shifting the suffix once.
-    ## See [std-text.builder.insert-str](../../spec/std/text.md#r-std-text.builder.insert-str).
     pub fn insert_str(&mut self, index: usize, text: string) -> void:
         self.bytes.insert_text(index, text)
 
     ## Removes and returns the scalar that starts at byte `index`.
-    ## See [std-text.builder.remove](../../spec/std/text.md#r-std-text.builder.remove).
     pub fn remove(&mut self, index: usize) -> char:
         self.bytes.remove(index)
 
     ## Keeps only the scalars `keep` accepts, in one pass.
-    ## See [std-text.builder.retain](../../spec/std/text.md#r-std-text.builder.retain).
     pub fn retain[F < FnMut(char) -> bool](&mut self, keep: F) -> void:
         self.bytes.retain(keep)
 
     ## Removes the bytes in `range` and iterates their scalars.
-    ## See [std-text.builder.drain](../../spec/std/text.md#r-std-text.builder.drain).
     pub fn drain(&mut self, range: Range[usize]) -> Chars:
         removed := self.bytes.cut(range.start, range.end)
         Chars { text: removed, at: 0, end: bytes_len(removed) }
 
     ## Replaces the bytes in `range` with `text`, shifting the suffix once.
-    ## See [std-text.builder.replace-range](../../spec/std/text.md#r-std-text.builder.replace-range).
     pub fn replace_range(&mut self, range: Range[usize], text: string) -> void:
         self.bytes.replace_range(range.start, range.end, text)
 
     ## Removes the bytes from `at` on and returns them as a string.
-    ## See [std-text.builder.split-off](../../spec/std/text.md#r-std-text.builder.split-off).
     pub fn split_off(&mut self, at: usize) -> string:
         self.bytes.split_off(at)
 
 impl string:
     ## Splits after each occurrence of `separator`, keeping it at the end of its piece.
-    ## See [std-text.split-inclusive.decl](../../spec/std/text.md#r-std-text.split-inclusive.decl).
     pub fn split_inclusive(self, separator: string) -> SplitInclusive:
         SplitInclusive { pieces: self.split(separator) }
 
     ## Returns non-overlapping literal matches searched from the end.
-    ## See [std-text.rmatches.decl](../../spec/std/text.md#r-std-text.rmatches.decl).
     pub fn rmatches(self, needle: string) -> RMatches:
         RMatches { indices: self.rmatch_indices(needle) }
 
     ## Returns byte offsets and views of non-overlapping literal matches searched from the end.
-    ## See [std-text.rmatch-indices.decl](../../spec/std/text.md#r-std-text.rmatch-indices.decl).
     pub fn rmatch_indices(self, needle: string) -> RMatchIndices:
         RMatchIndices {
             text: self,
@@ -2826,12 +2701,10 @@ impl string:
         }
 
     ## Iterates the string's UTF-16 code units.
-    ## See [std-text.utf8.encode-utf16](../../spec/std/text.md#r-std-text.utf8.encode-utf16).
     pub fn encode_utf16(self) -> EncodeUtf16:
         EncodeUtf16 { text: self, at: 0, low: 0 }
 
 ## A split cursor whose pieces keep their separator.
-## See [std-text.split-inclusive.decl](../../spec/std/text.md#r-std-text.split-inclusive.decl).
 pub struct SplitInclusive:
     pieces: Split
 
@@ -2847,7 +2720,6 @@ impl Iterator[string] for SplitInclusive:
         .Some(bytes_slice(self.pieces.text, start, self.pieces.at))
 
 ## A lazy cursor over literal match byte offsets and views, from the end.
-## See [std-text.rmatch-indices.decl](../../spec/std/text.md#r-std-text.rmatch-indices.decl).
 pub struct RMatchIndices:
     text: string
     finder: ReverseSearcher
@@ -2877,7 +2749,6 @@ impl Iterator[(usize, string)] for RMatchIndices:
                 .None
 
 ## A lazy cursor over non-overlapping literal source views, from the end.
-## See [std-text.rmatches.decl](../../spec/std/text.md#r-std-text.rmatches.decl).
 pub struct RMatches:
     indices: RMatchIndices
 
@@ -2887,7 +2758,6 @@ impl Iterator[string] for RMatches:
         .Some(found._1)
 
 ## The cursor of a string's `encode_utf16`: its UTF-16 code units in order.
-## See [std-text.utf8.encode-utf16](../../spec/std/text.md#r-std-text.utf8.encode-utf16).
 pub struct EncodeUtf16:
     text: string
     at: usize

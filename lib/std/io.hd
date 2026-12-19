@@ -14,7 +14,6 @@ use std.num.Integer
 # `Read`; a file opened for writing (`std.fs.File` or `FileWriter`) implements `Write`.
 
 ## The error of a byte read, write, or flush, including short input, invalid text, and classified operating-system failures.
-## See [std-io.error.categories](../../spec/std/io.md#r-std-io.error.categories).
 @error
 @derive(Debug, Eq)
 pub enum IoError:
@@ -46,42 +45,34 @@ pub enum IoError:
 # One call reads one chunk: a host source makes one host call per `read!`
 # (r-std-io.read.one-call).
 ## A source of bytes read in chunks: `read!` returns at most `max` bytes, at least one before the end, and an empty list at the end of input.
-## See [std-io.read.adapters-decl](../../spec/std/io.md#r-std-io.read.adapters-decl).
 pub trait Read:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]
 
     ## Reads exactly `count` bytes, retrying interruptions; a short input returns `UnexpectedEof`.
-    ## See [std-io.exact.decl](../../spec/std/io.md#r-std-io.exact.decl).
     fn read_exact!(&mut self, count: usize) -> Result[List[u8], IoError]:
         read_exact!(self, count)
 
     ## Reads every remaining byte, retrying interruptions.
-    ## See [std-io.read-to-end.retry-interrupted](../../spec/std/io.md#r-std-io.read-to-end.retry-interrupted).
     fn read_to_end!(&mut self) -> Result[List[u8], IoError]:
         read_to_end!(self)
 
     ## Reads all remaining bytes as UTF-8, returning `InvalidUtf8` for invalid text.
-    ## See [std-io.read.text](../../spec/std/io.md#r-std-io.read.text).
     fn read_to_string!(&mut self) -> Result[string, IoError]:
         read_to_string!(self)
 
     ## Retains this counted reader so adapters share its cursor.
-    ## See [std-io.read.by-ref](../../spec/std/io.md#r-std-io.read.by-ref).
     fn by_ref(*mut self) -> ByRef[Self]:
         ByRef { inner: self }
 
     ## Creates an owned reader limited to `limit` more bytes; use `by_ref()` to share a concrete counted cursor.
-    ## See [std-io.take.decl](../../spec/std/io.md#r-std-io.take.decl).
     fn take(self, limit: u64) -> Take[Self]:
         Take { inner: self, left: limit, length: limit }
 
     ## Creates an owned reader that switches to `next` after this reader ends.
-    ## See [std-io.chain.decl](../../spec/std/io.md#r-std-io.chain.decl).
     fn chain[R < Read](self, next: R) -> Chain[Self, R]:
         Chain { first: self, second: next, done_first: false }
 
     ## Creates an owned cursor returning one byte or error at a time.
-    ## See [std-io.bytes.decl](../../spec/std/io.md#r-std-io.bytes.decl).
     fn bytes(self) -> Bytes[Self]:
         Bytes { inner: self }
 
@@ -92,7 +83,6 @@ impl[R < Read] Read for *mut R:
         (*self).read!(max)
 
 ## A forwarding reader retaining a concrete counted cursor.
-## See [std-io.read.by-ref](../../spec/std/io.md#r-std-io.read.by-ref).
 pub struct ByRef[R < Read]:
     inner: *mut R
 
@@ -101,7 +91,6 @@ impl[R < Read] Read for ByRef[R]:
         self.inner.read!(max)
 
 ## A forwarding reader retaining an erased counted cursor.
-## See [std-io.read.adapters.erased](../../spec/std/io.md#r-std-io.read.adapters.erased).
 pub struct DynRead:
     source: *mut dyn Read
 
@@ -125,25 +114,21 @@ impl dyn Read:
 # One call writes one chunk: a host sink makes one host call per `write!`
 # (r-std-io.write.one-call), and returns once the sink took every byte.
 ## A sink of bytes: `write!` writes every byte of `bytes` or fails, waiting while the sink is full.
-## See [std-io.write.decl](../../spec/std/io.md#r-std-io.write.decl).
 pub trait Write:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
 
     ## Waits until every byte written so far has reached the sink; a sink that keeps no buffer returns at once.
-    ## See [std-io.write.flush](../../spec/std/io.md#r-std-io.write.flush).
     fn flush!(&mut self) -> Result[void, IoError]:
         .Ok(())
 
 # Rust std::io::empty/sink: state-free values; no host, allocation or
 # inspection of the requested count or written bytes. cost: O(1) per call.
 ## An always-exhausted reader that also discards every byte written.
-## See [std-io.empty.decl](../../spec/std/io.md#r-std-io.empty.decl).
 @derive(Debug)
 pub struct Empty:
     pass
 
 ## Returns a state-free reader that is always at EOF.
-## See [std-io.empty.decl](../../spec/std/io.md#r-std-io.empty.decl).
 pub fn empty() -> Empty:
     Empty {}
 
@@ -156,13 +141,11 @@ impl Write for Empty:
         .Ok(())
 
 ## A state-free writer that discards every byte written.
-## See [std-io.sink.decl](../../spec/std/io.md#r-std-io.sink.decl).
 @derive(Debug)
 pub struct Sink:
     pass
 
 ## Returns a writer that accepts bytes without retaining them.
-## See [std-io.sink.decl](../../spec/std/io.md#r-std-io.sink.decl).
 pub fn sink() -> Sink:
     Sink {}
 
@@ -171,7 +154,6 @@ impl Write for Sink:
         .Ok(())
 
 ## An absolute position or a signed displacement from the end or current position.
-## See [std-io.seek.decl](../../spec/std/io.md#r-std-io.seek.decl).
 @derive(Debug, Eq)
 pub enum SeekFrom:
     Start(position: u64)
@@ -179,18 +161,15 @@ pub enum SeekFrom:
     Current(offset: i64)
 
 ## A byte stream with a checked u64 position.
-## See [std-io.seek.decl](../../spec/std/io.md#r-std-io.seek.decl).
 pub trait Seek:
     fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]
 
     ## Seeks to the beginning.
-    ## See [std-io.seek.helpers](../../spec/std/io.md#r-std-io.seek.helpers).
     fn rewind!(&mut self) -> Result[void, IoError]:
         _ := self.seek!(.Start(0))?
         .Ok(())
 
     ## Returns the logical position, accounting for any unread buffer.
-    ## See [std-io.seek.helpers](../../spec/std/io.md#r-std-io.seek.helpers).
     fn stream_position!(&mut self) -> Result[u64, IoError]:
         self.seek!(.Current(0))
 
@@ -265,7 +244,6 @@ impl[R < Read & Seek] Seek for Take[R]:
 # A positional read keeps no position, so readers that share one source
 # never wait on each other: Go's io.ReaderAt, Rust's FileExt::read_at.
 ## A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
-## See [std-io.read-at.decl](../../spec/std/io.md#r-std-io.read-at.decl).
 pub trait ReadAt:
     fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]
 
@@ -279,7 +257,6 @@ fn stream_chunk() -> usize:
 # cost: one `read!` per chunk, and each byte is copied once into the result;
 # the first chunk is kept as it is, so a source read in one chunk copies nothing.
 ## Reads `source` to its end and returns every byte it read.
-## See [std-io.read-to-end.retry-interrupted](../../spec/std/io.md#r-std-io.read-to-end.retry-interrupted).
 pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]:
     let mut all: List[u8] = []
     while true:
@@ -295,7 +272,6 @@ pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]:
 # Cost: O(count) byte work and at most count + interruptions read calls;
 # every successful nonempty read reduces the remaining count. No read for zero.
 ## Reads exactly `count` bytes without reading past them, retrying interruptions.
-## See [std-io.exact.decl](../../spec/std/io.md#r-std-io.exact.decl).
 pub fn read_exact![R < Read](source: &mut R, count: usize) -> Result[List[u8], IoError]:
     let mut all: List[u8] = []
     while all.len() < count:
@@ -310,7 +286,6 @@ pub fn read_exact![R < Read](source: &mut R, count: usize) -> Result[List[u8], I
 
 # Cost: one linear read and one UTF-8 validation; no lossy conversion.
 ## Reads the remaining bytes as strictly validated UTF-8 text.
-## See [std-io.read.text](../../spec/std/io.md#r-std-io.read.text).
 pub fn read_to_string![R < Read](source: &mut R) -> Result[string, IoError]:
     bytes := read_to_end!(source)?
     string::from_utf8(bytes).map_err(fn(_error): IoError.InvalidUtf8)
@@ -319,7 +294,6 @@ pub fn read_to_string![R < Read](source: &mut R) -> Result[string, IoError]:
 # counted readers retain their shared source. Each adapter read forwards once,
 # except Chain's single transition from its exhausted first source to its second.
 ## An owned reader with a replaceable remaining-byte limit.
-## See [std-io.take.decl](../../spec/std/io.md#r-std-io.take.decl).
 pub struct Take[R < Read]:
     inner: R
     left: u64
@@ -327,12 +301,10 @@ pub struct Take[R < Read]:
 
 impl[R < Read] Take[R]:
     ## Returns the number of bytes this adapter still permits.
-    ## See [std-io.take.limit](../../spec/std/io.md#r-std-io.take.limit).
     pub fn limit(&self) -> u64:
         self.left
 
     ## Replaces the remaining-byte limit without changing the inner cursor.
-    ## See [std-io.take.limit](../../spec/std/io.md#r-std-io.take.limit).
     pub fn set_limit(&mut self, limit: u64) -> void:
         self.left = limit
         self.length = limit
@@ -350,7 +322,6 @@ impl[R < Read] Read for Take[R]:
         .Ok(bytes)
 
 ## An owned pair of readers, read in order.
-## See [std-io.chain.decl](../../spec/std/io.md#r-std-io.chain.decl).
 pub struct Chain[A < Read, B < Read]:
     first: A
     second: B
@@ -372,7 +343,6 @@ impl[A < Read, B < Read] Read for Chain[A, B]:
         self.second.read!(max)
 
 ## An owned cursor yielding single bytes, errors, or the end of input.
-## See [std-io.bytes.decl](../../spec/std/io.md#r-std-io.bytes.decl).
 pub struct Bytes[R < Read]:
     inner: R
 
@@ -392,7 +362,6 @@ impl[R < Read] Bytes[R]:
 # cost: one `read!` and one `write!` per chunk, one `flush!`, and one chunk
 # held at a time, as Go's `io.Copy` holds its buffer.
 ## Copies `source` into `sink` to the end of `source`, flushes `sink`, and returns the number of bytes copied.
-## See [std-io.copy](../../spec/std/io.md#r-std-io.copy).
 pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, IoError]:
     let total: u64 = 0
     while true:
@@ -405,7 +374,6 @@ pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, I
     .Ok(total)
 
 ## The `Read` source and `Write` sink over bytes in memory: each `read!` returns the next bytes, at most `max`, then an empty list; each `write!` writes at the position.
-## See [std-io.cursor.decl](../../spec/std/io.md#r-std-io.cursor.decl) and [std-io.cursor.clone](../../spec/std/io.md#r-std-io.cursor.clone).
 @derive(Debug)
 pub struct Cursor:
     bytes: List[u8]
@@ -413,22 +381,18 @@ pub struct Cursor:
 
 impl Cursor:
     ## Returns the source that reads `bytes` from the start.
-    ## See [std-io.cursor.decl](../../spec/std/io.md#r-std-io.cursor.decl).
     pub fn new(bytes: List[u8]) -> Cursor:
         Cursor { bytes: bytes, at: 0 }
 
     ## The current u64 byte position, which may lie past the end.
-    ## See [std-io.cursor.position-u64](../../spec/std/io.md#r-std-io.cursor.position-u64).
     pub fn position(&self) -> u64:
         self.at
 
     ## Sets the byte position without reading, writing or changing the buffer.
-    ## See [std-io.cursor.set-position](../../spec/std/io.md#r-std-io.cursor.set-position).
     pub fn set_position(&mut self, position: u64) -> void:
         self.at = position
 
     ## Returns the bytes, those written included.
-    ## See [std-io.cursor.into-inner](../../spec/std/io.md#r-std-io.cursor.into-inner).
     pub fn into_inner(self) -> List[u8]:
         self.bytes
 
@@ -494,7 +458,6 @@ impl Write for Cursor:
 # unread byte. cost: one `inner.read!` per `capacity` bytes, and each byte
 # is scanned once for a line ending and copied once into its line.
 ## A `Read` source with a buffer: it reads `inner` a chunk at a time and hands out lines, line endings kept, or bytes.
-## See [std-io.buf-reader.decl](../../spec/std/io.md#r-std-io.buf-reader.decl).
 pub struct BufReader[R < Read]:
     inner: R
     buffer: List[u8]
@@ -503,12 +466,10 @@ pub struct BufReader[R < Read]:
 
 impl[R < Read] BufReader[R]:
     ## Returns a reader over `inner` that reads 8 KiB at a time.
-    ## See [std-io.buf-reader.decl](../../spec/std/io.md#r-std-io.buf-reader.decl).
     pub fn new(inner: R) -> BufReader[R]:
         BufReader::with_capacity(8192, inner)
 
     ## Returns a reader over `inner` that reads at most `capacity` bytes at a time.
-    ## See [std-io.buf-reader.capacity](../../spec/std/io.md#r-std-io.buf-reader.capacity).
     pub fn with_capacity(capacity: usize, inner: R) -> BufReader[R]:
         BufReader { inner: inner, buffer: [], at: 0, capacity: if capacity == 0: 1 else: capacity }
 
@@ -537,7 +498,6 @@ impl[R < Read] BufReader[R]:
         found
 
     ## Reads through the next delimiter byte, including it; an empty result means EOF.
-    ## See [std-io.buf-reader.read-until](../../spec/std/io.md#r-std-io.buf-reader.read-until).
     pub fn read_until!(&mut self, byte: u8) -> Result[List[u8], IoError]:
         let mut output: List[u8] = []
         # cost: O(bytes + refills + interruptions), bounded by this record;
@@ -553,12 +513,10 @@ impl[R < Read] BufReader[R]:
         .Ok(output)
 
     ## Returns an owned cursor over byte records with their delimiters removed.
-    ## See [std-io.buf-reader.split](../../spec/std/io.md#r-std-io.buf-reader.split).
     pub fn split(self, byte: u8) -> Split[R]:
         Split { reader: self, byte }
 
     ## Returns the next line with its line ending as read, `\n` or `\r\n`, or `.None` at the end of input.
-    ## See [std-io.buf-reader.read-line](../../spec/std/io.md#r-std-io.buf-reader.read-line).
     pub fn read_line!(&mut self) -> Result[string?, IoError]:
         let mut line: List[u8] = []
         while self.fill!()?:
@@ -572,7 +530,6 @@ impl[R < Read] BufReader[R]:
 
     ## Collects the remaining lines with their endings kept; endings belong to the caller.
     ## Use `line.trim_end()` to remove trailing whitespace, including its ending.
-    ## See [std-io.read-lines.decl](../../spec/std/io.md#r-std-io.read-lines.decl).
     pub fn read_lines!(&mut self) -> Result[List[string], IoError]:
         let mut result: List[string] = []
         # cost: one read_line! per line plus EOF, O(bytes + lines) work
@@ -584,12 +541,10 @@ impl[R < Read] BufReader[R]:
         .Ok(result)
 
     ## Returns the cursor over the remaining lines, each with its line ending, as `read_line!` reads them.
-    ## See [std-io.buf-reader.lines](../../spec/std/io.md#r-std-io.buf-reader.lines).
     pub fn lines(self) -> Lines[R]:
         Lines { reader: self }
 
     ## Returns the reader `inner`; bytes still in the buffer are dropped.
-    ## See [std-io.buf-reader.into-inner](../../spec/std/io.md#r-std-io.buf-reader.into-inner).
     pub fn into_inner(self) -> R:
         self.inner
 
@@ -642,7 +597,6 @@ impl[R < Read & Seek] Seek for BufReader[R]:
 
 impl[R < Read & Seek] BufReader[R]:
     ## Moves within the buffered chunk without seeking or reading the inner stream.
-    ## See [std-io.seek.buffer-relative](../../spec/std/io.md#r-std-io.seek.buffer-relative).
     pub fn seek_relative!(&mut self, offset: i64) -> Result[void, IoError]:
         # An offset within the current chunk changes only its index.
         if offset >= 0:
@@ -659,13 +613,11 @@ impl[R < Read & Seek] BufReader[R]:
         .Ok(())
 
 ## The lines of a `BufReader`, each with its line ending: `next!` returns the next one, or `.None` at the end of input.
-## See [std-io.buf-reader.lines](../../spec/std/io.md#r-std-io.buf-reader.lines).
 pub struct Lines[R < Read]:
     reader: BufReader[R]
 
 impl[R < Read] Lines[R]:
     ## Returns the next line, its failure, or `.None` at the end of input.
-    ## See [std-io.buf-reader.lines](../../spec/std/io.md#r-std-io.buf-reader.lines).
     pub fn next!(&mut self) -> Result[string, IoError]?:
         match self.reader.read_line!():
             .Ok(.Some(line)) => .Some(.Ok(line))
@@ -673,14 +625,12 @@ impl[R < Read] Lines[R]:
             .Err(error) => .Some(.Err(error))
 
 ## Byte records from a buffered reader; each record excludes its delimiter.
-## See [std-io.buf-reader.split](../../spec/std/io.md#r-std-io.buf-reader.split).
 pub struct Split[R < Read]:
     reader: BufReader[R]
     byte: u8
 
 impl[R < Read] Split[R]:
     ## Returns the next record, a read error, or None at EOF.
-    ## See [std-io.buf-reader.split-next](../../spec/std/io.md#r-std-io.buf-reader.split-next).
     pub fn next!(&mut self) -> Result[List[u8], IoError]?:
         match self.reader.read_until!(self.byte):
             .Err(error) => .Some(.Err(error))
@@ -695,7 +645,6 @@ impl[R < Read] Split[R]:
 # The shared facade retains one async-locked buffer. Copies, including a value
 # read through its counted reference, never duplicate pending bytes.
 ## A shared buffered writer; register it with `using!` or explicitly flush pending bytes.
-## See [std-io.buf-writer.decl](../../spec/std/io.md#r-std-io.buf-writer.decl).
 pub struct BufWriter[W < Write]:
     state: *mut AsyncMutex[BufWriterState[W]]
 
@@ -711,12 +660,10 @@ impl[W < Write] !Clone for BufWriterState[W]
 
 impl[W < Write] BufWriter[W]:
     ## Creates one shared writer with an 8 KiB buffer.
-    ## See [std-io.buf-writer.decl](../../spec/std/io.md#r-std-io.buf-writer.decl).
     pub fn new(inner: W) -> *mut BufWriter[W]:
         BufWriter::with_capacity(8192, inner)
 
     ## Creates one shared writer with the chosen capacity; zero forwards nonempty writes directly.
-    ## See [std-io.buf-writer.capacity](../../spec/std/io.md#r-std-io.buf-writer.capacity).
     pub fn with_capacity(capacity: usize, inner: W) -> *mut BufWriter[W]:
         state := box(AsyncMutex::new(BufWriterState { inner, capacity }))
         box(BufWriter { state })
@@ -809,7 +756,6 @@ impl[W < Write] Write for *mut W:
 
 ## Writes strings verbatim, without adding endings or flushing; endings belong to the caller.
 ## Use `line.trim_end()` to remove trailing whitespace before writing.
-## See [std-io.write-lines.decl](../../spec/std/io.md#r-std-io.write-lines.decl).
 pub fn write_lines![W < Write, I < Iterable[string]](
     sink: &mut W,
     lines: I,
@@ -823,16 +769,13 @@ pub fn write_lines![W < Write, I < Iterable[string]](
 # Display's existing API builds owned text. Cost: O(formatted bytes), then
 # one sink write; no new formatting syntax or synchronous I/O adapter.
 ## Writes a value's display text without implicitly flushing the sink.
-## See [std-io.write-fmt.decl](../../spec/std/io.md#r-std-io.write-fmt.decl).
 pub fn write_fmt![W < Write, T < Display](sink: &mut W, value: T) -> Result[void, IoError]:
     sink.write!(value.to_string().to_utf8())
 
 ## The covering Console provider's exact-byte standard-output writer.
-## See [std-io.stdout.decl](../../spec/std/io.md#r-std-io.stdout.decl).
 pub fn stdout() -> *mut dyn Write $ Console:
     $.use(Console).stdout()
 
 ## The covering Console provider's exact-byte standard-error writer.
-## See [std-io.stderr.decl](../../spec/std/io.md#r-std-io.stderr.decl).
 pub fn stderr() -> *mut dyn Write $ Console:
     $.use(Console).stderr()

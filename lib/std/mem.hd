@@ -9,7 +9,6 @@ use std.ops.Default
 use std.rt.{Ptr, address_of}
 
 ## Puts `value` in the place `dest` refers to and gives back the value it held.
-## See [std-mem.replace](../../spec/std/mem.md#r-std-mem.replace).
 @inline
 pub fn replace[T](dest: &mut T, value: T) -> T:
     slot := Ptr::[T] { address: address_of(&*dest) }
@@ -18,7 +17,6 @@ pub fn replace[T](dest: &mut T, value: T) -> T:
     old
 
 ## Exchanges the values of the two places.
-## See [std-mem.swap](../../spec/std/mem.md#r-std-mem.swap).
 @inline
 pub fn swap[T](a: &mut T, b: &mut T) -> void:
     left := Ptr::[T] { address: address_of(&*a) }
@@ -28,7 +26,6 @@ pub fn swap[T](a: &mut T, b: &mut T) -> void:
     right.write(held)
 
 ## Gives back the value of the place `dest` refers to, leaving `T::default()` there.
-## See [std-mem.take](../../spec/std/mem.md#r-std-mem.take).
 @inline
 pub fn take[T < Default](dest: &mut T) -> T:
     replace(dest, T::default())

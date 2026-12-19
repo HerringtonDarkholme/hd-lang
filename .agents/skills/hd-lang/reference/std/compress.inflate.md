@@ -67,3 +67,4 @@ pub enum Stop:
 
 Why `Inflater.run` returned: the input ran out, the limit was reached, or the stream ended.
 
+Reference: [std.compress.inflate](https://herringtondarkholme.github.io/hd-lang/std/compress.html)

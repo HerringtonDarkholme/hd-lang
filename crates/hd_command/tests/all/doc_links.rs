@@ -87,7 +87,7 @@ fn links_resolve_across_modules_and_nested_pages() {
     );
     let pkg = read(&root, &format!("{doc}/pkg.md"));
     assert!(
-        pkg.contains("[`std.text.split`](spec/std/text.md#r-std-text.string.split)"),
+        pkg.contains("[`std.text.split`](https://herringtondarkholme.github.io/hd-lang/std/text.html#string.split)"),
         "{pkg}"
     );
 }
