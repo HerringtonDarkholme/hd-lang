@@ -1,4 +1,4 @@
-//! Positions as the protocol counts them (`cli.lsp.position`): a 0-based
+//! Positions as the protocol counts them: a 0-based
 //! line and a 0-based offset in the line, counted in the units of the
 //! position encoding the session agreed on. Lines end at LF, as the
 //! compiler counts them.
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn changes_splice_ranges_or_replace_the_document() {
-        let mut doc = "fn main():\n    pass\n".to_owned();
+        let mut doc = "red apple\n    ripe pear\n".to_owned();
         let r = |l1, c1, l2, c2| Range {
             start: Position {
                 line: l1,
@@ -192,10 +192,10 @@ mod tests {
                 character: c2,
             },
         };
-        apply_change(&mut doc, Some(r(1, 4, 1, 8)), "x := 1", Encoding::Utf16);
-        assert_eq!(doc, "fn main():\n    x := 1\n");
-        apply_change(&mut doc, Some(r(0, 3, 0, 7)), "go", Encoding::Utf16);
-        assert_eq!(doc, "fn go():\n    x := 1\n");
+        apply_change(&mut doc, Some(r(1, 4, 1, 8)), "sweet", Encoding::Utf16);
+        assert_eq!(doc, "red apple\n    sweet pear\n");
+        apply_change(&mut doc, Some(r(0, 4, 0, 9)), "plum", Encoding::Utf16);
+        assert_eq!(doc, "red plum\n    sweet pear\n");
         apply_change(&mut doc, None, "new", Encoding::Utf16);
         assert_eq!(doc, "new");
     }

@@ -41,6 +41,7 @@ impl Output {
     /// innermost span holding `offset`, logarithmic in its references.
     #[must_use]
     pub fn reference_at(&self, file: usize, offset: u32) -> Option<Reference> {
+        // gap: #3265, the reference query's stage fills this in.
         todo!()
     }
 
@@ -48,6 +49,7 @@ impl Output {
     /// module's scope, then the locals of the enclosing bodies.
     #[must_use]
     pub fn names_at(&self, file: usize, offset: u32) -> Vec<(String, hd_resolve::Named)> {
+        // gap: #3265, the reference query's stage fills this in.
         todo!()
     }
 
@@ -55,6 +57,7 @@ impl Output {
     /// output file `file`, from its checked type.
     #[must_use]
     pub fn members_at(&self, file: usize, offset: u32) -> Vec<Member> {
+        // gap: #3265, the reference query's stage fills this in.
         todo!()
     }
 }

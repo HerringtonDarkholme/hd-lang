@@ -1,8 +1,7 @@
 # hd_lsp: The Language Server
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md). Issue
-#3265; the rules are [`cli.lsp.*`](../../spec/cli/command-line.md) (stage 1
-adds them).
+#3265; each stage adds its spec rules to `spec/cli/command-line.md`.
 
 `hd lsp` answers an editor from the compiler's own analysis: the driver's
 check goal over the warm cache, with the open documents' unsaved text laid
@@ -154,7 +153,7 @@ project directly.
 
 | Part | Files | Interface | Done check |
 | --- | --- | --- | --- |
-| 1. Diagnostics (stage 1) | `analysis.rs`, `server.rs` (lifecycle, documents, `analyze`), `capabilities.rs`, `handlers/diagnostics.rs`, `lsp_cmd.rs`; `cli.lsp.*` core rules, the CLI runner's `lsp-session:` line | `analysis::check`, `Snapshot`, `Server::{initialize, did_*, analyze}` | scripted sessions pass (`cli/lsp-*`); a warm diagnostics update after an edit in the 50k package ≤ 50 ms; `hd --version` and `hd check` startup unchanged |
+| 1. Diagnostics (stage 1) | `analysis.rs`, `server.rs` (lifecycle, documents, `analyze`), `capabilities.rs`, `handlers/diagnostics.rs`, `lsp_cmd.rs`; spec rules, the CLI runner's `lsp-session:` line | `analysis::check`, `Snapshot`, `Server::{initialize, did_*, analyze}` | scripted sessions pass (`cli/lsp-*`); a warm diagnostics update after an edit in the 50k package ≤ 50 ms; `hd --version` and `hd check` startup unchanged |
 | 2. Hover and definition | `handlers/hover.rs`, `handlers/definition.rs`, `hd_driver/src/ide.rs` (`reference_at`), `hd_doc/src/entry.rs` | `Output::reference_at`, `hd_doc::item_entry` | sessions hover a local, an item, a method and a std item, and jump to each declaration |
 | 3. Document symbols | `handlers/symbols.rs` | `document_symbols(text, encoding)` | a session lists every item kind with members as children; a file that does not parse still lists what parsed |
 | 4. Completion and the REPL | `handlers/completion.rs`, `ide.rs` (`names_at`, `members_at`), `repl/lsp.rs`; deletes `repl/complete.rs` | `Output::{names_at, members_at}`, `ReplAnalysis` | members after `.`, names in scope, module paths after `use`, std items; the REPL's completion tests pass through it |

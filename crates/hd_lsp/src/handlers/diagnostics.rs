@@ -1,5 +1,5 @@
-//! Stage 1: `textDocument/publishDiagnostics` from a check's findings
-//! (`cli.lsp.diagnostics.mapping`): severity 1 or 2, the diagnostic code,
+//! Stage 1: `textDocument/publishDiagnostics` from a check's findings:
+//! severity 1 or 2, the diagnostic code,
 //! source `hd`, the secondary labels as related information.
 #![allow(
     unused_variables,

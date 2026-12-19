@@ -6,7 +6,7 @@
 //! Analysis waits for a quiet moment, as rust-analyzer's main loop
 //! coalesces queued edits: an edit marks its project dirty, and the
 //! transport calls [`Server::analyze`] once no edit is waiting. A request
-//! analyzes the dirty projects first (`cli.lsp.diagnostics.before-response`),
+//! analyzes the dirty projects first,
 //! so it reads a snapshot of the text the client sees.
 #![allow(
     unused_variables,
@@ -75,7 +75,7 @@ struct Document {
 struct ProjectState {
     session: Session,
     /// The URIs its last run published, so the next run empties those it
-    /// no longer reports (`cli.lsp.diagnostics.publish`).
+    /// no longer reports.
     published: BTreeSet<Uri>,
 }
 
@@ -100,7 +100,7 @@ impl Server {
     }
 
     /// `initialize`: takes the position encoding and answers the
-    /// capabilities (`cli.lsp.lifecycle.initialize`).
+    /// capabilities.
     pub fn initialize(
         &mut self,
         params: &InitializeParams,
@@ -108,20 +108,18 @@ impl Server {
         todo!()
     }
 
-    /// `shutdown` (`cli.lsp.lifecycle.shutdown`).
+    /// `shutdown`.
     pub fn shutdown(&mut self) {
         todo!()
     }
 
-    /// Whether `shutdown` came: the exit status is 0 after it, 1 before
-    /// (`cli.lsp.lifecycle.exit`).
+    /// Whether `shutdown` came: the exit status is 0 after it, 1 before.
     #[must_use]
     pub fn shut_down(&self) -> bool {
         todo!()
     }
 
-    /// `textDocument/didOpen`: keeps the text and marks its project dirty
-    /// (`cli.lsp.documents`).
+    /// `textDocument/didOpen`: keeps the text and marks its project dirty.
     pub fn did_open(&mut self, projects: &dyn Projects, params: DidOpenTextDocumentParams) {
         todo!()
     }
@@ -145,7 +143,7 @@ impl Server {
     }
 
     /// Analyzes each dirty project: one `publishDiagnostics` per file to
-    /// show or to empty (`cli.lsp.diagnostics.publish`), and the error of
+    /// show or to empty, and the error of
     /// each project that cannot load, which keeps what it showed. The same
     /// as [`Server::start`], [`Job::run`] and [`Server::finish`] in turn.
     pub fn analyze(&mut self, projects: &dyn Projects) -> Analyzed {

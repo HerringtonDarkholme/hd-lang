@@ -1,5 +1,5 @@
-//! What the server declares in its `initialize` result
-//! (`cli.lsp.lifecycle.capabilities`). Each stage turns on its providers
+//! What the server declares in its `initialize` result. Each stage turns
+//! on its providers
 //! here, so the declaration and the handlers stay in step.
 #![allow(unused_variables, reason = "#3265 skeleton: bodies are todo!()")]
 
@@ -7,8 +7,7 @@ use ls_types::{InitializeParams, InitializeResult, ServerCapabilities};
 
 use crate::text::Encoding;
 
-/// The encoding the server takes from a client's `initialize` parameters
-/// (`cli.lsp.position`).
+/// The encoding the server takes from a client's `initialize` parameters.
 #[must_use]
 pub fn encoding(params: &InitializeParams) -> Encoding {
     todo!()

@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! `hd_lsp`: the language server's core (`cli.lsp.*`, issue #3265). It
+//! `hd_lsp`: the language server's core (issue #3265). It
 //! answers LSP requests from the compiler's own analysis (`hd_driver`'s
 //! check goal, the warm cache, a source overlay, `hd doc`'s entries) and
 //! has no stdio, threads, file system, process or async runtime, so the

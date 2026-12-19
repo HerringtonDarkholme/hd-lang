@@ -183,8 +183,8 @@ impl Snapshot {
 /// open files reach, open files first, then in path order. An open file is
 /// in the result even with no finding, so a client clears what it showed.
 ///
-/// The run is `hd check --all` narrowed to the open files
-/// (`cli.lsp.diagnostics.scope`): `Goal::CheckTests` over the project's
+/// The run is `hd check --all` narrowed to the open files:
+/// `Goal::CheckTests` over the project's
 /// files with the open files as check roots.
 ///
 /// Cost: one driver run. On a warm store an edit to one module rechecks

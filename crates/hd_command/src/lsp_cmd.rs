@@ -1,4 +1,4 @@
-//! `hd lsp` (`cli.lsp.*`): the language server's stdio transport. Framing
+//! `hd lsp`: the language server's stdio transport. Framing
 //! and JSON-RPC dispatch are tower-lsp-server's; each message goes to the
 //! `hd_lsp` core under one lock, and projects load from the disk as
 //! `hd check` loads them. Nothing here runs for another command.
@@ -8,8 +8,7 @@
 //! dirty projects' jobs (`Server::start`), runs them on a blocking thread
 //! off the lock, and publishes; edits that arrive meanwhile wait for its
 //! next turn, so a burst of keystrokes costs at most two analyses. A
-//! request first waits until no job is out and nothing is dirty
-//! (`cli.lsp.diagnostics.before-response`).
+//! request first waits until no job is out and nothing is dirty.
 #![allow(
     dead_code,
     unused_variables,
