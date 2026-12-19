@@ -15,7 +15,6 @@ pub fn answer() -> i32
 
 Included answer summary. More detail.
 
-Example `doc pkg.answer[0]`:
 ```hd
 use pkg.{answer}
 use std.testing.assert_equal

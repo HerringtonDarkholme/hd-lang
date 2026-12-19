@@ -14,7 +14,6 @@ stdout: ```
 stdout:
 stdout: Included answer summary. More detail.
 stdout:
-stdout: Example `doc pkg.answer[0]`:
 stdout: ```hd
 stdout: use pkg.{answer}
 stdout: use std.testing.assert_equal

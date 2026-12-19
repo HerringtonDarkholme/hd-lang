@@ -296,8 +296,6 @@ Draws a bounded command history while advancing a pure model.
 Replay regenerates the model and commands from the same choices.
 
 The same recipe can be written directly with `Choices` and `it_prop_with`:
-
-Example `doc std.testing.commands[0]`:
 ```hd
 use std.testing.{Choices, it_prop_with}
 

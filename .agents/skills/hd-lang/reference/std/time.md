@@ -207,7 +207,6 @@ The date as ISO 8601 text, as `2026-10-17`.
 
 The date of day `ordinal` of `year`, where January 1 is day 1.
 
-Example `doc std.time.Date.from_ordinal[0]`:
 ```hd
 use std.testing.assert_equal
 use std.time.{Date, TimeError}
@@ -220,7 +219,6 @@ assert_equal(Date::from_ordinal(2023, 366), .Err(TimeError.InvalidField("ordinal
 
 The weekday of this date, with Monday first; panics when the date does not exist.
 
-Example `doc std.time.Date.weekday[0]`:
 ```hd
 use std.testing.assert_equal
 use std.time.{Date, Weekday}
@@ -232,7 +230,6 @@ assert_equal(Date { year: 2026, month: 12, day: 3 }.weekday(), Weekday.Thursday)
 
 The ISO 8601 week-numbering year and week, from 1 to 53; panics when the date does not exist.
 
-Example `doc std.time.Date.iso_week[0]`:
 ```hd
 use std.testing.assert_equal
 use std.time.Date
@@ -301,7 +298,6 @@ The ordinal day of the year, starting at one.
 
 The same instant at another fixed offset, with the nanosecond kept and no zone name.
 
-Example `doc std.time.DateTime.to_offset[0]`:
 ```hd
 use std.testing.assert_equal
 use std.time.{DateTime, UtcOffset}
@@ -315,7 +311,6 @@ assert_equal(moved.format("%FT%T%z"), "2027-01-01T05:30:00+0100")
 
 The same instant in UTC, with the nanosecond kept and no zone name.
 
-Example `doc std.time.DateTime.to_utc[0]`:
 ```hd
 use std.testing.assert_equal
 use std.time.DateTime
@@ -328,7 +323,6 @@ assert_equal(start.to_utc().unwrap().format("%FT%T%z"), "2025-12-31T23:30:00+000
 
 Moves the local calendar date by `days`, keeping the clock, offset and zone name.
 
-Example `doc std.time.DateTime.add_days[0]`:
 ```hd
 use std.testing.assert_equal
 use std.time.DateTime
@@ -342,7 +336,6 @@ assert_equal(start.add_days(-59).unwrap().format("%F %R"), "2023-12-31 09:00")
 
 Moves the local calendar month by `months`, using the month's last day when the day does not exist.
 
-Example `doc std.time.DateTime.add_months[0]`:
 ```hd
 use std.testing.assert_equal
 use std.time.DateTime
@@ -357,7 +350,6 @@ assert_equal(start.add_months(-2).unwrap().format("%F"), "2023-11-30")
 The calendar days from this local date to `other`'s, ignoring clocks and offsets.
 It counts calendar days, not elapsed time: 23:59 to the next day's 00:00 is one day.
 
-Example `doc std.time.DateTime.days_until[0]`:
 ```hd
 use std.testing.assert_equal
 use std.time.DateTime

@@ -186,12 +186,11 @@ fn code_spans(text: &str) -> Vec<(usize, usize)> {
     spans
 }
 
-/// A documentation text with each doc test labelled in place
-/// (`cli.doc.example`, `cli.doc.example.compile-fail`): `Example` and the
-/// doc test's name before each fenced `hd` block, which is copied as
-/// written. `base` is `doc <module>.<item>` or `doc <module>`, and
-/// `counts` numbers the blocks of each base as `cli.test.doc.name` does.
-fn with_examples(doc: &str, base: &str, counts: &mut HashMap<String, usize>) -> String {
+/// A documentation text with each compile-fail doc test labelled in
+/// place (`cli.doc.example.compile-fail`): `Does not compile (CODE):`
+/// before its fenced `hd` block. Every block is copied as written
+/// (`cli.doc.example`).
+fn with_examples(doc: &str) -> String {
     let lines: Vec<&str> = doc.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut i = 0;
@@ -205,21 +204,19 @@ fn with_examples(doc: &str, base: &str, counts: &mut HashMap<String, usize>) -> 
         let close = (i + 1..lines.len())
             .find(|&k| lines[k].trim().starts_with("```"))
             .unwrap_or(lines.len());
-        if info.trim() == "hd" {
-            let n = counts.entry(base.to_owned()).or_insert(0);
-            let name = format!("{base}[{n}]");
-            *n += 1;
-            let code = lines[i + 1..close].iter().find_map(|l| {
-                l.split_once("# error:")
-                    .and_then(|(_, c)| c.split_whitespace().next())
-            });
+        let code = (info.trim() == "hd")
+            .then(|| {
+                lines[i + 1..close].iter().find_map(|l| {
+                    l.split_once("# error:")
+                        .and_then(|(_, c)| c.split_whitespace().next())
+                })
+            })
+            .flatten();
+        if let Some(code) = code {
             if out.last().is_some_and(|l| !l.trim().is_empty()) {
                 out.push(String::new());
             }
-            out.push(match code {
-                Some(code) => format!("Example `{name}`, Does not compile ({code}):"),
-                None => format!("Example `{name}`:"),
-            });
+            out.push(format!("Does not compile ({code}):"));
         }
         let end = close.min(lines.len().saturating_sub(1));
         out.extend(lines[i..=end].iter().map(|l| (*l).to_owned()));
@@ -466,7 +463,7 @@ impl Page {
         self.md.push('\n');
         self.html.push_str("</ul>\n");
     }
-    fn section(&mut self, level: usize, s: &Section, base: &str, cx: &mut Cx<'_, '_>) -> usize {
+    fn section(&mut self, level: usize, s: &Section, cx: &mut Cx<'_, '_>) -> usize {
         let mut start = self.md.len();
         if !s.method {
             let badge = (level == 2).then(|| {
@@ -477,7 +474,7 @@ impl Page {
             start = self.heading(level, &s.anchor, badge);
         }
         self.signature(&s.signature, s.method.then_some(&s.anchor), cx);
-        let doc = with_examples(&s.doc, &format!("{base}.{}", s.anchor), cx.counts);
+        let doc = with_examples(&s.doc);
         let (md, html) = cx.both(&doc);
         self.text(&md, &html);
         start
@@ -486,7 +483,6 @@ impl Page {
 
 /// What a module page is built against.
 struct Cx<'a, 'b> {
-    counts: &'a mut HashMap<String, usize>,
     /// The links of the package; `None` copies link text unchanged.
     links: Option<&'a Links<'b>>,
     module: String,
@@ -597,11 +593,8 @@ fn module_page(
         }
     }
     let name = shown_name(m.path);
-    let base = format!("doc {name}");
-    let mut counts = HashMap::default();
     let stem = page_stem(m.path);
     let mut cx = Cx {
-        counts: &mut counts,
         links,
         module: full.clone(),
         dir: if in_place {
@@ -614,7 +607,7 @@ fn module_page(
     let mut page = Page::default();
     let _ = writeln!(page.md, "# Module `{name}`\n");
     html::module_heading(&mut page.html, p.name, Some(name));
-    let doc = with_examples(&module_doc, &base, cx.counts);
+    let doc = with_examples(&module_doc);
     let (md, html) = cx.both(&doc);
     page.text(&md, &html);
     // cost: bucket each declaration once in source order. The same
@@ -632,7 +625,7 @@ fn module_page(
     {
         page.html.push_str("<section class=\"item\">\n");
         cx.module.clone_from(source);
-        let start = page.section(2, &it.section, &base, &mut cx);
+        let start = page.section(2, &it.section, &mut cx);
         let mut first_method = true;
         for member in &it.members {
             if member.method {
@@ -661,7 +654,7 @@ fn module_page(
             } else {
                 page.html.push_str("<div class=\"member\">\n");
             }
-            let at = page.section(3, member, &base, &mut cx);
+            let at = page.section(3, member, &mut cx);
             page.sections
                 .push((member.anchor.clone(), at..page.md.len()));
             page.html.push_str("</div>\n");
