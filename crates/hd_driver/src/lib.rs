@@ -8213,7 +8213,9 @@ impl Run<'_> {
         let t0 = self.host.clock.now_ns();
         self.body(mi, &lowered, use_errors);
         let t1 = self.host.clock.now_ns();
-        self.module_finish(mi, lowered.items, use_errors);
+        // Publish under the key we looked up. Its inputs are frozen
+        // before ModulePrep, so avoid walking the module's uses twice.
+        self.module_finish(mi, key, lowered.items, use_errors);
         let t2 = self.host.clock.now_ns();
         let body_ns = t1.saturating_sub(t0);
         let finish_ns = t2.saturating_sub(t1);
@@ -10212,7 +10214,7 @@ impl Run<'_> {
     /// registrations; the init summary, which `InitOrder` reads; the `dbg`
     /// references; each body's frame name (`positions`); and the fixed-callee
     /// generic call edges the unit join reads without decoding TIR.
-    fn module_finish(&self, m: usize, mut all_items: Vec<Item>, use_errors: bool) {
+    fn module_finish(&self, m: usize, key: Hash128, mut all_items: Vec<Item>, use_errors: bool) {
         let Some(Some((
             bodies,
             cfg_bodies,
@@ -10373,7 +10375,6 @@ impl Run<'_> {
                 .iter()
                 .any(|i| i.inline() == hd_resolve::iface::INLINE_ALWAYS),
         ));
-        let Some(key) = self.check_key(m) else { return };
         // The references to `dbg`, whichever the profile: a release build
         // reads them (`module.dbg.release`), so they stay out of the TIR
         // content hash and the entry holds one answer for every profile.
