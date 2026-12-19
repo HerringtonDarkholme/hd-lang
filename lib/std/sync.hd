@@ -1,4 +1,35 @@
-## Shared ownership and shared state across threads.
+## Sharing data between threads: [`Arc`], atomics, locks, condition variables and
+## one-time cells.
+##
+## `Arc` is shared ownership: clone it to give each thread a handle, and the
+## value drops when the last one does. To change shared data, put it behind a
+## [`Mutex`] (one thread at a time, inside `lock`) or an [`RwLock`] (many readers
+## or one writer). [`Atomic`] holds a number or bool that threads read and change
+## in one step, for counters and flags. [`Condvar`] lets a thread wait until
+## another changes a mutex's value, [`Barrier`] makes threads meet, and
+## [`OnceLock`] and [`LazyLock`] set a value once. [`AsyncMutex`] is a lock for
+## tasks, whose body can suspend. Lock bodies are closures, so the lock cannot
+## be held past the body.
+##
+## Most programs need `Arc` with `Mutex`, and `Atomic` for counters. Spawn the
+## threads with `std.thread.scope`.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.{Arc, Mutex}
+## use std.thread.{Scope, scope}
+##
+## counter := Arc::new(Mutex::new(0))
+## scope(fn(s: &mut Scope) -> void:
+##     for _ in 0..4:
+##         shared := counter.clone()
+##         s.spawn(fn() -> void:
+##             shared.get().lock(fn(n: &mut i32) -> void: *n += 1)
+##         )
+## )
+## assert_equal(counter.get().lock(fn(n: &mut i32) -> i32: *n), 4)
+## ```
 
 # std.sync: shared ownership and shared state across threads
 # (spec/std/sync.md). The compiler's own counts are never atomic
@@ -55,19 +86,51 @@ VALUE := 8
 # The weak count's value while `get_mut` tests uniqueness (Rust's lock).
 LOCKED := u32(0xffffffff)
 
-## An owner of a `T` that several threads may hold at once. A clone shares the value and adds to its count; the drop of the last one drops the value.
+## An owner of a `T` that several threads may hold at once.
+##
+## A clone shares the value and adds to the count; the last drop drops the
+## value. Reading is shared, so to change the value put a [`Mutex`] or [`Atomic`]
+## inside. `T` must be both [`Send`] and [`Sync`]. Cloning costs one atomic add.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.Arc
+##
+## a := Arc::new(5)
+## b := a.clone()
+## assert(Arc::ptr_eq(&a, &b))
+## assert_equal(Arc::strong_count(&a), 2)
+## assert_equal(*a.get(), 5)
+## assert_equal(*b.get(), 5)
+## ```
 pub struct Arc[T]:
     block: usize
 
 impl[T] !Copy for Arc[T]
 
-## A reference to an `Arc`'s value that does not keep it alive.
+## A reference to an [`Arc`]'s value that does not keep it alive.
+##
+## Use it to break cycles, or to hold a cache entry that may go away. [`Weak.upgrade`]
+## returns an `Arc` while the value lives.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.Arc
+##
+## a := Arc::new(5)
+## weak := Arc::downgrade(&a)
+## assert_equal(*weak.upgrade().unwrap().get(), 5)
+## assert_equal(Arc::try_unwrap(a).ok().unwrap(), 5)
+## assert(weak.upgrade().is_none())
+## ```
 pub struct Weak[T]:
     block: usize
 
 impl[T] !Copy for Weak[T]
 
-## Threads that hold an `Arc` read its value at once and may drop it last, so it needs a `T` that is both.
+## Threads that hold an [`Arc`] read its value at once and may drop it last, so it needs a `T` that is both.
 impl[T < Send & Sync] Send for Arc[T]
 
 impl[T < Send & Sync] Sync for Arc[T]
@@ -77,7 +140,9 @@ impl[T < Send & Sync] Send for Weak[T]
 impl[T < Send & Sync] Sync for Weak[T]
 
 impl[T] Arc[T]:
-    ## A new `Arc` that owns `value`, with a strong count of one.
+    ## Returns an `Arc` that owns `value`, with a strong count of one.
+    ##
+    ##
     pub fn new(value: T) -> Arc[T]:
         block := alloc(VALUE + size_of::[T]())
         store_u32(block, 1)
@@ -85,25 +150,40 @@ impl[T] Arc[T]:
         Ptr::[T] { address: block + VALUE }.write(value)
         Arc::[T] { block: block }
 
-    ## The value, lent for as long as this `Arc` is.
+    ## Returns the value, lent for as long as this [`Arc`] is.
+    ##
+    ##
     pub fn get(&self) -> &T:
         Ptr::[T] { address: self.block + VALUE }.as_ref()
 
-    ## How many `Arc`s own the value; another thread may change it at any time.
+    ## Returns how many [`Arc`]s own the value.
+    ##
+    ## Another thread may change it at any moment, so use it for diagnostics, not
+    ## decisions.
+    ##
+    ##
     pub fn strong_count(this: &Arc[T]) -> usize:
         usize(atomic_load_u32(this.block))
 
-    ## How many `Weak`s refer to the value; another thread may change it at any time.
+    ## Returns how many [`Weak`]s refer to the value.
+    ##
+    ## Another thread may change it at any moment.
+    ##
+    ##
     pub fn weak_count(this: &Arc[T]) -> usize:
         weak := atomic_load_u32(this.block + WEAK)
         # The strong Arcs' own weak count is no `Weak`.
         if weak == LOCKED: 0 else: usize(weak - 1)
 
-    ## Whether `a` and `b` own the same value.
+    ## Tells whether `a` and `b` own the same value, by identity rather than by equality.
+    ##
+    ##
     pub fn ptr_eq(a: &Arc[T], b: &Arc[T]) -> bool:
         a.block == b.block
 
-    ## A `Weak` to the value.
+    ## Returns a `Weak` to the value.
+    ##
+    ##
     pub fn downgrade(this: &Arc[T]) -> Weak[T]:
         # Wait out a `get_mut` that holds the weak count locked.
         while true:
@@ -115,7 +195,9 @@ impl[T] Arc[T]:
                 return Weak::[T] { block: this.block }
         Weak::[T] { block: this.block }
 
-    ## The value to change, when no other `Arc` or `Weak` holds it.
+    ## Returns the value for changing when no other [`Arc`] or [`Weak`] holds it, else `.None`.
+    ##
+    ##
     pub fn get_mut(this: &mut Arc[T]) -> (&mut T)?:
         # Locking the weak count keeps a racing `downgrade` from making a
         # `Weak` while the strong count is read.
@@ -127,7 +209,9 @@ impl[T] Arc[T]:
             return .None
         .Some(Ptr::[T] { address: this.block + VALUE }.as_mut())
 
-    ## The value, when this is the only `Arc` that owns it; else `.Err` gives the `Arc` back.
+    ## Returns the value when this is the only [`Arc`] that owns it; otherwise `.Err` gives the `Arc` back.
+    ##
+    ##
     pub fn try_unwrap(this: Arc[T]) -> Result[T, Arc[T]]:
         if atomic_compare_exchange_u32(this.block, 1, 0) != 1:
             return .Err(this)
@@ -158,7 +242,9 @@ impl[T] Drop for Arc[T]:
         release_weak(self.block)
 
 impl[T] Weak[T]:
-    ## A new `Arc` to the value while an `Arc` still owns it, and `.None` after the value was dropped.
+    ## Returns a new [`Arc`] while an `Arc` still owns the value, and `.None` after it was dropped.
+    ##
+    ##
     pub fn upgrade(&self) -> Arc[T]?:
         while true:
             strong := atomic_load_u32(self.block)
@@ -184,19 +270,28 @@ fn release_weak(block: usize) -> void:
         atomic_fence()
         free_block(block)
 
-## The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
+## How an atomic load is ordered against other memory operations: `Relaxed`, `Acquire` or `SeqCst`.
+##
+## Use `SeqCst` unless you know the weaker orders suffice. The meaning is that of
+## Rust's `Ordering` for a load.
+##
+##
 pub enum LoadOrdering:
     Relaxed
     Acquire
     SeqCst
 
-## The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
+## How an atomic store is ordered: `Relaxed`, `Release` or `SeqCst`.
+##
+##
 pub enum StoreOrdering:
     Relaxed
     Release
     SeqCst
 
-## The ordering of an atomic read-modify-write: each of Rust's five.
+## How an atomic read-modify-write is ordered: `Relaxed`, `Release`, `Acquire`, `AcqRel` or `SeqCst`.
+##
+##
 pub enum UpdateOrdering:
     Relaxed
     Release
@@ -204,14 +299,18 @@ pub enum UpdateOrdering:
     AcqRel
     SeqCst
 
-## A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Sealed: only std implements it.
+## A type an [`Atomic`] can hold: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`.
+##
+## It is sealed; only std implements it.
+##
+##
 pub trait AtomicValue < Copy:
     ## The value's bits, as the low bits of a `u64`.
     fn to_atomic_bits(self) -> u64
     ## The value whose bits are the low bits of `bits`.
     fn from_atomic_bits(bits: u64) -> Self
 
-## An `AtomicValue` that is an integer. Sealed: only std implements it.
+## An [`AtomicValue`] that is an integer. Sealed: only std implements it.
 pub trait AtomicInt < AtomicValue & Integer
 
 impl AtomicValue for bool:
@@ -260,7 +359,23 @@ impl AtomicInt for u64
 
 impl AtomicInt for usize
 
-## A `T` that threads read and change in one step each.
+## A number or bool that threads read and change in one step each.
+##
+## Use it for counters, flags and sequence numbers; it needs no lock. For
+## anything larger, use a [`Mutex`]. Pass `.SeqCst` for every ordering unless you
+## need the weaker ones.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.Atomic
+##
+## hits := Atomic::new(0u32)
+## hits.fetch_add(5, .SeqCst)
+## assert_equal(hits.load(.SeqCst), 5)
+## assert_equal(hits.compare_exchange(5, 9, .SeqCst, .SeqCst), .Ok(5))
+## assert_equal(hits.load(.SeqCst), 9)
+## ```
 pub struct Atomic[T < AtomicValue]:
     # The value's bits: 8 bytes, 8-aligned, so either width's atomics
     # reach it; a 4-byte `T` uses the low half (little-endian). Only the
@@ -271,7 +386,7 @@ pub struct Atomic[T < AtomicValue]:
 impl[T < AtomicValue] !Copy for Atomic[T]
 impl[T < AtomicValue] !Clone for Atomic[T]
 
-## Every thread may hold and change an `Atomic`: it holds no counted buffer.
+## Every thread may hold and change an [`Atomic`]: it holds no counted buffer.
 impl[T < AtomicValue] Send for Atomic[T]
 
 impl[T < AtomicValue] Sync for Atomic[T]
@@ -291,22 +406,41 @@ impl[T < AtomicValue] Atomic[T]:
     pub fn new(value: T) -> Atomic[T]:
         Atomic::[T] { cell: value.to_atomic_bits() }
 
-    ## The value now.
+    ## Returns the value now.
+    ##
+    ##
     @inline(.Always)
     pub fn load(&self, order: LoadOrdering) -> T:
         T::from_atomic_bits(read::[T](address_of(&self.cell)))
 
     ## Writes `value`.
+    ##
+    ##
     @inline(.Always)
     pub fn store(&self, value: T, order: StoreOrdering) -> void:
         write::[T](address_of(&self.cell), value.to_atomic_bits())
 
     ## Writes `value` and returns the value before.
+    ##
+    ##
     @inline(.Always)
     pub fn swap(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Swap, value)
 
-    ## Writes `new` when the value is `current`, as one step: `.Ok` of the value before, or `.Err` of the value found.
+    ## Writes `new` when the value is `current`, as one step.
+    ##
+    ## Returns `.Ok` of the value before, or `.Err` of the value found. It is
+    ## the building block for lock-free updates.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.sync.Atomic
+    ##
+    ## flag := Atomic::new(0u32)
+    ## assert_equal(flag.compare_exchange(0, 1, .SeqCst, .SeqCst), .Ok(0))
+    ## assert_equal(flag.compare_exchange(0, 2, .SeqCst, .SeqCst), .Err(1))
+    ## ```
     @inline(.Always)
     pub fn compare_exchange(
         &self,
@@ -330,37 +464,51 @@ impl[T < AtomicValue] Atomic[T]:
         if found == expected: .Ok(current) else: .Err(T::from_atomic_bits(found))
 
     ## Bitwise `&` with `value` (logical for `bool`); returns the value before.
+    ##
+    ##
     @inline(.Always)
     pub fn fetch_and(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .And, value)
 
     ## Bitwise `|` with `value` (logical for `bool`); returns the value before.
+    ##
+    ##
     @inline(.Always)
     pub fn fetch_or(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Or, value)
 
     ## Bitwise `^` with `value` (logical for `bool`); returns the value before.
+    ##
+    ##
     @inline(.Always)
     pub fn fetch_xor(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Xor, value)
 
-    ## The value, with no other holder left.
+    ## Returns the value with no lock.
+    ##
+    ##
     @inline(.Always)
     pub fn into_inner(self) -> T:
         T::from_atomic_bits(self.cell)
 
 impl[T < AtomicInt] Atomic[T]:
-    ## Adds `value`, wrapping as `wrapping_add` does; returns the value before.
+    ## Adds `value`, wrapping on overflow; returns the value before.
+    ##
+    ##
     @inline(.Always)
     pub fn fetch_add(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Add, value)
 
-    ## Subtracts `value`, wrapping as `wrapping_sub` does; returns the value before.
+    ## Subtracts `value`, wrapping on overflow; returns the value before.
+    ##
+    ##
     @inline(.Always)
     pub fn fetch_sub(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Sub, value)
 
     ## Stores the larger of the value and `value`; returns the value before.
+    ##
+    ##
     @inline(.Always)
     pub fn fetch_max(&self, value: T, order: UpdateOrdering) -> T:
         let seen = self.load(.Relaxed)
@@ -371,6 +519,8 @@ impl[T < AtomicInt] Atomic[T]:
         seen
 
     ## Stores the smaller of the value and `value`; returns the value before.
+    ##
+    ##
     @inline(.Always)
     pub fn fetch_min(&self, value: T, order: UpdateOrdering) -> T:
         let seen = self.load(.Relaxed)
@@ -454,7 +604,23 @@ fn update[T < AtomicValue](at: usize, op: Rmw, value: T) -> T:
         )
     T::from_atomic_bits(before)
 
-## A `T` that one thread at a time reads and writes, inside `lock`. `T` holds no counted buffer: integers, `bool`, `char`, and structs and enums of them, `List` and `Map` among them.
+## A `T` that one thread at a time reads and writes, inside `lock`.
+##
+## The lock is held only while the body runs, so it cannot be held across a
+## suspension or leaked. Share a mutex between threads by putting it in an
+## [`Arc`]. `T` holds no counted buffer: integers, `bool`, `char`, and structs
+## and enums of them. Use an [`AsyncMutex`] for a value whose body must suspend.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.Mutex
+##
+## total := Mutex::new(10)
+## total.lock(fn(n: &mut i32) -> void: *n += 5)
+## assert_equal(total.lock(fn(n: &mut i32) -> i32: *n), 15)
+## assert_equal(total.into_inner(), 15)
+## ```
 pub struct Mutex[T < Send & Sync]:
     # The lock word, as Drepper's three-state futex mutex and Rust's
     # `sys::sync::mutex::futex`: 0 FREE, 1 HELD, or 2 WAITED when a thread
@@ -467,7 +633,7 @@ pub struct Mutex[T < Send & Sync]:
 impl[T < Send & Sync] !Copy for Mutex[T]
 impl[T < Send & Sync] !Clone for Mutex[T]
 
-## Threads may share a `Mutex` and move its value: it holds no counted buffer.
+## Threads may share a [`Mutex`] and move its value: it holds no counted buffer.
 impl[T < Send & Sync] Send for Mutex[T]
 
 impl[T < Send & Sync] Sync for Mutex[T]
@@ -480,7 +646,11 @@ impl[T < Send & Sync] Mutex[T]:
     pub fn new(value: T) -> Mutex[T]:
         Mutex::[T] { state: u32(0), value: value }
 
-    ## Waits until no thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
+    ## Waits until no thread holds the lock, calls `body` with the value, and returns its result.
+    ##
+    ## The lock ends when `body` returns.
+    ##
+    ##
     @inline(.Always)
     pub fn lock[R](&self, body: fn(&mut T) -> R) -> R:
         at := address_of(&self.state)
@@ -497,7 +667,17 @@ impl[T < Send & Sync] Mutex[T]:
         unlock(at)
         result
 
-    ## Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
+    ## Calls `body` as [`Mutex.lock`] does when no thread holds the lock; otherwise
+    ## returns `.None` at once without calling it.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.sync.Mutex
+    ##
+    ## m := Mutex::new(1)
+    ## assert_equal(m.try_lock(fn(n: &mut i32) -> i32: *n), .Some(1))
+    ## ```
     @inline(.Always)
     pub fn try_lock[R](&self, body: fn(&mut T) -> R) -> R?:
         at := address_of(&self.state)
@@ -513,11 +693,15 @@ impl[T < Send & Sync] Mutex[T]:
         unlock(at)
         .Some(result)
 
-    ## The value, with no lock: `&mut self` already rules out every other holder.
+    ## Returns the value with no lock, since `&mut self` rules out every other holder.
+    ##
+    ##
     pub fn get_mut(&mut self) -> &mut T:
         &mut self.value
 
-    ## The value, with no lock.
+    ## Returns the value with no lock.
+    ##
+    ##
     pub fn into_inner(self) -> T:
         self.value
 
@@ -572,7 +756,31 @@ fn unlock(at: usize) -> void:
         if atomic_swap_u32(at, u32(0)) == u32(2):
             _ := atomic_notify(at, 1)
 
-## A condition that threads wait for with a `Mutex`, until another thread notifies it.
+## A condition that threads wait for, together with a [`Mutex`], until another
+## thread notifies it.
+##
+## A waiter names the condition it needs to be false; a notifier changes the
+## value under the lock and calls [`Condvar.notify_one`] or [`Condvar.notify_all`].
+##
+## # Examples
+##
+## ```hd
+## use std.sync.{Arc, Condvar, Mutex}
+## use std.thread.{Scope, scope}
+##
+## ready := Arc::new(Mutex::new(false))
+## signal := Arc::new(Condvar::new())
+## scope(fn(s: &mut Scope) -> void:
+##     flag := ready.clone()
+##     bell := signal.clone()
+##     s.spawn(fn() -> void:
+##         flag.get().lock(fn(r: &mut bool) -> void: *r = true)
+##         bell.get().notify_all()
+##     )
+##     signal.get().wait_while(ready.get(), fn(r: &mut bool) -> bool: !*r, fn(r: &mut bool) -> void: pass)
+## )
+## assert(ready.get().lock(fn(r: &mut bool) -> bool: *r))
+## ```
 pub struct Condvar:
     # A sequence word, as Rust's `sys::sync::condvar::futex`: each notify
     # bumps it, then wakes waiters. A waiter reads it while it holds the
@@ -583,7 +791,7 @@ pub struct Condvar:
 impl !Copy for Condvar
 impl !Clone for Condvar
 
-## Threads share a `Condvar` to wait for one another.
+## Threads share a [`Condvar`] to wait for one another.
 impl Send for Condvar
 
 impl Sync for Condvar
@@ -593,7 +801,15 @@ impl Condvar:
     pub fn new() -> Condvar:
         Condvar { sequence: u32(0) }
 
-    ## Locks `mutex`, waits while `condition` holds for its value, then calls `body` with the value and returns its result.
+    ## Locks `mutex`, waits while `condition` is true for its value, then calls `body` with the value and returns its result.
+    ##
+    ## The condition is checked again after every wake, so spurious wakes are safe.
+    ##
+    ## # Panics
+    ##
+    ## Panics in a program with no other thread, where the wait would never end.
+    ##
+    ##
     pub fn wait_while[T < Send & Sync, R](
         &self,
         mutex: &Mutex[T],
@@ -620,6 +836,8 @@ impl Condvar:
         result
 
     ## Wakes one thread that waits on this condition variable, if any.
+    ##
+    ##
     pub fn notify_one(&self) -> void:
         if threaded():
             at := address_of(&self.sequence)
@@ -627,6 +845,8 @@ impl Condvar:
             _ := atomic_notify(at, 1)
 
     ## Wakes every thread that waits on this condition variable.
+    ##
+    ##
     pub fn notify_all(&self) -> void:
         if threaded():
             at := address_of(&self.sequence)
@@ -639,6 +859,22 @@ struct BarrierState:
     generation: usize
 
 ## A point that `count` threads reach before any of them goes on.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.{Arc, Barrier}
+## use std.thread.{Scope, scope}
+##
+## gate := Arc::new(Barrier::new(2))
+## scope(fn(s: &mut Scope) -> void:
+##     other := gate.clone()
+##     s.spawn(fn() -> void:
+##         other.get().wait()
+##     )
+##     gate.get().wait()
+## )
+## ```
 pub struct Barrier:
     # Rust's `Barrier`: a mutex over the arrivals and a condition variable
     # that the last arrival of each generation notifies.
@@ -649,17 +885,21 @@ pub struct Barrier:
 impl !Copy for Barrier
 impl !Clone for Barrier
 
-## Threads share a `Barrier` to wait for one another.
+## Threads share a [`Barrier`] to wait for one another.
 impl Send for Barrier
 
 impl Sync for Barrier
 
-## What `Barrier.wait` tells a thread: whether it was the last to arrive.
+## What [`Barrier.wait`] returns: whether this thread was the last to arrive.
+##
+##
 pub struct BarrierWaitResult:
     leader: bool
 
 impl BarrierWaitResult:
-    ## True for the one thread of each generation that arrived last.
+    ## Tells whether this was the thread that arrived last, one thread per round.
+    ##
+    ##
     pub fn is_leader(&self) -> bool:
         self.leader
 
@@ -672,7 +912,11 @@ impl Barrier:
             count: count,
         }
 
-    ## Waits until `count` threads have called `wait` in this generation, then returns in each.
+    ## Waits until `count` threads have called `wait` in this round, then returns in each.
+    ##
+    ## Exactly one thread per round gets a result whose [`BarrierWaitResult.is_leader`] is true.
+    ##
+    ##
     pub fn wait(&self) -> BarrierWaitResult:
         count := self.count
         # The generation to wait out, or `.None` for the last arrival.
@@ -700,7 +944,25 @@ impl Barrier:
 fn panic_with(category: string, message: string) -> never:
     panic("intrinsic")
 
-## A `T` that one task at a time reads and writes, inside `lock!`, whose body may suspend. A waiting task suspends, and the waiters take the lock in the order they asked for it.
+## A `T` that one task at a time reads and writes, inside [`AsyncMutex.lock`], whose body
+## may suspend.
+##
+## A waiting task suspends instead of blocking its thread, and waiters take the
+## lock in the order they asked. Use it when the body awaits something, such as
+## a request; use [`Mutex`] otherwise.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.AsyncMutex
+##
+## fn bump!() -> i32:
+##     counter := AsyncMutex::new(0)
+##     counter.lock!(fn!(n: &mut i32) -> void: *n += 1)
+##     counter.lock!(fn!(n: &mut i32) -> i32: *n)
+##
+## assert_equal(bump!(), 1)
+## ```
 pub struct AsyncMutex[T]:
     # The lock word and the waiters (`Waiters`). Only its methods touch
     # it, and only a holder writes `value`, through `lock!`'s reference
@@ -711,7 +973,7 @@ pub struct AsyncMutex[T]:
 impl[T] !Copy for AsyncMutex[T]
 impl[T] !Clone for AsyncMutex[T]
 
-## Threads may share an `AsyncMutex` when its value holds no counted buffer: its holders on each thread change it. The tasks of one thread share one of any value.
+## Threads may share an [`AsyncMutex`] when its value holds no counted buffer: its holders on each thread change it. The tasks of one thread share one of any value.
 impl[T < Send & Sync] Send for AsyncMutex[T]
 
 impl[T < Send & Sync] Sync for AsyncMutex[T]
@@ -724,25 +986,35 @@ impl[T] AsyncMutex[T]:
             value: value,
         }
 
-    ## Suspends until the lock is this task's, then calls `body` with the value and returns its result. `body` may suspend; the lock ends when it returns or is cancelled.
+    ## Suspends until the lock is this task's, then calls `body` with the value and returns its result.
+    ##
+    ## `body` may suspend; the lock ends when it returns or the task is cancelled.
+    ##
+    ##
     pub fn lock![R, $ S](&self, body: fn!(&mut T) -> R $ S) -> R $ S:
         if !self.waiters.take():
             self.waiters.wait!()
         using held = Ptr::[Waiters] { address: address_of(&self.waiters) }.as_mut()
         body!(Ptr::[T] { address: address_of(&self.value) }.as_mut())
 
-    ## Calls `body` as `lock!` does when no task holds the lock; else `.None` at once, without calling it.
+    ## Calls `body` as [`AsyncMutex.lock`] does when no task holds the lock; otherwise returns `.None` at once.
+    ##
+    ##
     pub fn try_lock![R, $ S](&self, body: fn!(&mut T) -> R $ S) -> R? $ S:
         if !self.waiters.take():
             return .None
         using held = Ptr::[Waiters] { address: address_of(&self.waiters) }.as_mut()
         .Some(body!(Ptr::[T] { address: address_of(&self.value) }.as_mut()))
 
-    ## The value, with no lock: `&mut self` already rules out every other holder.
+    ## Returns the value with no lock, since `&mut self` rules out every other holder.
+    ##
+    ##
     pub fn get_mut(&mut self) -> &mut T:
         &mut self.value
 
-    ## The value, with no lock.
+    ## Returns the value with no lock.
+    ##
+    ##
     pub fn into_inner(self) -> T:
         self.value
 
@@ -966,7 +1238,22 @@ fn word_changed(word: usize, seen: u32) -> Suspend[void]:
 fn wait_frame(cell: *mut WaitCell) -> Suspend[void]:
     panic("intrinsic")
 
-## A value set at most once, then read in place. `get_or_init` runs its function once, however many threads call it.
+## A value set at most once, then read in place.
+##
+## [`OnceLock.get_or_init`] runs its function once, however many threads call it, and the
+## others wait for the result.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.OnceLock
+##
+## cell := OnceLock::new()
+## assert(cell.get().is_none())
+## assert(cell.set(3).is_ok())
+## assert(cell.set(4).is_err())
+## assert_equal(*cell.get().unwrap(), 3)
+## ```
 pub struct OnceLock[T]:
     # 0 EMPTY, 1 RUNNING while a `set` or an `init` fills the value, 2
     # WAITED when a thread waits for that, 3 DONE. Only the atomic calls
@@ -978,23 +1265,31 @@ pub struct OnceLock[T]:
 impl[T] !Copy for OnceLock[T]
 impl[T] !Clone for OnceLock[T]
 
-## Threads may share a `OnceLock` when its value holds no counted buffer: they read it at once.
+## Threads may share a [`OnceLock`] when its value holds no counted buffer: they read it at once.
 impl[T < Send & Sync] Send for OnceLock[T]
 
 impl[T < Send & Sync] Sync for OnceLock[T]
 
 impl[T] OnceLock[T]:
-    ## An empty cell.
+    ## Returns an empty cell.
+    ##
+    ##
     pub fn new() -> OnceLock[T]:
         OnceLock::[T] { state: u32(0), value: .None }
 
-    ## The value, once a `set` or `get_or_init` stored one; it never changes after.
+    ## Returns the value once [`OnceLock.set`] or [`OnceLock.get_or_init`] stored one; it never changes after.
+    ##
+    ##
     pub fn get(&self) -> (&T)?:
         if word(address_of(&self.state)) != u32(3):
             return .None
         self.stored()
 
-    ## Stores `value` when the cell is empty, and gives `.Ok`; else `.Err` gives `value` back. Waits while another thread's `get_or_init` runs.
+    ## Stores `value` when the cell is empty, and returns `.Ok`; otherwise `.Err` returns `value`.
+    ##
+    ## It waits while another thread's [`OnceLock.get_or_init`] runs.
+    ##
+    ##
     pub fn set(&self, value: T) -> Result[void, T]:
         at := address_of(&self.state)
         if !begin(at):
@@ -1003,7 +1298,19 @@ impl[T] OnceLock[T]:
         finish(at)
         .Ok(())
 
-    ## The value, calling `init` first when the cell is empty. One caller runs `init`; the others wait for it.
+    ## Returns the value, calling `init` first when the cell is empty.
+    ##
+    ## One caller runs `init`; the others wait for it.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.sync.OnceLock
+    ##
+    ## cell := OnceLock::new()
+    ## assert_equal(*cell.get_or_init(fn() -> i32: 7), 7)
+    ## assert_equal(*cell.get_or_init(fn() -> i32: 99), 7)
+    ## ```
     pub fn get_or_init(&self, init: fn() -> T) -> &T:
         at := address_of(&self.state)
         if word(at) != u32(3) && begin(at):
@@ -1013,7 +1320,9 @@ impl[T] OnceLock[T]:
             .Some(value) => value
             .None => panic_with("borrow-conflict", "a OnceLock is empty after its init")
 
-    ## The value, if one was stored.
+    ## Returns the value, if one was stored.
+    ##
+    ##
     pub fn into_inner(self) -> T?:
         self.value
 
@@ -1063,7 +1372,19 @@ fn finish(at: usize) -> void:
         if atomic_swap_u32(at, u32(3)) == u32(2):
             _ := atomic_notify(at, u32(0xffffffff))
 
-## A value that `init` makes on the first `get`. One thread only: it keeps a function value, which no thread may take.
+## A value that `init` makes on the first `get`.
+##
+## It is for one thread only, since it keeps a function value that no thread
+## may take. Use [`OnceLock`] to share across threads.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.LazyLock
+##
+## lazy := LazyLock::new(fn() -> i32: 42)
+## assert_equal(*lazy.get(), 42)
+## ```
 pub struct LazyLock[T]:
     cell: OnceLock[T]
     init: fn() -> T
@@ -1072,15 +1393,30 @@ impl[T] !Copy for LazyLock[T]
 impl[T] !Clone for LazyLock[T]
 
 impl[T] LazyLock[T]:
-    ## A cell whose first `get` calls `init`.
+    ## A cell whose first [`LazyLock.get`] calls `init`.
     pub fn new(init: fn() -> T) -> LazyLock[T]:
         LazyLock::[T] { cell: OnceLock::[T]::new(), init: init }
 
-    ## The value, made by `init` on the first call.
+    ## Returns the value, lent for as long as this [`Arc`] is.
+    ##
+    ##
     pub fn get(&self) -> &T:
         self.cell.get_or_init(self.init)
 
 ## A `T` that many threads read at once, or one thread writes.
+##
+## Use it over [`Mutex`] when reads are common and writes rare. Readers run in
+## the same time; a writer waits for all readers.
+##
+## # Examples
+##
+## ```hd
+## use std.sync.RwLock
+##
+## lock := RwLock::new(10)
+## lock.write(fn(v: &mut i32) -> void: *v += 1)
+## assert_equal(lock.read(fn(v: &i32) -> i32: *v), 11)
+## ```
 pub struct RwLock[T]:
     # The readers that hold the lock, or WRITTEN (u32 max) while a writer
     # does; the threads asleep on it; and the writers that wait, which
@@ -1095,7 +1431,7 @@ pub struct RwLock[T]:
 impl[T] !Copy for RwLock[T]
 impl[T] !Clone for RwLock[T]
 
-## Threads may share a `RwLock` when its value holds no counted buffer: its readers read it at once.
+## Threads may share a [`RwLock`] when its value holds no counted buffer: its readers read it at once.
 impl[T < Send & Sync] Send for RwLock[T]
 
 impl[T < Send & Sync] Sync for RwLock[T]
@@ -1105,7 +1441,11 @@ impl[T] RwLock[T]:
     pub fn new(value: T) -> RwLock[T]:
         RwLock::[T] { state: u32(0), sleepers: u32(0), writers: u32(0), value: value }
 
-    ## Waits until no thread writes, then calls `body` with the value and returns its result; other readers run at the same time.
+    ## Waits until no thread writes, then calls `body` with the value and returns its result.
+    ##
+    ## Other readers run at the same time.
+    ##
+    ##
     @inline(.Always)
     pub fn read[R](&self, body: fn(&T) -> R) -> R:
         at := address_of(&self.state)
@@ -1134,6 +1474,8 @@ impl[T] RwLock[T]:
         result
 
     ## Waits until no thread reads or writes, then calls `body` with the value and returns its result.
+    ##
+    ##
     @inline(.Always)
     pub fn write[R](&self, body: fn(&mut T) -> R) -> R:
         at := address_of(&self.state)
@@ -1156,11 +1498,15 @@ impl[T] RwLock[T]:
                 _ := atomic_notify(at, u32(0xffffffff))
         result
 
-    ## The value, with no lock: `&mut self` already rules out every other holder.
+    ## Returns the value with no lock, since `&mut self` rules out every other holder.
+    ##
+    ##
     pub fn get_mut(&mut self) -> &mut T:
         &mut self.value
 
-    ## The value, with no lock.
+    ## Returns the value with no lock.
+    ##
+    ##
     pub fn into_inner(self) -> T:
         self.value
 
