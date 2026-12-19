@@ -5,8 +5,11 @@
 ## building a path for a remote host. It offers the same operations as the
 ## methods of [`Path`], as functions that take the path first, and always applies
 ## the POSIX rules: `/` separates components and only a leading `/` makes a
-## path absolute. For paths of the machine the program runs on, use `Path` and
+## path absolute. For paths of the machine the program runs on, use [`Path`] and
 ## its methods.
+##
+## Most code needs `Path.join`, `Path.parent` and `Path.extension`, which
+## behave as in `std.path` but always with `/` rules.
 ##
 ## # Examples
 ##
@@ -19,13 +22,6 @@
 ## assert_equal(posix.file_name(remote), .Some("today.log"))
 ## assert_equal(posix.relative_to(Path("/var/log/app/today.log"), Path("/var/log")), .Some(Path("app/today.log")))
 ## ```
-##
-## # Where to start
-##
-## - **Build a path:** `join`, [`with_file_name`], `with_extension`, [`add_extension`].
-## - **Take a path apart:** `parent`, `file_name`, `file_stem`, `extension`, [`components`], [`ancestors`].
-## - **Tidy and compare:** `normalize`, `strip_prefix`, `relative_to`, [`starts_with`], [`ends_with`].
-## - **Patterns:** [`matches`].
 
 # Pure POSIX paths: re-export the one private implementation.
 pub use std.path_posix_internal.{

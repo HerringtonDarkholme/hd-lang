@@ -7,7 +7,10 @@
 ## and always applies the Windows rules: both `\` and `/` separate components,
 ## a drive such as `C:` or a share such as `\\server\share` starts the path,
 ## and a path is absolute only with a drive and a root. For paths of the
-## machine the program runs on, use `Path` and its methods.
+## machine the program runs on, use [`Path`] and its methods.
+##
+## Most code needs `Path.join`, `Path.parent` and `Path.extension`, which
+## behave as in `std.path` but always with Windows rules.
 ##
 ## # Examples
 ##
@@ -21,13 +24,6 @@
 ## assert(windows.is_absolute(file))
 ## assert(!windows.is_absolute(Path("C:notes.txt")))
 ## ```
-##
-## # Where to start
-##
-## - **Build a path:** `join`, [`with_file_name`], `with_extension`, [`add_extension`].
-## - **Take a path apart:** `parent`, `file_name`, `file_stem`, `extension`, [`components`], [`ancestors`].
-## - **Tidy and compare:** `normalize`, `strip_prefix`, `relative_to`, [`starts_with`], [`ends_with`].
-## - **Patterns:** [`matches`].
 
 # Pure WINDOWS paths: re-export the one private implementation.
 pub use std.path_windows_internal.{

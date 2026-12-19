@@ -4,10 +4,14 @@
 ## Use `std.path` when a program builds a path from pieces, picks out the file
 ## name or extension, or turns an absolute path into a relative one. A [`Path`]
 ## is plain text with these operations on it, so none of them check that the
-## file exists. To read, write or list the file itself, pass the `Path` to
+## file exists. To read, write or list the file itself, pass the [`Path`] to
 ## `std.fs`. The operations follow the rules of the system the program runs on:
 ## `/` on Linux and macOS, `\` and drive letters on Windows. To handle one
 ## system's paths on any machine, use `std.path.posix` or `std.path.windows`.
+##
+## Most programs build a path with [`Path.join`] and take it apart with
+## [`Path.parent`], [`Path.file_name`] and [`Path.extension`]. Use `std.path.posix`
+## or `std.path.windows` to handle the other system's paths.
 ##
 ## # Examples
 ##
@@ -23,15 +27,6 @@
 ## assert_equal(Path("data/./raw/../report.csv").normalize(), Path("data/report.csv"))
 ## assert_equal(Path("/srv/app/logs/a.log").relative_to(Path("/srv/app")), .Some(Path("logs/a.log")))
 ## ```
-##
-## # Where to start
-##
-## - **Build a path:** [`Path.join`], [`Path.with_file_name`], [`Path.with_extension`], [`Path.add_extension`].
-## - **Take a path apart:** [`Path.parent`], [`Path.file_name`], [`Path.file_stem`], [`Path.extension`], [`Path.components`], [`Path.ancestors`].
-## - **Tidy and compare:** [`Path.normalize`], [`Path.strip_prefix`], [`Path.relative_to`], [`Path.starts_with`], [`Path.ends_with`].
-## - **Match patterns:** [`Path.matches`]. To search the disk, use `std.fs.glob`.
-## - **Absolute paths:** [`Path.is_absolute`], and [`absolute`] to resolve against the working directory.
-## - **Another system's paths:** `std.path.posix` and `std.path.windows`.
 
 # std.path: `Path`, a newtype over the text of a file system path
 # (spec/std/path.md).
