@@ -217,6 +217,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## Returns a reference to the value for `key`, or `.None` when the key is
     ## absent.
     ##
+    ## Takes O(1) time on average.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -236,6 +238,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
 
     ## Returns a mutable reference to the value for `key`, or `.None` when the
     ## key is absent.
+    ##
+    ## Takes O(1) time on average.
     ##
     ## Use it to change a value in place without replacing the entry.
     ##
@@ -327,6 +331,9 @@ impl[K < Eq & Hash, V] Map[K, V]:
         MapValues { entries: self.iter() }
 
     ## Makes room for `additional` more entries, so adding that many does not regrow the map.
+    ##
+    ## Call it before a bulk insert of known size to avoid rehashing along the
+    ## way.
     pub fn reserve(&mut self, additional: usize) -> void:
         minimum := collection_capacity_sum(self.size, additional)
         if additional <= self.entry_capacity - self.used:
@@ -335,6 +342,9 @@ impl[K < Eq & Hash, V] Map[K, V]:
         self.rehash(Map::[K, V].with_capacity_seeded(capacity, self.seed))
 
     ## Keeps the entries for which `keep` is true and removes the rest.
+    ##
+    ## Takes O(n) time. Entries are
+    ## visited in insertion order.
     ##
     ## `keep` gets the key and a mutable reference to the value, so it can
     ## change values while it filters.
@@ -368,6 +378,9 @@ impl[K < Eq & Hash, V] Map[K, V]:
 
     ## Adds every `(key, value)` pair of `other`; a later pair replaces an
     ## earlier one with the same key.
+    ##
+    ## Takes O(m) time on average for `m` incoming pairs. A pair whose key
+    ## already exists replaces the stored value.
     ##
     ## `other` can be another map, which is moved in, or a list of pairs.
     ##
@@ -467,6 +480,10 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## Stores `value` under `key` and returns the value it replaced, or `.None`
     ## for a new key.
     ##
+    ## Takes O(1) time on average. When the key already exists, the old value
+    ## is replaced and returned, and the key keeps its original place in the
+    ## iteration order.
+    ##
     ## The returned value must be used, so write `_ := m.insert(k, v)` when you
     ## do not need it. `m[key] = value` is the same without the result.
     ##
@@ -553,6 +570,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
 
     ## Tells whether the map has an entry for `key`.
     ##
+    ## Takes O(1) time on average.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -566,6 +585,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
 
     ## Removes the entry for `key` and returns its value, or `.None` when the
     ## key is absent.
+    ##
+    ## Takes O(1) time on average. The other entries keep their relative order.
     ##
     ## The returned value must be used, so write `_ := m.remove(&k)` to ignore
     ## it.
@@ -593,6 +614,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
                     .Deleted => panic("map found a deleted entry")
 
     ## Gives back unused room, so capacity is close to the number of entries.
+    ##
+    ## Takes O(n) time, because it rehashes every entry.
     pub fn shrink_to_fit(&mut self) -> void:
         room := Map::[K, V].with_capacity_seeded(self.size, self.seed)
         if room.entry_capacity < self.entry_capacity:
@@ -601,6 +624,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
 impl[K < Eq & Hash, V] Map[K, V]:
     ## Returns a reference to the value for `key`, or `.None` when the key is
     ## absent.
+    ##
+    ## Takes O(1) time on average, and the key is hashed once.
     ##
     ## Copy the value out with `.map(fn(value): *value)`.
     ##
@@ -624,6 +649,9 @@ impl[K < Clone & Eq & Hash, V < Clone] Map[K, V]:
     ## Returns a list of copies of the `(key, value)` pairs, in insertion
     ## order.
     ##
+    ## Takes O(n) time and clones every key and value. To only read, iterate
+    ## with `iter`.
+    ##
     ## Use it to sort or index the contents. To only loop, borrow the map with
     ## `for (key, value) in &m`.
     ##
@@ -645,6 +673,8 @@ impl[K < Clone & Eq & Hash, V < Clone] Map[K, V]:
 
 impl[K < Clone & Eq & Hash] Map[K, usize]:
     ## Returns the `n` entries with the largest counts, largest first.
+    ##
+    ## Takes O(n log n) time. Ties keep the map's insertion order.
     ##
     ## It is for a map of counts, such as the result of `counts`. Entries with
     ## equal counts keep the map's order.

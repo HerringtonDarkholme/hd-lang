@@ -29,12 +29,8 @@
 ##
 ## - **Make and grow:** `[...]`, `List::new()`, `push`, [`List.extend`], [`List.insert`], [`List.append`].
 ## - **Read:** `xs[i]`, `get`, [`List.first`], [`List.last`], [`List.len`], [`List.is_empty`], [`List.contains`], [`List.index_of`].
-## - **Remove:** [`List.pop`], [`List.remove`], [`List.truncate`], [`List.clear`], [`List.retain`], [`List.dedup`].
 ## - **Order:** [`List.sort`], [`List.sort_by`], [`List.sort_by_key`], [`List.sorted`], [`List.reverse`], [`List.reversed`].
 ## - **Transform:** [`List.map`], [`List.filter`], [`List.flat_map`], [`List.zip`], [`List.partition`], [`List.group_by`], [`List.unique`].
-## - **Search and summarize:** [`List.find`], [`List.position`], [`List.any`], [`List.all`], [`List.min`], [`List.max`], [`List.sum`], [`List.binary_search`].
-## - **Pieces:** [`List.slice`], [`List.take`], [`List.windows`], [`List.chunks`], [`List.join`].
-## - **Count items:** [`counts`], which gives a `Map`.
 
 use std.meta.inline
 pub use std.rt.{collection_capacity_sum}
@@ -273,6 +269,9 @@ impl[T] List[T]:
 
     ## Adds every item of `other` at the end of the list, in order.
     ##
+    ## Takes O(m) time for `m` incoming elements, plus any regrowth. Reserve
+    ## with `with_capacity` when the final size is known.
+    ##
     ## `other` can be another list, which is moved in, or any iterable. Use it
     ## to combine lists. To keep `other`, pass a clone or use `+` on copies.
     ##
@@ -293,6 +292,8 @@ impl[T] List[T]:
                 .None => break
 
     ## Reverses the order of the elements in place.
+    ##
+    ## Takes O(n) time and no extra space.
     ##
     ## It returns nothing; use [`List.reversed`] for a reversed copy.
     ##
@@ -541,6 +542,9 @@ impl[T] List[T]:
 
     ## Adds `value` at the end of the list.
     ##
+    ## Takes O(1) amortized time: the list grows its storage geometrically, so
+    ## an occasional push copies the elements.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -558,6 +562,8 @@ impl[T] List[T]:
 
     ## Removes the last element and returns it, or returns `.None` for an empty
     ## list.
+    ##
+    ## Takes O(1) time.
     ##
     ## Together with [`List.push`] it makes the list a stack.
     ##
@@ -579,6 +585,9 @@ impl[T] List[T]:
 
     ## Inserts `value` so that it ends up at `index`, moving the later elements
     ## one place toward the end.
+    ##
+    ## Takes O(n) time, because every later element shifts by one. To add at
+    ## the end use `push`; for a queue, use `std.collections.Deque`.
     ##
     ## Inserting near the front of a long list is slow; consider a `Deque`.
     ##
@@ -613,6 +622,10 @@ impl[T] List[T]:
 
     ## Removes the element at `index` and returns it, moving the later elements
     ## one place toward the start.
+    ##
+    ## Takes O(n) time, because every later element shifts down. When order
+    ## does not matter you can instead overwrite the slot with the last element
+    ## and `pop`.
     ##
     ## To remove without keeping order, use [`List.swap_remove`], which is faster.
     ##
@@ -674,6 +687,10 @@ impl[T] List[T]:
     ## Keeps the first `len` elements and drops the rest; a larger `len` does
     ## nothing.
     ##
+    ## Takes O(n) time in the number of elements dropped. It never shrinks the
+    ## allocated storage, and does nothing when `len` is already at least the
+    ## list length.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -701,6 +718,9 @@ impl[T] List[T]:
 
     ## Keeps the elements for which `keep` is true, in order, and removes the
     ## rest.
+    ##
+    ## Takes O(n) time and keeps the relative order of the elements that stay.
+    ## The closure sees each element once, front to back.
     ##
     ## Use it to filter in place. [`List.filter`] returns a new list instead.
     ##
@@ -788,6 +808,9 @@ impl[T] List[T]:
 impl[T < Eq] List[T]:
     ## Tells whether some element equals `value`.
     ##
+    ## Takes O(n) time: it compares each element in turn. For many lookups,
+    ## build a `Set` first.
+    ##
     ## It checks each element in turn. For many lookups, use a [`Set`].
     ##
     ## # Examples
@@ -800,6 +823,9 @@ impl[T < Eq] List[T]:
         self.index_of(value).is_some()
 
     ## Returns the index of the first element equal to `value`, or `.None`.
+    ##
+    ## Takes O(n) time and returns the first match. For many lookups, build a
+    ## `Map` from value to position.
     ##
     ## # Examples
     ##
@@ -817,6 +843,10 @@ impl[T < Eq] List[T]:
 
     ## Removes elements equal to the one before them, keeping the first of each
     ## run.
+    ##
+    ## Takes O(n) time and removes only runs of equal neighbours, as `sort`
+    ## followed by `dedup` does for a full unique list. Use `unique` to keep
+    ## first occurrences without sorting.
     ##
     ## Only neighbors are compared, so sort first to remove all duplicates. Use
     ## [`List.unique`] to get the distinct elements of an unsorted list.
@@ -884,6 +914,9 @@ impl[T < Clone] List[T]:
     ## Returns a copy of the element at `index`, or `.None` when there is no
     ## such element.
     ##
+    ## Takes O(1) time. Unlike `xs[i]`, it returns `.None` for an index past
+    ## the end instead of panicking.
+    ##
     ## For elements that cannot be copied, use [`List.get_ref`].
     ##
     ## # Panics
@@ -904,6 +937,8 @@ impl[T < Clone] List[T]:
 
     ## Returns a copy of the first element, or `.None` for an empty list.
     ##
+    ## Takes O(1) time.
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -915,6 +950,8 @@ impl[T < Clone] List[T]:
         self.get(0)
 
     ## Returns a copy of the last element, or `.None` for an empty list.
+    ##
+    ## Takes O(1) time.
     ##
     ## # Examples
     ##
@@ -983,7 +1020,10 @@ impl[T < Ord] List[T]:
 
     ## Sorts the list in place, smallest first.
     ##
-    ## The sort is stable. It returns nothing; use [`List.sorted`] for a sorted copy.
+    ## Takes O(n log n) time. The sort is stable, so equal elements keep their
+    ## order.
+    ##
+    ## It returns nothing; use [`List.sorted`] for a sorted copy.
     ## Use [`List.sort_by`] or [`List.sort_by_key`] for another order.
     ##
     ## # Examples
@@ -1759,6 +1799,9 @@ impl[T < Clone & Ord] List[T]:
 
     ## Returns a sorted copy, smallest first.
     ##
+    ## Takes O(n log n) time and O(n) extra space, because it copies the list
+    ## first. Use `sort` to sort in place.
+    ##
     ## The original is unchanged. Use [`List.sort`] to sort in place.
     ##
     ## # Examples
@@ -1795,6 +1838,8 @@ impl[T < Clone & Eq & Hash] List[T]:
 impl[T < Display] List[T]:
     ## Joins the text of every element into one string, with `separator`
     ## between them.
+    ##
+    ## Takes O(total length) time and builds the result once.
     ##
     ## It works for any element that can be shown as text, such as strings and
     ## numbers. An empty list gives an empty string.
