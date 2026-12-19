@@ -27,7 +27,7 @@ interfaces and does not reach around them:
 ### 11.1 From TIR To A Running Program
 
 ```text
- ModuleFinish(m) ═══════════════════════════════════► [check entry, TIR sections]  per module
+ ModulePrep(m), finish stage ══════════════════════► [check entry, TIR sections]  per module
                                   │ generic TIR, per-item TIR hashes, dependency lists
  program root(s) ─────────────────┤  (entry, test registrations, REPL input)
                                   ▼
@@ -211,8 +211,11 @@ Panics run no suite: a panic is a trap
   like facts (see "The derivation's own `Structure`" below).
 - **The derivation's own `Structure`.** Each derivation sees
   a `Structure` for its target, generated as ordinary TIR in the target
-  module (`hd_check/src/structure.rs`): the bodies of `facts`, `name`,
-  `walk`, `describe` and `build`, plus one hidden method per handle. A
+  module (`hd_check/src/structure.rs`): the bodies of those of `facts`,
+  `name`, `walk`, `describe` and `build` that a checked instance calls,
+  plus the hidden handle methods they reach. Instances record the methods
+  they call, requests are joined per owner, and the bodies are generated
+  in declaration order, as rustc's collector reaches only what is used. A
   handle's body has kind `Handle`: emission gives it the facts getter's
   storage (globals plus a flag, without the panic label or the
   forbidden-context counter), so the handle is built on the first call

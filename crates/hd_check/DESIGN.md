@@ -63,8 +63,8 @@ names, scopes or the checker to reconstruct a choice.
 
 ### 1.2 Inputs
 
-All inputs are frozen before a module's bodies are checked. The `Body(m)`
-task builds one `BodyCx` (`hd_check::body`) and checks every body of the
+All inputs are frozen before a module's bodies are checked. The body
+stage of `ModulePrep(m)` builds one `BodyCx` (`hd_check::body`) and checks every body of the
 module through it:
 
 | `BodyCx` field | Used for |
@@ -125,9 +125,9 @@ after its arms; and a loop's cursor holds its loan only into an
 iteration that can follow, so a return, a break of that loop or a
 never-returning call ends it.
 
-`Body(m)` gathers the module's bodies, its diagnostics, its derived
+The body stage gathers the module's bodies, its diagnostics, its derived
 methods, the inferred results and rows (section 9), the init summary
-(section 8.4) and debug references. `ModuleFinish(m)` writes them into
+(section 8.4) and debug references. The finish stage writes them into
 the module's `check` entry. A module with errors keeps no TIR and an
 empty init summary.
 
@@ -342,11 +342,13 @@ pub fn normalize_concrete(pool: Types<'_>, impls: Impls<'_>, t: Ty) -> Ty; // co
 
 ### 1.7 Body Tasks And The Exactly-Once Rule
 
-| Phase | Task | Work |
+One `ModulePrep(m)` task runs these stages in order.
+
+| Phase | Stage | Work |
 | --- | --- | --- |
-| prep | `ModulePrep(m)` | lowers the module's items; on a `check` hit, reads the entry and stops |
-| M1 and M2 | `Body(m)`, one task per module | registers the private callables with an omitted result or row; checks the top-level statements; M1's sweep checks the registered bodies (section 9); then every other body in source order: functions and methods, impl members, derive instances, `@error` bodies, test bodies, defaults and facts |
-| M3 | `ModuleFinish(m)` | writes the inferred results and rows into the items, sorts and encodes diagnostics, writes TIR and the init summary |
+| prep | prep | lowers the module's items; on a `check` hit, reads the entry and stops |
+| M1 and M2 | body | registers the private callables with an omitted result or row; checks the top-level statements; M1's sweep checks the registered bodies (section 9); then every other body in source order: functions and methods, impl members, derive instances, `@error` bodies, test bodies, defaults and facts |
+| M3 | finish | writes the inferred results and rows into the items, sorts and encodes diagnostics, writes TIR and the init summary |
 
 Modules run in parallel. Inside a module, omitted-result and row
 inference runs serially first. `Run::bodies_in_parallel` checks eligible
@@ -355,7 +357,7 @@ results in source order. After the first error, checking continues in
 source order without parallel batches.
 
 **Rule TC-4. Each body is checked exactly once per run.** A body checked
-in M1 for its result type is not checked again: `Body(m)` takes its
+in M1 for its result type is not checked again: the body stage takes its
 result (`results::take`). Rows never cause a recheck. Literal widths
 never cause a statement recheck (section 3.6). The repeated work is a
 speculative trial (section 3.5), which is rolled back. A generic local
@@ -1540,7 +1542,7 @@ Other limits:
 ## 12. Determinism And Parallelism
 
 **Rule TC-9. No shared mutable checker state.** A module's bodies share
-one `BodyCx`, owned by the `Body(m)` task. A body writes only:
+one `BodyCx`, owned by the module's `ModulePrep(m)` task. A body writes only:
 
 - its own `Ck` and local pool, and the `BodyCx`'s per-module cells
   (M1 registry, init facts, debug references);
@@ -2457,7 +2459,7 @@ binding-constrained parameters the same way.
 | supertraits of an impl | the solver, under the impl's environment | `HeaderCheck(F)` | `missing-supertrait-implementation` |
 | overlap between impls | heads of one trait across the program graph | `Coherence` task | `overlapping-impl` |
 | duplicate inherent members | inherent heads of one type, in its module | unit interface | `duplicate-inherent-member` |
-| a written impl missing trait methods or binding an undeclared associated type | the impl and its trait | `Body(m)` | `missing-trait-method`, `extra-trait-member` |
+| a written impl missing trait methods or binding an undeclared associated type | the impl and its trait | body stage | `missing-trait-method`, `extra-trait-member` |
 
 Only the header checks need goals. Everything else is a function of
 heads, so it runs before any body and caches with the interface.

@@ -11,17 +11,20 @@ file keeps the summary of body checking and the TIR definition.
 
 ### 4.13 Body Checking
 
-#### 4.13.1 Task Structure Per Module
+#### 4.13.1 Stages Per Module
 
-| Phase | Task | Serial or parallel | Work |
+One `ModulePrep(m)` task runs three stages in order; Body and Finish
+run only on a cache miss.
+
+| Phase | Stage | Serial or parallel | Work |
 | --- | --- | --- | --- |
 | M1 | `ModulePrep(m)` | serial within the module | full parse if needed; module scope; lower private headers; the module's local impl tables |
-| M2 | `Body(m)` | parallel across modules; inside a module, bodies run as one batched parallel iterator ([crates/hd_sched/DESIGN.md](../hd_sched/DESIGN.md#62-executors) granularity rule) | infer omitted private results and rows, then check each body against frozen tables |
-| M3 | `ModuleFinish(m)` | serial within the module | write the init summary, sort diagnostics, write the `check` entry |
+| M2 | Body | parallel across modules; inside a module, bodies run as one batched parallel iterator ([crates/hd_sched/DESIGN.md](../hd_sched/DESIGN.md#62-executors) granularity rule) | infer omitted private results and rows, then check each body against frozen tables |
+| M3 | Finish | serial within the module | write the init summary, sort diagnostics, write the `check` entry |
 
 Result and row inference runs at the start of
-`Body(m)`, serially, and it checks every private callable that omits its
-result type or row. On a pool thread, `Body(m)` checks the other function
+the body stage, serially, and it checks every private callable that omits its
+result type or row. On a pool thread, the body stage checks the other function
 bodies in batches (`bodies_in_parallel` in `crates/hd_driver/src/lib.rs`).
 Each batch has a context forked from the module's (`hd_check::fork`),
 and what each body adds folds back in source order.
@@ -34,7 +37,7 @@ row, so M1 checks them on one core.
 
 **Each body is checked exactly once per run** (crates/hd_check/DESIGN.md
 (type checking) rule TC-4). A body checked early for its result type or
-row is final; `Body(m)` takes it at its source position instead of
+row is final; the body stage takes it at its source position instead of
 checking it again. The module's top-level statements are checked first,
 because unannotated top-level bindings get their types there
 ([crates/hd_check/DESIGN.md (type checking) §1.7](../hd_check/DESIGN.md#17-body-tasks-and-the-exactly-once-rule)).
@@ -92,7 +95,7 @@ records checked supertrait suppliers without changing row inference.
   edges it visits, not every waiting row. Then the
   deferred checks whose callees are solved run, `missing-requirement` at
   the call. The sweep checks every registered body, so every row is
-  solved before `Body(m)` reads one.
+  solved before the body stage reads one.
 - **Termination.** The solve only adds keys, and keys come from a finite
   set unless a generic member calls itself at a growing argument
   (`g[T]` calling `g[List[T]]`). A key nested past depth 32 is not added
@@ -337,7 +340,7 @@ ranges, `Option` and tuples (`crates/hd_check/src/pat.rs`).
   module that derives one of its templates.
 - **The instantiated-template check at each opt-in.** Every `@derive(X)`
   and every derivation block re-checks `X`'s template methods once more,
-  in the target's `Body` task after ordinary checking passes, in the
+  in the target's body stage after ordinary checking passes, in the
   template module's scope with the opt-in's parameters and bounds in the
   environment
   ([`annot.template.checked`](../../spec/lang/14-annotations.md#r-annot.template.checked)).
@@ -390,7 +393,7 @@ ranges, `Option` and tuples (`crates/hd_check/src/pat.rs`).
   ([crates/hd_mono/DESIGN.md §12.3](../hd_mono/DESIGN.md#123-facts-defaults-derives-and-tests)).
 - **Test overlay.** The `tests:` block and the doc tests of module `m` are
   checked under `hd check --tests` and `hd test` by the module's
-  test-role `ModulePrep(m)`, `Body(m)` and `ModuleFinish(m)` tasks
+  test-role `ModulePrep(m)` task
   ([crates/hd_sched/DESIGN.md §6.1](../hd_sched/DESIGN.md#61-tasks)).
   Their uses make no unit edge, so the test role's `ModulePrep(m)`
   waits for the interfaces they use; the result is cached as

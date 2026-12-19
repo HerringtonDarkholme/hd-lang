@@ -790,7 +790,7 @@ shims of the parts that have their own. A heap object's release glue
   block whose descriptor names no glue (a string's bytes, a box of
   numbers) is freed in `rt:release_ref` itself, with no drain call; in
   an acyclic module a known address's count is inline there too, with
-  no call of std's `release_known` (#3216).
+  no call of std's `release_known`.
 - **Which values count.** `hd_layout::counted` says whether counting a
   value of a type does anything: a counted address in it, through inline
   structs, tuples and enum payloads, or a `Drop` hook. Its shims retain
@@ -2285,9 +2285,9 @@ references, and open values.
   count views read the same sites, and never past a runtime helper.
   After the link's passes a `Drop` hook with nothing to do, such as
   `List[f64]`'s, is such a leaf, its value's release shim a forwarder,
-  and `rt.cycle.hold_room` a constant (#3216). A function marked
+  and `rt.cycle.hold_room` a constant. A function marked
   `@inline(.Never)` or `@cold` keeps its calls (`annot.inline.never`).
-  Measured on `.cwasm` (#3216): a small `List[f64]` built and dropped
+  Measured on `.cwasm`: a small `List[f64]` built and dropped
   per iteration 1.22x, a pixel list 1.21x; every one of the 103 programs
   that changed shrank. The TIR inliner runs before the backend writes its helpers'
   calls into std (`std.rt.alloc.metadata` from `rt:alloc_class` and the

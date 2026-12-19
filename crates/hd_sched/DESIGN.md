@@ -10,7 +10,7 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 pub enum TaskKind {                         // payloads: dense run IDs (file, unit, module, slot)
     Skim(u32), Parse(u32), UnitGraph,
     UnitIface(u32), HeaderCheck(u32),
-    ModulePrep(u32), Body(u32), ModuleFinish(u32),
+    ModulePrep(u32),                        // prep, then on a miss the Body and Finish stages
     Coherence, InitOrder(u32), PackageResult,
     Ext(ExtTask),                           // Collect, Link
 }
@@ -55,8 +55,7 @@ owns what each task does.
   impl supertraits and supertrait bindings, derived newtype bases and
   delegation targets, and reports F's use diagnostics. Nothing in
   body checking waits for it: a module's `ModulePrep` notes whether a
-  use of the module reports an error, which is what its `Body` and
-  `ModuleFinish` ask.
+  use of the module reports an error, which is what its body and finish stages ask.
   `PackageResult` waits for it, and `Collect` is created only after
   `PackageResult`, so no program is built over an unchecked header. (The
   design had each `Collect` wait for the `HeaderCheck`s of the units its
@@ -77,8 +76,7 @@ owns what each task does.
     task, so universes add no edge: through the `UnitIface` chain, or
     in the test role through `ModulePrep(m)`'s edges to the interfaces
     of the units its `tests:` block uses, whose own chains cover the rest.
-- **Test-role checks.** A test run uses the ordinary `ModulePrep`,
-  `Body` and `ModuleFinish` tasks with role `test` for the root
+- **Test-role checks.** A test run uses the ordinary `ModulePrep` task with role `test` for the root
   package's modules. A module's closure is `Run::module_closure(m)`,
   walked from the module graph's units when a task asks: `closure(m)` in the
   ordinary role, and in the test role `test_closure(m)`, its unit's
@@ -95,8 +93,7 @@ owns what each task does.
   deep hashes it names are known, so "compute key, look up, skip or run"
   is the first step of each `UnitIface`, `HeaderCheck` and
   `ModulePrep` task. `ModulePrep(m)` computes `check_key(m)` from the
-  closure's deep hashes and the module's source, and creates `Body(m)`
-  and `ModuleFinish(m)` only on a miss.
+  closure's deep hashes and the module's source, and runs the body and finish stages, in the same task, only on a miss.
 - **Parsing is on demand.** Outside `hd check`, no `Parse` task is
   created. The task that misses parses the file it reads through a
   per-run slot, so a file parsed once in a run is not parsed again.
@@ -161,7 +158,7 @@ became ready; the driver reports a nonzero count as an internal error.
   else the number of cores, at most 8.
 - **Granularity: items are the logical unit, not the scheduling unit.**
   The task graph is per module, never one node per item: a module's
-  bodies are one `Body` task. Inside it, a large module's bodies run as
+  bodies are the body stage of one `ModulePrep` task. Inside it, a large module's bodies run as
   one batched parallel iterator on the task's pool (`par_map`), and a
   small module's run in order. One task per
   body would pay about 1 µs of spawn and completion work on bodies that

@@ -30,10 +30,9 @@ Part of the [compiler design](ARCHITECTURE.md).
                                           │ frozen interfaces + impl tables
               ┌───────────────────────────┼──────────────────────────────┐
      HeaderCheck(F) ═► [row: hdr]     ModulePrep(m)              Coherence ═► [graph: coh]
-                                          │
-                                   Body(m): every body of the module
-                                          │
-                                   ModuleFinish(m) ═══════════════════► [check entry]
+                                          │ on a miss, in the same task:
+                                          │ Body (every body), then Finish
+                                          ═══════════════════════════► [check entry]
                                           │
                                    PackageResult ──► InitOrder(F) ═► [graph: init]
                                           │
