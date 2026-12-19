@@ -306,6 +306,19 @@ impl CacheStore for RecentRun<'_> {
     }
 }
 
+/// A key stays readable after publication. Its queued bit belongs to
+/// this batch only, so another put after a flush schedules it again.
+struct DeferredEntry {
+    bytes: Arc<[u8]>,
+    queued: bool,
+}
+
+#[derive(Default)]
+struct Waiting {
+    entries: HashMap<(EntryKind, Hash128), DeferredEntry>,
+    order: Vec<(EntryKind, Hash128)>,
+}
+
 /// A command's store that prints, then publishes (§5.4): writes wait in
 /// memory until [`DeferredStore::publish`] or the drop, so a command
 /// prints its diagnostics before any entry reaches the inner store.
@@ -313,7 +326,7 @@ impl CacheStore for RecentRun<'_> {
 /// publishes. A run killed before it publishes loses only those entries.
 pub struct DeferredStore<S: CacheStore> {
     inner: S,
-    waiting: MemoryStore,
+    waiting: Mutex<Waiting>,
 }
 
 impl<S: CacheStore> DeferredStore<S> {
@@ -321,18 +334,41 @@ impl<S: CacheStore> DeferredStore<S> {
     pub fn new(inner: S) -> Self {
         Self {
             inner,
-            waiting: MemoryStore::default(),
+            waiting: Mutex::default(),
         }
     }
 
-    /// Writes the waiting entries to the inner store, in write order.
+    fn waiting(&self) -> std::sync::MutexGuard<'_, Waiting> {
+        self.waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn cached(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+        self.waiting()
+            .entries
+            .get(&(kind, *key))
+            .map(|entry| Arc::clone(&entry.bytes))
+    }
+
+    /// Publish the latest bytes once per key, in first-write order.
+    /// Snapshot the batch under the same lock as put, then release it
+    /// before entering the inner store, which may wait for another run.
     pub fn publish(&self) {
-        let entries = self
-            .waiting
-            .drain_new()
-            .into_iter()
-            .filter_map(|(kind, key)| self.waiting.get(kind, &key).map(|bytes| (kind, key, bytes)))
-            .collect::<Vec<_>>();
+        let entries = {
+            let mut waiting = self.waiting();
+            // cost: one lookup per distinct pending key. No scan of
+            // previous batches when a contested miss forces a flush.
+            std::mem::take(&mut waiting.order)
+                .into_iter()
+                .map(|(kind, key)| {
+                    // ruled out: put queues only installed entries and never removes them.
+                    let entry = waiting.entries.get_mut(&(kind, key)).expect("queued entry");
+                    entry.queued = false;
+                    (kind, key, Arc::clone(&entry.bytes))
+                })
+                .collect::<Vec<_>>()
+        };
         self.inner.put_many(&entries);
     }
 
@@ -366,7 +402,7 @@ impl<S: CacheStore> Drop for DeferredStore<S> {
 
 impl<S: CacheStore> CacheStore for DeferredStore<S> {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        if let Some(bytes) = self.waiting.get(kind, key) {
+        if let Some(bytes) = self.cached(kind, key) {
             return Some(bytes);
         }
         let found = self.inner.get(kind, key);
@@ -377,7 +413,7 @@ impl<S: CacheStore> CacheStore for DeferredStore<S> {
         found
     }
     fn get_claimed(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        if let Some(bytes) = self.waiting.get(kind, key) {
+        if let Some(bytes) = self.cached(kind, key) {
             return Some(bytes);
         }
         let found = self.inner.get_claimed(kind, key);
@@ -391,7 +427,7 @@ impl<S: CacheStore> CacheStore for DeferredStore<S> {
     /// claim until [`Self::publish`] (the trait's rule); only an unput
     /// miss's claim ends here.
     fn abandon(&self, kind: EntryKind, key: &Hash128) {
-        if self.waiting.get(kind, key).is_none() {
+        if !self.waiting().entries.contains_key(&(kind, *key)) {
             self.inner.abandon(kind, key);
         }
     }
@@ -403,13 +439,29 @@ impl<S: CacheStore> CacheStore for DeferredStore<S> {
     /// this command and find what it keys (an interface's read list goes
     /// after the interface).
     fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
-        self.waiting.put(kind, key, bytes);
+        // Like RocksDB's indexed write batch, replace an existing
+        // value without adding a second position in the batch.
+        let entry = DeferredEntry {
+            bytes: Arc::from(bytes),
+            queued: true,
+        };
+        let id = (kind, *key);
+        {
+            let mut waiting = self.waiting();
+            if !waiting
+                .entries
+                .insert(id, entry)
+                .is_some_and(|old| old.queued)
+            {
+                waiting.order.push(id);
+            }
+        }
         if self.inner.wanted(kind, key) {
             self.publish();
         }
     }
     fn touch(&self, kind: EntryKind, key: &Hash128) {
-        if self.waiting.get(kind, key).is_none() {
+        if !self.waiting().entries.contains_key(&(kind, *key)) {
             self.inner.touch(kind, key);
         }
     }
@@ -621,6 +673,33 @@ mod tests {
         fn touch(&self, kind: EntryKind, key: &Hash128) {
             self.0.touch(kind, key);
         }
+    }
+
+    #[test]
+    fn deferred_store_publishes_only_the_last_bytes_in_first_write_order() {
+        let inner = MemoryStore::default();
+        let store = DeferredStore::new(Shared(&inner));
+        let key = Hash128(1);
+        store.put(EntryKind::Graph, &key, b"first");
+        store.put(EntryKind::Check, &key, b"other kind");
+        store.put(EntryKind::Graph, &key, b"second");
+        store.put(EntryKind::Graph, &key, b"last");
+        store.publish();
+        assert_eq!(
+            inner.drain_new(),
+            [(EntryKind::Graph, key), (EntryKind::Check, key)]
+        );
+        assert_eq!(
+            inner.get(EntryKind::Graph, &key).as_deref(),
+            Some(&b"last"[..])
+        );
+        store.put(EntryKind::Graph, &key, b"next");
+        store.publish();
+        assert_eq!(inner.drain_new(), [(EntryKind::Graph, key)]);
+        assert_eq!(
+            inner.get(EntryKind::Graph, &key).as_deref(),
+            Some(&b"next"[..])
+        );
     }
 
     #[test]
