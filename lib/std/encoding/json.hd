@@ -1,14 +1,16 @@
 ## Read and write JSON text.
 ##
 ## Use `std.encoding.json` to turn JSON from a file, a network message or a
-## config into your own types, and your types back into JSON. Mark a
-## struct with `@derive(Serialize, Deserialize)`, then call `decode::[T](text)`
-## and `encode(value)`; lists, maps, numbers, strings and options work as they
-## are. A missing field, a wrong type or malformed text comes back as
-## a `JsonError` that says where. When you do not know the shape in advance,
-## use `parse` to get a `Json` value you can look into with `get`, `at` and
-## `pointer`. For JSON from a file or socket, call `decode` on the text read
-## with `std.fs.read_text`, or read a stream of values with `decode_stream`.
+## config into your own types, and your types back into JSON. Mark a struct
+## with `@derive(Serialize, Deserialize)`, then call `decode::[T](text)` and
+## `encode(value)`; lists, maps, numbers, strings and options work as they are.
+## A missing field, a wrong type or malformed text comes back as a [`JsonError`]
+## that says where. When you do not know the shape in advance, use [`parse`] to
+## get a [`Json`] value you can look into with `get`, [`Json.at`] and [`Json.pointer`]. For
+## JSON from a file or socket, call [`decode`] on the text read with
+## `std.fs.read_text`, or read a stream of values with [`decode_stream`].
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.{JsonError, decode, encode, parse}
@@ -27,13 +29,14 @@
 ## assert_equal(doc.pointer("/items/0/id").and_then(fn(id): id.as_i64()), .Some(7))
 ## ```
 ##
-## Where to start:
+## # Where to start
+##
 ## - **JSON to your type:** `decode`.
-## - **Your type to JSON:** `encode`, or `encode_pretty` for people to read.
-## - **Unknown shape:** `parse`, then `Json.get`, `Json.at`, `Json.pointer`.
-## - **Build JSON by hand:** `Json` and `JsonObject`.
+## - **Your type to JSON:** [`encode`], or [`encode_pretty`] for people to read.
+## - **Unknown shape:** `parse`, then [`Json.get`], `Json.at`, `Json.pointer`.
+## - **Build JSON by hand:** `Json` and [`JsonObject`].
 ## - **Many values in one source:** `decode_stream`.
-## - **Errors:** `JsonError` for reading, `JsonWriteError` for writing.
+## - **Errors:** `JsonError` for reading, [`JsonWriteError`] for writing.
 
 # std.encoding.json: the untyped JSON value, its parser, and its writers, and
 # typed JSON over the `std.encoding` opt-in: `to_json`, `from_json`,
@@ -90,13 +93,16 @@ fn enum_tagging(facts: &Facts) -> EnumTagging?:
 
 # One JSON value (r-std-json.value.decl). An object keeps its members in
 # insertion order (r-std-json.object.order).
-## A JSON value of any shape: `Null`, `Bool`, `Number`, `Text`, `Array` or `Object`.
+## A JSON value of any shape: `Null`, `Bool`, [`Number`], `Text`, `Array` or
+## `Object`.
 ##
-## Use it when the structure of the JSON is not fixed, or when you build JSON by
-## hand. When the shape is known, decode into your own struct with `decode`
-## instead. `parse` gives a `Json`; look inside with `get`, `at`, `pointer` and
-## the `as_` methods, which return `.None` for the wrong kind. Printing it gives
-## compact JSON text.
+## Use it when the structure of the JSON is not fixed, or when you build JSON
+## by hand. When the shape is known, decode into your own struct with [`decode`]
+## instead. [`parse`] gives a `Json`; look inside with `get`, [`Json.at`], [`Json.pointer`] and
+## the `as_` methods, which return `.None` for the wrong kind. Printing it
+## gives compact JSON text.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.parse
@@ -136,9 +142,11 @@ struct ObjectIndex:
 
 ## The members of a JSON object, in the order they were added.
 ##
-## Use it to build an `Object` value by hand. Setting a key that exists replaces
-## its value and keeps its place. To read from an object you got from `parse`,
-## `Json.get` is shorter.
+## Use it to build an `Object` value by hand. Setting a key that exists
+## replaces its value and keeps its place. To read from an object you got from
+## [`parse`], [`Json.get`] is shorter.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.{Json, JsonObject, Number}
@@ -169,7 +177,10 @@ impl JsonObject:
     pub fn is_empty(&self) -> bool:
         self.len() == 0
 
-    ## Returns the value stored under `key`, or `.None` when the object has no such key.
+    ## Returns the value stored under `key`, or `.None` when the object has no
+    ## such key.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.{Json, JsonObject}
@@ -190,8 +201,10 @@ impl JsonObject:
 
     ## Stores `value` under `key`.
     ##
-    ## A new key goes at the end. An existing key keeps its place and gets the new
-    ## value.
+    ## A new key goes at the end. An existing key keeps its place and gets the
+    ## new value.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.{Json, JsonObject}
@@ -219,9 +232,12 @@ impl JsonObject:
                     if at >= 8:
                         self.index_dense()
 
-    ## Removes the member named `key` and returns its value, or returns `.None` when there is none.
+    ## Removes the member named `key` and returns its value, or returns `.None`
+    ## when there is none.
     ##
     ## The other members keep their order.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.{Json, JsonObject}
@@ -352,6 +368,8 @@ impl JsonObject:
 
     ## Returns the member names in the order they were added.
     ##
+    ## # Examples
+    ##
     ## ```hd
     ## use std.encoding.json.{Json, JsonObject}
     ##
@@ -418,8 +436,10 @@ enum NumberRepr:
 ##
 ## Integers in the `i64` or `u64` range keep every digit, which an `f64` would
 ## not for large ids. Every other number is held as an `f64`. Read it with
-## `as_i64`, `as_u64` or `as_f64`, and build one with `from_i64`, `from_u64` or
-## `from_f64`.
+## `as_i64`, `as_u64` or `as_f64`, and build one with [`Number.from_i64`], [`Number.from_u64`] or
+## [`Number.from_f64`].
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.Number
@@ -433,17 +453,20 @@ pub struct Number:
     repr: NumberRepr
 
 impl Number:
-    ## Returns the integer `value` as a `Number`.
+    ## Returns the integer `value` as a [`Number`].
     pub fn from_i64(value: i64) -> Number:
         if value < 0:
             return Number { repr: NumberRepr.Negative(value) }
         Number { repr: NumberRepr.NonNegative(u64(value)) }
 
-    ## Returns the integer `value` as a `Number`.
+    ## Returns the integer `value` as a [`Number`].
     pub fn from_u64(value: u64) -> Number:
         Number { repr: NumberRepr.NonNegative(value) }
 
-    ## Returns the float `value` as a `Number`, or `.None` for NaN or an infinity, which JSON cannot write.
+    ## Returns the float `value` as a [`Number`], or `.None` for NaN or an
+    ## infinity, which JSON cannot write.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.Number
@@ -489,9 +512,11 @@ impl Json:
     # JSON text with configurable indentation (r-std-json.value.pretty.indent-width).
     ## Returns the value as indented, multi-line JSON text for people to read.
     ##
-    ## Each array item and object member goes on its own line, indented by `indent`
-    ## spaces per level (two by default). To print a typed value this way, use
-    ## `encode_pretty`. Plain `to_string` gives compact text.
+    ## Each array item and object member goes on its own line, indented by
+    ## `indent` spaces per level (two by default). To print a typed value this
+    ## way, use [`encode_pretty`]. Plain `to_string` gives compact text.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.parse
@@ -505,9 +530,12 @@ impl Json:
         render::[PrettyLayout](self, &mut out, 0, indent)
         out.take_text()
 
-    ## Returns the member named `key` when the value is an `Object` that has one, or `.None` otherwise.
+    ## Returns the member named `key` when the value is an `Object` that has
+    ## one, or `.None` otherwise.
     ##
     ## Chain calls to go deeper; any step that does not match gives `.None`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.parse
@@ -521,7 +549,10 @@ impl Json:
             .Object(fields) => fields.get(key)
             _ => .None
 
-    ## Returns the item at `index` when the value is an `Array` long enough, or `.None` otherwise.
+    ## Returns the item at `index` when the value is an `Array` long enough, or
+    ## `.None` otherwise.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.parse
@@ -555,9 +586,13 @@ impl Json:
             .Null => true
             _ => false
 
-    ## Returns a `Number` that is a whole number in the `i64` range, or `.None` otherwise.
+    ## Returns a [`Number`] that is a whole number in the `i64` range, or `.None`
+    ## otherwise.
     ##
-    ## A float gives `.None` even when it looks whole, so `1.0` is not an integer.
+    ## A float gives `.None` even when it looks whole, so `1.0` is not an
+    ## integer.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.parse
@@ -571,13 +606,15 @@ impl Json:
             .Number(value) => value.as_i64()
             _ => .None
 
-    ## Returns a `Number` that is a whole number from zero up in the `u64` range, or `.None` otherwise.
+    ## Returns a [`Number`] that is a whole number from zero up in the `u64` range, or `.None` otherwise.
     pub fn as_u64(&self) -> u64?:
         match self:
             .Number(value) => value.as_u64()
             _ => .None
 
-    ## Returns any `Number` as an `f64`, or `.None` for another kind.
+    ## Returns any [`Number`] as an `f64`, or `.None` for another kind.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.parse
@@ -594,10 +631,13 @@ impl Json:
     # and a token for each step (r-std-json.pointer.syntax). A token is cut
     # at the next `/` and decoded at once; `/` and `~` are ASCII, so every
     # cut is on a scalar boundary.
-    ## Returns the value at a JSON Pointer such as `/db/pool/0`, or `.None` when nothing is there.
+    ## Returns the value at a JSON Pointer such as `/db/pool/0`, or `.None`
+    ## when nothing is there.
     ##
-    ## Each `/`-separated part names an object key or an array index. An empty path
-    ## is the whole value.
+    ## Each `/`-separated part names an object key or an array index. An empty
+    ## path is the whole value.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.json.parse
@@ -919,11 +959,13 @@ fn duplicate_field_message(path: string) -> string:
 ##
 ## Malformed text gives a parse error with the byte position: `UnexpectedEnd`,
 ## `UnexpectedCharacter`, `InvalidEscape`, `LoneSurrogate`, `ControlCharacter`,
-## `NumberOutOfRange` or `NestingTooDeep` (arrays and objects nested deeper than
-## 128 levels). Text that is valid JSON but does not fit your type gives a
+## `NumberOutOfRange` or `NestingTooDeep` (arrays and objects nested deeper
+## than 128 levels). Text that is valid JSON but does not fit your type gives a
 ## decode error with a path such as `$.users[2].name`: `WrongType`,
 ## `MissingField`, `DuplicateField` or `UnknownVariant`. Printing the error
 ## gives a one-line message.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.{JsonError, decode}
@@ -987,13 +1029,15 @@ pub enum JsonWriteError:
     InvalidCall(path: string, expected: string)
 
 # Strict RFC 8259 text to a `Json` (r-std-json.parse).
-## Reads JSON text into an untyped `Json` value, or returns the first error.
+## Reads JSON text into an untyped [`Json`] value, or returns the first error.
 ##
 ## Use it when you do not know the shape ahead of time, or only need a few
-## values from a large document. When the shape is known, `decode` into a struct
-## is clearer and checks the types. The text must be exactly one JSON value,
-## strictly as the standard defines it: no comments, no trailing commas, no
-## leading zeros, and nothing after the value except whitespace.
+## values from a large document. When the shape is known, [`decode`] into a
+## struct is clearer and checks the types. The text must be exactly one JSON
+## value, strictly as the standard defines it: no comments, no trailing commas,
+## no leading zeros, and nothing after the value except whitespace.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.{JsonError, parse}
@@ -1598,10 +1642,12 @@ impl Debug for JsonObject:
 # through `JsonReader`.
 
 # The `Json` of a value (r-std-json.to-json.fallible).
-## Converts a value to a `Json` tree, or returns the first write error.
+## Converts a value to a [`Json`] tree, or returns the first write error.
 ##
 ## Use it to build a larger document from typed parts, or to change a value
-## before writing it. To get text directly, use `encode`.
+## before writing it. To get text directly, use [`encode`].
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.to_json
@@ -1623,9 +1669,11 @@ pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]:
 
 # The value that a `Json` describes, or the first decode error
 # (r-std-json.from-json).
-## Converts a `Json` tree to a value of type `T`, or returns the first error.
+## Converts a [`Json`] tree to a value of type `T`, or returns the first error.
 ##
-## Use it after `parse` once you know the shape, or on a part of a document.
+## Use it after [`parse`] once you know the shape, or on a part of a document.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.{from_json, parse}
@@ -1643,8 +1691,11 @@ pub fn from_json[T < Deserialize](value: Json) -> Result[T, JsonError]:
 ## Writes `value` as compact JSON text, with no spaces.
 ##
 ## Mark your own struct or enum with `@derive(Serialize)` to write it; lists,
-## maps, numbers, strings and options work as they are. Field names can be changed with `@rename` and
-## `@rename_all`. For text people will read, use `encode_pretty`.
+## maps, numbers, strings and options work as they are. Field names can be
+## changed with `@rename` and `@rename_all`. For text people will read, use
+## [`encode_pretty`].
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.encode
@@ -1666,10 +1717,13 @@ pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]:
 # The pretty text of a value's `Json` (r-std-json.encode-pretty.indent-width), written
 # by `TextWriter` in its spaced layout, or through the tree as `encode`
 # falls back.
-## Writes `value` as indented, multi-line JSON text, `indent` spaces per level (two by default).
+## Writes `value` as indented, multi-line JSON text, `indent` spaces per level
+## (two by default).
 ##
 ## Use it for files that people read or edit, such as a config. For messages
-## between programs, `encode` is smaller.
+## between programs, [`encode`] is smaller.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.encode_pretty
@@ -1692,9 +1746,11 @@ pub fn encode_pretty[T < Serialize](value: T, indent: usize = 2) -> Result[strin
 ##
 ## Mark your own struct or enum with `@derive(Deserialize)` to read it; lists,
 ## maps, numbers, strings and options work as they are. A missing field is an
-## error that names its path, unless it has a default value. A field in the JSON
-## that the type does not have is ignored. A number out of the range of its type
-## is a `WrongType` error. Name the type: `decode::[Server](text)`.
+## error that names its path, unless it has a default value. A field in the
+## JSON that the type does not have is ignored. A number out of the range of
+## its type is a `WrongType` error. Name the type: `decode::[Server](text)`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.{JsonError, decode}
@@ -5321,7 +5377,7 @@ impl StreamReader:
 use std.io.{IoError, Read}
 use std.text.Utf8Error
 
-## Why a `JsonStream` stopped: reading the source failed (`Read`), or a value in it was not valid for the type (`Json`).
+## Why a [`JsonStream`] stopped: reading the source failed ([`Read`]), or a value in it was not valid for the type ([`Json`]).
 @error
 @derive(Debug, Eq)
 pub enum StreamError:
@@ -5333,8 +5389,10 @@ pub enum StreamError:
 ## Starts reading a source that holds many JSON values one after another.
 ##
 ## Use it for newline-delimited JSON logs or a socket that sends several
-## messages, so you need not hold the whole input in memory. Call `next!` on the
-## result for each value. For a single JSON text, use `decode`.
+## messages, so you need not hold the whole input in memory. Call [`JsonStream.next`] on
+## the result for each value. For a single JSON text, use [`decode`].
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.json.decode_stream
@@ -5351,7 +5409,7 @@ pub enum StreamError:
 pub fn decode_stream[R < Read](source: R) -> JsonStream[R]:
     JsonStream { source: source, buffer: [], at: 0, offset: 0, failed: false }
 
-## A reader that decodes consecutive JSON values from a source; `decode_stream` makes one.
+## A reader that decodes consecutive JSON values from a source; [`decode_stream`] makes one.
 ##
 ## Values may be separated by whitespace or nothing.
 pub struct JsonStream[R < Read]:
