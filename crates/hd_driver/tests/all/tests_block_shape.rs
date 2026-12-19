@@ -42,3 +42,69 @@ fn editing_a_block_in_and_out_updates_the_report() {
     let out = analyze(&store, &[("src/main.hd", &good)]);
     assert_eq!(found(&out), [], "{}", out.render());
 }
+
+fn check_roles(store: &hd_cache::MemoryStore, lib: &str, goal: &Goal) -> Output {
+    let mut src = MemorySources::default();
+    src.insert("src/lib.hd", lib);
+    src.insert("src/other.hd", SECOND);
+    let host = hd_testkit::serial_host(&src, store);
+    build(&host, "app", goal)
+}
+
+#[test]
+fn a_library_without_a_tests_block_is_checked_once_in_either_order() {
+    use hd_cache::{CacheStore, EntryKind};
+    let tests = Goal::Tests {
+        module: None,
+        filter: None,
+    };
+    for (first, second) in [(&Goal::Analyze, &tests), (&tests, &Goal::Analyze)] {
+        let store = hd_cache::MemoryStore::default();
+        let cold = check_roles(&store, LIB, first);
+        let warm = check_roles(&store, LIB, second);
+        let separate = hd_cache::MemoryStore::default();
+        let fresh = check_roles(&separate, LIB, second);
+        assert!(!cold.diags.has_errors(), "{}", cold.render());
+        assert!(!warm.diags.has_errors(), "{}", warm.render());
+        let key = cold.counters.check_keys["app"];
+        assert_eq!(warm.counters.check_keys["app"], key);
+        assert!(!warm.counters.modules_checked.iter().any(|m| m == "app"));
+        let entry = store.get(EntryKind::Check, &key).expect("library entry");
+        assert_eq!(
+            separate.get(EntryKind::Check, &key).as_deref(),
+            Some(entry.as_ref())
+        );
+        assert_eq!(warm.wasm, fresh.wasm);
+        assert_eq!(warm.tests, fresh.tests);
+        assert_eq!(warm.render(), fresh.render());
+
+        let edited = format!("{LIB}{BLOCK}");
+        let plain = check_roles(&store, &edited, &Goal::Analyze);
+        let changed = check_roles(&store, &edited, &tests);
+        assert_ne!(
+            plain.counters.check_keys["app"],
+            changed.counters.check_keys["app"]
+        );
+        assert!(changed.counters.modules_checked.iter().any(|m| m == "app"));
+        assert_eq!(changed.tests.len(), 2);
+    }
+}
+
+#[test]
+fn a_shared_library_diagnostic_keeps_its_anchors_after_a_comment_edit() {
+    let store = hd_cache::MemoryStore::default();
+    let bad = LIB.replace("n * 2", "n + unknown");
+    let cold = check_roles(&store, &bad, &Goal::Analyze);
+    assert!(cold.diags.has_errors());
+    let edited = format!("# shift\n{bad}");
+    let warm = check_roles(&store, &edited, &Goal::CheckTests);
+    let fresh = check_roles(
+        &hd_cache::MemoryStore::default(),
+        &edited,
+        &Goal::CheckTests,
+    );
+    assert!(!warm.counters.modules_checked.iter().any(|m| m == "app"));
+    assert_eq!(warm.render(), fresh.render());
+    assert_eq!(found(&warm), found(&fresh));
+    assert_ne!(found(&warm), found(&cold));
+}
