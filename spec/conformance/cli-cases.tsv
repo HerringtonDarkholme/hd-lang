@@ -53,7 +53,7 @@ doc-check-error	cli.doc.check,cli.exit.hd-failure
 doc-name	cli.doc.name,cli.doc.name.form,cli.doc.name.module,cli.doc.name.std,cli.doc.name.std.output,cli.doc.name.missing,cli.exit.hd-failure,cli.doc.item.headings,cli.doc.anchor,cli.doc.signature.format,cli.doc.concise
 doc-private	cli.doc.private-modules,cli.doc.public-modules,cli.exit.hd-failure
 doc-pub-let	cli.doc.public-modules,cli.doc.item.headings,cli.doc.signature.format,cli.doc.summary,cli.doc.name,cli.doc.name.missing,cli.exit.hd-failure
-doc-layout	cli.doc.trait.methods,cli.doc.page.exports,cli.doc.item.headings,cli.doc.signature.format,cli.doc.impls.order,cli.doc.outline.modules,cli.doc.html.content,cli.doc.anchor,cli.doc.name
+doc-layout	cli.doc.item-page,cli.doc.item-page.anchor,cli.doc.item-page.content,cli.doc.page.index,cli.doc.trait.methods,cli.doc.page.exports,cli.doc.item.headings,cli.doc.signature.format,cli.doc.impls.order,cli.doc.outline.modules,cli.doc.html.content,cli.doc.anchor,cli.doc.name
 doc-signature	cli.doc.signature.format,cli.doc.outline.modules,cli.doc.link.scope,cli.doc.link.resolved,cli.doc.link.external,cli.doc.html.content
 doc-reexport	cli.doc.public-modules,cli.doc.reexport.inline,cli.doc.reexport.link,cli.doc.outline.modules,cli.doc.page.exports,cli.doc.relative,cli.doc.name,cli.doc.name.form,cli.doc.name.std,cli.doc.name.std.output,cli.doc.name.missing,cli.exit.hd-failure
 doc-reexport-loop	cli.doc.check,cli.exit.hd-failure
@@ -67,6 +67,8 @@ exe-unselected-main	cli.exe.unselected-main.lint
 exe-builds-its-reach	cli.exe.reach,cli.exe.table
 doc-broken-link	cli.doc.link.broken.lint,cli.doc.link.form,cli.doc.link.scope
 doc-index-module	cli.doc.index-module,cli.doc.files,cli.doc.llms.modules
+doc-example-hidden	cli.doc.example.hidden,cli.doc.example,cli.test.doc.default,cli.exit.success
+doc-site-nav	cli.doc.site-nav,cli.doc.site-nav.std,cli.doc.item-page
 json-file-single	cli.diagnostic.file,cli.file.check-test
 file-diagnostic-written-path	cli.diagnostic.file,cli.file.run,cli.file.check-test
 release-wraps	cli.profile.release,cli.profile.test,cli.exit.test-failure,cli.profile.default,cli.profile.pipeline.release,cli.profile.pipeline.unobservable,cli.profile.pipeline.limits,cli.profile.pipeline.one

@@ -104,10 +104,15 @@
   letter-spacing: -1.9px;
   font-weight: 700;
 }
-.module-heading h1 span { color: var(--text-soft); font-weight: 400; }
+.module-heading h1 span, .module-heading h1 .module-path { color: var(--text-soft); font-weight: 400; }
+.module-heading h1 .module-path:hover { color: var(--accent); text-decoration: none; }
+/* An item's page: its title, then its declaration, with no rule between. */
+.std-doc .item-heading + .item { border-top: 0; margin-top: 18px; }
 .module-heading + p { font-size: 16px; }
 .std-doc .item { margin-top: 27px; }
 .std-doc .item p { margin-bottom: 0; }
+/* An item page's own documentation keeps its paragraphs apart, as a member's does. */
+.std-doc .item > p + p { margin-top: .65em; }
 .std-doc .item > h2, .std-doc .method, .method-tools {
   display: flex;
   gap: 10px;
@@ -172,7 +177,8 @@
 
 .std-doc .code-block { position: relative; }
 .std-doc .code-actions { position: absolute; top: 9px; right: 9px; }
-.std-doc .copy-button {
+.std-doc .code-actions { display: flex; gap: 6px; }
+.std-doc .copy-button, .std-doc .show-all {
   font: 12px var(--font-body);
   color: var(--text-soft);
   background: var(--bg-soft);

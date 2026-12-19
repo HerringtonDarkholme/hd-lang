@@ -26,11 +26,11 @@
 ##     response := get!(url)?
 ##     .Ok(response.text()?.trim())
 ##
-## http := ScriptedHttp::new()
-## http.reply("https://example.com/title", .Ok(Response::status(.Ok).set_text("Hello\n")))
-## $.with(Http=http):
-##     assert_equal(page_title!("https://example.com/title"), .Ok("Hello"))
-## assert_equal(http.received().len(), 1)
+## \ http := ScriptedHttp::new()
+## \ http.reply("https://example.com/title", .Ok(Response::status(.Ok).set_text("Hello\n")))
+## \ $.with(Http=http):
+## \     assert_equal(page_title!("https://example.com/title"), .Ok("Hello"))
+## \ assert_equal(http.received().len(), 1)
 ## ```
 
 # std.http: the host capability trait `Http`, its free helper `get!`,
@@ -1815,12 +1815,12 @@ pub enum Method:
 ##     response := Request::post(url).set_json([name]).set_header(.Accept, "application/json").send!()?
 ##     .Ok(response.status.code())
 ##
-## http := ScriptedHttp::new()
-## http.reply("https://example.com/users", .Ok(Response::status(.Created)))
-## $.with(Http=http):
-##     assert_equal(create_user!("ada"), .Ok(201))
-## sent := http.received()
-## assert_equal(sent[0].header(.Accept), .Some("application/json"))
+## \ http := ScriptedHttp::new()
+## \ http.reply("https://example.com/users", .Ok(Response::status(.Created)))
+## \ $.with(Http=http):
+## \     assert_equal(create_user!("ada"), .Ok(201))
+## \ sent := http.received()
+## \ assert_equal(sent[0].header(.Accept), .Some("application/json"))
 ## ```
 @derive(Debug, Eq)
 pub struct Request:
@@ -2112,10 +2112,10 @@ impl Request:
     ##     response := Request::get(Url::parse(url)?).send!()?
     ##     .Ok(response.status.code())
     ##
-    ## http := ScriptedHttp::new()
-    ## http.reply("https://example.com/missing", .Ok(Response::status(.NotFound)))
-    ## $.with(Http=http):
-    ##     assert_equal(status_of!("https://example.com/missing"), .Ok(404))
+    ## \ http := ScriptedHttp::new()
+    ## \ http.reply("https://example.com/missing", .Ok(Response::status(.NotFound)))
+    ## \ $.with(Http=http):
+    ## \     assert_equal(status_of!("https://example.com/missing"), .Ok(404))
     ## ```
     pub fn send!(&self, redirects: usize = 10) -> Result[Response, HttpError] $ Http:
         validate_request(self)?
@@ -2430,13 +2430,13 @@ fn cookie_path_matches(path: &string, prefix: &string) -> bool:
 ##     page := Request::get(Url::parse("https://example.com/me")?)
 ##     .Ok(client.send!(&page)?.text()?)
 ##
-## http := ScriptedHttp::new()
-## http.reply("https://example.com/login", .Ok(Response::status(.Ok).set_cookie(Cookie { name: "sid", value: "7" })))
-## http.reply("https://example.com/me", .Ok(Response::status(.Ok).set_text("hi")))
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## $.with(Http=http, Clock=clock):
-##     assert_equal(login_then_fetch!(), .Ok("hi"))
-## assert_equal(http.received()[1].cookie("sid"), .Some("7"))
+## \ http := ScriptedHttp::new()
+## \ http.reply("https://example.com/login", .Ok(Response::status(.Ok).set_cookie(Cookie { name: "sid", value: "7" })))
+## \ http.reply("https://example.com/me", .Ok(Response::status(.Ok).set_text("hi")))
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ $.with(Http=http, Clock=clock):
+## \     assert_equal(login_then_fetch!(), .Ok("hi"))
+## \ assert_equal(http.received()[1].cookie("sid"), .Some("7"))
 ## ```
 pub struct Client:
     pub jar: CookieJar = CookieJar::new()
@@ -2492,11 +2492,11 @@ impl Client:
     ## use std.time.{Clock, ManualClock, Timestamp}
     ## use std.url.Url
     ##
-    ## http := ScriptedHttp::new()
+    ## \ http := ScriptedHttp::new()
     ## http.reply("https://example.com/", .Ok(Response::status(.Ok).set_text("hi")))
-    ## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    ## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
     ## let mut client = Client::new()
-    ## $.with(Http=http, Clock=clock):
+    ## \ $.with(Http=http, Clock=clock):
     ##     request := Request::get(Url::parse("https://example.com/").unwrap())
     ##     assert_equal(client.send!(&request).unwrap().text(), .Ok("hi"))
     ## ```
@@ -2965,10 +2965,10 @@ fn pem_labels(text: &string) -> List[string]?:
 ## fn ping!() -> bool $ Http:
 ##     get!("https://example.com/ping").is_ok()
 ##
-## http := ScriptedHttp::new()
-## http.reply("https://example.com/ping", .Ok(Response::status(.Ok)))
-## $.with(Http=http):
-##     assert(ping!())
+## \ http := ScriptedHttp::new()
+## \ http.reply("https://example.com/ping", .Ok(Response::status(.Ok)))
+## \ $.with(Http=http):
+## \     assert(ping!())
 ## ```
 pub trait Http:
     fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]
@@ -3189,12 +3189,12 @@ fn wire_error(error: WireHttpError) -> HttpError:
 ## fn body!(url: string) -> Result[string, HttpError] $ Http:
 ##     .Ok(get!(url)?.text()?)
 ##
-## http := ScriptedHttp::new()
-## http.reply("https://example.com/", .Ok(Response::status(.Ok).set_text("hello")))
-## http.reply("https://example.com/gone", .Ok(Response::status(.NotFound)))
-## $.with(Http=http):
-##     assert_equal(body!("https://example.com/"), .Ok("hello"))
-##     assert(body!("https://example.com/gone").is_err())
+## \ http := ScriptedHttp::new()
+## \ http.reply("https://example.com/", .Ok(Response::status(.Ok).set_text("hello")))
+## \ http.reply("https://example.com/gone", .Ok(Response::status(.NotFound)))
+## \ $.with(Http=http):
+## \     assert_equal(body!("https://example.com/"), .Ok("hello"))
+## \     assert(body!("https://example.com/gone").is_err())
 ## ```
 pub fn get!(url: string) -> Result[Response, HttpError] $ Http:
     Request::get(Url::parse(url)?).send!()?.ok()
@@ -3216,10 +3216,10 @@ pub fn get!(url: string) -> Result[Response, HttpError] $ Http:
 ## fn submit!() -> Result[u16, HttpError] $ Http:
 ##     .Ok(post!("https://example.com/items", ["a"])?.status.code())
 ##
-## http := ScriptedHttp::new()
-## http.reply("https://example.com/items", .Ok(Response::status(.Created)))
-## $.with(Http=http):
-##     assert_equal(submit!(), .Ok(201))
+## \ http := ScriptedHttp::new()
+## \ http.reply("https://example.com/items", .Ok(Response::status(.Created)))
+## \ $.with(Http=http):
+## \     assert_equal(submit!(), .Ok(201))
 ## ```
 pub fn post![T < Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http:
     Request::post(Url::parse(url)?).set_json(value).send!()?.ok()
@@ -3949,12 +3949,12 @@ fn worker![$ R](
 ##     name := request.text().unwrap()
 ##     Response::status(.Ok).set_text("hello ${name}")
 ##
-## server := ScriptedServer::new()
-## server.send(Request::post(Url::parse("http://localhost/hi").unwrap()).set_text("Ada"))
-## $.with(HttpServer=server):
-##     serve!(handle).unwrap()
-## responses := server.responses()
-## assert_equal(responses[0].text(), .Ok("hello Ada"))
+## \ server := ScriptedServer::new()
+## \ server.send(Request::post(Url::parse("http://localhost/hi").unwrap()).set_text("Ada"))
+## \ $.with(HttpServer=server):
+## \     serve!(handle).unwrap()
+## \ responses := server.responses()
+## \ assert_equal(responses[0].text(), .Ok("hello Ada"))
 ## ```
 pub fn serve![$ R](
     handler: fn!(Request) -> Response $ R + RequestInfo,
@@ -4297,7 +4297,7 @@ impl ScriptedServer:
     ## use std.http.ScriptedServer
     ## use std.time.{ManualClock, Timestamp}
     ##
-    ## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    ## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
     ## server := ScriptedServer::with_clock(clock)
     ## assert(server.responses().is_empty())
     ## ```

@@ -724,15 +724,15 @@ Marks a walker, describer, or source implementation that omits each member carry
 
 ## Structs
 
-- [`Cold`](https://herringtondarkholme.github.io/hd-lang/std/meta.html#Cold): Marks a function unlikely to be called: never copied, and called through the function table.
+- [`Cold`](https://herringtondarkholme.github.io/hd-lang/std/meta/struct.Cold.html): Marks a function unlikely to be called: never copied, and called through the function table.
 
 ## Enums
 
-- [`InlineHint`](https://herringtondarkholme.github.io/hd-lang/std/meta.html#InlineHint): How the compiler copies calls of a function: `.Auto` prefers a copy, `.Always` asks for one at every call, `.Never` copies none.
+- [`InlineHint`](https://herringtondarkholme.github.io/hd-lang/std/meta/enum.InlineHint.html): How the compiler copies calls of a function: `.Auto` prefers a copy, `.Always` asks for one at every call, `.Never` copies none.
 
 ## Functions
 
-- [`inline`](https://herringtondarkholme.github.io/hd-lang/std/meta.html#inline): The `@inline` decorator: a bare `@inline` is `@inline(.Auto)`.
-- [`cold`](https://herringtondarkholme.github.io/hd-lang/std/meta.html#cold): The `@cold` decorator.
+- [`inline`](https://herringtondarkholme.github.io/hd-lang/std/meta/fn.inline.html): The `@inline` decorator: a bare `@inline` is `@inline(.Auto)`.
+- [`cold`](https://herringtondarkholme.github.io/hd-lang/std/meta/fn.cold.html): The `@cold` decorator.
 
 Reference: [std.meta](https://herringtondarkholme.github.io/hd-lang/std/meta.html)

@@ -1,0 +1,8 @@
+# The item's HTML page hides the use header and the `\` lines behind Show all
+# code; the Markdown page shows each example whole, with no marker; the
+# doc test runs the hidden lines, so it passes.
+run: hd doc --out site
+same-text: site/pkg.md want/pkg.md.txt
+same-text: site/pkg/fn.with_tax.html want/fn.with_tax.html.txt
+run: hd test
+exit: 0

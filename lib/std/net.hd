@@ -24,12 +24,12 @@
 ##     reply := stream.read!(64)?
 ##     .Ok(string::from_utf8(reply).unwrap().trim())
 ##
-## stream := ScriptedStream::new(["pong\n".to_utf8()])
-## net := ScriptedNet::new()
-## net.add_connection("echo.test:7000", stream)
-## $.with(Net=net):
-##     assert_equal(ping!("echo.test"), .Ok("pong"))
-## assert_equal(stream.written(), "ping\n".to_utf8())
+## \ stream := ScriptedStream::new(["pong\n".to_utf8()])
+## \ net := ScriptedNet::new()
+## \ net.add_connection("echo.test:7000", stream)
+## \ $.with(Net=net):
+## \     assert_equal(ping!("echo.test"), .Ok("pong"))
+## \ assert_equal(stream.written(), "ping\n".to_utf8())
 ## ```
 
 # std.net, the part written in hd (spec/std/net.md): the host capability
@@ -63,10 +63,10 @@ use std.time.Duration
 ##         .Err(_) => false
 ##         .Ok(_) => true
 ##
-## net := ScriptedNet::new()
-## net.fail_connection("down.test:80", NetError.Refused("down.test:80"))
-## $.with(Net=net):
-##     assert(!reachable!("down.test"))
+## \ net := ScriptedNet::new()
+## \ net.fail_connection("down.test:80", NetError.Refused("down.test:80"))
+## \ $.with(Net=net):
+## \     assert(!reachable!("down.test"))
 ## ```
 @error
 @derive(Debug, Eq)
@@ -108,10 +108,10 @@ impl From[TimedOut] for NetError:
 ## fn first_address!(host: string) -> Result[string, NetError] $ Net:
 ##     .Ok(lookup!(host)?[0].clone())
 ##
-## net := ScriptedNet::new()
-## net.add_host("example.test", ["192.0.2.1"])
-## $.with(Net=net):
-##     assert_equal(first_address!("example.test"), .Ok("192.0.2.1"))
+## \ net := ScriptedNet::new()
+## \ net.add_host("example.test", ["192.0.2.1"])
+## \ $.with(Net=net):
+## \     assert_equal(first_address!("example.test"), .Ok("192.0.2.1"))
 ## ```
 pub trait Net:
     fn lookup!(&mut self, host: string) -> Result[List[string], NetError]
@@ -134,9 +134,9 @@ pub trait Net:
 ## ```hd
 ## use std.net.{Net, ScriptedNet, lookup}
 ##
-## net := ScriptedNet::new()
+## \ net := ScriptedNet::new()
 ## net.add_host("example.test", ["192.0.2.1", "192.0.2.2"])
-## $.with(Net=net):
+## \ $.with(Net=net):
 ##     assert_equal(lookup!("example.test"), .Ok(["192.0.2.1", "192.0.2.2"]))
 ## ```
 pub fn lookup!(host: string) -> Result[List[string], NetError] $ Net:
@@ -166,10 +166,10 @@ pub fn lookup!(host: string) -> Result[List[string], NetError] $ Net:
 ##     bytes := stream.read!(1024)?
 ##     .Ok(string::from_utf8(bytes).unwrap())
 ##
-## net := ScriptedNet::new()
-## net.add_connection("chat.test:4000", ScriptedStream::new(["welcome".to_utf8()]))
-## $.with(Net=net):
-##     assert_equal(greeting!(), .Ok("welcome"))
+## \ net := ScriptedNet::new()
+## \ net.add_connection("chat.test:4000", ScriptedStream::new(["welcome".to_utf8()]))
+## \ $.with(Net=net):
+## \     assert_equal(greeting!(), .Ok("welcome"))
 ## ```
 pub fn connect!(host: string, port: u16) -> Result[*mut dyn TcpStream, NetError] $ Net:
     $.use(Net).connect!(host, port)
@@ -196,12 +196,12 @@ pub fn connect!(host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]
 ##     client.write!("ok".to_utf8())?
 ##     .Ok(request.len())
 ##
-## client := ScriptedStream::new(["hello".to_utf8()])
-## net := ScriptedNet::new()
-## net.add_listener("0.0.0.0:9000", ScriptedListener::new([client]))
-## $.with(Net=net):
-##     assert_equal(serve_one!(), .Ok(5))
-## assert_equal(client.written(), "ok".to_utf8())
+## \ client := ScriptedStream::new(["hello".to_utf8()])
+## \ net := ScriptedNet::new()
+## \ net.add_listener("0.0.0.0:9000", ScriptedListener::new([client]))
+## \ $.with(Net=net):
+## \     assert_equal(serve_one!(), .Ok(5))
+## \ assert_equal(client.written(), "ok".to_utf8())
 ## ```
 pub fn listen!(host: string, port: u16) -> Result[*mut dyn TcpListener, NetError] $ Net:
     $.use(Net).listen!(host, port)
@@ -227,14 +227,14 @@ pub fn listen!(host: string, port: u16) -> Result[*mut dyn TcpListener, NetError
 ##     socket.send_to!(packet.host, packet.port, packet.bytes)?
 ##     .Ok(())
 ##
-## udp := ScriptedUdp::new([Datagram { bytes: [1, 2], host: "10.0.0.2", port: 6000 }])
-## net := ScriptedNet::new()
-## net.add_udp("0.0.0.0:5000", udp)
-## $.with(Net=net):
-##     echo_once!().unwrap()
-## sent := udp.sent()
-## assert_equal(&sent[0].bytes, &[1, 2])
-## assert_equal(sent[0].port, 6000)
+## \ udp := ScriptedUdp::new([Datagram { bytes: [1, 2], host: "10.0.0.2", port: 6000 }])
+## \ net := ScriptedNet::new()
+## \ net.add_udp("0.0.0.0:5000", udp)
+## \ $.with(Net=net):
+## \     echo_once!().unwrap()
+## \ sent := udp.sent()
+## \ assert_equal(&sent[0].bytes, &[1, 2])
+## \ assert_equal(sent[0].port, 6000)
 ## ```
 pub fn bind_udp!(host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError] $ Net:
     $.use(Net).bind_udp!(host, port)
@@ -258,10 +258,10 @@ pub fn bind_udp!(host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError
 ##     stream.set_timeout(.Some(5s))?
 ##     .Ok(stream.read!(4)?.len())
 ##
-## net := ScriptedNet::new()
-## net.add_connection("data.test:1", ScriptedStream::new([[1, 2, 3, 4, 5, 6]]))
-## $.with(Net=net):
-##     assert_equal(first_chunk!(), .Ok(4))
+## \ net := ScriptedNet::new()
+## \ net.add_connection("data.test:1", ScriptedStream::new([[1, 2, 3, 4, 5, 6]]))
+## \ $.with(Net=net):
+## \     assert_equal(first_chunk!(), .Ok(4))
 ## ```
 pub trait TcpStream < AsyncDisposable:
     fn read!(&mut self, max: usize) -> Result[List[u8], NetError]
@@ -282,7 +282,7 @@ pub trait TcpStream < AsyncDisposable:
 ## ```hd
 ## use std.net.{ScriptedListener, ScriptedStream, TcpListener}
 ##
-## listener := ScriptedListener::new([ScriptedStream::new([])])
+## \ listener := ScriptedListener::new([ScriptedStream::new([])])
 ## listener.set_local_address("127.0.0.1", 8080)
 ## assert_equal(listener.local_address(), .Ok(("127.0.0.1", 8080)))
 ## ```
@@ -320,7 +320,7 @@ pub struct Datagram:
 ## ```hd
 ## use std.net.{Datagram, ScriptedUdp, UdpSocket}
 ##
-## udp := ScriptedUdp::new([Datagram { bytes: [7], host: "10.0.0.2", port: 9 }])
+## \ udp := ScriptedUdp::new([Datagram { bytes: [7], host: "10.0.0.2", port: 9 }])
 ## packet := udp.receive!(16).unwrap()
 ## assert_equal(packet.host, "10.0.0.2")
 ## ```
@@ -663,7 +663,7 @@ impl ScriptedListener:
     ## use std.time.s
     ## use std.net.{ScriptedStream, TcpStream}
     ##
-    ## stream := ScriptedStream::new([])
+    ## \ stream := ScriptedStream::new([])
     ## stream.set_timeout(.Some(2s)).unwrap()
     ## assert_equal(stream.timeout(), .Some(2s))
     ## ```
@@ -691,7 +691,7 @@ impl ScriptedListener:
     ## ```hd
     ## use std.net.{ScriptedStream, TcpStream}
     ##
-    ## stream := ScriptedStream::new([])
+    ## \ stream := ScriptedStream::new([])
     ## assert(!stream.is_closed())
     ## stream.close().unwrap()
     ## assert(stream.is_closed())
@@ -824,7 +824,7 @@ impl ScriptedUdp:
     ## use std.time.s
     ## use std.net.{ScriptedStream, TcpStream}
     ##
-    ## stream := ScriptedStream::new([])
+    ## \ stream := ScriptedStream::new([])
     ## stream.set_timeout(.Some(2s)).unwrap()
     ## assert_equal(stream.timeout(), .Some(2s))
     ## ```
@@ -838,7 +838,7 @@ impl ScriptedUdp:
     ## ```hd
     ## use std.net.{ScriptedListener, TcpListener}
     ##
-    ## listener := ScriptedListener::new([])
+    ## \ listener := ScriptedListener::new([])
     ## listener.set_local_address("127.0.0.1", 80)
     ## assert_equal(listener.local_address(), .Ok(("127.0.0.1", 80)))
     ## ```
@@ -866,7 +866,7 @@ impl ScriptedUdp:
     ## ```hd
     ## use std.net.{ScriptedStream, TcpStream}
     ##
-    ## stream := ScriptedStream::new([])
+    ## \ stream := ScriptedStream::new([])
     ## assert(!stream.is_closed())
     ## stream.close().unwrap()
     ## assert(stream.is_closed())

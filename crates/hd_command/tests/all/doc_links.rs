@@ -82,12 +82,12 @@ fn links_resolve_across_modules_and_nested_pages() {
     );
     let deep_html = read(&root, &format!("{doc}/shop/deep.html"));
     assert!(
-        deep_html.contains("<a href=\"../pkg.html#total\"><code>total</code></a>"),
+        deep_html.contains("<a href=\"../pkg/fn.total.html\"><code>total</code></a>"),
         "{deep_html}"
     );
     let pkg = read(&root, &format!("{doc}/pkg.md"));
     assert!(
-        pkg.contains("[`std.text.split`](https://herringtondarkholme.github.io/hd-lang/std/text.html#string.split)"),
+        pkg.contains("[`std.text.split`](https://herringtondarkholme.github.io/hd-lang/std/text/builtin.string.html#string.split)"),
         "{pkg}"
     );
 }

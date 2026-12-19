@@ -382,7 +382,7 @@ impl ArgParser:
     ##
     ## parser := ArgParser::new("tool")
     ## parser.arg(Arg { name: "name" })
-    ## $.with(Args=ScriptedArgs::new("tool", ["--name", "ada"])):
+    ## \ $.with(Args=ScriptedArgs::new("tool", ["--name", "ada"])):
     ##     assert_equal(parser.parse_args().unwrap().value("name"), .Some("ada"))
     ## ```
     pub fn parse_args(&self) -> Result[Parsed, CliError] $ Args:
@@ -761,8 +761,8 @@ impl CliError:
     ## use std.process.ExitCode
     ##
     ## parser := ArgParser::new("tool")
-    ## console := MemoryConsole::new()
-    ## $.with(Console=console):
+    ## \ console := MemoryConsole::new()
+    ## \ $.with(Console=console):
     ##     status := parser.parse(["--bogus"]).unwrap_err().exit()
     ##     assert_equal(status, ExitCode(2))
     ## assert_equal(console.error_output().len(), 1)
@@ -1262,8 +1262,8 @@ impl Cli for Duration:
 ## fn count_args!() -> usize $ Args:
 ##     args().len()
 ##
-## $.with(Args=ScriptedArgs::new("tool", ["a", "b"])):
-##     assert_equal(count_args!(), 2)
+## \ $.with(Args=ScriptedArgs::new("tool", ["a", "b"])):
+## \     assert_equal(count_args!(), 2)
 ## ```
 pub trait Args:
     fn program(&self) -> string
@@ -1278,7 +1278,7 @@ pub trait Args:
 ## ```hd
 ## use std.cli.{Args, ScriptedArgs, args}
 ##
-## $.with(Args=ScriptedArgs::new("tool", ["--x"])):
+## \ $.with(Args=ScriptedArgs::new("tool", ["--x"])):
 ##     assert_equal(args(), ["--x"])
 ## ```
 pub fn args() -> List[string] $ Args:
@@ -1293,7 +1293,7 @@ pub fn args() -> List[string] $ Args:
 ## ```hd
 ## use std.cli.{Args, ScriptedArgs, args}
 ##
-## $.with(Args=ScriptedArgs::new("tool", ["go"])):
+## \ $.with(Args=ScriptedArgs::new("tool", ["go"])):
 ##     assert_equal(args(), ["go"])
 ## ```
 @derive(Debug)
@@ -1310,7 +1310,7 @@ impl ScriptedArgs:
     ## ```hd
     ## use std.cli.{Args, ScriptedArgs, args}
     ##
-    ## $.with(Args=ScriptedArgs::new("tool", [])):
+    ## \ $.with(Args=ScriptedArgs::new("tool", [])):
     ##     assert(args().is_empty())
     ## ```
     pub fn new(program: string, values: List[string]) -> ScriptedArgs:

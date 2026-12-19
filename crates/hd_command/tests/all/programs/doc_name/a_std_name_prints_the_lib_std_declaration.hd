@@ -4,4 +4,4 @@ pub fn split(self, separator: string) -> Split
 
 Iterates the pieces between each occurrence of `separator`, in order.
 
-Reference: [std.text.string.split](https://herringtondarkholme.github.io/hd-lang/std/text.html#string.split)
+Reference: [std.text.string.split](https://herringtondarkholme.github.io/hd-lang/std/text/builtin.string.html#string.split)

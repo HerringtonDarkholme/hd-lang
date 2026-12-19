@@ -171,7 +171,7 @@ assert_equal(adler32(&[]), 1)
 
 ## Traits
 
-- [`Hash`](https://herringtondarkholme.github.io/hd-lang/std/core.html#Hash): A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
-- [`Hasher`](https://herringtondarkholme.github.io/hd-lang/std/core.html#Hasher): A sink that hashes the bytes written to it; its methods change it through `&mut self`.
+- [`Hash`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Hash.html): A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
+- [`Hasher`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Hasher.html): A sink that hashes the bytes written to it; its methods change it through `&mut self`.
 
 Reference: [std.hash](https://herringtondarkholme.github.io/hd-lang/std/hash.html)

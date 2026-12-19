@@ -21,11 +21,11 @@
 ##     name := read_line!().unwrap().unwrap_or("stranger")
 ##     println("Hello, $name")
 ##
-## console := MemoryConsole::new()
-## input := ScriptedInput::new(["Ada"])
-## $.with(Console=console, ConsoleInput=input):
-##     greet!()
-## assert_equal(console.output(), ["Name?\n", "Hello, Ada\n"])
+## \ console := MemoryConsole::new()
+## \ input := ScriptedInput::new(["Ada"])
+## \ $.with(Console=console, ConsoleInput=input):
+## \     greet!()
+## \ assert_equal(console.output(), ["Name?\n", "Hello, Ada\n"])
 ## ```
 
 # std.console: `println`, `eprintln`, console input, `stdin()`, and the recording
@@ -54,10 +54,10 @@ use std.text.StringBuilder
 ## fn banner!() -> void $ Console:
 ##     println("== report ==")
 ##
-## console := MemoryConsole::new()
-## $.with(Console=console):
-##     banner!()
-## assert_equal(console.output(), ["== report ==\n"])
+## \ console := MemoryConsole::new()
+## \ $.with(Console=console):
+## \     banner!()
+## \ assert_equal(console.output(), ["== report ==\n"])
 ## ```
 pub trait Console:
     ## The provider's byte writer for standard output.
@@ -99,9 +99,9 @@ pub trait Console:
 ## fn first_line!() -> string? $ ConsoleInput:
 ##     read_line!().unwrap()
 ##
-## input := ScriptedInput::new(["one", "two"])
-## $.with(ConsoleInput=input):
-##     assert_equal(first_line!(), .Some("one"))
+## \ input := ScriptedInput::new(["one", "two"])
+## \ $.with(ConsoleInput=input):
+## \     assert_equal(first_line!(), .Some("one"))
 ## ```
 pub trait ConsoleInput:
     fn read_line!(&mut self) -> Result[string?, ConsoleError]
@@ -150,9 +150,9 @@ pub trait ConsoleInput:
 ##             .None => break
 ##     count
 ##
-## input := ScriptedInput::new(["a", "", "b"])
-## $.with(ConsoleInput=input):
-##     assert_equal(count_lines!(), 3)
+## \ input := ScriptedInput::new(["a", "", "b"])
+## \ $.with(ConsoleInput=input):
+## \     assert_equal(count_lines!(), 3)
 ## ```
 pub fn read_line!() -> Result[string?, ConsoleError] $ ConsoleInput:
     input := $.use(ConsoleInput)
@@ -178,9 +178,9 @@ pub fn read_line!() -> Result[string?, ConsoleError] $ ConsoleInput:
 ## fn word_count!() -> usize $ ConsoleInput:
 ##     read_all!().unwrap().split_whitespace().count()
 ##
-## input := ScriptedInput::new(["a b", "c"])
-## $.with(ConsoleInput=input):
-##     assert_equal(word_count!(), 3)
+## \ input := ScriptedInput::new(["a b", "c"])
+## \ $.with(ConsoleInput=input):
+## \     assert_equal(word_count!(), 3)
 ## ```
 pub fn read_all!() -> Result[string, ConsoleError] $ ConsoleInput:
     input := $.use(ConsoleInput)
@@ -404,10 +404,10 @@ impl Console for MemoryConsole:
 ## fn report!(count: i32) -> void $ Console:
 ##     println("found $count files")
 ##
-## console := MemoryConsole::new()
-## $.with(Console=console):
-##     report!(3)
-## assert_equal(console.output(), ["found 3 files\n"])
+## \ console := MemoryConsole::new()
+## \ $.with(Console=console):
+## \     report!(3)
+## \ assert_equal(console.output(), ["found 3 files\n"])
 ## ```
 pub fn println[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
@@ -431,10 +431,10 @@ pub fn println[T < Display](value: T) -> void $ Console:
 ## fn prompt!() -> void $ Console:
 ##     print("> ")
 ##
-## console := MemoryConsole::new()
-## $.with(Console=console):
-##     prompt!()
-## assert_equal(console.output(), ["> "])
+## \ console := MemoryConsole::new()
+## \ $.with(Console=console):
+## \     prompt!()
+## \ assert_equal(console.output(), ["> "])
 ## ```
 pub fn print[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
@@ -460,10 +460,10 @@ pub fn print[T < Display](value: T) -> void $ Console:
 ## fn warn!(message: string) -> void $ Console:
 ##     eprintln("warning: $message")
 ##
-## console := MemoryConsole::new()
-## $.with(Console=console):
-##     warn!("low disk")
-## assert_equal(console.error_output(), ["warning: low disk\n"])
+## \ console := MemoryConsole::new()
+## \ $.with(Console=console):
+## \     warn!("low disk")
+## \ assert_equal(console.error_output(), ["warning: low disk\n"])
 ## ```
 pub fn eprintln[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
@@ -481,8 +481,8 @@ pub fn eprintln[T < Display](value: T) -> void $ Console:
 ## ```hd
 ## use std.console.{Console, MemoryConsole, eprint}
 ##
-## console := MemoryConsole::new()
-## $.with(Console=console):
+## \ console := MemoryConsole::new()
+## \ $.with(Console=console):
 ##     eprint("progress...")
 ## assert_equal(console.error_output(), ["progress..."])
 ## ```
@@ -645,8 +645,8 @@ impl StdinHandle for Cursor
 ## use std.console.{ConsoleInput, ScriptedInput, stdin}
 ## use std.io.Read
 ##
-## input := ScriptedInput::new(["abc"])
-## $.with(ConsoleInput=input):
+## \ input := ScriptedInput::new(["abc"])
+## \ $.with(ConsoleInput=input):
 ##     let mut source = stdin()
 ##     assert_equal(source.read!(2).unwrap(), [97, 98])
 ## ```
@@ -667,8 +667,8 @@ impl Read for Stdin:
 ## use std.console.{ConsoleInput, ScriptedInput, stdin}
 ## use std.io.Read
 ##
-## input := ScriptedInput::new(["hi"])
-## $.with(ConsoleInput=input):
+## \ input := ScriptedInput::new(["hi"])
+## \ $.with(ConsoleInput=input):
 ##     let mut source = stdin()
 ##     assert_equal(source.read!(8).unwrap().len() > 0, true)
 ## ```
@@ -689,10 +689,10 @@ pub fn stdin() -> Stdin $ ConsoleInput:
 ## fn use_color!() -> bool $ Console:
 ##     is_terminal(ConsoleStream.Stdout)
 ##
-## console := MemoryConsole::new()
-## console.stdout_is_terminal = true
-## $.with(Console=console):
-##     assert(use_color!())
+## \ console := MemoryConsole::new()
+## \ console.stdout_is_terminal = true
+## \ $.with(Console=console):
+## \     assert(use_color!())
 ## ```
 pub fn is_terminal(stream: ConsoleStream) -> bool $ Console:
     console := $.use(Console)
@@ -717,10 +717,10 @@ pub fn is_terminal(stream: ConsoleStream) -> bool $ Console:
 ##         .Some(size) => size.columns
 ##         .None => 80
 ##
-## console := MemoryConsole::new()
-## console.stdout_size = .Some(TerminalSize { columns: 100, rows: 30 })
-## $.with(Console=console):
-##     assert_equal(width!(), 100)
+## \ console := MemoryConsole::new()
+## \ console.stdout_size = .Some(TerminalSize { columns: 100, rows: 30 })
+## \ $.with(Console=console):
+## \     assert_equal(width!(), 100)
 ## ```
 pub fn terminal_size(stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError] $ Console:
     $.use(Console).terminal_size(stream)

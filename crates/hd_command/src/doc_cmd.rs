@@ -1,4 +1,4 @@
-//! `hd doc [--private] [--out DIR] [--open] [--format json] [-p NAME]`
+//! `hd doc [--private] [--out DIR] [--site-nav FILE] [--open] [--format json] [-p NAME]`
 //! (`cli.doc.*`): checks the package as `hd check` does, and when that
 //! reports no error writes its documentation pages, HTML and Markdown
 //! together, with `hd_doc`. `hd doc NAME` (`cli.doc.name`) checks the
@@ -22,6 +22,9 @@ struct Options {
     private: bool,
     open: bool,
     out: Option<PathBuf>,
+    /// `--site-nav FILE`: the HTML the top bar of every page starts with
+    /// (`cli.doc.site-nav`), read when the options are.
+    site_nav: Option<String>,
     packages: Vec<String>,
     name: Option<String>,
 }
@@ -33,6 +36,7 @@ fn options(args: &[OsString]) -> Result<Options, String> {
         private: false,
         open: false,
         out: None,
+        site_nav: None,
         packages: Vec::new(),
         name: None,
     };
@@ -56,6 +60,14 @@ fn options(args: &[OsString]) -> Result<Options, String> {
             _ if text.starts_with("--out=") => {
                 o.out = Some(PathBuf::from(&text["--out=".len()..]));
             }
+            "--site-nav" => {
+                let file = args.get(i).ok_or("`--site-nav` needs a FILE")?;
+                o.site_nav = Some(site_nav(Path::new(file))?);
+                i += 1;
+            }
+            _ if text.starts_with("--site-nav=") => {
+                o.site_nav = Some(site_nav(Path::new(&text["--site-nav=".len()..]))?);
+            }
             _ if text.starts_with('-') => return Err(format!("`hd doc` has no option `{text}`")),
             _ if o.name.is_some() => return Err("`hd doc` takes at most one NAME".to_owned()),
             _ => o.name = Some(text.into_owned()),
@@ -65,7 +77,19 @@ fn options(args: &[OsString]) -> Result<Options, String> {
     if o.std && (o.private || !o.packages.is_empty() || o.name.is_some()) {
         return Err("`hd doc --std` cannot take NAME, -p or --private".to_owned());
     }
+    // The cached std pages are the plain ones (`cli.doc.site-nav.std`).
+    if o.std && o.site_nav.is_some() && o.out.is_none() {
+        return Err("`hd doc --std --site-nav` needs `--out DIR`".to_owned());
+    }
+    if o.name.is_some() && o.site_nav.is_some() {
+        return Err("`hd doc NAME` writes no page, so it takes no `--site-nav`".to_owned());
+    }
     Ok(o)
+}
+
+/// The text of a `--site-nav` FILE.
+fn site_nav(file: &Path) -> Result<String, String> {
+    std::fs::read_to_string(file).map_err(|e| format!("--site-nav {}: {e}", file.display()))
 }
 
 /// The package `hd doc` documents (`cli.doc.local.package`): the one member
@@ -132,8 +156,10 @@ fn document(
         })
         .map_err(|errors| include_errors(rep, &errors))?;
     }
-    let rendered = with_package(&program, &out, o.private, hd_doc::render)
-        .map_err(|errors| include_errors(rep, &errors))?;
+    let rendered = with_package(&program, &out, o.private, |p| {
+        hd_doc::render(p, o.site_nav.as_deref())
+    })
+    .map_err(|errors| include_errors(rep, &errors))?;
 
     // `cli.doc.local.dir`: `build/doc`, or `--out DIR` below the working directory.
     let dir = o
@@ -173,19 +199,21 @@ fn standard(
     opener: impl FnOnce(&Path) -> std::io::Result<bool>,
 ) -> Result<(), ExitCode> {
     if let Some(dir) = &o.out {
-        write_pages(dir, &render_std(rep)?).map_err(|message| rep.fail(&message))?;
+        write_pages(dir, &render_std(rep, o.site_nav.as_deref())?)
+            .map_err(|message| rep.fail(&message))?;
         return finish(dir, o, rep, opener);
     }
     let cache = crate::cache_root();
     let parent = cache.join("doc").join(env!("CARGO_PKG_VERSION"));
     // Older cached pages lack the shared static assets.
-    let dir = parent.join(format!("v5-{:032x}", hd_driver::NATIVE_STD_HASH.0));
+    // Pages with item pages (`cli.doc.item-page`) are v6.
+    let dir = parent.join(format!("v6-{:032x}", hd_driver::NATIVE_STD_HASH.0));
     let index = dir.join("index.html");
     if !index.is_file() {
         let scratch = hd_deps::Cache::new(cache)
             .scratch()
             .map_err(|e| rep.fail(&e))?;
-        write_pages(&scratch.path, &render_std(rep)?).map_err(|e| rep.fail(&e))?;
+        write_pages(&scratch.path, &render_std(rep, None)?).map_err(|e| rep.fail(&e))?;
         if let Err(e) =
             std::fs::create_dir_all(&parent).and_then(|()| std::fs::rename(&scratch.path, &dir))
             && !index.is_file()
@@ -196,7 +224,7 @@ fn standard(
     finish(&dir, o, rep, opener)
 }
 
-fn render_std(rep: &mut Reporter) -> Result<hd_doc::Rendered, ExitCode> {
+fn render_std(rep: &mut Reporter, site_nav: Option<&str>) -> Result<hd_doc::Rendered, ExitCode> {
     let std = crate::stdlib::library().map_err(|e| rep.fail(&e))?;
     let store = hd_cache::DeferredStore::new(crate::disk_store());
     let host = hd_driver::Host {
@@ -223,18 +251,21 @@ fn render_std(rep: &mut Reporter) -> Result<hd_doc::Rendered, ExitCode> {
             text,
         })
         .collect();
-    let pages = hd_doc::render(&hd_doc::Package {
-        name: "std",
-        root: "std",
-        modules: &modules,
-        ifaces: &out.ifaces,
-        private: false,
-        doc_pages: &out.doc_pages,
-        scopes: &out.scopes,
-        deps: &[],
-        std: &[],
-        documentation: None,
-    });
+    let pages = hd_doc::render(
+        &hd_doc::Package {
+            name: "std",
+            root: "std",
+            modules: &modules,
+            ifaces: &out.ifaces,
+            private: false,
+            doc_pages: &out.doc_pages,
+            scopes: &out.scopes,
+            deps: &[],
+            std: &[],
+            documentation: None,
+        },
+        site_nav,
+    );
     if !pages.export_errors.is_empty() {
         return Err(rep.fail(&pages.export_errors.join("\n")));
     }
@@ -340,7 +371,7 @@ pub(crate) fn lint_broken_links(
     policy: hd_lint::Policy,
     reached: Option<&[bool]>,
 ) -> Vec<Diag> {
-    let rendered = match with_package(program, out, false, hd_doc::render) {
+    let rendered = match with_package(program, out, false, |p| hd_doc::render(p, None)) {
         Ok(rendered) => rendered,
         Err(errors) => return errors,
     };
@@ -619,6 +650,7 @@ mod tests {
             private: false,
             open,
             out: Some(root.join("site")),
+            site_nav: None,
             packages: Vec::new(),
             name: None,
         }

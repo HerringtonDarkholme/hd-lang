@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>with_tax in pkg - shop</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../static/doc.css">
+</head>
+<body class="doc-page">
+<header class="top"><nav class="site-nav" aria-label="Site"><a class="site-brand" href="/">Home</a><a href="/learn.html">Learn</a></nav><a class="brand" href="../index.html">shop</a><span class="top-note">API reference</span><input hidden type="search" placeholder="Search this page   /" aria-label="Search this page"><div hidden class="doc-results"></div><button class="theme-toggle" type="button" hidden aria-label="Toggle dark theme" title="Toggle dark theme"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="icon-sun" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"/><path class="icon-moon" fill="currentColor" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></header>
+<div class="layout">
+<nav class="side" aria-label="Modules">
+<div class="side-title">Modules</div>
+<ul class="side-list">
+<li><a href="../pkg.html" class="current" aria-current="page">pkg</a></li>
+</ul>
+</nav>
+<main class="doc std-doc">
+<header class="module-heading item-heading"><div class="module-label">Function</div>
+<h1 id="with_tax"><a class="module-path" href="../pkg.html">shop.</a>with_tax</h1></header>
+<section class="item">
+<pre class="code sig"><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">fn</span> <span class="hl-function">with_tax</span>(price: <span class="hl-type">i32</span>) -&gt; <span class="hl-type">i32</span></code></pre>
+<p>The price with tax.</p>
+</section>
+</main>
+</div>
+<script src="../static/doc.js"></script>
+</body>
+</html>

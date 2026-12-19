@@ -3,6 +3,7 @@
 run: hd doc --out site
 same-text: site/pkg.md want/pkg.md.txt
 same-text: site/pkg.html want/pkg.html.txt
+same-text: site/pkg/fn.answer.html want/fn.answer.html.txt
 same-text: site/llms-full.txt want/llms-full.txt
 same-text: site/llms.txt want/llms.txt
 run: hd doc pkg.answer

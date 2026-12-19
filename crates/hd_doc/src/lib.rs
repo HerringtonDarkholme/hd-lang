@@ -229,12 +229,25 @@ fn with_examples(doc: &str) -> String {
 
 /// One entry of a list of links: the code shown, where it links to in the
 /// Markdown and in the HTML page, and its summary in each form.
+#[derive(Clone)]
 struct Entry {
     code: String,
     md_href: String,
     html_href: String,
     md: String,
     html: String,
+    /// The row's anchor on a module page's HTML index: an item of the
+    /// module keeps its old `#Name` there (`cli.doc.item-page.anchor`).
+    anchor: Option<String>,
+}
+
+/// One item's HTML page (`cli.doc.item-page`): its name, kind group, the
+/// content and the outline of its members.
+struct ItemPage {
+    name: String,
+    kind: &'static str,
+    html: String,
+    outline: String,
 }
 
 /// The two forms of one page, built together.
@@ -250,10 +263,17 @@ struct Page {
     /// The level of the heading the next documentation text sits under;
     /// 0 before any, for the module's own documentation under its title.
     level: usize,
+    /// The HTML pages of the module's items, in page order.
+    items: Vec<ItemPage>,
 }
 
 /// An item's sidebar group and its badge, from its signature's keyword.
+/// A std section for an `impl` on a built-in type, as `impl string`, is a
+/// `builtin` (`cli.doc.item-page`).
 fn kind_of(signature: &str) -> (&'static str, &'static str) {
+    if signature.starts_with("impl") {
+        return ("builtin", "builtin");
+    }
     for word in signature.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
         match word {
             "struct" => return ("struct", "struct"),
@@ -269,23 +289,9 @@ fn kind_of(signature: &str) -> (&'static str, &'static str) {
 }
 
 impl Page {
-    fn heading(&mut self, level: usize, anchor: &str, badge: Option<&str>) -> usize {
-        let id = html::escape(anchor);
-        let _ = writeln!(self.md, "<a id=\"{id}\"></a>");
-        let start = self.md.len();
-        self.level = level;
-        let _ = writeln!(self.md, "{} `{anchor}`\n", "#".repeat(level));
-        let badge = badge.map_or_else(String::new, |b| {
-            format!("<span class=\"kind {b}\">{b}</span>")
-        });
-        let _ = writeln!(
-            self.html,
-            "<h{level} id=\"{id}\">{badge}<a class=\"anchor\" href=\"#{id}\"><code>{id}</code></a></h{level}>"
-        );
-        start
-    }
-    /// A member's heading in the Markdown page only; the HTML page shows
-    /// the member as a signature row (`Page::signature`).
+    /// A heading in the Markdown page only. The HTML page shows an item
+    /// on its own page under `html::item_heading`, and a member as a
+    /// signature row (`Page::signature`).
     fn md_heading(&mut self, level: usize, anchor: &str) -> usize {
         let id = html::escape(anchor);
         let _ = writeln!(self.md, "<a id=\"{id}\"></a>");
@@ -303,7 +309,8 @@ impl Page {
         // Headings in documentation nest under the heading it sits under:
         // the module title (h1) or the item's own heading, as in rustdoc.
         let by = self.level.max(1);
-        let _ = writeln!(self.md, "{}\n", html::nest_headings(md, by));
+        let md = html::unmark(md);
+        let _ = writeln!(self.md, "{}\n", html::nest_headings(&md, by));
         self.html
             .push_str(&html::blocks(&html::nest_headings(html, by)));
     }
@@ -414,65 +421,85 @@ impl Page {
         methods.render(&mut self.html, &html);
     }
 
-    /// Stable buckets for re-export summaries. Keep detail
-    /// headings and their anchors independent of the summary list.
-    fn groups(&mut self, entries: impl Iterator<Item = (&'static str, Entry)>) {
-        let mut groups = HashMap::<_, Vec<Entry>>::default();
-        for (kind, row) in entries {
-            groups.entry(kind).or_default().push(row);
+    /// The module's index of items by kind (`cli.doc.page.index`). The
+    /// Markdown page lists the re-exports `re`, whose declarations are on
+    /// other pages, after its item sections. The HTML page lists the
+    /// module's own items `own`, each linked to its page, then `re`.
+    /// cost: bucket each entry once; the fixed list of kinds orders both.
+    fn index(&mut self, own: Vec<(&'static str, Entry)>, re: Vec<(&'static str, Entry)>) {
+        let mut md = HashMap::<_, Vec<Entry>>::default();
+        let mut all = HashMap::<_, Vec<Entry>>::default();
+        for (kind, row) in own {
+            all.entry(kind).or_default().push(row);
+        }
+        for (kind, row) in re {
+            all.entry(kind).or_default().push(row.clone());
+            md.entry(kind).or_default().push(row);
         }
         for (kind, title) in [("item", "Re-exports"), ("module", "Modules")]
             .into_iter()
             .chain(html::GROUPS)
         {
-            if let Some(rows) = groups.get(kind) {
+            if let Some(rows) = md.get(kind) {
                 let _ = writeln!(self.md, "## {title}\n");
+                self.links_md(rows);
+            }
+            if let Some(rows) = all.get(kind) {
                 if kind == "module" {
                     self.toc.push(html::Outline::new("module", "Modules"));
-                    self.html.push_str("<h2 id=\"module-list\">Modules</h2>\n");
-                } else {
-                    let _ = writeln!(self.html, "<h2>{title}</h2>");
                 }
-                self.links(rows);
+                let _ = writeln!(self.html, "<h2 id=\"{kind}-list\">{title}</h2>");
+                self.links_html(rows);
             }
         }
     }
-    /// A list of links to items and modules, each with its summary.
-    fn links(&mut self, entries: &[Entry]) {
+    /// A Markdown list of links to items and modules, each with its summary.
+    fn links_md(&mut self, entries: &[Entry]) {
+        for e in entries {
+            let tail = if e.md.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", e.md)
+            };
+            // An entry with no page to link to shows as code.
+            if e.md_href.is_empty() {
+                let _ = writeln!(self.md, "- `{}`{tail}", e.code);
+            } else {
+                let _ = writeln!(self.md, "- [`{}`]({}){tail}", e.code, e.md_href);
+            }
+        }
+        self.md.push('\n');
+    }
+    /// An HTML list of links to items and modules, each with its summary.
+    fn links_html(&mut self, entries: &[Entry]) {
         if entries.is_empty() {
             return;
         }
         self.html.push_str("<ul class=\"entries\">\n");
         for e in entries {
-            let tail = |summary: &str| {
-                if summary.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {summary}")
-                }
-            };
             // Every row has its summary cell, so the column rule runs
             // the table's height.
             let summary = format!("<span class=\"summary\">{}</span>", html::inline(&e.html));
+            let id = e
+                .anchor
+                .as_ref()
+                .map_or_else(String::new, |a| format!(" id=\"{}\"", html::escape(a)));
             // An entry with no page to link to shows as code.
-            if e.md_href.is_empty() {
-                let _ = writeln!(self.md, "- `{}`{}", e.code, tail(&e.md));
+            if e.html_href.is_empty() {
                 let _ = writeln!(
                     self.html,
-                    "<li><code>{}</code>{summary}</li>",
+                    "<li{id}><code>{}</code>{summary}</li>",
                     html::escape(&e.code),
                 );
-                continue;
+            } else {
+                let _ = writeln!(
+                    self.html,
+                    "<li{id}><a href=\"{}\"><code>{}</code></a>{summary}</li>",
+                    html::escape(&e.html_href),
+                    html::escape(&e.code),
+                );
             }
-            let _ = writeln!(self.md, "- [`{}`]({}){}", e.code, e.md_href, tail(&e.md));
-            let _ = writeln!(
-                self.html,
-                "<li><a href=\"{}\"><code>{}</code></a>{summary}</li>",
-                html::escape(&e.html_href),
-                html::escape(&e.code),
-            );
         }
-        self.md.push('\n');
         self.html.push_str("</ul>\n");
     }
     /// An item's trait implementations, after its methods so every method
@@ -481,9 +508,17 @@ impl Page {
     /// with the trait and the type linked, then each method the trait
     /// documents, with its signature, its summary and a link to the
     /// trait's full entry.
-    fn impls(&mut self, heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>) {
+    /// Returns each head's anchor and trait name, for the item page's
+    /// outline.
+    fn impls(
+        &mut self,
+        heads: &[(ImplHead, Vec<Section>)],
+        owner: &str,
+        cx: &Cx<'_, '_>,
+    ) -> Vec<(String, String)> {
+        let mut outline = Vec::new();
         if heads.is_empty() {
-            return;
+            return outline;
         }
         self.html
             .push_str("<h3 class=\"members-title\">Trait implementations</h3>\n");
@@ -518,6 +553,7 @@ impl Page {
                     }
                 })
                 .collect();
+            outline.push((id.clone(), format!("{}{}", h.trait_name, h.args)));
             let badge = if h.derived {
                 " <span class=\"derived\">derived</span>"
             } else {
@@ -558,21 +594,17 @@ impl Page {
             self.html.push_str("</div></details>\n");
         }
         self.md.push('\n');
+        outline
     }
     fn section(&mut self, level: usize, s: &Section, cx: &mut Cx<'_, '_>) -> usize {
         let mut start = self.md.len();
         let member = level > 2;
         if !s.method {
-            if member {
-                start = self.md_heading(level, &s.anchor);
-            } else {
-                let badge = (level == 2).then(|| {
-                    let (group, badge) = kind_of(&s.signature.text);
-                    self.toc.push(html::Outline::new(group, &s.anchor));
-                    badge
-                });
-                start = self.heading(level, &s.anchor, badge);
+            if !member {
+                let group = kind_of(&s.signature.text).0;
+                self.toc.push(html::Outline::new(group, &s.anchor));
             }
+            start = self.md_heading(level, &s.anchor);
         }
         let row = (member || s.method).then_some((s.anchor.as_str(), s.method));
         self.signature(&s.signature, row, cx);
@@ -640,14 +672,21 @@ struct Cx<'a, 'b> {
     /// The directory the text is read from, and the page it is on.
     dir: String,
     here: Option<String>,
+    /// The HTML item page being written, as its directory and stem: the
+    /// HTML links of its text resolve from there (`cli.doc.item-page`).
+    item: Option<(String, String)>,
 }
 
 impl Cx<'_, '_> {
     fn site(&self, ext: &'static str) -> Site<'_> {
+        let (dir, here) = match &self.item {
+            Some((dir, stem)) if ext == "html" => (dir.as_str(), Some(stem.as_str())),
+            _ => (self.dir.as_str(), self.here.as_deref()),
+        };
         Site {
             module: &self.module,
-            dir: &self.dir,
-            here: self.here.as_deref(),
+            dir,
+            here,
             ext,
         }
     }
@@ -753,7 +792,8 @@ fn module_page(
         } else {
             String::new()
         },
-        here: in_place.then_some(stem),
+        here: in_place.then(|| stem.clone()),
+        item: None,
     };
     let mut page = Page::default();
     let _ = writeln!(page.md, "# Module `{name}`\n");
@@ -770,12 +810,45 @@ fn module_page(
             .or_default()
             .push((source, it));
     }
+    // The module page's HTML: its title and documentation, then the
+    // index. Each item's HTML goes to its own page.
+    let module_html = std::mem::take(&mut page.html);
+    let mut own = Vec::new();
     for (source, it) in html::GROUPS
         .into_iter()
         .flat_map(|(key, _)| groups.remove(key).unwrap_or_default())
     {
-        page.html.push_str("<section class=\"item\">\n");
+        let kind = kind_of(&it.section.signature.text).0;
+        let item_stem = links::item_stem(&stem, kind, &it.section.anchor);
         cx.module.clone_from(source);
+        // The index row: the item's summary, linked from the module page.
+        let (_, summary) = cx.both(&summary(&it.section.doc));
+        let index_href = links::href(
+            &stem,
+            Some(&it.section.anchor),
+            Some(kind),
+            &cx.site("html"),
+        );
+        own.push((
+            kind,
+            Entry {
+                code: it.section.anchor.clone(),
+                md_href: String::new(),
+                html_href: index_href.clone(),
+                md: String::new(),
+                html: summary,
+                anchor: Some(it.section.anchor.clone()),
+            },
+        ));
+        cx.item = Some((links::item_dir(&stem).to_owned(), item_stem));
+        html::item_heading(
+            &mut page.html,
+            kind,
+            &it.section.anchor,
+            &full,
+            &links::href(&stem, None, None, &cx.site("html")),
+        );
+        page.html.push_str("<section class=\"item\">\n");
         let start = page.section(2, &it.section, &mut cx);
         // Each trait implementation with the methods its trait documents,
         // read from the trait's declaration.
@@ -797,18 +870,19 @@ fn module_page(
         let mut block = None;
         // Whether an inherent block's disclosure is open in the HTML.
         let mut open_block = false;
+        let mut fields = Vec::new();
+        let fields_title = match kind {
+            "struct" => "Fields",
+            "enum" => "Variants",
+            _ => "Members",
+        };
         // Every member gets its row and anchor, a trait's undocumented
         // methods too, as rustdoc lists them: links and implementations
         // name them.
         for member in &it.members {
             if !member.method && first_field {
                 first_field = false;
-                let title = match kind_of(&it.section.signature.text).0 {
-                    "struct" => "Fields",
-                    "enum" => "Variants",
-                    _ => "Members",
-                };
-                let _ = writeln!(page.html, "<h3 class=\"members-title\">{title}</h3>");
+                let _ = writeln!(page.html, "<h3 class=\"members-title\">{fields_title}</h3>");
             }
             if member.method {
                 let name = &it.section.anchor;
@@ -847,6 +921,7 @@ fn module_page(
                     html::escape(html::method_name(&member.anchor))
                 );
             } else {
+                fields.push(member.anchor.clone());
                 page.html.push_str("<div class=\"member field\">\n");
             }
             let at = page.section(3, member, &mut cx);
@@ -857,15 +932,43 @@ fn module_page(
         if open_block {
             page.html.push_str("</div></details>\n");
         }
-        page.impls(&heads, &it.section.anchor, &cx);
+        let impls = page.impls(&heads, &it.section.anchor, &cx);
         page.sections
             .push((it.section.anchor.clone(), start..page.md.len()));
         page.html.push_str("</section>\n");
+        // The module page's outline lists the item; its own page's
+        // outline lists its members.
+        let methods = page
+            .toc
+            .last_mut()
+            .map_or_default(|row| std::mem::take(&mut row.methods));
+        if let Some(row) = page.toc.last_mut() {
+            row.href = Some(index_href);
+            row.returns.clear();
+        }
+        let named = |ids: &[String]| -> Vec<(String, String)> {
+            ids.iter()
+                .map(|id| (id.clone(), html::method_name(id).to_owned()))
+                .collect()
+        };
+        let outline = html::item_outline(&[
+            (fields_title, named(&fields)),
+            ("Methods", named(&methods)),
+            ("Trait implementations", impls),
+        ]);
+        cx.item = None;
+        page.items.push(ItemPage {
+            name: it.section.anchor.clone(),
+            kind,
+            html: std::mem::take(&mut page.html),
+            outline,
+        });
     }
+    page.html = module_html;
     cx.module.clone_from(&full);
-    // Re-exports with a separate page have no local declaration. Keep their summaries after
-    // the content, without duplicating the module's own items.
-    page.groups(reexports(p, ex, &cx, &full).into_iter());
+    // The index: the module's items, then the re-exports whose
+    // declarations are on other pages, without repeating its own items.
+    page.index(own, reexports(p, ex, &cx, &full));
     (page, summary(&module_doc))
 }
 
@@ -895,13 +998,19 @@ fn reexports(
                 code,
                 md,
                 html,
-                md_href: links::href(&stem, None, &cx.site("md")),
-                html_href: links::href(&stem, None, &cx.site("html")),
+                md_href: links::href(&stem, None, None, &cx.site("md")),
+                html_href: links::href(&stem, None, None, &cx.site("html")),
+                anchor: None,
             },
         ));
     }
     for (public, module, name, found) in ex.items(full) {
         let own = found && (module == p.root || module.starts_with(&below));
+        let summary = ex.summary(&module, &name);
+        let kind = summary
+            .as_ref()
+            .map(|(badge, _)| *badge)
+            .filter(|badge| *badge != "item");
         let (md_href, html_href) = if own {
             let (home, anchor) = match ex.home(&module, &name) {
                 Some((at, alias)) if at == full && *alias == public => continue,
@@ -909,7 +1018,7 @@ fn reexports(
                 None => (&module, &name),
             };
             let stem = page_stem(home.strip_prefix(&below).unwrap_or(""));
-            let href = |ext| links::href(&stem, Some(anchor), &cx.site(ext));
+            let href = |ext| links::href(&stem, Some(anchor), kind, &cx.site(ext));
             (href("md"), href("html"))
         } else {
             // A std item, by the path the reference documents it under.
@@ -919,7 +1028,7 @@ fn reexports(
             let link = link.unwrap_or_default();
             (link.clone(), link)
         };
-        let (kind, md, html) = if let Some((kind, summary)) = ex.summary(&module, &name) {
+        let (kind, md, html) = if let Some((kind, summary)) = summary {
             let (md, html) = cx.in_module(&summary, &module);
             (kind, md, html)
         } else {
@@ -934,6 +1043,7 @@ fn reexports(
                 html_href,
                 md,
                 html,
+                anchor: None,
             },
         ));
     }
@@ -966,9 +1076,10 @@ fn from_root(links: &Links<'_>, text: &str, module: &str, ext: &str) -> String {
 }
 
 /// Every output file of `hd doc` (`cli.doc.files`): each module's pages,
-/// the entry page, `llms.txt` and `llms-full.txt`.
+/// each item's HTML page, the entry page, `llms.txt` and `llms-full.txt`.
+/// `site_nav` is the HTML of `--site-nav` (`cli.doc.site-nav`).
 #[must_use]
-pub fn render(p: &Package<'_>) -> Rendered {
+pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
     let impl_lines = impls::impl_lines(p.root, p.ifaces);
     let all = Links::new(p);
     let ex = all.exports();
@@ -1038,6 +1149,7 @@ pub fn render(p: &Package<'_>) -> Rendered {
                 html_href: format!("{stem}.html"),
                 md: sum_md,
                 html: sum_html,
+                anchor: None,
             });
         }
         if !full.is_empty() {
@@ -1058,11 +1170,31 @@ pub fn render(p: &Package<'_>) -> Rendered {
                     package: p.name,
                     modules: &nav,
                     here: Some(&stem),
-                    toc: &page.toc,
+                    path: &stem,
+                    outline: &html::module_outline(&page.toc),
+                    site_nav,
                 },
                 &page.html,
             ),
         });
+        for item in &page.items {
+            let path = links::item_stem(&stem, item.kind, &item.name);
+            files.push(DocFile {
+                text: html::page(
+                    &html::Shell {
+                        title: &format!("{} in {name} - {}", item.name, p.name),
+                        package: p.name,
+                        modules: &nav,
+                        here: Some(&stem),
+                        path: &path,
+                        outline: &item.outline,
+                        site_nav,
+                    },
+                    &item.html,
+                ),
+                path: format!("{path}.html"),
+            });
+        }
     }
     let _ = writeln!(index.md, "# {}\n", p.name);
     html::module_heading(&mut index.html, p.name, None);
@@ -1074,7 +1206,8 @@ pub fn render(p: &Package<'_>) -> Rendered {
         let _ = writeln!(index.html, "<p>{}</p>", html::inline(&summary));
     }
     index.html.push_str("<h2>Modules</h2>\n");
-    index.links(&entries);
+    index.links_md(&entries);
+    index.links_html(&entries);
     files.push(DocFile {
         path: "index.md".to_owned(),
         text: index.md,
@@ -1087,7 +1220,9 @@ pub fn render(p: &Package<'_>) -> Rendered {
                 package: p.name,
                 modules: &nav,
                 here: None,
-                toc: &[],
+                path: "index",
+                outline: "",
+                site_nav,
             },
             &index.html,
         ),

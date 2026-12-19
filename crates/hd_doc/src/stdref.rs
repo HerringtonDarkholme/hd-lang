@@ -66,16 +66,22 @@ fn named<'a>(items: &'a [Item], item: &str) -> Vec<&'a Section> {
 const SITE: &str = "https://herringtondarkholme.github.io/hd-lang";
 
 /// The published page of std module `module` (`std.text`), at `anchor`:
-/// the page `hd doc --std` writes for it, as the site serves it.
-pub(crate) fn url(module: &str, anchor: Option<&str>) -> String {
+/// the page `hd doc --std` writes for it, as the site serves it. An
+/// anchor of an item of kind `kind` is on the item's own page
+/// (`cli.doc.item-page`).
+pub(crate) fn url(module: &str, anchor: Option<&str>, kind: Option<&str>) -> String {
     let stem = match module.strip_prefix("std.") {
         Some(rest) => rest.replace('.', "/"),
         None => "index".to_owned(),
     };
-    match anchor {
-        Some(a) => format!("{SITE}/std/{stem}.html#{a}"),
-        None => format!("{SITE}/std/{stem}.html"),
-    }
+    let at = crate::links::Site {
+        module,
+        dir: "",
+        here: None,
+        ext: "html",
+    };
+    let local = crate::links::href(&stem, anchor, kind, &at);
+    format!("{SITE}/std/{local}")
 }
 
 /// The page of `std.MODULE.ITEM` (`cli.doc.name.std.output`), where `rest`
@@ -102,7 +108,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         let (page, _) = module_page(&doc, p, ex, &lines, None, false, true);
         let mut out = spec_paths(&page.md, false);
         if let Some(page) = ex.std_page_of(&shown) {
-            let _ = writeln!(out, "Reference: [{shown}]({})", url(&page, None));
+            let _ = writeln!(out, "Reference: [{shown}]({})", url(&page, None, None));
         }
         return Ok(out);
     }

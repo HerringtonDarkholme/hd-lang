@@ -75,16 +75,7 @@ function setupSearch() {
   if (!input || !results) {
     return;
   }
-  const dialog = input.closest("dialog");
-  let entries = dialog
-    ? [...document.querySelectorAll(".std-doc h2[id], .std-doc h3[id], .std-doc .entries a")].map(
-        (heading) => {
-          const title =
-            heading.id === "module-list" ? "Modules" : heading.id || heading.textContent;
-          return { title, page: title, url: heading.href || "#" + heading.id };
-        },
-      )
-    : null;
+  let entries = null;
   let active = -1;
   const load = async () => {
     if (entries) {
@@ -109,7 +100,7 @@ function setupSearch() {
     const query = input.value.trim().toLowerCase();
     results.replaceChildren();
     active = -1;
-    if (!dialog && query === "") {
+    if (query === "") {
       results.hidden = true;
       return;
     }
@@ -124,7 +115,7 @@ function setupSearch() {
         const rightStarts = right.title.toLowerCase().startsWith(query) ? 0 : 1;
         return leftStarts - rightStarts;
       })
-      .slice(0, dialog ? undefined : 20);
+      .slice(0, 20);
     for (const entry of matches) {
       const item = document.createElement("li");
       const link = document.createElement("a");
@@ -146,25 +137,7 @@ function setupSearch() {
     }
     results.hidden = false;
   };
-  const openSearch = () => {
-    if (dialog) {
-      input.value = "";
-      dialog.showModal();
-      void render();
-    }
-    input.focus();
-  };
-  if (dialog) {
-    const trigger = document.querySelector(".module-search");
-    trigger.disabled = false;
-    trigger.addEventListener("click", openSearch);
-    results.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) {
-        dialog.close();
-      }
-    });
-  }
+  const openSearch = () => input.focus();
   input.addEventListener("input", render);
   input.addEventListener("focus", () => void load());
   input.addEventListener("keydown", (event) => {
@@ -183,7 +156,6 @@ function setupSearch() {
     } else if (event.key === "Escape") {
       input.value = "";
       results.hidden = true;
-      dialog?.close();
       input.blur();
     }
   });

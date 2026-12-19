@@ -1380,6 +1380,6 @@ Moves the run's items in at the end of `items` with one reservation and one copy
 
 ## Functions
 
-- [`collection_capacity_sum`](https://herringtondarkholme.github.io/hd-lang/std/rt/bytes.html#collection_capacity_sum)
+- [`collection_capacity_sum`](https://herringtondarkholme.github.io/hd-lang/std/rt/bytes/fn.collection_capacity_sum.html)
 
 Reference: [std.collections.list](https://herringtondarkholme.github.io/hd-lang/std/collections.html)

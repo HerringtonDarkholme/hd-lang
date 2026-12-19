@@ -467,7 +467,10 @@ pub fn slugify(title: string) -> string:
 10. r[module.test.doc.private-items] The documentation comment of a private declaration or member holds doc tests too, and they still see only the package's public declarations.
 11. r[module.test.doc.compile-fail] A doc test that holds a line comment `# error: CODE` is a compile-fail doc test. It never runs, and it passes only when compiling it reports `CODE`.
 12. r[module.test.doc.compile-fail.fails] A compile-fail doc test whose compilation reports no diagnostic with that code fails, including when it compiles.
-13. r[module.test.doc.no-attributes] A doc test has no other attributes: no hidden lines, no ignore option, and no comparison of its output.
+13. r[module.test.doc.hidden] A line of a doc test whose first character is `\` is a **hidden line**. It compiles as the rest of the line after the `\` and one space, and [`hd doc`](../cli/command-line.md#r-cli.doc.example.hidden) hides it in HTML. A line that is only `\` is a hidden blank line.
+14. r[module.test.doc.no-attributes] A doc test has no other attributes: no ignore option, and no comparison of its output.
+
+A hidden line keeps setup out of the rendered example while the doc test still runs it, as `## \ fs := MemoryFs::new()` does. `\` is no hd token, so no hd line starts with it.
 
 A compile-fail doc test shows a misuse that the compiler rejects:
 

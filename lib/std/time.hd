@@ -26,11 +26,11 @@
 ##     sleep!(90s)
 ##     (elapsed(started), now().to_rfc3339())
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## $.with(Clock=clock):
-##     let (took, at) = timed_pause!()
-##     assert_equal(took, 90s)
-##     assert_equal(at, "1970-01-01T00:01:30Z")
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ $.with(Clock=clock):
+## \     let (took, at) = timed_pause!()
+## \     assert_equal(took, 90s)
+## \     assert_equal(at, "1970-01-01T00:01:30Z")
 ## ```
 
 # std.time: `Duration` and its literal suffixes, the host capability
@@ -778,9 +778,9 @@ pub fn h(count: i64) -> Duration:
 ## fn stamp!() -> string $ Clock:
 ##     now().to_rfc3339()
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(86_400_000))
-## $.with(Clock=clock):
-##     assert_equal(stamp!(), "1970-01-02T00:00:00Z")
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(86_400_000))
+## \ $.with(Clock=clock):
+## \     assert_equal(stamp!(), "1970-01-02T00:00:00Z")
 ## ```
 pub trait Clock:
     fn now(&self) -> Timestamp
@@ -803,9 +803,9 @@ pub trait Clock:
 ## fn year!() -> i32 $ Clock:
 ##     now().date().year
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(1_800_000_000_000))
-## $.with(Clock=clock):
-##     assert_equal(year!(), 2027)
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(1_800_000_000_000))
+## \ $.with(Clock=clock):
+## \     assert_equal(year!(), 2027)
 ## ```
 pub fn now() -> Timestamp $ Clock:
     $.use(Clock).now()
@@ -827,9 +827,9 @@ pub fn now() -> Timestamp $ Clock:
 ##     sleep!(2s)
 ##     monotonic().since(start)
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## $.with(Clock=clock):
-##     assert_equal(pause!(), 2s)
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ $.with(Clock=clock):
+## \     assert_equal(pause!(), 2s)
 ## ```
 pub fn monotonic() -> Instant $ Clock:
     $.use(Clock).monotonic()
@@ -851,9 +851,9 @@ pub fn monotonic() -> Instant $ Clock:
 ##     sleep!(250ms)
 ##     elapsed(start)
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## $.with(Clock=clock):
-##     assert_equal(timed!(), 250ms)
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ $.with(Clock=clock):
+## \     assert_equal(timed!(), 250ms)
 ## ```
 pub fn elapsed(since: Instant) -> Duration $ Clock:
     $.use(Clock).monotonic().since(since)
@@ -875,9 +875,9 @@ pub fn elapsed(since: Instant) -> Duration $ Clock:
 ##     sleep!(1h)
 ##     now().to_rfc3339()
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## $.with(Clock=clock):
-##     assert_equal(nap!(), "1970-01-01T01:00:00Z")
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ $.with(Clock=clock):
+## \     assert_equal(nap!(), "1970-01-01T01:00:00Z")
 ## ```
 pub fn sleep!(duration: Duration) -> void $ Clock:
     clock := $.use(Clock)

@@ -136,18 +136,21 @@ fn std_pages_match_external_imports() {
         writeln!(imports, "use std.{} as module{}", m.path, ends.len()).unwrap();
         ends.push((imports.len(), m.path));
     }
-    let docs = render(&Package {
-        name: "std",
-        root: "std",
-        modules: &modules,
-        doc_pages: &out.doc_pages,
-        ifaces: &out.ifaces,
-        private: false,
-        scopes: &out.scopes,
-        deps: &[],
-        std: &[],
-        documentation: None,
-    });
+    let docs = render(
+        &Package {
+            name: "std",
+            root: "std",
+            modules: &modules,
+            doc_pages: &out.doc_pages,
+            ifaces: &out.ifaces,
+            private: false,
+            scopes: &out.scopes,
+            deps: &[],
+            std: &[],
+            documentation: None,
+        },
+        None,
+    );
     assert!(docs.export_errors.is_empty(), "{:?}", docs.export_errors);
     let mut src = MemorySources::default();
     src.insert("src/lib.hd", &imports);
@@ -208,18 +211,21 @@ fn site(private: bool) -> Vec<DocFile> {
     ];
     let std = std_modules();
     let std = std_of(&std);
-    render(&Package {
-        name: "shop",
-        root: "shop",
-        modules: &modules,
-        ifaces: &ifaces,
-        private,
-        doc_pages: &pages,
-        scopes: &scopes,
-        deps: &[],
-        std: &std,
-        documentation: None,
-    })
+    render(
+        &Package {
+            name: "shop",
+            root: "shop",
+            modules: &modules,
+            ifaces: &ifaces,
+            private,
+            doc_pages: &pages,
+            scopes: &scopes,
+            deps: &[],
+            std: &std,
+            documentation: None,
+        },
+        None,
+    )
     .files
 }
 
@@ -268,8 +274,13 @@ fn the_page_set() {
         [
             "pkg.md",
             "pkg.html",
+            "pkg/struct.Line.html",
+            "pkg/trait.Show.html",
+            "pkg/type.Price.html",
+            "pkg/fn.total.html",
             "text.md",
             "text.html",
+            "text/fn.slugify.html",
             "index.md",
             "index.html",
             "llms.txt",
@@ -301,7 +312,7 @@ fn items_signatures_members_impls_and_examples() {
         "- `impl Show for Line`\n- `impl Eq for Line` (derived)\n\n",
         "## `Show`\n\n```hd\npub trait Show:\n    fn show(self) -> string\n```\n",
         "```hd\npub type Price = i32\n```\n",
-        "<pre><code class=\"language-hd\">pub fn total(\n    prices: <a href=\"https://herringtondarkholme.github.io/hd-lang/std/collections.html#List\">List</a>[i32],\n) -&gt; i32</code></pre>\n\nAdds the prices\nof a cart. Then rounds.\n\nDoes not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
+        "<pre><code class=\"language-hd\">pub fn total(\n    prices: <a href=\"https://herringtondarkholme.github.io/hd-lang/std/collections/struct.List.html\">List</a>[i32],\n) -&gt; i32</code></pre>\n\nAdds the prices\nof a cart. Then rounds.\n\nDoes not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
     ];
     let mut at = 0;
     for w in want {
@@ -311,10 +322,20 @@ fn items_signatures_members_impls_and_examples() {
         at += found + w.len();
     }
     assert!(!pkg.contains("fn helper") && !pkg.contains("secret") && !pkg.contains("sum + price"));
-    let html = file(&files, "pkg.html");
+    // The module page indexes its items, each linked to its own page
+    // (`cli.doc.page.index`, `cli.doc.item-page`).
+    let index = file(&files, "pkg.html");
+    assert!(
+        index.contains(
+            "<h2 id=\"struct-list\">Structs</h2>\n<ul class=\"entries\">\n<li id=\"Line\"><a href=\"pkg/struct.Line.html\"><code>Line</code></a><span class=\"summary\">A cart's line.</span></li>"
+        ),
+        "{index}"
+    );
+    assert!(!index.contains("Makes a line."), "{index}");
+    let html = file(&files, "pkg/struct.Line.html");
     assert!(
         html.contains(
-            "<h2 id=\"Line\"><span class=\"kind struct\">struct</span><a class=\"anchor\" href=\"#Line\"><code>Line</code></a></h2>"
+            "<div class=\"module-label\">Struct</div>\n<h1 id=\"Line\"><a class=\"module-path\" href=\"../pkg.html\">shop.</a>Line</h1>"
         ),
         "{html}"
     );
@@ -323,6 +344,24 @@ fn items_signatures_members_impls_and_examples() {
         "{html}"
     );
     assert!(!html.contains("doc pkg.Line.new[0]"), "{html}");
+    // The example's `use` header is hidden behind Show all code
+    // (`cli.doc.example.hidden`).
+    assert!(
+        html.contains(
+            "<div class=\"example\">\n<pre class=\"code\"><code class=\"language-hd\">l := "
+        ),
+        "{html}"
+    );
+    assert!(
+        html.contains("<pre class=\"code all-code\" hidden><code class=\"language-hd\"><span class=\"hl-keyword\">use</span> pkg.{<span class=\"hl-type\">Line</span>}"),
+        "{html}"
+    );
+    // The item page's outline lists its members.
+    assert!(
+        html.contains("<div class=\"outline-group\">Fields</div>\n<ul class=\"outline-list\">\n<li><a href=\"#Line.name\">name</a></li>"),
+        "{html}"
+    );
+    assert!(html.contains("href=\"../static/doc.css\""), "{html}");
 }
 
 #[test]
@@ -437,7 +476,7 @@ fn name_prints_a_std_entry() {
     );
     assert!(
         split.ends_with(
-            "Reference: [std.text.string.split](https://herringtondarkholme.github.io/hd-lang/std/text.html#string.split)\n"
+            "Reference: [std.text.string.split](https://herringtondarkholme.github.io/hd-lang/std/text/builtin.string.html#string.split)\n"
         ),
         "{split}"
     );
@@ -530,18 +569,21 @@ fn link_files(private: bool) -> super::Rendered {
     ];
     let std = std_modules();
     let std = std_of(&std);
-    render(&Package {
-        name: "shop",
-        root: "shop",
-        modules: &modules,
-        ifaces: &ifaces,
-        private,
-        doc_pages: &pages,
-        scopes: &scopes,
-        deps: &[],
-        std: &std,
-        documentation: None,
-    })
+    render(
+        &Package {
+            name: "shop",
+            root: "shop",
+            modules: &modules,
+            ifaces: &ifaces,
+            private,
+            doc_pages: &pages,
+            scopes: &scopes,
+            deps: &[],
+            std: &std,
+            documentation: None,
+        },
+        None,
+    )
 }
 
 #[test]
@@ -554,13 +596,14 @@ fn a_link_to_an_item_of_the_same_module_is_its_anchor() {
         ),
         "{pkg}"
     );
+    // In HTML each item has its own page (`cli.doc.item-page.anchor`).
     let html = file(&out.files, "pkg.html");
     assert!(
-        html.contains("<a href=\"#total\"><code>total</code></a>"),
+        html.contains("<a href=\"pkg/fn.total.html\"><code>total</code></a>"),
         "{html}"
     );
     assert!(
-        html.contains("<a href=\"cart.html#Cart.add\"><code>Cart.add</code></a>"),
+        html.contains("<a href=\"cart/struct.Cart.html#Cart.add\"><code>Cart.add</code></a>"),
         "{html}"
     );
 }
@@ -579,7 +622,7 @@ fn a_name_from_a_use_links_to_the_page_of_its_module() {
     );
     let html = file(&out.files, "cart.html");
     assert!(
-        html.contains("<a href=\"pkg.html#total\"><code>total</code></a>"),
+        html.contains("<a href=\"pkg/fn.total.html\"><code>total</code></a>"),
         "{html}"
     );
     // The entry page and the lists link with the same paths.
@@ -602,7 +645,7 @@ fn links_from_a_nested_module_page_climb_out() {
     );
     let html = file(&out.files, "shop/deep.html");
     assert!(
-        html.contains("<a href=\"../cart.html#Cart.add\">"),
+        html.contains("<a href=\"../cart/struct.Cart.html#Cart.add\">"),
         "{html}"
     );
     assert!(
@@ -613,9 +656,11 @@ fn links_from_a_nested_module_page_climb_out() {
         deep.contains("-&gt; <a href=\"../cart.md#Cart\">Cart</a>"),
         "{deep}"
     );
+    // An item page sits one directory below its module's page.
+    let keep = file(&out.files, "shop/deep/fn.keep.html");
     assert!(
-        html.contains("<a href=\"../cart.html#Cart\"><span"),
-        "{html}"
+        keep.contains("<a href=\"../../cart/struct.Cart.html\"><span"),
+        "{keep}"
     );
     // `llms-full.txt` is read from the output directory.
     let full = file(&out.files, "llms-full.txt");
@@ -632,13 +677,13 @@ fn a_std_name_links_to_the_reference() {
     let out = link_files(false);
     let pkg = file(&out.files, "pkg.md");
     assert!(
-        pkg.contains("[`std.text.split`](https://herringtondarkholme.github.io/hd-lang/std/text.html#string.split)"),
+        pkg.contains("[`std.text.split`](https://herringtondarkholme.github.io/hd-lang/std/text/builtin.string.html#string.split)"),
         "{pkg}"
     );
     let html = file(&out.files, "pkg.html");
     assert!(
         html.contains(
-            "<a href=\"https://herringtondarkholme.github.io/hd-lang/std/text.html#string.split\">"
+            "<a href=\"https://herringtondarkholme.github.io/hd-lang/std/text/builtin.string.html#string.split\">"
         ),
         "{html}"
     );
@@ -821,7 +866,7 @@ fn std_names_follow_pub_use_not_child_modules() {
 fn a_std_module_page_lists_its_reexports() {
     let page = name(false, "std.hash").unwrap();
     assert!(
-        page.contains("- [`Hash`](https://herringtondarkholme.github.io/hd-lang/std/core.html#Hash): A type whose values write their hash bytes"),
+        page.contains("- [`Hash`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Hash.html): A type whose values write their hash bytes"),
         "{page}"
     );
     assert!(!page.contains("## `Hash`"), "{page}");
@@ -861,18 +906,21 @@ fn links_and_pages_follow_reexports() {
     ];
     let std = std_modules();
     let std = std_of(&std);
-    let out = render(&Package {
-        name: "shop",
-        root: "shop",
-        modules: &modules,
-        ifaces: &ifaces,
-        private: false,
-        doc_pages: &pages,
-        scopes: &scopes,
-        deps: &[],
-        std: &std,
-        documentation: None,
-    });
+    let out = render(
+        &Package {
+            name: "shop",
+            root: "shop",
+            modules: &modules,
+            ifaces: &ifaces,
+            private: false,
+            doc_pages: &pages,
+            scopes: &scopes,
+            deps: &[],
+            std: &std,
+            documentation: None,
+        },
+        None,
+    );
     let pkg = file(&out.files, "pkg.md");
     assert_eq!(pkg.matches("## `Thing`").count(), 1);
     assert!(!out.files.iter().any(|f| f.path == "inner.html"));
@@ -881,7 +929,7 @@ fn links_and_pages_follow_reexports() {
         "{pkg}"
     );
     assert!(
-        pkg.contains("[`std.url.UrlComponent`](https://herringtondarkholme.github.io/hd-lang/std/url.html#UrlComponent)"),
+        pkg.contains("[`std.url.UrlComponent`](https://herringtondarkholme.github.io/hd-lang/std/url/enum.UrlComponent.html)"),
         "{pkg}"
     );
     assert!(pkg.contains("- [`Renamed`](#Thing): A thing.\n"), "{pkg}");
@@ -898,16 +946,17 @@ fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
         "{pkg}"
     );
     assert!(pkg.contains("<a href=\"text.html\">text</a>"), "{pkg}");
-    // The outline groups the page's items by kind, for the scroll spy.
+    // The outline groups the module's items by kind, each linked to its
+    // page (`cli.doc.outline.modules`).
     assert!(
         pkg.contains(
             "<div class=\"outline-group\">Traits</div>\n<ul class=\"outline-list\">\n\
-<li><details class=\"outline-type\"><summary><a href=\"#Show\">Show</a></summary><a href=\"#Show.show\">show</a></details></li>"
+<li><a href=\"pkg/trait.Show.html\">Show</a></li>"
         ),
         "{pkg}"
     );
     assert!(
-        pkg.contains("<li><a href=\"#total\">total</a></li>"),
+        pkg.contains("<li><a href=\"pkg/fn.total.html\">total</a></li>"),
         "{pkg}"
     );
     assert!(
@@ -918,9 +967,11 @@ fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
         "{pkg}"
     );
     // Signatures are highlighted with the website's token classes.
+    let total = file(&files, "pkg/fn.total.html");
     assert!(
-        pkg.contains("<span class=\"hl-keyword\">pub</span> <span class=\"hl-keyword\">fn</span>"),
-        "{pkg}"
+        total
+            .contains("<span class=\"hl-keyword\">pub</span> <span class=\"hl-keyword\">fn</span>"),
+        "{total}"
     );
     // A page with no items has no outline.
     assert!(!file(&files, "index.html").contains("<aside"));
@@ -945,34 +996,49 @@ fn type_offsets_follow_members_and_skip_shadowed_parameters() {
 #[test]
 fn methods_are_single_headings_and_impls_follow_members() {
     let files = site(false);
-    let html = file(&files, "pkg.html");
-    assert_eq!(
-        html.matches("<ul class=\"entries\">").count(),
-        1,
-        "only the Modules list"
-    );
-    assert!(html.contains("href=\"#module-list\">Modules</a>"));
-    assert_eq!(html.matches("id=\"Line.new\"").count(), 1);
-    let mut rest = html;
+    // The module page is its documentation and an index by kind; the
+    // members are on the item pages.
+    let index = file(&files, "pkg.html");
+    let mut rest = index;
     for part in [
-        ">Implementations <span>",
-        "<details class=\"impl\" open><summary><h4 class=\"impl-head\"><code><span class=\"hl-keyword\">impl</span>",
-        "<h3 id=\"Line.new\"",
-        "Makes a line.",
-        ">Trait implementations<",
-        "<details class=\"impl\" open><summary><h4 id=\"Line.impl-Show\" class=\"impl-head\"",
-        "<a href=\"#Show\">",
-        "<a href=\"#Line\">",
-        "The text. <a class=\"read-more\" href=\"#Show.show\">Read more</a>",
-        "id=\"Line.impl-Eq\"",
-        "class=\"derived\">derived<",
+        "id=\"module-list\">Modules<",
+        "id=\"struct-list\">Structs<",
+        "id=\"trait-list\">Traits<",
+        "id=\"type-list\">Type Aliases<",
+        "id=\"fn-list\">Functions<",
         "On this page",
         ">Structs<",
         ">Traits<",
         ">Type Aliases<",
         ">Functions<",
+        "href=\"#module-list\">Modules</a>",
     ] {
-        assert!(rest.contains(part), "missing {part}");
+        assert!(rest.contains(part), "missing {part} in {index}");
+        rest = rest.split_once(part).map_or("", |(_, tail)| tail);
+    }
+    assert!(!index.contains("id=\"Line.new\""), "{index}");
+    let html = file(&files, "pkg/struct.Line.html");
+    assert_eq!(html.matches("id=\"Line.new\"").count(), 1);
+    let mut rest = html;
+    for part in [
+        ">Fields<",
+        ">Implementations <span>",
+        "<details class=\"impl\" open><summary><h4 class=\"impl-head\"><code><span class=\"hl-keyword\">impl</span> <a href=\"#Line\">",
+        "<h3 id=\"Line.new\"",
+        "Makes a line.",
+        ">Trait implementations<",
+        "<details class=\"impl\" open><summary><h4 id=\"Line.impl-Show\" class=\"impl-head\"",
+        "<a href=\"trait.Show.html\">",
+        "<a href=\"#Line\">",
+        "The text. <a class=\"read-more\" href=\"trait.Show.html#Show.show\">Read more</a>",
+        "id=\"Line.impl-Eq\"",
+        "class=\"derived\">derived<",
+        "On this page",
+        ">Fields<",
+        ">Methods<",
+        ">Trait implementations<",
+    ] {
+        assert!(rest.contains(part), "missing {part} in {html}");
         rest = rest.split_once(part).map_or("", |(_, tail)| tail);
     }
 }
@@ -1003,18 +1069,21 @@ fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> 
         .zip(sources)
         .map(|(path, (_, text))| Module { path, text })
         .collect();
-    let files = render(&Package {
-        name: "shop",
-        root: "shop",
-        modules: &modules,
-        ifaces: &ifaces,
-        private: false,
-        doc_pages: &pages,
-        scopes: &scopes,
-        deps: &[],
-        std: &[],
-        documentation: None,
-    })
+    let files = render(
+        &Package {
+            name: "shop",
+            root: "shop",
+            modules: &modules,
+            ifaces: &ifaces,
+            private: false,
+            doc_pages: &pages,
+            scopes: &scopes,
+            deps: &[],
+            std: &[],
+            documentation: None,
+        },
+        None,
+    )
     .files;
     let md = file(&files, "index.md");
     assert!(

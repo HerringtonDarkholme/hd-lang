@@ -211,26 +211,63 @@ pub fn doc_tests(file: &str, text: &str) -> Vec<DocTest> {
 /// (`cli.test.doc.update-prefix`).
 pub const BODY_INDENT: u32 = 4;
 
+/// The code of a hidden line of a doc test (`module.test.doc.hidden`): a
+/// line whose first character is `\`, without that marker and one space
+/// after it. `\` is no hd token, so no hd line can start with it, and
+/// `#` and `~` already mean something in hd. `None` for a shown line.
+#[must_use]
+pub fn hidden_line(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix('\\')?;
+    Some(rest.strip_prefix(' ').unwrap_or(rest))
+}
+
+/// How many of `lines` are the doc test's `use` header: its leading `use`
+/// lines and blank lines (`module.test.doc.uses`). A grouped `use` may span
+/// lines: its lines stay with the header until its braces close. One pass;
+/// a `#` comment's braces do not count.
+fn header_len<'a>(lines: impl IntoIterator<Item = &'a str>) -> usize {
+    let mut open = 0usize;
+    let mut count = 0;
+    for l in lines {
+        let t = l.trim();
+        let header = open > 0 || t.is_empty() || t.starts_with("use ") || t.starts_with("pub use ");
+        if !header {
+            break;
+        }
+        let code = t.split_once('#').map_or(t, |(c, _)| c);
+        let opens = code.matches('{').count();
+        open = (open + opens).saturating_sub(code.matches('}').count());
+        count += 1;
+    }
+    count
+}
+
+/// An example's lines as `hd doc` shows them (`cli.doc.example.hidden`):
+/// each line without its hidden-line marker, and whether it is hidden. The
+/// `use` header is hidden with the marked lines. One pass over the lines.
+#[must_use]
+pub fn example_lines(code: &str) -> Vec<(bool, &str)> {
+    let lines: Vec<(bool, &str)> = code
+        .split('\n')
+        .map(|l| hidden_line(l).map_or((false, l), |h| (true, h)))
+        .collect();
+    let header = header_len(lines.iter().map(|l| l.1));
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, (hidden, l))| (hidden || i < header, l))
+        .collect()
+}
+
 /// The synthetic program of one doc test: its leading `use` lines, then
 /// the rest as the trailing body of `it(NAME)`, indented by [`BODY_INDENT`].
+/// Hidden lines are compiled without their marker (`module.test.doc.hidden`).
 fn program(name: &str, body: &[(String, u32)]) -> DocTest {
-    // A grouped `use` may span lines: its lines stay with the header until
-    // its braces close. One pass; a `#` comment's braces do not count.
-    let mut open = 0usize;
-    let split = body
+    let body: Vec<(&str, u32)> = body
         .iter()
-        .position(|(l, _)| {
-            let t = l.trim();
-            let header =
-                open > 0 || t.is_empty() || t.starts_with("use ") || t.starts_with("pub use ");
-            if header {
-                let code = t.split_once('#').map_or(t, |(c, _)| c);
-                let opens = code.matches('{').count();
-                open = (open + opens).saturating_sub(code.matches('}').count());
-            }
-            !header
-        })
-        .unwrap_or(body.len());
+        .map(|(l, at)| (hidden_line(l).unwrap_or(l), *at))
+        .collect();
+    let split = header_len(body.iter().map(|l| l.0));
     let mut text = String::new();
     let mut lines = Vec::new();
     for (l, at) in &body[..split] {
@@ -310,5 +347,27 @@ mod tests {
             "doc pkg.f[0]"
         );
         assert!(doc_tests("tests/a.hd", text).is_empty());
+    }
+
+    #[test]
+    fn hidden_lines_compile_without_their_marker() {
+        let text = "## ```hd\n## use std.fs.MemoryFs\n##\n## \\ fs := MemoryFs::new()\n## \\ $.with(FsRead=fs):\n##     go()\n## \\\n## ```\npub fn go(): pass\n";
+        let tests = doc_tests("src/lib.hd", text);
+        assert_eq!(
+            tests[0].program,
+            "use std.fs.MemoryFs\n\nit(\"doc pkg.go[0]\"):\n    fs := MemoryFs::new()\n    $.with(FsRead=fs):\n        go()\n    \n"
+        );
+        let shown = super::example_lines("use a.b\n\n\\ x := 1\n\\ if x > 0:\n    go(x)\nend()");
+        assert_eq!(
+            shown,
+            [
+                (true, "use a.b"),
+                (true, ""),
+                (true, "x := 1"),
+                (true, "if x > 0:"),
+                (false, "    go(x)"),
+                (false, "end()")
+            ]
+        );
     }
 }

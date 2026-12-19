@@ -1,0 +1,23 @@
+# test: a doc test's hidden lines compile without their \ marker, so the shown line can use what they set up
+# Spec 10 Doc Tests: module.test.doc.hidden.
+# fixture-package-tree: doc-tests/src/text.hd
+
+## Turns a title into a URL slug: each space becomes a hyphen.
+##
+## ```hd
+## use pkg.text.{slugify}
+## use std.testing.assert_equal
+##
+## \ title := "Ship It Now"
+## \ if title.len() > 0:
+##     assert_equal(slugify(title), "Ship-It-Now", reason="each space becomes a hyphen")
+## \
+## ```
+pub fn slugify(title: string) -> string:
+    let slug = ""
+    for letter in title.chars():
+        if letter == ' ':
+            slug = "${slug}-"
+        else:
+            slug = "${slug}${letter}"
+    slug

@@ -135,14 +135,16 @@ try {
           .map((face) => face.family.replaceAll('"', ""));
       });
       assert.ok(fonts.includes("Inter") && fonts.includes("DM Mono"));
-      assert.equal(await page.locator(".outline-type > a").count(), 2);
+      assert.equal(await page.locator(".std-outline a").count(), 1);
+      await page.locator('main a[href="b/struct.Counter.html"]').click();
+      assert.equal(await page.locator(".module-heading h1").innerText(), "shop.a.b.Counter");
       await page.getByPlaceholder("Filter methods").fill("double");
       assert.equal(await page.locator("[data-method]:visible").count(), 1);
       await page.getByPlaceholder("Filter methods").blur();
       await page.keyboard.press("/");
       await page.keyboard.type("Counter.get");
       await page.keyboard.press("Enter");
-      await page.waitForURL("**/a/b.html#Counter.get");
+      await page.waitForURL("**/a/b/struct.Counter.html#Counter.get");
       assert.ok(await page.locator('[data-method="get"]').isVisible());
     } finally {
       await page.close();
@@ -190,11 +192,8 @@ try {
     }
   });
   await step("a large trait keeps its declaration visible while its methods toggle", async () => {
-    const { page } = await openPage("std/iter.html#Iterator");
-    const signature = page
-      .locator("section.item")
-      .filter({ has: page.locator("#Iterator") })
-      .locator(".trait-sig");
+    const { page } = await openPage("std/iter/trait.Iterator.html");
+    const signature = page.locator("section.item .trait-sig");
     const toggle = signature.locator("summary");
     assert.match(await toggle.innerText(), /^Show [0-9]+ methods$/);
     const methods = signature.locator("details pre");
@@ -208,14 +207,11 @@ try {
     assert.equal(await signature.locator(":scope > pre").isVisible(), true);
     await page.context().close();
   });
-  await step("std methods filter independently and search reveals hidden targets", async () => {
-    const { page } = await openPage("std/collections.html", { width: 1440 });
-    const list = page.locator(".item").filter({ has: page.locator("h2#List") });
-    // The outline lists the type's own methods; the heading also counts
-    // the methods its trait implementations list.
-    const rows = list.locator("[data-method]:not(.impl-method)");
+  await step("std methods filter and page search reveal hidden targets", async () => {
+    const { page } = await openPage("std/collections/struct.List.html", { width: 1440 });
+    const list = page.locator("section.item");
+    const rows = list.locator("[data-method]");
     const count = await rows.count();
-    const listed = await list.locator("[data-method]").count();
     assert.ok(count > 5);
     const loaded = await page.evaluate(async () => {
       await document.fonts.ready;
@@ -229,17 +225,12 @@ try {
     });
     assert.ok(loaded.includes("Inter") && loaded.includes("DM Mono"));
     assert.ok(await list.locator(".sig + .code-actions .copy-button").isVisible());
-    assert.equal(await list.locator(".method-tools span").innerText(), String(listed));
-    const outline = page.locator(".outline-type").first();
-    assert.equal(await outline.locator(":scope > a:visible").count(), 5);
-    await outline.getByText(`All ${count} methods`).click();
-    assert.equal(await outline.locator(".all-methods a:visible").count(), count - 5);
-    assert.ok(await outline.locator('.related a[href="#ListIter"]').isVisible());
+    assert.equal(await list.locator(".method-tools span").innerText(), String(count));
+    assert.ok(await page.locator('.std-outline a[href="#List.push"]').isVisible());
     const filter = list.getByPlaceholder("Filter methods");
     await filter.fill("PuSH");
     assert.ok(await list.locator('[data-method="push"]').isVisible());
     assert.ok(!(await list.locator('[data-method="len"]').isVisible()));
-    assert.ok(await page.locator('[id="Map.len"]').isVisible());
     assert.equal(
       await list.locator(".method-tools span").textContent(),
       String(await list.locator("[data-method]:visible").count()),
@@ -248,34 +239,32 @@ try {
     assert.ok(await list.getByRole("status").isVisible());
     await filter.blur();
     await page.keyboard.press("/");
-    const search = page.getByPlaceholder("Search collections");
+    const search = page.getByPlaceholder("Search this page");
     assert.ok(await search.evaluate((input) => input === document.activeElement));
-    await search.fill("List.push");
-    await page.locator("#search-results a").first().click();
-    await page.waitForURL("**/collections.html#List.push");
-    await list.locator('[data-method="push"]').waitFor();
+    await search.fill("List.len");
+    await page.locator(".doc-results a").first().click();
+    await page.waitForURL("**/struct.List.html#List.len");
+    await list.locator('[data-method="len"]').waitFor();
     assert.equal(await filter.inputValue(), "");
-    assert.equal(await page.locator("dialog.module-dialog").isVisible(), false);
-    assert.equal(await list.locator(".method-tools span").textContent(), String(listed));
-    await page.locator(".module-search").click();
-    await search.fill("Map.len");
-    await search.press("Enter");
-    await page.waitForURL("**/collections.html#Map.len");
-    await page.locator('.outline-type[open] summary a[href="#Map"]').waitFor();
+    assert.equal(await list.locator(".method-tools span").textContent(), String(count));
     await page.context().close();
   });
-  await step("std module pages fit both themes and phone navigation", async () => {
+  await step("an old module anchor opens the item's page", async () => {
+    const { page } = await openPage("std/collections.html#List.push");
+    await page.waitForURL("**/collections/struct.List.html#List.push");
+    await page.context().close();
+  });
+  await step("std module pages fit both themes and phones", async () => {
     for (const colorScheme of ["light", "dark"] as const) {
       const { page } = await openPage("std/path.html", { colorScheme, width: 1440 });
       for (const name of ["path", "archive", "collections"]) {
         await page.goto(`${origin}${PAGES_BASE}std/${name}.html`);
         assert.equal(await page.locator(".module-heading h1").textContent(), "std." + name);
         assert.ok(await page.locator(".std-outline").isVisible());
+        assert.equal(await page.locator(".side a.current").textContent(), name);
         await page.setViewportSize({ width: 390, height: 800 });
         assert.ok(!(await page.locator(".std-outline").isVisible()));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        await page.getByRole("button", { name: "Toggle navigation" }).click();
-        assert.equal(await page.locator('#sidebar li [aria-current="page"]').textContent(), name);
         await page.setViewportSize({ width: 1440, height: 800 });
       }
       await page.context().close();
@@ -284,36 +273,32 @@ try {
   await step("std remains navigable without scripting", async () => {
     const context = await browser.newContext({
       javaScriptEnabled: false,
-      viewport: { width: 390, height: 800 },
+      viewport: { width: 1440, height: 800 },
     });
     const page = await context.newPage();
     await page.goto(`${origin}${PAGES_BASE}std/collections.html`);
-    await page.getByRole("link", { name: "Open navigation" }).click();
-    await page.locator("#sidebar").waitFor();
-    await page.getByRole("link", { name: "Close navigation" }).click();
-    await page.locator("#sidebar").waitFor({ state: "hidden" });
-    await page.setViewportSize({ width: 1440, height: 800 });
-    const more = page.locator(".all-methods").first();
-    await more.locator("summary").click();
-    await more.locator("a").first().click();
+    await page.locator('.entries > li#List > a').click();
+    await page.waitForURL("**/collections/struct.List.html");
+    await page.locator('.std-outline a[href="#List.push"]').click();
     await page.locator(".member :target").waitFor();
     assert.equal(await page.locator(".method-tools input:visible").count(), 0);
     await context.close();
   });
-  await step("Std opens the current module branch and keeps the parent link", async () => {
+  await step("the module tree opens the current branch and keeps the parent link", async () => {
     const { page } = await openPage("std/index.html");
-    const sidebar = page.locator("#sidebar");
-    const archive = sidebar.locator("details.nav-module", {
+    const side = page.locator("nav.side");
+    const archive = side.locator("details", {
       has: page.locator(":scope > summary > a", { hasText: /^archive$/ }),
     });
     const summary = archive.locator(":scope > summary");
     assert.equal(await archive.getAttribute("open"), null);
-    await summary.click();
+    const box = (await summary.boundingBox())!;
+    await summary.click({ position: { x: box.width - 8, y: box.height / 2 } });
     await archive.getByRole("link", { name: "tar", exact: true }).click();
     await page.waitForURL(`${origin}${PAGES_BASE}std/archive/tar.html`);
     assert.equal(await archive.evaluate((element) => element.hasAttribute("open")), true);
     assert.equal(await archive.locator('[aria-current="page"]').textContent(), "tar");
-    assert.equal(await sidebar.locator('a[href*="_internal"]').count(), 0);
+    assert.equal(await side.locator('a[href*="_internal"]').count(), 0);
     await summary.getByRole("link").click();
     await page.waitForURL(`${origin}${PAGES_BASE}std/archive.html`);
     await page.context().close();
