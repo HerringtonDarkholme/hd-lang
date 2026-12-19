@@ -3,14 +3,18 @@
 ##
 ## A [`Duration`] is a length of time such as `250ms` or `1h30min`. A [`Timestamp`]
 ## is a point on the wall clock (UTC), and an [`Instant`] is a reading of the
-## monotonic clock, which only moves forward. Use `Instant` and `Duration` to
-## measure how long something took or to set a delay. Use `Timestamp` for a
+## monotonic clock, which only moves forward. Use [`Instant`] and [`Duration`] to
+## measure how long something took or to set a delay. Use [`Timestamp`] for a
 ## time you store, send or show. For a calendar date, use [`Date`] or [`DateTime`].
 ##
 ## The current time comes from the [`Clock`] capability, so a function that reads
 ## the clock or sleeps declares `$ Clock`. A program run by `hd` gets the real
 ## clock. In a test, install [`ManualClock`], which moves only when the code
 ## under test sleeps, so the test is fast and gives the same answer every run.
+##
+## Most programs need the duration literals such as `5s`, [`monotonic`] with
+## [`elapsed`] to time work, [`sleep`] to wait, and [`now`] with
+## [`Timestamp.to_rfc3339`] to show a time.
 ##
 ## # Examples
 ##
@@ -28,14 +32,6 @@
 ##     assert_equal(took, 90s)
 ##     assert_equal(at, "1970-01-01T00:01:30Z")
 ## ```
-##
-## # Where to start
-##
-## - **Write a length:** `250ms`, `5s`, `90minutes` and `2h` are `Duration` literals.
-## - **Measure or wait:** [`monotonic`] with [`elapsed`], and [`sleep`].
-## - **Show or store a time:** [`now`] and [`Timestamp.to_rfc3339`].
-## - **Calendar fields:** [`Timestamp.to_datetime`], [`DateTime.parse`] and [`DateTime.format`].
-## - **Tests:** `ManualClock`.
 
 # std.time: `Duration` and its literal suffixes, the host capability
 # `Clock` with `Timestamp` and `Instant`, and the
@@ -892,7 +888,7 @@ pub fn sleep!(duration: Duration) -> void $ Clock:
 ##
 ## Use it for a time you store, send, compare or show, such as a file's change
 ## time or the time of a log line. Subtracting two timestamps gives a
-## [`Duration`] through `since`, and adding a `Duration` moves one forward. Show
+## [`Duration`] through `since`, and adding a [`Duration`] moves one forward. Show
 ## a timestamp with [`Timestamp.to_rfc3339`], or split it into calendar fields with
 ## [`Timestamp.to_datetime`]. To measure how long something took, use [`Instant`], which does
 ## not jump when the system time changes.
