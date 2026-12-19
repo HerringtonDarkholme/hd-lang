@@ -899,10 +899,18 @@ struct ClosureLocations {
     nodes: OnceLock<Option<Vec<hd_base::NodeIdx>>>,
 }
 
+/// Only a fetched or freshly stored entry can populate a check row.
+#[derive(Clone, Copy)]
+enum CheckInput {
+    Row,
+    Full,
+    Fetched(Hash128),
+    Fresh(Hash128),
+}
+
 /// A module's `check` entry, as far as `prog_key` needs it.
 struct CheckOut {
-    /// The whole entry; `None` for a module taken from its row (`rows`),
-    /// which no later step of the run reads whole ([`Run::record_row`]).
+    /// Absent when a compact row suffices for every remaining reader.
     entry: Option<Arc<[u8]>>,
     /// Diagnostic-only body index, allocated only when an origin is queried.
     closure_sources: OnceLock<HashMap<Hash128, ClosureLocations>>,
@@ -2106,6 +2114,7 @@ struct Run<'a> {
     reached: Option<Vec<bool>>,
     /// The files a check is narrowed to ([`Packages::check_roots`]).
     check_roots: Option<Vec<String>>,
+    check_output: CheckOutput,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -2607,6 +2616,16 @@ impl HostTargets<WasmFeatures> {
     }
 }
 
+/// What a check caller needs from freshly checked modules. Programs
+/// always keep their entries for collection and linking.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum CheckOutput {
+    Diagnostics,
+    /// Include the entries that back lazy instruction positions.
+    #[default]
+    DiagnosticsAndPositions,
+}
+
 /// The packages around a build's root package.
 #[derive(Default)]
 pub struct Packages<'a> {
@@ -2678,6 +2697,8 @@ pub struct Packages<'a> {
     /// Whether the output holds each root-package module's scope
     /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
+    /// Outputs requested for [`Goal::Analyze`] and [`Goal::CheckTests`].
+    pub check_output: CheckOutput,
     /// For `Goal::Analyze` and `Goal::CheckTests`: the files whose modules
     /// are checked, with every module they use, deeply, and the units of
     /// those modules' closures (`hd check FILE`, `crates/hd_command/DESIGN.md`
@@ -3766,6 +3787,7 @@ fn build_packages_inner(
         repl_inputs,
         reached,
         check_roots: packages.check_roots.clone(),
+        check_output: packages.check_output,
         check_scope: OnceLock::new(),
         language_units: OnceLock::new(),
         language_context: OnceLock::new(),
@@ -6416,7 +6438,7 @@ impl Run<'_> {
         self.report_lock().ok(Stage::InitOrder);
         let m = self.table.units[fi].modules[0].idx();
         self.report_lock().ok(Stage::ModulePrep);
-        self.read_check(m, check, Some(Arc::from(join_sections(check))));
+        self.read_check(m, check, CheckInput::Full);
         true
     }
 
@@ -8163,13 +8185,10 @@ impl Run<'_> {
         let (cached, _owed) = if !parses || analysis_missing || self.renders_module(mi) {
             (None, None)
         } else if let Some(sections) = row {
-            (Some((sections, None)), None)
+            (Some((sections, CheckInput::Row)), None)
         } else {
             match self.lookup_owed(EntryKind::Check, key) {
-                Ok(sections) => {
-                    let entry = Arc::from(join_sections(&sections));
-                    (Some((sections, Some(entry))), None)
-                }
+                Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
                 Err(owed) => (None, Some(owed)),
             }
         };
@@ -8178,11 +8197,7 @@ impl Run<'_> {
                 self.lint_keep(mi, findings);
             }
             self.report_lock().ok(Stage::ModulePrep);
-            let fetched = entry.is_some();
             self.read_check(mi, &sections, entry);
-            if fetched {
-                self.record_row(mi, key, &sections);
-            }
             return 0;
         }
         let mut scratch = DiagBuf::default();
@@ -10472,10 +10487,12 @@ impl Run<'_> {
             .modules_checked
             .push(self.table.modules[m].path.clone());
         self.report_lock().ok(Stage::ModuleFinish);
-        self.read_check(m, &sections, Some(Arc::from(join_sections(&sections))));
-        if parses {
-            self.record_row(m, key, &sections);
-        }
+        let input = if parses {
+            CheckInput::Fresh(key)
+        } else {
+            CheckInput::Full
+        };
+        self.read_check(m, &sections, input);
     }
 
     /// `module.dbg.release`: a release build rejects each reference to
@@ -10552,8 +10569,7 @@ impl Run<'_> {
     }
 
     /// Reads diagnostics and the meta section; the rest waits for `Collect`.
-    /// `entry` is the whole entry, `None` for a row.
-    fn read_check(&self, m: usize, sections: &[impl AsRef<[u8]>], entry: Option<Arc<[u8]>>) {
+    fn read_check(&self, m: usize, sections: &[impl AsRef<[u8]>], input: CheckInput) {
         self.keep_input(
             m,
             |e| &mut e.check,
@@ -10623,8 +10639,21 @@ impl Run<'_> {
         let has_init = !meta_reader.at_end() && meta_reader.u8() != 0;
         let items = (!meta_reader.at_end()).then(|| meta_reader.hash());
         let has_inline_always = !meta_reader.at_end() && meta_reader.u8() != 0;
+        // Like rustc's should_codegen, gate the work on the requested output.
+        // Fresh bodies recorded closure origins during checking. A fetched
+        // entry still supplies those locations to other modules' diagnostics.
+        // Cost: skip joining and retaining all section bytes for a fresh row.
+        let retain = match input {
+            CheckInput::Row => false,
+            CheckInput::Full => true,
+            CheckInput::Fresh(key) | CheckInput::Fetched(key) => {
+                let row = self.record_row(m, key, sections, has_opaque, has_inline_always);
+                !row || matches!(input, CheckInput::Fetched(_))
+                    || self.check_output == CheckOutput::DiagnosticsAndPositions
+            }
+        };
         let _ = self.check[m].set(Some(CheckOut {
-            entry,
+            entry: retain.then(|| Arc::from(join_sections(sections))),
             closure_sources: OnceLock::new(),
             summary: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
             content,
@@ -10645,20 +10674,26 @@ impl Run<'_> {
     /// items. These facts are functions of the check key, so a module
     /// whose key matches a row needs no entry; a check run collects no
     /// program.
-    fn record_row(&self, m: usize, key: Hash128, sections: &[impl AsRef<[u8]>]) {
+    fn record_row(
+        &self,
+        m: usize,
+        key: Hash128,
+        sections: &[impl AsRef<[u8]>],
+        has_opaque: bool,
+        has_inline_always: bool,
+    ) -> bool {
         let regs = self.regs[m].get().map_or(&[][..], Vec::as_slice);
-        let checked = self.check[m].get().and_then(Option::as_ref);
-        if self.analyze()
-            && checked.is_some_and(|c| {
-                !c.has_opaque
-                    && !c.has_inline_always
-                    && !self.capabilities_read(m, regs)
-                    && !self.c_tables_read(m)
-            })
+        if !self.analyze()
+            || has_opaque
+            || has_inline_always
+            || self.capabilities_read(m, regs)
+            || self.c_tables_read(m)
         {
-            let source = self.skim_of(m).file.source_hash;
-            self.rows.record(m, key, source, sections);
+            return false;
         }
+        let source = self.skim_of(m).file.source_hash;
+        self.rows.record(m, key, source, sections);
+        true
     }
 
     /// Whether `hd build`'s C tables read module `m`'s items: a module of

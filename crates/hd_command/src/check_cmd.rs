@@ -396,6 +396,7 @@ fn check_role(
     let mut packages = t.program.packages();
     packages.discovered = discovered;
     packages.reuse = reuse;
+    packages.check_output = hd_driver::CheckOutput::Diagnostics;
     packages.doc_scopes = matches!(goal, Goal::Analyze)
         && lint.is_some_and(|policy| !policy.allows(Code::BrokenDocLink));
     packages.check_roots = t.only.as_ref().map(|only| {
