@@ -691,6 +691,8 @@ pub struct Output {
     /// With [`Packages::doc_scopes`], each module of the root package with
     /// the names its scope binds: its own declarations and its `use`s.
     pub scopes: Vec<(String, Vec<(String, hd_resolve::Named)>)>,
+    /// With [`Packages::query`], what the name there refers to.
+    pub reference: Option<ide::Reference>,
     /// Readable TIR of the bodies a `Host::render_tir` named, by item path.
     pub tir_text: std::collections::BTreeMap<String, String>,
     /// The bodies a `Host::render_tir` named that collection read, after
@@ -2116,6 +2118,8 @@ struct Run<'a> {
     /// The files a check is narrowed to ([`Packages::check_roots`]).
     check_roots: Option<Vec<String>>,
     check_output: CheckOutput,
+    /// [`Packages::query`].
+    query: Option<ide::Query>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -2705,6 +2709,10 @@ pub struct Packages<'a> {
     /// those modules' closures (`hd check FILE`, `crates/hd_command/DESIGN.md`
     /// §7.2). `None` checks the whole package.
     pub check_roots: Option<Vec<String>>,
+    /// A source position whose name the run resolves for an editor
+    /// ([`Output::reference`], `ide.rs`). Its module reads its whole
+    /// `check` entry instead of the compact row a warm check takes.
+    pub query: Option<ide::Query>,
     /// Cached source/check entries and the linking ABI of earlier REPL
     /// inputs: the build links as one more module of that session.
     pub session: Option<&'a Session>,
@@ -3789,6 +3797,7 @@ fn build_packages_inner(
         reached,
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
+        query: packages.query.clone(),
         check_scope: OnceLock::new(),
         language_units: OnceLock::new(),
         language_context: OnceLock::new(),
@@ -4151,6 +4160,7 @@ fn run_output(
             Vec::new()
         },
         scopes,
+        reference: run.reference(),
         tir_text: std::mem::take(&mut *lock(&run.tir_text)),
         own_text: std::mem::take(&mut *lock(&run.own_text)),
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
@@ -4288,6 +4298,7 @@ fn stored_output(
         ifaces: Vec::new(),
         doc_pages: Vec::new(),
         scopes: Vec::new(),
+        reference: None,
         tir_text: std::collections::BTreeMap::new(),
         own_text: std::collections::BTreeMap::new(),
         fixture_notes: Vec::new(),
@@ -8163,7 +8174,8 @@ impl Run<'_> {
         let row = self
             .analyze()
             .then(|| self.rows.get(&self.table, mi, key, source))
-            .flatten();
+            .flatten()
+            .filter(|_| !self.queried(mi));
         // A module that does not parse is checked every run, its broken
         // declarations left out (`grammar.recovery.item`), and never
         // stored: the key ignores comments and blank lines, which can
@@ -10651,6 +10663,7 @@ impl Run<'_> {
                 let row = self.record_row(m, key, sections, has_opaque, has_inline_always);
                 !row || matches!(input, CheckInput::Fetched(_))
                     || self.check_output == CheckOutput::DiagnosticsAndPositions
+                    || self.queried(m)
             }
         };
         let _ = self.check[m].set(Some(CheckOut {

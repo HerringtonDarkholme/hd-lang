@@ -18,15 +18,8 @@ pub enum Step {
     Exit(u8),
 }
 
-/// Handles one message's JSON text: the replies' texts (its response,
-/// after the notifications of any analysis it waited for), and what the
+/// Handles one message's JSON text: the replies' texts and what the
 /// transport does next.
 pub fn handle(server: &mut Server, projects: &dyn Projects, message: &str) -> (Vec<String>, Step) {
-    todo!()
-}
-
-/// With no message waiting: analyzes what the edits left dirty and returns
-/// the notifications' texts.
-pub fn idle(server: &mut Server, projects: &dyn Projects) -> Vec<String> {
     todo!()
 }

@@ -14,7 +14,8 @@ pub mod store;
 pub use disk::{DiskStore, IndexedEntry, LockFile};
 pub use flight::{FlightRun, SingleFlight};
 pub use store::{
-    CacheStore, DeferredStore, EntryKind, MemoryStore, OverlayStore, decode_entry, encode_entry,
+    CacheStore, DeferredStore, EntryKind, MemoryStore, OverlayStore, Recent, RecentRun,
+    decode_entry, encode_entry,
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every

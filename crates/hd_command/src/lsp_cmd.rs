@@ -1,146 +1,259 @@
-//! `hd lsp`: the language server's stdio transport. Framing
+//! `hd lsp` (`cli.lsp.*`): the language server's stdio transport. Framing
 //! and JSON-RPC dispatch are tower-lsp-server's; each message goes to the
 //! `hd_lsp` core under one lock, and projects load from the disk as
 //! `hd check` loads them. Nothing here runs for another command.
 //!
 //! Messages reach the core one at a time, in the order they came
-//! (concurrency level 1). An edit wakes the analysis task, which takes the
-//! dirty projects' jobs (`Server::start`), runs them on a blocking thread
-//! off the lock, and publishes; edits that arrive meanwhile wait for its
-//! next turn, so a burst of keystrokes costs at most two analyses. A
-//! request first waits until no job is out and nothing is dirty.
-#![allow(
-    dead_code,
-    unused_variables,
-    clippy::needless_pass_by_value,
-    reason = "#3265 skeleton: bodies are todo!()"
-)]
+//! (concurrency level 1), so a request reads every edit sent before it. A
+//! request that analyzes runs on a blocking thread, which leaves the
+//! runtime free to read the next messages meanwhile.
 
 use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
+use hd_cache::{DeferredStore, Recent};
+use hd_driver::Host;
 use hd_lsp::types::{
-    CodeActionParams, CodeActionResponse, CompletionParams, CompletionResponse,
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DocumentFormattingParams, DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams,
-    GotoDefinitionResponse, Hover, HoverParams, InitializeParams, InitializeResult,
-    InitializedParams, TextEdit,
+    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InitializeParams,
+    InitializeResult, InitializedParams,
 };
-use hd_lsp::{Location, Project, Projects, Server};
-use tower_lsp_server::jsonrpc::Result;
-use tower_lsp_server::{Client, LanguageServer};
+use hd_lsp::{Location, Project, Projects, ResponseError, Server};
+use tower_lsp_server::jsonrpc::{Error, ErrorCode, Result};
+use tower_lsp_server::{LanguageServer, LspService};
+
+use crate::{Wall, disk, executor, fail};
 
 /// `hd lsp [--stdio]`: serves standard input and output until `exit`, on a
-/// current-thread tokio runtime, and exits 0 after `shutdown`, else 1.
+/// current-thread tokio runtime, and exits 0 after `shutdown`, else 1
+/// (`cli.lsp.lifecycle.exit`).
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
-    todo!()
+    // `--stdio` names the one transport, as editor clients pass it.
+    if let Some(arg) = args.iter().find(|a| *a != "--stdio") {
+        return fail(&format!(
+            "`hd lsp` has no option `{}`",
+            arg.to_string_lossy()
+        ));
+    }
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => return fail(&format!("cannot start the language server: {e}")),
+    };
+    let core = Arc::new(Mutex::new(Server::new(disk::TOOLCHAIN)));
+    let shared = Arc::clone(&core);
+    runtime.block_on(async move {
+        let projects = Arc::new(DiskProjects::default());
+        let (service, socket) = LspService::new(move |_| Backend {
+            core: shared,
+            projects,
+        });
+        tower_lsp_server::Server::new(tokio::io::stdin(), tokio::io::stdout(), socket)
+            .concurrency_level(1)
+            .serve(service)
+            .await;
+    });
+    // Cache entries still being written reach the disk before the exit.
+    crate::join_publishing();
+    let shut_down = lock(&core).shut_down();
+    ExitCode::from(u8::from(!shut_down))
 }
 
-/// The tower-lsp-server service: the core, and the analysis task's wake
-/// and quiet signals.
+/// The core's lock. A handler that panicked leaves state the next message
+/// can still read.
+fn lock(core: &Mutex<Server>) -> MutexGuard<'_, Server> {
+    core.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The tower-lsp-server service over the core.
 struct Backend {
     core: Arc<Mutex<Server>>,
-    /// Wakes the analysis task after an edit.
-    wake: Arc<tokio::sync::Notify>,
-    /// Counts the analysis task's quiet moments: it sends after a turn
-    /// that left nothing dirty and no job out.
-    quiet: tokio::sync::watch::Receiver<u64>,
+    projects: Arc<DiskProjects>,
 }
 
 impl Backend {
-    /// The service over `core`; starts the analysis task.
-    fn new(client: Client, core: Arc<Mutex<Server>>) -> Self {
-        todo!()
+    /// Runs `request` on the core on a blocking thread: it may run the
+    /// driver.
+    async fn analyze<T: Send + 'static>(
+        &self,
+        request: impl FnOnce(&mut Server, &DiskProjects) -> std::result::Result<T, ResponseError>
+        + Send
+        + 'static,
+    ) -> Result<T> {
+        let core = Arc::clone(&self.core);
+        let projects = Arc::clone(&self.projects);
+        tokio::task::spawn_blocking(move || request(&mut lock(&core), &projects))
+            .await
+            .map_err(|e| Error {
+                code: ErrorCode::InternalError,
+                message: format!("the request failed: {e}").into(),
+                data: None,
+            })?
+            .map_err(rpc_error)
     }
-
-    /// Waits until every edit so far is analyzed and published.
-    async fn settled(&self) {
-        todo!()
-    }
-}
-
-/// The analysis task: on each wake, runs the dirty projects' jobs off the
-/// lock until none is left, publishing each run's diagnostics through
-/// `client`.
-async fn analysis(
-    client: Client,
-    core: Arc<Mutex<Server>>,
-    wake: Arc<tokio::sync::Notify>,
-    quiet: tokio::sync::watch::Sender<u64>,
-) {
-    todo!()
 }
 
 impl LanguageServer for Backend {
+    #[allow(
+        clippy::unused_async_trait_impl,
+        reason = "the trait's methods are async"
+    )]
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
-        todo!()
+        lock(&self.core).initialize(&params).map_err(rpc_error)
     }
 
-    async fn initialized(&self, params: InitializedParams) {
-        todo!()
-    }
+    async fn initialized(&self, _: InitializedParams) {}
 
+    #[allow(
+        clippy::unused_async_trait_impl,
+        reason = "the trait's methods are async"
+    )]
     async fn shutdown(&self) -> Result<()> {
-        todo!()
+        lock(&self.core).shutdown();
+        Ok(())
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
-        todo!()
+        lock(&self.core).did_open(&*self.projects, params);
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
-        todo!()
+        lock(&self.core).did_change(params);
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        todo!()
+        lock(&self.core).did_close(&params);
     }
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
-        todo!()
+        self.analyze(move |core, projects| core.hover(projects, &params))
+            .await
     }
 
     async fn goto_definition(
         &self,
         params: GotoDefinitionParams,
     ) -> Result<Option<GotoDefinitionResponse>> {
-        todo!()
+        self.analyze(move |core, projects| core.goto_definition(projects, &params))
+            .await
     }
+}
 
-    async fn document_symbol(
-        &self,
-        params: DocumentSymbolParams,
-    ) -> Result<Option<DocumentSymbolResponse>> {
-        todo!()
-    }
-
-    async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
-        todo!()
-    }
-
-    async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
-        todo!()
-    }
-
-    async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
-        todo!()
+/// A core error as tower-lsp-server's.
+fn rpc_error(e: ResponseError) -> Error {
+    Error {
+        code: ErrorCode::from(e.code),
+        message: e.message.into(),
+        data: None,
     }
 }
 
 /// Projects on the disk: the package that holds a file under one of its
-/// roots, else the file alone as a single-file program
+/// roots, or else the file alone as a single-file program
 /// (`cli.package.no-root`), as `hd check FILE` chooses.
-struct DiskProjects;
+#[derive(Default)]
+struct DiskProjects {
+    /// The cache entries the last two requests read or wrote, so a request
+    /// reads from memory what the one before read from disk.
+    recent: Recent,
+}
+
+/// A project key's two kinds.
+const PACKAGE: &str = "package:";
+const FILE: &str = "file:";
 
 impl Projects for DiskProjects {
     fn locate(&self, path: &str) -> Option<Location> {
-        todo!()
+        let path = Path::new(path);
+        if path.extension().is_none_or(|x| x != "hd") {
+            return None;
+        }
+        // A new document may not be on the disk yet: its directory is.
+        let full = match hd_run::canonicalize(path) {
+            Ok(full) => full,
+            Err(_) => hd_run::canonicalize(path.parent()?)
+                .ok()?
+                .join(path.file_name()?),
+        };
+        let dir = full.parent()?;
+        match disk::package_root(dir).filter(|root| disk::under_root(root, &full)) {
+            Some(root) => {
+                let rel = full
+                    .strip_prefix(&root)
+                    .ok()?
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                Some(Location {
+                    file: disk::listed_path(&root, &rel),
+                    root: format!("{PACKAGE}{}", root.display()),
+                })
+            }
+            None => Some(Location {
+                file: full.file_name()?.to_string_lossy().into_owned(),
+                root: format!("{FILE}{}", full.display()),
+            }),
+        }
     }
 
-    /// Loads the package or file as `hd check` does, over the disk store
-    /// behind a `DeferredStore` that publishes on a thread after the run.
     fn load(&self, root: &str, run: &mut dyn FnMut(std::result::Result<Project<'_>, String>)) {
-        todo!()
+        let program = if let Some(dir) = root.strip_prefix(PACKAGE) {
+            disk::load_package(Path::new(dir), "main")
+        } else if let Some(file) = root.strip_prefix(FILE) {
+            disk::load_file(Path::new(file))
+        } else {
+            Err(format!("no project `{root}`"))
+        };
+        let program = match program {
+            Ok(program) => program,
+            Err(e) => return run(Err(e)),
+        };
+        // Report first, then publish (`crates/hd_cache/DESIGN.md` §5.4):
+        // the entries reach the disk on a thread of their own.
+        let store = DeferredStore::new(crate::disk_store());
+        {
+            let recent = self.recent.over(&store);
+            let clock = Wall(Instant::now());
+            let sources = &program.sources;
+            let path_of = |p: &str| -> Option<String> {
+                // A std file, as the driver names it, is under std's root.
+                if let Some(rest) = p.strip_prefix("<std>/") {
+                    let full = crate::stdlib::root()?.join(rest);
+                    return full
+                        .is_absolute()
+                        .then(|| full.to_string_lossy().into_owned());
+                }
+                let full: PathBuf = sources.disk_path(p);
+                (!p.starts_with('<') && full.is_absolute())
+                    .then(|| full.to_string_lossy().into_owned())
+            };
+            run(Ok(Project {
+                host: Host {
+                    std: program.std,
+                    render_tir: &[],
+                    sources,
+                    store: &recent,
+                    clock: &clock,
+                    executor: executor(),
+                },
+                package: &program.package,
+                packages: program.packages(),
+                problems: program.problems.clone(),
+                path_of: &path_of,
+            }));
+        }
+        self.recent.turn();
+        // One run publishes at a time; this run read the last one's
+        // entries from `recent`, so it waits for that publication only
+        // now, after its work.
+        crate::join_publishing();
+        crate::publish_behind(store);
     }
 }

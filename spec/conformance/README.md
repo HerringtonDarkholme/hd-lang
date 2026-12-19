@@ -890,6 +890,7 @@ the next `run:`, are that step's assertions. A line before the first
 | `stderr: TEXT` | One line of the step's exact standard error, as `stdout:` states for standard output. May repeat. Excludes `stderr-json:`. |
 | `stderr-json: JSON` | The same, for standard error. At most one. Excludes `stderr:`. |
 | `transcript: PATH` | The step's standard output is exactly the text of the file `PATH`, as [Session Cases](#session-cases) state. `PATH` is relative to the case directory and has no `..`. At most one. Excludes `stdout:` and `stdout-json:`. |
+| `lsp-session: PATH` | The step's standard input is the messages of the file `PATH`, framed, as [LSP Session Cases](#lsp-session-cases) state, and its standard output is judged unframed. `PATH` is relative to the case directory and has no `..`. At most one. |
 | `file: PATH` | After the step, `PATH` exists, as a file or a directory. `PATH` is relative to the case directory and has no `..`. |
 | `no-file: PATH` | After the step, `PATH` does not exist. |
 | `same-text: PATH WANT` | After the step, the file `PATH` holds the same text as the file `WANT`, with each CRLF read as LF. Both paths are relative to the case directory and have no `..`. May repeat. |
@@ -1037,3 +1038,34 @@ A session that needs a host effect writes it to the case directory and reads
 it back in a later input, since the directory is the working directory
 ([`cli.repl.host.cwd`](../cli/command-line.md#r-cli.repl.host.cwd)). A case
 never asserts what a panic report, a diagnostic, or a `dbg` line says.
+
+### LSP Session Cases
+
+An LSP session case judges one [`hd lsp`](../cli/command-line.md#language-server)
+session. Its `expect.txt` has a step `run: hd lsp` with a `lsp-session:`
+line, which names a file of the client's messages, and a `stdout-json:`
+line, which matches the server's messages:
+
+```sh
+cli/lsp-hover/
+  expect.txt       # run: hd lsp
+                   # lsp-session: session.jsonl
+                   # stdout-json: [{"id":1,"result":{...}},...]
+  session.jsonl    # one client message per line
+  hd.toml, src/    # the package the session reads
+```
+
+- Each line of the messages file is one JSON message body. The runner
+  replaces each `${ROOT}` in it with the case directory's `file` URI, with
+  no final `/`, frames it by
+  [`cli.lsp.transport.framing`](../cli/command-line.md#r-cli.lsp.transport.framing),
+  writes every message to standard input, then closes it.
+- The URI is `file://` and the directory's canonical absolute path, each
+  byte other than ASCII letters, digits, `-`, `.`, `_`, `~` and `/` written
+  `%XX` in upper-case hex, and a Windows drive's `:` kept.
+- The runner splits standard output into the messages' bodies, by the same
+  framing, and writes each as one line, with each occurrence of the URI
+  replaced by `${ROOT}`. `stdout-json:` judges those lines. Output that is
+  not framed fails the step.
+- The server answers requests in the order they came and sends no
+  notification, so the lines' order is fixed.

@@ -196,6 +196,116 @@ impl CacheStore for OverlayStore<'_> {
     }
 }
 
+/// A long-lived process's memory of the entries its recent runs read or
+/// wrote (`hd lsp`, issue #3265): each run reads through it
+/// ([`Recent::over`]), so a request after an edit decodes from memory what
+/// the last request read from disk. Entries are content-addressed, so a
+/// remembered entry is never stale. Cost: it holds the entries of the last
+/// two runs and no others: [`Recent::turn`], after each run, forgets what
+/// the run before it touched and this one did not.
+#[derive(Default)]
+pub struct Recent {
+    /// The entries this run touched, and those only the run before did.
+    runs: Mutex<(EntryMap, EntryMap)>,
+}
+
+type EntryMap = HashMap<(EntryKind, Hash128), Arc<[u8]>>;
+
+impl Recent {
+    /// A run's store: this memory over `inner`.
+    #[must_use]
+    pub fn over<'a>(&'a self, inner: &'a dyn CacheStore) -> RecentRun<'a> {
+        RecentRun {
+            recent: self,
+            inner,
+        }
+    }
+
+    /// Ends a run: what it did not touch of the run before is forgotten.
+    pub fn turn(&self) {
+        let mut runs = self.lock();
+        runs.1 = std::mem::take(&mut runs.0);
+    }
+
+    /// The number of entries held.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        let runs = self.lock();
+        runs.0.len() + runs.1.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, (EntryMap, EntryMap)> {
+        self.runs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+        let mut runs = self.lock();
+        if let Some(bytes) = runs.0.get(&(kind, *key)) {
+            return Some(Arc::clone(bytes));
+        }
+        let bytes = runs.1.remove(&(kind, *key))?;
+        runs.0.insert((kind, *key), Arc::clone(&bytes));
+        Some(bytes)
+    }
+
+    fn keep(&self, kind: EntryKind, key: &Hash128, bytes: Arc<[u8]>) {
+        self.lock().0.insert((kind, *key), bytes);
+    }
+}
+
+/// One run's store over a [`Recent`] memory: reads look in the memory,
+/// then in the inner store, and remember what they find; writes go to
+/// both. Claims, touches and publication are the inner store's.
+pub struct RecentRun<'a> {
+    recent: &'a Recent,
+    inner: &'a dyn CacheStore,
+}
+
+impl CacheStore for RecentRun<'_> {
+    fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+        if let Some(bytes) = self.recent.get(kind, key) {
+            return Some(bytes);
+        }
+        let bytes = self.inner.get(kind, key)?;
+        self.recent.keep(kind, key, Arc::clone(&bytes));
+        Some(bytes)
+    }
+    fn get_claimed(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+        if let Some(bytes) = self.recent.get(kind, key) {
+            return Some(bytes);
+        }
+        let bytes = self.inner.get_claimed(kind, key)?;
+        self.recent.keep(kind, key, Arc::clone(&bytes));
+        Some(bytes)
+    }
+    fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
+        self.recent.keep(kind, key, Arc::from(bytes));
+        self.inner.put(kind, key, bytes);
+    }
+    fn touch(&self, kind: EntryKind, key: &Hash128) {
+        self.inner.touch(kind, key);
+    }
+    fn wanted(&self, kind: EntryKind, key: &Hash128) -> bool {
+        self.inner.wanted(kind, key)
+    }
+    fn flush_requested(&self) -> bool {
+        self.inner.flush_requested()
+    }
+    fn abandon(&self, kind: EntryKind, key: &Hash128) {
+        self.inner.abandon(kind, key);
+    }
+    fn claims(&self, kind: EntryKind, key: &Hash128) -> bool {
+        self.inner.claims(kind, key)
+    }
+}
+
 /// A command's store that prints, then publishes (§5.4): writes wait in
 /// memory until [`DeferredStore::publish`] or the drop, so a command
 /// prints its diagnostics before any entry reaches the inner store.
@@ -491,8 +601,8 @@ pub fn plan_eviction(entries: &[EntryStat], budget: u64) -> Vec<EntryStat> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CacheStore, DeferredStore, EntryKind, EntryStat, MemoryStore, OverlayStore, decode_entry,
-        encode_entry, plan_eviction, shard_of,
+        CacheStore, DeferredStore, EntryKind, EntryStat, MemoryStore, OverlayStore, Recent,
+        decode_entry, encode_entry, plan_eviction, shard_of,
     };
     use hd_base::Hash128;
     use std::sync::Arc;
@@ -616,6 +726,32 @@ mod tests {
         assert!(s.drain_new().is_empty());
         s.put(EntryKind::Iface, &Hash128(2), b"yz");
         assert_eq!(s.bytes(), 3);
+    }
+
+    #[test]
+    fn recent_keeps_the_last_two_runs_entries() {
+        let disk = MemoryStore::default();
+        let key = |n: u8| Hash128(u128::from(n));
+        disk.put(EntryKind::Parse, &key(1), b"one");
+        disk.put(EntryKind::Parse, &key(2), b"two");
+        let recent = Recent::default();
+        // Run 1 reads both and writes a third.
+        let run = recent.over(&disk);
+        assert_eq!(&*run.get(EntryKind::Parse, &key(1)).unwrap(), b"one");
+        assert_eq!(&*run.get(EntryKind::Parse, &key(2)).unwrap(), b"two");
+        run.put(EntryKind::Check, &key(3), b"three");
+        assert_eq!(&*disk.get(EntryKind::Check, &key(3)).unwrap(), b"three");
+        recent.turn();
+        assert_eq!(recent.len(), 3);
+        // Run 2 reads one from memory, though the disk lost it.
+        let empty = MemoryStore::default();
+        let run = recent.over(&empty);
+        assert_eq!(&*run.get(EntryKind::Parse, &key(1)).unwrap(), b"one");
+        recent.turn();
+        // Run 3 touches nothing: run 1's other entries are gone.
+        assert_eq!(recent.len(), 1);
+        recent.turn();
+        assert!(recent.is_empty());
     }
 
     #[test]

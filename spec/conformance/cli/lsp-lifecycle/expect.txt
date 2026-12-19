@@ -1,0 +1,15 @@
+# Requests before `initialize`, a second `initialize`, an unknown
+# notification and method, bad params, and requests after `shutdown`; then
+# `exit` without `shutdown`, and a body that is not JSON.
+run: hd lsp
+lsp-session: session.jsonl
+exit: 0
+stdout-json: [{"error":{"code":-32002,"message":null},"id":1},{"result":{"capabilities":{"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-8","textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":2},{"error":{"code":-32600,"message":null},"id":3},{"error":{"code":-32602,"message":null},"id":"four"},{"error":{"code":-32601,"message":null},"id":7},{"result":null,"id":5},{"error":{"code":-32600,"message":null},"id":6}]
+run: hd lsp
+lsp-session: no-shutdown.jsonl
+exit: 1
+stdout-json: [{"result":{"capabilities":{"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1}]
+run: hd lsp
+lsp-session: bad-json.jsonl
+exit: 1
+stdout-json: [{"result":{"capabilities":{"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"error":{"code":-32700,"message":null},"id":null}]

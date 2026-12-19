@@ -1,0 +1,3 @@
+pub fn total(n: i64) -> string:
+    let label = "x"
+    label

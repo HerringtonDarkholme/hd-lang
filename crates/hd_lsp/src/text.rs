@@ -95,6 +95,23 @@ impl<'t> Lines<'t> {
         }
     }
 
+    /// The position of byte `offset`, at most the text's end; an offset
+    /// inside a character is that character's start.
+    #[must_use]
+    pub fn at(&self, offset: usize, encoding: Encoding) -> Position {
+        let offset = offset.min(self.text.len());
+        let row = self.starts.partition_point(|&s| s <= offset) - 1;
+        let character = self.text[self.starts[row]..]
+            .char_indices()
+            .take_while(|&(i, _)| self.starts[row] + i < offset)
+            .map(|(_, c)| encoding.units(c))
+            .sum::<usize>();
+        Position {
+            line: u32::try_from(row).unwrap_or(u32::MAX),
+            character: u32::try_from(character).unwrap_or(u32::MAX),
+        }
+    }
+
     /// The byte offset of a protocol position. A line past the end is the
     /// text's end; an offset past the line's end is the line's end, as the
     /// protocol says; one inside a character is that character's start.
@@ -165,6 +182,7 @@ mod tests {
         );
         for e in [Encoding::Utf8, Encoding::Utf16, Encoding::Utf32] {
             assert_eq!(&text[lines.offset(at(e), e)..], "x\n");
+            assert_eq!(lines.at(lines.offset(at(e), e), e), at(e));
         }
         // Past the line's end is its end; past the text is its end.
         let far = Position {

@@ -112,6 +112,12 @@ impl StdSources {
         })))
     }
 
+    /// The directory the std sources are read from.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.0.root
+    }
+
     /// Failed reads are retained once, so a CLI can report the installation
     /// failure rather than treating an unreadable dependency as an empty file.
     pub fn errors(&self) -> Vec<String> {

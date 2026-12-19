@@ -10,7 +10,8 @@
 //! - [`server::Server`]: the protocol state, one typed call per message.
 //! - [`analysis`]: the analysis API the server and the REPL share.
 //! - [`overlay::Overlay`]: unsaved text over a source set.
-//! - [`handlers`]: one module per request, pure over an analysis snapshot.
+//! - [`handlers`]: one module per request, pure over what an analysis
+//!   found.
 //! - [`dispatch`]: JSON-RPC text in, text out, for a transport without
 //!   tower-lsp-server.
 
@@ -26,5 +27,8 @@ pub mod text;
 /// transport speaks the same types to the core.
 pub use ls_types as types;
 
-pub use analysis::{Location, Project, Projects, Session, Snapshot};
-pub use server::{Analyzed, Job, ResponseError, Server};
+pub use analysis::{Found, Location, Project, Projects, Session};
+pub use server::{ResponseError, Server};
+
+#[cfg(test)]
+mod tests;

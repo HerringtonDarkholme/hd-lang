@@ -38,12 +38,6 @@ impl Worker {
     pub fn message(&mut self, json: &str) -> Vec<String> {
         todo!()
     }
-
-    /// With no message waiting: analyzes the edits and returns the
-    /// notifications' texts.
-    pub fn idle(&mut self) -> Vec<String> {
-        todo!()
-    }
 }
 
 /// The playground's one package: every file under `/`, in memory.

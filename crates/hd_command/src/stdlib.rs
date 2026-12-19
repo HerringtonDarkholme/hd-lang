@@ -67,6 +67,12 @@ fn installed() -> Result<&'static Installed, String> {
     .map_err(Clone::clone)
 }
 
+/// The directory std's sources are read from, for an editor to open a
+/// std declaration (`hd lsp`).
+pub fn root() -> Option<&'static std::path::Path> {
+    installed().ok().map(|i| i.source.root())
+}
+
 pub fn library() -> Result<&'static hd_driver::StandardLibrary, String> {
     installed().map(|std| &std.library)
 }

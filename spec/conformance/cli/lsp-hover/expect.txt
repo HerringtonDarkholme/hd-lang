@@ -1,0 +1,6 @@
+# Hover and definition at an item, a local and no name, then hover after an
+# unsaved rename. The package on disk is the same text.
+run: hd lsp
+lsp-session: session.jsonl
+exit: 0
+stdout-json: [{"result":{"capabilities":{"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"result":{"contents":{"kind":"markdown","value":"```hd\npub fn area(side: i64) -> i64\n```\n\nThe area of a square."},"range":{"end":{"character":15,"line":4},"start":{"character":11,"line":4}}},"id":2},{"result":{"range":{"end":{"character":11,"line":1},"start":{"character":7,"line":1}},"uri":"${ROOT}/src/shapes.hd"},"id":3},{"result":{"contents":{"kind":"markdown","value":"```hd\nlet twice: i64\n```"},"range":{"end":{"character":30,"line":4},"start":{"character":25,"line":4}}},"id":4},{"result":{"range":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}},"uri":"${ROOT}/src/lib.hd"},"id":5},{"result":null,"id":6},{"result":{"contents":{"kind":"markdown","value":"```hd\nlet label: i64\n```"},"range":{"end":{"character":21,"line":4},"start":{"character":16,"line":4}}},"id":7},{"result":null,"id":8}]

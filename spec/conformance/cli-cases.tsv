@@ -531,3 +531,9 @@ property-consumes-list	cli.test.runner,cli.test.seed.flag
 exit-code-engine-parity	cli.file.run,cli.exit.program,cli.engine.same-behavior,cli.engine.flag.commands
 assertion-reasons-in-failure-reports	cli.test.report.panic,cli.test.report.frame,cli.test.report.filter,cli.json.test.result.fields-with-overruns,cli.json.test.message-overruns,cli.exit.test-failure
 widening-product-portable-host	cli.engine.build.target,cli.host.package.native-cli-choice
+lsp-hover	cli.lsp.command,cli.lsp.transport.framing,cli.lsp.lifecycle.capabilities,cli.lsp.position,cli.lsp.documents,cli.lsp.project,cli.lsp.hover,cli.lsp.definition
+lsp-lifecycle	cli.lsp.lifecycle.initialize,cli.lsp.lifecycle.shutdown,cli.lsp.lifecycle.exit,cli.lsp.unknown,cli.lsp.transport.error,cli.lsp.position
+lsp-single-file	cli.lsp.project,cli.lsp.position,cli.lsp.documents,cli.lsp.hover,cli.lsp.definition
+lsp-project-error	cli.lsp.project.error
+lsp-call-package	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
+lsp-call-single-file	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
