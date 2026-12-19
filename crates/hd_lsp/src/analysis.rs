@@ -138,6 +138,9 @@ pub fn resolve(
     packages.check_roots = Some(open.iter().map(|(f, _)| (*f).to_owned()).collect());
     // The queried module keeps its whole entry; the rest need none.
     packages.check_output = CheckOutput::Diagnostics;
+    // Entry rows serve the manifest's diagnostics, which a request shows
+    // none of.
+    packages.entry_capabilities = false;
     packages.query = Some(Query {
         file: file.to_owned(),
         offset,

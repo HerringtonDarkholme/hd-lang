@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use hd_cache::DeferredStore;
+use hd_cache::{DeferredStore, Recent};
 use hd_driver::Host;
 use hd_lsp::types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
@@ -48,7 +48,11 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
     let core = Arc::new(Mutex::new(Server::new(disk::TOOLCHAIN)));
     let shared = Arc::clone(&core);
     runtime.block_on(async move {
-        let (service, socket) = LspService::new(move |_| Backend { core: shared });
+        let projects = Arc::new(DiskProjects::default());
+        let (service, socket) = LspService::new(move |_| Backend {
+            core: shared,
+            projects,
+        });
         tower_lsp_server::Server::new(tokio::io::stdin(), tokio::io::stdout(), socket)
             .concurrency_level(1)
             .serve(service)
@@ -70,6 +74,7 @@ fn lock(core: &Mutex<Server>) -> MutexGuard<'_, Server> {
 /// The tower-lsp-server service over the core.
 struct Backend {
     core: Arc<Mutex<Server>>,
+    projects: Arc<DiskProjects>,
 }
 
 impl Backend {
@@ -77,10 +82,13 @@ impl Backend {
     /// driver.
     async fn analyze<T: Send + 'static>(
         &self,
-        request: impl FnOnce(&mut Server) -> std::result::Result<T, ResponseError> + Send + 'static,
+        request: impl FnOnce(&mut Server, &DiskProjects) -> std::result::Result<T, ResponseError>
+        + Send
+        + 'static,
     ) -> Result<T> {
         let core = Arc::clone(&self.core);
-        tokio::task::spawn_blocking(move || request(&mut lock(&core)))
+        let projects = Arc::clone(&self.projects);
+        tokio::task::spawn_blocking(move || request(&mut lock(&core), &projects))
             .await
             .map_err(|e| Error {
                 code: ErrorCode::InternalError,
@@ -112,7 +120,7 @@ impl LanguageServer for Backend {
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
-        lock(&self.core).did_open(&DiskProjects, params);
+        lock(&self.core).did_open(&*self.projects, params);
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -124,7 +132,7 @@ impl LanguageServer for Backend {
     }
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
-        self.analyze(move |core| core.hover(&DiskProjects, &params))
+        self.analyze(move |core, projects| core.hover(projects, &params))
             .await
     }
 
@@ -132,7 +140,7 @@ impl LanguageServer for Backend {
         &self,
         params: GotoDefinitionParams,
     ) -> Result<Option<GotoDefinitionResponse>> {
-        self.analyze(move |core| core.goto_definition(&DiskProjects, &params))
+        self.analyze(move |core, projects| core.goto_definition(projects, &params))
             .await
     }
 }
@@ -149,7 +157,12 @@ fn rpc_error(e: ResponseError) -> Error {
 /// Projects on the disk: the package that holds a file under one of its
 /// roots, or else the file alone as a single-file program
 /// (`cli.package.no-root`), as `hd check FILE` chooses.
-struct DiskProjects;
+#[derive(Default)]
+struct DiskProjects {
+    /// The cache entries the last two requests read or wrote, so a request
+    /// reads from memory what the one before read from disk.
+    recent: Recent,
+}
 
 /// A project key's two kinds.
 const PACKAGE: &str = "package:";
@@ -191,8 +204,6 @@ impl Projects for DiskProjects {
     }
 
     fn load(&self, root: &str, run: &mut dyn FnMut(std::result::Result<Project<'_>, String>)) {
-        // The previous run's entries reach the disk before this run reads.
-        crate::join_publishing();
         let program = if let Some(dir) = root.strip_prefix(PACKAGE) {
             disk::load_package(Path::new(dir), "main")
         } else if let Some(file) = root.strip_prefix(FILE) {
@@ -208,6 +219,7 @@ impl Projects for DiskProjects {
         // the entries reach the disk on a thread of their own.
         let store = DeferredStore::new(crate::disk_store());
         {
+            let recent = self.recent.over(&store);
             let clock = Wall(Instant::now());
             let sources = &program.sources;
             let path_of = |p: &str| -> Option<String> {
@@ -227,7 +239,7 @@ impl Projects for DiskProjects {
                     std: program.std,
                     render_tir: &[],
                     sources,
-                    store: &store,
+                    store: &recent,
                     clock: &clock,
                     executor: executor(),
                 },
@@ -237,6 +249,11 @@ impl Projects for DiskProjects {
                 path_of: &path_of,
             }));
         }
+        self.recent.turn();
+        // One run publishes at a time; this run read the last one's
+        // entries from `recent`, so it waits for that publication only
+        // now, after its work.
+        crate::join_publishing();
         crate::publish_behind(store);
     }
 }
