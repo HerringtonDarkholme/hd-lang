@@ -11,6 +11,10 @@
 ## to another. Time comes from the [`Clock`], so a test installs `ManualClock`
 ## and never really waits. For plain sleeping, use `std.time.sleep`.
 ##
+## Most programs need `join!` to run calls together and [`map_join!`] to run a
+## list of them. Use [`apply!`] with [`retry`] or [`timeout`] for failures and
+## deadlines, and `ManualClock` in tests.
+##
 ## # Examples
 ##
 ## ```hd
@@ -37,15 +41,6 @@
 ## $.with(Clock=clock):
 ##     assert_equal(quotes!(), (300, 400, [100, 200, 300], 300))
 ## ```
-##
-## # Where to start
-##
-## - **Several at once:** `join!` for a fixed number of calls, `map_join!` for a list of items.
-## - **First to finish:** `race!`.
-## - **Retry, deadline, backup:** `apply!` with `retry`, `timeout`, `fallback`, `guarded` and `hedged`.
-## - **Send values between tasks:** `channel`, with [`Sender.send`], [`Receiver.recv`] and [`Sender.close`].
-## - **Stop a job:** [`Suspend.cancel`] and [`Suspend.abandon`] on a `Suspend`.
-## - **Run from plain code:** [`block_on`].
 
 # std.task, the part written in hd (spec/std/task.md). The `Suspend`
 # protocol, `block_on`, `join!`, and `race!` are compiler intrinsics
@@ -85,7 +80,7 @@ impl[W, I < Layer[W], O < Layer[I::Wrapped]] Layer[W] for (I, O):
 ## returns the result.
 ##
 ## Write the work as the indented block after the call. The policy decides what
-## extra capabilities the call needs: `retry` and `timeout` need a [`Clock`]. The
+## extra capabilities the call needs: [`retry`] and [`timeout`] need a [`Clock`]. The
 ## work's `Result` error type must be able to hold the policy's own errors, for
 ## example a [`TimedOut`], through `@from`.
 ##
@@ -604,7 +599,7 @@ pub fn fallback[T, E, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static, I](
 ##
 ## Once `limit` calls in a row have failed, calls return [`CircuitOpen`] without
 ## running the work, which gives a failing service time to recover. Your error
-## type must hold a `CircuitOpen` with `@from`.
+## type must hold a [`CircuitOpen`] with `@from`.
 ##
 ## # Examples
 ##
