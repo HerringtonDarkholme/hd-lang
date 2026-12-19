@@ -229,6 +229,8 @@ fn dispatch_command() -> ExitCode {
         ("check", rest) => check_cmd::command(rest),
         ("lint", rest) => lint_cmd::command(rest),
         ("doc", rest) => doc_cmd::command(rest),
+        #[cfg(any(unix, windows))]
+        ("lsp", rest) => lsp_cmd::command(rest),
         ("fix", _) => fail("`fix` is no command of hd; `hd help` lists them"),
         _ if arguments
             .iter()
@@ -303,7 +305,7 @@ fn repl_script_command(args: &[OsString]) -> ExitCode {
 /// Follow command dispatch: a source argument to `fmt` is not a program run.
 fn compiles(command: &str, arguments: &[OsString]) -> bool {
     match command {
-        "run" | "build" | "check" | "lint" | "test" | "doc" => true,
+        "run" | "build" | "check" | "lint" | "test" | "doc" | "lsp" => true,
         "install" => !arguments.iter().any(|a| a == "--list"),
         "uninstall" | "--installed" => false,
         "help" | "--help" | "--version" | "new" | "clean" | "add" | "update" | "remove"

@@ -18,7 +18,8 @@ command finds a package and what each command runs:
 - `hd fmt`, and the `--fix` modes of `hd check` and `hd lint`, which rewrite source files;
 - the compiled cache and `hd cache gc`;
 - resource limits on a program, and threads;
-- `hd new`, and the REPL.
+- `hd new`, and the REPL;
+- `hd lsp`, the language server.
 
 The language tier defines what a program means: its
 [entry module](../lang/10-modules.md#module-initialization) and
@@ -47,6 +48,7 @@ says which program a command starts. Its diagnostic codes are in the
 | `hd install SOURCE`, `hd install --list`, `hd uninstall NAME` | [install, list or remove executable commands](#installing-executables) |
 | `hd clean`, `hd clean --cache` | [removes the package's build directory, or the dependency cache](#cleaning) |
 | `hd fmt [--check] [FILE...]` | [formats the selected packages' source files](#formatting), or each named FILE |
+| `hd lsp [--stdio]` | runs a [language server](#language-server) for an editor over standard input and output |
 | `hd cache gc` | [evicts compiled entries](#compiled-cache) down to the size cap |
 | `hd --version` | prints the compiler release version and exits |
 | `hd help`, `hd --help`, `hd help COMMAND` | prints the command list, or one command's usage and flags |
@@ -2146,6 +2148,49 @@ hd --repl --engine wasmtime session.in
 > [`cli.stdin.program`](#r-cli.stdin.program), so a session needs its own
 > way to read inputs from a file. Echoing each line after its prompt makes
 > standard output read as a terminal session does.
+
+## Language Server
+
+`hd lsp` is the language server an editor starts: it reads Language Server
+Protocol messages on standard input and writes its own on standard output.
+It answers hover and go-to-definition from the compiler's own analysis of
+the documents being edited, saved or not.
+
+```sh
+hd lsp           # an editor starts it and speaks LSP 3.17 over its pipes
+hd lsp --stdio   # the same; editor clients pass the transport's name
+```
+
+1. r[cli.lsp.command] `hd lsp` runs a language server for the Language Server Protocol, version 3.17, over standard input and output. It takes `--stdio`, which names that transport, and no other option or operand.
+2. r[cli.lsp.transport.framing] Each message, in either direction, is a header and then a JSON-RPC 2.0 body in UTF-8. The header is `Name: value` lines, each ended by CR LF, then an empty line. It must hold `Content-Length`, the body's size in bytes.
+3. r[cli.lsp.transport.error] A body that is not JSON is answered with error code -32700 and id `null`, and the server ends with status 1.
+4. r[cli.lsp.lifecycle.initialize] The first request must be `initialize`. Any other request before it is answered with error code -32002, and a notification before it is ignored. A second `initialize` is answered with -32600.
+5. r[cli.lsp.lifecycle.capabilities] The `initialize` result names the `positionEncoding` the session uses, `textDocumentSync` with `openClose` true and `change` 2, incremental, and `hoverProvider` and `definitionProvider` true. Its `serverInfo` has the name `hd` and the version `hd --version` prints.
+6. r[cli.lsp.lifecycle.shutdown] `shutdown` is answered with the result `null`. Every request after it is answered with error code -32600.
+7. r[cli.lsp.lifecycle.exit] The `exit` notification ends the server, with status 0 after a `shutdown` and status 1 before one. The end of standard input ends it the same way.
+8. r[cli.lsp.unknown] A request for a method the server does not support is answered with error code -32601, and a request whose `params` do not fit its method with -32602. A notification it does not support is ignored.
+9. r[cli.lsp.position] A position's line counts LF line ends from 0. Its character counts units of the session's position encoding from the line's start. The server takes UTF-8 when the client's `general.positionEncodings` offers it, else UTF-32 when offered, else UTF-16.
+10. r[cli.lsp.documents] `textDocument/didOpen`, `didChange` and `didClose` keep each open document's text. Analysis reads an open document's text in place of its file's, saved or not, and an open document with no file adds one.
+11. r[cli.lsp.project] A document's project is what `hd check FILE` checks for it: its package, or the document alone as a single-file program. A request analyzes the project as `hd check` does with each of its open documents as FILE, when the request comes; an edit alone analyzes nothing.
+12. r[cli.lsp.project.error] A request for a document whose project cannot load, such as one with a manifest error, is answered with error code -32803 and the load's first error as its message.
+13. r[cli.lsp.hover] `textDocument/hover` at a name answers what the name refers to, as Markdown, as the table below shows. The `range` is the name's. A position at no name, or at a name that refers to nothing, is answered with `null`.
+14. r[cli.lsp.definition] `textDocument/definition` at a name answers one location: the declaration of the item, member or local it refers to, or the start of a module's file. A name with no declaration in a file, such as a built-in type, is answered with `null`, as is a position at no name.
+
+| A name that refers to | Its hover |
+| --- | --- |
+| an item or member that `hd doc` documents | the signature `hd doc` prints, in an `hd` code block, then its doc comment |
+| a parameter or local binding | `let NAME: TYPE` in an `hd` code block |
+| a field or member with no doc comment | its module path and name, then `: TYPE` when it has a value, in an `hd` code block |
+| a module | `use PATH` in an `hd` code block |
+
+> **Note.** The server publishes no diagnostics; `hd check` reports them.
+> A session is tested as a
+> [CLI case](../conformance/README.md#lsp-session-cases) that frames a file
+> of messages.
+
+> **Why.** Analyzing when a request comes, not on each keystroke, costs a
+> burst of edits nothing, and a warm analysis checks only the modules the
+> edits changed, so a request reads the text the client shows.
 
 ## Dependencies
 

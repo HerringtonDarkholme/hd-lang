@@ -1,5 +1,5 @@
 //! The REPL's completion and hover through the language server's analysis
-//! (`hd_lsp`, issue #3265 stage 3), in process: the session's package with
+//! (`hd_lsp`, issue #3265, DESIGN.md part 2), in process: the session's package with
 //! the line being edited as one more open document after its inputs, so a
 //! name completes from what the checker sees, as an editor's does. It
 //! replaces `complete.rs`'s own name lists.

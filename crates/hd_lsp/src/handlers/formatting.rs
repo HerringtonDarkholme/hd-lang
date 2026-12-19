@@ -1,4 +1,4 @@
-//! Stage 4: `textDocument/formatting` through `hd fmt`'s formatter
+//! `textDocument/formatting` (DESIGN.md part 4) through `hd fmt`'s formatter
 //! (`hd_fmt::format`): one edit that replaces the whole document, or none
 //! when it is formatted already.
 #![allow(unused_variables, reason = "#3265 skeleton: bodies are todo!()")]

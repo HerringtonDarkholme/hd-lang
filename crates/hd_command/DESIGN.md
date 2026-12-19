@@ -274,6 +274,25 @@ release does, so the compiler needs no spec decision. The full table:
 | `cli.build.output.artifact` | `build/debug/` | `build/release/` |
 | `types.generic.instantiation-depth` / `cli.build.depth-error` | `instantiation-too-deep`: limit is implementation-defined, same in every build | same in every build |
 
+### 7.11 `hd lsp`
+
+`lsp_cmd.rs` is the stdio transport of `hd_lsp`'s server
+([`cli.lsp.*`](../../spec/cli/command-line.md#language-server)).
+
+1. tower-lsp-server reads and writes the framed messages on a
+   current-thread tokio runtime, with its concurrency level 1, so each
+   message reaches the core in the order it came. A request that runs the
+   analysis runs on a blocking thread.
+2. A document's project is chosen as `hd check FILE` chooses it: the
+   package that holds it under a root, else the file alone.
+3. A request loads the project from the disk, as `hd check` does, and
+   runs `Goal::CheckTests` over an overlay of the open documents' text
+   (`hd_lsp::overlay`) with the open documents as check roots and the
+   request's position as the driver's query. Its store is the disk store
+   behind a `DeferredStore`, published on a thread after the run. The
+   project's `Reuse` lives across runs, so a request decodes no interface
+   whose key holds.
+
 ## 20. Command Flows Completed
 
 Programs run on one of two engines (`engine.rs`): Node with the JS host

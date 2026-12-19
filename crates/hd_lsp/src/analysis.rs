@@ -1,26 +1,25 @@
 //! The analysis API: one driver run over a project's sources with the
-//! open documents' text laid over them, its findings located as the
-//! protocol locates them, and a snapshot of the run that requests read.
-//! It is the compiler's own analysis, as tsserver and gopls run their
-//! compilers': no second parser or checker.
+//! open documents' text laid over them, asked what the name at a position
+//! refers to. It is the compiler's own analysis, as tsserver and gopls run
+//! their compilers': no second parser or checker.
+//!
+//! Analysis runs on demand, when a request needs it, not on each edit: a
+//! request is one warm driver run whose queried module reads its checked
+//! bodies (`hd_driver::ide`). An unchanged project's run is all cache
+//! hits; an edited module is checked again, and what its interface change
+//! reaches.
 //!
 //! A host (a transport) knows where projects are and how to load one; this
 //! module knows what to ask the driver and how to read its output, so
 //! `hd lsp`, the playground worker and the REPL share it.
-#![allow(
-    unused_variables,
-    dead_code,
-    clippy::needless_pass_by_value,
-    reason = "#3265 skeleton: bodies are todo!()"
-)]
 
 use std::sync::Arc;
 
 use hd_driver::diagnostics::Diag;
-use hd_driver::{Counters, Host, Output, Packages, Reuse};
-use ls_types::Range;
+use hd_driver::ide::{Query, Reference};
+use hd_driver::{CheckOutput, Counters, Goal, Host, Packages, Reuse};
 
-use crate::text::Encoding;
+use crate::overlay::Overlay;
 
 /// Where a document is: the project that holds it, and its path as the
 /// project lists it.
@@ -59,145 +58,105 @@ pub trait Projects {
     fn load(&self, root: &str, run: &mut dyn FnMut(Result<Project<'_>, String>));
 }
 
-/// A finding located for the protocol.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Finding {
-    pub range: Range,
-    pub error: bool,
-    pub code: Option<&'static str>,
-    pub message: String,
-    /// Its secondary spans, with their labels.
-    pub related: Vec<Related>,
-    /// Its fix-its, for code actions.
-    pub fixes: Vec<FindingFix>,
-}
-
-/// A secondary span of a finding.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Related {
-    /// The file as the project lists it, and its absolute path.
-    pub file: String,
-    pub path: String,
-    pub range: Range,
-    pub message: String,
-}
-
-/// A fix-it of a finding: edits by file, as `hd check --fix` applies them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FindingFix {
-    pub title: String,
-    /// Whether the compiler offers it as the whole fix (`FixSafety::Exact`).
-    pub exact: bool,
-    /// Each edit's file as the project lists it, its range and new text.
-    pub edits: Vec<(String, Range, String)>,
-}
-
-/// The findings of one file of a project.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileFindings {
-    /// The file as the project lists it, and its absolute path.
-    pub file: String,
-    pub path: String,
-    pub findings: Vec<Finding>,
-}
-
-/// One check's findings by file, and the driver's counters of its work,
-/// which tests read to prove the cost.
-pub struct Checked {
-    pub files: Vec<FileFindings>,
-    pub counters: Counters,
-}
-
-/// What one project's analysis keeps between runs: the unit interfaces
-/// its runs decoded or built ([`Reuse`]), and the last run's snapshot,
-/// which requests read until the next edit.
+/// One project's analysis state, kept while it has open documents: the
+/// interfaces its runs decoded or built ([`Reuse`]), which the next run
+/// takes instead of reading them.
 #[derive(Default)]
 pub struct Session {
     reuse: Reuse,
-    snapshot: Option<Snapshot>,
 }
 
-impl Session {
-    /// The last run's snapshot, if the project ran since it opened.
-    #[must_use]
-    pub fn snapshot(&self) -> Option<&Snapshot> {
-        todo!()
-    }
+/// A file a reference names, as a run read it.
+#[derive(Clone, Debug)]
+pub struct File {
+    /// The file as the project lists it.
+    pub file: String,
+    /// Its absolute path; `None` for a file outside the project's
+    /// directory with no path of its own.
+    pub path: Option<String>,
+    /// The text the run read: an open document's, else the file's.
+    pub text: Arc<str>,
 }
 
-/// One run's output and the texts it read, for the requests that follow
-/// it: hover, definition, completion and code actions read it, never the
-/// disk.
-pub struct Snapshot {
-    output: Output,
-    /// The open documents' texts the run read, by project path.
-    open: Vec<(String, Arc<str>)>,
-    /// The absolute path of each output file that has one.
-    paths: Vec<Option<String>>,
-    /// The findings the run published, for code actions.
-    files: Vec<FileFindings>,
-    encoding: Encoding,
+/// What a name at a queried position refers to, with the file that
+/// declares it.
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub reference: Reference,
+    /// The declaring file, for a reference with a declaration.
+    pub declared_in: Option<File>,
+    /// The driver's counters of the run's work.
+    pub counters: Counters,
 }
 
-impl Snapshot {
-    /// The run's output, with the check entries that back position
-    /// queries (`CheckOutput::DiagnosticsAndPositions`).
-    #[must_use]
-    pub fn output(&self) -> &Output {
-        todo!()
-    }
-
-    /// The output's index of a file the project lists.
-    #[must_use]
-    pub fn file_index(&self, file: &str) -> Option<usize> {
-        todo!()
-    }
-
-    /// The text the run read for a file: an open document's, or the disk's.
-    #[must_use]
-    pub fn text(&self, file: &str) -> Option<Arc<str>> {
-        todo!()
-    }
-
-    /// The absolute path of output file `index`, if it has one.
-    #[must_use]
-    pub fn path(&self, index: usize) -> Option<&str> {
-        todo!()
-    }
-
-    /// The findings of a file the project lists.
-    #[must_use]
-    pub fn findings(&self, file: &str) -> &[Finding] {
-        todo!()
-    }
-
-    /// The session's position encoding.
-    #[must_use]
-    pub fn encoding(&self) -> Encoding {
-        todo!()
-    }
-}
-
-/// Checks a project with `open`'s texts in place of their files, keeps the
-/// run's snapshot in `session`, and returns the findings of every file the
-/// open files reach, open files first, then in path order. An open file is
-/// in the result even with no finding, so a client clears what it showed.
+/// Resolves the name at byte `offset` of `file` in a project with `open`'s
+/// texts in place of their files: one `Goal::CheckTests` run with the open
+/// files as check roots, as `hd check FILE...` narrows a check, and
+/// `file`'s position as its query. `Ok(None)` when no name there
+/// resolves; `Err` with the load's errors when the project cannot load.
 ///
-/// The run is `hd check --all` narrowed to the open files:
-/// `Goal::CheckTests` over the project's
-/// files with the open files as check roots.
-///
-/// Cost: one driver run. On a warm store an edit to one module rechecks
-/// that module and what its interface change reaches
-/// (`docs/compiler/design-overview.md` §1.4); every other entry is a cache
-/// hit, and every interface whose key holds comes from the session's
-/// [`Reuse`]. Locating findings is linear in each such file's text.
-#[must_use]
-pub fn check(
-    session: &mut Session,
+/// Cost: one driver run. On a warm store an unchanged project's modules
+/// are all cache hits and every interface whose key holds comes from the
+/// session's [`Reuse`]; an edited module is checked again, and what its
+/// interface change reaches (`docs/compiler/design-overview.md` §1.4).
+/// The queried module decodes its bodies once.
+pub fn resolve(
+    session: &Session,
     project: Project<'_>,
     open: &[(&str, &str)],
-    encoding: Encoding,
-) -> Checked {
-    todo!()
+    file: &str,
+    offset: u32,
+) -> Result<Option<Found>, String> {
+    let Project {
+        host,
+        package,
+        packages,
+        problems,
+        path_of,
+    } = project;
+    if let Some(d) = problems.iter().find(|d| d.is_error()) {
+        return Err(match &d.file {
+            Some(f) => format!("{f}: {}", d.message),
+            None => d.message.clone(),
+        });
+    }
+    let overlay = Overlay::new(host.sources, open.iter().copied());
+    // Both borrow the overlay from here on.
+    let mut packages: Packages<'_> = packages;
+    // The packages' copy of the root's sources, which resolves host trait
+    // paths, reads the open texts too.
+    for s in &mut packages.host_declaration_sources {
+        if std::ptr::addr_eq(*s, host.sources) {
+            *s = &overlay;
+        }
+    }
+    let host = Host {
+        sources: &overlay,
+        ..host
+    };
+    packages.reuse = Some(&session.reuse);
+    packages.check_roots = Some(open.iter().map(|(f, _)| (*f).to_owned()).collect());
+    // The queried module keeps its whole entry; the rest need none.
+    packages.check_output = CheckOutput::Diagnostics;
+    packages.query = Some(Query {
+        file: file.to_owned(),
+        offset,
+    });
+    let out = hd_driver::build_packages(&host, package, &packages, &Goal::CheckTests);
+    let Some(reference) = out.reference.clone() else {
+        return Ok(None);
+    };
+    let declared_in = reference.declaration.and_then(|(i, _, _)| {
+        let file = out.files.get(i)?.clone();
+        Some(File {
+            path: path_of(&file),
+            text: Arc::clone(out.texts.get(i)?),
+            file,
+        })
+    });
+    Ok(Some(Found {
+        reference,
+        declared_in,
+        counters: out.counters.clone(),
+    }))
 }

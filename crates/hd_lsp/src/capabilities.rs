@@ -1,28 +1,55 @@
 //! What the server declares in its `initialize` result. Each stage turns
 //! on its providers
 //! here, so the declaration and the handlers stay in step.
-#![allow(unused_variables, reason = "#3265 skeleton: bodies are todo!()")]
 
-use ls_types::{InitializeParams, InitializeResult, ServerCapabilities};
+use ls_types::{
+    HoverProviderCapability, InitializeParams, InitializeResult, OneOf, ServerCapabilities,
+    ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
+};
 
 use crate::text::Encoding;
 
 /// The encoding the server takes from a client's `initialize` parameters.
 #[must_use]
 pub fn encoding(params: &InitializeParams) -> Encoding {
-    todo!()
+    let offered = params
+        .capabilities
+        .general
+        .as_ref()
+        .and_then(|g| g.position_encodings.as_deref())
+        .unwrap_or(&[]);
+    Encoding::choose(offered)
 }
 
 /// The server's capabilities for a session in `encoding`: incremental text
-/// sync, then each provider a landed stage serves.
+/// sync, hover and definition.
 #[must_use]
 pub fn server_capabilities(encoding: Encoding) -> ServerCapabilities {
-    todo!()
+    ServerCapabilities {
+        position_encoding: Some(encoding.kind()),
+        text_document_sync: Some(TextDocumentSyncCapability::Options(
+            TextDocumentSyncOptions {
+                open_close: Some(true),
+                change: Some(TextDocumentSyncKind::INCREMENTAL),
+                ..TextDocumentSyncOptions::default()
+            },
+        )),
+        hover_provider: Some(HoverProviderCapability::Simple(true)),
+        definition_provider: Some(OneOf::Left(true)),
+        ..ServerCapabilities::default()
+    }
 }
 
 /// The whole `initialize` result, with `serverInfo` naming `hd` and
 /// `version`, the version `hd --version` prints.
 #[must_use]
 pub fn initialize_result(encoding: Encoding, version: &str) -> InitializeResult {
-    todo!()
+    InitializeResult {
+        capabilities: server_capabilities(encoding),
+        server_info: Some(ServerInfo {
+            name: "hd".to_owned(),
+            version: Some(version.to_owned()),
+        }),
+        ..InitializeResult::default()
+    }
 }

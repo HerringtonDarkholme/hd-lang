@@ -1,20 +1,28 @@
-//! Stage 2: `textDocument/definition`. The name at the position resolves
-//! through the driver (`Output::reference_at`) to its declaration's span.
-#![allow(unused_variables, reason = "#3265 skeleton: bodies are todo!()")]
+//! `textDocument/definition` (`cli.lsp.definition`): where the name at the
+//! position is declared. A module's declaration is the start of its file.
 
-use ls_types::{GotoDefinitionResponse, Position, Uri};
+use ls_types::{Location, Range, Uri};
 
-use crate::analysis::Snapshot;
+use crate::analysis::Found;
+use crate::text::{Encoding, Lines};
 
-/// Where the name at `position` of `file` is declared; `uri_of` names a
-/// file's URI by its project path and absolute path. `None` for a name
-/// with no declaration in a file the project can open (a built-in).
+/// Where what an analysis found is declared; `uri_of` names a file's URI
+/// by its project path and absolute path. `None` for a name with no
+/// declaration in a file that has a path (a built-in).
 #[must_use]
 pub fn definition(
-    snapshot: &Snapshot,
-    file: &str,
-    position: Position,
-    uri_of: &dyn Fn(&str, &str) -> Option<Uri>,
-) -> Option<GotoDefinitionResponse> {
-    todo!()
+    found: &Found,
+    encoding: Encoding,
+    uri_of: &dyn Fn(&str, Option<&str>) -> Option<Uri>,
+) -> Option<Location> {
+    let (_, lo, hi) = found.reference.declaration?;
+    let file = found.declared_in.as_ref()?;
+    let lines = Lines::new(&file.text);
+    Some(Location {
+        uri: uri_of(&file.file, file.path.as_deref())?,
+        range: Range {
+            start: lines.at(lo as usize, encoding),
+            end: lines.at(hi as usize, encoding),
+        },
+    })
 }

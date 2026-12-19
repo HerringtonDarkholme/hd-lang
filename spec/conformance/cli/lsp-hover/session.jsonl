@@ -1,0 +1,12 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd","languageId":"hd","version":1,"text":"use pkg.shapes\n\npub fn total(n: i64) -> i64:\n    let twice = n * 2\n    shapes.area(twice) + twice\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd"},"position":{"line":4,"character":12}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd"},"position":{"line":4,"character":12}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd"},"position":{"line":4,"character":26}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd"},"position":{"line":4,"character":26}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd"},"position":{"line":1,"character":0}}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd","version":2},"contentChanges":[{"range":{"start":{"line":3,"character":8},"end":{"line":3,"character":13}},"text":"label"},{"range":{"start":{"line":4,"character":16},"end":{"line":4,"character":30}},"text":"label) + label"}]}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd"},"position":{"line":4,"character":17}}}
+{"jsonrpc":"2.0","id":8,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

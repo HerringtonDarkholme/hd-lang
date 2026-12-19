@@ -1,0 +1,10 @@
+{"jsonrpc":"2.0","id":1,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"${ROOT}/a.hd","languageId":"hd","version":1,"text":"x"}}}
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"capabilities":{"general":{"positionEncodings":["utf-16","utf-8"]}}}}
+{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"capabilities":{}}}
+{"jsonrpc":"2.0","method":"hd/unknown","params":{}}
+{"jsonrpc":"2.0","id":"four","method":"textDocument/hover","params":{}}
+{"jsonrpc":"2.0","id":7,"method":"hd/none"}
+{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+{"jsonrpc":"2.0","id":6,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

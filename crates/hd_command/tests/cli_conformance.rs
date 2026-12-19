@@ -34,6 +34,8 @@ use std::time::{Duration, Instant};
 
 use hd_testkit::known_failures::{self, Build, Outcome};
 
+#[path = "support/lsp.rs"]
+mod lsp;
 #[path = "support/native_release.rs"]
 mod native_release;
 #[path = "support/std_lines.rs"]
@@ -369,6 +371,10 @@ struct Step {
     files: Vec<(bool, String)>,
     /// `same-text: PATH WANT`: the two files hold the same text.
     same_text: Vec<(String, String)>,
+    /// `lsp-session: PATH`: standard input is this file's messages,
+    /// framed, and standard output is judged unframed ("LSP Session
+    /// Cases").
+    lsp_session: Option<String>,
 }
 
 /// Decodes the escapes of the README's "Standard Output": `\\`, `\t`,
@@ -447,6 +453,11 @@ fn parse_expect(text: &str) -> Result<Vec<Step>, String> {
             "transcript" => {
                 if step.transcript.replace(value.to_owned()).is_some() {
                     return Err(format!("transcript given twice: {line}"));
+                }
+            }
+            "lsp-session" => {
+                if step.lsp_session.replace(value.to_owned()).is_some() {
+                    return Err(format!("lsp-session given twice: {line}"));
                 }
             }
             "file" => step.files.push((true, value.to_owned())),
@@ -640,6 +651,7 @@ fn run_hd(
     remotes: &Path,
     (words, engine): (&[String], Option<&str>),
     release_base: Option<&str>,
+    session: Option<&lsp::Session>,
 ) -> std::io::Result<Ran> {
     let mut command = Command::new(env!("CARGO_BIN_EXE_hd"));
     offline_git(&mut command, remotes);
@@ -657,17 +669,38 @@ fn run_hd(
         .args(words)
         .current_dir(dir)
         .env("HD_CACHE", cache)
-        .stdin(Stdio::null())
+        .stdin(if session.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
     let mut out = child.stdout.take().expect("piped stdout");
     let mut err = child.stderr.take().expect("piped stderr");
+    // Standard output as it arrives, which an LSP session's feeder reads
+    // to send each request's successors after its response.
+    let output = std::sync::Arc::new(lsp::Output::default());
+    let shared = std::sync::Arc::clone(&output);
     let out_reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = out.read_to_end(&mut bytes);
-        bytes
+        let mut chunk = [0u8; 8192];
+        loop {
+            match out.read(&mut chunk) {
+                Ok(0) | Err(_) => break shared.push(&[]),
+                Ok(n) => shared.push(&chunk[..n]),
+            }
+        }
     });
+    let writer = match (child.stdin.take(), session) {
+        (Some(stdin), Some(session)) => {
+            let (session, output) = (session.clone(), std::sync::Arc::clone(&output));
+            Some(std::thread::spawn(move || {
+                session.feed(stdin, &output, LIMIT);
+            }))
+        }
+        _ => None,
+    };
     let err_reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = err.read_to_end(&mut bytes);
@@ -686,8 +719,12 @@ fn run_hd(
         }
         std::thread::sleep(Duration::from_millis(5));
     };
-    let stdout = out_reader.join().unwrap_or_default();
+    let _ = out_reader.join();
+    let stdout = output.take();
     let stderr = err_reader.join().unwrap_or_default();
+    if let Some(writer) = writer {
+        let _ = writer.join();
+    }
     Ok(Ran {
         status,
         stdout,
@@ -1032,13 +1069,31 @@ fn run_case(
         let (words, route, engine) = select_engine(&step.words, mode, fallback);
         stats.record(name, route);
         let start = Instant::now();
+        let session = match &step.lsp_session {
+            Some(path) => match lsp::session(&dir, path) {
+                Ok(session) => Some(session),
+                Err(error) => return Verdict::Fail(error),
+            },
+            None => None,
+        };
         let ran = run_hd(
             &cwd,
             &cache,
             &remotes,
             (&words, engine),
             native.as_ref().map(native_release::Fixture::base),
+            session.as_ref(),
         );
+        let ran = match (ran, &session) {
+            (Ok(mut ran), Some(session)) => match session.unframe(&ran.stdout) {
+                Ok(lines) => {
+                    ran.stdout = lines;
+                    Ok(ran)
+                }
+                Err(error) => return Verdict::Fail(format!("{label}: {error}")),
+            },
+            (ran, _) => ran,
+        };
         stats.record_time(route, start.elapsed());
         if timings {
             eprintln!(

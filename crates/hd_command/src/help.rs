@@ -418,6 +418,19 @@ const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        name: "lsp",
+        summary: "run the language server over standard input and output",
+        usage: "hd lsp [--stdio]",
+        about: &[
+            "Serve the Language Server Protocol over standard input and output, for",
+            "an editor: hover and go-to-definition over the open documents, saved or not.",
+        ],
+        flags: &[(
+            "--stdio",
+            "the transport, standard input and output; the only one",
+        )],
+    },
+    Command {
         name: "cache gc",
         summary: "evict compiled entries down to the size cap",
         usage: "hd cache gc",

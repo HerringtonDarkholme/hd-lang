@@ -24,6 +24,7 @@ stdout:   install     install a package's executables as commands on PATH
 stdout:   uninstall   remove one installed executable
 stdout:   clean       remove the package's build directory, or with --cache the dependency cache
 stdout:   fmt         format the selected packages' source files, or FILEs
+stdout:   lsp         run the language server over standard input and output
 stdout:   cache gc    evict compiled entries down to the size cap
 stdout:   --version   print the compiler version
 stdout:   help        print the commands, or one command's flags

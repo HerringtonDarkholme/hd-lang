@@ -1,0 +1,5 @@
+# A request in a package whose manifest has an error answers with the error.
+run: hd lsp
+lsp-session: session.jsonl
+exit: 0
+stdout-json: [{"result":{"capabilities":{"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"error":{"code":-32803,"message":null},"id":2},{"result":null,"id":3}]

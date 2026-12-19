@@ -1,32 +1,23 @@
-//! The protocol state: the open documents, each project's analysis
-//! session, and which projects an edit left dirty. One typed method per
-//! message, called in the order the messages came; no I/O. A transport
-//! sends what the methods return.
+//! The protocol state: the open documents and each project's analysis
+//! session. One typed method per message, called in the order the
+//! messages came; no I/O. A transport sends what the methods return.
 //!
-//! Analysis waits for a quiet moment, as rust-analyzer's main loop
-//! coalesces queued edits: an edit marks its project dirty, and the
-//! transport calls [`Server::analyze`] once no edit is waiting. A request
-//! analyzes the dirty projects first,
-//! so it reads a snapshot of the text the client sees.
-#![allow(
-    unused_variables,
-    dead_code,
-    clippy::needless_pass_by_value,
-    reason = "#3265 skeleton: bodies are todo!()"
-)]
+//! Nothing is analyzed on an edit: a request that needs the analysis runs
+//! it then, over the documents' current texts (`analysis::resolve`), so a
+//! burst of keystrokes costs nothing until the editor asks.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use ls_types::{
-    CodeActionParams, CodeActionResponse, CompletionParams, CompletionResponse,
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DocumentFormattingParams, DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams,
-    GotoDefinitionResponse, Hover, HoverParams, InitializeParams, InitializeResult,
-    PublishDiagnosticsParams, TextEdit, Uri,
+    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InitializeParams,
+    InitializeResult, TextDocumentPositionParams, Uri,
 };
 
-use crate::analysis::{Location, Projects, Session};
-use crate::text::Encoding;
+use crate::analysis::{self, Found, Location, Projects, Session};
+use crate::capabilities;
+use crate::handlers::{definition, hover};
+use crate::text::{Encoding, Lines, apply_change};
 
 /// A JSON-RPC error a request answers with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,31 +27,8 @@ pub struct ResponseError {
     pub message: String,
 }
 
-/// What an analysis sends: the diagnostics notifications, and why each
-/// project that could not load did not, for a log message.
-#[derive(Debug, Default)]
-pub struct Analyzed {
-    pub publish: Vec<PublishDiagnosticsParams>,
-    pub errors: Vec<String>,
-}
-
-/// One project's analysis, out of the server while it runs.
-pub struct Job {
-    root: String,
-    session: Session,
-    /// The open documents: project path, text, URI and version.
-    open: Vec<(String, String, Uri, i32)>,
-    /// The run's findings, or why the project could not load.
-    result: Option<Result<Vec<crate::analysis::FileFindings>, String>>,
-}
-
-impl Job {
-    /// Loads the project and checks the open texts
-    /// ([`crate::analysis::check`]).
-    pub fn run(&mut self, projects: &dyn Projects) {
-        todo!()
-    }
-}
+/// JSON-RPC 2.0's code for a request the server cannot take now.
+const INVALID_REQUEST: i64 = -32600;
 
 /// One open document.
 struct Document {
@@ -70,15 +38,6 @@ struct Document {
     at: Option<Location>,
 }
 
-/// One project with open documents.
-#[derive(Default)]
-struct ProjectState {
-    session: Session,
-    /// The URIs its last run published, so the next run empties those it
-    /// no longer reports.
-    published: BTreeSet<Uri>,
-}
-
 /// The language server's state.
 pub struct Server {
     version: String,
@@ -86,128 +45,179 @@ pub struct Server {
     shut_down: bool,
     encoding: Encoding,
     docs: BTreeMap<Uri, Document>,
-    projects: BTreeMap<String, ProjectState>,
-    dirty: BTreeSet<String>,
-    /// Projects whose [`Job`] is out.
-    running: BTreeSet<String>,
+    /// Each project with an open document, by its key.
+    sessions: BTreeMap<String, Session>,
 }
 
 impl Server {
     /// A server that reports `version` as its own.
     #[must_use]
     pub fn new(version: &str) -> Self {
-        todo!()
+        Server {
+            version: version.to_owned(),
+            initialized: false,
+            shut_down: false,
+            encoding: Encoding::Utf16,
+            docs: BTreeMap::new(),
+            sessions: BTreeMap::new(),
+        }
     }
 
     /// `initialize`: takes the position encoding and answers the
-    /// capabilities.
+    /// capabilities (`cli.lsp.lifecycle.initialize`).
     pub fn initialize(
         &mut self,
         params: &InitializeParams,
     ) -> Result<InitializeResult, ResponseError> {
-        todo!()
+        if self.initialized {
+            return Err(ResponseError {
+                code: INVALID_REQUEST,
+                message: "the server is already initialized".to_owned(),
+            });
+        }
+        self.initialized = true;
+        self.encoding = capabilities::encoding(params);
+        Ok(capabilities::initialize_result(
+            self.encoding,
+            &self.version,
+        ))
     }
 
-    /// `shutdown`.
+    /// `shutdown` (`cli.lsp.lifecycle.shutdown`).
     pub fn shutdown(&mut self) {
-        todo!()
+        self.shut_down = true;
     }
 
-    /// Whether `shutdown` came: the exit status is 0 after it, 1 before.
+    /// Whether `shutdown` came: the exit status is 0 after it, 1 before
+    /// (`cli.lsp.lifecycle.exit`).
     #[must_use]
     pub fn shut_down(&self) -> bool {
-        todo!()
+        self.shut_down
     }
 
-    /// `textDocument/didOpen`: keeps the text and marks its project dirty.
+    /// `textDocument/didOpen`: keeps the text (`cli.lsp.documents`). A
+    /// document no project holds (not a `.hd` file, or not a `file` URI)
+    /// is kept and never analyzed.
     pub fn did_open(&mut self, projects: &dyn Projects, params: DidOpenTextDocumentParams) {
-        todo!()
+        let doc = params.text_document;
+        let at = doc
+            .uri
+            .to_file_path()
+            .and_then(|path| projects.locate(&path.to_string_lossy()));
+        self.docs.insert(
+            doc.uri,
+            Document {
+                version: doc.version,
+                text: doc.text,
+                at,
+            },
+        );
     }
 
     /// `textDocument/didChange`: applies the changes in order, in the
-    /// session's encoding, and marks the project dirty.
+    /// session's encoding. Cost: each change is linear in the text before
+    /// it.
     pub fn did_change(&mut self, params: DidChangeTextDocumentParams) {
-        todo!()
+        let Some(d) = self.docs.get_mut(&params.text_document.uri) else {
+            return;
+        };
+        for change in params.content_changes {
+            apply_change(&mut d.text, change.range, &change.text, self.encoding);
+        }
+        d.version = params.text_document.version;
     }
 
-    /// `textDocument/didClose`: drops the text and marks the project dirty.
+    /// `textDocument/didClose`: drops the text, and the project's session
+    /// with its last open document.
     pub fn did_close(&mut self, params: &DidCloseTextDocumentParams) {
-        todo!()
+        let Some(Document { at: Some(at), .. }) = self.docs.remove(&params.text_document.uri)
+        else {
+            return;
+        };
+        if !self
+            .docs
+            .values()
+            .any(|d| d.at.as_ref().is_some_and(|a| a.root == at.root))
+        {
+            self.sessions.remove(&at.root);
+        }
     }
 
-    /// Whether an edit is not yet analyzed: a project is dirty, or its job
-    /// is out.
-    #[must_use]
-    pub fn pending(&self) -> bool {
-        todo!()
+    /// `textDocument/hover` (`cli.lsp.hover`).
+    pub fn hover(
+        &mut self,
+        projects: &dyn Projects,
+        params: &HoverParams,
+    ) -> Result<Option<Hover>, ResponseError> {
+        let at = &params.text_document_position_params;
+        let encoding = self.encoding;
+        let found = self.resolve(projects, at)?;
+        let text = &self.docs[&at.text_document.uri].text;
+        Ok(found.map(|found| hover::hover(&found, text, encoding)))
     }
 
-    /// Analyzes each dirty project: one `publishDiagnostics` per file to
-    /// show or to empty, and the error of
-    /// each project that cannot load, which keeps what it showed. The same
-    /// as [`Server::start`], [`Job::run`] and [`Server::finish`] in turn.
-    pub fn analyze(&mut self, projects: &dyn Projects) -> Analyzed {
-        todo!()
-    }
-
-    /// Takes the dirty projects' analysis out of the server: each one's
-    /// session and a copy of its open texts, so a transport can run them
-    /// off its lock while edits keep arriving. A project whose job is out
-    /// is not started again until it comes back. Cost: a copy of each
-    /// dirty project's open texts.
-    pub fn start(&mut self) -> Vec<Job> {
-        todo!()
-    }
-
-    /// Puts a run job's session back and returns its notifications. An
-    /// edit that came while it ran left its project dirty again, so the
-    /// next [`Server::start`] covers every such edit in one run.
-    pub fn finish(&mut self, job: Job) -> Analyzed {
-        todo!()
-    }
-
-    /// `textDocument/hover` (`handlers::hover`).
-    pub fn hover(&mut self, params: &HoverParams) -> Result<Option<Hover>, ResponseError> {
-        todo!()
-    }
-
-    /// `textDocument/definition` (`handlers::definition`).
+    /// `textDocument/definition` (`cli.lsp.definition`).
     pub fn goto_definition(
         &mut self,
+        projects: &dyn Projects,
         params: &GotoDefinitionParams,
     ) -> Result<Option<GotoDefinitionResponse>, ResponseError> {
-        todo!()
+        let at = &params.text_document_position_params;
+        let Some(found) = self.resolve(projects, at)? else {
+            return Ok(None);
+        };
+        let root = self.docs[&at.text_document.uri]
+            .at
+            .as_ref()
+            .map(|a| a.root.clone());
+        // An open document keeps the URI its client gave it.
+        let uri_of = |file: &str, path: Option<&str>| {
+            self.docs
+                .iter()
+                .find(|(_, d)| {
+                    d.at.as_ref()
+                        .is_some_and(|a| Some(&a.root) == root.as_ref() && a.file == file)
+                })
+                .map(|(uri, _)| uri.clone())
+                .or_else(|| Uri::from_file_path(path?))
+        };
+        Ok(definition::definition(&found, self.encoding, &uri_of)
+            .map(GotoDefinitionResponse::Scalar))
     }
 
-    /// `textDocument/documentSymbol` (`handlers::symbols`).
-    pub fn document_symbol(
+    /// Runs the analysis for a position of an open document: `Ok(None)`
+    /// for a document no project holds, or a position with no name that
+    /// resolves.
+    fn resolve(
         &mut self,
-        params: &DocumentSymbolParams,
-    ) -> Result<Option<DocumentSymbolResponse>, ResponseError> {
-        todo!()
-    }
-
-    /// `textDocument/completion` (`handlers::completion`).
-    pub fn completion(
-        &mut self,
-        params: &CompletionParams,
-    ) -> Result<Option<CompletionResponse>, ResponseError> {
-        todo!()
-    }
-
-    /// `textDocument/formatting` (`handlers::formatting`).
-    pub fn formatting(
-        &mut self,
-        params: &DocumentFormattingParams,
-    ) -> Result<Option<Vec<TextEdit>>, ResponseError> {
-        todo!()
-    }
-
-    /// `textDocument/codeAction` (`handlers::code_action`).
-    pub fn code_action(
-        &mut self,
-        params: &CodeActionParams,
-    ) -> Result<Option<CodeActionResponse>, ResponseError> {
-        todo!()
+        projects: &dyn Projects,
+        at: &TextDocumentPositionParams,
+    ) -> Result<Option<Found>, ResponseError> {
+        let Some(doc) = self.docs.get(&at.text_document.uri) else {
+            return Ok(None);
+        };
+        let Some(location) = doc.at.clone() else {
+            return Ok(None);
+        };
+        let offset = Lines::new(&doc.text).offset(at.position, self.encoding);
+        let offset = u32::try_from(offset).unwrap_or(u32::MAX);
+        let open: Vec<(&str, &str)> = self
+            .docs
+            .values()
+            .filter_map(|d| {
+                let a = d.at.as_ref().filter(|a| a.root == location.root)?;
+                Some((a.file.as_str(), d.text.as_str()))
+            })
+            .collect();
+        let session = self.sessions.entry(location.root.clone()).or_default();
+        let mut result = Ok(None);
+        projects.load(&location.root, &mut |project| {
+            result =
+                project.and_then(|p| analysis::resolve(session, p, &open, &location.file, offset));
+        });
+        result.map_err(|message| ResponseError {
+            code: ls_types::error_codes::REQUEST_FAILED,
+            message,
+        })
     }
 }
