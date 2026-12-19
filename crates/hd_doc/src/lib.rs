@@ -282,6 +282,16 @@ impl Page {
         );
         start
     }
+    /// A member's heading in the Markdown page only; the HTML page shows
+    /// the member as a signature row (`Page::signature`).
+    fn md_heading(&mut self, level: usize, anchor: &str) -> usize {
+        let id = html::escape(anchor);
+        let _ = writeln!(self.md, "<a id=\"{id}\"></a>");
+        let start = self.md.len();
+        self.level = level;
+        let _ = writeln!(self.md, "{} `{anchor}`\n", "#".repeat(level));
+        start
+    }
     /// Documentation text, in its Markdown form and in the form the HTML
     /// page renders (their links differ in the extension of the pages).
     fn text(&mut self, md: &str, html: &str) {
@@ -295,7 +305,11 @@ impl Page {
         self.html
             .push_str(&html::blocks(&html::nest_headings(html, by)));
     }
-    fn signature(&mut self, sig: &items::Signature, method: Option<&str>, cx: &Cx<'_, '_>) {
+    /// An item's signature. A member (`row`: its anchor, and whether it is
+    /// a method) renders in HTML as one highlighted row with its `§`
+    /// anchor, the form every field, variant and method shares.
+    fn signature(&mut self, sig: &items::Signature, row: Option<(&str, bool)>, cx: &Cx<'_, '_>) {
+        let method = row.filter(|r| r.1).map(|r| r.0);
         // cost: advance through the source and its sorted type spans once.
         // Markdown stays in declaration order. Only HTML groups the methods.
         let mut at = 0;
@@ -386,6 +400,15 @@ impl Page {
         } else {
             let _ = writeln!(self.md, "```hd\n{}\n```\n", sig.text);
         }
+        if let Some((anchor, _)) = row {
+            let id = html::escape(anchor);
+            self.level = 3;
+            let _ = writeln!(
+                self.html,
+                "<h3 id=\"{id}\" class=\"method\"><code>{html}</code> <a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to {id}\">§</a></h3>"
+            );
+            return;
+        }
         methods.render(&mut self.html, &html, sig.members.len());
     }
 
@@ -450,30 +473,55 @@ impl Page {
         self.md.push('\n');
         self.html.push_str("</ul>\n");
     }
-    /// Plain list lines, as Markdown inline text.
-    fn lines(&mut self, lines: &[String]) {
+    /// An item's trait implementations (`impl Debug for Entry`, derived
+    /// ones marked): a list in Markdown, and in HTML one row each after
+    /// the item's methods, so every method and implementation sits in one
+    /// place. With no inherent methods they get their own title.
+    fn impls(&mut self, lines: &[String], after_methods: bool) {
         if lines.is_empty() {
             return;
         }
-        self.html.push_str("<ul class=\"impls\">\n");
+        if !after_methods {
+            self.html
+                .push_str("<h3 class=\"members-title\">Trait implementations</h3>\n");
+        }
         for l in lines {
             let _ = writeln!(self.md, "- {l}");
-            let _ = writeln!(self.html, "<li>{}</li>", html::inline(l));
+            let (head, derived) = match l.strip_suffix(" (derived)") {
+                Some(head) => (head, true),
+                None => (l.as_str(), false),
+            };
+            let head = head.trim_matches('`');
+            let badge = if derived {
+                " <span class=\"derived\">derived</span>"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                self.html,
+                "<div class=\"member impl\"><h3 class=\"method\"><code>{}</code>{badge}</h3></div>",
+                html::highlight(head)
+            );
         }
         self.md.push('\n');
-        self.html.push_str("</ul>\n");
     }
     fn section(&mut self, level: usize, s: &Section, cx: &mut Cx<'_, '_>) -> usize {
         let mut start = self.md.len();
+        let member = level > 2;
         if !s.method {
-            let badge = (level == 2).then(|| {
-                let (group, badge) = kind_of(&s.signature.text);
-                self.toc.push(html::Outline::new(group, &s.anchor));
-                badge
-            });
-            start = self.heading(level, &s.anchor, badge);
+            if member {
+                start = self.md_heading(level, &s.anchor);
+            } else {
+                let badge = (level == 2).then(|| {
+                    let (group, badge) = kind_of(&s.signature.text);
+                    self.toc.push(html::Outline::new(group, &s.anchor));
+                    badge
+                });
+                start = self.heading(level, &s.anchor, badge);
+            }
         }
-        self.signature(&s.signature, s.method.then_some(&s.anchor), cx);
+        let row = (member || s.method).then_some((s.anchor.as_str(), s.method));
+        self.signature(&s.signature, row, cx);
         let doc = with_examples(&s.doc);
         let (md, html) = cx.both(&doc);
         self.text(&md, &html);
@@ -627,7 +675,17 @@ fn module_page(
         cx.module.clone_from(source);
         let start = page.section(2, &it.section, &mut cx);
         let mut first_method = true;
+        let mut first_field = true;
         for member in &it.members {
+            if !member.method && first_field {
+                first_field = false;
+                let title = match kind_of(&it.section.signature.text).0 {
+                    "struct" => "Fields",
+                    "enum" => "Variants",
+                    _ => "Members",
+                };
+                let _ = writeln!(page.html, "<h3 class=\"members-title\">{title}</h3>");
+            }
             if member.method {
                 if first_method {
                     first_method = false;
@@ -652,14 +710,14 @@ fn module_page(
                     html::escape(html::method_name(&member.anchor))
                 );
             } else {
-                page.html.push_str("<div class=\"member\">\n");
+                page.html.push_str("<div class=\"member field\">\n");
             }
             let at = page.section(3, member, &mut cx);
             page.sections
                 .push((member.anchor.clone(), at..page.md.len()));
             page.html.push_str("</div>\n");
         }
-        page.lines(&it.section.impls);
+        page.impls(&it.section.impls, !first_method);
         page.sections
             .push((it.section.anchor.clone(), start..page.md.len()));
         page.html.push_str("</section>\n");

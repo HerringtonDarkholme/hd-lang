@@ -133,87 +133,56 @@ fn link(text: &str) -> Option<(&str, &str, usize)> {
     Some((label, target, close + 2 + end + 1))
 }
 
-/// Block Markdown of a documentation text.
+/// Block Markdown of a documentation text, parsed by `pulldown_cmark`
+/// (`cli.doc.markdown`): paragraphs, emphasis, lists, headings, links and
+/// tables. Code blocks go through hd's highlighter, headings get the
+/// documentation heading style, and raw HTML in the text shows as text.
+/// cost: one parser pass over the text.
 pub(crate) fn blocks(md: &str) -> String {
-    let mut out = String::new();
-    let mut para: Vec<&str> = Vec::new();
-    let mut list: Vec<&str> = Vec::new();
-    let flush = |out: &mut String, para: &mut Vec<&str>, list: &mut Vec<&str>| {
-        if !para.is_empty() {
-            // Keep the canonical spec citation in standalone docs. The
-            // site's layout hides these footers, but preserves prose links.
-            let footer = para
-                .last()
-                .filter(|line| {
-                    let Some(text) = line
-                        .strip_prefix("See ")
-                        .filter(|text| text.starts_with('['))
-                    else {
-                        return false;
-                    };
-                    link(text).is_some_and(|(label, url, len)| {
-                        &text[len..] == "."
-                            && url.contains("/spec/")
-                            && url.split_once("#r-").is_some_and(|(_, rule)| rule == label)
-                    })
-                })
-                .copied();
-            if footer.is_some() {
-                para.pop();
+    use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    let mut code: Option<(Option<String>, String)> = None;
+    let mut events: Vec<Event<'_>> = Vec::new();
+    for event in Parser::new_ext(md, options) {
+        match event {
+            Event::Start(Tag::CodeBlock(kind)) => {
+                let lang = match kind {
+                    CodeBlockKind::Fenced(info) => {
+                        info.split_whitespace().next().map(str::to_owned)
+                    }
+                    CodeBlockKind::Indented => None,
+                };
+                code = Some((lang, String::new()));
             }
-            let _ = write!(out, "<p>{}", inline(&para.join("\n")));
-            if let Some(line) = footer {
-                let _ = write!(out, "\n<span class=\"rule-footer\">{}</span>", inline(line));
-            }
-            out.push_str("</p>\n");
-            para.clear();
-        }
-        if !list.is_empty() {
-            out.push_str("<ul>\n");
-            for item in list.iter() {
-                let _ = writeln!(out, "<li>{}</li>", inline(item));
-            }
-            out.push_str("</ul>\n");
-            list.clear();
-        }
-    };
-    let mut lines = md.lines();
-    while let Some(line) = lines.next() {
-        let t = line.trim_start();
-        if let Some(info) = t.strip_prefix("```") {
-            flush(&mut out, &mut para, &mut list);
-            let mut code = String::new();
-            for l in lines.by_ref() {
-                if l.trim_start().starts_with("```") {
-                    break;
+            Event::Text(text) if code.is_some() => {
+                if let Some((_, body)) = code.as_mut() {
+                    body.push_str(&text);
                 }
-                code.push_str(l);
-                code.push('\n');
             }
-            let code = code.strip_suffix('\n').unwrap_or(&code);
-            out.push_str(&code_block(code, info.split_whitespace().next(), "code"));
-        } else if t.is_empty() {
-            flush(&mut out, &mut para, &mut list);
-        } else if let Some(item) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
-            if !para.is_empty() {
-                flush(&mut out, &mut para, &mut list);
+            Event::End(TagEnd::CodeBlock) => {
+                if let Some((lang, body)) = code.take() {
+                    let body = body.strip_suffix('\n').unwrap_or(&body);
+                    events.push(Event::Html(CowStr::from(code_block(
+                        body,
+                        lang.as_deref(),
+                        "code",
+                    ))));
+                }
             }
-            list.push(item);
-        } else if let Some((level, text)) = heading(t) {
-            flush(&mut out, &mut para, &mut list);
-            let _ = writeln!(
-                out,
-                "<h{level} class=\"doc-heading\">{}</h{level}>",
-                inline(text)
-            );
-        } else {
-            if !list.is_empty() {
-                flush(&mut out, &mut para, &mut list);
+            Event::Start(Tag::Heading { level, .. }) => {
+                events.push(Event::Html(CowStr::from(format!(
+                    "<{level} class=\"doc-heading\">"
+                ))));
             }
-            para.push(t);
+            Event::End(TagEnd::Heading(level)) => {
+                events.push(Event::Html(CowStr::from(format!("</{level}>\n"))));
+            }
+            Event::Html(raw) | Event::InlineHtml(raw) => events.push(Event::Text(raw)),
+            event => events.push(event),
         }
     }
-    flush(&mut out, &mut para, &mut list);
+    let mut out = String::with_capacity(md.len() * 3 / 2);
+    pulldown_cmark::html::push_html(&mut out, events.into_iter());
     out
 }
 

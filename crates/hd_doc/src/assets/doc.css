@@ -194,3 +194,10 @@
    under their item: small section labels, as rustdoc draws them. */
 .doc-heading { margin: 22px 0 8px; font-size: 17px; font-weight: 700; letter-spacing: -.2px; color: var(--heading); }
 h2.doc-heading { font-size: 20px; }
+
+/* Fields, variants and trait implementations share the method row: one
+   highlighted signature with its anchor, then its documentation. */
+.std-doc .member.field, .std-doc .member.impl { padding: 14px 0 16px; border-top: 1px solid var(--border); }
+.std-doc .member.impl .method { margin: 0; }
+.std-doc .members-title { margin: 30px 0 14px; font-size: 19px; letter-spacing: -.5px; font-weight: 700; color: var(--heading); }
+.std-doc .derived { margin-left: 10px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-soft); font: 500 11.5px var(--font-body); vertical-align: 2px; }
