@@ -160,7 +160,12 @@ fn targets(
 
 /// Checks one target: its manifest's diagnostics and, unless one is an
 /// error, the compiler's; and the count of modules whose bodies it checked.
-fn check_one(mut t: Target, o: &Options, store: &dyn CacheStore) -> (Vec<Diag>, usize) {
+fn check_one(
+    mut t: Target,
+    o: &Options,
+    store: &dyn CacheStore,
+    reuse: Option<&hd_driver::Reuse>,
+) -> (Vec<Diag>, usize) {
     if t.program.problems.iter().any(Diag::is_error) {
         return (t.program.problems, 0);
     }
@@ -221,16 +226,27 @@ fn check_one(mut t: Target, o: &Options, store: &dyn CacheStore) -> (Vec<Diag>, 
     } else {
         &t.program.sources
     };
+    // Both roles use the same store. Share their validated interfaces
+    // even when this is the only package selected.
+    let local = hd_driver::Reuse::for_checks();
+    let reuse = reuse.or_else(|| tests.then_some(&local));
     let found = (!tests).then_some(&found);
-    let (mut shown, mut checked) =
-        check_role(&t, store, lib_sources, &Goal::Analyze, &[], lint, found);
+    let (mut shown, mut checked) = check_role(
+        &t,
+        (store, reuse),
+        lib_sources,
+        &Goal::Analyze,
+        &[],
+        lint,
+        found,
+    );
     if tests {
         for d in &docs {
             t.program.sources.add_synthetic(&d.path, &d.test.program);
         }
         let (more, names) = check_role(
             &t,
-            store,
+            (store, reuse),
             &t.program.sources,
             &Goal::CheckTests,
             &docs,
@@ -358,7 +374,7 @@ fn stored_report(
 /// relocated to their source, and the modules whose bodies it checked.
 fn check_role(
     t: &Target,
-    store: &dyn CacheStore,
+    (store, reuse): (&dyn CacheStore, Option<&hd_driver::Reuse>),
     sources: &disk::DiskSources,
     goal: &Goal,
     docs: &[crate::test_cmd::Doc],
@@ -379,6 +395,7 @@ fn check_role(
     // keeps.
     let mut packages = t.program.packages();
     packages.discovered = discovered;
+    packages.reuse = reuse;
     packages.doc_scopes = matches!(goal, Goal::Analyze)
         && lint.is_some_and(|policy| !policy.allows(Code::BrokenDocLink));
     packages.check_roots = t.only.as_ref().map(|only| {
@@ -470,7 +487,7 @@ pub(crate) fn package_report(program: disk::Program) -> Vec<Diag> {
         member: None,
     };
     let store = DeferredStore::new(crate::disk_store());
-    check_one(t, &Options::default(), &store).0
+    check_one(t, &Options::default(), &store, None).0
 }
 
 pub(crate) fn fix_package(program: disk::Program, lint: Option<hd_lint::Policy>) -> Vec<Diag> {
@@ -487,6 +504,7 @@ pub(crate) fn fix_package(program: disk::Program, lint: Option<hd_lint::Policy>)
             ..Options::default()
         },
         &DeferredStore::new(crate::disk_store()),
+        None,
     )
     .0
 }
@@ -531,9 +549,12 @@ fn command_with(args: &[OsString], lint: Option<hd_lint::Policy>) -> ExitCode {
     }
     match targets(o.file.as_ref(), &o.packages, command) {
         Ok(ts) => {
+            // cost: one interface snapshot for the command, filled only
+            // on a report miss. Later members validate their own keys.
+            let reuse = (ts.len() > 1).then(hd_driver::Reuse::for_checks);
             for t in ts {
                 let member = t.member.clone();
-                let (mut ds, n) = check_one(t, &o, &store);
+                let (mut ds, n) = check_one(t, &o, &store, reuse.as_ref());
                 if let Some(m) = member {
                     for d in &mut ds {
                         if let Some(f) = &mut d.file {
@@ -752,7 +773,7 @@ mod stored_report_tests {
             member: None,
         };
         store.reset();
-        let (diags, _) = check_one(t, o, store);
+        let (diags, _) = check_one(t, o, store, None);
         (diags, store.gets())
     }
 
@@ -984,7 +1005,7 @@ mod stored_report_tests {
                 member: None,
             };
             store.reset();
-            let (diags, _) = check_one(t, o, &store);
+            let (diags, _) = check_one(t, o, &store, None);
             (diags, store.gets())
         };
         let lint = Options {
