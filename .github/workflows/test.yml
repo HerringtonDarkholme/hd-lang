@@ -932,6 +932,43 @@ jobs:
           add-rust-environment-hash-key: false
           key: ${{ needs.host-scope.outputs.base-deps }}
 
+      # rust-cache excludes paths inside the checkout, including our
+      # patched cranelift-codegen. Its ordinary cache can also predate
+      # the patch. Keep the matching Cranelift and Wasmtime dependents
+      # together so Cargo sees their original build order (#3217).
+      # Remove these steps and the save below when the upstream release
+      # lets us delete vendor/cranelift-codegen.
+      - name: Identify the vendored Cranelift tree
+        id: vendor
+        if: hashFiles('vendor/cranelift-codegen/Cargo.toml') != ''
+        shell: bash
+        run: |
+          tree=$(git rev-parse HEAD:vendor/cranelift-codegen)
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the host Cranelift build
+        id: cranelift
+        if: steps.vendor.outputs.tree != ''
+        uses: actions/cache/restore@v6
+        with:
+          key: host-cranelift-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.host-scope.outputs.deps }}-${{ steps.vendor.outputs.tree }}
+          path: &host-cranelift-paths |
+            target/*/build/cranelift-codegen
+            target/*/build/cranelift-native
+            target/*/build/cranelift-frontend
+            target/*/build/cranelift-module
+            target/*/build/cranelift-jit
+            target/*/build/wasmtime-internal-cranelift
+            target/*/build/wasmtime-internal-unwinder
+            target/*/build/wasmtime
+
+      # A checkout gives the local path dependency newer timestamps
+      # than the restored build. Only an exact content hit can reuse it.
+      - name: Preserve unchanged Cranelift inputs
+        if: steps.cranelift.outputs.cache-hit == 'true'
+        shell: bash
+        run: find vendor/cranelift-codegen -type f -exec touch -t 200001010000 {} +
+
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
       # Its post step prints cache hits, misses and non-cacheable calls.
@@ -1020,6 +1057,13 @@ jobs:
           retention-days: 3
           compression-level: 1
           if-no-files-found: error
+
+      - name: Save the host Cranelift build
+        if: github.ref == 'refs/heads/main' && steps.vendor.outputs.tree != '' && steps.cranelift.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.cranelift.outputs.cache-primary-key }}
+          path: *host-cranelift-paths
 
   host-tests:
     name: Host tests on ${{ matrix.os }} (${{ matrix.shard }})
