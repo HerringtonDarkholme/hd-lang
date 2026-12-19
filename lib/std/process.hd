@@ -13,6 +13,10 @@
 ## test, install [`ScriptedProcess`], which answers from replies you queue and
 ## records each command it was asked to run.
 ##
+## Most programs build a [`Command`] and call [`Command.run`]; use
+## [`Command.status`] when the program should use the terminal, and
+## [`Command.spawn`] to keep working while it runs.
+##
 ## # Examples
 ##
 ## ```hd
@@ -28,15 +32,6 @@
 ##     assert_equal(current_branch!(), .Ok("main"))
 ## assert_equal(git.received().len(), 1)
 ## ```
-##
-## # Where to start
-##
-## - **Run and read the output:** `Command::new(program)`, then [`Command.arg`], [`Command.args`], [`Command.env`], [`Command.current_dir`] and [`Command.stdin`], then `run!`.
-## - **Only the exit status:** [`status!`], with the child's streams inherited.
-## - **Keep working while it runs:** `spawn!` returns a [`Child`] with pipes, `try_wait!` and `wait!`.
-## - **A non-zero exit is an error:** [`ProcessOutput.ok`].
-## - **Return an exit code from `main`:** [`ExitCode`].
-## - **Tests:** `ScriptedProcess`.
 
 # std.process: exit status (spec/lang/10-modules.md#exit-status), subprocesses
 # (spec/lang/10-modules.md#processes), and the std side in spec/std/process.md.
@@ -105,7 +100,7 @@ impl[T < Termination, E < Error] Termination for Result[T, E]:
 ## A program that started and exited with a non-zero status is still an `.Ok`
 ## result from [`Command.run`]. Check [`status`], or call [`ProcessOutput.ok`] to turn a non-zero
 ## status into an error. If a signal ended the program, `signal` holds it and
-## `status` is 128 plus the signal number. For output that may not be UTF-8,
+## [`status`] is 128 plus the signal number. For output that may not be UTF-8,
 ## use [`Command.output_bytes`].
 ##
 ## # Examples
@@ -702,7 +697,7 @@ impl Command:
     ## Starts the child with an empty environment.
     ##
     ## Use it for a reproducible run, then add what the program needs with
-    ## [`Command.env`]. It drops any earlier `env` and [`Command.env_remove`] calls.
+    ## [`Command.env`]. It drops any earlier [`Command.env`] and [`Command.env_remove`] calls.
     ##
     ## # Examples
     ##
@@ -836,7 +831,7 @@ impl Command:
 
     ## Runs like [`run!`] but returns standard output and error as raw bytes.
     ##
-    ## Use it when the program writes binary data. `run!` decodes its output as
+    ## Use it when the program writes binary data. [`run!`] decodes its output as
     ## text.
     ##
     ## # Errors
@@ -881,7 +876,7 @@ impl Command:
     ## Starts the program and returns at once with a [`Child`] that you control.
     ##
     ## Use it for a long-running program, or to feed it input while reading its
-    ## output. Streams you do not set are inherited. Dropping the `Child` kills
+    ## output. Streams you do not set are inherited. Dropping the [`Child`] kills
     ## the program and its process group, so call `wait!` to let it finish.
     ##
     ## # Errors
