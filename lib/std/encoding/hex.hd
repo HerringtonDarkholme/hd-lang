@@ -5,6 +5,8 @@
 ## as long as the bytes. For binary data inside other text formats, base64 is
 ## shorter.
 ##
+## # Examples
+##
 ## ```hd
 ## use std.encoding.hex.{hex_decode, hex_encode}
 ##
@@ -12,9 +14,10 @@
 ## assert_equal(hex_decode("DEADBEEF"), .Ok([222, 173, 190, 239]))
 ## ```
 ##
-## Where to start:
+## # Where to start
+##
 ## - **Encode:** `hex_encode(&bytes)`.
-## - **Decode:** `hex_decode(text)`, which returns a `DecodeError` for bad text.
+## - **Decode:** `hex_decode(text)`, which returns a [`DecodeError`] for bad text.
 
 # std.encoding.hex: bytes as hex text (spec/std/encoding.md#hex).
 #
@@ -36,6 +39,8 @@ use std.simd.{Mask, Simd, lookup16}
 ## Writes the bytes as lowercase hex text, two digits per byte.
 ##
 ## An empty list gives an empty string.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.hex.hex_encode
@@ -89,8 +94,10 @@ fn encode_vectors(bytes: &List[u8]) -> string:
 ##
 ## Both upper and lower case digits are accepted. The text must have an even
 ## length and nothing but digits, so strip any `0x` prefix, spaces or colons
-## first. Errors carry the byte position: an `InvalidCharacter` for a bad digit,
-## or an `InvalidLength` for an odd length.
+## first. Errors carry the byte position: an `InvalidCharacter` for a bad
+## digit, or an `InvalidLength` for an odd length.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.DecodeError

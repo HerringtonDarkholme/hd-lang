@@ -1,13 +1,15 @@
 ## Data formats: JSON, hex, base64, and the serialization traits they build on.
 ##
-## Use `std.encoding` to turn data into text and back. `std.encoding.json` reads
-## and writes JSON. `std.encoding.hex` and `std.encoding.base64` write bytes as
-## text, for hashes, tokens and binary data inside text formats. A type takes
-## part in every format by implementing `Serialize` and `Deserialize`, which you
-## usually get by writing `@derive(Serialize, Deserialize)` on it. Field
-## attributes such as `@rename("totalCents")` and `@skip()` shape the written
-## form. To read and write files, use `std.fs`; to send values over HTTP as
-## JSON, use `std.http`.
+## Use `std.encoding` to turn data into text and back. `std.encoding.json`
+## reads and writes JSON. `std.encoding.hex` and `std.encoding.base64` write
+## bytes as text, for hashes, tokens and binary data inside text formats. A
+## type takes part in every format by implementing [`Serialize`] and
+## [`Deserialize`], which you usually get by writing
+## `@derive(Serialize, Deserialize)` on it. Field attributes such as
+## `@rename("totalCents")` and `@skip()` shape the written form. To read and
+## write files, use `std.fs`; to send values over HTTP as JSON, use `std.http`.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.base64.Base64
@@ -23,13 +25,14 @@
 ## assert_equal(decode::[List[i32]]("[1, 2]"), .Ok([1, 2]))
 ## ```
 ##
-## Where to start:
+## # Where to start
+##
 ## - **JSON:** `std.encoding.json`, with `decode` and `encode`.
 ## - **Bytes as text:** `Base64` for tokens and data URLs, `hex_encode` for hashes and dumps.
 ## - **Your own types:** `@derive(Serialize, Deserialize)`, then the field attributes `rename`, `rename_all`, `skip`, `skip_none` and `flatten`.
 ## - **Enums:** `tag` and `untagged` choose how a variant is written.
-## - **A new format:** implement `Serializer` and `Deserializer`.
-## - **Errors:** `DecodeError` for hex and base64.
+## - **A new format:** implement [`Serializer`] and [`Deserializer`].
+## - **Errors:** [`DecodeError`] for hex and base64.
 
 # std.encoding: data formats. The format-neutral serialization opt-in
 # (`Serialize`, `Deserialize`, `Serializer`, `Deserializer`, declared in

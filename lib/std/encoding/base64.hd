@@ -1,10 +1,12 @@
 ## Bytes as base64 text, and back.
 ##
 ## Use base64 to carry binary data in text: tokens, small files in JSON, data
-## URLs, and basic-auth headers. It makes the data about a third longer. Pick the
-## variant to match the other side: `Standard` for most uses, `Url` for text in a
-## URL or a file name. The `NoPad` variants leave off the trailing `=`. For
-## hashes and dumps people read, `std.encoding.hex` is easier.
+## URLs, and basic-auth headers. It makes the data about a third longer. Pick
+## the variant to match the other side: `Standard` for most uses, `Url` for
+## text in a URL or a file name. The `NoPad` variants leave off the trailing
+## `=`. For hashes and dumps people read, `std.encoding.hex` is easier.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.base64.Base64
@@ -14,9 +16,10 @@
 ## assert_equal(Base64.Url.decode(token), .Ok("user:secret?".to_utf8()))
 ## ```
 ##
-## Where to start:
+## # Where to start
+##
 ## - **Encode:** `Base64.Standard.encode(&bytes)`.
-## - **Decode:** `Base64.Standard.decode(text)`, which returns a `DecodeError` for bad text.
+## - **Decode:** `Base64.Standard.decode(text)`, which returns a [`DecodeError`] for bad text.
 ## - **Variants:** `Standard`, `StandardNoPad`, `Url`, `UrlNoPad`.
 
 # std.encoding.base64: bytes as base64 text (spec/std/encoding.md#base64).
@@ -43,12 +46,15 @@ use std.simd.{Simd, lookup16}
 
 # The four base64 encodings of RFC 4648 sections 4 and 5, after Go's
 # `base64.Encoding` values (r-std-encoding.base64.variants).
-## A base64 variant: the standard or the URL-safe alphabet, each with or without `=` padding.
+## A base64 variant: the standard or the URL-safe alphabet, each with or
+## without `=` padding.
 ##
-## Both sides must use the same variant. `Standard` uses `+` and `/`. `Url` uses
-## `-` and `_` instead, so the text is safe in URLs and file names. The padded
-## variants fill the text to a multiple of four with `=`, and decoding them
-## requires it. The `NoPad` variants write no `=` and accept none.
+## Both sides must use the same variant. `Standard` uses `+` and `/`. `Url`
+## uses `-` and `_` instead, so the text is safe in URLs and file names. The
+## padded variants fill the text to a multiple of four with `=`, and decoding
+## them requires it. The `NoPad` variants write no `=` and accept none.
+##
+## # Examples
 ##
 ## ```hd
 ## use std.encoding.base64.Base64
@@ -75,6 +81,8 @@ impl Base64:
     ## Writes the bytes as base64 text in this variant.
     ##
     ## An empty list gives an empty string.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.base64.Base64
@@ -165,12 +173,15 @@ impl Base64:
     # from the left, then the pad bits (r-std-encoding.base64.decode.order).
     # The text is read in place by byte offset, and the result is one
     # buffer of exactly the decoded size.
-    ## Reads base64 text in this variant into bytes, or returns the first error.
+    ## Reads base64 text in this variant into bytes, or returns the first
+    ## error.
     ##
-    ## The text must use this variant's alphabet and padding rules, with no spaces
-    ## or line breaks; strip them first. Errors carry the byte position: an
-    ## `InvalidCharacter`, an `InvalidLength` for text that ends mid-unit, or an
-    ## `InvalidPadding`.
+    ## The text must use this variant's alphabet and padding rules, with no
+    ## spaces or line breaks; strip them first. Errors carry the byte position:
+    ## an `InvalidCharacter`, an `InvalidLength` for text that ends mid-unit,
+    ## or an `InvalidPadding`.
+    ##
+    ## # Examples
     ##
     ## ```hd
     ## use std.encoding.DecodeError
