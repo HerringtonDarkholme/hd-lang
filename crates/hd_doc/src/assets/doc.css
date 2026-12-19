@@ -215,7 +215,7 @@ h2.doc-heading { font-size: 20px; }
 .std-doc .impl-head { display: flex; align-items: baseline; gap: 10px; margin: 0; font: 600 17px/1.5 var(--font-mono); }
 .std-doc .impl-head code { color: var(--heading); font: inherit; white-space: pre-wrap; }
 .std-doc .impl-head .anchor { color: var(--text-soft); font-weight: 400; font-size: .75em; }
-.std-doc .impl-items { margin-left: 24px; }
+.std-doc .impl-items { margin-top: 4px; }
 .std-doc .impl-items .member { padding: 8px 0 8px; }
 .std-doc .impl-items .member > :not(.method) { margin-left: 16px; }
 .std-doc .impl-method .method { margin: 0 0 2px; }
