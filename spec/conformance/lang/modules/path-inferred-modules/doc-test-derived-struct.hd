@@ -1,0 +1,24 @@
+# test: a derived struct at a doc test's top level is a declaration of its program, so its JSON round trip runs
+# Spec 10 Doc Tests: module.test.doc.declarations, module.test.doc.body.
+# fixture-package-tree: doc-tests/src/users.hd
+
+## Names a user.
+##
+## ```hd
+## use pkg.users.{label}
+## use std.encoding.{Deserialize, Serialize}
+## use std.encoding.json
+## use std.testing.assert_equal
+##
+## @derive(Serialize, Deserialize)
+## struct User:
+##     name: string
+##     age: i32
+##
+## text := json.encode(User { name: label("ada"), age: 36 }).expect("encodes")
+## let user: User = json.decode(text).expect("decodes")
+## assert_equal(user.name, "user ada", reason="the name survives the round trip")
+## assert_equal(user.age, 36, reason="the age survives the round trip")
+## ```
+pub fn label(name: string) -> string:
+    "user ${name}"

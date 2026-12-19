@@ -1,0 +1,15 @@
+# test: a test case registered in a doc test's statements, outside a tests: block, is misplaced
+# Spec 10 Doc Tests: module.test.doc.misplaced-case.
+# fixture-package-tree: doc-tests/src/counter.hd
+
+## Adds one.
+##
+## ```hd
+## use pkg.counter.{bump}
+## use std.testing.assert_equal
+##
+## it("bumps"):  # diagnostic: misplaced-test-case
+##     assert_equal(bump(1), 2)
+## ```
+pub fn bump(value: i32) -> i32:
+    value + 1

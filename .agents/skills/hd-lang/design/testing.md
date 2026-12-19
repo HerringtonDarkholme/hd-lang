@@ -435,5 +435,10 @@ above. It is its own small program:
 
 - it imports what it uses, from `pkg` or `std`, including `assert_equal`;
 - its statements are top-level, with no `it(...)` around them;
+- a `struct`, `enum`, `trait`, `impl`, `fn` or `type` at the block's top
+  level, decorators included, is declared beside the case, so
+  `@derive(Serialize, Deserialize) struct User` works there, and the
+  cases of a top-level `tests:` block run with it; a `fn` that uses a
+  variable of the block's statements stays with them and captures it;
 - the doc comment sits directly above its declaration, below the file's
   `use` lines, with no blank line between.

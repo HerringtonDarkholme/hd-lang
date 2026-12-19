@@ -1,0 +1,25 @@
+# test: a doc test's top-level tests: block moves to its program's top level, and its property runs with the doc test
+# Spec 10 Doc Tests: module.test.doc.tests-block, module.test.doc.declarations.
+# fixture-package-tree: doc-tests/src/counter.hd
+
+## Adds one.
+##
+## ```hd
+## use pkg.counter.{bump}
+## use std.testing.{Choices, it_prop_with}
+##
+## fn steps(c: &mut Choices) -> List[i32]:
+##     count := c.int(0..=8usize)
+##     [for _ in 0..count => 1]
+##
+## tests:
+##     it_prop_with("bumps follow their model", gen=steps, prop=fn!(history: List[i32]):
+##         steps := i32(history.len())
+##         let value: i32 = 0
+##         for _ in history:
+##             value = bump(value)
+##         assert_equal(value, steps + 1, reason="the model is one short")  # panic: assertion-failed
+##     )
+## ```
+pub fn bump(value: i32) -> i32:
+    value + 1

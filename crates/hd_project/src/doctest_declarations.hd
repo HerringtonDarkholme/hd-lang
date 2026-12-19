@@ -1,0 +1,44 @@
+## M.
+
+## ```hd
+## use std.encoding.json
+##
+## @derive(Serialize, Deserialize)
+## struct User:
+##     name: string
+##
+## impl User:
+##     fn hello(self) -> string:
+##         "hi ${self.name}"
+## # a statement
+## user := User { name: "a" }
+## fn twice(
+##     x: i32,
+## ) -> i32: x * 2
+## tests:
+##     use std.testing.assert
+##     it("twice"):
+##         assert(twice(1) == 2)
+## snapshot(user.hello(), expect="hi a")
+## ```
+pub fn f() -> i32: 1
+
+## ```hd
+## # note
+## x := 1
+## ```
+pub fn g() -> i32: 1
+
+## ```hd
+## fn h() -> i32: 2
+## ```
+pub fn k() -> i32: 1
+
+## ```hd
+## let mut n = 0
+## fn next(n: i32) -> i32: n + 1
+## fn bump():
+##     n += 1
+## bump()
+## ```
+pub fn m() -> i32: 1
