@@ -161,13 +161,32 @@ fn targets(
 /// Checks one target: its manifest's diagnostics and, unless one is an
 /// error, the compiler's; and the count of modules whose bodies it checked.
 fn check_one(
-    mut t: Target,
+    t: Target,
     o: &Options,
     store: &dyn CacheStore,
     reuse: Option<&hd_driver::Reuse>,
 ) -> (Vec<Diag>, usize) {
+    match probe(t, o, store) {
+        Ok(work) => compile(work, store, reuse),
+        Err(result) => result,
+    }
+}
+
+type Checked = (Vec<Diag>, usize);
+
+/// A stored report miss, with the discovery needed to finish it once.
+struct Work {
+    t: Target,
+    tests: bool,
+    lint: Option<hd_lint::Policy>,
+    left_out: Vec<Diag>,
+    stored: Option<(hd_driver::ResultKey, hd_base::Hash128)>,
+    found: Option<hd_driver::Discovered>,
+}
+
+fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Checked> {
     if t.program.problems.iter().any(Diag::is_error) {
-        return (t.program.problems, 0);
+        return Err((t.program.problems, 0));
     }
     let lint = match o.lint {
         None => None,
@@ -177,7 +196,7 @@ fn check_one(
                 t.program.problems.push(
                     Diag::error(None, &error.message).at("hd.toml", Some(error.line as usize)),
                 );
-                return (t.program.problems, 0);
+                return Err((t.program.problems, 0));
             }
         },
     };
@@ -194,8 +213,27 @@ fn check_one(
         let mut diags = t.program.problems;
         diags.extend(left_out);
         diags.extend(shown);
-        return (diags, 0);
+        return Err((diags, 0));
     }
+    Ok(Work {
+        t,
+        tests,
+        lint,
+        left_out,
+        stored,
+        found: (!tests).then_some(found),
+    })
+}
+
+fn compile(work: Work, store: &dyn CacheStore, reuse: Option<&hd_driver::Reuse>) -> Checked {
+    let Work {
+        mut t,
+        tests,
+        lint,
+        left_out,
+        stored,
+        found,
+    } = work;
     // `cli.check.tests.doc`: the doc tests too, but for compile-fail ones.
     let docs: Vec<crate::test_cmd::Doc> = if tests && t.program.as_written.is_none() {
         crate::test_cmd::doc_tests(
@@ -230,7 +268,7 @@ fn check_one(
     // even when this is the only package selected.
     let local = hd_driver::Reuse::for_checks();
     let reuse = reuse.or_else(|| tests.then_some(&local));
-    let found = (!tests).then_some(&found);
+    let found = found.as_ref();
     let (mut shown, mut checked) = check_role(
         &t,
         (store, reuse),
@@ -518,6 +556,128 @@ pub(crate) fn lint_command(args: &[OsString], policy: hd_lint::Policy) -> ExitCo
     command_with(args, Some(policy))
 }
 
+/// One snapshot for the command. The first miss fills it. Subsequent
+/// members validate their own keys. Keep the first compilation on its
+/// normal pool so a cold standard library can use the entire job budget.
+fn check_targets(ts: Vec<Target>, o: &Options, store: &dyn CacheStore, jobs: usize) -> Checked {
+    let reuse = (ts.len() > 1).then(hd_driver::Reuse::for_checks);
+    let (mut diags, mut modules_checked) = (Vec::new(), 0);
+    let mut show = |member: Option<String>, (mut ds, n): Checked| {
+        if let Some(m) = member {
+            for d in &mut ds {
+                if let Some(f) = &mut d.file {
+                    *f = format!("{m}/{f}");
+                }
+                for e in d.fixes.iter_mut().flat_map(|f| &mut f.edits) {
+                    e.file = format!("{m}/{}", e.file);
+                }
+            }
+        }
+        diags.extend(ds);
+        modules_checked += n;
+    };
+
+    // One seed and at least two remaining jobs are needed to overlap work.
+    if jobs <= 1 || ts.len() < 3 {
+        for t in ts {
+            let member = t.member.clone();
+            show(member, check_one(t, o, store, reuse.as_ref()));
+        }
+        return (diags, modules_checked);
+    }
+    // cost: one probe and one result slot per member. All hits bypass the
+    // worker pool. Consume results in request order, including fix edits.
+    let mut pending = Vec::new();
+    let mut results = Vec::with_capacity(ts.len());
+    for (i, t) in ts.into_iter().enumerate() {
+        let member = t.member.clone();
+        let output = std::sync::OnceLock::new();
+        match probe(t, o, store) {
+            Ok(work) => pending.push((i, work)),
+            Err(pair) => {
+                output.set(pair).expect("empty member slot");
+            }
+        }
+        results.push((member, output));
+    }
+
+    let run = |(i, work): (usize, Work)| {
+        let pair = compile(work, store, reuse.as_ref());
+        results[i].1.set(pair).expect("one result per member");
+    };
+    let mut pending = pending.into_iter();
+    if let Some(first) = pending.next() {
+        run(first);
+    }
+    if pending.len() <= 1 {
+        pending.for_each(run);
+    } else {
+        schedule_members(pending, jobs, run);
+    }
+    for (member, output) in results {
+        show(member, output.into_inner().expect("all members checked"));
+    }
+    (diags, modules_checked)
+}
+
+/// Like Cargo's job queue, run ready packages within the job budget.
+/// Preserve earlier producers of shared dependency records. Nested driver
+/// graphs run on their calling worker. A greedy chain cover bounds useful
+/// workers because each chain has at most one runnable member.
+/// cost: expected O(members + dependency edges) time and space for the
+/// graph. The priority queue takes O(members log members) time, with
+/// at most min(jobs, chains) active member builds.
+fn schedule_members(
+    pending: impl Iterator<Item = (usize, Work)>,
+    jobs: usize,
+    run: impl Fn((usize, Work)) + Sync,
+) {
+    let mut graph = hd_sched::TaskGraph::default();
+    let mut owners = hd_base::HashMap::default();
+    let mut extended = Vec::new();
+    let slots: Vec<_> = pending
+        .map(|(i, work)| {
+            let t = &work.t;
+            let deps: Vec<_> = t
+                .program
+                .deps
+                .iter()
+                .filter_map(|dep| {
+                    dep.sources
+                        .identity()
+                        .and_then(|key| owners.get(&key).copied())
+                })
+                .collect();
+            let task = graph.add(hd_sched::TaskKind::PackageResult, &deps);
+            // A chain can have only one ready task at a time.
+            extended.push(false);
+            if let Some(dep) = deps.iter().find(|dep| !extended[dep.0]) {
+                extended[dep.0] = true;
+            }
+            if let Some(key) = t.program.sources.identity() {
+                owners.insert(key, task);
+            }
+            std::sync::Mutex::new(Some((i, work)))
+        })
+        .collect();
+    let width = extended.into_iter().filter(|used| !used).count();
+    let exec = |i: usize| {
+        let job = slots[i]
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .expect("one task per workspace member");
+        run(job);
+    };
+    if width <= 1 {
+        (0..slots.len()).for_each(exec);
+    } else {
+        let (_, left) = hd_sched::pool::run_pool(graph, jobs.min(width), &|id, _, _| exec(id.0));
+        // ruled out: each edge points from an earlier member to a later one.
+        assert_eq!(left, 0, "unfinished workspace checks");
+    }
+}
+
 fn command_with(args: &[OsString], lint: Option<hd_lint::Policy>) -> ExitCode {
     let command = if lint.is_some() { "lint" } else { "check" };
     let mut o = match options(args, command) {
@@ -550,25 +710,12 @@ fn command_with(args: &[OsString], lint: Option<hd_lint::Policy>) -> ExitCode {
     }
     match targets(o.file.as_ref(), &o.packages, command) {
         Ok(ts) => {
-            // cost: one interface snapshot for the command, filled only
-            // on a report miss. Later members validate their own keys.
-            let reuse = (ts.len() > 1).then(hd_driver::Reuse::for_checks);
-            for t in ts {
-                let member = t.member.clone();
-                let (mut ds, n) = check_one(t, &o, &store, reuse.as_ref());
-                if let Some(m) = member {
-                    for d in &mut ds {
-                        if let Some(f) = &mut d.file {
-                            *f = format!("{m}/{f}");
-                        }
-                        for e in d.fixes.iter_mut().flat_map(|f| &mut f.edits) {
-                            e.file = format!("{m}/{}", e.file);
-                        }
-                    }
-                }
-                diags.extend(ds);
-                modules_checked += n;
-            }
+            let jobs = if ts.len() >= 3 && lint.is_none() {
+                crate::default_jobs()
+            } else {
+                1
+            };
+            (diags, modules_checked) = check_targets(ts, &o, &store, jobs);
         }
         Err(e) => diags.push(Diag::error(None, &e)),
     }
@@ -776,6 +923,90 @@ mod stored_report_tests {
         store.reset();
         let (diags, _) = check_one(t, o, store, None);
         (diags, store.gets())
+    }
+
+    /// Scheduling must leave the same cache entries and diagnostics, even
+    /// when a warm member appears between two members with work.
+    #[test]
+    fn workspace_checks_preserve_member_order_and_cache_bytes() {
+        let dir = Scratch::new(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
+            "check-workspace-order",
+        );
+        let members = ["seed", "zebra", "apple", "middle", "last"];
+        for name in members {
+            let root = dir.join(name);
+            let dep = if name == "last" {
+                "\n[dependencies]\napple = { path = \"../apple\" }\n"
+            } else {
+                ""
+            };
+            write(
+                &root,
+                "hd.toml",
+                &format!("[package]\nname = \"{name}\"\n{dep}"),
+            );
+            write(&root, "src/lib.hd", "pub fn answer() -> i32: +42\n");
+            write(
+                &root,
+                "src/f0/mod.hd",
+                include_str!(
+                    "tests/programs/check_cmd/a_warm_report_replays_with_one_lookup_and_each_change_misses_2.hd"
+                ),
+            );
+        }
+        settle();
+        let options = Options {
+            tests: true,
+            ..Options::default()
+        };
+        let run = |jobs| {
+            let store = hd_cache::MemoryStore::default();
+            let check = |names: &[&str]| {
+                let targets = names
+                    .iter()
+                    .map(|name| Target {
+                        program: disk::load_package(&dir.join(name), "main").expect("package"),
+                        member: Some((*name).to_owned()),
+                        only: None,
+                    })
+                    .collect();
+                let (ds, n) = check_targets(targets, &options, &store, jobs);
+                (text_report(&ds, &options), n)
+            };
+            // Leave a hit between the seed and the three scheduled checks.
+            let _ = check(&["zebra"]);
+            let cold = check(&members);
+            let warm = check(&members);
+            assert_eq!(cold.0, warm.0);
+            assert_eq!(warm.1, 0);
+            let mut rest = cold.0.as_str();
+            for name in members {
+                rest = rest
+                    .split_once(&format!("{name}/src/f0/mod.hd"))
+                    .expect("ordered diagnostic")
+                    .1;
+            }
+            let entries = store
+                .drain_new()
+                .into_iter()
+                .map(|(kind, key)| ((kind, key), store.get(kind, &key).expect("payload")))
+                .collect::<hd_base::HashMap<_, _>>();
+            assert!(!entries.is_empty());
+            (cold, entries)
+        };
+        let (reference, entries) = run(1);
+        for jobs in [2, 8] {
+            let (output, actual) = run(jobs);
+            assert_eq!(output, reference);
+            assert_eq!(actual.len(), entries.len());
+            for (key, bytes) in &entries {
+                assert!(
+                    actual.get(key) == Some(bytes),
+                    "different cache payload at {key:?} with {jobs} workers"
+                );
+            }
+        }
     }
 
     /// Waits until every file written so far has a stamp.
