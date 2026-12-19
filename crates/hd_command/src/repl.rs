@@ -50,6 +50,8 @@ use crate::{HD_FAILURE, Wall, disk, report};
 mod complete;
 #[cfg(feature = "wasmtime")]
 mod highlight;
+#[cfg(feature = "wasmtime")]
+mod lsp;
 
 // Scripted sessions do not offer completion in a build without an editor.
 #[cfg(not(feature = "wasmtime"))]
