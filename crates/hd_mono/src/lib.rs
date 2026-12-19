@@ -276,8 +276,8 @@ pub trait ProgramEnv: LayoutEnv {
     /// Public HD capability -> internal wire trait and ordinary generic
     /// library adapter. Rich message state never crosses a host boundary.
     fn host_bridge(&self, _key: Ty) -> Option<HostBridge>;
-    /// A package-declared host trait selects the value-preserving JS bridge.
-    fn is_package_host_trait(&self, _def: DefId) -> bool;
+    /// The wire format of a root provider or a returned handle.
+    fn host_boundary(&self, def: DefId, handle: bool) -> HostBoundary;
 
     /// Data fields, for the struct types a program needs.
     fn data_fields(&self, def: DefId) -> Option<Vec<Ty>>;
@@ -701,6 +701,22 @@ pub fn trait_value_widens(pool: &InternPool, env: &dyn ProgramEnv, from: Ty, to:
 pub struct HostBridge {
     pub wire: Ty,
     pub adapter: DefId,
+}
+
+/// Only profiles and package hosts use private-field codecs. Built-in
+/// ABI rows lower the fields directly (`hd_wasm::boundary::of_at`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HostBoundary {
+    Abi,
+    Profile,
+    Package,
+}
+
+#[derive(Clone, Copy)]
+enum BoundaryRoot {
+    Provider,
+    Handle(HostBoundary),
+    Super(HostBoundary),
 }
 
 /// The std items a host boundary calls (`module.boundary.serialize.exact`,
@@ -2512,7 +2528,7 @@ impl Cx<'_> {
         Ok(picked)
     }
 
-    /// Collects the host codecs of the private-field types in the entry
+    /// Collects the boundary dependencies of the types in the entry
     /// rows' provider signatures, before the work queue scans: each host
     /// capability method's arguments cross out of hd and its result
     /// crosses in (`module.boundary.direction`), so an argument's private
@@ -2530,19 +2546,19 @@ impl Cx<'_> {
                 self.env
                     .row_keys(*def, *args)
                     .into_iter()
-                    .map(|key| (key, false, false)),
+                    .map(|key| (key, BoundaryRoot::Provider)),
             );
         }
         // A provider's, a supertrait's or a returned handle's key: only a
         // handle's table links its tree's default bodies.
-        while let Some((key, package, handle)) = keys.pop() {
+        while let Some((key, root)) = keys.pop() {
             if let Some(bridge) = self.env.host_bridge(key) {
-                keys.push((bridge.wire, package, handle));
+                keys.push((bridge.wire, root));
                 continue;
             }
             // cost: each returned handle's method tree is collected once,
             // independently of provider/supertrait visits and return sites.
-            if handle && handles.insert(key) {
+            if matches!(root, BoundaryRoot::Handle(_)) && handles.insert(key) {
                 self.note_host_defaults(key);
             }
             let TyData::TraitValue {
@@ -2553,8 +2569,15 @@ impl Cx<'_> {
             else {
                 continue;
             };
-            let package = package || self.env.is_package_host_trait(trait_);
-            if !visited.insert((trait_, targs, package)) {
+            // A supertrait uses its table's format. A returned handle
+            // selects its own ABI row unless it crosses a package boundary.
+            let boundary = match root {
+                BoundaryRoot::Super(kind) => kind,
+                BoundaryRoot::Handle(HostBoundary::Package) => HostBoundary::Package,
+                BoundaryRoot::Handle(_) => self.env.host_boundary(trait_, true),
+                BoundaryRoot::Provider => self.env.host_boundary(trait_, false),
+            };
+            if !visited.insert((trait_, targs, boundary)) {
                 continue;
             }
             self.out.host_traits.insert(trait_);
@@ -2565,17 +2588,17 @@ impl Cx<'_> {
             );
             for &parent in self.env.decls().supertraits(trait_) {
                 let parent = subst(self.pool, self.env, trait_, full, parent);
-                keys.push((parent, package, false));
+                keys.push((parent, BoundaryRoot::Super(boundary)));
             }
             for m in self.env.trait_methods(trait_) {
                 let params = self.env.params(m).unwrap_or_default();
                 for p in params.into_iter().skip(1) {
                     let p = subst(self.pool, self.env, m, full, p);
-                    self.note_boundary_value(p, true, package, &mut Vec::new())?;
+                    self.note_boundary_value(p, true, boundary, &mut Vec::new())?;
                 }
                 let ret = self.env.ret(m).unwrap_or(Ty::VOID);
                 let ret = subst(self.pool, self.env, m, full, ret);
-                self.note_boundary_value(ret, false, package, &mut keys)?;
+                self.note_boundary_value(ret, false, boundary, &mut keys)?;
             }
         }
         Ok(())
@@ -2623,8 +2646,8 @@ impl Cx<'_> {
         &mut self,
         ty: Ty,
         out: bool,
-        package: bool,
-        handles: &mut Vec<(Ty, bool, bool)>,
+        boundary: HostBoundary,
+        handles: &mut Vec<(Ty, BoundaryRoot)>,
     ) -> StageResult<()> {
         let mut todo = vec![ty];
         let mut seen = HashSet::default();
@@ -2662,8 +2685,10 @@ impl Cx<'_> {
                         todo.extend(parts);
                         continue;
                     }
-                    if def.get().is_some_and(|def| self.env.has_private_field(def)) {
-                        self.note_private_boundary(ty, out, package)?;
+                    if boundary != HostBoundary::Abi
+                        && def.get().is_some_and(|def| self.env.has_private_field(def))
+                    {
+                        self.note_private_boundary(ty, out, boundary == HostBoundary::Package)?;
                         // The opaque codec defines the entire wire value. Its
                         // representation fields need neither codecs nor handles.
                         continue;
@@ -2682,7 +2707,7 @@ impl Cx<'_> {
                     }
                 }
 
-                TyData::TraitValue { .. } => handles.push((ty, package, true)),
+                TyData::TraitValue { .. } => handles.push((ty, BoundaryRoot::Handle(boundary))),
                 _ => {}
             }
         }
@@ -2817,7 +2842,7 @@ impl Cx<'_> {
         let mut handles = Vec::new();
         for p in env.params(def).unwrap_or_default() {
             let p = subst(pool, env, def, args, p);
-            self.note_boundary_value(p, true, false, &mut handles)?;
+            self.note_boundary_value(p, true, HostBoundary::Profile, &mut handles)?;
         }
         let ret = subst(pool, env, def, args, env.ret(def).unwrap_or(Ty::VOID));
         let ret = match pool.get(ret) {
@@ -2829,7 +2854,7 @@ impl Cx<'_> {
             }
             _ => ret,
         };
-        self.note_boundary_value(ret, false, false, &mut handles)?;
+        self.note_boundary_value(ret, false, HostBoundary::Profile, &mut handles)?;
         if !handles.is_empty() {
             return err("a host-operation intrinsic that crosses a trait value");
         }

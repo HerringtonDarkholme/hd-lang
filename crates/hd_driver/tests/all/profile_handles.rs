@@ -340,3 +340,35 @@ try {{
     }
     Ok(())
 }
+
+#[test]
+fn the_builtin_file_handle_needs_no_private_codecs() {
+    // FsRead.open returns File. Its set_times accepts FileTimes, but
+    // built-in methods use the ABI table even for private fields.
+    let out = build_in(
+        &MemoryStore::default(),
+        include_str!("programs/profile_handles/builtin_file.hd"),
+        &[],
+    );
+    assert!(out.wasm.is_some(), "{}", out.render());
+    let units = &out.counters.units_emitted;
+    assert!(!units.is_empty());
+    assert!(
+        !units
+            .iter()
+            .any(|p| matches!(p.as_str(), "std/host/host_encode" | "std/host/host_decode"))
+    );
+}
+
+#[test]
+fn a_profile_still_encodes_the_same_private_file_times() {
+    let out = build_in(
+        &MemoryStore::default(),
+        include_str!("programs/profile_handles/profile_file_times.hd"),
+        &["Times"],
+    );
+    assert!(out.wasm.is_some(), "{}", out.render());
+    let units = &out.counters.units_emitted;
+    assert!(units.iter().any(|p| p == "std/host/host_encode"));
+    assert!(!units.iter().any(|p| p == "std/host/host_decode"));
+}

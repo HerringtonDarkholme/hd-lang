@@ -7,16 +7,26 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "std/encoding.serde/no_facts" (global $std/encoding.serde/no_facts (mut i32)))
   (import "fixture" "session_data" (global $session_data i32))
-  (import "fixture" "binding" (global $binding (mut i32)))
-  (import "fixture" "binding.1" (global $binding.1 (mut i32)))
-  (import "fixture" "binding.2" (global $binding.2 (mut i32)))
-  (import "fixture" "std/float_text_internal/pow5_split" (global $std/float_text_internal/pow5_split (mut i32)))
-  (import "fixture" "std/float_text_internal/pow5_inv_split" (global $std/float_text_internal/pow5_inv_split (mut i32)))
-  (import "fixture" "std/float_text_internal/pow5_offsets" (global $std/float_text_internal/pow5_offsets (mut i32)))
-  (import "fixture" "std/float_text_internal/pow5_inv_offsets" (global $std/float_text_internal/pow5_inv_offsets (mut i32)))
-  (import "fixture" "std/float_text_internal/pow5_small" (global $std/float_text_internal/pow5_small (mut i32)))
+  (import "fixture" "binding'1" (global $binding'1 (mut i32)))
+  (import "fixture" "binding'2" (global $binding'2 (mut i32)))
+  (import "fixture" "binding.1'1" (global $binding.1'1 (mut i32)))
+  (import "fixture" "binding.2'1" (global $binding.2'1 (mut i32)))
+  (import "fixture" "binding'3" (global $binding'3 (mut i32)))
+  (import "fixture" "binding.1'2" (global $binding.1'2 (mut i32)))
+  (import "fixture" "binding.2'2" (global $binding.2'2 (mut i32)))
+  (import "fixture" "binding'4" (global $binding'4 (mut i32)))
+  (import "fixture" "binding.1'3" (global $binding.1'3 (mut i32)))
+  (import "fixture" "binding.2'3" (global $binding.2'3 (mut i32)))
+  (import "fixture" "binding'5" (global $binding'5 (mut i32)))
+  (import "fixture" "binding.1'4" (global $binding.1'4 (mut i32)))
+  (import "fixture" "binding.2'4" (global $binding.2'4 (mut i32)))
+  (import "fixture" "binding'6" (global $binding'6 (mut i32)))
+  (import "fixture" "binding.1'5" (global $binding.1'5 (mut i32)))
+  (import "fixture" "binding.2'5" (global $binding.2'5 (mut i32)))
+  (import "fixture" "binding'7" (global $binding'7 (mut i32)))
+  (import "fixture" "binding.1'6" (global $binding.1'6 (mut i32)))
+  (import "fixture" "binding.2'6" (global $binding.2'6 (mut i32)))
   (import "fixture" "app/$repl2/file" (global $app/$repl2/file (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 0 funcref))
@@ -89,74 +99,58 @@
           i32.load $heap offset=8
           local.set $t4
         else
-          global.get $std/encoding.serde/no_facts
           global.get $session_data
-          i32.const 10992
+          i32.const 848
           i32.add
-          i32.store $heap
+          global.set $binding'1
           global.get $session_data
-          i32.const 11016
+          i32.const 872
           i32.add
-          global.set $binding
+          global.set $binding'2
           i32.const 2048
-          global.set $binding.1
+          global.set $binding.1'1
           i32.const 2048
-          global.set $binding.2
-          global.get $std/float_text_internal/pow5_split
+          global.set $binding.2'1
           global.get $session_data
-          i32.const 19216
+          i32.const 9072
           i32.add
-          i32.store $heap
-          global.get $std/float_text_internal/pow5_split
+          global.set $binding'3
           i32.const 26
-          i32.store $heap offset=4
-          global.get $std/float_text_internal/pow5_split
+          global.set $binding.1'2
           i32.const 26
-          i32.store $heap offset=8
-          global.get $std/float_text_internal/pow5_inv_split
+          global.set $binding.2'2
           global.get $session_data
-          i32.const 19432
+          i32.const 9288
           i32.add
-          i32.store $heap
-          global.get $std/float_text_internal/pow5_inv_split
+          global.set $binding'4
           i32.const 30
-          i32.store $heap offset=4
-          global.get $std/float_text_internal/pow5_inv_split
+          global.set $binding.1'3
           i32.const 30
-          i32.store $heap offset=8
-          global.get $std/float_text_internal/pow5_offsets
+          global.set $binding.2'3
           global.get $session_data
-          i32.const 19680
+          i32.const 9536
           i32.add
-          i32.store $heap
-          global.get $std/float_text_internal/pow5_offsets
+          global.set $binding'5
           i32.const 21
-          i32.store $heap offset=4
-          global.get $std/float_text_internal/pow5_offsets
+          global.set $binding.1'4
           i32.const 21
-          i32.store $heap offset=8
-          global.get $std/float_text_internal/pow5_inv_offsets
+          global.set $binding.2'4
           global.get $session_data
-          i32.const 19776
+          i32.const 9632
           i32.add
-          i32.store $heap
-          global.get $std/float_text_internal/pow5_inv_offsets
+          global.set $binding'6
           i32.const 19
-          i32.store $heap offset=4
-          global.get $std/float_text_internal/pow5_inv_offsets
+          global.set $binding.1'5
           i32.const 19
-          i32.store $heap offset=8
-          global.get $std/float_text_internal/pow5_small
+          global.set $binding.2'5
           global.get $session_data
-          i32.const 19864
+          i32.const 9720
           i32.add
-          i32.store $heap
-          global.get $std/float_text_internal/pow5_small
+          global.set $binding'7
           i32.const 26
-          i32.store $heap offset=4
-          global.get $std/float_text_internal/pow5_small
+          global.set $binding.1'6
           i32.const 26
-          i32.store $heap offset=8
+          global.set $binding.2'6
         end
         block
           local.get $t4
@@ -193,7 +187,7 @@
             i32.const 0
             local.set $t5
             global.get $session_data
-            i32.const 20072
+            i32.const 9928
             i32.add
             i32.const 12
             local.set $t5

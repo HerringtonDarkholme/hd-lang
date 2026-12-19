@@ -16327,8 +16327,22 @@ impl ProgramEnv for Env<'_> {
     fn host_intrinsic(&self, key: &str) -> bool {
         hd_resolve::intrinsics::crosses_host(key)
     }
-    fn is_package_host_trait(&self, def: DefId) -> bool {
-        self.run.package_host_identity(def).is_some()
+    fn host_boundary(&self, def: DefId, handle: bool) -> hd_mono::HostBoundary {
+        use hd_mono::HostBoundary;
+        // The same ABI lookups as rt::host_vtable and boundary::handle_of.
+        let path = self.run.names().path(def).replace('/', ".");
+        let row = if handle {
+            hd_host_abi::handle_trait(&path)
+        } else {
+            hd_host_abi::host_trait(&path)
+        };
+        if row.is_some() {
+            HostBoundary::Abi
+        } else if self.run.package_host_identity(def).is_some() {
+            HostBoundary::Package
+        } else {
+            HostBoundary::Profile
+        }
     }
     fn host_items(&self) -> HostItems {
         self.run.host_items()

@@ -1,0 +1,5 @@
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+pub fn main!() -> void $ FsRead:
+    _ := read_text!(Path("input"))
