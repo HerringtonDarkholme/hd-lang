@@ -4008,25 +4008,29 @@ fn run_output(
     // Keep only source columns, not the whole checked TIR. A cold build
     // already has them in BodyOut; a relink has its decoded raw bodies.
     // Never ask the lazy body table to decode solely for positions.
-    for (m, slot) in run.body.iter().enumerate() {
-        let Some(Some((bodies, ..))) = slot.get() else {
-            continue;
-        };
-        if run.check[m]
-            .get()
-            .and_then(Option::as_ref)
-            .is_none_or(|c| c.has_errors)
-        {
-            continue;
-        }
-        for body in bodies {
-            let path = PathId::from_raw(body.item.raw());
-            position_inputs[m].insert(
-                run.paths.hash(path),
-                run.paths.display(path).to_string(),
-                body,
-                &run.syms,
-            );
+    // Analysis emits no program. If a client asks for positions, read
+    // locations from the check entry as on a warm hit (#3214).
+    if !run.analyze() {
+        for (m, slot) in run.body.iter().enumerate() {
+            let Some(Some((bodies, ..))) = slot.get() else {
+                continue;
+            };
+            if run.check[m]
+                .get()
+                .and_then(Option::as_ref)
+                .is_none_or(|c| c.has_errors)
+            {
+                continue;
+            }
+            for body in bodies {
+                let path = PathId::from_raw(body.item.raw());
+                position_inputs[m].insert(
+                    run.paths.hash(path),
+                    run.paths.display(path).to_string(),
+                    body,
+                    &run.syms,
+                );
+            }
         }
     }
     if let Some(program) = run.program.get() {

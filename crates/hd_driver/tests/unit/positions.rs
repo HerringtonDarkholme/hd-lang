@@ -158,6 +158,29 @@ mod tests {
             }
             assert!(anchors.len() > 10);
             if round == 0 {
+                for goal in [Goal::Analyze, Goal::CheckTests] {
+                    let cold = MemoryStore::default();
+                    let host = hd_testkit::serial_host(&sources, &cold);
+                    let checked = build(&host, "app", &goal);
+                    assert!(!checked.diags.has_errors(), "{}", checked.render());
+                    assert!(
+                        position_inputs(&checked)
+                            .iter()
+                            .all(|i| i.bodies.is_empty())
+                    );
+                    let lazy = checked.positions(&mut PositionPool::default());
+                    // Analysis need not check the runtime linked by Program.
+                    let mut compared = 0;
+                    for hd_run::frames::Anchored { item, inst } in &anchors {
+                        let line = reused.line(item, *inst);
+                        if matches!(line, Some(("main.hd", _))) {
+                            assert_eq!(lazy.line(item, *inst), line);
+                            assert_eq!(lazy.span(item, *inst), reused.span(item, *inst));
+                            compared += 1;
+                        }
+                    }
+                    assert!(compared > 0);
+                }
                 assert!(
                     position_inputs(&output)
                         .iter()
