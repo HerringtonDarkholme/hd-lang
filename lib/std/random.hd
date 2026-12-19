@@ -1,4 +1,31 @@
-## Random numbers: the host capability `Random` and its deterministic provider.
+## Random numbers: a seeded generator for simulations and tests, and random
+## bytes from the system.
+##
+## [`Rng`] is a fast generator you create from a seed. Equal seeds give equal
+## draws, so a run can be repeated. It offers integers in a range, floats from
+## 0 to 1, bools, choosing one of a list, shuffling, and sampling. Its output
+## is predictable from the seed, so never use it for a secret. For keys, tokens
+## and salts, use [`fill`] or `std.crypto`, which draw from the system source.
+## The capability [`Random`] is that source; `rng()` seeds an `Rng` from it, so
+## the usual way to get a fresh generator is `rng()`.
+##
+## Most programs need `rng()` and then [`Rng.int`] or [`Rng.shuffle`]; reach for `Rng::new`
+## to repeat a run.
+##
+## A function that draws from the system declares `$ Random`. A program run by
+## `hd` gets the real source. In a test, install [`SeededRandom`].
+##
+## # Examples
+##
+## ```hd
+## use std.random.Rng
+##
+## dice := Rng::new(42)
+## roll := dice.int(1..=6)
+## assert(roll >= 1 && roll <= 6)
+## same := Rng::new(42)
+## assert_equal(Rng::new(42).next_u64(), same.next_u64())
+## ```
 
 # std.random: the host capability trait `Random`, its deterministic
 # provider `SeededRandom`, and the `Rng` helpers (spec/std/random.md). The
@@ -10,13 +37,38 @@ use std.ops.Range
 # Draws values from a source of randomness (r-std-random.decl-ref). Both
 # methods take `&mut self`, so a seeded provider advances its own state
 # and `$.use(Random)` is a `&mut dyn Random` (r-std-random.mut-ref.reference-values).
-## The host capability to fill bytes from the system random source.
+## The capability that supplies random numbers and bytes.
+##
+## Most code calls [`fill`] or `rng()`. In a test, install a [`SeededRandom`] so
+## the draws repeat.
+##
+## # Examples
+##
+## ```hd
+## use std.random.{Random, SeededRandom, fill}
+##
+## $.with(Random=SeededRandom::new(1)):
+##     assert_equal(fill(4).len(), 4)
+## ```
 pub trait Random:
     fn next_u64(&mut self) -> u64
     fn fill(&mut self, count: usize) -> List[u8]
 
 # The free helper of `Random.fill` (r-std-random.fill-free).
-## `count` random bytes of the covering `Random` provider.
+## Returns `count` random bytes from the system source.
+##
+## Use it for keys, tokens and salts. The bytes come from the host's source,
+## not from a seeded generator, so they are not predictable.
+##
+## # Examples
+##
+## ```hd
+## use std.random.{Random, SeededRandom, fill}
+##
+## $.with(Random=SeededRandom::new(1)):
+##     bytes := fill(16)
+##     assert_equal(bytes.len(), 16)
+## ```
 pub fn fill(count: usize) -> List[u8] $ Random:
     $.use(Random).fill(count)
 
@@ -25,7 +77,24 @@ pub fn fill(count: usize) -> List[u8] $ Random:
 # is xoshiro128** 1.0 (Blackman and Vigna): four 32-bit words of state, kept
 # in `u64` values masked to 32 bits, so no operation overflows. `new` fills
 # the state with SplitMix32 from the seed.
-## The deterministic `Random` provider: a seeded generator for tests, with no host access.
+## The test [`Random`] provider: a seeded generator with no access to the host.
+##
+## Two providers made from one seed give the same bytes, so a test is
+## repeatable.
+##
+## # Examples
+##
+## ```hd
+## use std.random.{Random, SeededRandom, fill}
+##
+## let mut first: List[u8] = []
+## $.with(Random=SeededRandom::new(7)):
+##     first = fill(4)
+## let mut second: List[u8] = []
+## $.with(Random=SeededRandom::new(7)):
+##     second = fill(4)
+## assert_equal(&first, &second)
+## ```
 @derive(Debug)
 pub struct SeededRandom:
     s0: u64
@@ -34,7 +103,9 @@ pub struct SeededRandom:
     s3: u64
 
 impl SeededRandom:
-    ## Returns the provider of `seed`; two providers of one seed answer the same.
+    ## Returns the provider for `seed`; two providers of one seed answer the same.
+    ##
+    ##
     pub fn new(seed: u64) -> *mut SeededRandom:
         let z: u64 = low32(seed ^ (seed >> 32))
         z = low32(z + 0x9E3779B9)
@@ -84,26 +155,71 @@ fn advanced(state: SeededRandom) -> SeededRandom:
 # starts, with the draws scripts need. Its generator is fixed
 # (r-std-random.rng.generator): the xoshiro128** state of `SeededRandom`, so
 # a seed gives the same draws in every implementation.
-## A random generator: seeded, so its draws repeat for one seed.
-## Its draws are predictable from the seed, so never use them for a secret; `Random.fill` draws from the host's source.
+## A seeded random generator.
+##
+## Equal seeds give equal draws, which makes simulations and tests repeatable.
+## It is fast but predictable, so do not use it for secrets. It is a shared
+## reference: calls advance it in place. Methods draw uniformly, with no modulo
+## bias.
+##
+## # Examples
+##
+## ```hd
+## use std.random.Rng
+##
+## rng := Rng::new(1)
+## n := rng.int(0..10)
+## assert(n < 10)
+## assert(rng.float() < 1.0)
+## ```
 @derive(Debug)
 pub struct Rng:
     source: *mut SeededRandom
 
 impl Rng:
-    ## Returns the generator of `seed`.
+    ## Returns the generator for `seed`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.random.Rng
+    ##
+    ## a := Rng::new(5)
+    ## b := Rng::new(5)
+    ## assert_equal(a.next_u64(), b.next_u64())
+    ## ```
     pub fn new(seed: u64) -> *mut Rng:
         # Boxed because the returned RNG retains its source across later draws.
         box(Rng { source: SeededRandom::new(seed) })
 
-    ## The next random `u64`.
+    ## Returns the next random `u64`, using all 64 bits.
+    ##
+    ##
     pub fn next_u64(&mut self) -> u64:
         self.source.next_u64()
 
     # An integer of `range`, from `start + below(count)`
     # (r-std-random.rng.int.offset), computed in `u64` through the `Integer`
     # conversions (r-std-random.rng.int.u64). A count of 2^64 is passed as 0.
-    ## A random integer of `range`, each with the same chance.
+    ## Returns a random integer in `range`, each value equally likely.
+    ##
+    ## Works for `a..b` and `a..=b`, with negative bounds and any integer type.
+    ##
+    ## # Panics
+    ##
+    ## Panics when the range is empty.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.random.Rng
+    ##
+    ## rng := Rng::new(3)
+    ## roll := rng.int(1..=6)
+    ## assert(roll >= 1 && roll <= 6)
+    ## shift := rng.int(-5..5)
+    ## assert(shift >= -5 && shift < 5)
+    ## ```
     pub fn int[N < Integer](&mut self, range: Range[N]) -> N:
         if range.start > range.end || (range.start == range.end && !range.inclusive):
             panic("std.random: empty range")
@@ -131,22 +247,73 @@ impl Rng:
         N::from_u64(offset - low)
 
     # The top 53 bits of a draw, scaled by 2^-53: exact, and below 1.
-    ## A random float from 0 up to, not including, 1.
+    ## Returns a random float from 0 up to, but not including, 1.
+    ##
+    ## Scale it to get another range: `lo + rng.float() * (hi - lo)`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.random.Rng
+    ##
+    ## x := Rng::new(9).float()
+    ## assert(x >= 0.0 && x < 1.0)
+    ## ```
     pub fn float(&mut self) -> f64:
         f64(self.next_u64() >> 11) / 9007199254740992.0
 
-    ## A random `bool`, each value with the same chance.
+    ## Returns a random bool, each value equally likely.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.random.Rng
+    ##
+    ## rng := Rng::new(2)
+    ## let mut heads = 0
+    ## for _ in 0..100:
+    ##     if rng.bool():
+    ##         heads += 1
+    ## assert(heads > 20 && heads < 80)
+    ## ```
     pub fn bool(&mut self) -> bool:
         (self.next_u64() >> 63) == 1
 
-    ## One of `items`, each with the same chance, or `.None` for an empty list.
+    ## Returns one of `items`, each equally likely, or `.None` for an empty
+    ## list.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.random.Rng
+    ##
+    ## rng := Rng::new(4)
+    ## pick := rng.choose(["a", "b", "c"])
+    ## assert(pick.is_some())
+    ## let empty: List[string] = []
+    ## assert(rng.choose(empty).is_none())
+    ## ```
     pub fn choose[T](&mut self, mut items: List[T]) -> T?:
         if items.len() == 0:
             return .None
         .Some(items.swap_remove(usize(self.below(u64(items.len())))))
 
     # Fisher-Yates from the last position down (r-std-random.rng.shuffle.order).
-    ## Reorders `items` at random, each permutation with the same chance.
+    ## Reorders `items` in place, each order equally likely.
+    ##
+    ## It runs in O(n) time.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.random.Rng
+    ##
+    ## rng := Rng::new(8)
+    ## let mut cards = [1, 2, 3, 4, 5]
+    ## rng.shuffle(&mut cards)
+    ## cards.sort()
+    ## assert_equal(&cards, &[1, 2, 3, 4, 5])
+    ## ```
     pub fn shuffle[T](&mut self, items: &mut List[T]) -> void:
         let i = items.len()
         while i > 1:
@@ -155,7 +322,21 @@ impl Rng:
 
     # The first `count` steps of Fisher-Yates from the front, on a copy
     # (r-std-random.rng.sample.order).
-    ## `count` of `items`, drawn without replacement in random order.
+    ## Returns `count` of `items`, chosen without repeats, in random order.
+    ##
+    ## # Panics
+    ##
+    ## Panics when `count` is more than the number of items.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.random.Rng
+    ##
+    ## rng := Rng::new(6)
+    ## picked := rng.sample([1, 2, 3, 4, 5], 3)
+    ## assert_equal(picked.len(), 3)
+    ## ```
     pub fn sample[T](&mut self, items: List[T], count: usize) -> List[T]:
         if count > items.len():
             panic("std.random: sample count above the list length")
@@ -181,7 +362,20 @@ impl Rng:
         x % count
 
 # An `Rng` that one draw of the `Random` provider seeds (r-std-random.rng.from-random-ref).
-## Returns a generator seeded from the `Random` provider that covers the call.
+## Returns a generator seeded from the [`Random`] capability.
+##
+## It is the usual way to get a fresh generator: unpredictable in a real run,
+## repeatable in a test that installs [`SeededRandom`].
+##
+## # Examples
+##
+## ```hd
+## use std.random.{Random, SeededRandom, rng}
+##
+## $.with(Random=SeededRandom::new(11)):
+##     generator := rng()
+##     assert(generator.int(0..10) < 10)
+## ```
 pub fn rng() -> *mut Rng $ Random:
     Rng::new($.use(Random).next_u64())
 
