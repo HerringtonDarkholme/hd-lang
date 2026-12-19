@@ -1,4 +1,28 @@
-## Pure POSIX paths, whatever the host's dialect.
+## Paths written in the POSIX style, on any machine.
+##
+## Use `std.path.posix` when the paths belong to Linux or macOS even if the
+## program runs elsewhere: parsing a Unix path from a log or a config file, or
+## building a path for a remote host. It offers the same operations as the
+## methods of `Path`, as functions that take the path first, and always applies
+## the POSIX rules: `/` separates components and only a leading `/` makes a path
+## absolute. For paths of the machine the program runs on, use `Path` and its
+## methods.
+##
+## ```hd
+## use std.path.Path
+## use std.path.posix
+##
+## remote := Path("/var/log/app/../app/today.log")
+## assert_equal(posix.normalize(remote), Path("/var/log/app/today.log"))
+## assert_equal(posix.file_name(remote), .Some("today.log"))
+## assert_equal(posix.relative_to(Path("/var/log/app/today.log"), Path("/var/log")), .Some(Path("app/today.log")))
+## ```
+##
+## Where to start:
+## - **Build a path:** `join`, `with_file_name`, `with_extension`, `add_extension`.
+## - **Take a path apart:** `parent`, `file_name`, `file_stem`, `extension`, `components`, `ancestors`.
+## - **Tidy and compare:** `normalize`, `strip_prefix`, `relative_to`, `starts_with`, `ends_with`.
+## - **Patterns:** `matches`.
 
 # Pure POSIX paths: re-export the one private implementation.
 pub use std.path_posix_internal.{
@@ -17,42 +41,115 @@ pub use std.path_posix_internal.{
 use std.path.{Path, Components, Ancestors, GlobError}
 use std.path_parts_internal as parts
 
-## The preferred separator of this explicit dialect.
+## The separator of POSIX paths, `/`.
 pub let MAIN_SEPARATOR: char = '/'
 
-## Whether the character is a separator in this dialect.
+## Tells whether `value` separates components in a POSIX path, which only `/` does.
+##
+## ```hd
+## use std.path.posix
+##
+## assert(posix.is_separator('/'))
+## assert(!posix.is_separator('\\'))
+## ```
 pub fn is_separator(value: char) -> bool:
     value == '/'
 
-## Returns a lazy double-ended cursor over the path components.
+## Returns the pieces of a POSIX path one at a time, as `Component` values.
+##
+## A leading `/` is `RootDir`, `..` is `ParentDir`, and names are `Normal(text)`.
+## A backslash is an ordinary character here.
+##
+## ```hd
+## use std.path.{Component, Path}
+## use std.path.posix
+##
+## parts := posix.components(Path("/a/b")).collect::[List[Component]]()
+## assert_equal(parts, [.RootDir, .Normal("a"), .Normal("b")])
+## ```
 pub fn components(path: Path) -> Components:
     parts.components(path, false)
 
-## Returns the original path followed by its canonical parent chain.
+## Returns the POSIX path itself, then its parent, and so on up to the root or the start of a relative path.
+##
+## ```hd
+## use std.path.Path
+## use std.path.posix
+##
+## found := posix.ancestors(Path("/a/b")).map(fn(path): "$path").collect::[List[string]]()
+## assert_equal(found, ["/a/b", "/a", "/"])
+## ```
 pub fn ancestors(path: Path) -> Ancestors:
     parts.ancestors(path, false)
 
-## Whether base is a prefix of complete lexical components.
+## Tells whether `base` is the first whole components of the POSIX path.
+##
+## ```hd
+## use std.path.Path
+## use std.path.posix
+##
+## assert(posix.starts_with(Path("/srv/app/log"), Path("/srv/app")))
+## assert(!posix.starts_with(Path("/srv/app2"), Path("/srv/app")))
+## ```
 pub fn starts_with(path: Path, base: Path) -> bool:
     parts.starts_with(path, base, false)
 
-## Whether suffix is a suffix of complete lexical components.
+## Tells whether `suffix` is the last whole components of the POSIX path.
+##
+## ```hd
+## use std.path.Path
+## use std.path.posix
+##
+## assert(posix.ends_with(Path("src/util/io.hd"), Path("util/io.hd")))
+## assert(!posix.ends_with(Path("src/util/io.hd"), Path("o.hd")))
+## ```
 pub fn ends_with(path: Path, suffix: Path) -> bool:
     parts.ends_with(path, suffix, false)
 
-## Whether the whole path fits a `glob!` pattern in this dialect, lexically, or the pattern's first fault.
+## Tells whether the whole POSIX path fits the glob `pattern`, by comparing text only.
+##
+## The pattern syntax is the one `Path.matches` documents. A malformed pattern is
+## `.Err(GlobError)`.
+##
+## ```hd
+## use std.path.Path
+## use std.path.posix
+##
+## assert_equal(posix.matches(Path("src/a/b.hd"), "src/**/*.hd"), .Ok(true))
+## ```
 pub fn matches(path: Path, pattern: string) -> Result[bool, GlobError]:
     parts.glob_matches(path, pattern, false)
 
-## The file name before its first non-leading dot, or none without a file name.
+## Returns the file name of a POSIX path up to its first dot, or `.None` without a file name.
+##
+## ```hd
+## use std.path.Path
+## use std.path.posix
+##
+## assert_equal(posix.file_prefix(Path("dist/archive.tar.gz")), .Some("archive"))
+## ```
 pub fn file_prefix(path: Path) -> string?:
     parts.file_prefix(path, false)
 
-## Returns a path with its file name replaced through the dialect joining rules.
+## Returns the POSIX path with its last component replaced by `name`.
+##
+## ```hd
+## use std.path.Path
+## use std.path.posix
+##
+## assert_equal(posix.with_file_name(Path("logs/today.txt"), "old.txt"), Path("logs/old.txt"))
+## ```
 pub fn with_file_name(path: Path, name: string) -> Path:
     join(parts.filename_parent(path, false).unwrap_or(path), name)
 
-## Appends an extension to the complete file name, accepting the extension text verbatim.
+## Returns the POSIX path with `extension` added after the whole file name, keeping any extension already there.
+##
+## ```hd
+## use std.path.Path
+## use std.path.posix
+##
+## assert_equal(posix.add_extension(Path("a.tar"), "gz"), Path("a.tar.gz"))
+## ```
 pub fn add_extension(path: Path, extension: string) -> Path:
     parts.add_extension(path, extension, false)
 
