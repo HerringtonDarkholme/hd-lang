@@ -1625,13 +1625,15 @@ impl ReplInputs {
     /// The REPL inputs among `table`'s modules, for a run of `goal`. An
     /// input's session holds `src/lib.hd` when an earlier input's does, or
     /// when one of the input's identifiers is a name the library declares
-    /// ([`lib_names`]). `text` reads a module's text; only the library's
+    /// ([`lib_names`]), or, for a completion (`completing`), when it is
+    /// the goal's input: the word being written may name any of the
+    /// library's names. `text` reads a module's text; only the library's
     /// and the inputs' are read, and only while no input holds the library.
     fn new(
         table: &ModuleTable,
         goal: &Goal,
         (from, session): (Option<u32>, Option<&Session>),
-        failed: &[u32],
+        (failed, completing): (&[u32], bool),
         text: &mut dyn FnMut(usize) -> Arc<str>,
     ) -> Self {
         let n = table.modules.len();
@@ -1682,7 +1684,7 @@ impl ReplInputs {
             let mut joined = false;
             for &(number, k) in sorted.iter().take_while(|(number, _)| *number <= built) {
                 let own = kept(number).unwrap_or_else(|| {
-                    joined || before(number) || {
+                    joined || before(number) || (completing && number == built) || {
                         let names = names.get_or_insert_with(|| lib_names(&text(lib)));
                         names_any(&text(k), names)
                     }
@@ -2958,6 +2960,10 @@ struct InputEntries {
     deps: Vec<u32>,
     /// Whether its session holds `src/lib.hd` (`cli.repl.package.lib`).
     lib: bool,
+    /// The names it binds in the session's scope: what it declares and
+    /// brings in with `use` (`hd_syntax::top_level_names`), which a
+    /// completion offers ([`ide`]).
+    scope: Vec<String>,
     iface: Option<Vec<Vec<u8>>>,
     /// The other units its interface names, with their deep hashes,
     /// which are fixed for the session too.
@@ -2973,6 +2979,19 @@ impl Session {
         Session {
             linked: Some(hd_wasm::Session::default()),
             ..Session::default()
+        }
+    }
+
+    /// The session's entries without its linking ABI: what a build that
+    /// checks the next input and links nothing reads, such as the REPL's
+    /// completion ([`Packages::query`]).
+    #[must_use]
+    pub fn unlinked(&self) -> Session {
+        Session {
+            inputs: self.inputs.clone(),
+            names: self.names.clone(),
+            impls: self.impls.clone(),
+            linked: None,
         }
     }
 
@@ -3537,7 +3556,10 @@ fn build_packages_inner(
         &table,
         goal,
         (packages.inputs_from, packages.session),
-        packages.failed_inputs,
+        (
+            packages.failed_inputs,
+            packages.query.as_ref().is_some_and(|q| q.completion),
+        ),
         &mut text,
     );
     // A REPL input reads only the modules it reaches; every other run reads
@@ -6720,6 +6742,7 @@ impl Run<'_> {
             deps.remove(&number);
             entries.deps = deps.into_iter().collect();
             entries.lib = repl.with_lib[k];
+            entries.scope = hd_syntax::top_level_names(&self.texts[k]);
             if iface.items.impls().next().is_some() {
                 impls.insert(number);
             }
@@ -11130,7 +11153,9 @@ impl Run<'_> {
             | Goal::Scenario { .. }
             | Goal::Fixture { .. }
             | Goal::Engine => {
-                if !lock(&self.diags).has_errors() {
+                // A run with a query (`hd lsp`, the REPL's completion)
+                // answers it from the checks and builds no program.
+                if !lock(&self.diags).has_errors() && self.query.is_none() {
                     sp.add(TaskKind::Ext(ExtTask::Collect), &orders);
                 }
             }

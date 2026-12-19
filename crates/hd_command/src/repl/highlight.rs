@@ -10,7 +10,7 @@ use std::io::IsTerminal;
 
 use hd_syntax::highlight::{Class, spans};
 
-use super::complete::{Names, complete};
+use super::lsp::ReplAnalysis;
 use rustyline::completion::Completer;
 use rustyline::highlight::{CmdKind, Highlighter};
 use rustyline::hint::Hinter;
@@ -36,23 +36,23 @@ pub(crate) fn color_enabled() -> bool {
 }
 
 /// The rustyline helper: colours the input line when `color` is set, and
-/// completes names from those the session declares.
+/// completes names through the session's analysis.
 pub(crate) struct Helper {
     color: bool,
-    names: Names,
+    analysis: ReplAnalysis,
 }
 
 impl Helper {
     pub(crate) fn new(color: bool) -> Self {
         Self {
             color,
-            names: Names::default(),
+            analysis: ReplAnalysis::default(),
         }
     }
 
-    /// The names the helper completes from, for the session to update.
-    pub(crate) fn names(&self) -> Names {
-        self.names.clone()
+    /// The analysis the helper completes from, for the session to update.
+    pub(crate) fn analysis(&self) -> ReplAnalysis {
+        self.analysis.clone()
     }
 }
 
@@ -66,7 +66,7 @@ impl Completer for Helper {
         pos: usize,
         _ctx: &rustyline::Context<'_>,
     ) -> rustyline::Result<(usize, Vec<String>)> {
-        Ok(complete(&self.names, line, pos))
+        Ok(self.analysis.complete(line, pos))
     }
 }
 impl Hinter for Helper {

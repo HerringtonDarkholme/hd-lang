@@ -305,6 +305,9 @@ impl Run<'_> {
                     })
                     .collect()
             });
+        if let Some(number) = self.repl_number(m) {
+            out.extend(self.session_candidates(number));
+        }
         let src = self.src(m);
         let tree = &src.parse.tree;
         let tokens = &src.parse.tokens;
@@ -351,6 +354,44 @@ impl Run<'_> {
                     detail: None,
                 });
             }
+        }
+        out
+    }
+
+    /// The names REPL input `number` may name beyond its own scope: those
+    /// each earlier input that did not fail binds in the session, and
+    /// `src/lib.hd`'s scope (`cli.repl.package.lib`). Its build sees only
+    /// those its text names yet ([`crate::Session::reach`]); a completion
+    /// offers them all.
+    fn session_candidates(&self, number: u32) -> Vec<Candidate> {
+        let failed = &self.repl_inputs.failed;
+        let mut out: Vec<Candidate> = self
+            .session
+            .into_iter()
+            .flat_map(|s| s.inputs.range(..number))
+            .filter(|(n, _)| !failed.contains(*n))
+            .flat_map(|(_, entries)| &entries.scope)
+            .map(|name| Candidate {
+                name: name.clone(),
+                kind: Kind::Item,
+                detail: None,
+            })
+            .collect();
+        if let Some(lib) = self.lib_scope() {
+            let names = self.names();
+            out.extend(
+                lib.scope
+                    .named(&names)
+                    .into_iter()
+                    .map(|(name, bound)| Candidate {
+                        name,
+                        kind: match bound {
+                            hd_resolve::Named::Item { .. } => Kind::Item,
+                            hd_resolve::Named::Module(_) => Kind::Module,
+                        },
+                        detail: None,
+                    }),
+            );
         }
         out
     }

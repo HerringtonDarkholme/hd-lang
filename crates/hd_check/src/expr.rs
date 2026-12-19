@@ -235,14 +235,7 @@ impl Ck<'_, '_> {
         // A projection whose base inference has since fixed (a generic
         // call's `S::Item`) is used by its normal form.
         let t = self.norm_ty(t);
-        if self
-            .cx
-            .source_facts
-            .as_ref()
-            .is_some_and(|f| f.borrow().probe == Some(n.index()))
-        {
-            self.probe_members(t);
-        }
+        self.probe_at(n, t);
         // A malformed declaration may already have reported its error in
         // another header. Its field/value keeps that error, including one
         // nested inside a type argument, rather than starting fresh inference
@@ -261,6 +254,19 @@ impl Ck<'_, '_> {
                 .set_value(r, Some(cause), self.open_trials != 0);
         }
         Ok((r, t))
+    }
+
+    /// Records the members of `t` when `n` is the completion's probe
+    /// ([`Self::probe_members`]); nothing for any other node.
+    pub(crate) fn probe_at(&mut self, n: NodeRef<'_>, t: Ty) {
+        if self
+            .cx
+            .source_facts
+            .as_ref()
+            .is_some_and(|f| f.borrow().probe == Some(n.index()))
+        {
+            self.probe_members(t);
+        }
     }
 
     /// Records the members of the completion probe's type `t`: the fields

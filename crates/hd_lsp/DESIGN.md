@@ -34,7 +34,7 @@ there are no code actions.
 | `hd_lsp/src/handlers/formatting.rs` | formatting through `hd_fmt::format` | 4 |
 | `hd_lsp/src/handlers/diagnostics.rs` | `publishDiagnostics`, optional | 5 |
 | `hd_command/src/lsp_cmd.rs` | `hd lsp`: the tower-lsp-server transport and `DiskProjects` | done |
-| `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's hover and completion | 2 |
+| `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's Tab completion | done |
 | `hd_web/src/lsp.rs` | `Worker`: the playground's transport and `WebProjects` | 3 |
 | `hd_driver/src/ide.rs` | the driver's query: `Query`, `Reference`, `Run::reference`, `Candidate`, `Run::completion` | done |
 | `hd_doc/src/entry.rs` | `hd_doc::entry_at`: the signature and doc of the declaration at an offset | done |
@@ -117,8 +117,14 @@ there are no code actions.
 - **Playground.** `hd_web`'s `Worker` keeps the core, a `MemorySources`
   of the page's files and the session's `MemoryStore`; the page calls
   `message` per message.
-- **REPL.** `ReplAnalysis` keeps one `Session`, with the line being
-  edited as one more open document after the session's inputs.
+- **REPL.** `ReplAnalysis` keeps one `Session`, the package's sources,
+  the kept inputs' texts and a copy of the REPL's `hd_driver::Session`
+  without its linking ABI. Tab analyzes the line being edited as the
+  next input, `repl#N`, with the inputs as open documents: a `repl#N`
+  file runs `Goal::ReplInput`, which a query stops after its checks, so
+  only the line is checked. Its scope adds every name an earlier input
+  brought into the session and `src/lib.hd`'s, which the input's build
+  sees only once its text names them.
 
 ## 4. Crates
 
@@ -141,7 +147,8 @@ there are no code actions.
 ## 5. Parts
 
 Done: lifecycle, document sync, `analysis::resolve`, the driver's
-reference query, hover, definition and completion in `hd lsp`, with
+reference query, hover, definition and completion in `hd lsp`, the
+REPL's Tab completion (part 2), with
 `cli.lsp.*` and its sessions (`spec/conformance/cli/lsp-*`). Each part
 below is one branch with its own done check; a part that needs a new
 driver answer adds a query kind to `hd_driver::ide` beside `Reference`.
@@ -149,7 +156,6 @@ driver answer adds a query kind to `hd_driver::ide` beside `Reference`.
 | Part | Files | Interface | Done check |
 | --- | --- | --- | --- |
 | 1. Hover gaps | `hd_driver/src/ide.rs` | `Run::reference` | a field through more than one projection, a variant, and a method's doc resolve; sessions pin each |
-| 2. The REPL | `repl/lsp.rs`; deletes `repl/complete.rs` | `ReplAnalysis::{complete, hover}` | the REPL's completion tests pass through `analysis::complete` |
 | 3. Playground worker | `dispatch.rs`, `hd_web/src/lsp.rs`, the worker's export | `dispatch::handle`, `Worker` | the web compiler's gzip size stays under its cap; a browser test hovers a name |
 | 4. Formatting | `handlers/formatting.rs` | `format` | a session formats a document as `hd fmt` does |
 | 5. Diagnostics (optional) | `handlers/diagnostics.rs` | `publishDiagnostics` after a request's run | a session publishes what `hd check FILE` prints for the open files |

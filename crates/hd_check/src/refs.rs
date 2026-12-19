@@ -621,6 +621,21 @@ impl Ck<'_, '_> {
         want: Option<Ty>,
         use_: PlaceUse,
     ) -> StageResult<Option<Operand>> {
+        let place = self.place_of_node(e, want, use_)?;
+        // A completion's receiver checked as a place, as a REPL input's
+        // shown `p.x` is, records its members as `Ck::expr` does.
+        if let Some(Operand::Place(Place { ty, .. }) | Operand::Value(_, ty)) = &place {
+            self.probe_at(e, *ty);
+        }
+        Ok(place)
+    }
+
+    fn place_of_node(
+        &mut self,
+        e: NodeRef<'_>,
+        want: Option<Ty>,
+        use_: PlaceUse,
+    ) -> StageResult<Option<Operand>> {
         match e.kind() {
             SyntaxKind::ParenExpr => {
                 let [inner] = e.parts();

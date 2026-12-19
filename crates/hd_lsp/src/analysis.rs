@@ -230,10 +230,12 @@ fn run(
         offset,
         completion,
     });
-    Ok(hd_driver::build_packages(
-        &host,
-        package,
-        &packages,
-        &Goal::CheckTests,
-    ))
+    // A REPL input is analyzed as the REPL builds it, which gives it the
+    // session's earlier inputs' names; the query stops the run at its
+    // checks.
+    let goal = match hd_project::repl_input(file) {
+        Some(input) => Goal::ReplInput { input },
+        None => Goal::CheckTests,
+    };
+    Ok(hd_driver::build_packages(&host, package, &packages, &goal))
 }
