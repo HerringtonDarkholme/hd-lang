@@ -1,4 +1,29 @@
-## Pure Windows paths, whatever the host's dialect.
+## Paths written in the Windows style, on any machine.
+##
+## Use `std.path.windows` when the paths belong to Windows even if the program
+## runs elsewhere: reading a Windows path from a log, a project file or a
+## network message, or building one for a Windows host. It offers the same
+## operations as the methods of [`Path`], as functions that take the path first,
+## and always applies the Windows rules: both `\` and `/` separate components,
+## a drive such as `C:` or a share such as `\\server\share` starts the path,
+## and a path is absolute only with a drive and a root. For paths of the
+## machine the program runs on, use [`Path`] and its methods.
+##
+## Most code needs `Path.join`, `Path.parent` and `Path.extension`, which
+## behave as in `std.path` but always with Windows rules.
+##
+## # Examples
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## file := Path("C:\\Users\\ada\\docs\\..\\notes.txt")
+## assert_equal(windows.normalize(file), Path("C:\\Users\\ada\\notes.txt"))
+## assert_equal(windows.file_stem(file), .Some("notes"))
+## assert(windows.is_absolute(file))
+## assert(!windows.is_absolute(Path("C:notes.txt")))
+## ```
 
 # Pure WINDOWS paths: re-export the one private implementation.
 pub use std.path_windows_internal.{
@@ -17,42 +42,143 @@ pub use std.path_windows_internal.{
 use std.path.{Path, Components, Ancestors, GlobError}
 use std.path_parts_internal as parts
 
-## The preferred separator of this explicit dialect.
+## The preferred separator of Windows paths, a backslash. Windows also accepts `/`.
 pub let MAIN_SEPARATOR: char = '\\'
 
-## Whether the character is a separator in this dialect.
+## Tells whether `value` separates components in a Windows path, which both `\`
+## and `/` do.
+##
+## # Examples
+##
+## ```hd
+## use std.path.windows
+##
+## assert(windows.is_separator('\\'))
+## assert(windows.is_separator('/'))
+## assert(!windows.is_separator('a'))
+## ```
 pub fn is_separator(value: char) -> bool:
     value == '/' || value == '\\'
 
-## Returns a lazy double-ended cursor over the path components.
+## Returns the pieces of a Windows path one at a time, as `Component` values.
+##
+## A drive or share comes first as `Prefix(text)`, then `RootDir` for the
+## leading separator, then the names.
+##
+## # Examples
+##
+## ```hd
+## use std.path.{Component, Path}
+## use std.path.windows
+##
+## parts := windows.components(Path("C:\\data\\a.txt")).collect::[List[Component]]()
+## assert_equal(parts, [.Prefix("C:"), .RootDir, .Normal("data"), .Normal("a.txt")])
+## ```
 pub fn components(path: Path) -> Components:
     parts.components(path, true)
 
-## Returns the original path followed by its canonical parent chain.
+## Returns the Windows path itself, then its parent, and so on up to the drive
+## root.
+##
+## # Examples
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## found := windows.ancestors(Path("C:\\a\\b")).map(fn(path): "$path").collect::[List[string]]()
+## assert_equal(found, ["C:\\a\\b", "C:\\a", "C:\\"])
+## ```
 pub fn ancestors(path: Path) -> Ancestors:
     parts.ancestors(path, true)
 
-## Whether base is a prefix of complete lexical components.
+## Tells whether `base` is the first whole components of the Windows path.
+##
+## Drive letters are compared without regard to case.
+##
+## # Examples
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert(windows.starts_with(Path("C:\\srv\\app\\log"), Path("c:\\srv\\app")))
+## assert(!windows.starts_with(Path("C:\\srv\\app2"), Path("C:\\srv\\app")))
+## ```
 pub fn starts_with(path: Path, base: Path) -> bool:
     parts.starts_with(path, base, true)
 
-## Whether suffix is a suffix of complete lexical components.
+## Tells whether `suffix` is the last whole components of the Windows path.
+##
+## # Examples
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert(windows.ends_with(Path("C:\\src\\util\\io.hd"), Path("util\\io.hd")))
+## ```
 pub fn ends_with(path: Path, suffix: Path) -> bool:
     parts.ends_with(path, suffix, true)
 
-## Whether the whole path fits a `glob!` pattern in this dialect, lexically, or the pattern's first fault.
+## Tells whether the whole Windows path fits the glob `pattern`, by comparing
+## text only.
+##
+## The pattern syntax is the one `Path.matches` documents.
+##
+## # Errors
+##
+## A malformed pattern is `.Err(GlobError)`.
+##
+## # Examples
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.matches(Path("src\\a\\b.hd"), "src/**/*.hd"), .Ok(true))
+## ```
 pub fn matches(path: Path, pattern: string) -> Result[bool, GlobError]:
     parts.glob_matches(path, pattern, true)
 
-## The file name before its first non-leading dot, or none without a file name.
+## Returns the file name of a Windows path up to its first dot, or `.None`
+## without a file name.
+##
+## # Examples
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.file_prefix(Path("C:\\dist\\archive.tar.gz")), .Some("archive"))
+## ```
 pub fn file_prefix(path: Path) -> string?:
     parts.file_prefix(path, true)
 
-## Returns a path with its file name replaced through the dialect joining rules.
+## Returns the Windows path with its last component replaced by `name`.
+##
+## # Examples
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.with_file_name(Path("C:\\logs\\today.txt"), "old.txt"), Path("C:\\logs\\old.txt"))
+## ```
 pub fn with_file_name(path: Path, name: string) -> Path:
     join(parts.filename_parent(path, true).unwrap_or(path), name)
 
-## Appends an extension to the complete file name, accepting the extension text verbatim.
+## Returns the Windows path with `extension` added after the whole file name,
+## keeping any extension already there.
+##
+## # Examples
+##
+## ```hd
+## use std.path.Path
+## use std.path.windows
+##
+## assert_equal(windows.add_extension(Path("C:\\a.tar"), "gz"), Path("C:\\a.tar.gz"))
+## ```
 pub fn add_extension(path: Path, extension: string) -> Path:
     parts.add_extension(path, extension, true)
 
