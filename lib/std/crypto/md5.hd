@@ -1,4 +1,12 @@
-## The MD5 digest of bytes, per RFC 1321.
+## The MD5 hash, 16 bytes.
+##
+## # Examples
+##
+## ```hd
+## use std.crypto.md5.md5
+##
+## assert_equal(md5(&"abc".to_utf8()).to_hex(), "900150983cd24fb0d6963f7d28e17f72")
+## ```
 
 # std.crypto.md5: the MD5 digest of bytes, per RFC 1321
 # (spec/std/crypto.md#md5-and-sha-1). MD5 is broken for collisions: it
@@ -10,7 +18,20 @@ use std.meta.inline
 use std.crypto.words_internal.{rotl}
 
 # The 16-byte MD5 digest of `bytes` (r-std-crypto.md5).
-## The 16-byte MD5 (RFC 1321) digest of `bytes`. Not for security: MD5 is broken for collisions.
+## Returns the Md5 digest of `bytes`.
+##
+## MD5 collisions can be made on purpose, so do not use it for security. It
+## remains for checksums and old formats.
+##
+## # Examples
+##
+## ```hd
+## use std.crypto.md5.md5
+##
+## digest := md5(&"abc".to_utf8())
+## assert_equal(digest.bytes.len(), 16)
+## assert_equal(digest.to_hex(), "900150983cd24fb0d6963f7d28e17f72")
+## ```
 pub fn md5(bytes: &List[u8]) -> Digest:
     Md5::new().update(bytes).finish()
 
@@ -46,21 +67,43 @@ impl BlockState for Md5State:
         digest
 
 # A hasher is used as a box.
-## An MD5 computation fed in pieces: `update` adds bytes and `finish` returns the digest.
+## A Md5 computation fed in pieces.
+##
+## Call [`Md5.update`] for each chunk and [`Md5.finish`] for the digest. It gives the same
+## result as hashing all the bytes at once, and suits data that arrives in
+## parts.
+##
+## # Examples
+##
+## ```hd
+## use std.crypto.md5.{Md5, md5}
+##
+## hasher := Md5::new()
+## hasher.update(&"a".to_utf8()).update(&"bc".to_utf8())
+## assert(hasher.finish() == md5(&"abc".to_utf8()))
+## ```
 pub struct Md5:
     core: BlockHash[Md5State]
 
 impl Md5:
-    ## Returns a hasher that has seen no bytes, a new object that `update` changes.
+    ## Returns a hasher that has seen no bytes.
+    ##
+    ##
     pub fn new() -> *mut Md5:
         box(Md5 { core: BlockHash::new() })
 
     ## Adds `bytes` to the message and returns the hasher, so calls chain.
+    ##
+    ##
     pub fn update(*mut self, bytes: &List[u8]) -> *mut Md5:
         self.core.absorb(bytes)
         self
 
-    ## Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.
+    ## Returns the digest of every byte added so far.
+    ##
+    ## The hasher is unchanged, so it can take more bytes and finish again.
+    ##
+    ##
     pub fn finish(&self) -> Digest:
         self.core.finish()
 
