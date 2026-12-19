@@ -825,18 +825,6 @@ struct SkimOut {
     root_errors: Vec<(u32, hd_project::UseRootError)>,
 }
 
-/// A module's own items after `ModulePrep` (a check miss).
-struct PrepOut {
-    items: Vec<Item>,
-    diags: DiagBuf,
-    /// A use of the module names nothing: `HeaderCheck` reports it, so it
-    /// may not be in the run's diagnostics yet when a body asks
-    /// ([`Run::file_has_errors`]) or the module finishes.
-    use_errors: bool,
-    /// The syntax nodes of the module's derivation blocks.
-    blocks: Vec<hd_base::NodeIdx>,
-}
-
 /// A unit's stage-A diagnostics, with the module each belongs to, the
 /// severity each was reported with and its fix-its (a cache hit re-emits
 /// them).
@@ -2043,8 +2031,6 @@ struct Run<'a> {
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
     iface_index: IfaceIndex,
-    /// Each module's prepared declarations.
-    prep: Vec<OnceLock<Option<PrepOut>>>,
     /// Per module that declares a derivation template: its items and scope,
     /// lowered once per run for the opt-ins that instantiate it.
     template_mods: Vec<OnceLock<Option<ModOut>>>,
@@ -3738,7 +3724,6 @@ fn build_packages_inner(
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
         iface_index: IfaceIndex::default(),
-        prep: (0..n).map(|_| OnceLock::new()).collect(),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
         unit_templates: (0..nf).map(|_| OnceLock::new()).collect(),
         tuple_plans: Mutex::default(),
@@ -4798,11 +4783,7 @@ impl Run<'_> {
         }
         // A module's or unit's task is named by its path.
         let _span = hd_base::trace::span("task", || match kind {
-            TaskKind::Skim(i)
-            | TaskKind::Parse(i)
-            | TaskKind::ModulePrep(i)
-            | TaskKind::Body(i)
-            | TaskKind::ModuleFinish(i) => {
+            TaskKind::Skim(i) | TaskKind::Parse(i) | TaskKind::ModulePrep(i) => {
                 format!("{} {}", kind.name(), self.table.modules[i as usize].path)
             }
             TaskKind::UnitIface(i) | TaskKind::HeaderCheck(i) | TaskKind::InitOrder(i) => {
@@ -4820,8 +4801,6 @@ impl Run<'_> {
             TaskKind::InitOrder(f) => self.init_order(f as usize),
             TaskKind::Coherence => self.coherence(),
             TaskKind::ModulePrep(m) => child_ns = self.module_prep(m as usize),
-            TaskKind::Body(m) => self.body(m as usize),
-            TaskKind::ModuleFinish(m) => self.module_finish(m as usize),
             TaskKind::PackageResult => self.package_result(sp),
             TaskKind::Ext(ExtTask::Collect) => self.collect(sp),
             TaskKind::Ext(ExtTask::Link) => self.link(),
@@ -6434,7 +6413,6 @@ impl Run<'_> {
         let m = self.table.units[fi].modules[0].idx();
         self.report_lock().ok(Stage::ModulePrep);
         self.read_check(m, check, Some(Arc::from(join_sections(check))));
-        let _ = self.prep[m].set(None);
         true
     }
 
@@ -8136,7 +8114,6 @@ impl Run<'_> {
             for s in [Stage::ModulePrep, Stage::Body, Stage::ModuleFinish] {
                 self.blocked(s);
             }
-            let _ = self.prep[mi].set(None);
             let _ = self.check[mi].set(None);
             return 0;
         };
@@ -8194,20 +8171,16 @@ impl Run<'_> {
             if fetched {
                 self.record_row(mi, key, &sections);
             }
-            let _ = self.prep[mi].set(None);
             return 0;
         }
         let mut scratch = DiagBuf::default();
-        let lowered = self
-            .lower_module(mi, &mut scratch)
-            .map(|o| (o.items, o.blocks));
+        let lowered = self.lower_module(mi, &mut scratch);
         if self.stop_source_error() {
             return 0;
         }
-        let Some(Some((items, blocks))) = self.stage(Stage::ModulePrep, Ok(lowered)) else {
+        let Some(Some(lowered)) = self.stage(Stage::ModulePrep, Ok(lowered)) else {
             self.blocked(Stage::Body);
             self.blocked(Stage::ModuleFinish);
-            let _ = self.prep[mi].set(None);
             let _ = self.check[mi].set(None);
             return 0;
         };
@@ -8217,21 +8190,18 @@ impl Run<'_> {
             scratch.severity[i] == Severity::Error
                 && hd_resolve::USE_CODES.contains(&scratch.code[i])
         });
-        let _ = self.prep[mi].set(Some(PrepOut {
-            items,
-            diags: DiagBuf::default(),
-            use_errors,
-            blocks,
-        }));
+        // Both stages use the same frozen interface and role. Borrow the
+        // scopes and anchors for checking, then transfer the declarations
+        // to ModuleFinish for inferred signature updates.
         // REPL inputs already depend on the previous input's ModulePrep
         // and their library's ModulePrep. Those tasks now finish their
         // checks before returning, so all session bindings are ready here.
         // Preserve stage attribution although these stages no longer
         // need scheduler nodes. The caller excludes their time from Prep.
         let t0 = self.host.clock.now_ns();
-        self.body(mi);
+        self.body(mi, &lowered, use_errors);
         let t1 = self.host.clock.now_ns();
-        self.module_finish(mi);
+        self.module_finish(mi, lowered.items, use_errors);
         let t2 = self.host.clock.now_ns();
         let body_ns = t1.saturating_sub(t0);
         let finish_ns = t2.saturating_sub(t1);
@@ -8447,7 +8417,7 @@ impl Run<'_> {
     /// Whether a module's file already has an error: its header errors are
     /// reported by the unit interface, before any body of it. Its uses'
     /// errors come from `HeaderCheck`, which no body waits for: a body
-    /// reads them from its `ModulePrep` ([`PrepOut::use_errors`]).
+    /// reads them from its `ModulePrep` (the `use_errors` argument).
     fn file_has_errors(&self, m: usize) -> bool {
         let d = lock(&self.diags);
         let file = FileId::from_raw(u32_of(m));
@@ -8482,15 +8452,10 @@ impl Run<'_> {
     }
 
     /// `Body(m)`: every body of the module, in source order.
-    fn body(&self, m: usize) {
+    fn body(&self, m: usize, lowered: &ModOut, use_errors: bool) {
         if self.stop_source_error() {
             return;
         }
-        let Some(Some(prep)) = self.prep[m].get() else {
-            self.blocked(Stage::Body);
-            let _ = self.body[m].set(None);
-            return;
-        };
         let module = &self.table.modules[m];
         let Some(context) = self.check_view(self.module_units(m)) else {
             self.blocked(Stage::Body);
@@ -8509,8 +8474,8 @@ impl Run<'_> {
             None
         };
         let own: std::borrow::Cow<'_, [Item]> = match lib {
-            Some(lib) => prep.items.iter().chain(&lib.private).cloned().collect(),
-            None => std::borrow::Cow::Borrowed(&prep.items),
+            Some(lib) => lowered.items.iter().chain(&lib.private).cloned().collect(),
+            None => std::borrow::Cow::Borrowed(&lowered.items),
         };
         let lookup = Lookup::new(
             &own,
@@ -8541,7 +8506,7 @@ impl Run<'_> {
                 }
             }
         };
-        let own_impls: Vec<&Item> = prep
+        let own_impls: Vec<&Item> = lowered
             .items
             .iter()
             .filter(|i| matches!(i.data, ItemData::Impl { .. }))
@@ -8565,12 +8530,6 @@ impl Run<'_> {
         // (`names.tests.module-items`), each seeing the block's scope.
         let tests = self.role(m) == "test";
         let heads = hd_resolve::heads(&names, &src, &module.path, tests);
-        let Some(lowered) = self.lower_module(m, &mut DiagBuf::default()) else {
-            self.blocked(Stage::Body);
-            let _ = self.body[m].set(None);
-            return;
-        };
-        let scope = lowered.scope;
         let blocks: Vec<Span> = src
             .root()
             .children()
@@ -8584,7 +8543,7 @@ impl Run<'_> {
         let cx = hd_base::stack::on_heap(|| BodyCx {
             names,
             src,
-            scope: &scope,
+            scope: &lowered.scope,
             lookup: &lookup,
             impls: &impls,
             global: &self.memo,
@@ -8821,7 +8780,7 @@ impl Run<'_> {
             // signature to check the body against. So is a parse error that
             // broke the trait it implements (`grammar.recovery.item`).
             if lookup.item(def).is_none_or(|i| i.sig().is_none())
-                && (prep.use_errors
+                && (use_errors
                     || diags.has_errors()
                     || self.file_has_errors(m)
                     || self.parse_failed())
@@ -9185,7 +9144,7 @@ impl Run<'_> {
             return;
         }
         if !diags.has_errors() {
-            self.lint_module(m, &cx, &prep.blocks);
+            self.lint_module(m, &cx, &lowered.blocks);
         }
         note_bodies(&derived.bodies);
         bodies.extend(derived.bodies);
@@ -10241,22 +10200,19 @@ impl Run<'_> {
     /// registrations; the init summary, which `InitOrder` reads; the `dbg`
     /// references; each body's frame name (`positions`); and the fixed-callee
     /// generic call edges the unit join reads without decoding TIR.
-    fn module_finish(&self, m: usize) {
-        let (
-            Some(Some(prep)),
-            Some(Some((
-                bodies,
-                cfg_bodies,
-                bdiags,
-                derived,
-                inferred,
-                summary,
-                dbg,
-                bindings,
-                generic_edges,
-                reach,
-            ))),
-        ) = (self.prep[m].get(), self.body[m].get())
+    fn module_finish(&self, m: usize, mut all_items: Vec<Item>, use_errors: bool) {
+        let Some(Some((
+            bodies,
+            cfg_bodies,
+            diags,
+            derived,
+            inferred,
+            summary,
+            dbg,
+            bindings,
+            generic_edges,
+            reach,
+        ))) = self.body[m].get()
         else {
             self.blocked(Stage::ModuleFinish);
             let _ = self.check[m].set(None);
@@ -10264,11 +10220,9 @@ impl Run<'_> {
         };
         let names = self.names();
         let lines = self.lines(m);
-        let mut diags = prep.diags.clone();
-        diags.append(bdiags);
         let mut dw = Writer::default();
-        diag_rows::write_rows(&mut dw, &diags, &lines, |w, i| {
-            write_labels(w, &self.anchor_labels(&diags, i));
+        diag_rows::write_rows(&mut dw, diags, &lines, |w, i| {
+            write_labels(w, &self.anchor_labels(diags, i));
         });
         // Invariant 3 (`crates/hd_tir/DESIGN.md` §4.13.11): `Hole` and
         // `Poison` only where something reported an error. A header's
@@ -10277,7 +10231,7 @@ impl Run<'_> {
         // is the unit's `HeaderCheck`'s, which may finish later: its
         // `ModulePrep` saw it.
         if !diags.has_errors()
-            && !prep.use_errors
+            && !use_errors
             && !lock(&self.diags).has_errors()
             && let Some(b) = bodies
                 .iter()
@@ -10340,7 +10294,7 @@ impl Run<'_> {
             Some((i, r)) => (i.as_slice(), r.as_slice()),
             None => (&[][..], &[][..]),
         };
-        let mut all_items: Vec<Item> = prep.items.iter().chain(case_items).cloned().collect();
+        all_items.extend_from_slice(case_items);
         add_derived_methods(&names, &mut all_items, derived);
         // An omitted result type or row is the inferred one in the module's
         // items, which `Collect` and the program's emission read: a body's

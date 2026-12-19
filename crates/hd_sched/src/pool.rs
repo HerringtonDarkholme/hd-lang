@@ -337,8 +337,8 @@ mod tests {
                     super::lock(&ran).push(kind);
                     if kind == TaskKind::PackageResult {
                         let link = spawn.add_held(TaskKind::Ext(ExtTask::Link), &[]);
-                        let body = spawn.add(TaskKind::Body(0), &[]);
-                        spawn.edge(body, link);
+                        let module = spawn.add(TaskKind::ModulePrep(0), &[]);
+                        spawn.edge(module, link);
                         spawn.release(link);
                     }
                 });
@@ -373,7 +373,7 @@ mod tests {
             }
             if let TaskKind::ModulePrep(m) = kind {
                 for b in 0..16 {
-                    spawn.add(TaskKind::Body(m * 16 + b), &[]);
+                    spawn.add(TaskKind::Parse(m * 16 + b), &[]);
                 }
                 let items = (0..64).collect::<Vec<u32>>();
                 crate::par_map(&items, |_| {
@@ -464,7 +464,8 @@ mod tests {
                     for column in 0..width {
                         let mut previous = None;
                         for _ in 0..depth {
-                            previous = Some(graph.add(TaskKind::Body(column), previous.as_slice()));
+                            previous =
+                                Some(graph.add(TaskKind::ModulePrep(column), previous.as_slice()));
                         }
                     }
                     let ran = AtomicUsize::new(0);
@@ -496,7 +497,7 @@ mod tests {
             log.lock().expect("log").push(kind);
             if let TaskKind::UnitIface(f) = kind {
                 let link = sp.add_held(TaskKind::Ext(ExtTask::Link), &[]);
-                let e = sp.add(TaskKind::Body(f), &[]);
+                let e = sp.add(TaskKind::ModulePrep(f), &[]);
                 sp.edge(e, link);
                 sp.release(link);
             }
