@@ -227,8 +227,8 @@ h2.doc-heading { font-size: 20px; }
 /* A rule between consecutive methods or fields, never above the first. */
 .std-doc .member + .member { border-top: 1px solid var(--border); }
 .std-doc .member[data-method], .std-doc .member.field, .std-doc .impl-items .member { padding: 12px 0 14px; }
-.std-doc .member .doc-heading { margin: 16px 0 6px; font-size: 16px; letter-spacing: -.1px; }
-/* Sizes, largest first: section title 20, impl head 18, member signature
-   17, a heading inside its documentation 16, the text 14.5. */
-.std-doc .impl-head { font-size: 18px; }
-.std-doc .member .method { font-size: 17px; }
+.std-doc .member .doc-heading { margin: 16px 0 6px; font-size: 15px; letter-spacing: -.1px; }
+/* Sizes, largest first: section title 20, impl head 17, member signature
+   16, a heading inside its documentation 15, the text 14.5. */
+.std-doc .impl-head { font-size: 17px; }
+.std-doc .member .method { font-size: 16px; }
