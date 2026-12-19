@@ -4783,11 +4783,7 @@ impl Run<'_> {
         }
         // A module's or unit's task is named by its path.
         let _span = hd_base::trace::span("task", || match kind {
-            TaskKind::Skim(i)
-            | TaskKind::Parse(i)
-            | TaskKind::ModulePrep(i)
-            | TaskKind::Body(i)
-            | TaskKind::ModuleFinish(i) => {
+            TaskKind::Skim(i) | TaskKind::Parse(i) | TaskKind::ModulePrep(i) => {
                 format!("{} {}", kind.name(), self.table.modules[i as usize].path)
             }
             TaskKind::UnitIface(i) | TaskKind::HeaderCheck(i) | TaskKind::InitOrder(i) => {
@@ -4805,10 +4801,6 @@ impl Run<'_> {
             TaskKind::InitOrder(f) => self.init_order(f as usize),
             TaskKind::Coherence => self.coherence(),
             TaskKind::ModulePrep(m) => child_ns = self.module_prep(m as usize),
-            // ruled out: unit_graph schedules both inside ModulePrep.
-            TaskKind::Body(_) | TaskKind::ModuleFinish(_) => {
-                unreachable!("module stages run together")
-            }
             TaskKind::PackageResult => self.package_result(sp),
             TaskKind::Ext(ExtTask::Collect) => self.collect(sp),
             TaskKind::Ext(ExtTask::Link) => self.link(),

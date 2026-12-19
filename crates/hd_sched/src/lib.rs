@@ -91,10 +91,9 @@ pub enum TaskKind {
     UnitGraph,
     UnitIface(u32),
     HeaderCheck(u32),
+    /// Prepare a module and, on a miss, check its bodies and finish
+    /// the entry in the same task.
     ModulePrep(u32),
-    /// All of a module's bodies, as one task (the granularity rule).
-    Body(u32),
-    ModuleFinish(u32),
     /// One task over the traits whose key changed.
     Coherence,
     InitOrder(u32),
@@ -119,8 +118,6 @@ impl TaskKind {
             TaskKind::UnitIface(_) => "UnitIface",
             TaskKind::HeaderCheck(_) => "HeaderCheck",
             TaskKind::ModulePrep(_) => "ModulePrep",
-            TaskKind::Body(_) => "Body",
-            TaskKind::ModuleFinish(_) => "ModuleFinish",
             TaskKind::Coherence => "Coherence",
             TaskKind::InitOrder(_) => "InitOrder",
             TaskKind::PackageResult => "PackageResult",
@@ -552,15 +549,15 @@ mod tests {
             order.lock().expect("log").push(kind.name());
             if kind == TaskKind::PackageResult {
                 let link = sp.add_held(TaskKind::Ext(ExtTask::Link), &[]);
-                let body = sp.add(TaskKind::Body(0), &[]);
-                sp.edge(body, link);
+                let module = sp.add(TaskKind::ModulePrep(0), &[]);
+                sp.edge(module, link);
                 sp.release(link);
             }
         });
         assert_eq!(left, 0);
         assert_eq!(
             order.into_inner().expect("log"),
-            ["UnitGraph", "PackageResult", "Body", "Link"]
+            ["UnitGraph", "PackageResult", "ModulePrep", "Link"]
         );
     }
 
@@ -603,7 +600,11 @@ mod tests {
         let ready: Vec<TaskId> = (0..n)
             .map(|i| {
                 let p = u32::try_from(i % 3).expect("priority");
-                g.add_with_priority(TaskKind::Body(u32::try_from(i).expect("body")), &[], p)
+                g.add_with_priority(
+                    TaskKind::ModulePrep(u32::try_from(i).expect("module")),
+                    &[],
+                    p,
+                )
             })
             .collect();
         for &to in ready.iter().step_by(2) {
