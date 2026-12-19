@@ -1,4 +1,48 @@
-## Tasks: suspension, `join!`, `race!`, timeouts, retries, and channels.
+## Run waits together, with deadlines, retries and channels.
+##
+## A function that waits ends in `!`, and everything in this module is about
+## combining such calls. `join!` runs several at once and gives all the results,
+## `race!` gives the first and cancels the rest, and `map_join!` runs one call
+## for each item of a list with a limit on how many wait at a time. Wrap one
+## call in a policy with `apply!`: `retry` tries again after a failure,
+## `timeout` gives up after a deadline, `fallback` tries a backup, `guarded`
+## stops calling a service that keeps failing, and `hedged` starts a second
+## copy when the first is slow. A `channel` hands values from one task to
+## another. Time comes from the `Clock`, so a test installs `ManualClock` and
+## never really waits. For plain sleeping, use `std.time.sleep`.
+##
+## ```hd
+## use std.task.{join, map_join, race}
+## use std.time.{Clock, ManualClock, Timestamp, s, sleep}
+##
+## fn price!(item: string) -> i32:
+##     i32(item.len()) * 100
+##
+## fn slow!() -> i32 $ Clock:
+##     sleep!(5s)
+##     0
+##
+## fn quotes!() -> (i32, i32, List[i32], i32) $ Clock:
+##     # Both calls wait together.
+##     let (tea, cake) = join!(price("tea"), price("cake"))
+##     # At most two wait at a time; results keep the order of the items.
+##     all := map_join!(["a", "bb", "ccc"], 2, fn(item): price(item))
+##     # The first to finish wins and the other is cancelled.
+##     first := race!(slow(), price("tea"))
+##     (tea, cake, all, first)
+##
+## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## $.with(Clock=clock):
+##     assert_equal(quotes!(), (300, 400, [100, 200, 300], 300))
+## ```
+##
+## Where to start:
+## - **Several at once:** `join!` for a fixed number of calls, `map_join!` for a list of items.
+## - **First to finish:** `race!`.
+## - **Retry, deadline, backup:** `apply!` with `retry`, `timeout`, `fallback`, `guarded` and `hedged`.
+## - **Send values between tasks:** `channel`, with `send!`, `recv!` and `close`.
+## - **Stop a job:** `cancel!` and `abandon` on a `Suspend`.
+## - **Run from plain code:** `block_on`.
 
 # std.task, the part written in hd (spec/std/task.md). The `Suspend`
 # protocol, `block_on`, `join!`, and `race!` are compiler intrinsics
@@ -15,7 +59,11 @@ use std.collections.Deque
 use std.rt.{AsSpan, Ptr, WaitCell, run_of_room, wait_cell, wait_signal}
 use std.collections.list_extend_run
 
-## A configuration that wraps work and declares the resulting type.
+## A policy that wraps a piece of work and returns new work with extra behaviour.
+##
+## `retry`, `timeout`, `fallback`, `guarded` and `hedged` are layers. Combine
+## them with `|>`, as in `retry(backoff) |> with_timeout(1s, _)`, and run the
+## result with `apply!`. You implement it only to write a policy of your own.
 pub trait Layer[W]:
     type Wrapped
     fn wrap(self, work: W) -> Self::Wrapped
@@ -30,7 +78,31 @@ impl[W, I < Layer[W], O < Layer[I::Wrapped]] Layer[W] for (I, O):
     fn wrap(self, work: W) -> O::Wrapped:
         self._1.wrap(self._0.wrap(work))
 
-## Wraps work with a policy and invokes the returned function once.
+## Runs a block of work inside a policy, such as `retry` or `timeout`, and returns the result.
+##
+## Write the work as the indented block after the call. The policy decides what
+## extra capabilities the call needs: `retry` and `timeout` need a `Clock`. The
+## work's `Result` error type must be able to hold the policy's own errors, for
+## example a `TimedOut`, through `@from`.
+##
+## ```hd
+## use std.task.{Backoff, apply, retry}
+## use std.time.{Clock, ManualClock, Timestamp, ms}
+##
+## fn flaky!(calls: *mut i32) -> Result[i32, string]:
+##     *calls += 1
+##     if *calls < 3: .Err("busy") else: .Ok(42)
+##
+## fn load!(calls: *mut i32) -> Result[i32, string] $ Clock:
+##     apply!(retry(Backoff { attempts: 5, initial: 10ms })):
+##         flaky!(calls)
+##
+## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## calls := box(0)
+## $.with(Clock=clock):
+##     assert_equal(load!(calls), .Ok(42))
+## assert_equal(*calls, 3)
+## ```
 pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](
     policy: P,
     work: fn!() -> T $ R,
@@ -43,7 +115,31 @@ pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S
 # (r-req.combinator.race-signature). The prototype writes the call in hd:
 # it drives the frame that `race_frame` builds, whose polling body is the
 # compiler's.
-## Drives the tasks together and returns the first one's value; the losers are cancelled. A compiler intrinsic.
+## Starts the calls together, returns the value of the first one to finish, and cancels the others.
+##
+## Use it for "whichever answers first": two mirrors, a result against a
+## deadline, or work against a shutdown signal. The cancelled calls run their
+## cleanup (`defer` and `using!`) before `race!` returns. When the calls can
+## finish at the same time, the earlier one in the list wins.
+##
+## ```hd
+## use std.task.race
+## use std.time.{Clock, ManualClock, Timestamp, s, sleep}
+##
+## fn slow!() -> string $ Clock:
+##     sleep!(5s)
+##     "slow"
+##
+## fn quick!() -> string:
+##     "quick"
+##
+## fn fastest!() -> string $ Clock:
+##     race!(slow(), quick())
+##
+## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## $.with(Clock=clock):
+##     assert_equal(fastest!(), "quick")
+## ```
 pub fn race![T](tasks...: List[Suspend[T]]) -> T:
     let mut tasks = tasks
     base := tasks.span_base()
@@ -52,7 +148,7 @@ pub fn race![T](tasks...: List[Suspend[T]]) -> T:
     frame!()
 
 # How a `block_on` drive ended (spec/std/task.md#block-on).
-## How a `block_on` drive ended: `Completed` with the suspension's value, or `Cancelled` or `Abandoned` when the suspension was cancelled and its cleanup ran to its end or was cut short.
+## How `block_on` ended: `Completed` with the value, or `Cancelled` or `Abandoned` when the work was cancelled and its cleanup finished or was cut short.
 pub enum BlockOn[T]:
     Completed(T)
     Cancelled
@@ -62,14 +158,29 @@ pub enum BlockOn[T]:
 # supplies the body: it polls `s` and waits in the host while `s` is
 # pending. A cancelled `s` is driven on until its cleanup has ended
 # (r-req.drive.block-on.cancelled).
-## Drives `s` from code that does not suspend, and returns how the drive ended. A compiler intrinsic.
+## Runs a waiting call to the end from code that does not wait, such as a plain `fn`, and returns how it ended.
+##
+## Use it at the edge where blocking code must call waiting code. Inside a
+## function that ends in `!`, call the waiting function directly instead.
+##
+## ```hd
+## use std.task.block_on
+##
+## fn answer!() -> i32:
+##     42
+##
+## value := match block_on(answer()):
+##     .Completed(value) => value
+##     _ => 0
+## assert_equal(value, 42)
+## ```
 @intrinsic("block_on")
 pub fn block_on[T](s: Suspend[T]) -> BlockOn[T]:
     panic("intrinsic")
 
 # How a job's cleanup ended (spec/std/task.md#cleanup-end). A kept
 # `.Abandoned` comes from the job's frame.
-## How a job's cleanup ended: `Finished` when it ran to its end, `Abandoned` when a part of it was cut short.
+## How a cancelled job's cleanup ended: `Finished` when it ran to the end, `Abandoned` when part of it was cut short.
 @derive(Debug, Eq)
 pub enum CleanupEnd:
     Finished
@@ -80,12 +191,36 @@ pub enum CleanupEnd:
 # frame, whose polling body is the compiler's, so any number of calls
 # share the cleanup and none restarts it (r-req.cancel.shared).
 impl[T] Suspend[T]:
-    ## Stops the job, waits until its cleanup has ended, and returns how it ended.
+    ## Stops a job that has not finished, waits until its cleanup has run, and says how that ended.
+    ##
+    ## Cleanup is the job's `defer` blocks and `using!` disposal. A job that is
+    ## already finished, or was never started, reports `Finished` at once. To stop
+    ## without waiting for waiting cleanup, use `abandon`.
+    ##
+    ## ```hd
+    ## use std.task.CleanupEnd
+    ## use std.time.{Clock, ManualClock, Timestamp, s, sleep}
+    ##
+    ## fn long_job!() -> i32 $ Clock:
+    ##     sleep!(60s)
+    ##     1
+    ##
+    ## fn stop!() -> CleanupEnd $ Clock:
+    ##     let job: Suspend[i32] = long_job()
+    ##     job.cancel!()
+    ##
+    ## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    ## $.with(Clock=clock):
+    ##     assert_equal(stop!(), CleanupEnd.Finished)
+    ## ```
     pub fn cancel!(self) -> CleanupEnd:
         let cleanup: Suspend[bool] = cleanup_frame(self)
         if cleanup!(): .Abandoned else: .Finished
 
-    ## Stops the job and unwinds it at once: its `defer` blocks run, and each `dispose!` is cut short at its suspension point.
+    ## Stops a job at once: its `defer` blocks run, but every cleanup that would wait is cut short where it waits.
+    ##
+    ## Use it when waiting for cleanup is not acceptable. Prefer `cancel!`, which
+    ## lets cleanup finish.
     pub fn abandon(self) -> void:
         abandon_task(self)
 
@@ -147,7 +282,21 @@ fn should_retry[T, E, F < FnMut(&E) -> bool](result: &Result[T, E], when: &mut F
         .Ok(_) => false
         .Err(error) => (*when)(error)
 
-## How many times to try, how long to wait, and the wait's cap.
+## How `retry` paces its tries: how many, the first wait, how fast the wait grows, and its largest value.
+##
+## The defaults are 3 attempts, 100 ms to start, doubling each time, never more
+## than 10 s. `attempts` counts the first try, so 3 means two retries. Set only
+## the fields you want to change.
+##
+## ```hd
+## use std.task.Backoff
+## use std.time.{Duration, ms, s}
+##
+## slow := Backoff { attempts: 5, initial: 250ms, max: 2s }
+## assert_equal(slow.attempts, 5)
+## assert_equal(slow.factor, 2)
+## assert_equal(Backoff {}.attempts, 3)
+## ```
 @derive(Eq)
 pub struct Backoff:
     pub attempts: usize = 3
@@ -181,7 +330,10 @@ fn retry_work![T, E, F < FnMut(&E) -> bool, $ R](
 
 # The error of `timeout!` when the limit passes first, with how the work's
 # cleanup ended (spec/std/task.md#timeout).
-## The error when a TimeLimit deadline wins; cleanup says how the work’s cleanup ended.
+## The error that a deadline returns: `limit` is the deadline that passed and `cleanup` says how the cancelled work's cleanup ended.
+##
+## Give your error type a variant that holds it with `@from`, so `timeout` can
+## turn it into your error. Printing it gives `timed out after 1s`.
 @derive(Debug, Eq)
 pub struct TimedOut:
     pub limit: Duration
@@ -192,7 +344,10 @@ impl From[TimedOut] for TimedOut:
     fn from(value: TimedOut) -> TimedOut:
         value
 
-## A deadline configuration; wrapping Result work adds Clock and converts TimedOut into its error type.
+## A deadline policy made by `timeout` or `with_timeout`.
+##
+## Wrapping `Result` work gives work that needs a `Clock` and returns
+## `.Err(TimedOut)` (converted into your error type) when the time passes first.
 pub struct TimeLimit:
     limit: Duration
     cleanup: Duration? = .None
@@ -203,7 +358,9 @@ impl[T, E < From[TimedOut], $ R] Layer[fn!() -> Result[T, E] $ R] for TimeLimit:
         fn!() -> Result[T, E] $ R + Clock:
             timeout_result!(self.limit, cleanup=self.cleanup, work=work)
 
-## A retry configuration whose error type is selected when work is applied.
+## A retry policy made by `retry`: it runs the work again after any `.Err`, up to the `Backoff` limits.
+##
+## Use `when` to retry only some errors.
 pub struct Retry:
     backoff: Backoff
 
@@ -213,13 +370,35 @@ impl[T, E, $ R] Layer[fn!() -> Result[T, E] $ R] for Retry:
         fn!() -> Result[T, E] $ R + Clock:
             retry_work!(self.backoff, fn(error: &E): true, attempt=work)
 
-## A retry configuration with a predicate for one concrete error type.
+## A retry policy that retries only the errors a predicate accepts; `Retry.when` makes one.
 pub struct SelectiveRetry[E, F < FnMut(&E) -> bool = fn(&E) -> bool]:
     backoff: Backoff
     when: F
 
 impl Retry:
-    ## Selects which errors allow another attempt.
+    ## Limits retries to the errors for which `predicate` is true; any other error is returned at once.
+    ##
+    ## Use it so that a permanent failure, such as "not found", is not retried.
+    ##
+    ## ```hd
+    ## use std.task.{Backoff, apply, retry}
+    ## use std.time.{Clock, ManualClock, Timestamp, ms}
+    ##
+    ## fn lookup!(calls: *mut i32) -> Result[i32, string]:
+    ##     *calls += 1
+    ##     .Err("not found")
+    ##
+    ## fn find!(calls: *mut i32) -> Result[i32, string] $ Clock:
+    ##     policy := retry(Backoff { attempts: 5, initial: 10ms }).when(fn(error: &string): *error == "busy")
+    ##     apply!(policy):
+    ##         lookup!(calls)
+    ##
+    ## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    ## calls := box(0)
+    ## $.with(Clock=clock):
+    ##     assert_equal(find!(calls), .Err("not found"))
+    ## assert_equal(*calls, 1)
+    ## ```
     pub fn when[E, F < FnMut(&E) -> bool](self, predicate: F) -> SelectiveRetry[E, F]:
         SelectiveRetry { backoff: self.backoff, when: predicate }
 
@@ -235,7 +414,7 @@ impl[T, E < 'static, F < FnMut(&E) -> bool & 'static, $ R] Layer[
         fn!() -> Result[T, E] $ R + Clock:
             retry_work!(backoff, when=fn(error: &E): (*when)(error), attempt=work)
 
-## A backup configuration that retains its concrete work function and row.
+## A backup policy made by `fallback`: when the work returns `.Err`, run the backup instead.
 pub struct Fallback[F]:
     other: F
 
@@ -251,16 +430,21 @@ impl[T, E, $ R, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static] Layer[
                     backup := (self.other)()
                     backup!()
 
-## A marker converted into the work's error type when a guard refuses it.
+## The error a `guarded` call returns, converted into your error type with `@from`, when the breaker is open and the work was not called.
 pub struct CircuitOpen: pass
 
-## Caller-owned state for a consecutive-failure circuit breaker.
+## The counters a circuit breaker keeps: consecutive `failures`, the `limit` at which it opens, and the number of `calls` let through.
+##
+## Create one with the limit you want and share it, boxed, across calls so the
+## count survives from one call to the next.
 pub struct Breaker:
     pub failures: usize
     pub limit: usize
     pub calls: usize
 
-## A guard retaining shared mutable breaker state across applications.
+## A circuit-breaker policy made by `guarded`: after `limit` failures in a row it stops calling the work and returns `CircuitOpen`.
+##
+## A success resets the count.
 pub struct Guard:
     state: *mut Breaker
 
@@ -275,7 +459,7 @@ impl[T, E < From[CircuitOpen], $ R] Layer[fn!() -> Result[T, E] $ R] for Guard:
             self.state.failures = if result.is_ok(): 0 else: self.state.failures + 1
             result
 
-## A delay configuration for racing an immediate invocation against a later copy.
+## A hedging policy made by `hedged`: if the work has not finished after the delay, a second copy starts, and the first result wins.
 pub struct Hedge:
     delay: Duration
 
@@ -291,30 +475,139 @@ fn late_copy![T, E, $ R](
     sleep!(delay)
     work!()
 
-## Builds a retry configuration without acquiring a provider.
+## Makes a policy that runs the work again after an `.Err`, waiting as `backoff` says.
+##
+## Use it for calls that fail for a moment, such as a busy service. It needs a
+## `Clock` for the waits. The last error is returned when the attempts run out.
+## To retry only some errors, add `.when(...)`.
+##
+## ```hd
+## use std.task.{Backoff, apply, retry}
+## use std.time.{Clock, ManualClock, Timestamp, ms}
+##
+## fn flaky!(calls: *mut i32) -> Result[i32, string]:
+##     *calls += 1
+##     .Err("busy")
+##
+## fn load!(calls: *mut i32) -> Result[i32, string] $ Clock:
+##     apply!(retry(Backoff { attempts: 3, initial: 10ms })):
+##         flaky!(calls)
+##
+## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## calls := box(0)
+## $.with(Clock=clock):
+##     assert_equal(load!(calls), .Err("busy"))
+## assert_equal(*calls, 3)
+## ```
 pub fn retry(backoff: Backoff) -> Retry:
     Retry { backoff: backoff }
 
-## Builds a deadline configuration without starting work.
+## Makes a policy that gives up when `limit` passes, returning `.Err(TimedOut)`.
+##
+## The work is cancelled and its cleanup runs. With `cleanup`, the wait for that
+## cleanup is itself limited, after which it is cut short. Your error type must
+## hold a `TimedOut` with `@from`.
+##
+## ```hd
+## use std.task.{TimedOut, apply, timeout}
+## use std.time.{Clock, ManualClock, Timestamp, s, sleep}
+##
+## fn slow!() -> Result[i32, TimedOut] $ Clock:
+##     sleep!(60s)
+##     .Ok(1)
+##
+## fn bounded!() -> Result[i32, TimedOut] $ Clock:
+##     apply!(timeout(1s)):
+##         slow!()
+##
+## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## $.with(Clock=clock):
+##     assert_equal(bounded!().err().map(fn(error: TimedOut): error.limit), .Some(1s))
+## ```
 pub fn timeout(limit: Duration, cleanup: Duration? = .None) -> TimeLimit:
     TimeLimit { limit: limit, cleanup: cleanup }
 
-## Places a deadline outside an inner policy.
+## Adds a deadline around another policy, so the limit covers the whole of it.
+##
+## `retry(..) |> with_timeout(1s, _)` bounds all the attempts together. Use
+## `timeout` alone for a single call.
+##
+## ```hd
+## use std.task.{Backoff, retry, with_timeout}
+## use std.time.{ms, s}
+##
+## policy := retry(Backoff { attempts: 3, initial: 10ms }) |> with_timeout(1s, _)
+## ```
 pub fn with_timeout[I](limit: Duration, inner: I, cleanup: Duration? = .None) -> (I, TimeLimit):
     (inner, timeout(limit, cleanup=cleanup))
 
-## Places a backup outside an inner policy without starting work.
+## Adds a backup: when the work returns `.Err`, call `other` and return its result.
+##
+## Use it for a second source, such as a cache or a mirror. The backup's own
+## error is the final one.
+##
+## ```hd
+## use std.task.{apply, fallback}
+##
+## fn primary!() -> Result[i32, string]:
+##     .Err("down")
+##
+## fn mirror!() -> Result[i32, string]:
+##     .Ok(7)
+##
+## fn read!() -> Result[i32, string]:
+##     apply!(fallback(fn(): mirror(), ())):
+##         primary!()
+##
+## assert_equal(read!(), .Ok(7))
+## ```
 pub fn fallback[T, E, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static, I](
     other: F,
     inner: I,
 ) -> (I, Fallback[F]):
     (inner, Fallback { other: other })
 
-## Builds a guard retaining the caller's shared mutable breaker state.
+## Makes a circuit breaker around the work, using `state` to remember failures between calls.
+##
+## Once `limit` calls in a row have failed, calls return `CircuitOpen` without
+## running the work, which gives a failing service time to recover. Your error
+## type must hold a `CircuitOpen` with `@from`.
+##
+## ```hd
+## use std.convert.From
+## use std.task.{Breaker, CircuitOpen, apply, guarded}
+##
+## struct Refused:
+##     open: bool
+##
+## impl From[CircuitOpen] for Refused:
+##     fn from(error: CircuitOpen) -> Refused:
+##         Refused { open: true }
+##
+## fn failing!() -> Result[i32, Refused]:
+##     .Err(Refused { open: false })
+##
+## fn call!(state: *mut Breaker) -> Result[i32, Refused]:
+##     apply!(guarded(state)):
+##         failing!()
+##
+## state := box(Breaker { failures: 0, limit: 2, calls: 0 })
+## let mut refused = 0
+## for _ in 0..4:
+##     match call!(state):
+##         .Err(error) if error.open => refused += 1
+##         _ => pass
+## # Two calls reached the work; the other two were refused.
+## assert_equal(state.calls, 2)
+## assert_equal(refused, 2)
+## ```
 pub fn guarded(state: *mut Breaker) -> Guard:
     Guard { state: state }
 
-## Builds a hedge configuration without acquiring a clock or starting work.
+## Makes a policy that starts a second copy of the work when the first has not finished after `delay`; whichever finishes first wins.
+##
+## Use it to cut the slow tail of calls that are safe to repeat. It needs a
+## `Clock`. The work must be safe to run twice.
 pub fn hedged(delay: Duration) -> Hedge:
     Hedge { delay: delay }
 
@@ -433,7 +726,27 @@ fn pending_frame[T]() -> Suspend[T]:
 # when its previous item completes, which is a sliding window. A bang
 # call is the only yield point (r-req.schedule.yield-points), so the
 # shared counter needs no lock.
-## Runs `work` on every item, at most `limit` at a time, and returns the values in item order.
+## Calls `work` on every item, with at most `limit` waiting at the same time, and returns the results in the order of the items.
+##
+## Use it for many calls to one service, where starting them all at once would
+## flood it. For a fixed handful of different calls, `join!` is simpler. Pass a
+## named function or a closure that captures nothing.
+##
+## ```hd
+## use std.task.map_join
+## use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
+##
+## fn double!(value: i32) -> i32 $ Clock:
+##     sleep!(10ms)
+##     value * 2
+##
+## fn double_all!(values: List[i32]) -> List[i32] $ Clock:
+##     map_join!(values, 2, fn(value): double(value))
+##
+## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## $.with(Clock=clock):
+##     assert_equal(double_all!([1, 2, 3, 4]), [2, 4, 6, 8])
+## ```
 pub fn map_join![T < 'static, U < 'static, F < Copy & Fn(T) -> Suspend[U] $ R, $ R](
     items: List[T],
     limit: usize,
@@ -493,15 +806,41 @@ struct ChannelState[T < 'static]:
     readers: *mut WaitCell
     writers: *mut WaitCell
 
-## The sending handle of a channel; copies send into the same channel.
+## The sending end of a channel; copies send into the same channel.
 pub struct Sender[T < 'static]:
     state: *mut ChannelState[T]
 
-## The receiving handle of a channel; copies receive from the same channel.
+## The receiving end of a channel; copies receive from the same channel.
 pub struct Receiver[T < 'static]:
     state: *mut ChannelState[T]
 
-## A new channel that holds at most `capacity` items, as its two handles.
+## Makes a channel that holds at most `capacity` values, and returns its sending and receiving ends.
+##
+## Use it to pass values between tasks that run together, for example a producer
+## and a consumer. A sender waits while the channel is full, which keeps a fast
+## producer from outrunning a slow consumer. A capacity of 0 is treated as 1.
+## Values must be copyable.
+##
+## ```hd
+## use std.task.{Receiver, Sender, channel, join}
+##
+## fn produce!(tx: Sender[i32]) -> void:
+##     for value in 1..4:
+##         tx.send!(value)
+##     tx.close()
+##
+## fn consume!(rx: Receiver[i32]) -> i32:
+##     let mut total = 0
+##     while true:
+##         match rx.recv!():
+##             .Some(value) => total += value
+##             .None => break
+##     total
+##
+## let (tx, rx) = channel::[i32](2)
+## let (_, total) = join!(produce(tx), consume(rx))
+## assert_equal(total, 6)
+## ```
 pub fn channel[T < Copy & 'static](capacity: usize) -> (Sender[T], Receiver[T]):
     let room = if capacity == 0: 1 else: capacity
     state := box(
@@ -519,6 +858,8 @@ impl[T < Copy & 'static] Sender[T]:
     # Waits while the channel is full; a send to a closed channel panics
     # (r-std-task.channel.send-closed).
     ## Puts `value` at the back of the channel, waiting while it is full.
+    ##
+    ## Sending on a closed channel panics, so close it only when every sender is done.
     pub fn send!(&self, value: T) -> void:
         while !self.state.closed && self.state.items.len() >= self.state.capacity:
             let room: Suspend[void] = wait_frame(self.state.writers)
@@ -528,7 +869,10 @@ impl[T < Copy & 'static] Sender[T]:
         self.state.items.push_back(value)
         wait_signal(self.state.readers)
 
-    ## Closes the channel: receivers drain what it holds, then get `.None`.
+    ## Closes the channel: receivers still get what it holds, then `.None`.
+    ##
+    ## Close it when the last value has been sent, so the receiver knows to stop.
+    ## Closing twice is harmless.
     pub fn close(&self) -> void:
         if !self.state.closed:
             self.state.closed = true
@@ -536,7 +880,9 @@ impl[T < Copy & 'static] Sender[T]:
             wait_signal(self.state.writers)
 
 impl[T < Copy & 'static] Receiver[T]:
-    ## The item at the front of the channel, waiting while it is empty and open; `.None` once it is closed and drained.
+    ## Takes the value at the front of the channel, waiting while it is empty and open, and returns `.None` once it is closed and empty.
+    ##
+    ## Loop on it until `.None` to read everything.
     pub fn recv!(&self) -> T?:
         while true:
             match self.state.items.pop_front():
