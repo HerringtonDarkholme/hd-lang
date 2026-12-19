@@ -444,7 +444,7 @@ fn name_prints_a_std_entry() {
     assert_eq!(split, name(false, "std.text.string.split").unwrap());
     // `pad_start` had no summary in the table scraped from the reference.
     let pad = name(false, "std.text.pad_start").unwrap();
-    assert!(pad.contains("Pads the string on the left"), "{pad}");
+    assert!(pad.contains("Adds `fill` characters at the start"), "{pad}");
     assert!(pad.contains("fill: char = ' '"), "{pad}");
 }
 
