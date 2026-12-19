@@ -575,7 +575,7 @@ fn frame_uses(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
     let (lnum, frame) = (&t.lnum, &t.frame);
     let mut ft = std::mem::take(&mut t.frame_scratch);
     let tags = b.tags.clone();
-    super::frame::run(b, topo, cx, &mut ft, |i, l, in_frame, kind| {
+    super::frame::Query::Frames.run(b, topo, cx, &mut ft, |i, l, in_frame, kind| {
         let bit = lnum[l as usize];
         if in_frame
             && kind == UseKind::Access

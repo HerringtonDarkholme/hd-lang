@@ -1497,7 +1497,7 @@ pub(crate) fn frame_reference_uses(
     }
     let mut t = frame::Tables::default();
     // Ending a reference reads nothing through it.
-    frame::uses(b, topo, cx, &mut t, |i, l, in_frame, kind| {
+    frame::Query::Frames.uses(b, topo, cx, &mut t, |i, l, in_frame, kind| {
         if in_frame
             && kind == frame::UseKind::Access
             && wanted[l as usize]
@@ -4534,6 +4534,54 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn frame_only_preserves_marks_and_skips_root_work() -> Result<(), &'static str> {
+        use super::frame::Query;
+        use crate::ir::{Place, Topology, ref_word};
+        let n = NodeIdx::from_raw(1);
+        for width in [1, 64, 129] {
+            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+            let block = b.open_block();
+            for _ in 0..width {
+                let x = local(&mut b, 0);
+                let r = local(&mut b, 0);
+                let s = call(&mut b, 7, &[], Ty::STRING);
+                b.set(x, s, n);
+                let word = b.place(&Place::local(x));
+                let at = b.emit(Tag::Ref, word, ref_word::LOCAL, Ty::STRING, n);
+                b.set(r, at, n);
+                let through = b.place(&format!("[*${}]", r.raw()).parse().map_err(|_| "place")?);
+                let v = b.emit(Tag::Read, through, ReadMode::Use as u32, Ty::STRING, n);
+                call(&mut b, 8, &[v], Ty::VOID);
+            }
+            let root = b.close_block(block, None, Ty::VOID, n);
+            let body = b.finish(root, &[]).map_err(|_| "body")?;
+            let topo = Topology::new(&body);
+            let collect = |query: Query| {
+                let mut marked = body.clone();
+                let mut uses = Vec::new();
+                let mut tables = super::frame::Tables::default();
+                let ((), work) = crate::ir::flow::work::measure(|| {
+                    query.run(&mut marked, &topo, &Cx, &mut tables, |i, l, frame, kind| {
+                        if frame {
+                            uses.push((i, l, kind));
+                        }
+                    });
+                });
+                (uses, marked, work)
+            };
+            let (all, all_marks, full) = collect(Query::All);
+            let (frames, frame_marks, partial) = collect(Query::Frames);
+            assert!(!all.is_empty());
+            assert_eq!(all, frames);
+            assert_eq!(all_marks, frame_marks);
+            // One charge per address input and counted-type query.
+            assert!(partial < full);
+            assert!(full <= 4 * body.len(), "{width} locals: {full}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn every_cell_owner_lives_through_its_references_last_call() {
         let n = NodeIdx::from_raw(1);
         for count in [1, 66] {
@@ -4563,7 +4611,7 @@ pub(crate) mod tests {
                 let mut topo = crate::ir::Topology::default();
                 topo.build(&body);
                 let mut used = Vec::new();
-                super::frame::run(
+                super::frame::Query::All.run(
                     &mut body,
                     &topo,
                     &Cx,
