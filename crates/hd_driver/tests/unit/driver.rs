@@ -811,6 +811,42 @@ mod main_capability_tests {
     }
 
     #[test]
+    fn diagnostics_skip_only_the_fresh_entry_that_a_row_can_replace() -> Result<(), String> {
+        let mut files = MemorySources::default();
+        files.insert("src/lib.hd", "pub fn value() -> i32: +1\n");
+        files.insert("tests/one.hd", include_str!("programs/lib/console_test.hd"));
+        let check = |check_output| {
+            let store = warm_std_store();
+            let host = hd_testkit::serial_host(&files, &store);
+            let packages = Packages {
+                check_output,
+                entry_capabilities: true,
+                ..Packages::default()
+            };
+            build_packages(&host, "app", &packages, &Goal::CheckTests)
+        };
+        let full = check(CheckOutput::default());
+        let diagnostics = check(CheckOutput::Diagnostics);
+        assert!(!full.diags.has_errors(), "{}", full.render());
+        assert_eq!(full.render(), diagnostics.render());
+        assert_eq!(diagnostics.entry_capabilities.len(), 1);
+        assert_eq!(full.files, diagnostics.files);
+        for file in ["src/lib.hd", "tests/one.hd"] {
+            let Some(m) = full.files.iter().position(|path| path == file) else {
+                return Err(format!("missing {file}"));
+            };
+            assert!(checked_entry(&full, m).is_some());
+            assert_eq!(
+                checked_entry(&diagnostics, m).is_some(),
+                file == "tests/one.hd"
+            );
+        }
+        let positions = full.positions(&mut PositionPool::default());
+        assert_eq!(positions.line("app/value", 0), Some(("src/lib.hd", 1)));
+        Ok(())
+    }
+
+    #[test]
     fn test_capability_rows_are_available_on_cold_and_warm_checks() {
         let mut files = MemorySources::default();
         files.insert("src/lib.hd", "pub fn value() -> i32: +1\n");

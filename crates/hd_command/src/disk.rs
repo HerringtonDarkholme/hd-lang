@@ -558,6 +558,7 @@ impl Program {
             level: hd_driver::OptLevel::Dev,
             doc_scopes: false,
             check_roots: None,
+            check_output: hd_driver::CheckOutput::default(),
             session: None,
             reuse: None,
             discovered: None,
