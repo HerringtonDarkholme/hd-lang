@@ -53,3 +53,14 @@ pub trait Six:
     fn three(&self) -> i32
     fn four(&self) -> i32
     fn five(&self) -> i32
+
+## Eight methods start hidden behind their toggle.
+pub trait Eight:
+    fn a(&self) -> i32
+    fn b(&self) -> i32
+    fn c(&self) -> i32
+    fn d(&self) -> i32
+    fn e(&self) -> i32
+    fn f(&self) -> i32
+    fn g(&self) -> i32
+    fn h(&self) -> i32

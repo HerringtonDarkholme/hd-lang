@@ -411,7 +411,7 @@ impl Page {
             );
             return;
         }
-        methods.render(&mut self.html, &html, sig.members.len());
+        methods.render(&mut self.html, &html);
     }
 
     /// Stable buckets for re-export summaries. Keep detail

@@ -88,7 +88,7 @@
 <h2 id="Six"><span class="kind trait">trait</span><a class="anchor" href="#Six"><code>Six</code></a></h2>
 <div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Six</span>:
     <span class="hl-keyword">type</span> <span class="hl-type">Item</span></code></pre>
-<details><summary><span class="show">Show</span><span class="hide">Hide</span> 5 methods</summary>
+<details open><summary><span class="show">Show</span><span class="hide">Hide</span> 5 methods</summary>
 <pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">one</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">two</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
@@ -96,6 +96,22 @@
     <span class="hl-keyword">fn</span> <span class="hl-function">four</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
     <span class="hl-keyword">fn</span> <span class="hl-function">five</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
 </details></div>
+</section>
+<section class="item">
+<h2 id="Eight"><span class="kind trait">trait</span><a class="anchor" href="#Eight"><code>Eight</code></a></h2>
+<div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Eight</span>:</code></pre>
+<details><summary><span class="show">Show</span><span class="hide">Hide</span> 8 methods</summary>
+<pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">a</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">b</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">c</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">d</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">e</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">f</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">g</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
+    <span class="hl-keyword">fn</span> <span class="hl-function">h</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
+</details></div>
+<p>Eight methods start hidden behind their toggle.</p>
 </section>
 <section class="item">
 <h2 id="Price"><span class="kind type">type</span><a class="anchor" href="#Price"><code>Price</code></a></h2>
@@ -129,6 +145,7 @@
 <li><details class="outline-type"><summary><a href="#Show">Show</a></summary><a href="#Show.show">show</a></details></li>
 <li><a href="#Five">Five</a></li>
 <li><a href="#Six">Six</a></li>
+<li><a href="#Eight">Eight</a></li>
 </ul>
 <div class="outline-group">Type Aliases</div>
 <ul class="outline-list">
