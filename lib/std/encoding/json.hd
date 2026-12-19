@@ -10,6 +10,9 @@
 ## JSON from a file or socket, call [`decode`] on the text read with
 ## `std.fs.read_text`, or read a stream of values with [`decode_stream`].
 ##
+## Most programs need only [`decode`] to read JSON into a type and [`encode`] to
+## write it. Use [`parse`] and [`Json`] when the shape is not known in advance.
+##
 ## # Examples
 ##
 ## ```hd
@@ -28,15 +31,6 @@
 ## doc := parse("{\"items\": [{\"id\": 7}]}").unwrap()
 ## assert_equal(doc.pointer("/items/0/id").and_then(fn(id): id.as_i64()), .Some(7))
 ## ```
-##
-## # Where to start
-##
-## - **JSON to your type:** `decode`.
-## - **Your type to JSON:** [`encode`], or [`encode_pretty`] for people to read.
-## - **Unknown shape:** `parse`, then [`Json.get`], `Json.at`, `Json.pointer`.
-## - **Build JSON by hand:** `Json` and [`JsonObject`].
-## - **Many values in one source:** `decode_stream`.
-## - **Errors:** `JsonError` for reading, [`JsonWriteError`] for writing.
 
 # std.encoding.json: the untyped JSON value, its parser, and its writers, and
 # typed JSON over the `std.encoding` opt-in: `to_json`, `from_json`,
