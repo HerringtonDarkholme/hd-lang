@@ -2197,13 +2197,11 @@ fn debug_lines(stderr: &str, panic: &Panic) -> String {
     before.lines().collect::<Vec<_>>().join("\n")
 }
 
-/// The category and message a report names: the host's `deadlock` is the
-/// `suspension-deadlock` panic, and a category the spec does not name is
-/// part of an explicit panic's message.
+/// The category and message a report names: a category the spec does not
+/// name is part of an explicit panic's message.
 fn category_of(category: &str, message: &str) -> (String, String) {
     match category {
         c if PANIC_CATEGORIES.contains(&c) => (c.to_owned(), message.to_owned()),
-        "deadlock" => ("suspension-deadlock".into(), message.to_owned()),
         c if message.is_empty() => ("explicit-panic".into(), c.to_owned()),
         c => ("explicit-panic".into(), format!("{c}: {message}")),
     }

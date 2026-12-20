@@ -789,9 +789,8 @@ function panicOf(record: JudgedRecord): Panic {
     .filter((report) => stderr.endsWith(report))
     .map((report) => stderr.slice(0, stderr.length - report.length))[0];
   const debug = (before ?? stderr).split("\n").filter((line) => line !== "");
-  // The host's `deadlock` report is the `suspension-deadlock` panic.
   return {
-    category: category === "deadlock" ? "suspension-deadlock" : category,
+    category,
     message,
     debug,
   };

@@ -11,10 +11,11 @@ use super::reply::{Ret, Value, bytes, int_val, usize_arg};
 use super::state::Host;
 use crate::profiles::RuntimeProfile;
 
-/// Reports the deadlock and stops the instance.
+/// Reports the deadlock, the `suspension-deadlock` panic
+/// (`req.entry.deadlock`), and stops the instance.
 pub fn deadlock(host: &mut Host) -> wasmtime::Error {
     host.report_panic(
-        "deadlock",
+        "suspension-deadlock",
         "the program waits, but no host operation is pending",
     );
     Stop::Deadlock.into()

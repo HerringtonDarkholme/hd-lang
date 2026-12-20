@@ -545,3 +545,4 @@ lsp-call-package	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
 lsp-call-single-file	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
 lsp-completion	cli.lsp.completion,cli.lsp.documents,cli.lsp.lifecycle.capabilities
 lsp-references	cli.lsp.references,cli.lsp.documents,cli.lsp.lifecycle.capabilities
+entry-suspension-deadlock	cli.exit.program,cli.engine.select

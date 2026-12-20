@@ -1709,7 +1709,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
     st.panic = text.slice("panic: ".length);
   };
   const deadlock = (): never => {
-    hostPanic("panic: deadlock: the program waits, but no host operation is pending\n");
+    hostPanic("panic: suspension-deadlock: the program waits, but no host operation is pending\n");
     throw new Deadlock();
   };
   const finish = removeOperation;
