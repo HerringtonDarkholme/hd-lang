@@ -6,7 +6,7 @@
 use super::{InlineEnv, InlineHint, Inlined, LOCALLY_HOT_THRESHOLD, Site, lock};
 use crate::static_data::{Operation, Statics};
 use hd_base::{Hash128, StableHasher};
-use hd_tir::ir::{Body, Callee, LocalStores, Tag};
+use hd_tir::ir::{Body, Callee, LocalStores, PlaceRoot, Ref, Tag};
 use hd_types::TyData;
 use std::cell::OnceCell;
 use std::sync::Arc;
@@ -97,7 +97,7 @@ impl Reader {
     pub(super) fn discover(&self, body: &Body, c: usize, index: &mut Statics<'_>) {
         for (k, &v) in body.call_args(c).iter().take(64).enumerate() {
             if self.refs & (1 << k) != 0 {
-                let _ = index.built_once(body, v);
+                let _ = index.built_once(body, PlaceRoot::Value(Ref(v)));
             }
         }
     }

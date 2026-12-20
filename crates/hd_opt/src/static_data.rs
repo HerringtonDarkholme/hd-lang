@@ -516,16 +516,10 @@ impl<'e> Statics<'e> {
             .copied()
     }
 
-    /// Whether reference `value` of `body` refers into built-once data,
-    /// which nothing writes, so a loan on it never meets a write.
-    pub fn built_once(&mut self, body: &Body, value: u32) -> bool {
-        self.object(
-            body,
-            PlaceRoot::Value(Ref(value)),
-            &[Proj::Deref],
-            MAX_LINKS,
-        )
-        .is_some()
+    /// Whether the reference `root` of `body` holds refers into built-once
+    /// data, which nothing writes, so a loan on it never meets a write.
+    pub fn built_once(&mut self, body: &Body, root: PlaceRoot) -> bool {
+        self.object(body, root, &[Proj::Deref], MAX_LINKS).is_some()
     }
 
     /// The source and value of the object `root` and `proj` name: a

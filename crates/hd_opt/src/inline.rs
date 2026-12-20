@@ -2906,7 +2906,20 @@ impl dyn InlineEnv + '_ {
             sites.sort_stable_by_key(|site| std::cmp::Reverse(site.call));
             let copied = hd_tir::inline::inline_calls(body, sites).unwrap_or_default();
             if copied.contains(&true) {
-                drop_dead_reads(body, &dead);
+                if cfg!(debug_assertions) {
+                    statics.refresh(body);
+                }
+                drop_dead_reads(body, &dead, &mut |b, root| {
+                    let ty = match root {
+                        hd_tir::ir::PlaceRoot::Local(l) => b.local_ty.get(l.idx()).copied(),
+                        hd_tir::ir::PlaceRoot::Value(v) => b.value_ty(v.0),
+                        _ => None,
+                    };
+                    ty.is_some_and(|t| {
+                        matches!(self.pool().get(t), TyData::Ref { counted: false, .. })
+                            || !self.counted_value(t)
+                    }) || statics.built_once(b, root)
+                });
             }
         }
         if used.is_empty() {
@@ -3475,7 +3488,7 @@ impl dyn InlineEnv + '_ {
     ) -> u64 {
         let built =
             hd_tir::own::promote::arg_mask(hd_tir::inline::arguments(body, call), |_, arg| {
-                statics.built_once(body, arg)
+                statics.built_once(body, hd_tir::ir::PlaceRoot::Value(Ref(arg)))
             });
         self.uncounted_lends(body, call) | built
     }
@@ -3838,9 +3851,19 @@ thread_local! {
 /// do, into an empty block. The reference is LLVM's dead-code
 /// elimination of a load with no use (`isInstructionTriviallyDead`).
 ///
+/// Unlike `crate::dead::run`, it needs no `drops` rule: each read it
+/// deletes has a root that `crate::static_data::Statics` resolved, an
+/// uncounted reference or a built-once record that lives as long as
+/// the program, so deleting a last use moves no drop (#3279). In a
+/// debug build `ends_nothing` checks that of each deleted read's root.
+///
 /// cost: one pass counting each value's uses, then a worklist in which
 /// each row enters once.
-fn drop_dead_reads(body: &mut Body, words: &[u32]) {
+fn drop_dead_reads(
+    body: &mut Body,
+    words: &[u32],
+    ends_nothing: &mut dyn FnMut(&Body, hd_tir::ir::PlaceRoot) -> bool,
+) {
     use hd_tir::ir::{Word, slots};
     let n = body.len();
     #[cfg(test)]
@@ -3871,6 +3894,13 @@ fn drop_dead_reads(body: &mut Body, words: &[u32]) {
         if gone[i] || uses[i] != 0 || !pure(body, i) {
             continue;
         }
+        debug_assert!(
+            body.tags[i] != Tag::Read
+                || body
+                    .decode_place(body.data[i][0])
+                    .is_some_and(|p| ends_nothing(body, p.root)),
+            "#3279: a deleted read's root may hold a Drop value whose drop it moves"
+        );
         gone[i] = true;
         slots(body, i, |_, v, w| {
             if matches!(w, Word::Value(_))
@@ -5392,7 +5422,7 @@ mod tests {
     fn dropped(width: usize, depth: usize) -> (usize, usize) {
         let (mut body, words) = dead_chains(width, depth);
         super::DEAD_WORK.with(|w| w.set(0));
-        super::drop_dead_reads(&mut body, &words);
+        super::drop_dead_reads(&mut body, &words, &mut |_, _| true);
         let work = super::DEAD_WORK.with(std::cell::Cell::get);
         let left = body
             .tags
@@ -5407,7 +5437,7 @@ mod tests {
         assert_eq!(dropped(3, 4).0, 0);
         // A read no word names stays, with its operands.
         let (mut body, words) = dead_chains(1, 2);
-        super::drop_dead_reads(&mut body, &words[..0]);
+        super::drop_dead_reads(&mut body, &words[..0], &mut |_, _| true);
         assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Coerce).count(), 2);
     }
 
