@@ -5857,10 +5857,21 @@ impl Ck<'_, '_> {
 
     /// Whether `bare` has a method `candidate` here, tried and rolled back.
     pub(crate) fn method_applies(&mut self, bare: Ty, candidate: &str) -> bool {
+        self.applicable_method(bare, candidate).is_some()
+    }
+
+    /// The method a call of `candidate` on a receiver of type `bare`
+    /// resolves to, as [`Self::method_applies`] tests it: the inherent
+    /// method, else the declaration in the trait of the first impl or
+    /// bound that offers it; [`DefId::NONE`] when it applies but names
+    /// no one method (an ambiguous call). `None` when it does not apply.
+    pub(crate) fn applicable_method(&mut self, bare: Ty, candidate: &str) -> Option<DefId> {
         let checkpoint = self.checkpoint();
         let memo = std::mem::take(&mut self.memo);
         let fuel = std::mem::replace(&mut self.fuel, hd_base::Fuel::new(4096));
-        let inherent = self.find_inherent(bare, candidate).is_some();
+        let inherent = self
+            .find_inherent(bare, candidate)
+            .map(|(method, _, _)| method);
         let sym = self.cx.names.syms.intern(candidate);
         let traits = self
             .available_traits(sym)
@@ -5877,12 +5888,36 @@ impl Ck<'_, '_> {
                 | TyData::Assoc { .. }
                 | TyData::TraitValue { .. }
         );
-        let applicable = inherent
-            || if own_traits {
-                matches!(self.resolve_method(bare, candidate), Ok(Some(_)))
+        let applicable = inherent.or_else(|| {
+            if own_traits {
+                // Every hit applies; an ambiguous one names no method.
+                match self.resolve_method(bare, candidate) {
+                    Ok(Some(
+                        Hit::Inherent { method, .. }
+                        | Hit::Trait { method, .. }
+                        | Hit::Choice { method, .. },
+                    )) => Some(method),
+                    Ok(Some(_)) => Some(DefId::NONE),
+                    _ => None,
+                }
             } else {
-                matches!(self.solve_goal(&Goal::Methods { receiver: bare, name: sym, traits }), Ok(Answer::Candidates(c)) if !c.is_empty())
-            };
+                match self.solve_goal(&Goal::Methods {
+                    receiver: bare,
+                    name: sym,
+                    traits,
+                }) {
+                    Ok(Answer::Candidates(c)) => c.first().map(|c| {
+                        self.cx
+                            .impl_table(c.row.module)
+                            .map_or(DefId::NONE, |table| {
+                                let owner = table.trait_[c.row.row as usize];
+                                self.cx.names.member(owner, PathKind::Member, candidate)
+                            })
+                    }),
+                    _ => None,
+                }
+            }
+        });
         self.rollback(checkpoint);
         self.memo = memo;
         self.fuel = fuel;

@@ -208,10 +208,22 @@ impl Session {
         files: &[(String, String)],
         file: &str,
         at: (u32, u32),
-    ) -> Result<Vec<hd_lsp::types::CompletionItem>, String> {
+    ) -> Result<Vec<hd_lsp::handlers::completion::Offered>, String> {
         let answer = self.lsp.complete(&self.std, &self.store, files, file, at);
         self.tidy_store();
         answer
+    }
+
+    /// The documentation of the item labelled `label` that the last
+    /// completion offered with `key`, as `hd lsp`'s `completionItem/resolve`
+    /// gives it: the Markdown its hover shows, or `None`.
+    #[must_use]
+    pub fn resolve(
+        &self,
+        label: &str,
+        key: &hd_lsp::handlers::completion::ItemKey,
+    ) -> Option<String> {
+        self.lsp.resolve(label, key)
     }
 
     /// Compiles `files`, each a playground path (`src/main.hd`) and its

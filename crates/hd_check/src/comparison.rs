@@ -98,6 +98,9 @@ pub struct Member {
     pub method: bool,
     /// A field's type, as diagnostics print it; empty for a method.
     pub detail: String,
+    /// The field, or the method a call on the receiver resolves to: an
+    /// inherent method, else its trait's declaration of it.
+    pub def: Option<hd_base::DefId>,
 }
 
 /// Ephemeral observations requested by tooling, never cached with checked bodies.

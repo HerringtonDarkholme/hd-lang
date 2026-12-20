@@ -29,13 +29,13 @@ there are no code actions.
 | `hd_lsp/src/capabilities.rs` | the `initialize` result and position encoding choice | done, grows per part |
 | `hd_lsp/src/handlers/hover.rs` | hover: the reference, then `hd_doc::entry_at` at its declaration | done |
 | `hd_lsp/src/handlers/definition.rs` | definition: the reference's declaration | done |
-| `hd_lsp/src/handlers/completion.rs` | completion: candidates to items | done |
+| `hd_lsp/src/handlers/completion.rs` | completion: candidates to items with their `ItemKey`s; resolve: a key's declaration through `hover::entry_markdown` | done |
 | `hd_lsp/src/handlers/references.rs` | references: the uses to locations, `includeDeclaration` applied | done |
 | `hd_lsp/src/handlers/formatting.rs` | formatting through `hd_fmt::format` | 4 |
 | `hd_lsp/src/handlers/diagnostics.rs` | `publishDiagnostics`, optional | 5 |
 | `hd_command/src/lsp_cmd.rs` | `hd lsp`: the tower-lsp-server transport and `DiskProjects` | done |
 | `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's Tab completion | done |
-| `hd_web/src/lsp.rs` | `Worker`: the playground editor's hover and completion over `WebProjects`, asked through the wire's goals 8 and 9 | done |
+| `hd_web/src/lsp.rs` | `Worker`: the playground editor's hover and completion over `WebProjects`, asked through the wire's goals 8 to 10 | done |
 | `website/playground/src/lsp-host.ts` | the compiler worker's hover and completion requests, for the editor | done |
 | `hd_driver/src/ide.rs` | the driver's query: `Query`, `Ask`, `Reference`, `Run::reference`, `Candidate`, `Run::completion`, `Run::uses` | done |
 | `hd_doc/src/entry.rs` | `hd_doc::entry_at`: the signature and doc of the declaration at an offset | done |
@@ -122,6 +122,23 @@ there are no code actions.
   name. The run reports nothing, and a module that does not parse is
   never cached. Cost: none for a module that parses; the parser copies
   its layout cursor once per `.` whose next token starts a line.
+- **Completion docs, resolved lazily.** Each item an item, method or
+  field offers carries an `ItemKey`, its declaration as rust-analyzer's
+  resolve data names its item. The key holds the completion list's
+  number, an output file, the declaration's anchor (declaration, member,
+  token, count), and whether the item is a field of it. The driver reads
+  the anchor from the unit's interface, or from the queried module's one
+  lowering for a private item, so a candidate's key parses nothing: a
+  hash lookup per candidate. A probed method's declaration is the
+  method its lookup resolves to, an inherent one or its trait's. The
+  `Server` keeps the last list's number and its run's texts (an `Arc`
+  per file). `completionItem/resolve` finds the declaration in that text
+  (`ide::declaration_offset`, one parse) and renders the hover's entry
+  for it (`hd_doc::entry_at`, one parse; `hover::entry_markdown`), with
+  no analysis. A key from an earlier list resolves nothing. The core
+  holds the key typed. `hd lsp` writes it as the item's JSON `data`, and
+  the wire as seven numbers, so no JSON library enters the compiler
+  wasm.
 - **Handler.** A pure function over what the run found and the texts.
 - **Response.** Protocol types from `ls_types`, which a transport
   serializes.
@@ -154,7 +171,9 @@ there are no code actions.
   open document, with the request's text. The `Server` is called with
   typed params, not JSON-RPC text: the protocol's JSON would add 113 KB
   to the compiler's 3 MB gzip cap. A hover waits behind a compile
-  instead of stopping one. Completion is goal 9, over the same `Worker`.
+  instead of stopping one. Completion is goal 9, over the same `Worker`,
+  and resolve goal 10: an item's label and the seven numbers of its key,
+  which CodeMirror's `info` asks for when the item is selected.
 - **REPL.** `ReplAnalysis` keeps one `Session`, the package's sources,
   the kept inputs' texts and a copy of the REPL's `hd_driver::Session`
   without its linking ABI. Tab analyzes the line being edited as the

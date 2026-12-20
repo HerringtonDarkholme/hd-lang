@@ -12,7 +12,7 @@ import { COMPILER_WASM } from "../../../host/web-build.ts";
 import { readCompilerStd } from "../../src/std-assets.ts";
 import { instantiateCompiler } from "../src/compiler-host.ts";
 import type { CompilerExports } from "../src/compiler-wire.ts";
-import { answer } from "../src/lsp-host.ts";
+import { answer, resolved } from "../src/lsp-host.ts";
 
 let compiler: Promise<CompilerExports>;
 
@@ -78,10 +78,28 @@ test("a completion answers the names in scope, a declared function among them", 
   const got = await ask("complete", { "src/main.hd": MAIN }, 5, 14);
   assert.equal(got.kind, "complete");
   const items = got.kind === "complete" ? got.items : [];
+  const area = items.find((item) => item.label === "area");
   assert.deepEqual(
-    items.find((item) => item.label === "area"),
-    { label: "area", kind: "item", detail: null },
+    { ...area, key: undefined },
+    { label: "area", kind: "item", detail: null, key: undefined },
   );
+  assert.equal(area?.key?.length, 7);
+});
+
+test("resolving an offered item answers what its hover shows", async () => {
+  const got = await ask("complete", { "src/main.hd": MAIN }, 5, 14);
+  const area = got.kind === "complete" ? got.items.find((item) => item.label === "area") : null;
+  const doc = await resolved(compiler, {
+    kind: "resolve",
+    id: 2,
+    label: "area",
+    key: area?.key ?? [],
+  });
+  assert.deepEqual(doc, {
+    kind: "resolve",
+    id: 2,
+    markdown: "```hd\nfn area(side: i64) -> i64\n```\n\nThe area of a square.",
+  });
 });
 
 test("`.` inside a delimiter left open at the end completes its receiver's members", async () => {
@@ -104,7 +122,11 @@ test("`.` inside a delimiter left open at the end completes its receiver's membe
     const source = [...head, last].join("\n");
     const got = await ask("complete", { "src/main.hd": source }, head.length, last.length);
     assert.deepEqual(
-      got.kind === "complete" ? got.items : [],
+      (got.kind === "complete" ? got.items : []).map(({ label, kind, detail }) => ({
+        label,
+        kind,
+        detail,
+      })),
       [{ label: "x", kind: "field", detail: "i64" }],
       last,
     );

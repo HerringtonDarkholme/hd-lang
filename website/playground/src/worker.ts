@@ -15,7 +15,13 @@
 
 import type { Project } from "./project.ts";
 import type { RunMode, RunResult, WatResult } from "./runner.ts";
-import { answer, type PositionMessage, type PositionRequest } from "./lsp-host.ts";
+import {
+  answer,
+  resolved,
+  type PositionMessage,
+  type PositionRequest,
+  type ResolveRequest,
+} from "./lsp-host.ts";
 import { createReplHost, type ReplMessage, type ReplRequest } from "./repl-host.ts";
 import { createRustRunner, type CompiledRun } from "./rust-runner.ts";
 
@@ -29,6 +35,7 @@ export type WorkerRequest =
   /** The WAT of the module `project` compiles to; replies `wat`. */
   | { readonly kind: "wat"; readonly id: number; readonly project: Project }
   | PositionRequest
+  | ResolveRequest
   | ReplRequest;
 
 export type WorkerMessage =
@@ -88,6 +95,8 @@ scope.onmessage = async ({ data: request }) => {
     }
   } else if (request.kind === "hover" || request.kind === "complete") {
     scope.postMessage(await answer(rust.compiler, request));
+  } else if (request.kind === "resolve") {
+    scope.postMessage(await resolved(rust.compiler, request));
   } else if (request.kind === "wat") {
     const result = await rust.watProject(request.project, () =>
       scope.postMessage({ kind: "wat-loading", id: request.id }),
