@@ -583,9 +583,9 @@ reads: `&p` and `&mut p` (a `Ref`), and `*r = v` and other writes (a
 `Store`).
 
 The checker's mark is where the passes start, not their answer. They
-rewrite read modes in this order (`crates/hd_tir/src/own.rs:1355–1409`):
+rewrite read modes in this order (`hd_tir::own::run`):
 
-1. `copy_borrows` (`own.rs:1212`): a `borrow` of a value the instance
+1. `copy_borrows` (`crates/hd_tir/src/own.rs`): a `borrow` of a value the instance
    copies becomes `copy`.
 2. `own/lent_moves.rs`: a `borrow` of a local's or an owned value's
    place that no path touches again becomes `move`.
@@ -785,11 +785,10 @@ Owner direction: "push TIR to the end, this is what swift is
 doing". A backend lowers TIR knowing no hd rule; the test for each
 statement is that an LLVM backend could lower it as written.
 
-- **Phases** (`hd_tir::ir::Phase`, `crates/hd_tir/src/ir.rs:1250`).
-  `Checked` is the form the ownership passes take: the checker's output,
-  which may name type parameters, and an instance body
-  (`hd_mono::instantiate`) keeps it. `Elaborated` is a body after its
-  last lowering (`own::elaborate`, `crates/hd_tir/src/own/elaborate.rs:801`):
+- **Phases** (`hd_tir::ir::Phase`). `Checked` is the form the
+  ownership passes take: the checker's output, which may name type
+  parameters, and an instance body (`hd_mono::instantiate`) keeps it.
+  `Elaborated` is a body after its last lowering (`own::elaborate`):
   what a backend emits. `Lowered` is a body built already lowered, a
   per-type count shim (`hd_layout::shims`), on which no ownership pass
   runs.

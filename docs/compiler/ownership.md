@@ -50,9 +50,9 @@ passes write every retain, release and loan as a TIR statement with a
 reason, and a checked build verifies each reason. The emitter lowers
 those statements as written. It still reads each read's `ReadMode` and
 decides two things: whether a consumed value's count moves into its one
-consumer (`take_from`, `crates/hd_wasm/src/emit/count.rs:936`), and
+consumer (`take_from` in `crates/hd_wasm/src/emit/count.rs`), and
 whether an exit's `Drop` of a local releases anything
-(`release_exit`, `count.rs:815`).
+(`release_exit` in `count.rs`).
 
 The reasons are `hd_tir/src/own/reason.rs`, and the checked build's
 verifier is `verify_owned`. Pointer loans are `LoanBegin` and `LoanClose`
@@ -113,7 +113,7 @@ check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
 Each stage is a TIR-to-TIR pass; there is no second IR. The ownership
 passes are in `crates/hd_tir/src/own/` (`values.rs` and `storage.rs`
 for the first two). `hd_opt::prove` and `hd_opt::select` run on the
-owned body (`crates/hd_driver/src/own.rs:2382–2387`) and only remove or
+owned body (`own_passes` in `crates/hd_driver/src/own.rs`) and only remove or
 move counts; a checked build compares the counts before and after them.
 
 **Values.** A local is a value when no `Ref` of it survives inlining, no
