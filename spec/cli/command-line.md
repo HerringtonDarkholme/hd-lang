@@ -1254,22 +1254,24 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 3. r[cli.doc.local.workspace] In workspace mode, `hd doc` without `--std` needs `-p NAME`, by [Selecting Members](#selecting-members), to select one member. Without it, `hd doc` is an error.
 4. r[cli.doc.check] `hd doc` checks the package as `hd check` does. When that reports an error, `hd doc` writes and prints no documentation.
 5. r[cli.doc.markdown] The text of a documentation comment is Markdown, as CommonMark defines it.
-6. r[cli.doc.include] A package or dependency documentation-comment line whose whole text is `@include("PATH")` is replaced by the contents of the file at PATH.
-7. r[cli.doc.include.readers] Package and dependency documentation rendering, named lookup, agent indexes, summaries, links and doc-test collection use the expanded text.
-8. r[cli.doc.include.path] PATH is relative to the package root and must remain inside it, including through symbolic links. Error: `doc-include`.
+6. r[cli.doc.include] A documentation-comment line of a package, a dependency or the standard library whose whole text is `@include("PATH")` is replaced by the contents of the file at PATH.
+7. r[cli.doc.include.readers] Documentation rendering, named lookup, agent indexes, summaries, links and doc-test collection use the expanded text, for a package, a dependency and the standard library alike.
+8. r[cli.doc.include.path] PATH is relative to the package root, or in the standard library to its root, and must remain inside it, including through symbolic links. Error: `doc-include`.
 9. r[cli.doc.include.read] A missing or unreadable included file is an error of `hd doc` and `hd test`. Error: `doc-include`.
 10. r[cli.doc.include.span] An include error names the source file and span of the originating documentation-comment line.
 11. r[cli.doc.include.nested] An included file's own `@include` lines remain text and are not expanded.
 12. r[cli.doc.include.metadata] The `doc` string of `Member` or `VariantInfo` keeps each include line as written, by [Documentation Comments](../lang/01-lexical-structure.md#r-lex.doc.field).
 13. r[cli.doc.include.update] `hd test --update` rewrites included snapshots at their Markdown lines and indentation, leaving the include directive unchanged.
-14. r[cli.doc.public-modules] A package's public pages cover the library root and the modules visible outside the package under [module visibility](../lang/10-modules.md#r-module.vis.parent). Each parent must publicly re-export the next child on the path. The pages document each `pub` item and its `pub` members as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
-15. r[cli.doc.private-modules] `--private` also documents the package's hidden modules, private items and private members. It applies to the package only, and to `hd doc NAME` as to the pages.
-16. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
-17. r[cli.doc.reexport.link] A module lists each re-export whose declaration has a page under the item's kind, with its public name, a link and the declaration's [summary](#r-cli.doc.summary). A target without source appears under Re-exports as code with its path.
-18. r[cli.doc.reexport.inline] An item re-exported from a module of the package without a page has one full entry under its public name on the re-exporting page. It has the declaration's signature, documentation, members and implementations. Links to the item and its members use that page's anchors. When several public paths reach the same [declaration](../lang/10-modules.md#r-module.pub-use.identity), the first re-export in breadth-first order from the root, in source order at each module, holds the entry. The others link to it.
+14. r[cli.doc.include.std] The standard library ships each file its documentation includes, listed in its manifest beside its sources. Building `hd` fails when a standard library include does not resolve. An installed included file that does not match the manifest is an installation error.
+15. r[cli.doc.public-modules] A package's public pages cover the library root and the modules visible outside the package under [module visibility](../lang/10-modules.md#r-module.vis.parent). Each parent must publicly re-export the next child on the path. The pages document each `pub` item and its `pub` members as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
+16. r[cli.doc.private-modules] `--private` also documents the package's hidden modules, private items and private members. It applies to the package only, and to `hd doc NAME` as to the pages.
+17. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
+18. r[cli.doc.reexport.link] A module lists each re-export whose declaration has a page under the item's kind, with its public name, a link and the declaration's [summary](#r-cli.doc.summary). A target without source appears under Re-exports as code with its path.
+19. r[cli.doc.reexport.inline] An item re-exported from a module of the package without a page has one full entry under its public name on the re-exporting page. It has the declaration's signature, documentation, members and implementations. Links to the item and its members use that page's anchors. When several public paths reach the same [declaration](../lang/10-modules.md#r-module.pub-use.identity), the first re-export in breadth-first order from the root, in source order at each module, holds the entry. The others link to it.
 
 For example, `## @include("docs/cart-guide.md")` includes a package's cart guide.
 `## @include("../outside.md")` is invalid. Error: `doc-include`.
+In the standard library, `## @include("option.md")` in `option.hd` includes `option.md` beside it.
 
 > **Why:** A shared Markdown file can document an API and supply its runnable examples without copying the text into source comments.
 

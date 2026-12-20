@@ -147,6 +147,7 @@ fn std_pages_match_external_imports() {
         deps: &[],
         std: &[],
         documentation: None,
+        std_documentation: None,
     });
     assert!(docs.export_errors.is_empty(), "{:?}", docs.export_errors);
     let mut src = MemorySources::default();
@@ -219,6 +220,7 @@ fn site(private: bool) -> Vec<DocFile> {
         deps: &[],
         std: &std,
         documentation: None,
+        std_documentation: None,
     })
     .files
 }
@@ -365,6 +367,7 @@ fn name(private: bool, name: &str) -> Result<String, Vec<String>> {
             deps: &[],
             std: &std,
             documentation: None,
+            std_documentation: None,
         },
         name,
     )
@@ -541,6 +544,7 @@ fn link_files(private: bool) -> super::Rendered {
         deps: &[],
         std: &std,
         documentation: None,
+        std_documentation: None,
     })
 }
 
@@ -695,6 +699,7 @@ fn reexport_index(modules: &[Module<'_>], check: impl FnOnce(&crate::exports::Ex
         deps: &[("json".to_owned(), "json".to_owned())],
         std: &std,
         documentation: None,
+        std_documentation: None,
     };
     check(&crate::exports::Exports::new(&p));
 }
@@ -872,6 +877,7 @@ fn links_and_pages_follow_reexports() {
         deps: &[],
         std: &std,
         documentation: None,
+        std_documentation: None,
     });
     let pkg = file(&out.files, "pkg.md");
     assert_eq!(pkg.matches("## `Thing`").count(), 1);
@@ -1014,6 +1020,7 @@ fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> 
         deps: &[],
         std: &[],
         documentation: None,
+        std_documentation: None,
     })
     .files;
     let md = file(&files, "index.md");
