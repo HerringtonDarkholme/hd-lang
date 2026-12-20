@@ -5583,6 +5583,32 @@ impl Drop for OwnWork {
     }
 }
 
+/// This thread owns one component until dropped, panic or not: `OWNING`
+/// is set and the enclosing component's `ASSUME` is set aside, then both
+/// are put back. A component owned inside another, by a nested walk on
+/// this thread, so leaves the outer recursive component's assumptions in
+/// place for its remaining members. Cost: two moves of the map.
+struct Owning {
+    outer: bool,
+    assumed: HashMap<Node, u64>,
+}
+
+impl Owning {
+    fn enter() -> Self {
+        Self {
+            outer: OWNING.replace(true),
+            assumed: ASSUME.take(),
+        }
+    }
+}
+
+impl Drop for Owning {
+    fn drop(&mut self) {
+        OWNING.set(self.outer);
+        ASSUME.set(std::mem::take(&mut self.assumed));
+    }
+}
+
 /// One thread's copies of answers the run memoizes behind a mutex, and
 /// the run they are of (`Run::layout_key`): a warm read takes no lock, so
 /// the threads that own components do not queue on the run's tables
@@ -6676,7 +6702,7 @@ impl Run<'_> {
         let Some((members, recursive, bodies)) = lock(c).take() else {
             return;
         };
-        let outer = OWNING.replace(true);
+        let _owning = Owning::enter();
         let _work = OwnWork::enter();
         // Release: the component from the store while every summary its
         // passes read answers the same (`reuse`).
@@ -6688,7 +6714,6 @@ impl Run<'_> {
             for (m, body, hash, named) in stored {
                 self.keep_owned(p, m, body, hash, named);
             }
-            OWNING.set(outer);
             return;
         }
         // The passes run: each stored inlined body is decoded now.
@@ -6738,9 +6763,7 @@ impl Run<'_> {
                     keep_wire(p, body, None, named);
                 }
             }
-            ASSUME.with_borrow_mut(HashMap::clear);
         });
-        OWNING.set(outer);
     }
 }
 
