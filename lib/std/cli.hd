@@ -811,7 +811,24 @@ impl Debug for ArgKind:
 ## reads a list in a test. Use [`short`] and [`positional`] annotations on fields to
 ## choose their form. For a one-off, use [`ArgParser`] directly.
 ##
+## # Examples
 ##
+## ```hd
+## use std.cli.{Cli, positional, short}
+##
+## @derive(Cli, Debug, Eq)
+## struct Compress:
+##     @positional
+##     input: string
+##     @short('l')
+##     level: u8 = 6
+##     @short('v')
+##     verbose: bool
+##
+## assert_equal(Compress::parse(["notes.txt", "-l", "9", "-v"]), .Ok(Compress { input: "notes.txt", level: 9, verbose: true }))
+## assert_equal(Compress::parse(["notes.txt"]).unwrap().level, 6)
+## assert(Compress::parse([]).is_err())
+## ```
 pub trait Cli:
     fn declare(parser: *mut ArgParser, arg: Arg) -> void
     fn read(parsed: Parsed, arg: Arg) -> Result[Self, CliError]
@@ -840,7 +857,19 @@ pub struct Short[F < Cli]:
 ##
 ## Use it as a field annotation on a type that derives [`Cli`].
 ##
+## # Examples
 ##
+## ```hd
+## use std.cli.{Cli, short}
+##
+## @derive(Cli)
+## struct Compress:
+##     @short('l')
+##     level: u8 = 6
+##
+## assert_equal(Compress::parse(["-l", "1"]).unwrap().level, 1)
+## assert_equal(Compress::parse(["--level", "2"]).unwrap().level, 2)
+## ```
 pub fn short[F < Cli](letter: char) -> Short[F]:
     Short::[F] { letter: letter }
 
@@ -852,7 +881,19 @@ pub struct Positional[F < Cli]: pass
 ##
 ## Use it as a field annotation on a type that derives [`Cli`].
 ##
+## # Examples
 ##
+## ```hd
+## use std.cli.{Cli, positional}
+##
+## @derive(Cli)
+## struct Show:
+##     @positional
+##     file: string
+##
+## assert_equal(Show::parse(["notes.txt"]).unwrap().file, "notes.txt")
+## assert(Show::parse(["--file", "notes.txt"]).is_err())
+## ```
 pub fn positional[F < Cli]() -> Positional[F]:
     Positional::[F] {}
 

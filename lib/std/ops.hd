@@ -803,6 +803,28 @@ impl Add[string] for string:
 ## assert_equal(name, "")
 ## assert(items.is_empty())
 ## ```
+##
+## Derived, a field's default is its declared value, and an enum's is its `@default` variant:
+##
+## ```hd
+## use std.ops.{Default, default}
+##
+## @derive(Default, Debug, Eq)
+## struct Config:
+##     host: string
+##     port: u16 = 8080
+##     verbose: bool
+##
+## @derive(Default, Debug, Eq)
+## enum Level:
+##     Quiet
+##     @default
+##     Normal
+##     Loud
+##
+## assert_equal(Config::default(), Config { host: "", port: 8080, verbose: false })
+## assert_equal(Level::default(), Level.Normal)
+## ```
 pub trait Default:
     fn default() -> Self
 
@@ -921,6 +943,21 @@ impl[T] Default for T by Structure:
 pub struct DefaultVariant: pass
 
 ## The marker function of `@default`: it attaches a [`DefaultVariant`] fact to the variant.
+##
+## # Examples
+##
+## ```hd
+## use std.ops.{Default, default}
+##
+## @derive(Default, Debug, Eq)
+## enum Level:
+##     Quiet
+##     @default
+##     Normal
+##     Loud
+##
+## assert_equal(Level::default(), Level.Normal)
+## ```
 pub fn default() -> DefaultVariant:
     DefaultVariant {}
 
