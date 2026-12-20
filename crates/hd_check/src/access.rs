@@ -76,10 +76,10 @@ impl Ck<'_, '_> {
     /// (`req.mut.trait-changing`, `trait.dyn.ref.member.mut`).
     pub(crate) fn changes_receiver(&self, sig: &hd_resolve::FnSig) -> bool {
         sig.mut_self
-            || sig.params.first().is_some_and(|(s, st)| {
-                self.cx.names.text(*s) == "self"
-                    && matches!(self.pool().get(*st), TyData::Ref { mutable: true, .. })
-            })
+            || sig.receiver
+                && sig.params.first().is_some_and(|(_, st)| {
+                    matches!(self.pool().get(*st), TyData::Ref { mutable: true, .. })
+                })
     }
 
     /// Whether `got` converts to `want` by permission alone, once the two
@@ -238,13 +238,13 @@ pub(crate) fn trait_is_mutable(cx: &crate::BodyCx<'_>, tr: hd_base::DefId) -> bo
                     .iter()
                     .any(|(_, m)| {
                         cx.lookup.item(*m).and_then(|i| i.sig()).is_some_and(|sig| {
-                            sig.params.first().is_some_and(|(s, st)| {
-                                cx.names.text(*s) == "self"
-                                    && matches!(
+                            sig.receiver
+                                && sig.params.first().is_some_and(|(_, st)| {
+                                    matches!(
                                         cx.names.pool.get(*st),
                                         TyData::Ref { mutable: true, .. }
                                     )
-                            })
+                                })
                         })
                     })
                     .then_some(())

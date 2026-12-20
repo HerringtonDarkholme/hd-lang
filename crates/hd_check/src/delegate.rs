@@ -268,14 +268,14 @@ impl Forwarder {
             base: self.part,
         });
         let result_conversion = if let Some(conv) = conv {
-            for (index, (&(l, t), &(name, want))) in params.iter().zip(&tsig.params).enumerate() {
+            for (index, (&(l, t), &(_, want))) in params.iter().zip(&tsig.params).enumerate() {
                 let want = ck.normalize_deep(inst(want))?;
                 // `&self`, `&mut self` and a `&Self` parameter, as `Eq.eq`'s
                 // `other`, are reference positions, not an arbitrary
                 // reference that contains `Self`. Newtypes erase to their
                 // bases, so the local reference keeps the same
                 // representation and access when it crosses the call.
-                let receiver = index == 0 && ck.cx.names.text(name) == "self";
+                let receiver = index == 0 && tsig.receiver;
                 if (receiver || ck.ref_of(t).is_some_and(|(_, m)| !m))
                     && conv.local_receiver(&ck, t, want)
                 {

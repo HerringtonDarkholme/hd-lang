@@ -6050,10 +6050,10 @@ impl Ck<'_, '_> {
         self.memo = memo;
         self.fuel = fuel;
         let sig = self.declared_sig(method?)?;
-        let (receiver, rest) = sig.params.split_first()?;
-        if self.cx.names.text(receiver.0) != "self" {
+        if !sig.receiver {
             return None;
         }
+        let (_, rest) = sig.params.split_first()?;
         // A defaulted parameter, and a rest parameter, take no argument.
         let optional = sig.defaults.iter().skip(1).filter(|&&d| d).count();
         let required = rest
@@ -7135,10 +7135,7 @@ impl Ck<'_, '_> {
                 };
                 let params: Vec<(Symbol, Ty)> =
                     sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
-                let has_self = sig
-                    .params
-                    .first()
-                    .is_some_and(|p| self.cx.names.text(p.0) == "self");
+                let has_self = sig.receiver;
                 if !has_self {
                     let msg = format!("`{name}` is an associated function, not a method");
                     self.err(Code::UnknownMethod, n, &msg);
@@ -7293,9 +7290,7 @@ impl Ck<'_, '_> {
                     self.err(Code::DynMemberUnavailable, n, &message);
                     return Ok((Ref(NONE), Ty::POISON));
                 }
-                if let Some(&(s, _)) = sig.params.first()
-                    && self.cx.names.text(s) == "self"
-                {
+                if sig.receiver {
                     if choice.0 == ChoiceKind::TraitValue
                         && self.names_self_beyond_receiver(method, trait_, sig)
                     {
@@ -7380,10 +7375,7 @@ impl Ck<'_, '_> {
     fn names_self_beyond_receiver(&self, method: DefId, trait_: DefId, sig: &FnSig) -> bool {
         let pool = self.pool();
         let (ret, row) = self.result_row(method, sig.ret, sig.row);
-        let has_receiver = sig
-            .params
-            .first()
-            .is_some_and(|p| self.cx.names.text(p.0) == "self");
+        let has_receiver = sig.receiver;
         let remaining = sig.params.iter().skip(usize::from(has_receiver));
         let tys = remaining
             .map(|p| p.1)
@@ -7431,7 +7423,7 @@ impl Ck<'_, '_> {
         };
         let params: Vec<(Symbol, Ty)> = sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
         let wants = fn_bound_formals(self, method, &sig, &params, &inst);
-        let has_self = (sig.params.first()).is_some_and(|p| self.cx.names.text(p.0) == "self");
+        let has_self = sig.receiver;
         let skip = usize::from(has_self && has_recv);
         let fixed = params.len() - usize::from(sig.variadic);
         let named = args.named.iter().filter_map(|(name, e)| {
@@ -7498,10 +7490,7 @@ impl Ck<'_, '_> {
             with_assoc_args(pool, x, trait_, tl)
         };
         let params: Vec<(Symbol, Ty)> = sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
-        let has_self = sig
-            .params
-            .first()
-            .is_some_and(|p| self.cx.names.text(p.0) == "self");
+        let has_self = sig.receiver;
         let mut refs = Vec::new();
         let skip = match recv {
             Some((r, _)) if has_self => {

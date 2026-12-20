@@ -252,7 +252,7 @@ impl ItemCheck<'_, '_> {
                 return Ok(());
             };
             let parts = (sig.params.iter())
-                .filter(|(n, _)| self.cx.names.text(*n) != "self")
+                .skip(usize::from(sig.receiver))
                 .map(|&(_, t)| t)
                 .chain(pool.list_items(args).iter().copied());
             let mut not_wire = None;

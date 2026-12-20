@@ -2287,7 +2287,7 @@ fn c_table_of_items(
             .params
             .iter()
             .enumerate()
-            .filter(|(_, p)| names.text(p.0) != "self")
+            .skip(usize::from(sig.receiver))
             .map(|(k, p)| {
                 let row = hd_check::header::c_param(names, p.1, sig.suspends, span(k)).ok()?;
                 Some((names.text(p.0).to_owned(), row))
@@ -15919,7 +15919,7 @@ impl Env<'_> {
     fn trait_method_dispatches(&self, trait_: DefId, method: DefId) -> bool {
         self.p.items.get(method).is_none_or(|item| {
             item.intrinsic().is_none()
-                && self.takes_self(item)
+                && item.sig().is_some_and(|s| s.receiver)
                 && !self.names_self(item, trait_)
                 && item
                     .sig()
@@ -15927,20 +15927,12 @@ impl Env<'_> {
         })
     }
 
-    /// Whether a method has a `self` receiver; one without is an
-    /// associated function.
-    fn takes_self(&self, item: &Item) -> bool {
-        item.sig()
-            .and_then(|s| s.params.first())
-            .is_some_and(|(name, _)| self.run.syms.resolve(*name) == "self")
-    }
-
     /// Whether a method's signature names `Self` outside its receiver; such
     /// a method is unavailable on a trait value (trait.dyn.member.self).
     fn names_self(&self, item: &Item, trait_: DefId) -> bool {
         let Some(sig) = item.sig() else { return false };
         let pool = self.run.pool.types();
-        let has_receiver = self.takes_self(item);
+        let has_receiver = item.sig().is_some_and(|s| s.receiver);
         sig.params
             .iter()
             .skip(usize::from(has_receiver))
@@ -16130,7 +16122,7 @@ impl ProgramEnv for Env<'_> {
                 mutable,
                 counted: false,
                 ..
-            } if self.takes_self(item) => Some(mutable),
+            } if item.sig().is_some_and(|s| s.receiver) => Some(mutable),
             _ => None,
         }
     }
@@ -16852,7 +16844,7 @@ impl Declarations for Env<'_> {
         // A `&self` or `&mut self` method is available on a `dyn` value
         // (`trait.dyn.member.other-with-opaque`): a trait value meets its
         // trait's and supertraits' bounds whatever their receivers.
-        hd_resolve::declares_assoc_function(self.run.names().syms, |d| self.p.items.get(d), trait_)
+        hd_resolve::declares_assoc_function(|d| self.p.items.get(d), trait_)
     }
     fn is_local(&self, def: DefId) -> bool {
         self.run.names().is_local(def)

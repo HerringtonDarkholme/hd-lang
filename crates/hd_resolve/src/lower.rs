@@ -5154,6 +5154,7 @@ impl Lower<'_, '_, '_> {
         let mut params = Vec::new();
         let mut defaults = Vec::new();
         let mut variadic = false;
+        let mut receiver = false;
         let mut mut_self = false;
         let mut fn_lifetimes: Vec<Vec<u16>> = Vec::new();
         let mut crossing = Vec::new();
@@ -5179,6 +5180,7 @@ impl Lower<'_, '_, '_> {
             {
                 let toks = &self.src.parse.tokens;
                 if let Some(token) = p.direct_token(toks, TokenKind::KwSelfValue) {
+                    receiver |= i == 0;
                     let st = gn.self_ty.unwrap_or(Ty::POISON);
                     let pool = self.names.pool;
                     let mutable = p.direct_token(toks, TokenKind::KwMut).is_some();
@@ -5318,7 +5320,7 @@ impl Lower<'_, '_, '_> {
         if let Some(rn) = Src::type_child(f)
             && self.r.frozen.is_none()
         {
-            self.elided_source(rn, &params, ret, &lifetimes, written_paths);
+            self.elided_source(rn, (&params, receiver), ret, &lifetimes, written_paths);
         }
         let pool = self.names.pool.types();
         with_held(
@@ -5346,6 +5348,7 @@ impl Lower<'_, '_, '_> {
             row,
             suspends,
             variadic,
+            receiver,
             mut_self,
             lifetimes,
             fn_lifetimes,
@@ -5423,7 +5426,7 @@ impl Lower<'_, '_, '_> {
     fn elided_source(
         &mut self,
         rn: NodeRef<'_>,
-        params: &[(Symbol, Ty)],
+        (params, receiver): (&[(Symbol, Ty)], bool),
         ret: Ty,
         slots: &[u16],
         paths: usize,
@@ -5452,8 +5455,8 @@ impl Lower<'_, '_, '_> {
         for (i, &(name, t)) in params.iter().enumerate() {
             let n = pool.ref_slots(t);
             at += n;
-            if self.names.text(name) == "self" {
-                if i == 0 && matches!(pool.get(t), TyData::Ref { counted: false, .. }) {
+            if receiver && i == 0 {
+                if matches!(pool.get(t), TyData::Ref { counted: false, .. }) {
                     return;
                 }
                 continue;
@@ -7012,9 +7015,11 @@ impl Lower<'_, '_, '_> {
             let sig = match (g, arg) {
                 (Generated::Display, _) => {
                     FnSig::simple(vec![], vec![(self.sym("self"), self_ref)], Ty::STRING)
+                        .with_receiver()
                 }
                 (Generated::Error, _) => {
                     FnSig::simple(vec![], vec![(self.sym("self"), self_ref)], cause_ty)
+                        .with_receiver()
                 }
                 (Generated::From { .. }, a) => FnSig::simple(
                     vec![],
@@ -9893,7 +9898,7 @@ fn delegations(r: &Resolver<'_, '_>, modules: &mut [ModOut], index: &UnitItems) 
                 let Some(sig) = item(tm).and_then(|i| i.sig().cloned()) else {
                     continue;
                 };
-                if receivers_only && sig.params.first().is_none_or(|p| names.text(p.0) != "self") {
+                if receivers_only && !sig.receiver {
                     continue;
                 }
                 let def = names.member(it.def, PathKind::Member, names.text(name));
@@ -9933,6 +9938,7 @@ fn delegations(r: &Resolver<'_, '_>, modules: &mut [ModOut], index: &UnitItems) 
                     row: pool.subst_row(sig.row, &at),
                     suspends: sig.suspends,
                     variadic: sig.variadic,
+                    receiver: sig.receiver,
                     mut_self: sig.mut_self,
                     lifetimes: sig.lifetimes.clone(),
                     fn_lifetimes: sig.fn_lifetimes.clone(),

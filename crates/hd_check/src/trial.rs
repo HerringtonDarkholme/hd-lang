@@ -621,10 +621,7 @@ impl Ck<'_, '_> {
         let Some(sig) = self.declared_sig(method) else {
             return all();
         };
-        let has_self = sig
-            .params
-            .first()
-            .is_some_and(|p| self.cx.names.text(p.0) == "self");
+        let has_self = sig.receiver;
         let skip = usize::from(has_self && has_recv);
         let pool = self.pool();
         // The trait argument a declared type is, when it is one.

@@ -402,7 +402,7 @@ impl Ck<'_, '_> {
                 choice: None,
             },
         };
-        if self.has_self(&m)
+        if m.sig.receiver
             && let Some(want) = want
             && let TyData::Fn { params, .. } = pool.get(self.resolved(want))
             && let Some(&receiver) = pool.list_items(params).first()
@@ -579,14 +579,6 @@ impl Ck<'_, '_> {
     /// why at `n`, as a function reference would.
     pub(crate) fn has_member(&mut self, t: Ty, name: &str, n: NodeRef<'_>) -> StageResult<bool> {
         Ok(self.member_of(t, name, &[], n)?.is_some())
-    }
-
-    /// Whether the member takes `self`.
-    fn has_self(&self, m: &Member) -> bool {
-        m.sig
-            .params
-            .first()
-            .is_some_and(|p| self.cx.names.text(p.0) == "self")
     }
 
     /// The member's function type without its first `skip` parameters.
@@ -1036,7 +1028,7 @@ impl Ck<'_, '_> {
             self.err(Code::NotWritable, n, &message);
             return Ok(self.poison_value(n));
         }
-        let unavailable = !self.has_self(&m)
+        let unavailable = !m.sig.receiver
             || m.sig
                 .params
                 .iter()
@@ -1143,7 +1135,7 @@ impl Ck<'_, '_> {
             return Ok((Ref(NONE), Ty::POISON));
         };
         // `fn.ref.bound.associated`.
-        if !self.has_self(&m) {
+        if !m.sig.receiver {
             let msg = format!(
                 "`{name}` is an associated function; a bound reference names a method, so write `{}::{name}`",
                 self.show(self.resolved(rt))

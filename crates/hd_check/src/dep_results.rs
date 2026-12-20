@@ -163,7 +163,7 @@ impl DepSig {
     fn new(
         ls: &Layouts<'_>,
         params: &[(Symbol, Ty)],
-        is_self: impl Fn(Symbol) -> bool,
+        has_receiver: bool,
         ret: Ty,
         written: &[u16],
     ) -> DepSig {
@@ -197,19 +197,18 @@ impl DepSig {
                 (t, ids)
             })
             .collect();
-        let receiver = params
-            .first()
-            .is_some_and(|&(s, t)| is_self(s) && local_ref(pool, t).is_some_and(|(c, _)| !c));
+        let receiver = has_receiver
+            && params
+                .first()
+                .is_some_and(|&(_, t)| local_ref(pool, t).is_some_and(|(c, _)| !c));
         let elided = match ps.first() {
             Some((t, ids)) if receiver && !ref_ids_of(ls, *t, ids).is_empty() => {
                 Elided::Lifetime(ref_ids_of(ls, *t, ids)[0])
             }
             _ => one_id(
-                params
-                    .iter()
-                    .zip(&ps)
-                    .filter(|((s, _), _)| !is_self(*s))
-                    .flat_map(|(_, (t, ids))| ref_ids_of(ls, *t, ids)),
+                ps.iter()
+                    .skip(usize::from(has_receiver))
+                    .flat_map(|(t, ids)| ref_ids_of(ls, *t, ids)),
             ),
         };
         let held = hold_id(&ps);
@@ -2734,11 +2733,9 @@ impl Ck<'_, '_> {
         if pool.ref_slots(sig.ret) == 0 {
             return hd_types::FnDeps::NONE;
         }
-        let names = &self.cx.names;
-        let is_self = |s| names.text(s) == "self";
         let lifetimed = lifetimed(self.cx.lookup);
         let ls = &Layouts::new(pool, self.cx.names.known.suspend, &lifetimed);
-        DepSig::new(ls, &sig.params, is_self, sig.ret, &sig.lifetimes)
+        DepSig::new(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes)
             .with_paths(ls, &sig.paths)
             .to_fn(ls, skip)
     }
@@ -2756,17 +2753,15 @@ impl Ck<'_, '_> {
         impl_lifetime_count: usize,
     ) -> hd_types::FnDeps {
         let pool = self.pool();
-        let names = &self.cx.names;
-        let is_self = |s| names.text(s) == "self";
         let lifetimed = lifetimed(self.cx.lookup);
         let ls = &Layouts::new(pool, self.cx.names.known.suspend, &lifetimed);
-        let dep = DepSig::new(ls, &tsig.params, is_self, tsig.ret, &tsig.lifetimes);
+        let dep = DepSig::new(ls, &tsig.params, tsig.receiver, tsig.ret, &tsig.lifetimes);
         let dep = if pool.has_opaque(tsig.ret) && pool.ref_slots(tsig.ret) != 0 {
             dep.open(ls, sig.ret)
         } else {
             dep
         };
-        let impl_outs = DepSig::new(ls, &sig.params, is_self, sig.ret, &sig.lifetimes)
+        let impl_outs = DepSig::new(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes)
             .with_paths(ls, &sig.paths)
             .outs;
         let slots: Vec<u32> = trait_slots.iter().map(|&l| u32::from(l)).collect();
@@ -3182,7 +3177,7 @@ impl Ck<'_, '_> {
         // A callee of a type parameter is called as its `Fn` bound's
         // function type, and maps as that type does (#3094).
         let dep = if let Some(sig) = &sig {
-            self.with_wholes(ls, self.call_dep(ls, sig))
+            self.with_wholes(ls, Self::call_dep(ls, sig))
         } else {
             let callee = *b.ty.get(b.data[i][0] as usize)?;
             DepSig::of_fn(ls, callee)
@@ -3974,7 +3969,7 @@ impl Ck<'_, '_> {
             // `'static` (`fn.type.lifetime.input`).
             let def = b.record(b.data[i][0]).first().copied().map(DefId::from_raw);
             if let Some(sig) = def.and_then(|d| self.cx.lookup.item(d)?.sig()) {
-                let dep = self.call_dep(ls, sig);
+                let dep = Self::call_dep(ls, sig);
                 let ins = (dep.params.iter()).flat_map(|(t, ids)| ref_ids_of(ls, *t, ids));
                 for (k, l) in ins.enumerate().filter(|x| x.1 == STATIC) {
                     push(k, Var::Own(l));
@@ -4052,7 +4047,7 @@ impl Ck<'_, '_> {
                     }
                 }
                 Some(Spot::Field(at)) => {
-                    self.result_field_at(ls, (v, &self.call_dep(ls, sig)), &path, at, push);
+                    self.result_field_at(ls, (v, &Self::call_dep(ls, sig)), &path, at, push);
                 }
                 Some(Spot::ResultField { from, at, lo, ty }) => {
                     let rec = rec.and_then(|r| r.get(lo..)).unwrap_or(&[]);
@@ -4229,9 +4224,8 @@ impl Ck<'_, '_> {
     /// The map a call of the function or method `sig` passes and returns
     /// its arguments' origins by (`ref.dep.position`): the receiver's
     /// lifetime elides, and a result path takes its parameter's.
-    fn call_dep(&self, ls: &Layouts<'_>, sig: &hd_resolve::FnSig) -> DepSig {
-        let is_self = |s| self.cx.names.text(s) == "self";
-        DepSig::new(ls, &sig.params, is_self, sig.ret, &sig.lifetimes)
+    fn call_dep(ls: &Layouts<'_>, sig: &hd_resolve::FnSig) -> DepSig {
+        DepSig::new(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes)
             .with_paths(ls, &sig.paths)
             .with_crossing(ls, &sig.crossing)
     }
@@ -5252,14 +5246,13 @@ impl Ck<'_, '_> {
                 if let Some(f) = fun {
                     paths = self.own_paths(ls, &sig, f, &mut errs);
                 }
-                let names = &self.cx.names;
                 // A hidden result is checked against its opaque types'
                 // lifetimes (`types.opaque.borrows.body`).
                 opaque = pool.has_opaque(sig.ret);
                 let dep = DepSig::new(
                     ls,
                     &sig.params,
-                    |s| names.text(s) == "self",
+                    sig.receiver,
                     if opaque { sig.ret } else { ret },
                     &sig.lifetimes,
                 )
@@ -5276,11 +5269,9 @@ impl Ck<'_, '_> {
             .then(|| self.cx.lookup.item(body.item).and_then(|i| i.sig()))
             .flatten();
         let mine = declared.map(|sig| {
-            let names = &self.cx.names;
-            let is_self = |s| names.text(s) == "self";
             self.with_wholes(
                 ls,
-                DepSig::new(ls, &sig.params, is_self, Ty::VOID, &sig.lifetimes),
+                DepSig::new(ls, &sig.params, sig.receiver, Ty::VOID, &sig.lifetimes),
             )
         });
         let values = FnValues::new(body, mine.as_ref());
@@ -5640,13 +5631,12 @@ impl Ck<'_, '_> {
 
                 _ => None,
             };
-            let names = &self.cx.names;
             let params: Vec<(bool, Ty)> = match (method, b.tags[i]) {
                 (Some(def), _) => (self.sig_of(def).into_iter())
                     .flat_map(|s| {
-                        s.params
-                            .into_iter()
-                            .map(|p| (names.text(p.0) == "self", p.1))
+                        let receiver = s.receiver;
+                        (s.params.into_iter().enumerate())
+                            .map(move |(k, p)| (receiver && k == 0, p.1))
                     })
                     .collect(),
                 (None, Tag::CallValue) => {

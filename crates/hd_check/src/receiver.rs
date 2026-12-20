@@ -49,8 +49,9 @@ impl Ck<'_, '_> {
     /// counted, `*self` or `*mut self`.
     pub(crate) fn ref_receiver_kind(&self, method: DefId) -> Option<(bool, bool)> {
         let pool = self.pool();
-        let &(s, st) = self.declared_sig(method)?.params.first()?;
-        if self.cx.names.text(s) != "self" {
+        let sig = self.declared_sig(method)?;
+        let &(_, st) = sig.params.first()?;
+        if !sig.receiver {
             return None;
         }
         if let TyData::Ref {

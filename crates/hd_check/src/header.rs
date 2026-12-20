@@ -608,7 +608,7 @@ impl<'a> ItemCheck<'_, 'a> {
         // A method's `self` is the impl's or trait's own target, checked
         // once at the header.
         let skip_self = matches!(&it.data, ItemData::Method { sig, .. }
-            if sig.params.first().is_some_and(|p| self.cx.names.text(p.0) == "self"));
+            if sig.receiver);
         for (i, t) in tys.into_iter().enumerate() {
             let slot = if positional {
                 u32::try_from(i + 1).unwrap_or(0)
@@ -2225,13 +2225,14 @@ impl<'a> ItemCheck<'_, 'a> {
         let lookup = self.cx.lookup;
         let counted = match lookup.item(tr).map(|i| &i.data) {
             Some(ItemData::Trait(td)) => td.methods.iter().find_map(|&(name, m)| {
-                let &(recv, rt) = lookup.item(m)?.sig()?.params.first()?;
+                let sig = lookup.item(m)?.sig()?;
+                let &(_, rt) = sig.params.first()?;
                 match pool.get(rt) {
                     TyData::Ref {
                         counted: true,
                         mutable,
                         ..
-                    } if self.cx.names.text(recv) == "self" => Some((name, mutable)),
+                    } if sig.receiver => Some((name, mutable)),
                     _ => None,
                 }
             }),
@@ -2604,7 +2605,7 @@ pub fn boundary(
             let crossing: Vec<(Ty, bool)> = sig
                 .params
                 .iter()
-                .filter(|p| cx.names.text(p.0) != "self")
+                .skip(usize::from(sig.receiver))
                 .map(|p| (p.1, true))
                 .chain([(sig.ret, false)])
                 .collect();
@@ -2736,7 +2737,7 @@ fn c_trait(
         }
         let span = |k: usize| (lent.iter().find(|(p, _)| usize::from(*p) == k)).map(|&(_, e)| e);
         let fault = (sig.params.iter().enumerate())
-            .filter(|(_, p)| cx.names.text(p.0) != "self")
+            .skip(usize::from(sig.receiver))
             .map(|(k, p)| (p.1, param, span(k)))
             .chain([(sig.ret, result, None)])
             .find_map(|(t, place, span)| c_fault(cx, t, place, span).map(|why| (t, place, why)));
