@@ -60,6 +60,28 @@ fn a_program_build_takes_the_interfaces_its_check_build_left() {
 }
 
 #[test]
+fn later_members_build_each_root_interface_and_header_once_across_roles() {
+    let store = MemoryStore::default();
+    let seed = Reuse::for_checks();
+    assert!(seed.for_member().is_none());
+    build(MAIN, &store, &Goal::Analyze, Some(&seed));
+
+    for ty in ["i64", "i16"] {
+        let edited = MAIN.replace("-> i32:", &format!("-> {ty}:"));
+        let member = seed.for_member().unwrap();
+        let library = build(&edited, &store, &Goal::Analyze, Some(&member));
+        let tests = build(&edited, &store, &Goal::CheckTests, Some(&member));
+        for output in [&library, &tests] {
+            assert!(!output.diags.has_errors(), "{}", output.render());
+        }
+        assert_eq!(library.counters.ifaces_built.len(), 1);
+        assert_eq!(library.counters.computed("HeaderCheck"), 1);
+        assert!(tests.counters.ifaces_built.is_empty());
+        assert_eq!(tests.counters.computed("HeaderCheck"), 0);
+    }
+}
+
+#[test]
 fn reused_roles_publish_the_same_records_cold_and_after_an_edit() {
     let shared = MemoryStore::default();
     let separate = MemoryStore::default();
