@@ -328,6 +328,11 @@ fn collect(
         }
     }
     for item in &mut out {
+        // Only inline anchors can collide here. A type with no inline
+        // fields needs no set of its methods, however many it has.
+        if item.section.signature.inline.is_empty() {
+            continue;
+        }
         let methods: hd_base::HashSet<_> = item
             .members
             .iter()
