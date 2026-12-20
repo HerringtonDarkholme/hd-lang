@@ -666,17 +666,19 @@ fn test_file_imports_interrupt_fifos_with_the_time_limit_report() {
         let path = root.join("blocked-1.snap");
         crate::test_fifo::make(&path);
         let mut case = case();
-        if matches!(body, Body::Snapshot) {
-            case.snapshot = Some(hd_run_wasmtime::internals::testing::Snapshot {
-                dir: root,
-                shown: None,
-                slug: "blocked".into(),
-                update: false,
-            });
-        } else {
-            case.regression = Some(path);
+        let mut snapshot = hd_run_wasmtime::internals::testing::Snapshot {
+            root,
+            folder: ".".into(),
+            regressions: ".".into(),
+            slug: "blocked".into(),
+            update: false,
+        };
+        if matches!(body, Body::Regression) {
+            snapshot.slug = "blocked-1.snap".into();
+            case.seed.get_or_insert(0);
             case.kind = "property".into();
         }
+        case.snapshot = Some(snapshot);
         let (send, receive) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || {
             let engine = engine();

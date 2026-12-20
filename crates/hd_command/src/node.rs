@@ -16,7 +16,6 @@ use std::task::Poll;
 use hd_cache::CacheStore;
 use hd_host_abi::schema::Interface;
 use hd_run::{Engine, Grants, HostSetup, Instance, Limit, LoadError, Outcome, StartError};
-use serde_json::Value;
 
 use crate::report::quote;
 
@@ -886,110 +885,16 @@ impl Instance for NodeInstance {
     }
 }
 
-/// One finished case, or one row of an `it_each` case, as the test host
-/// reports it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CaseRun {
-    pub test: u32,
-    pub status: i64,
-    pub trapped: bool,
-    /// A runtime ignored outcome and its reason.
-    pub skipped: Option<String>,
-    pub stdout: String,
-    pub stderr: String,
-    pub us: u64,
-    /// An `it_each` row: its index and the table's row count
-    /// (`std-testing.it-each.name`). A table with no rows is one result
-    /// with `rows` 0 and no outcome.
-    pub row: Option<(u32, u32)>,
-    /// A failed property's input, shrunk when applicable, as `Debug` shows it
-    /// (`std-testing.prop.failure-input`).
-    pub input: Option<String>,
-    /// A shrunk failure's counters (`std-testing.prop.counters`).
-    pub shrink: Option<String>,
-    pub failure: Option<String>,
-    /// A Wasm trap's frames, innermost first: function index and module
-    /// byte offset (`crates/hd_wasm/DESIGN.md` §15.9).
-    pub frames: Vec<(u32, u32)>,
-    /// A trapped run's panic as the host recorded it, which the runner
-    /// judges instead of the report on standard error.
-    pub panic: Option<Panic>,
-    /// The snapshots an update run recorded in this case, in call order
-    /// (`cli.test.snapshot.update`).
-    pub snapshots: Vec<Recorded>,
-    /// A notice for the case's report, such as an ignored regression file
-    /// (`std-testing.prop.regression-unsupported`).
-    pub notice: Option<String>,
-    /// Cases dropped past the property draw limit.
-    pub overruns: Option<String>,
-}
+pub use hd_run::case::{CaseRun, PanicInfo, Snapshot, TestCase};
 
-/// A failing `snapshot` call that an update run recorded instead of
-/// failing at: the text `std.testing.snapshot_site` wrote, its site and
-/// the text it compared (`crate::snapshot_update::Site::parse`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Recorded {
-    pub text: String,
-}
-
-/// A panic's category and message as the host recorded them: its report,
-/// `panic: CATEGORY: MESSAGE`, without parsing the text.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Panic {
-    pub category: String,
-    pub message: String,
-}
-
-impl CaseRun {
-    /// Whether this is the case's last result: a case's only one, or its
-    /// table's last row.
-    #[must_use]
-    pub fn last(&self) -> bool {
-        self.row.is_none_or(|(row, rows)| row + 1 >= rows)
-    }
-}
-
-/// One case as the test host runs it: the numbers `i` and `j` it passes
-/// to the exports `hd.test(i, ctx)` and `hd.test.init(j)`, its own
-/// temporary directory (`cli.test.env.temp-dir`), which the host makes on
-/// the case's first `temp_dir` call, the base seed of a property test case
-/// (`cli.test.seed`), and the case's grant.
+/// One case as the test host runs it, with its grant and its program.
 pub struct HostCase {
-    pub test: u32,
-    pub init: u32,
-    /// The registration function: `it`, `it_each`, `it_prop` or
-    /// `it_prop_with`. Only an `it_each` case runs rows.
-    pub kind: String,
-    /// The panic category the case expects, which a property's failure
-    /// passes with, unshrunk and unsaved (`std-testing.prop.expect-panic`).
-    pub expect_panic: Option<String>,
-    /// The program's frame classes (`LineTable::classes`), which a
-    /// property failure's origin reads (`std-testing.prop.origin`).
-    pub frames: std::sync::Arc<str>,
-    pub temp_dir: PathBuf,
-    pub seed: Option<i64>,
-    /// `hd test --shrink-fresh` (`cli.test.shrink-fresh`).
-    pub shrink_fresh: bool,
+    pub case: TestCase,
     pub grants: Grants,
     /// What its `Args.program` returns: an integration test case's or a
     /// doc test's file relative to the package directory
     /// (`cli.test.env.args.program`); empty for a unit test.
     pub program: String,
-    pub snapshot: Snapshot,
-}
-
-/// Where a case's snapshot files are (`std-testing.snapshot-file.path`):
-/// `<root>/<folder>/<slug>-<n>.snap`, and whether this is an update run,
-/// which records them (`std-testing.snapshot-file.missing`).
-pub struct Snapshot {
-    pub root: PathBuf,
-    /// `__snapshots__/<module>`, as a message shows it.
-    pub folder: String,
-    /// `__regressions__/<module>`, where a property case keeps its file
-    /// `<slug>` (`std-testing.prop.regression-file`).
-    pub regressions: String,
-    pub slug: String,
-    pub update: bool,
 }
 
 /// What the cases of one test program share (Test Environments): an
@@ -1022,30 +927,44 @@ fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str, engine: Option
     let limit = env
         .wall_ms
         .map_or(String::new(), |ms| format!("\"timeLimitMs\":{ms},"));
-    let frames = cases.first().map_or("", |c| &c.frames);
+    let frames = cases.first().map_or("", |c| &c.case.frames);
     let mut out = format!(
         "{{\"program\":{},\"args\":[],\"node\":{},{limit}{engine}\"programs\":{programs}{launcher},\"frames\":{},\"cases\":[",
         quote(cases.first().map_or("", |c| &c.program)),
         quote(node),
         quote(frames)
     );
-    for (i, c) in cases.iter().enumerate() {
+    let or_null = |text: Option<String>| text.unwrap_or_else(|| "null".to_owned());
+    for (
+        i,
+        HostCase {
+            case: c,
+            grants,
+            program,
+        },
+    ) in cases.iter().enumerate()
+    {
         if i > 0 {
             out.push(',');
         }
         let seed = c.seed.map_or_else(|| "null".to_owned(), |s| s.to_string());
-        let s = &c.snapshot;
+        let snapshot = c.snapshot.as_ref().map(|s| {
+            format!(
+                "{{\"dir\":{},\"shown\":{},\"slug\":{},\"update\":{}}}",
+                quote(&s.dir().to_string_lossy()),
+                quote(&s.folder),
+                quote(&s.slug),
+                s.update
+            )
+        });
         // A property case's regression file (`std-testing.prop.regression-file`).
-        let regression = if c.seed.is_some() {
-            let shown = format!("{}/{}", s.regressions, s.slug);
+        let regression = c.regression().map(|(file, shown)| {
             format!(
                 "{{\"file\":{},\"shown\":{}}}",
-                quote(&s.root.join(&shown).to_string_lossy()),
+                quote(&file.to_string_lossy()),
                 quote(&shown)
             )
-        } else {
-            "null".to_owned()
-        };
+        });
         // `--shrink-fresh` (`cli.test.shrink-fresh`), only when given.
         let fresh = if c.shrink_fresh {
             ",\"shrinkFresh\":true"
@@ -1054,20 +973,16 @@ fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str, engine: Option
         };
         let _ = write!(
             out,
-            "{{\"test\":{},\"init\":{},\"kind\":{},\"expectPanic\":{},\"tempDir\":{},\"seed\":{seed},\"grants\":{},\"program\":{},\"snapshot\":{{\"dir\":{},\"shown\":{},\"slug\":{},\"update\":{}}},\"regression\":{regression}{fresh}}}",
+            "{{\"test\":{},\"init\":{},\"kind\":{},\"expectPanic\":{},\"tempDir\":{},\"seed\":{seed},\"grants\":{},\"program\":{},\"snapshot\":{},\"regression\":{}{fresh}}}",
             c.test,
             c.init,
             quote(&c.kind),
-            c.expect_panic
-                .as_deref()
-                .map_or_else(|| "null".to_owned(), quote),
-            quote(&c.temp_dir.to_string_lossy()),
-            grants_json(&c.grants),
-            quote(&c.program),
-            quote(&s.root.join(&s.folder).to_string_lossy()),
-            quote(&s.folder),
-            quote(&s.slug),
-            s.update
+            or_null(c.expect_panic.as_deref().map(quote)),
+            or_null(c.temp_dir.as_ref().map(|d| quote(&d.to_string_lossy()))),
+            grants_json(grants),
+            quote(program),
+            or_null(snapshot),
+            or_null(regression),
         );
     }
     out.push_str("]}");
@@ -1372,7 +1287,7 @@ pub(crate) fn run_batch(
         );
         tests.push((
             program.program,
-            program.cases.iter().map(|case| case.test).collect(),
+            program.cases.iter().map(|case| case.case.test).collect(),
         ));
     }
     manifest.push_str("]}");
@@ -1452,8 +1367,8 @@ fn read_batch_results(
         let program: usize = program
             .parse()
             .map_err(|_| format!("node: unreadable batch program `{program}`"))?;
-        let result =
-            parse_case(result).ok_or_else(|| format!("node: unreadable batch result `{line}`"))?;
+        let result = CaseRun::from_json_line(result)
+            .map_err(|e| format!("node: unreadable batch result `{line}`: {e}"))?;
         let Some((position, ended)) = index.get_mut(&(program, result.test)) else {
             return Err(format!(
                 "node: a result of a case the batch was not given `{line}`"
@@ -1514,7 +1429,7 @@ fn run_host(
     // cost: one Node process for this run/batch, O(argv/config bytes) setup.
     let mut child = host.spawn(command)?;
     let stdout = child.stdout.take().ok_or("node: no standard output")?;
-    let tests: Vec<u32> = cases.iter().map(|c| c.test).collect();
+    let tests: Vec<u32> = cases.iter().map(|c| c.case.test).collect();
     let read = read_results(BufReader::new(stdout), &tests, done);
     let seen = match read {
         Ok(seen) => seen,
@@ -1564,7 +1479,8 @@ fn read_results(
     let mut seen = 0;
     for line in input.lines() {
         let line = line.map_err(|e| format!("node: {e}"))?;
-        let r = parse_case(&line).ok_or_else(|| format!("node: unreadable result `{line}`"))?;
+        let r = CaseRun::from_json_line(&line)
+            .map_err(|e| format!("node: unreadable result `{line}`: {e}"))?;
         let at = tests.iter().position(|t| *t == r.test).ok_or_else(|| {
             format!("node: a result of a case the test host was not given `{line}`")
         })?;
@@ -1580,49 +1496,6 @@ fn read_results(
         done(r);
     }
     Ok(seen)
-}
-
-/// Reads one flat JSON object of the test host.
-fn parse_case(line: &str) -> Option<CaseRun> {
-    let Value::Object(fields) = serde_json::from_str(line).ok()? else {
-        return None;
-    };
-    let mut r = CaseRun::default();
-    for (key, v) in fields {
-        let text = || v.as_str().map(str::to_owned);
-        let num = || v.as_u64();
-        match key.as_str() {
-            "stdout" => r.stdout = text()?,
-            "stderr" => r.stderr = text()?,
-            "input" => r.input = text(),
-            "shrink" => r.shrink = text(),
-            "failure" => r.failure = text(),
-            "notice" => r.notice = text(),
-            "overruns" => r.overruns = text(),
-            "skipped" => r.skipped = text(),
-            "updates" => {
-                r.snapshots = text()?
-                    .split('\n')
-                    .map(|l| {
-                        Some(Recorded {
-                            text: serde_json::from_str(l).ok()?,
-                        })
-                    })
-                    .collect::<Option<_>>()?;
-            }
-            "category" => r.panic.get_or_insert_with(Panic::default).category = text()?,
-            "message" => r.panic.get_or_insert_with(Panic::default).message = text()?,
-            "frames" => r.frames = serde_json::from_value(v).ok()?,
-            "test" => r.test = num()?.try_into().ok()?,
-            "status" => r.status = v.as_i64()?,
-            "trapped" => r.trapped = v.as_bool()?,
-            "us" => r.us = num()?,
-            "row" => r.row = Some((num()?.try_into().ok()?, r.row.map_or(0, |x| x.1))),
-            "rows" => r.row = Some((r.row.map_or(0, |x| x.0), num()?.try_into().ok()?)),
-            _ => {}
-        }
-    }
-    Some(r)
 }
 
 #[cfg(test)]
@@ -1700,7 +1573,7 @@ mod tests {
     use hd_run::{Grants, Limit};
 
     use super::{
-        HOST, HostCase, Snapshot, TestEnv, host_config, parse_case, process_launcher, read_results,
+        HOST, HostCase, Snapshot, TestCase, TestEnv, host_config, process_launcher, read_results,
         run_host,
     };
 
@@ -1840,26 +1713,28 @@ mod tests {
     #[test]
     fn writes_the_host_config() {
         let cases = [HostCase {
-            test: 2,
-            init: 1,
-            kind: "it_prop".into(),
-            expect_panic: Some("explicit-panic".into()),
-            frames: "hsu".into(),
-            temp_dir: PathBuf::from("/tmp/hd-test-1-0/4"),
-            seed: Some(9),
-            shrink_fresh: false,
+            case: TestCase {
+                test: 2,
+                init: 1,
+                kind: "it_prop".into(),
+                expect_panic: Some("explicit-panic".into()),
+                frames: "hsu".into(),
+                temp_dir: Some(PathBuf::from("/tmp/hd-test-1-0/4")),
+                seed: Some(9),
+                shrink_fresh: false,
+                snapshot: Some(Snapshot {
+                    root: PathBuf::from("/pkg"),
+                    folder: "__snapshots__/tests.report".into(),
+                    regressions: "__regressions__/tests.report".into(),
+                    slug: "sums-prices".into(),
+                    update: false,
+                }),
+            },
             grants: Grants::with_limits(vec![
                 ("Console".into(), Limit::Deny),
                 ("FsWrite".into(), Limit::Entries(vec!["/tmp/a\"b".into()])),
             ]),
             program: "tests/report.hd".into(),
-            snapshot: Snapshot {
-                root: PathBuf::from("/pkg"),
-                folder: "__snapshots__/tests.report".into(),
-                regressions: "__regressions__/tests.report".into(),
-                slug: "sums-prices".into(),
-                update: false,
-            },
         }];
         let env = TestEnv {
             cwd: Some(Path::new("/pkg")),
@@ -1877,48 +1752,6 @@ mod tests {
                 r#"{{"program":"tests/report.hd","args":[],"node":"26.13.1","timeLimitMs":300,"programs":null{launcher},"frames":"hsu","cases":[{{"test":2,"init":1,"kind":"it_prop","expectPanic":"explicit-panic","tempDir":"/tmp/hd-test-1-0/4","seed":9,"grants":{{"Console":false,"FsWrite":["/tmp/a\"b"]}},"program":"tests/report.hd","snapshot":{{"dir":"/pkg{sep}__snapshots__/tests.report","shown":"__snapshots__/tests.report","slug":"sums-prices","update":false}},"regression":{{"file":"/pkg{sep}__regressions__/tests.report/sums-prices","shown":"__regressions__/tests.report/sums-prices"}}}}]}}"#
             )
         );
-    }
-
-    #[test]
-    fn reads_a_case_line() {
-        let r = parse_case(
-            r#"{"test":2,"status":3,"trapped":true,"stdout":"a\"b\n","stderr":"xé😀","us":15}"#,
-        )
-        .expect("parses");
-        assert_eq!(r.test, 2);
-        assert_eq!(r.status, 3);
-        assert!(r.trapped);
-        assert_eq!(r.stdout, "a\"b\n");
-        assert_eq!(r.stderr, "x\u{e9}\u{1f600}");
-        assert_eq!(r.us, 15);
-        assert!(r.last());
-        let row = parse_case(
-            r#"{"test":2,"row":1,"rows":3,"status":0,"trapped":false,"stdout":"","stderr":"","us":1}"#,
-        )
-        .expect("parses");
-        assert_eq!(row.row, Some((1, 3)));
-        assert!(!row.last());
-        let failed = parse_case(
-            r#"{"test":4,"status":3,"trapped":true,"stdout":"","stderr":"","us":1,"input":"Point { x: 50 }"}"#,
-        )
-        .expect("parses");
-        assert_eq!(failed.input.as_deref(), Some("Point { x: 50 }"));
-        let empty = parse_case(r#"{"test":2,"row":0,"rows":0}"#).expect("parses");
-        assert!(empty.last());
-        let trapped = parse_case(
-            r#"{"test":1,"status":3,"trapped":true,"stdout":"","stderr":"","us":1,"frames":[[12,4096],[7,300]]}"#,
-        )
-        .expect("parses");
-        assert_eq!(trapped.frames, [(12, 4096), (7, 300)]);
-        assert_eq!(trapped.us, 1);
-        assert_eq!(trapped.panic, None);
-        let panicked = parse_case(
-            r#"{"test":1,"status":3,"trapped":true,"stdout":"","stderr":"panic: explicit-panic: x\npanic: integer-overflow: y\n","us":1,"category":"explicit-panic","message":"x\npanic: integer-overflow: y"}"#,
-        )
-        .expect("parses");
-        let panic = panicked.panic.expect("a panic");
-        assert_eq!(panic.category, "explicit-panic");
-        assert_eq!(panic.message, "x\npanic: integer-overflow: y");
     }
 
     #[test]

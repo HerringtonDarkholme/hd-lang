@@ -1,7 +1,8 @@
 use hd_run_wasmtime::internals::StateExt;
 use hd_run_wasmtime::internals::codec::{Dec, Enc, encode};
 use hd_run_wasmtime::internals::testing::{
-    BodyResult, BodyRunner, CaseRun, PanicInfo, PropertyEngine, State, TestCase, execute_case,
+    BodyResult, BodyRunner, CaseRun, PanicInfo, PropertyEngine, Snapshot, State, TestCase,
+    execute_case,
 };
 use hd_run_wasmtime::{EngineConfig, PreparedTest, TestEngine, TestHostKind, TestPoolConfig};
 use std::cell::RefCell;
@@ -109,11 +110,7 @@ fn a_shared_instance_failure_that_passes_fresh_replay_is_not_shrunk_or_saved() {
             ..BodyResult::default()
         })
     });
-    let case = TestCase {
-        seed: Some(10),
-        regression: Some(path.clone()),
-        ..TestCase::default()
-    };
+    let case = saving_to(&path, 10);
     let mut results = Vec::new();
     execute_case(&case, &mut fake, Some(engine()), &mut |result| {
         results.push(result);
@@ -128,6 +125,22 @@ fn a_shared_instance_failure_that_passes_fresh_replay_is_not_shrunk_or_saved() {
     assert!(!path.exists());
 }
 
+/// A property case whose regression file is `path`
+/// (`std-testing.prop.regression-file`).
+fn saving_to(path: &std::path::Path, seed: i64) -> TestCase {
+    let name = path.file_name().expect("a file name").to_string_lossy();
+    TestCase {
+        seed: Some(seed),
+        snapshot: Some(Snapshot {
+            root: path.parent().expect("a directory").to_path_buf(),
+            regressions: ".".into(),
+            slug: name.into_owned(),
+            ..Snapshot::default()
+        }),
+        ..TestCase::default()
+    }
+}
+
 fn discarded() -> BodyResult {
     BodyResult {
         status: 3,
@@ -136,7 +149,6 @@ fn discarded() -> BodyResult {
         panic: Some(PanicInfo {
             category: "explicit-panic".into(),
             message: "std.testing: case discarded".into(),
-            ..PanicInfo::default()
         }),
         ..BodyResult::default()
     }
@@ -387,10 +399,7 @@ fn shrinks_save_recorded_draws_and_reuse_an_instance_after_a_pass() {
             ..BodyResult::default()
         })
     });
-    let case = TestCase {
-        regression: Some(path.clone()),
-        ..TestCase::default()
-    };
+    let case = saving_to(&path, 0);
     let mut results = Vec::new();
     execute_case(&case, &mut fake, Some(engine()), &mut |result| {
         results.push(result);
@@ -463,10 +472,7 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
             ..BodyResult::default()
         })
     });
-    let case = TestCase {
-        regression: Some(path.clone()),
-        ..TestCase::default()
-    };
+    let case = saving_to(&path, 0);
     let mut results = Vec::new();
     execute_case(&case, &mut fake, Some(engine()), &mut |result| {
         results.push(result);
@@ -577,10 +583,8 @@ fn fresh_replays_that_disagree_report_nondeterminism() {
         })
     });
     let case = TestCase {
-        seed: Some(10),
-        regression: Some(path.clone()),
         frames: "uu".into(),
-        ..TestCase::default()
+        ..saving_to(&path, 10)
     };
     let mut results = Vec::new();
     execute_case(&case, &mut fake, Some(engine()), &mut |result| {
@@ -708,10 +712,7 @@ fn runtime_skip_stops_every_property_phase_without_more_attempts() {
             result.us = 1;
             Ok(result)
         });
-        let case = TestCase {
-            regression: Some(path.clone()),
-            ..TestCase::default()
-        };
+        let case = saving_to(&path, 0);
         let mut results = Vec::new();
         execute_case(&case, &mut fake, Some(engine()), &mut |result| {
             results.push(result);

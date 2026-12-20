@@ -82,11 +82,9 @@ impl Files {
         };
         let row = self.row.map_or_else(String::new, |row| format!(".{row}"));
         let name = format!("{}{row}-{}.snap", snapshot.slug, self.snapshots);
-        let file = snapshot.dir.join(&name);
-        let shown = snapshot.shown.as_ref().map_or_else(
-            || file.to_string_lossy().into_owned(),
-            |dir| format!("{dir}/{name}"),
-        );
+        let dir = snapshot.dir();
+        let file = dir.join(&name);
+        let shown = format!("{}/{name}", snapshot.folder);
         if file.exists() {
             let bytes = crate::fs::read_file_until(&file, self.deadline)
                 .map_err(|e| file_error(&file, &e))?;
@@ -106,7 +104,7 @@ impl Files {
                 "the snapshot file {shown} is missing; run `hd test --update` to record it"
             ));
         }
-        std::fs::create_dir_all(&snapshot.dir).map_err(|e| file_error(&snapshot.dir, &e))?;
+        std::fs::create_dir_all(&dir).map_err(|e| file_error(&dir, &e))?;
         crate::fs::write_file_until(&file, actual.as_bytes(), self.deadline)
             .map_err(|e| file_error(&file, &e))?;
         Ok(String::new())

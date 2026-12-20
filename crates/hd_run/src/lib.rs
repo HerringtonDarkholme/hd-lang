@@ -11,6 +11,7 @@
 #![deny(unsafe_code)]
 
 pub mod artifact;
+pub mod case;
 pub mod durable;
 #[cfg(unix)]
 pub mod foreground;
