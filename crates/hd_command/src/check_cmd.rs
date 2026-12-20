@@ -167,7 +167,7 @@ fn check_one(
     reuse: Option<&hd_driver::Reuse>,
 ) -> (Vec<Diag>, usize) {
     match probe(t, o, store) {
-        Ok(work) => compile(work, store, reuse),
+        Ok(work) => compile(work, store, reuse, &|| {}),
         Err(result) => result,
     }
 }
@@ -225,7 +225,12 @@ fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Che
     })
 }
 
-fn compile(work: Work, store: &dyn CacheStore, reuse: Option<&hd_driver::Reuse>) -> Checked {
+fn compile(
+    work: Work,
+    store: &dyn CacheStore,
+    reuse: Option<&hd_driver::Reuse>,
+    library_ready: &dyn Fn(),
+) -> Checked {
     let Work {
         mut t,
         tests,
@@ -278,6 +283,7 @@ fn compile(work: Work, store: &dyn CacheStore, reuse: Option<&hd_driver::Reuse>)
         lint,
         found,
     );
+    library_ready();
     if tests {
         for d in &docs {
             t.program.sources.add_synthetic(&d.path, &d.test.program);
@@ -601,16 +607,16 @@ fn check_targets(ts: Vec<Target>, o: &Options, store: &dyn CacheStore, jobs: usi
         results.push((member, output));
     }
 
-    let run = |(i, work): (usize, Work)| {
-        let pair = compile(work, store, reuse.as_ref());
+    let run = |(i, work): (usize, Work), ready: &dyn Fn()| {
+        let pair = compile(work, store, reuse.as_ref(), ready);
         results[i].1.set(pair).expect("one result per member");
     };
     let mut pending = pending.into_iter();
     if let Some(first) = pending.next() {
-        run(first);
+        run(first, &|| {});
     }
     if pending.len() <= 1 {
-        pending.for_each(run);
+        pending.for_each(|job| run(job, &|| {}));
     } else {
         schedule_members(pending, jobs, run);
     }
@@ -620,60 +626,79 @@ fn check_targets(ts: Vec<Target>, o: &Options, store: &dyn CacheStore, jobs: usi
     (diags, modules_checked)
 }
 
-/// Like Cargo's job queue, run ready packages within the job budget.
-/// Preserve earlier producers of shared dependency records. Nested driver
-/// graphs run on their calling worker. A greedy chain cover bounds useful
-/// workers because each chain has at most one runnable member.
-/// cost: expected O(members + dependency edges) time and space for the
-/// graph. The priority queue takes O(members log members) time, with
-/// at most min(jobs, chains) active member builds.
+/// Like Cargo's `Artifact::Metadata`, make the library available to
+/// dependent members as soon as its own check ends. Test diagnostics
+/// remain local to their member. Use one held task per library with
+/// dependents to signal readiness. No worker waits for this signal.
+/// cost: O(members + edges) graph space and construction, at most two
+/// tasks per member. Priority queue operations add O(members log members)
+/// time. Keep the same worker limit as whole-member jobs.
 fn schedule_members(
-    pending: impl Iterator<Item = (usize, Work)>,
+    pending: impl ExactSizeIterator<Item = (usize, Work)>,
     jobs: usize,
-    run: impl Fn((usize, Work)) + Sync,
+    run: impl Fn((usize, Work), &dyn Fn()) + Sync,
 ) {
-    let mut graph = hd_sched::TaskGraph::default();
-    let mut owners = hd_base::HashMap::default();
-    let mut extended = Vec::new();
-    let slots: Vec<_> = pending
-        .map(|(i, work)| {
-            let t = &work.t;
-            let deps: Vec<_> = t
-                .program
-                .deps
-                .iter()
-                .filter_map(|dep| {
-                    dep.sources
-                        .identity()
-                        .and_then(|key| owners.get(&key).copied())
-                })
-                .collect();
-            let task = graph.add(hd_sched::TaskKind::PackageResult, &deps);
-            // A chain can have only one ready task at a time.
-            extended.push(false);
-            if let Some(dep) = deps.iter().find(|dep| !extended[dep.0]) {
-                extended[dep.0] = true;
+    use hd_sched::{TaskGraph, TaskId, TaskKind};
+    let mut graph = TaskGraph::default();
+    let n = pending.len();
+    let mut owners: hd_base::HashMap<_, (usize, bool)> = hd_base::HashMap::default();
+    let mut extended = vec![false; n];
+    let mut signals = vec![None; n];
+    let mut slots = Vec::with_capacity(n);
+    // Reserve member IDs first. Only the later IDs signal library
+    // completion and have no corresponding Work to run.
+    for _ in 0..n {
+        graph.add_held(TaskKind::PackageResult, &[], 0);
+    }
+    for (i, job) in pending.enumerate() {
+        let program = &job.1.t.program;
+        let mut chained = false;
+        for dep in &program.deps {
+            let Some(&(p, tests)) = dep.sources.identity().and_then(|key| owners.get(&key)) else {
+                continue;
+            };
+            if !chained && !extended[p] {
+                chained = true;
+                extended[p] = true;
             }
-            if let Some(key) = t.program.sources.identity() {
-                owners.insert(key, task);
-            }
-            std::sync::Mutex::new(Some((i, work)))
-        })
-        .collect();
+            let after = if tests {
+                *signals[p].get_or_insert_with(|| graph.add_held(TaskKind::PackageResult, &[], 1))
+            } else {
+                TaskId(p)
+            };
+            graph.edge(after, TaskId(i));
+        }
+        if let Some(key) = program.sources.identity() {
+            owners.insert(key, (i, job.1.tests));
+        }
+        slots.push(std::sync::Mutex::new(Some(job)));
+        graph.release(TaskId(i));
+    }
+    // Retain the whole-member chain cover as the pool budget. A
+    // library may now wake a successor during its own test check,
+    // without growing the worker pool or forking a nested graph.
     let width = extended.into_iter().filter(|used| !used).count();
-    let exec = |i: usize| {
+    let exec = |i: usize, ready: &dyn Fn()| {
         let job = slots[i]
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
             .expect("one task per workspace member");
-        run(job);
+        run(job, ready);
     };
     if width <= 1 {
-        (0..slots.len()).for_each(exec);
+        (0..slots.len()).for_each(|i| exec(i, &|| {}));
     } else {
-        let (_, left) = hd_sched::pool::run_pool(graph, jobs.min(width), &|id, _, _| exec(id.0));
-        // ruled out: each edge points from an earlier member to a later one.
+        let (_, left) = hd_sched::pool::run_pool(graph, jobs.min(width), &|id, _, sp| {
+            if id.0 < n {
+                exec(id.0, &|| {
+                    if let Some(signal) = signals[id.0] {
+                        sp.release(signal);
+                    }
+                });
+            }
+        });
+        // ruled out: each member depends only on libraries of earlier members.
         assert_eq!(left, 0, "unfinished workspace checks");
     }
 }
@@ -1006,6 +1031,67 @@ mod stored_report_tests {
                     "different cache payload at {key:?} with {jobs} workers"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn library_notifications_stay_within_the_workspace_job_budget() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+        let dir = Scratch::new(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
+            "check-library-budget",
+        );
+        let names = ["base", "left", "right", "leaf", "other"];
+        for (i, name) in names.iter().enumerate() {
+            let root = dir.join(name);
+            let deps = match i {
+                1 | 2 => "[dependencies]\nbase = { path = \"../base\" }\n",
+                3 => {
+                    "[dependencies]\nleft = { path = \"../left\" }\nright = { path = \"../right\" }\n"
+                }
+                _ => "",
+            };
+            write(
+                &root,
+                "hd.toml",
+                &format!("[package]\nname = \"{name}\"\n{deps}"),
+            );
+            write(&root, "src/lib.hd", "pub fn answer() -> i32: +42\n");
+        }
+        for jobs in [2, 3, 8] {
+            let options = Options {
+                tests: true,
+                ..Options::default()
+            };
+            let store = hd_cache::MemoryStore::default();
+            let members: Vec<_> = names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let t = Target {
+                        program: disk::load_package(&dir.join(name), "main").expect("package"),
+                        member: Some((*name).to_owned()),
+                        only: None,
+                    };
+                    let work = probe(t, &options, &store).expect("cold package");
+                    (i, work)
+                })
+                .collect();
+            let active = AtomicUsize::new(0);
+            let ready = names.map(|_| AtomicBool::new(false));
+            schedule_members(members.into_iter(), jobs, |(i, _), release| {
+                assert!(active.fetch_add(1, SeqCst) < jobs);
+                match i {
+                    1 | 2 => assert!(ready[0].load(SeqCst)),
+                    3 => assert!(ready[1].load(SeqCst) && ready[2].load(SeqCst)),
+                    _ => {}
+                }
+                assert!(!ready[i].swap(true, SeqCst));
+                release();
+                active.fetch_sub(1, SeqCst);
+            });
+            assert!(ready.iter().all(|flag| flag.load(SeqCst)));
+            assert_eq!(active.load(SeqCst), 0);
         }
     }
 
