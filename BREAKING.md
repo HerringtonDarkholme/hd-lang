@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- An `Http`, `Net` or `HttpServer` entry whose port is not decimal digits
+  from 0 to 65535 now covers nothing (#3270). Before, `db:99999` covered
+  every port of `db`, and `db:+80` covered port 80. Write the port as
+  digits, as `db:80`, or leave it out, as `db`, to allow every port. With
+  `HD_SERVER_PORT` unset, a first `HttpServer` entry such as
+  `0.0.0.0:99999` now makes `start!` return `ServerError.Listen`.
+
 - A call that borrows from an argument can no longer supply a static
   reference just because that argument is global (#3209). For example,
   if `holder.get()` returns `&usize` through a boxed field, replace

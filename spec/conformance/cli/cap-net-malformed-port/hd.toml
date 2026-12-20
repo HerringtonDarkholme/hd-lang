@@ -1,0 +1,6 @@
+[package]
+name = "net-port"
+
+[capabilities]
+Console = true
+Net = []

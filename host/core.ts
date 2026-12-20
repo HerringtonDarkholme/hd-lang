@@ -332,18 +332,29 @@ export const writtenHost = (text: string): string => {
   return (v6 ? v6[1]! : hostport.replace(/:[^:]*$/, "")).toLowerCase();
 };
 
+// The port of an `Http`, `Net` or `HttpServer` entry, as hd_run's
+// `EntryPort`: `null` when it gives none and covers every port, the port, or
+// the text after the host's colon when that is no port number, as `99999`
+// or `+80`. Such an entry covers nothing (cli.cap.scope.host.port).
+type EntryPort = number | null | { readonly invalid: string };
+
+const coversPort = (at: EntryPort, port: number | null): boolean =>
+  at === null || (typeof at === "number" && at === port);
+
 // An entry's host and port: `host`, `host:port`, `[v6]` or `[v6]:port`,
-// as hd_run's `split_host` reads it. A port that is no u16 is absent.
-function splitHost(entry: string): [string, number | null] {
-  const port = (text: string | undefined): number | null =>
-    text === undefined ? null : portNumber(text);
+// as hd_run's `split_host` reads it, the port by `portNumber`.
+function splitHost(entry: string): [string, EntryPort] {
+  const port = (text: string): EntryPort => portNumber(text) ?? { invalid: text };
   if (entry.startsWith("[")) {
     const close = entry.indexOf("]");
-    if (close < 0) {
-      return [entry.slice(1), null];
-    }
     const after = entry.slice(close + 1);
-    return [entry.slice(1, close), after.startsWith(":") ? port(after.slice(1)) : null];
+    if (close < 0 || after === "") {
+      return [entry.slice(1, close < 0 ? undefined : close), null];
+    }
+    return [
+      entry.slice(1, close),
+      after.startsWith(":") ? port(after.slice(1)) : { invalid: after },
+    ];
   }
   const at = entry.lastIndexOf(":");
   if (at >= 0 && !entry.slice(0, at).includes(":")) {
@@ -351,6 +362,13 @@ function splitHost(entry: string): [string, number | null] {
   }
   return [entry, null];
 }
+
+// Whether an entry's host matches `host` (cli.cap.scope.host.forms):
+// equal ignoring case, or for `*.example.com` a name ending in it.
+const hostMatches = (offered: string, host: string): boolean =>
+  offered.startsWith("*.")
+    ? host.endsWith(offered.slice(1)) && host.length > offered.length - 1
+    : offered.toLowerCase() === host.toLowerCase();
 
 // `host:port`, with an IPv6 host in brackets, as Rust's `SocketAddr` prints it.
 const joinAddress = (host: string, port: number | string): string =>
@@ -397,12 +415,21 @@ function chosenEntry(entries: string[] | null, wanted: number | null): [string, 
     return [SERVER_HOST, wanted ?? SERVER_PORT];
   }
   if (wanted === null) {
-    const first = entries[0];
-    return first === undefined ? null : [splitHost(first)[0], splitHost(first)[1] ?? SERVER_PORT];
+    const first = entries[0] === undefined ? undefined : splitHost(entries[0]);
+    return first === undefined
+      ? null
+      : [first[0], typeof first[1] === "number" ? first[1] : SERVER_PORT];
   }
-  const covering = entries.map(splitHost).find(([, at]) => at === null || at === wanted);
+  const covering = entries.map(splitHost).find(([, at]) => coversPort(at, wanted));
   return covering === undefined ? null : [covering[0], wanted];
 }
+
+// cli.cap.scope.server.entry-port: with HD_SERVER_PORT unset, a first
+// entry whose port is malformed names no address.
+const malformedFirst = (first: [string, EntryPort] | null): ListenAddress | null =>
+  first === null || first[1] === null || typeof first[1] === "number"
+    ? null
+    : listenRefusal(first[0], first[1].invalid, "the HttpServer entry's port is no port number");
 
 // cli.cap.scope.server.*, the twin of hd_run's `Grants::listen_address`:
 // where a server listens under the `HttpServer` limit `scope`, given
@@ -415,10 +442,15 @@ function listenAddress(scope: boolean | string[] | null, port: string | null): L
   } else if (Array.isArray(scope)) {
     entries = scope;
   }
-  const fallback = entries?.[0] === undefined ? SERVER_HOST : splitHost(entries[0])[0];
+  const first = entries?.[0] === undefined ? null : splitHost(entries[0]);
+  const fallback = first === null ? SERVER_HOST : first[0];
   const wanted = port === null ? null : portNumber(port);
   if (port !== null && wanted === null) {
     return listenRefusal(fallback, port, "HD_SERVER_PORT is no port number");
+  }
+  const refusal = wanted === null ? malformedFirst(first) : null;
+  if (refusal !== null) {
+    return refusal;
   }
   const chosen = chosenEntry(entries, wanted);
   if (chosen === null) {
@@ -489,36 +521,15 @@ export function createGrant(
     // cli.cap.scope.host, .host.forms, cli.cap.scope.net.
     coversHost: (key: string, host: string, port: number | null = null) =>
       check(key, (entry) => {
-        let offeredHost = entry;
-        let text: string | null = null;
-        const v6 = /^\[([^\]]*)\](?::(\d+))?$/.exec(entry);
-        if (v6) {
-          [offeredHost, text] = [v6[1]!, v6[2] ?? null];
-        } else if (entry.split(":").length === 2) {
-          [offeredHost, text] = [entry.split(":")[0]!, entry.split(":")[1]!];
-        }
-        if (text !== null && !/^\d+$/.test(text)) {
-          text = null;
-        }
-        const hostOk = offeredHost.startsWith("*.")
-          ? host.endsWith(offeredHost.slice(1)) && host.length > offeredHost.length - 1
-          : offeredHost.toLowerCase() === host.toLowerCase();
-        return hostOk && (text === null || Number(text) === port);
+        const [offered, at] = splitHost(entry);
+        return hostMatches(offered, host) && coversPort(at, port);
       }),
-    // cli.cap.scope.net.lookup: the host match alone, whatever port an
-    // entry names.
+    // cli.cap.scope.net.lookup: the host match, whatever port an entry
+    // names, by an entry whose port is no malformed text.
     coversHostName: (key: string, host: string) =>
       check(key, (entry) => {
-        const v6 = /^\[([^\]]*)\]/.exec(entry);
-        let offeredHost = entry;
-        if (v6) {
-          offeredHost = v6[1]!;
-        } else if (entry.split(":").length === 2) {
-          offeredHost = entry.split(":")[0]!;
-        }
-        return offeredHost.startsWith("*.")
-          ? host.endsWith(offeredHost.slice(1)) && host.length > offeredHost.length - 1
-          : offeredHost.toLowerCase() === host.toLowerCase();
+        const [offered, at] = splitHost(entry);
+        return hostMatches(offered, host) && (at === null || typeof at === "number");
       }),
     // cli.cap.scope.env, .process, .sys.
     coversName: (key: string, name: string) => {

@@ -2037,7 +2037,8 @@ struct Run<'a> {
     /// Per unit: what a check reads of its interface by naming it
     /// ([`Run::named_reads`]), set once.
     named_reads: Vec<OnceLock<Option<Hash128>>>,
-    skim: Vec<OnceLock<SkimOut>>,
+    /// One completed skim per module, supplied by `module_graph`.
+    skim: Vec<SkimOut>,
     parse: Vec<OnceLock<Parse>>,
     /// The module graph and its units, built before the run
     /// ([`module_graph`]).
@@ -3783,7 +3784,7 @@ fn build_packages_inner(
         digests: (0..nf).map(|_| OnceLock::new()).collect(),
         check_reads: (0..nf).map(|_| OnceLock::new()).collect(),
         named_reads: (0..nf).map(|_| OnceLock::new()).collect(),
-        skim: skims.into_iter().map(OnceLock::from).collect(),
+        skim: skims,
         parse: (0..n).map(|_| OnceLock::new()).collect(),
         contexts: contexts::Contexts::new(nf),
         metadata_contexts: contexts::MetadataContexts::new(nf),
@@ -3908,10 +3909,7 @@ fn build_packages_inner(
     {
         let _span = phase("tasks");
         let mut g = TaskGraph::default();
-        let skims: Vec<TaskId> = (0..u32_of(n))
-            .map(|file| g.add(TaskKind::Skim(file), &[]))
-            .collect();
-        g.add(TaskKind::UnitGraph, &skims);
+        g.add(TaskKind::UnitGraph, &[]);
         let _graph_claim = GraphClaim(&run);
         let exec = |id: TaskId, kind: TaskKind, sp: &dyn Spawn| run.exec(id, kind, sp);
         let left = match host.executor {
@@ -4064,16 +4062,14 @@ fn run_output(
         .skim
         .iter()
         .map(|s| {
-            s.get().map_or_else(Vec::new, |s| {
-                s.uses
-                    .iter()
-                    .chain(&s.test_uses)
-                    .filter_map(|u| run.table.module_of_use(u))
-                    .flat_map(|m| [Some(m), module_above(&run.table, m.idx())])
-                    .flatten()
-                    .map(|m| run.table.modules[m.idx()].file.idx())
-                    .collect()
-            })
+            s.uses
+                .iter()
+                .chain(&s.test_uses)
+                .filter_map(|u| run.table.module_of_use(u))
+                .flat_map(|m| [Some(m), module_above(&run.table, m.idx())])
+                .flatten()
+                .map(|m| run.table.modules[m.idx()].file.idx())
+                .collect()
         })
         .collect();
     let mut position_inputs: Vec<_> = (0..run.table.modules.len())
@@ -4153,11 +4149,7 @@ fn run_output(
         files: run.table.files.clone(),
         texts: run.texts.detach(),
         uses,
-        source_hashes: run
-            .skim
-            .iter()
-            .map(|s| s.get().map(|s| s.file.source_hash))
-            .collect(),
+        source_hashes: run.skim.iter().map(|s| Some(s.file.source_hash)).collect(),
         modules: run.table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: run
             .check
@@ -4222,9 +4214,7 @@ fn run_output(
     // The run is finished. Move its parses instead of cloning their trees.
     for (m, (input, parse)) in position_inputs.iter_mut().zip(run.parse).enumerate() {
         input.parse = parse.into_inner().map(Arc::new);
-        input.code_lines = run.skim[m]
-            .get()
-            .map(|s| Arc::from(s.file.code_line_numbers.as_slice()));
+        input.code_lines = Some(Arc::from(run.skim[m].file.code_line_numbers.as_slice()));
     }
     output.position_inputs = position_inputs.into_iter().map(Arc::new).collect();
     #[cfg(feature = "checked-report")]
@@ -4867,7 +4857,7 @@ impl Run<'_> {
         }
         // A module's or unit's task is named by its path.
         let _span = hd_base::trace::span("task", || match kind {
-            TaskKind::Skim(i) | TaskKind::Parse(i) | TaskKind::ModulePrep(i) => {
+            TaskKind::Parse(i) | TaskKind::ModulePrep(i) => {
                 format!("{} {}", kind.name(), self.table.modules[i as usize].path)
             }
             TaskKind::UnitIface(i) | TaskKind::HeaderCheck(i) | TaskKind::InitOrder(i) => {
@@ -4878,7 +4868,9 @@ impl Run<'_> {
         let t0 = self.host.clock.now_ns();
         let mut child_ns = 0;
         match kind {
-            TaskKind::Skim(f) => self.skim(f as usize),
+            // module_graph has already completed every skim. UnitGraph
+            // accounts for them together, so there is no per-file work.
+            TaskKind::Skim(_) => {}
             TaskKind::UnitGraph => self.unit_graph(sp),
             TaskKind::UnitIface(f) => self.unit_iface(f as usize),
             TaskKind::HeaderCheck(f) => self.header_check(f as usize),
@@ -5091,24 +5083,7 @@ impl Run<'_> {
     }
 
     fn skim_of(&self, m: usize) -> &SkimOut {
-        self.skim[m].get_or_init(|| self.skim_now(m))
-    }
-
-    fn skim_now(&self, m: usize) -> SkimOut {
-        // Unread REPL modules have placeholder text, not a different
-        // version of their file. Keep placeholder skims out of source-set records.
-        let file = if self.reached.as_ref().is_some_and(|reached| !reached[m]) {
-            Arc::new(skims::FileSkim::of(&self.texts[m]))
-        } else {
-            self.files
-                .get(&self.table, m, || Arc::clone(&self.texts[m]))
-        };
-        skim_module(&self.table, m, file, self.session_uses(m))
-    }
-
-    fn skim(&self, m: usize) {
-        self.skim_of(m);
-        self.report_lock().ok(Stage::Skim);
+        &self.skim[m]
     }
 
     /// The full parse, on demand (the "full parse if needed" of M1). Its
@@ -5264,7 +5239,13 @@ impl Run<'_> {
             held.borrow_mut().push(t);
             t
         };
-        self.report_lock().ok(Stage::UnitGraph);
+        {
+            // cost: module_graph already skimmed all modules in parallel.
+            // Count those successes once, without a task and edge per file.
+            let mut report = self.report_lock();
+            report.stages.entry(Stage::Skim).or_default().ok += self.skim.len();
+            report.ok(Stage::UnitGraph);
+        }
         // `hd check FILE` checks only what FILE reaches (`Run::check_scope`).
         let _ = self.check_scope.set(self.check_scope());
         let checked = self.check_scope.get().and_then(Option::as_ref);
@@ -6859,12 +6840,6 @@ impl Run<'_> {
         if let Some(n) = self.repl_number(m).filter(|n| self.repl_inputs.builds(*n)) {
             *part(lock(&self.input_entries).entry(n).or_default()) = Some(value());
         }
-    }
-
-    /// The modules REPL input `m` uses for its session scope
-    /// ([`session_uses`]).
-    fn session_uses(&self, m: usize) -> Vec<String> {
-        session_uses(&self.table, &self.repl_inputs, m)
     }
 
     /// The trie nodes of the modules of REPL input `m`'s session

@@ -15,7 +15,7 @@ use crate::host::Stop;
 
 use super::ops::{Done, Got, Job, Opened, ended};
 use super::socket::{self, End, Stream, Udp, wrong_kind};
-use super::validate::{at, covers_lookup, ip_literal, valid_host};
+use super::validate::{at, ip_literal, valid_host};
 
 /// The sockets an instance opened, by handle.
 #[derive(Default)]
@@ -161,7 +161,7 @@ impl Client {
                 if !valid_host(&host) {
                     return refused(NetError::InvalidAddress { address: host });
                 }
-                if !covers_lookup(grants, &host) {
+                if !grants.covers_host_name("Net", &host) {
                     return refused(NetError::NotGranted { address: host });
                 }
                 // Node keeps a literal's spelling rather than formatting

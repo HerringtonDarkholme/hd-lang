@@ -27,6 +27,22 @@ test("total denials and scoped grants remain limited", () => {
   assert.equal(grant.limited("Clock"), false);
 });
 
+// cli.cap.scope.host.port: the same table as hd_run's
+// `an_entry_with_a_malformed_port_covers_nothing`.
+test("an entry with a malformed port covers nothing, not every port", () => {
+  for (const entry of ["db:99999", "db:+80", "db:", "db:80x", "[::1]:99999", "[::1]x"]) {
+    const host = entry.startsWith("[") ? "::1" : "db";
+    const grant = createGrant({ Net: [entry] });
+    for (const port of [null, 80, 99, 34463]) {
+      assert.equal(grant.coversHost("Net", host, port), false, `${entry} covers ${port}`);
+    }
+    assert.equal(grant.coversHostName("Net", host), false, entry);
+  }
+  const grant = createGrant({ Net: ["db:+80", "db:0080"] });
+  assert.equal(grant.coversHost("Net", "db", 80) && !grant.coversHost("Net", "db", 81), true);
+  assert.equal(grant.coversHostName("Net", "db"), true);
+});
+
 // #1901: an unrestricted grant or a total deny answers without resolving
 // the path; a scoped grant resolves it once, however many names it has.
 test("coversPath resolves a path only under a scoped grant, once per call", () => {
@@ -126,6 +142,14 @@ test("listenAddress follows the HttpServer grant and HD_SERVER_PORT as the Rust 
       message: "HD_SERVER_PORT is no port number",
     });
   }
+  const bad = ["0.0.0.0:99999", "127.0.0.1"];
+  assert.equal(at(bad, "3000"), "127.0.0.1:3000");
+  assert.deepEqual(at(["0.0.0.0:+80"], "80"), refused("0.0.0.0:80"));
+  assert.deepEqual(at(bad), {
+    tag: "Listen",
+    address: "0.0.0.0:99999",
+    message: "the HttpServer entry's port is no port number",
+  });
   for (const entry of ["localhost:8080", "127.0.0.01:8080", "[fe80::1%en0]:8080"]) {
     const result = createGrant({ HttpServer: [entry] }).listenAddress();
     assert.equal(!result.ok && result.error.tag, "Listen", entry);

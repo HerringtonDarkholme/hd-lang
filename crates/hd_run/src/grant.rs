@@ -471,7 +471,8 @@ impl Grants {
     /// (`cli.cap.scope.host`, `.host.forms`, `cli.cap.scope.net`): an
     /// entry's host matches the name, `*.example.com` every name ending in
     /// `.example.com`, and an entry's port, when it gives one, must equal
-    /// `port`.
+    /// `port`. An entry whose port is no port number covers nothing
+    /// (`cli.cap.scope.host.port`).
     #[must_use]
     pub fn covers_host(&self, key: &str, host: &str, port: Option<u16>) -> bool {
         match self.limit(key) {
@@ -479,13 +480,23 @@ impl Grants {
             Some(Limit::Deny) => false,
             Some(Limit::Entries(list)) => list.iter().any(|e| {
                 let (entry_host, entry_port) = split_host(e);
-                let host_ok = match entry_host.strip_prefix("*.") {
-                    Some(suffix) => host
-                        .strip_suffix(suffix)
-                        .is_some_and(|head| head.ends_with('.') && head.len() > 1),
-                    None => entry_host.eq_ignore_ascii_case(host),
-                };
-                host_ok && entry_port.is_none_or(|p| Some(p) == port)
+                host_matches(entry_host, host) && entry_port.covers(port)
+            }),
+        }
+    }
+
+    /// Whether a `Net` grant covers a DNS lookup of `host`
+    /// (`cli.cap.scope.net.lookup`): an entry's host matches it, whatever
+    /// port the entry gives, unless that port is malformed
+    /// (`cli.cap.scope.host.port`).
+    #[must_use]
+    pub fn covers_host_name(&self, key: &str, host: &str) -> bool {
+        match self.limit(key) {
+            None => true,
+            Some(Limit::Deny) => false,
+            Some(Limit::Entries(list)) => list.iter().any(|e| {
+                let (entry_host, entry_port) = split_host(e);
+                host_matches(entry_host, host) && !matches!(entry_port, EntryPort::Invalid(_))
             }),
         }
     }
@@ -570,6 +581,12 @@ impl Grants {
                 message: "HD_SERVER_PORT is no port number",
             })?),
         };
+        if let (None, Some((host, EntryPort::Invalid(text)))) = (wanted, first) {
+            return Err(ListenRefusal::Listen {
+                address: join_address(host, text),
+                message: "the HttpServer entry's port is no port number",
+            });
+        }
         let (host, port) = match entries {
             None => (SERVER_HOST, wanted.unwrap_or(SERVER_PORT)),
             Some(list) => {
@@ -577,9 +594,12 @@ impl Grants {
                     Some(port) => list
                         .iter()
                         .map(|e| split_host(e))
-                        .find(|(_, at)| at.is_none_or(|at| at == port))
+                        .find(|(_, at)| at.covers(Some(port)))
                         .map(|(host, _)| (host, port)),
-                    None => first.map(|(host, at)| (host, at.unwrap_or(SERVER_PORT))),
+                    None => first.map(|(host, at)| match at {
+                        EntryPort::At(at) => (host, at),
+                        EntryPort::Any | EntryPort::Invalid(_) => (host, SERVER_PORT),
+                    }),
                 };
                 chosen.ok_or_else(|| {
                     ListenRefusal::NotGranted(join_address(fallback, wanted.unwrap_or(SERVER_PORT)))
@@ -613,15 +633,59 @@ fn join_address(host: &str, port: impl std::fmt::Display) -> String {
     }
 }
 
+/// Whether an entry's host matches `host` (`cli.cap.scope.host.forms`):
+/// equal ignoring case, or for `*.example.com` a name ending in it.
+fn host_matches(entry: &str, host: &str) -> bool {
+    match entry.strip_prefix("*.") {
+        Some(suffix) => host
+            .strip_suffix(suffix)
+            .is_some_and(|head| head.ends_with('.') && head.len() > 1),
+        None => entry.eq_ignore_ascii_case(host),
+    }
+}
+
+/// The port of an `Http`, `Net` or `HttpServer` entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EntryPort<'a> {
+    /// The entry gives no port, so it covers every port.
+    Any,
+    At(u16),
+    /// The text after the host's colon is no port number, as `99999`,
+    /// `+80` or nothing. The entry covers nothing
+    /// (`cli.cap.scope.host.port`), so a typo never widens a grant.
+    Invalid(&'a str),
+}
+
+impl EntryPort<'_> {
+    /// Whether an entry with this port covers a connection at `port`,
+    /// `None` when the connection's port is unknown.
+    fn covers(self, port: Option<u16>) -> bool {
+        match self {
+            Self::Any => true,
+            Self::At(at) => Some(at) == port,
+            Self::Invalid(_) => false,
+        }
+    }
+}
+
 /// An entry's host and port: `host`, `host:port`, `[v6]` or `[v6]:port`.
-fn split_host(entry: &str) -> (&str, Option<u16>) {
+/// A port is read by `port_number`, the rule `HD_SERVER_PORT` follows too.
+fn split_host<'a>(entry: &'a str) -> (&'a str, EntryPort<'a>) {
+    let port = |text: &'a str| port_number(text).map_or(EntryPort::Invalid(text), EntryPort::At);
     if let Some(rest) = entry.strip_prefix('[') {
-        let (host, after) = rest.split_once(']').unwrap_or((rest, ""));
-        return (host, after.strip_prefix(':').and_then(|p| p.parse().ok()));
+        return match rest.split_once(']') {
+            None | Some((_, "")) => (rest.strip_suffix(']').unwrap_or(rest), EntryPort::Any),
+            Some((host, after)) => (
+                host,
+                after
+                    .strip_prefix(':')
+                    .map_or(EntryPort::Invalid(after), port),
+            ),
+        };
     }
     match entry.rsplit_once(':') {
-        Some((host, port)) if !host.contains(':') => (host, port.parse().ok()),
-        _ => (entry, None),
+        Some((host, text)) if !host.contains(':') => (host, port(text)),
+        _ => (entry, EntryPort::Any),
     }
 }
 
@@ -960,6 +1024,36 @@ mod tests {
         );
     }
 
+    /// `cli.cap.scope.host.port`: an entry whose port is no port number
+    /// covers no address at all, never every port of its host.
+    #[test]
+    fn an_entry_with_a_malformed_port_covers_nothing() {
+        for entry in [
+            "db:99999",
+            "db:+80",
+            "db:",
+            "db:80x",
+            "[::1]:99999",
+            "[::1]x",
+        ] {
+            let host = if entry.starts_with('[') { "::1" } else { "db" };
+            let g = Grants::with_limits(vec![(
+                "Net".to_owned(),
+                Limit::Entries(vec![entry.to_owned()]),
+            )]);
+            for port in [None, Some(80), Some(99), Some(34463)] {
+                assert!(!g.covers_host("Net", host, port), "{entry} covers {port:?}");
+            }
+            assert!(!g.covers_host_name("Net", host), "{entry} covers a lookup");
+        }
+        let g = Grants::with_limits(vec![(
+            "Net".to_owned(),
+            Limit::Entries(vec!["db:+80".to_owned(), "db:0080".to_owned()]),
+        )]);
+        assert!(g.covers_host("Net", "db", Some(80)) && !g.covers_host("Net", "db", Some(81)));
+        assert!(g.covers_host_name("Net", "db") && !g.covers_host_name("Net", "db2"));
+    }
+
     #[test]
     fn server_listen_address_follows_the_grant_and_the_port_variable() {
         let at = |limit: Option<&[&str]>, port: Option<&str>| {
@@ -1004,6 +1098,20 @@ mod tests {
                 })
             );
         }
+        // An entry with a malformed port covers no port and is no address.
+        let bad: &[&str] = &["0.0.0.0:99999", "127.0.0.1"];
+        assert_eq!(at(Some(bad), Some("3000")), Ok("127.0.0.1:3000".to_owned()));
+        assert_eq!(
+            at(Some(&["0.0.0.0:+80"]), Some("80")),
+            refused("0.0.0.0:80")
+        );
+        assert_eq!(
+            at(Some(bad), None),
+            Err(ListenRefusal::Listen {
+                address: "0.0.0.0:99999".to_owned(),
+                message: "the HttpServer entry's port is no port number",
+            })
+        );
         assert_eq!(
             at(Some(&["localhost:8080"]), None),
             Err(ListenRefusal::Listen {
