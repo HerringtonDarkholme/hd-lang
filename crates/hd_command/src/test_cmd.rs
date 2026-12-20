@@ -547,7 +547,7 @@ fn snapshot_module(file: &str) -> String {
 pub(crate) struct Doc {
     pub(crate) path: String,
     /// The source file it came from, as the package lists it.
-    file: String,
+    pub(crate) file: String,
     pub(crate) test: hd_project::DocTest,
     origins: Vec<crate::doc_include::Origin>,
 }

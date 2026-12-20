@@ -40,6 +40,43 @@ pub enum Ask {
     /// names it ([`crate::Output::name_uses`]). Each root module whose
     /// text holds the name as a word reads its whole `check` entry.
     Uses,
+    /// What every identifier of every module whose file starts with the
+    /// query's `file` refers to, with each local's borrow source where the
+    /// checker establishes one ([`crate::Output::annotations`]): the facts
+    /// `hd doc` prebuilds for its examples. The offset is unused.
+    Annotate,
+}
+
+/// One annotated module ([`Ask::Annotate`]): its file and what its
+/// identifiers refer to, in offset order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Annotated {
+    /// Inferred host requirements of this test module. A missing or
+    /// incomplete test has no row. A pure test has a known empty row.
+    pub test_requirements: Option<Vec<String>>,
+    pub file: String,
+    pub tokens: Vec<TokenFact>,
+}
+
+/// What one identifier of an [`Annotated`] module refers to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenFact {
+    /// Its byte span in the module's text.
+    pub span: (u32, u32),
+    pub kind: Kind,
+    /// The type of a local, field or value, as diagnostics print types.
+    pub ty: Option<String>,
+    /// A declared item's module path and its name below the module, a
+    /// member under its owner: `Path.first_ref`, `Ord.cmp`.
+    pub item: Option<(String, String)>,
+    /// A local's declaring span in this module; equal spans name the same
+    /// binding, so a shadowing binding is a different one.
+    pub binding: Option<(u32, u32)>,
+    /// For a local's declaration, the span of the expression it borrows
+    /// from, when the checker establishes exactly one source: its
+    /// initializer is `&place`, or a call whose result's loan origin is
+    /// one argument's alone. Nothing is guessed from names.
+    pub borrows: Option<(u32, u32)>,
 }
 
 /// A name a completion offers.
@@ -190,7 +227,7 @@ impl Run<'_> {
     /// of each such module with errors, as an edit makes.
     pub(crate) fn rechecks_queried(&self, m: usize) -> bool {
         match self.query.as_ref().map(|q| q.ask) {
-            Some(Ask::Refers) => self.queried(m),
+            Some(Ask::Refers | Ask::Annotate) => self.queried(m),
             Some(Ask::Uses) => self.reads_entry(m),
             _ => false,
         }
@@ -519,7 +556,12 @@ impl Run<'_> {
     pub(crate) fn queried(&self, m: usize) -> bool {
         self.query.as_ref().is_some_and(|q| {
             let file = self.table.modules[m].file;
-            self.table.files.get(file.idx()) == Some(&q.file)
+            let file = self.table.files.get(file.idx());
+            if q.ask == Ask::Annotate {
+                file.is_some_and(|f| f.starts_with(&q.file))
+            } else {
+                file == Some(&q.file)
+            }
         })
     }
 
@@ -544,10 +586,245 @@ impl Run<'_> {
         })
     }
 
+    /// Answers an [`Ask::Annotate`] query: each queried module's
+    /// identifiers with what they refer to. Cost: per module, one decode
+    /// of its bodies per distinct identifier name and a pass over their
+    /// instructions, one scope resolution per capitalized name no body
+    /// reads, and one pass over the bodies for borrow sources.
+    pub(crate) fn annotations(&self) -> Option<Vec<Annotated>> {
+        self.query.as_ref().filter(|q| q.ask == Ask::Annotate)?;
+        let names = self.names();
+        let mut out = Vec::new();
+        for m in (0..self.table.modules.len()).filter(|&m| self.queried(m)) {
+            let src = self.src(m);
+            let tokens = &src.parse.tokens;
+            let mut by_name: std::collections::BTreeMap<&str, Vec<(u32, u32)>> =
+                std::collections::BTreeMap::new();
+            for t in 0..tokens.kind.len() {
+                if tokens.kind[t] == TokenKind::Ident
+                    && let Some(text) = src
+                        .text
+                        .get(tokens.start[t] as usize..tokens.end[t] as usize)
+                {
+                    by_name
+                        .entry(text)
+                        .or_default()
+                        .push((tokens.start[t], tokens.end[t]));
+                }
+            }
+            let borrows = self.borrow_sources(m);
+            let mut facts = Vec::new();
+            for (name, spans) in &by_name {
+                let hits = self.hits_in_bodies(m, spans, name);
+                let scoped = || {
+                    name.starts_with(|c: char| c.is_ascii_uppercase())
+                        .then(|| self.reference_in_scope(m, name))
+                        .flatten()
+                };
+                for (&span, hit) in spans.iter().zip(hits) {
+                    let Some(hit) = hit.or_else(scoped) else {
+                        continue;
+                    };
+                    // A local's binding is its name's token in the
+                    // declaring syntax: `names` in `mut names`.
+                    let binding = (hit.kind == Kind::Local)
+                        .then_some(hit.declaration)
+                        .flatten()
+                        .and_then(|(_, lo, hi)| {
+                            let at = spans.partition_point(|s| s.0 < lo);
+                            spans.get(at).copied().filter(|s| s.1 <= hi)
+                        });
+                    facts.push(TokenFact {
+                        span,
+                        kind: hit.kind,
+                        ty: hit.ty.map(|t| show_ty_full(&names, t)),
+                        item: hit.def.map(|d| (names.module_of(d), self.member_path(d))),
+                        binding,
+                        borrows: (binding == Some(span))
+                            .then(|| borrows.get(&span).copied())
+                            .flatten(),
+                    });
+                }
+            }
+            facts.sort_stable_by_key(|f| f.span);
+            out.push(Annotated {
+                test_requirements: self.test_requirements(m),
+                file: self.table.files[self.table.modules[m].file.idx()].clone(),
+                tokens: facts,
+            });
+        }
+        Some(out)
+    }
+
+    /// Collect the checked rows of every registration in one annotated
+    /// module, including test-only traits absent from manifest selectors.
+    /// cost: one item decode, one pass over registrations and items, O(K log K) for K keys.
+    fn test_requirements(&self, m: usize) -> Option<Vec<String>> {
+        let checked = self.check[m].get()?.as_ref()?;
+        let regs = self.regs[m].get()?;
+        if checked.has_errors || regs.is_empty() {
+            return None;
+        }
+        let names = self.names();
+        let mut bodies = hd_base::HashSet::default();
+        for reg in regs {
+            bodies.insert(names.item(&self.table.modules[m].path, reg.body.as_deref()?));
+        }
+        let sections = crate::split_sections(checked.entry.as_deref()?)?;
+        let items = hd_resolve::decode_items(&names, sections.get(2)?)?;
+        let mut caps = Vec::new();
+        for item in &items.0 {
+            if !bodies.remove(&item.def) {
+                continue;
+            }
+            let hd_resolve::ItemData::Fn(sig, _) = &item.data else {
+                return None;
+            };
+            for key in self.pool.row_data(sig.row).keys {
+                let hd_types::TyData::TraitValue { def, .. } = self.pool.get(key) else {
+                    return None;
+                };
+                let path = names.path(def).replace('/', ".");
+                let capability = hd_host_abi::TABLE
+                    .iter()
+                    .find(|host| hd_host_abi::public_provider_path(host) == path)
+                    .map_or(path.as_str(), |host| host.key);
+                caps.push(capability.to_owned());
+            }
+        }
+        caps.sort_stable();
+        caps.dedup();
+        bodies.is_empty().then_some(caps)
+    }
+
+    /// Each local of module `m` whose borrow source the checker
+    /// establishes, by its name's token: the span of the one expression
+    /// its initializer borrows from. An initializer `&place` borrows from
+    /// the place; a call's result from the argument whose loan origin is
+    /// the result's, when exactly one argument has it. A result with no
+    /// loan row, or one several arguments share, has no single source and
+    /// is left out. Cost: one decode of the module's bodies and a pass
+    /// over their instructions and call-loan rows.
+    fn borrow_sources(&self, m: usize) -> hd_base::HashMap<(u32, u32), (u32, u32)> {
+        let mut out = hd_base::HashMap::default();
+        let Some(entry) = self.check[m]
+            .get()
+            .and_then(|c| c.as_ref())
+            .and_then(|c| c.entry.clone())
+        else {
+            return out;
+        };
+        let src = self.src(m);
+        let span_of = |node: NodeIdx| {
+            (node != NodeIdx::NONE && node.idx() < src.parse.tree.len()).then(|| {
+                let s = src.span(src.parse.tree.node(node));
+                (s.lo, s.hi)
+            })
+        };
+        // A local by its name's token: `names` in `mut names`.
+        let name_of = |node: NodeIdx| {
+            let (lo, hi) = span_of(node)?;
+            let toks = &src.parse.tokens;
+            let at = toks.start.partition_point(|&s| s < lo);
+            (at..toks.kind.len())
+                .take_while(|&t| toks.end[t] <= hi)
+                .find(|&t| toks.kind[t] == TokenKind::Ident)
+                .map(|t| (toks.start[t], toks.end[t]))
+        };
+        let Some(index) = body_index(&entry) else {
+            return out;
+        };
+        for (_, at) in index {
+            let Some(body) =
+                hd_tir::wire::read_body(&entry[at], &self.pool, &self.paths, &self.syms)
+            else {
+                continue;
+            };
+            if body.kind == hd_tir::ir::BodyKind::DeriveInstance {
+                continue;
+            }
+            for i in 0..body.len() {
+                if body.tags[i] != hd_tir::Tag::Store {
+                    continue;
+                }
+                let Some(place) = body.decode_place(body.data[i][0]) else {
+                    continue;
+                };
+                let PlaceRoot::Local(l) = place.root else {
+                    continue;
+                };
+                if !place.proj.is_empty() {
+                    continue;
+                }
+                let Some(decl) = body.local_syn.get(l.idx()).and_then(|&n| name_of(n)) else {
+                    continue;
+                };
+                let Some(value) = hd_tir::ir::Ref(body.data[i][1]).as_inst() else {
+                    continue;
+                };
+                let v = value.0 as usize;
+                let source = if body.tags.get(v) == Some(&hd_tir::Tag::Ref) {
+                    body.syn.get(v).and_then(|&n| span_of(n)).map(|(lo, hi)| {
+                        // `&xs` borrows from `xs`: the place after the `&`.
+                        let text = &src.text[lo as usize..hi as usize];
+                        let skip = text.len() - text.trim_start_matches(['&', ' ']).len();
+                        let skip = if text.trim_start_matches(['&', ' ']).starts_with("mut ") {
+                            skip + 4
+                        } else {
+                            skip
+                        };
+                        (lo + u32::try_from(skip).unwrap_or(0), hi)
+                    })
+                } else if body.tags.get(v).is_some_and(|t| t.takes_call_loans()) {
+                    Self::call_loan_source(&body, v).and_then(&span_of)
+                } else {
+                    None
+                };
+                if let Some(source) = source {
+                    out.insert(decl, source);
+                }
+            }
+        }
+        out
+    }
+
+    /// The syntax node of the one argument of call `c` whose loan origin
+    /// its result's reference fragments all have, when exactly one
+    /// argument has it.
+    fn call_loan_source(body: &hd_tir::Body, c: usize) -> Option<NodeIdx> {
+        let rows: Vec<_> = body
+            .loan_slots
+            .iter()
+            .filter(|r| r.call as usize == c)
+            .collect();
+        let mut result = rows
+            .iter()
+            .filter(|r| r.arg == hd_tir::ir::LoanSlot::RESULT);
+        let origin = result.next()?.origin;
+        if result.any(|r| r.origin != origin) {
+            return None;
+        }
+        let mut args = rows
+            .iter()
+            .filter(|r| r.arg != hd_tir::ir::LoanSlot::RESULT && r.origin == origin)
+            .map(|r| r.arg);
+        let arg = args.next()?;
+        if args.any(|a| a != arg) {
+            return None;
+        }
+        let value = hd_tir::ir::Ref(*body.call_args(c).get(arg as usize)?).as_inst()?;
+        let node = *body.syn.get(value.0 as usize)?;
+        // An auto-referenced receiver's `Ref` names the receiver itself.
+        Some(node)
+    }
+
     /// The queried module, the identifier at the query's offset (the one
     /// it is in, or just after) with its span, and what it refers to.
     fn target(&self) -> Option<(usize, String, (u32, u32), Hit)> {
-        let q = self.query.as_ref().filter(|q| q.ask != Ask::Complete)?;
+        let q = self
+            .query
+            .as_ref()
+            .filter(|q| !matches!(q.ask, Ask::Complete | Ask::Annotate))?;
         let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
         let (name, (lo, hi)) = self.name_at(m, q.offset)?;
         let hit = self
@@ -1059,6 +1336,47 @@ impl Run<'_> {
 
     /// Whether `d` is a member of a type, trait or impl, not a top-level
     /// item.
+    /// An item's name below its module as documentation pages name it:
+    /// `Path` for an item, `Path.points` for a field or variant, and a
+    /// method under its owner, the trait of a trait method or of a trait
+    /// implementation, else the implemented type (`Path.first_ref`).
+    fn member_path(&self, d: DefId) -> String {
+        let at = hd_base::PathId::from_raw(d.raw());
+        let name = self.paths.segment(at);
+        let parent = self.paths.parent(at);
+        match self.paths.kind(parent) {
+            PathKind::Item => format!("{}.{name}", self.paths.segment(parent)),
+            PathKind::Impl => {
+                // The compiler spells an implementation `impl[T] Trait for
+                // Type` or `impl[T] Type`; the owner is the head's first
+                // type, without its arguments.
+                let head = self.paths.segment(parent);
+                let mut rest = head.trim_start_matches("impl");
+                if rest.starts_with('[') {
+                    let mut depth = 0usize;
+                    // Only brackets nest; every other character keeps the depth.
+                    let close = rest.char_indices().find_map(|(i, c)| {
+                        if c == '[' {
+                            depth += 1;
+                        } else if c == ']' {
+                            depth = depth.saturating_sub(1);
+                        }
+                        (depth == 0).then_some(i)
+                    });
+                    rest = close.map_or("", |i| &rest[i + 1..]);
+                }
+                let owner = rest
+                    .trim_start()
+                    .trim_start_matches('&')
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .find(|w| !w.is_empty() && w != &"mut")
+                    .unwrap_or_default();
+                format!("{owner}.{name}")
+            }
+            _ => name.to_owned(),
+        }
+    }
+
     fn is_member(&self, d: DefId) -> bool {
         self.paths.kind(hd_base::PathId::from_raw(d.raw())) == PathKind::Member
     }

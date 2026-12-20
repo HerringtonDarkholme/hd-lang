@@ -1,4 +1,24 @@
 ## Nested tools.
+##
+## ```hd
+## use pkg.c.count
+##
+## assert_equal(count(), +1)
+## ```
+##
+## ```hd
+## use std.cmp.min
+##
+## \ n := 42
+## assert_equal(min(n, 50), 42)
+## ```
+##
+## ```hd
+## use std.fs.write_text
+## use std.path.Path
+##
+## write_text!(Path("report.txt"), "done").expect("write report")
+## ```
 
 pub struct Counter:
     pub n: i32

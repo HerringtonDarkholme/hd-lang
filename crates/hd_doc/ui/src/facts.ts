@@ -5,7 +5,16 @@
 // type and borrow source go on its tokens, for the preview and the
 // correlated highlighting to read. Blocks with no facts stay as written.
 
-import { blockKey, pageData, type BlockFacts, type Binding, type TokenFact } from "./data.ts";
+import { page } from "./page.ts";
+import { initRun } from "./copy.ts";
+import {
+  blockKey,
+  pageData,
+  type BlockFacts,
+  type Binding,
+  type TokenFact,
+  type PageData,
+} from "./data.ts";
 
 /** A binding's key: a generic by its name, so an implementation's bounds apply; a local by its index. */
 function bindKey(binding: Binding, index: number): string {
@@ -156,16 +165,22 @@ function apply(code: Element, facts: BlockFacts): void {
 }
 
 export async function hydrate(): Promise<void> {
+  const signal = page();
   const data = await pageData();
-  if (!data) {
+  if (!data || signal.aborted) {
     return;
   }
+  initRun(data.examples ?? [], signal);
   for (const code of document.querySelectorAll("code")) {
     const facts = data.code[blockKey(code.textContent ?? "")];
     if (facts) {
       apply(code, facts);
     }
   }
+  markLinks(data);
+}
+
+function markLinks(data: PageData): void {
   // Index rows and the member rail are links already. Verify the
   // destination against the resolved symbol before presenting its facts.
   for (const link of document.querySelectorAll<HTMLAnchorElement>(

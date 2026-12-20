@@ -10,6 +10,9 @@ import { gzipSync } from "node:zlib";
 import { BUDGET_GZIP_BYTES, BUNDLE, bundleText } from "../crates/hd_doc/ui/build.ts";
 import { type Candidate, matches, parseQuery } from "../crates/hd_doc/ui/src/query.ts";
 
+import { exampleInput, exampleHash, granted, runnable } from "../crates/hd_doc/ui/src/examples.ts";
+import { sessionFromHash } from "../website/playground/src/repl-state.ts";
+
 test("the committed doc bundle is built from its sources", async () => {
   const committed = await readFile(BUNDLE, "utf8");
   assert.equal(
@@ -129,4 +132,36 @@ test("doc layout takes colors, syntax and fonts from the site theme", async () =
     );
   }
   assert.doesNotMatch(layout, /#[\da-f]{3,8}\b|(?:rgb|hsl|light-dark)\(|@font-face|color-scheme:/i);
+});
+
+test("Run needs a known browser grant and preserves a complete input", async () => {
+  const source = "use std.cmp.min\n\nassert_equal(min(3, 5), 3)";
+  const input = "use std.testing.assert_equal\n" + source;
+  const example = { source, repl: { input, capabilities: [] } };
+  const hash = await exampleHash(example);
+  assert.ok(hash);
+  const session = await sessionFromHash(hash);
+  assert.deepEqual(session?.inputs, [[1, input]]);
+  assert.deepEqual(session?.files, {});
+  assert.equal(runnable({ source }), false);
+  assert.ok(granted(["Console", "Clock", "Random", "Args"]));
+  for (const keys of [undefined, null, "Console", ["FsWrite"], ["Console", "Future"], ["Http"]]) {
+    assert.equal(granted(keys), false);
+  }
+  assert.equal(
+    await exampleHash({ source, repl: { input, capabilities: ["FsWrite"] } }),
+    undefined,
+  );
+});
+
+test("a compact example restores the header, indentation and blank lines", () => {
+  const source = "use std.cmp.min\n\nassert_equal(min(3, 5), 3)";
+  const input = exampleInput({ source, repl: { input: 1, capabilities: [] } });
+  assert.equal(
+    input,
+    "use std.testing.{assert, assert_equal}\nuse std.cmp.min\nif true:\n\n    assert_equal(min(3, 5), 3)\n",
+  );
+  for (const split of [-1, 0.5, 3]) {
+    assert.equal(runnable({ source, repl: { input: split, capabilities: [] } }), false);
+  }
 });

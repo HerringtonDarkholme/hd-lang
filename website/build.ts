@@ -228,7 +228,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
 
   const md = createMarkdown();
   const linkErrors: string[] = [];
-  const std = await stdPages(base, outDir, siteNav(base));
+  const std = await stdPages(base, outDir, siteNav(base, playground));
   const resolveLink = linkResolver(
     base,
     linkErrors,

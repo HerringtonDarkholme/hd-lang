@@ -20,6 +20,8 @@ pub struct DocTest {
     /// (`module.test.doc.uses`, `module.test.doc.declarations`,
     /// `module.test.doc.tests-block`, `module.test.doc.body`).
     pub program: String,
+    /// Byte range of the generated registration, excluding the original body.
+    registration: std::ops::Range<usize>,
     /// The 1-based source line of each program line.
     pub lines: Vec<u32>,
     /// How many columns each program line's text sits right of where it
@@ -109,7 +111,10 @@ fn after_attributes(lines: &[&str], mut at: usize) -> usize {
 fn owner_name(line: &str) -> Option<String> {
     let t = line.trim();
     let t = t.strip_prefix("pub ").unwrap_or(t);
-    let after = if let Some(rest) = t.strip_prefix("impl ") {
+    let after = if let Some(rest) = t.strip_prefix("impl").filter(|r| r.starts_with([' ', '['])) {
+        // A generic block, `impl[T < Ord] List[T]:`, names its owner after
+        // its parameter list.
+        let rest = skip_brackets(rest).trim_start();
         let rest = rest.split(':').next().unwrap_or(rest);
         rest.rsplit(" for ").next().unwrap_or(rest).trim()
     } else {
@@ -122,6 +127,28 @@ fn owner_name(line: &str) -> Option<String> {
         .take_while(|c| c.is_alphanumeric() || *c == '_')
         .collect();
     (!name.is_empty()).then_some(name)
+}
+
+/// `text` past a leading bracketed list, `[...]` with nested brackets;
+/// `text` itself when it opens no list.
+fn skip_brackets(text: &str) -> &str {
+    if !text.starts_with('[') {
+        return text;
+    }
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &text[i + 1..];
+                }
+            }
+            _ => {}
+        }
+    }
+    ""
 }
 
 /// The `##` blocks of a file, in order.
@@ -431,7 +458,9 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
         .find(|(l, _)| !l.trim().is_empty())
         .or_else(|| rest.first())
         .map_or_else(|| body.last().map_or(1, |b| b.1), |b| b.1);
+    let start = out.text.len();
     out.push(0, &format!("it(\"{name}\"):"), it_line, 0);
+    let registration = start..out.text.len();
     if !case.clone().any(|(line, _)| code(&line)) {
         out.push(BODY_INDENT, "pass", it_line, 0);
     }
@@ -450,15 +479,38 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
     DocTest {
         name: name.to_owned(),
         program: out.text,
+        registration,
         lines: out.lines,
         shifts: out.shifts,
         compile_fail,
     }
 }
 
+impl DocTest {
+    /// Keep the doc test's declarations and local scope in one REPL input.
+    /// The REPL has no test prelude and top-level bindings outlive an input.
+    /// cost: copy each byte outside the synthetic registration once.
+    #[must_use]
+    pub fn repl_input(&self) -> String {
+        let head = &self.program[..self.registration.start];
+        let body = &self.program[self.registration.end..];
+        format!("use std.testing.{{assert, assert_equal}}\n{head}if true:\n{body}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::doc_tests;
+
+    #[test]
+    fn a_generic_impl_blocks_methods_are_doc_tests() {
+        let text = include_str!("doctest_generic_impl.hd");
+        let names: Vec<String> = doc_tests("src/pair.hd", text)
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, ["doc pair.Pair.swap[0]", "doc pair.Pair.show[0]"]);
+    }
 
     #[test]
     fn names_programs_and_lines() {
@@ -561,6 +613,10 @@ mod tests {
         assert_eq!(
             tests[0].program,
             include_str!("doctest_hidden_declaration_program.hd")
+        );
+        assert_eq!(
+            tests[0].repl_input(),
+            include_str!("doctest_hidden_declaration_repl.hd")
         );
         assert_eq!(tests[0].lines, [2, 3, 4, 5, 6, 6]);
         // The marked lines sit left of their block text by the marker, two columns.

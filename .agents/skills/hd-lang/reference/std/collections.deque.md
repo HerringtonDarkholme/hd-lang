@@ -91,7 +91,7 @@ use std.collections.Deque
 let mut d: Deque[i32] = Deque::new()
 d.push_back(1)
 d.push_back(2)
-total := d.iter().map(fn(x): *x).sum()
+let total: i32 = d.iter().map(fn(x): *x).sum()
 assert_equal(total, 3)
 ```
 
