@@ -1,0 +1,17 @@
+# test: a function at a doc test's top level is a declaration of its program, which the case's statements call
+# Spec 10 Doc Tests: module.test.doc.declarations, module.test.doc.body.
+# fixture-package-tree: doc-tests/src/counter.hd
+
+## Adds one.
+##
+## ```hd
+## use pkg.counter.{bump}
+## use std.testing.assert_equal
+##
+## fn twice(value: i32) -> i32:
+##     bump(bump(value))
+##
+## assert_equal(twice(1), 3, reason="two bumps")
+## ```
+pub fn bump(value: i32) -> i32:
+    value + 1
