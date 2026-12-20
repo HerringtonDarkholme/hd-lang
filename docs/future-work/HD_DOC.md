@@ -42,7 +42,7 @@ Generate stable HTML links from resolved identities. Use the same identities in 
 Use a stable top navigation bar, a module tree on the left, a central reading column and an on-page outline on the right when space permits. A page without an outline should return the unused space to the reading area, subject to the same line-length limit.
 
 - Center the **entire reading column** in the space left after navigation and gutters. Breadcrumbs, headings, prose, declarations, examples, index rows and method controls share its edges.
-- Limit that column to a measure in the 85–120ch range. The reviewed mockup uses **90ch**. This is a maximum, never a minimum. On smaller screens use the available width with side padding.
+- Limit that column to **85ch** (owner, 2026-12-20), so documentation introductions never run wider. This is a maximum, never a minimum. On smaller screens use the available width with side padding.
 - Use excess space as balanced margins. Keep paragraphs, code blocks and tables aligned even when the display is very wide.
 - Scale type with the available content container. Keep navigation stable. The reference range for body copy is 15–17px at the default browser text size. Preserve zoom and user font settings.
 - At narrower widths, remove the right rail first, then move the module tree behind an accessible navigation control. Keep the parent link and all documentation available. Wrap long names and signatures without horizontal page scrolling.
@@ -56,7 +56,7 @@ Reference CSS from the adaptive mockup, with the container outside the element w
 }
 
 .reading {
-  max-inline-size: 90ch;
+  max-inline-size: 85ch;
   margin-inline: auto;
   font-size: clamp(0.9375rem, 0.6875rem + 0.65cqi, 1.0625rem);
   line-height: 1.65;
