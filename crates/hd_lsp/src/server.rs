@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use ls_types::{
-    CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    CompletionItem, CompletionParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
     InitializeParams, InitializeResult, Location as Place, ReferenceParams,
     TextDocumentPositionParams, Uri,
@@ -17,7 +17,8 @@ use ls_types::{
 
 use crate::analysis::{self, Found, Location, Projects, Session};
 use crate::capabilities;
-use crate::handlers::{completion, definition, hover, references};
+use crate::handlers::completion::{self, ItemKey, Offered};
+use crate::handlers::{definition, hover, references};
 use crate::text::{Encoding, Lines, apply_change};
 
 /// A JSON-RPC error a request answers with.
@@ -48,6 +49,9 @@ pub struct Server {
     docs: BTreeMap<Uri, Document>,
     /// Each project with an open document, by its key.
     sessions: BTreeMap<String, Session>,
+    /// The last completion list: its number, which its items' keys carry,
+    /// and its run's texts, where those keys find their declarations.
+    completed: (u32, Option<hd_driver::Texts<'static>>),
 }
 
 impl Server {
@@ -61,6 +65,7 @@ impl Server {
             encoding: Encoding::Utf16,
             docs: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            completed: (0, None),
         }
     }
 
@@ -234,12 +239,15 @@ impl Server {
         }
     }
 
-    /// `textDocument/completion` (`cli.lsp.completion`).
+    /// `textDocument/completion` (`cli.lsp.completion`): the items, each
+    /// with the key [`Self::completion_resolve`] takes, which a transport
+    /// carries in the item's `data`. The run's texts are kept for those
+    /// keys until the next completion.
     pub fn completion(
         &mut self,
         projects: &dyn Projects,
         params: &CompletionParams,
-    ) -> Result<Option<CompletionResponse>, ResponseError> {
+    ) -> Result<Option<Vec<Offered>>, ResponseError> {
         let at = &params.text_document_position;
         let Some(doc) = self.docs.get(&at.text_document.uri) else {
             return Ok(None);
@@ -260,9 +268,31 @@ impl Server {
             code: ls_types::error_codes::REQUEST_FAILED,
             message,
         })?;
-        Ok(Some(CompletionResponse::Array(completion::items(
-            &found.candidates,
-        ))))
+        let list = self.completed.0.wrapping_add(1);
+        self.completed = (list, Some(found.texts));
+        Ok(Some(completion::items(&found.candidates, list)))
+    }
+
+    /// `completionItem/resolve` (`cli.lsp.completion`): `item` with the
+    /// documentation its hover shows, read from the declaration `key`
+    /// names in the last completion's texts. Unchanged without a key, or
+    /// with one from an earlier list. Cost: two parses of the
+    /// declaration's file; no analysis.
+    #[must_use]
+    pub fn completion_resolve(
+        &self,
+        item: CompletionItem,
+        key: Option<&ItemKey>,
+    ) -> CompletionItem {
+        let (list, texts) = &self.completed;
+        let text = key
+            .filter(|k| k.list == *list)
+            .zip(texts.as_ref())
+            .and_then(|(k, texts)| Some((k, texts.get(k.file as usize)?)));
+        match text {
+            Some((key, text)) => completion::resolve(item, key, text),
+            None => item,
+        }
     }
 
     /// The open documents of project `root`, by file, with their texts.

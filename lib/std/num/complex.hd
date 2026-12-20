@@ -16,6 +16,7 @@
 ## assert_equal(z.abs(), 5.0)
 ## assert_equal((3.0 + 2i).imag, 2.0)
 ## ```
+
 use std.num.{Float, Num}
 use std.ops.{Add, Sub, Mul, Div, Neg, num_suffix}
 

@@ -168,6 +168,7 @@ pub fn complete(
     Ok(Completion {
         candidates: out.completion.clone().unwrap_or_default(),
         counters: out.counters.clone(),
+        texts: out.texts.clone(),
     })
 }
 
@@ -250,10 +251,13 @@ pub struct Place {
 const PLACEHOLDER: &str = "hd_completion_placeholder";
 
 /// What a completion offers, with the run's counters.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Completion {
     pub candidates: Vec<Candidate>,
     pub counters: Counters,
+    /// The run's texts, by output file: where a candidate's
+    /// [`hd_driver::ide::Declared`] is found when its item is resolved.
+    pub texts: hd_driver::Texts<'static>,
 }
 
 /// One driver run over a project with `open`'s texts, with a query at

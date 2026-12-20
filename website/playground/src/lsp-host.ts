@@ -1,5 +1,5 @@
 // The worker side of the editor's hover and completion: one request to the
-// compiler wasm (goals 8 and 9, crates/hd_web/src/wire.rs), answered by the
+// compiler wasm (goals 8 to 10, crates/hd_web/src/wire.rs), answered by the
 // language server `hd lsp` runs (crates/hd_web/src/lsp.rs). Positions are
 // UTF-16 code units, the protocol's default encoding and CodeMirror's.
 
@@ -7,6 +7,7 @@ import {
   GOAL,
   compileRequest,
   encodePosition,
+  encodeResolve,
   type CompilerExports,
   type WireCompletion,
 } from "./compiler-wire.ts";
@@ -27,9 +28,30 @@ export interface PositionRequest {
   readonly character: number;
 }
 
+/**
+ * The documentation of an item the last completion offered, page to
+ * worker; it answers `resolve` with the Markdown or null.
+ */
+export interface ResolveRequest {
+  readonly kind: "resolve";
+  readonly id: number;
+  readonly label: string;
+  readonly key: readonly number[];
+}
+
 export type PositionMessage =
   | { readonly kind: "hover"; readonly id: number; readonly markdown: string | null }
-  | { readonly kind: "complete"; readonly id: number; readonly items: readonly WireCompletion[] };
+  | { readonly kind: "complete"; readonly id: number; readonly items: readonly WireCompletion[] }
+  | { readonly kind: "resolve"; readonly id: number; readonly markdown: string | null };
+
+/** What a resolve request answers: no build, no files. */
+export async function resolved(
+  compiler: Promise<CompilerExports>,
+  { id, label, key }: ResolveRequest,
+): Promise<PositionMessage> {
+  const { json } = compileRequest(await compiler, encodeResolve(label, key));
+  return { kind: "resolve", id, markdown: json.documentation ?? null };
+}
 
 /** What `request` answers; a refused request answers null or no items. */
 export async function answer(

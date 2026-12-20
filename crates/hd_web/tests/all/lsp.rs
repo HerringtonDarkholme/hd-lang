@@ -67,7 +67,7 @@ fn completion_in_the_playground_offers_a_receivers_members() {
     let items = s.complete(&files, "src/main.hd", (10, 14)).expect("loads");
     let shown: Vec<(&str, Option<&str>)> = items
         .iter()
-        .map(|i| (i.label.as_str(), i.detail.as_deref()))
+        .map(|i| (i.item.label.as_str(), i.item.detail.as_deref()))
         .collect();
     assert_eq!(shown, [("twice", None), ("x", Some("i64"))]);
 }

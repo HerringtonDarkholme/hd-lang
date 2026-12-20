@@ -19,8 +19,9 @@ use std::str::FromStr as _;
 
 use hd_cache::MemoryStore;
 use hd_driver::{Host, Packages, StandardLibrary};
+use hd_lsp::handlers::completion::{ItemKey, Offered};
 use hd_lsp::types::{
-    CompletionItem, CompletionParams, CompletionResponse, DidCloseTextDocumentParams,
+    CompletionItem, CompletionItemKind, CompletionParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, HoverContents, HoverParams, PartialResultParams, Position,
     TextDocumentIdentifier, TextDocumentItem, TextDocumentPositionParams, Uri,
     WorkDoneProgressParams,
@@ -99,7 +100,7 @@ impl Worker {
         files: &[(String, String)],
         file: &str,
         at: (u32, u32),
-    ) -> Result<Vec<CompletionItem>, String> {
+    ) -> Result<Vec<Offered>, String> {
         let items = self.ask(std, store, files, file, at, |server, projects, at| {
             server.completion(
                 projects,
@@ -111,11 +112,28 @@ impl Worker {
                 },
             )
         })?;
-        Ok(match items.flatten() {
-            Some(CompletionResponse::Array(items)) => items,
-            Some(CompletionResponse::List(list)) => list.items,
-            None => Vec::new(),
-        })
+        Ok(items.flatten().unwrap_or_default())
+    }
+
+    /// The documentation of the item labelled `label` that the last
+    /// completion offered with `key`, as Markdown: what its hover shows.
+    /// `None` when the key is not the last completion's or names no
+    /// declaration. Cost: two parses of the declaration's file.
+    #[must_use]
+    pub fn resolve(&self, label: &str, key: &ItemKey) -> Option<String> {
+        let item = CompletionItem {
+            label: label.to_owned(),
+            kind: key.field.then_some(CompletionItemKind::FIELD),
+            ..CompletionItem::default()
+        };
+        match self
+            .server
+            .completion_resolve(item, Some(key))
+            .documentation?
+        {
+            hd_lsp::types::Documentation::MarkupContent(m) => Some(m.value),
+            hd_lsp::types::Documentation::String(s) => Some(s),
+        }
     }
 
     /// Runs `request` at a position of `file`, with `files` as the

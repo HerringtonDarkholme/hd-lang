@@ -122,6 +122,29 @@ macro_rules! count {
 /// The default size cap of the compiled entries, 10 GiB (`cli.cache.obj.cap`).
 pub const DEFAULT_CAP: u64 = 10 << 30;
 
+/// The open-file budget of a process that sets none: a quarter of macOS's
+/// default soft limit of 256 descriptors.
+const DEFAULT_OPEN_FILES: usize = 64;
+
+/// The packs and segments every store of this process may hold open
+/// together ([`set_open_file_budget`]).
+static OPEN_FILES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(DEFAULT_OPEN_FILES);
+
+/// Sets how many packs and segments the stores of this process hold open
+/// together, at least one (DESIGN.md §5.4). A command sets it from its
+/// open-file limit before it opens a store, leaving the rest of the
+/// limit to the program; a store at the budget closes its least recently
+/// used file before it opens another.
+pub fn set_open_file_budget(files: usize) {
+    OPEN_FILES.store(files.max(1), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The budget [`set_open_file_budget`] set.
+fn open_file_budget() -> usize {
+    OPEN_FILES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// How often automatic collection may run (#1932), as cargo's automatic
 /// cache GC runs at most once per `gc.auto.frequency`. A smaller cap than
 /// the last collection's collects again sooner.
@@ -943,7 +966,6 @@ mod packed {
     const FOOT_ROW: usize = 34;
     const MAX_INDEX: usize = 64 * 1024 * 1024;
     const MAX_ENTRY: u64 = 64 * 1024 * 1024;
-    const MAX_HANDLES: usize = 64;
     /// Tracked packs of one power-of-two size class merge into one pack
     /// once there are this many.
     const FANOUT: usize = 4;
@@ -990,11 +1012,6 @@ mod packed {
     /// snapshot's lock is released, and a handle evicted meanwhile closes
     /// when its last read ends. Every read of it is positioned
     /// ([`files::read_exact_at`]): it has no cursor to share.
-    struct Opened {
-        file: Arc<files::Handle>,
-        len: u64,
-    }
-
     /// What a reader has read of one shard: its head once (`None` when
     /// it has none), and the pages under it.
     #[derive(Default)]
@@ -1033,7 +1050,7 @@ mod packed {
         /// Drops every view, and with them every segment bucket.
         fn clear_views(&mut self) {
             self.views.clear();
-            self.segments = SegmentCache::default();
+            self.segments.clear();
         }
     }
 
@@ -1043,9 +1060,10 @@ mod packed {
         /// different shards never wait for each other (rustc shards its
         /// query caches the same way).
         snapshot: [Mutex<Option<Snapshot>>; SHARDS as usize],
-        /// The packs open for reading, at most [`MAX_HANDLES`]; taken
-        /// after a shard's lock, never before.
-        packs: Mutex<BTreeMap<u128, Opened>>,
+        /// The packs and segments open for reading, shared with the
+        /// process's other stores and bounded by its budget
+        /// ([`files::Window`]); taken after a shard's lock, never before.
+        window: Arc<files::Window>,
         used: AtomicU64,
         /// The namespace directory was found or made.
         rooted: AtomicBool,
@@ -1750,9 +1768,12 @@ mod packed {
     /// another reader whose older log names one a merge removed meets that
     /// state, not `NotFound`.
     mod files {
+        use std::collections::BTreeMap;
         use std::fs::{File, Metadata};
         use std::io;
-        use std::path::Path;
+        use std::path::{Path, PathBuf};
+        use std::sync::atomic::AtomicU64;
+        use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
         /// An open pack, segment or index file.
         pub(super) struct Handle {
@@ -1866,6 +1887,141 @@ mod packed {
                     }
                     _ => return Err(error),
                 }
+            }
+        }
+
+        /// An open pack or segment that a [`Window`] holds, with the
+        /// length its readers last saw. A pack only grows (a run beside
+        /// this one appends to its own), so the length only rises.
+        pub(super) struct Shared {
+            pub(super) file: Handle,
+            pub(super) len: AtomicU64,
+        }
+
+        /// The packs and segments a process holds open for reading, shared
+        /// by path between its stores and bounded by one budget: opening
+        /// one more at the budget closes the least recently used, as git
+        /// closes its least recently used pack (`close_one_pack`) when it
+        /// meets `pack_max_fds`. A reader still holding a closed file's
+        /// [`Arc`] keeps it until its read ends, so at most the budget plus
+        /// the reads in flight are open. A file reopened after a merge or
+        /// collection removed it is [`gone`]: the reader reads the index
+        /// again, as for any vanished pack or segment.
+        pub(super) struct Window {
+            /// The budget, or `None` for the process's ([`super::super::open_file_budget`]).
+            budget: Option<usize>,
+            lru: Mutex<Lru>,
+        }
+
+        #[derive(Default)]
+        struct Lru {
+            open: BTreeMap<PathBuf, (Arc<Shared>, u64)>,
+            /// The open paths by last use, oldest first.
+            order: BTreeMap<u64, PathBuf>,
+            tick: u64,
+        }
+
+        impl Lru {
+            fn touch(&mut self, path: &Path) -> Option<Arc<Shared>> {
+                let tick = self.tick + 1;
+                let (shared, used) = self.open.get_mut(path)?;
+                let shared = Arc::clone(shared);
+                let old = std::mem::replace(used, tick);
+                self.tick = tick;
+                let path = self.order.remove(&old).unwrap_or_else(|| path.to_owned());
+                self.order.insert(tick, path);
+                Some(shared)
+            }
+        }
+
+        impl Window {
+            /// A window of its own with `budget` files, at least one: a
+            /// test's store keeps one ([`Store::new`]).
+            #[cfg(test)]
+            pub(super) fn new(budget: usize) -> Self {
+                Self {
+                    budget: Some(budget),
+                    lru: Mutex::new(Lru::default()),
+                }
+            }
+
+            /// The window every store of the process shares.
+            #[cfg(not(test))]
+            pub(super) fn process() -> Arc<Self> {
+                static PROCESS: std::sync::OnceLock<Arc<Window>> = std::sync::OnceLock::new();
+                Arc::clone(PROCESS.get_or_init(|| {
+                    Arc::new(Self {
+                        budget: None,
+                        lru: Mutex::new(Lru::default()),
+                    })
+                }))
+            }
+
+            fn lru(&self) -> MutexGuard<'_, Lru> {
+                self.lru.lock().unwrap_or_else(PoisonError::into_inner)
+            }
+
+            /// The file at `path`, opened by `open` (its handle and length)
+            /// when the window does not hold it, and whether this call
+            /// opened it. The open runs without the window's lock, so
+            /// lookups of other files never wait for it.
+            /// Cost: a map lookup on a hit; on a miss one open, and at the
+            /// budget one close.
+            pub(super) fn get(
+                &self,
+                path: &Path,
+                open: impl FnOnce() -> io::Result<(Handle, u64)>,
+            ) -> io::Result<(Arc<Shared>, bool)> {
+                if let Some(shared) = self.lru().touch(path) {
+                    return Ok((shared, false));
+                }
+                let (file, len) = open()?;
+                let shared = Arc::new(Shared {
+                    file,
+                    len: AtomicU64::new(len),
+                });
+                let budget = self
+                    .budget
+                    .unwrap_or_else(super::super::open_file_budget)
+                    .max(1);
+                let mut lru = self.lru();
+                // Another reader opened it meanwhile: keep one.
+                if let Some(held) = lru.touch(path) {
+                    return Ok((held, false));
+                }
+                while lru.open.len() >= budget {
+                    let Some((_, oldest)) = lru.order.pop_first() else {
+                        break;
+                    };
+                    lru.open.remove(&oldest);
+                }
+                lru.tick += 1;
+                let tick = lru.tick;
+                lru.open
+                    .insert(path.to_owned(), (Arc::clone(&shared), tick));
+                lru.order.insert(tick, path.to_owned());
+                Ok((shared, true))
+            }
+
+            /// Closes the window's handle of `path`, if it holds one; a
+            /// reader still holding it keeps it until its read ends.
+            pub(super) fn close(&self, path: &Path) {
+                let mut lru = self.lru();
+                if let Some((_, used)) = lru.open.remove(path) {
+                    lru.order.remove(&used);
+                }
+            }
+
+            /// How many files the window holds open.
+            #[cfg(test)]
+            pub(super) fn len(&self) -> usize {
+                self.lru().open.len()
+            }
+
+            /// The files the window holds open.
+            #[cfg(test)]
+            pub(super) fn paths(&self) -> Vec<PathBuf> {
+                self.lru().open.keys().cloned().collect()
             }
         }
 
@@ -2151,13 +2307,13 @@ mod packed {
         Ok(changes)
     }
 
-    /// Reads one segment bucket from `file`: its directory entry, then its ops.
+    /// Reads one segment bucket from `file`: its directory entry, then its
+    /// ops. Positioned reads ([`files::At`]) move no cursor, so readers of
+    /// one shared handle need no lock.
     fn segment_read(file: &File, segment: &Segment, bucket: u64) -> io::Result<Changes> {
         let read_at = |at: u64, n: usize| -> io::Result<Vec<u8>> {
-            let mut f = file;
-            f.seek(SeekFrom::Start(at))?;
             let mut bytes = Vec::with_capacity(n);
-            f.take(n as u64).read_to_end(&mut bytes)?;
+            files::At(file, at).take(n as u64).read_to_end(&mut bytes)?;
             count!(index_read, bytes.len());
             Ok(bytes)
         };
@@ -2186,22 +2342,28 @@ mod packed {
         Ok(all)
     }
 
-    /// The segments a reader or writer has opened, and the buckets it read.
+    /// The segment buckets a reader or writer has read. Their files are
+    /// the window's ([`files::Window`]); a segment its view stops naming is
+    /// closed there, so a removed one is not held delete pending (#2458).
     #[derive(Default)]
     struct SegmentCache {
-        files: BTreeMap<u128, files::Handle>,
         buckets: BTreeMap<(u128, u64), Changes>,
+        /// The segments read through `window`, by id.
+        opened: BTreeMap<u128, PathBuf>,
+        window: Option<Arc<files::Window>>,
     }
 
     impl SegmentCache {
         /// `key`'s change in `segments`, newest first: `None` when no segment holds
-        /// it. One directory entry and one bucket per segment, each read once.
+        /// it. One directory entry and one bucket per segment, each read once,
+        /// the segment's file from `window`.
         /// A segment gone from `dir` ([`files::gone`]: removed, or delete
         /// pending on Windows) was replaced by a later spill or fold.
         // Outer: whether a segment holds the key; inner: its change.
         #[allow(clippy::option_option)]
         fn change(
             &mut self,
+            window: &Arc<files::Window>,
             dir: &Path,
             segments: &[Segment],
             key: Key,
@@ -2209,13 +2371,11 @@ mod packed {
             for segment in segments.iter().rev() {
                 let bucket = u64_at(&(key.1 & ((1_u128 << segment.level) - 1)).to_le_bytes(), 0);
                 if !self.buckets.contains_key(&(segment.id, bucket)) {
-                    let file = match self.files.entry(segment.id) {
-                        Slot::Occupied(file) => file.into_mut(),
-                        Slot::Vacant(slot) => {
-                            slot.insert(files::open(&dir.join(segment_name(segment.id)))?)
-                        }
-                    };
-                    let changes = segment_read(file, segment, bucket)?;
+                    let path = dir.join(segment_name(segment.id));
+                    let (file, _) = window.get(&path, || Ok((files::open(&path)?, 0)))?;
+                    self.window.get_or_insert_with(|| Arc::clone(window));
+                    self.opened.insert(segment.id, path);
+                    let changes = segment_read(&file.file, segment, bucket)?;
                     self.buckets.insert((segment.id, bucket), changes);
                 }
                 if let Some(change) = self
@@ -2233,8 +2393,21 @@ mod packed {
         /// list, no longer names.
         fn forget(&mut self, old: &[Segment], new: &[Segment]) {
             for segment in old.iter().filter(|r| !new.contains(r)) {
-                self.files.remove(&segment.id);
                 self.buckets.retain(|(id, _), _| *id != segment.id);
+                if let (Some(window), Some(path)) = (&self.window, self.opened.remove(&segment.id))
+                {
+                    window.close(&path);
+                }
+            }
+        }
+
+        /// Forgets every segment and bucket.
+        fn clear(&mut self) {
+            self.buckets.clear();
+            if let Some(window) = &self.window {
+                for path in std::mem::take(&mut self.opened).into_values() {
+                    window.close(&path);
+                }
             }
         }
     }
@@ -2861,6 +3034,8 @@ mod packed {
         txn: Option<Txn>,
         /// The segment buckets this writer read.
         segments: SegmentCache,
+        /// Its store's window, which holds the segments' files.
+        window: Arc<files::Window>,
         dir: PathBuf,
         #[cfg(test)]
         on_pause: Option<Arc<dyn Fn(&'static str) + Send + Sync>>,
@@ -2882,7 +3057,10 @@ mod packed {
             if let Some(change) = self.overlay.rows.get(&key) {
                 return Ok(*change);
             }
-            match self.segments.change(&self.dir, &self.overlay.segments, key) {
+            match self
+                .segments
+                .change(&self.window, &self.dir, &self.overlay.segments, key)
+            {
                 Ok(Some(change)) => Ok(change),
                 Ok(None) => self.txn()?.get(key),
                 Err(e)
@@ -3225,7 +3403,12 @@ mod packed {
             Self {
                 root: root.join(NAMESPACE),
                 snapshot: std::array::from_fn(|_| Mutex::new(None)),
-                packs: Mutex::new(BTreeMap::new()),
+                // A test's store keeps its own window, so tests beside it
+                // never close its files.
+                #[cfg(not(test))]
+                window: files::Window::process(),
+                #[cfg(test)]
+                window: Arc::new(files::Window::new(super::DEFAULT_OPEN_FILES)),
                 used: AtomicU64::new(0),
                 published: AtomicU32::new(0),
                 active: Mutex::new(None),
@@ -3256,12 +3439,6 @@ mod packed {
         /// Shard `shard`'s snapshot.
         fn state(&self, shard: u8) -> MutexGuard<'_, Option<Snapshot>> {
             self.snapshot[usize::from(shard)]
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-        }
-
-        fn packs(&self) -> MutexGuard<'_, BTreeMap<u128, Opened>> {
-            self.packs
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         }
@@ -3364,6 +3541,7 @@ mod packed {
                 pending: Vec::new(),
                 txn,
                 segments: SegmentCache::default(),
+                window: Arc::clone(&self.window),
                 dir,
                 #[cfg(test)]
                 on_pause: self.on_pause.clone(),
@@ -3501,7 +3679,9 @@ mod packed {
             Ok(())
         }
 
-        fn open(&self, id: u128) -> io::Result<Opened> {
+        /// Pack `id`, opened for one merge or compaction outside the
+        /// window: its file and length.
+        fn open(&self, id: u128) -> io::Result<files::Shared> {
             let path = self.path(id);
             if !files::metadata(&path)?.file_type().is_file() {
                 return Err(invalid("cache pack is not a regular file"));
@@ -3509,10 +3689,23 @@ mod packed {
             let file = files::open(&path)?;
             count!(packs_opened, 1);
             let len = file.metadata()?.len();
-            Ok(Opened {
-                file: Arc::new(file),
-                len,
+            Ok(files::Shared {
+                file,
+                len: AtomicU64::new(len),
             })
+        }
+
+        /// Pack `id` for a read, from the window, which opens it, and a
+        /// read marks it used, when it holds none.
+        fn pack(&self, id: u128) -> io::Result<Arc<files::Shared>> {
+            let (shared, opened) = self.window.get(&self.path(id), || {
+                let files::Shared { file, len } = self.open(id)?;
+                Ok((file, len.into_inner()))
+            })?;
+            if opened {
+                self.mark_pack(id, &shared.file);
+            }
+            Ok(shared)
         }
 
         /// `key`'s location in the snapshot, reading its shard's log once
@@ -3549,24 +3742,26 @@ mod packed {
                 // older location of a key the segment replaced.
                 let change = match view.overlay.rows.get(&key) {
                     Some(change) => Some(*change),
-                    None => match segments.change(&dir, &view.overlay.segments, key) {
-                        Ok(change) => change,
-                        Err(e) if files::gone(&e) => {
-                            let fresh = self.read_view(shard);
-                            if fresh.epoch == view.epoch
-                                && fresh.overlay.segments == view.overlay.segments
-                            {
-                                return None;
+                    None => {
+                        match segments.change(&self.window, &dir, &view.overlay.segments, key) {
+                            Ok(change) => change,
+                            Err(e) if files::gone(&e) => {
+                                let fresh = self.read_view(shard);
+                                if fresh.epoch == view.epoch
+                                    && fresh.overlay.segments == view.overlay.segments
+                                {
+                                    return None;
+                                }
+                                if fresh.epoch != view.epoch {
+                                    pages.retain(|(s, _), _| *s != shard);
+                                }
+                                segments.forget(&view.overlay.segments, &fresh.overlay.segments);
+                                *view = fresh;
+                                continue;
                             }
-                            if fresh.epoch != view.epoch {
-                                pages.retain(|(s, _), _| *s != shard);
-                            }
-                            segments.forget(&view.overlay.segments, &fresh.overlay.segments);
-                            *view = fresh;
-                            continue;
+                            Err(_) => return None,
                         }
-                        Err(_) => return None,
-                    },
+                    }
                 };
                 if view.head.is_none() && change.is_some() && !view.probed {
                     // A fold after this view was read leaves a head: its
@@ -3626,25 +3821,24 @@ mod packed {
             use hd_base::trace::{Wait, wait};
             self.used.store(1, Ordering::Relaxed);
             let k = (kind as u16, key.0);
-            let (loc, file, len) = {
+            let (loc, pack) = {
                 let mut guard = wait(Wait::CacheGet, || self.state(shard_of(key.0)));
                 let state = Self::snapshot(&mut guard);
-                let (loc, file, len) = self.opened(state, k)?;
+                let (loc, pack) = self.opened(state, k)?;
                 let at = unix_now();
                 if at.saturating_sub(loc.used) > USE_MARK_AGE.as_secs() {
                     state.touched.insert(k, at);
                 }
-                (loc, file, len)
+                (loc, pack)
             };
             let end = loc.offset.checked_add(loc.len)?;
+            let len = pack.len.load(Ordering::Relaxed);
             // A pack a run beside this one appends to (#2842) may have grown
             // since this store opened it: its length is read again, once
             // per row past it.
             let len = if end > len {
-                let now = file.metadata().ok()?.len();
-                if let Some(opened) = self.packs().get_mut(&loc.pack) {
-                    opened.len = opened.len.max(now);
-                }
+                let now = pack.file.metadata().ok()?.len();
+                pack.len.fetch_max(now, Ordering::Relaxed);
                 now
             } else {
                 len
@@ -3654,12 +3848,12 @@ mod packed {
             }
             let mut bytes: Arc<[u8]> =
                 std::iter::repeat_n(0, usize::try_from(loc.len).ok()?).collect();
-            files::read_exact_at(&file, Arc::get_mut(&mut bytes)?, loc.offset).ok()?;
+            files::read_exact_at(&pack.file, Arc::get_mut(&mut bytes)?, loc.offset).ok()?;
             Some(bytes)
         }
 
-        /// `key`'s location in its shard's snapshot, with its pack, opened,
-        /// and the pack's length. Packs are immutable and a merge or GC
+        /// `key`'s location in its shard's snapshot, with its pack, opened
+        /// from the window with its length. Packs are immutable and a merge or GC
         /// removes one only after committing an index that no longer
         /// names it, so a pack the snapshot names but cannot find means
         /// its pages predate another process's commit. The shard then
@@ -3667,28 +3861,11 @@ mod packed {
         /// rescans its packs when one disappears (`reprepare_packed_git`).
         /// Cost: nothing on a hit or an ordinary miss; per vanished pack,
         /// the head and pages read after it.
-        fn opened(
-            &self,
-            state: &mut Snapshot,
-            key: Key,
-        ) -> Option<(Location, Arc<files::Handle>, u64)> {
+        fn opened(&self, state: &mut Snapshot, key: Key) -> Option<(Location, Arc<files::Shared>)> {
             loop {
                 let loc = self.locate(state, key)?;
-                let mut packs = self.packs();
-                if let Some(opened) = packs.get(&loc.pack) {
-                    return Some((loc, Arc::clone(&opened.file), opened.len));
-                }
-                match self.open(loc.pack) {
-                    Ok(opened) => {
-                        self.mark_pack(loc.pack, &opened.file);
-                        if packs.len() >= MAX_HANDLES {
-                            packs.pop_first();
-                        }
-                        let file = Arc::clone(&opened.file);
-                        let len = opened.len;
-                        packs.insert(loc.pack, opened);
-                        return Some((loc, file, len));
-                    }
+                match self.pack(loc.pack) {
+                    Ok(opened) => return Some((loc, opened)),
                     // A pack the index still names after a refresh is
                     // missing for good: a miss, left to the collection.
                     Err(e) if files::gone(&e) && state.gone.insert(loc.pack) => {
@@ -4826,7 +5003,7 @@ mod packed {
         /// it has no readable footer.
         fn footer_keys(&self, id: u128) -> Option<Vec<Key>> {
             let opened = self.open(id).ok()?;
-            let frames = read_footer(&opened.file, opened.len).ok()?;
+            let frames = read_footer(&opened.file, opened.len.into_inner()).ok()?;
             Some(frames.into_iter().map(|(key, _, _)| key).collect())
         }
 
@@ -5070,7 +5247,7 @@ mod packed {
         /// its footer.
         fn source(&self, snapshot: &mut Snapshot, id: u128) -> io::Result<Source> {
             let opened = self.open(id)?;
-            let frames = read_footer(&opened.file, opened.len)?;
+            let frames = read_footer(&opened.file, opened.len.into_inner())?;
             let mut copy = Frames::new();
             for &(key, from, len) in &frames {
                 if self
@@ -7097,15 +7274,23 @@ mod packed {
                     v.overlay.segments.iter().map(|r| r.id).collect()
                 });
                 let cache = &snapshot.segments;
-                for id in cache
-                    .files
-                    .keys()
-                    .chain(cache.buckets.keys().map(|(id, _)| id))
-                {
+                let files: Vec<u128> = store
+                    .window
+                    .paths()
+                    .iter()
+                    .filter_map(|p| {
+                        p.file_name()?
+                            .to_str()?
+                            .strip_suffix(".seg")
+                            .map(str::to_owned)
+                    })
+                    .filter_map(|name| u128::from_str_radix(&name, 16).ok())
+                    .collect();
+                for id in files.iter().chain(cache.buckets.keys().map(|(id, _)| id)) {
                     assert!(named.contains(id), "segment {id:032x} is not in the view");
                 }
                 let rows: usize = cache.buckets.values().map(BTreeMap::len).sum();
-                (cache.files.len(), rows)
+                (files.len(), rows)
             };
             let mut most = (0, 0);
             for command in 0..160_u128 {
@@ -7395,6 +7580,42 @@ mod packed {
             }
         }
 
+        /// Stores of one process hold at most their shared budget of packs
+        /// and segments open, however many they read (the REPL's session and
+        /// completion stores met the open-file limit without one), share
+        /// the files both read, and still find every key.
+        #[test]
+        fn stores_sharing_a_window_hold_at_most_its_budget_of_files() {
+            let root = scratch("window");
+            let writer = Store::new(&root);
+            // One pack per publication, and enough rows to spill segments.
+            for key in 0..40 {
+                let batch: Vec<_> = (0..40).map(|n| item(key * 40 + n, b"value")).collect();
+                writer.publish(&batch).unwrap();
+            }
+            let window = Arc::new(files::Window::new(8));
+            let mut session = Store::new(&root);
+            let mut completion = Store::new(&root);
+            session.window = Arc::clone(&window);
+            completion.window = Arc::clone(&window);
+            for key in 0..1600 {
+                for store in [&session, &completion] {
+                    assert_eq!(
+                        store.get(EntryKind::Check, &Hash128(key)).as_deref(),
+                        Some(b"value".as_slice()),
+                        "key {key}"
+                    );
+                    assert!(window.len() <= 8, "{} open", window.len());
+                }
+            }
+            // The second store reads what the first just opened: no open.
+            cost::take();
+            assert!(session.get(EntryKind::Check, &Hash128(7)).is_some());
+            let first = cost::take().packs_opened;
+            assert!(completion.get(EntryKind::Check, &Hash128(7)).is_some());
+            assert_eq!((first, cost::take().packs_opened), (1, 0));
+        }
+
         #[test]
         fn growth_with_a_thousand_historical_packs() {
             let root = scratch("growth");
@@ -7429,7 +7650,7 @@ mod packed {
                     })
                 );
             }
-            assert!(reader.packs().len() <= MAX_HANDLES);
+            assert!(reader.window.len() <= crate::disk::DEFAULT_OPEN_FILES);
             let collected = store.collect(16 * 1024).unwrap();
             assert!(collected.after <= 16 * 1024, "{collected:?}");
             eprintln!(

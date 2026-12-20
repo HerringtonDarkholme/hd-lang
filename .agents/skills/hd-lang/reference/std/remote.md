@@ -1,6 +1,33 @@
 # Module `std.remote`
 
-Execution boundaries: homes, served functions, workers, and the HTTP adapters.
+Calls across a boundary: remote objects served by a home, workers, and the
+HTTP adapters that carry them.
+
+A trait that extends [`Remote`] can be called from another place. A [`Home`]
+serves objects of this program; [`remote`] returns a stub for a trait at the
+far end of a [`Transport`], and each call crosses as one frame and returns
+`Result[T, E | CrossError]`. [`Workers`] run a closure in another instance of
+the program, with its captures and result moved across (they must be
+[`Wire`]). [`http_transport`] and [`http_handler`] carry frames as the body of an
+HTTP POST, so a server can serve a home and a client can call it.
+[`CrossError`] says how a crossing failed, and whether the call may have run.
+
+Most programs need `Workers.run!` to run work elsewhere, or [`home`],
+`http_handler` and `remote` for a client and server.
+
+A program run by `hd` gets the real workers. In a test, install
+[`LoopbackWorkers`], which answers in this instance but still encodes each
+crossing.
+
+## Examples
+
+```hd
+use std.remote.{LoopbackWorkers, Workers}
+
+let mut workers: *mut dyn Workers = box(LoopbackWorkers {})
+n := 20
+assert_equal(workers.run!(fn() -> i32: n + 1), .Ok(21))
+```
 
 <a id="Session"></a>
 ## `Session`
@@ -12,6 +39,7 @@ pub struct Session:
 
 Who a call comes from, as the home verified it.
 
+
 <a id="Rooted"></a>
 ## `Rooted`
 
@@ -21,7 +49,8 @@ pub struct Rooted[S]:
     pub session: Session
 ```
 
-What a request factory returns: a root and the session of its caller.
+What a request factory returns: a root object and the session of its caller.
+
 
 <a id="Refused"></a>
 ## `Refused`
@@ -31,7 +60,8 @@ pub struct Refused:
     pub reason: string
 ```
 
-Why a home turned a caller away before any call.
+Why a home turned a caller away before any call; the caller sees a 403 over HTTP.
+
 
 <a id="Home"></a>
 ## `Home`
@@ -41,8 +71,10 @@ pub struct Home[S, C]:
     # private fields omitted
 ```
 
-The objects one domain serves, and the request factory that gives each
-incoming call record `C` a root and a session.
+The objects one domain serves, and the factory that gives each incoming call record `C` a root and a session.
+
+Build one with [`home`] or [`per_request`], and serve it with [`http_handler`].
+
 
 <a id="LoopbackWorkers"></a>
 ## `LoopbackWorkers`
@@ -51,9 +83,12 @@ incoming call record `C` a root and a session.
 pub struct LoopbackWorkers
 ```
 
-Workers that answer in this instance, for tests: each crossing still
-encodes its captures, finds its closure by number and decodes its
-result.
+Workers that answer in this instance, for tests.
+
+Each crossing still encodes its captures, finds its closure by number and
+decodes its result, so a capture that is not [`Wire`] fails here as it would in
+production.
+
 
 <a id="CrossError"></a>
 ## `CrossError`
@@ -67,6 +102,12 @@ pub enum CrossError:
 ```
 
 How one crossing failed.
+
+`Unreachable` means the call never left. `Unknown` means it left and no usable
+answer came, so it may have run: retry only when the call is safe to repeat.
+`OtherBuild` means the destination runs another build and refused. `WrongHome`
+means the object is not served there.
+
 
 <a id="CrossError.Unreachable"></a>
 ### `CrossError.Unreachable`
@@ -113,7 +154,8 @@ pub enum Reply:
     Refused(error: CrossError)
 ```
 
-Every answer a home sends, before any application payload.
+Every answer a home sends, before any application payload: `Ran` with the encoded result, or [`Refused`].
+
 
 <a id="Reply.Ran"></a>
 ### `Reply.Ran`
@@ -140,8 +182,11 @@ It did not run.
 pub trait Remote
 ```
 
-A marker for interface traits whose methods another target may run.
-Every type has it; a trait that extends it is a remote trait.
+A marker for interface traits whose methods another place may run.
+
+Every type has it; a trait that extends it is a remote trait. Its methods are
+`!` functions that return `Result[T, E | CrossError]`.
+
 
 <a id="Transport"></a>
 ## `Transport`
@@ -152,6 +197,10 @@ pub trait Transport:
 ```
 
 Carries call frames to one home.
+
+Use [`http_transport`] for HTTP; write your own to carry frames over another
+channel.
+
 
 <h3 id="Transport.call"><code>fn call!(&amp;mut self, frame: List[u8]) -&gt; Result[List[u8], CrossError]</code></h3>
 
@@ -165,7 +214,10 @@ pub trait Call[A < Wire, T < Wire, E < Wire] < Remote:
     fn call!(&mut self, arg: A) -> Result[T, E | CrossError]
 ```
 
-One served function, such as a server action.
+One served function, such as a server action, called with `call!`.
+
+The result is `Result[T, E | CrossError]`: `E` is the function's own error.
+
 
 <h3 id="Call.call"><code>fn call!(&amp;mut self, arg: A) -&gt; Result[T, E | CrossError]</code></h3>
 
@@ -177,10 +229,12 @@ pub trait Workers:
     fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 ```
 
-Separate instances of this program's module: each crossing runs a
-closure in another memory, so its captures and its result are `Wire`.
-The host supplies one, whose workers run `worker_serve`;
-`LoopbackWorkers` answers in this instance.
+Separate instances of this program's module that run closures in another memory.
+
+Each crossing moves the closure's captures and result across, so both are
+[`Wire`]. The host supplies the workers; in a test, use [`LoopbackWorkers`]. Call
+[`dyn.run`] on a `*mut dyn Workers`.
+
 
 <h3 id="Workers.send"><code>fn send!(&amp;mut self, frame: List[u8]) -&gt; Result[List[u8], CrossError]</code></h3>
 
@@ -195,8 +249,10 @@ pub trait WorkerPort:
     fn reply(&mut self, frame: List[u8]) -> void
 ```
 
-A worker instance's side of its host: the frames its parent sends,
-and their replies. Only `worker_serve` uses it.
+A worker instance's side of its host: the frames its parent sends, and their replies.
+
+Only [`worker_serve`] uses it.
+
 
 <h3 id="WorkerPort.next"><code>fn next(&amp;mut self) -&gt; List[u8]?</code></h3>
 
@@ -204,7 +260,7 @@ Waits for the next frame, or `.None` once the parent sends no more.
 
 <h3 id="WorkerPort.reply"><code>fn reply(&amp;mut self, frame: List[u8]) -&gt; void</code></h3>
 
-Sends the reply to the frame `next` gave.
+Sends the reply to the frame [`WorkerPort.next`] gave.
 
 <a id="per_request"></a>
 ## `per_request`
@@ -217,11 +273,12 @@ pub fn per_request[
 ](make: F) -> *mut Home[S, C] $ Random + Clock
 ```
 
-A home that builds a root and a session for each incoming call record,
-as a server does, so a root can hold its verified caller. The home
-outlives the call, so `make` captures no local reference. It draws the
-tokens of the objects it serves from `Random`, and times their leases
-by `Clock`.
+Returns a home that builds a root and a session for each incoming call with `make`.
+
+Use it for a server, so a root can hold its verified caller; return `.Err` of
+[`Refused`] to turn a caller away. `make` captures no local reference. The home
+needs [`Random`] and [`Clock`] to issue and expire object tokens.
+
 
 <a id="home"></a>
 ## `home`
@@ -233,8 +290,50 @@ pub fn home[S < Copy & 'static, C < 'static](
 ) -> *mut Home[S, C] $ Random + Clock
 ```
 
-A home with one root and one peer, as a worker has. Each call gets a
-copy of `root`, so state that outlives a call sits behind a box.
+Returns a home with one root and one caller session, for a worker.
+
+Each call gets a copy of `root`, so state that must outlive a call sits
+behind a box.
+
+### Examples
+
+```hd
+use std.http.{Http, HttpError, Request, Response}
+use std.random.{Random, SeededRandom}
+use std.remote.{CrossError, Home, Remote, Session, home, http_handler, http_transport, remote}
+use std.time.{Clock, ManualClock, Timestamp}
+use std.url.Url
+
+trait Counter < Remote:
+    fn bump!(&mut self) -> Result[i32, string | CrossError]
+
+struct Count:
+    value: i32
+
+impl Counter for Count:
+    fn bump!(&mut self) -> Result[i32, string]:
+        self.value += 1
+        .Ok(self.value)
+
+struct Gateway:
+    server: *mut Home[Count, Request]
+
+impl Http for Gateway:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        .Ok(http_handler!((*request).clone(), &mut *self.server))
+
+fn demo!() -> void:
+    random := SeededRandom::new(7)
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    let server: *mut Home[Count, Request] = $.with(Random=random, Clock=clock):
+        home(Count { value: 40 }, Session { id: "caller" })
+    let transport = $.with(Http=box(Gateway { server })):
+        http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+    let mut counter = remote::[Counter](transport)
+    assert_equal(counter.bump!().expect("call"), 41)
+
+demo!()
+```
 
 <a id="action"></a>
 ## `action`
@@ -248,9 +347,25 @@ pub fn action[
 ](code: F) -> *mut dyn Call[A, T, E]
 ```
 
-Serves `code` as a remote object of this domain's home. Only a
-reference to it leaves, so its captures need not be `Wire`; they hold
-no local reference, since the object outlives the call.
+Serves `code` as a remote object of this domain's home, and returns it as a
+[`Call`].
+
+Only a reference to it leaves, so its captures need not be [`Wire`].
+
+### Examples
+
+```hd
+use std.remote.{Call, action}
+
+fn run_action!() -> void:
+    let mut double: *mut dyn Call[i32, i32, string] = action(fn!(arg: i32) -> Result[i32, string]:
+        if arg < 0: .Err("negative") else: .Ok(arg * 2)
+    )
+    assert_equal(double.call!(21), .Ok(42))
+    assert_equal(double.call!(-1), .Err(._0("negative")))
+
+run_action!()
+```
 
 <a id="http_transport"></a>
 ## `http_transport`
@@ -259,7 +374,11 @@ no local reference, since the object outlives the call.
 pub fn http_transport(url: Url) -> *mut dyn Transport $ Http
 ```
 
-A transport that posts each frame to `url` through `Http`.
+Returns a transport that posts each frame to `url` through [`Http`].
+
+A failure before the request leaves is `Unreachable`; a later failure is
+`Unknown`. A 403 is `WrongHome`.
+
 
 <a id="http_handler"></a>
 ## `http_handler`
@@ -268,9 +387,12 @@ A transport that posts each frame to `url` through `Http`.
 pub fn http_handler![S](request: Request, home: &mut Home[S, Request]) -> Response
 ```
 
-Answers one HTTP request for `home`, as a server's handler: a caller its
-factory refuses is a 403, a body that cannot be read a 400, and every
-other request a 200 whose body is an encoded `Reply`.
+Answers one HTTP request for `home`, as a server's handler.
+
+A caller its factory refuses gets a 403, a body that cannot be read a 400, and
+every other request a 200 whose body is the encoded reply. Call it from your
+server's route for the path that carries frames.
+
 
 <a id="worker_answer"></a>
 ## `worker_answer`
@@ -279,10 +401,11 @@ other request a 200 whose body is an encoded `Reply`.
 pub fn worker_answer(frame: List[u8]) -> List[u8]
 ```
 
-Answers one crossing's frame in this instance: an encoded `Reply` that
-holds the closure's encoded result, or refuses another build
-(`OtherBuild`) and a frame naming no closure of this build or whose
-captures do not decode (`WrongHome`). A worker's host calls it.
+Answers one crossing's frame in this instance, and returns the encoded reply.
+
+It refuses another build with `OtherBuild`, and a frame that names no closure
+of this build with `WrongHome`. A worker's host calls it; programs rarely do.
+
 
 <a id="worker_serve"></a>
 ## `worker_serve`
@@ -291,8 +414,10 @@ captures do not decode (`WrongHome`). A worker's host calls it.
 pub fn worker_serve() -> void $ WorkerPort
 ```
 
-A worker instance's root, which its host runs from the export
-`hd.worker`: answers each frame its parent sends, in order.
+A worker instance's root: answers each frame its parent sends, in order, until there are none.
+
+The host runs it from the export `hd.worker`.
+
 
 <a id="step_run"></a>
 ## `step_run`
@@ -301,12 +426,11 @@ A worker instance's root, which its host runs from the export
 pub fn step_run![T < Wire, $ R](name: string, code: fn!() -> T + Wire $ R) -> T $ R
 ```
 
-Runs `code`, the step named `name`, in a new step instance, another
-instance of this program that the host starts for it, and returns its
-result. The captures
-cross as a worker crossing's do, the instance's host providers serve
-its row, and it may suspend. `std.durable.step_do!` calls it where the
-host runs steps in step instances.
+Runs `code`, the step named `name`, in a new instance of the program that the host starts for it, and returns its result.
+
+Call `std.durable.step_do!` instead; it uses this where the host runs steps
+in their own instances.
+
 
 <a id="step_serve"></a>
 ## `step_serve`
@@ -315,11 +439,10 @@ host runs steps in step instances.
 pub fn step_serve![$ R]() -> void $ WorkerPort + R
 ```
 
-A step instance's root, which its host runs from the export `hd.step`
-after `hd.init`: runs the frame `next` gives, and replies with an
-encoded `Reply` that holds the closure's encoded result, as
-`worker_answer` does. The host's providers of the entry point's row
-serve `R`.
+A step instance's root: runs the frame its parent gives and replies with the encoded result.
+
+The host runs it from the export `hd.step`.
+
 
 <a id="step_running_key"></a>
 ## `step_running_key`
@@ -328,9 +451,10 @@ serve `R`.
 pub fn step_running_key() -> string
 ```
 
-The key of the step this instance runs, as its host gave it: empty
-outside a step instance, or where the host gives none.
-`std.durable.step_key` reads it.
+Returns the key of the step this instance runs, or an empty string outside one.
+
+Call `std.durable.step_key` instead.
+
 
 <a id="remote"></a>
 ## `remote`
@@ -339,8 +463,10 @@ outside a step instance, or where the host gives none.
 pub fn remote[T < Remote](transport: *mut dyn Transport) -> *mut T
 ```
 
-Returns the root object at the far end of `transport`, as a stub of the
-remote trait `T`.
+Returns the root object at the far end of `transport`, as a stub of the remote trait `T`.
+
+Calling a method sends one frame. Name the trait: `remote::[Counter](transport)`.
+
 
 <a id="handle_call"></a>
 ## `handle_call`
@@ -353,7 +479,9 @@ pub fn handle_call![S, C](
 ) -> List[u8]
 ```
 
-Answers one call frame for a home whose root type is `S`, and returns
-an encoded `Reply`.
+Answers one call frame for a home whose root type is `S`, and returns the encoded reply.
+
+[`http_handler`] calls it; use it directly to serve over another transport.
+
 
 Reference: [std.remote](https://herringtondarkholme.github.io/hd-lang/std/remote.html)

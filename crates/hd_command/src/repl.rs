@@ -153,27 +153,71 @@ pub(crate) trait Lines {
     }
 }
 
-/// The terminal's line editor, with the session's history in memory.
+/// The terminal's line editor, with the session's history in memory, and
+/// where warnings go while it reads a line: its external printer, which
+/// prints above the prompt and draws the line again (`cli.repl.warnings`).
+/// `None` when the terminal has no external printer; a warning then waits
+/// for the line to be read.
 #[cfg(feature = "wasmtime")]
-struct Editor(rustyline::Editor<highlight::Helper, rustyline::history::DefaultHistory>);
+struct Editor {
+    editor: rustyline::Editor<highlight::Helper, rustyline::history::DefaultHistory>,
+    printer: Option<std::sync::mpsc::Sender<String>>,
+}
+
+#[cfg(feature = "wasmtime")]
+impl Editor {
+    fn new(
+        mut editor: rustyline::Editor<highlight::Helper, rustyline::history::DefaultHistory>,
+    ) -> Self {
+        let printer = editor.create_external_printer().ok().and_then(|mut out| {
+            use rustyline::ExternalPrinter as _;
+            // The printer's own thread: a print waits until the editor next
+            // polls its input, which a Tab completion still running holds
+            // up, so the completion never waits on it.
+            let (to, lines) = std::sync::mpsc::channel::<String>();
+            std::thread::Builder::new()
+                .name("hd-repl-warnings".into())
+                // cost: one thread per REPL session, idle but for warnings.
+                .spawn(move || {
+                    for line in lines {
+                        let _ = out.print(format!("{line}\n"));
+                    }
+                })
+                .ok()?;
+            Some(to)
+        });
+        Editor { editor, printer }
+    }
+}
 
 #[cfg(feature = "wasmtime")]
 impl Lines for Editor {
     fn read(&mut self, prompt: &str, initial: &str) -> Line {
-        match self.0.readline_with_initial(prompt, (initial, "")) {
+        // Without a printer, a warning waits for the read: printed now it
+        // would land inside the line.
+        let (held, waiting) = std::sync::mpsc::channel();
+        crate::route_warnings(Some(self.printer.clone().unwrap_or(held)));
+        let line = match self.editor.readline_with_initial(prompt, (initial, "")) {
             Ok(text) => Line::Text(text),
             Err(rustyline::error::ReadlineError::Interrupted) => Line::Interrupted,
             // Ctrl-D, or a terminal that went away.
             Err(_) => Line::Eof,
+        };
+        crate::route_warnings(None);
+        for warning in waiting.try_iter() {
+            eprintln!("{warning}");
         }
+        line
     }
 
     fn remember(&mut self, line: &str) {
-        let _ = self.0.add_history_entry(line);
+        let _ = self.editor.add_history_entry(line);
     }
 
     fn analysis(&self) -> lsp::ReplAnalysis {
-        self.0.helper().map_or_default(highlight::Helper::analysis)
+        self.editor
+            .helper()
+            .map_or_default(highlight::Helper::analysis)
     }
 }
 
@@ -224,7 +268,7 @@ pub(crate) fn command() -> ExitCode {
     };
     let bounds = Bounds::default();
     let result = run(
-        &mut Editor(editor),
+        &mut Editor::new(editor),
         &cwd,
         program,
         streams,

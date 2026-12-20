@@ -1,0 +1,51 @@
+# @dump: diagnostics fixed
+# A field access that names a method of its receiver says the name is a
+# method and how to call it (`expr.member.field-read.method`), for a
+# struct, an enum, a std type, a parameter with a bound, and a reference.
+# A read of a method that needs no argument takes the exact fix-it that
+# calls it; the fixed module checks clean but for the calls that need an
+# argument. A write never takes it.
+trait Named:
+    fn label(self) -> string
+
+struct Point:
+    x: i32
+
+impl Point:
+    fn norm(self) -> i32: self.x
+    fn scaled(self, by: i32) -> i32: self.x * by
+    fn shifted(self, by: i32 = 1) -> i32: self.x + by
+
+enum Cell:
+    Full(value: i32)
+    Empty
+
+impl Cell:
+    fn is_full(self) -> bool:
+        match self:
+            .Full(_) => true
+            .Empty => false
+
+fn of_struct(p: Point) -> i32:
+    p.norm + p.shifted
+
+fn needs_argument(p: Point) -> i32:
+    p.scaled
+
+fn of_enum(c: Cell) -> bool:
+    c.is_full
+
+fn of_std(a: string) -> bool:
+    a.contains
+
+fn of_std_nullary(a: string) -> usize:
+    a.len
+
+fn of_generic[T < Named](t: T) -> string:
+    t.label
+
+fn through_reference(p: &Point) -> i32:
+    p.norm
+
+fn written(mut p: Point) -> void:
+    p.norm = 1

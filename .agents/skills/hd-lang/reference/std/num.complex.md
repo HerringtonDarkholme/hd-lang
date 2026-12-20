@@ -1,5 +1,24 @@
 # Module `std.num.complex`
 
+Complex numbers with `f32` or `f64` components.
+
+A [`Complex`] has a `real` and an `imag` part. Add, subtract, multiply, divide
+and negate it with the usual operators, mixed with plain floats. The suffix
+[`i`] writes an imaginary literal, so `3.0 + 2i` is a complex number. Use it
+for signal processing, rotations and anything in the complex plane.
+
+Most programs need the arithmetic, [`Complex.abs`] and [`Complex.from_polar`].
+
+## Examples
+
+```hd
+use std.num.complex.{Complex, i}
+
+z := Complex { real: 3.0, imag: 4.0 }
+assert_equal(z.abs(), 5.0)
+assert_equal((3.0 + 2i).imag, 2.0)
+```
+
 <a id="Complex"></a>
 ## `Complex`
 

@@ -115,8 +115,7 @@ every keyword, syntax form or feature removed (now or still lingering),
 check every copy of the language's word lists and rules:
 - the lexer's `fn keyword` table (`crates/hd_syntax/src/lexer.rs`) against
   `lex.keyword.reserved-words.*`: a reserved word must start some construct;
-- the REPL completion list (`crates/hd_command/src/repl/complete.rs`), the
-  website highlighter (`website/src/highlight.ts`) and code-block sniffer
+- the website highlighter (`website/src/highlight.ts`) and code-block sniffer
   (`website/src/markdown.ts`), and the editor syntax files (`editors/`);
 - spec rules, examples and fixtures that exist only to reject the old form:
   delete them, so the old form fails through the normal grammar;

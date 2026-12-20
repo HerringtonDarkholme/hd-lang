@@ -571,6 +571,9 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/durable.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/durable.md	3	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/durable.md	4	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/durable.md	5	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/durable.md	6	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/durable.md	7	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/encoding.base64.md	1	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/encoding.base64.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/encoding.base64.md	3	fragment	std doc example; run by the std doc tests
@@ -1243,7 +1246,7 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/net.md	53	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/net.md	54	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	1	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/num.complex.md	2	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/num.complex.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/num.complex.md	3	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	4	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	5	fragment	std doc example; run by the std doc tests
@@ -1251,8 +1254,9 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/num.complex.md	7	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	8	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	9	fragment	std doc example; run by the std doc tests
-.agents/skills/hd-lang/reference/std/num.complex.md	10	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/num.complex.md	11	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/num.complex.md	10	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/num.complex.md	11	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/num.complex.md	12	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.md	1	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/num.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/num.md	3	fragment	generated API signature; declaration fragment
@@ -1799,14 +1803,14 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/remote.md	4	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	5	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	6	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/remote.md	7	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/remote.md	7	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	8	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/remote.md	9	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/remote.md	10	fragment	std doc example; run by the std doc tests
-.agents/skills/hd-lang/reference/std/remote.md	11	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/remote.md	12	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/remote.md	11	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/remote.md	12	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	13	fragment	std doc example; run by the std doc tests
-.agents/skills/hd-lang/reference/std/remote.md	14	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/remote.md	14	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/remote.md	15	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	16	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	17	fragment	generated API signature; declaration fragment
@@ -1814,15 +1818,18 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/remote.md	19	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	20	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	21	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/remote.md	22	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/remote.md	22	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/remote.md	23	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/remote.md	24	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/remote.md	24	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/remote.md	25	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	26	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	27	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	28	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	29	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/remote.md	30	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/remote.md	31	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/remote.md	32	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/remote.md	33	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/result.md	1	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/result.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/result.md	3	fragment	std doc example; run by the std doc tests

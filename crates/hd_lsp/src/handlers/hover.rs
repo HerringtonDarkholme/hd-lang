@@ -21,8 +21,7 @@ pub fn hover(found: &Found, text: &str, encoding: Encoding) -> Hover {
         .filter(|_| !matches!(r.kind, Kind::Local | Kind::Module))
         .and_then(|((_, lo, _), file)| hd_doc::entry_at(&file.text, lo as usize));
     let value = match entry {
-        Some(entry) if entry.doc.trim().is_empty() => code(&entry.signature),
-        Some(entry) => format!("{}\n\n{}", code(&entry.signature), entry.doc.trim_end()),
+        Some(entry) => shown(&entry),
         None => code(&match (r.kind, &r.ty, &r.item) {
             (Kind::Module, _, _) => format!("use {}", r.name),
             (Kind::Local, Some(ty), _) => format!("let {}: {ty}", r.name),
@@ -43,6 +42,25 @@ pub fn hover(found: &Found, text: &str, encoding: Encoding) -> Hover {
             start: lines.at(r.span.0 as usize, encoding),
             end: lines.at(r.span.1 as usize, encoding),
         }),
+    }
+}
+
+/// What a hover shows for a declaration's `hd doc` entry, as Markdown:
+/// a resolved completion item shows it too (`handlers::completion`).
+#[must_use]
+pub fn entry_markdown(entry: &hd_doc::ItemEntry) -> MarkupContent {
+    MarkupContent {
+        kind: MarkupKind::Markdown,
+        value: shown(entry),
+    }
+}
+
+/// An entry's signature in an `hd` code block, then its doc.
+fn shown(entry: &hd_doc::ItemEntry) -> String {
+    if entry.doc.trim().is_empty() {
+        code(&entry.signature)
+    } else {
+        format!("{}\n\n{}", code(&entry.signature), entry.doc.trim_end())
     }
 }
 

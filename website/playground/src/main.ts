@@ -68,6 +68,7 @@ const extensions = editorExtensions({
   changed,
   hover: (line, character) => compiler.hover(project(), current, line, character),
   complete: (line, character) => compiler.complete(project(), current, line, character),
+  resolve: (item) => compiler.resolve(item),
 });
 const view = new EditorView({ parent: byId("editor") });
 const output = new OutputPanel(byId("output"), jumpTo);
