@@ -81,7 +81,7 @@ Treat the summary as part of the authored documentation. Render it once. A funct
 
 **Declaration pages.** Use a muted, clickable namespace and a prominent terminal identifier. A subtle mint-to-pink wash may distinguish the primary declaration block. Keep regular example blocks neutral. Avoid duplicate supertrait, return-type, alias-target and bound panels. Enum declarations show variants as text. Do not repeat them in a diagram. A trait's declaration is one block, as rustdoc shows it: the header and associated types, then the required and provided method signatures under a comment each. Past five methods they fold behind a "Show N methods" toggle inside the block, which works without JavaScript (owner, 2026-12-20).
 
-**Navigation.** The left tree represents the actual module hierarchy. The right outline mirrors the current page's sections. Use alphabetical module browsing where appropriate. Do not invent semantic module categories, type-specific illustrations or a hand-curated collection chooser.
+**Navigation.** The left tree represents the actual module hierarchy. Following a link to another documentation page swaps only the reading area: the header, the tree and its scroll position stay, and back and forward restore the page and its scroll (owner, 2026-12-20). A `file://` page loads normally. The right outline mirrors the current page's sections. Use alphabetical module browsing where appropriate. Do not invent semantic module categories, type-specific illustrations or a hand-curated collection chooser.
 
 ## S3. Typography and syntax · S-A1–A7
 

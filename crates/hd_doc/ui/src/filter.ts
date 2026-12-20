@@ -6,6 +6,7 @@
 // groups hide, and counts, section links and the rail follow. Clearing
 // restores the full listing in source order.
 
+import { page } from "./page.ts";
 import { pageMethods, type Sym } from "./data.ts";
 import { matches, parseQuery, type Candidate } from "./query.ts";
 
@@ -243,14 +244,18 @@ export function initFilter(): void {
     }
     run();
   };
-  window.addEventListener("hashchange", () => {
-    if (
-      input?.value &&
-      document.getElementById(decodeURIComponent(location.hash.slice(1)))?.hidden
-    ) {
-      reset();
-    }
-  });
+  window.addEventListener(
+    "hashchange",
+    () => {
+      if (
+        input?.value &&
+        document.getElementById(decodeURIComponent(location.hash.slice(1)))?.hidden
+      ) {
+        reset();
+      }
+    },
+    { signal: page() },
+  );
   input.addEventListener("input", run);
   input.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.isComposing) {

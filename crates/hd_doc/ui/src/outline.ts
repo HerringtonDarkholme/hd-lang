@@ -5,6 +5,8 @@
 // opened by default. A deep link opens a collapsed impl block and lands below the
 // visible sticky stack.
 
+import { page } from "./page.ts";
+
 const root = document.documentElement;
 // A scroll the page makes itself (a jump, `j`, `k`) is not reading, so it
 // leaves the toolbar where it is.
@@ -113,7 +115,7 @@ function initToolbar(): void {
       // A long jump (a link, a search result) is not reading: keep the row.
       bar.classList.toggle("away", dy > 0 && dy < 125 && stuck);
     },
-    { passive: true },
+    { passive: true, signal: page() },
   );
   bar.addEventListener("focusin", () => bar.classList.remove("away"));
 }
@@ -179,7 +181,7 @@ function initTracking(): void {
         update();
       });
     },
-    { passive: true },
+    { passive: true, signal: page() },
   );
   update();
 }
@@ -190,17 +192,27 @@ export function initOutline(): void {
   if (location.hash.length > 1) {
     requestAnimationFrame(() => reveal(decodeURIComponent(location.hash.slice(1)), "instant"));
   }
-  addEventListener("hashchange", () => reveal(decodeURIComponent(location.hash.slice(1))));
-  addEventListener("scrollend", () => {
-    quietUntil = 0;
+  addEventListener("hashchange", () => reveal(decodeURIComponent(location.hash.slice(1))), {
+    signal: page(),
   });
+  addEventListener(
+    "scrollend",
+    () => {
+      quietUntil = 0;
+    },
+    { signal: page() },
+  );
   // Following the link already in the address bar fires no hashchange.
-  document.addEventListener("click", (event) => {
-    const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href^='#']");
-    if (link && link.hash && link.hash === location.hash) {
-      event.preventDefault();
-      reveal(decodeURIComponent(link.hash.slice(1)));
-    }
-  });
+  document.addEventListener(
+    "click",
+    (event) => {
+      const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href^='#']");
+      if (link && link.hash && link.hash === location.hash) {
+        event.preventDefault();
+        reveal(decodeURIComponent(link.hash.slice(1)));
+      }
+    },
+    { signal: page() },
+  );
   root.classList.add("js");
 }

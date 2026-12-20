@@ -177,6 +177,10 @@ export function symbols(): Promise<Record<string, Sym>> {
 
 /** This page's data file, `data/<page>.json`, where `<page>` is its path below the root without `.html`. */
 let currentPage: Promise<PageData | undefined> | undefined;
+/** A soft navigation reads the next page's data afresh. */
+export function resetPage(): void {
+  currentPage = undefined;
+}
 export function pageData(): Promise<PageData | undefined> {
   currentPage ??= readPage();
   return currentPage;

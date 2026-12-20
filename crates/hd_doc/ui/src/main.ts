@@ -7,6 +7,7 @@ import { initCopy } from "./copy.ts";
 import { hydrate } from "./facts.ts";
 import { initFilter } from "./filter.ts";
 import { initKeys, openHelp } from "./keys.ts";
+import { initNav } from "./nav.ts";
 import { initOutline } from "./outline.ts";
 import { initPreview } from "./preview.ts";
 import { initSearch } from "./search.ts";
@@ -30,15 +31,21 @@ function headerTools(): void {
   initSearch(tools);
 }
 
-function start(): void {
+// The behaviors of the page being read; a soft navigation runs them again.
+function page(): void {
   void hydrate();
-  headerTools();
-  initTree();
   initFilter();
   initCopy();
-  initPreview();
   initOutline();
+}
+
+function start(): void {
+  headerTools();
+  initTree();
+  initPreview();
   initKeys();
+  page();
+  initNav(page);
 }
 
 if (document.readyState === "loading") {
