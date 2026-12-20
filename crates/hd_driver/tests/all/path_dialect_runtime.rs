@@ -248,9 +248,9 @@ fn provider_entry_names_do_not_depend_on_the_runtime_dialect()
 -> Result<(), Box<dyn std::error::Error>> {
     let source = include_str!("../cases/stdlib/entry-names-preserve-provider-dialects.hd");
     let case = hd_testkit::stages::parse(source)?;
-    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../host/core.ts")
-        .canonicalize()?;
+    let core = hd_base::path::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
+    )?;
     for target in [hd_base::EngineTarget::V8, hd_base::EngineTarget::Wasmtime] {
         for release in [false, true] {
             let bytes = hd_testkit::stages::program_wasm(

@@ -354,8 +354,8 @@ fn named_command_children_keep_arguments_input_environment_and_cwd() {
     let (stdout, stderr, status, _) = ran.into_result().unwrap();
     assert_eq!(stdout, b"argument:override:input");
     assert_eq!(
-        std::fs::canonicalize(String::from_utf8(stderr).unwrap()).unwrap(),
-        std::fs::canonicalize(&cwd).unwrap()
+        hd_base::path::canonicalize(String::from_utf8(stderr).unwrap()).unwrap(),
+        hd_base::path::canonicalize(&cwd).unwrap()
     );
     assert_eq!(status, 0);
     assert_eq!(std::env::current_dir().unwrap(), parent);
@@ -425,7 +425,10 @@ fn named_child_external_process_uses_case_cwd_without_changing_parent() {
     assert_eq!(inner.leb().unwrap(), 0);
     assert_eq!(
         inner.str().unwrap().trim(),
-        root.canonicalize().unwrap().to_str().unwrap()
+        hd_base::path::canonicalize(&root)
+            .unwrap()
+            .to_str()
+            .unwrap()
     );
     assert_eq!(inner.str().unwrap(), "");
     assert_eq!(inner.zz().unwrap(), 0);

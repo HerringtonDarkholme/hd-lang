@@ -214,9 +214,9 @@ fn runtime_work(
         &format!("map-work-{name}.wasm"),
     );
     std::fs::write(&path, wasm)?;
-    let core = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../host/core.ts")
-        .canonicalize()?;
+    let core = hd_base::path::canonicalize(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
+    )?;
     let script = format!(
         r"
 import {{ readFileSync }} from 'node:fs';

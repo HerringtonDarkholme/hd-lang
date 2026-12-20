@@ -36,7 +36,7 @@ fn effects_source(root: &std::path::Path, drop: impl Fn(&str) -> bool) -> String
 /// resolved, and the program.
 fn effects() -> (tempfile::TempDir, PathBuf, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let root = hd_base::path::canonicalize(dir.path()).unwrap();
     let source = effects_source(&root, |_| false);
     (dir, root, build(&source))
 }
@@ -197,7 +197,7 @@ fn clear(root: &std::path::Path) {
 #[test]
 fn a_crash_at_any_row_leaves_the_files_of_an_uninterrupted_run() {
     let dir = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let root = hd_base::path::canonicalize(dir.path()).unwrap();
     // A handle the crash loses fails on its next use: that case is the
     // lost-file test's, so this program makes no handle.
     let source = effects_source(&root, |line| {

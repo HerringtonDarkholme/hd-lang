@@ -30,8 +30,7 @@ fn main() {
     let mut stdout = std::io::stdout().lock();
     for program in programs {
         let source = std::fs::read_to_string(&program).expect("program source");
-        let input = std::path::Path::new(&program)
-            .canonicalize()
+        let input = hd_base::path::canonicalize(&program)
             .ok()
             .and_then(|path| inputs.get(&path));
         stdout
@@ -62,7 +61,7 @@ fn catalogue_inputs(
     // cost: O(cases + input bytes), one canonical-source index built once;
     // each executed program then uses one path probe and one hash lookup.
     for case in cases {
-        let path = root.join(case.hd).canonicalize()?;
+        let path = hd_base::path::canonicalize(root.join(case.hd))?;
         let read = case
             .read_files
             .into_iter()

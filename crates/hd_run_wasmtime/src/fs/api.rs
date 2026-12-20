@@ -640,15 +640,14 @@ fn symlink(
 /// `canonicalize(path)` (std-fs.read.canonicalize): the OS's realpath of
 /// the grant-checked path, which the grant must cover too, so a link that
 /// moved out of the grant after the check is `NotGranted` all the same.
-/// Windows returns a plain `C:\...` path unless only the verbatim form
-/// can name it.
+/// On Windows the path has no `\\?\` prefix at any length, as Node's
+/// `realpathSync.native` returns it.
 fn canonicalize(path: &str, key: &str, grants: &Grants, cwd: &Path) -> Enc {
     if path.contains('\0') {
         return error_text("path contains a NUL byte");
     }
-    match std::fs::canonicalize(at(cwd, path)) {
+    match hd_run::canonicalize(at(cwd, path)) {
         Ok(real) => {
-            let real = plain(real);
             if grants.covers_path(key, &real, cwd) {
                 ok(abi::Path(real.to_string_lossy().into_owned()))
             } else {
@@ -657,25 +656,6 @@ fn canonicalize(path: &str, key: &str, grants: &Grants, cwd: &Path) -> Enc {
         }
         Err(err) => failure(path, "realpath", path, &Failure::new("realpath", err)),
     }
-}
-
-/// A Windows verbatim path without its `\\?\` prefix when the plain form
-/// names the same file: a drive path under `MAX_PATH`, or a UNC share.
-fn plain(path: PathBuf) -> PathBuf {
-    #[cfg(windows)]
-    {
-        let text = path.to_string_lossy();
-        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{rest}"));
-        }
-        if let Some(rest) = text.strip_prefix(r"\\?\")
-            && rest.len() < 260
-            && rest.as_bytes().get(1) == Some(&b':')
-        {
-            return PathBuf::from(rest);
-        }
-    }
-    path
 }
 
 /// `start` for a test that waits for a special file on its own thread.
