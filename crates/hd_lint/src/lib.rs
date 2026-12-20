@@ -185,12 +185,16 @@ fn no_event(_: &Event<'_>, _: &Cx<'_>, _: &mut DiagBuf) {}
 
 /// A written name of a `@deprecated` item or member, with the mark's
 /// message (`cli.lint.deprecated`).
-fn deprecated(event: &Event<'_>, _: &Cx<'_>, out: &mut DiagBuf) {
+fn deprecated(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
     let Event::DeprecatedUse(used) = event else {
         return;
     };
     let decls = used.decls;
-    let mut name = decls.used_name(used.def);
+    // A module is named as the use writes it, as `old` in `old.slug`.
+    let mut name = match cx.text_at(used.span) {
+        Some(written) if decls.is_module(used.def) => written.to_owned(),
+        _ => decls.used_name(used.def),
+    };
     for &member in used.member {
         name.push('.');
         name.push_str(decls.text(member));

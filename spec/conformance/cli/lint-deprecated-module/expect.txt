@@ -1,0 +1,5 @@
+# Each qualified name through the deprecated module `old` warns at `old`,
+# with the module's message: in a header, a call and a literal. The `use`
+# line is silent.
+run: hd lint --format json
+stdout-json: [{"kind":"diagnostic","code":"deprecated","severity":"warning","file":"src/main.hd","line":3,"column":15,"message":"`old` is deprecated: use pkg.text"},{"kind":"diagnostic","code":"deprecated","severity":"warning","file":"src/main.hd","line":4,"column":5,"message":"`old` is deprecated: use pkg.text"},{"kind":"diagnostic","code":"deprecated","severity":"warning","file":"src/main.hd","line":7,"column":21,"message":"`old` is deprecated: use pkg.text"},{"kind":"summary","errors":0,"warnings":3,"status":0}]

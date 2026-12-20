@@ -1,0 +1,5 @@
+[package]
+name = "lint_deprecated_module_import"
+
+[capabilities]
+Console = true

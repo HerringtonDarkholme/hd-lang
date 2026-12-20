@@ -1382,6 +1382,9 @@ pub struct ModIn<'t> {
     /// scope is nested in. Every top-level declaration and `use` of the
     /// input is then exported, so later inputs see it whatever its `pub`.
     pub session: Option<Arc<SessionScope>>,
+    /// Whether to record the declarations and modules its headers name
+    /// ([`ModOut::uses`]), which only the `deprecated` lint reads.
+    pub uses: bool,
 }
 
 /// The names a REPL input sees besides its own: `src/lib.hd`'s scope, its
@@ -1427,6 +1430,9 @@ pub struct ModOut {
 pub struct UnitOut {
     pub modules: Vec<ModOut>,
     pub exports: Vec<Export>,
+    /// The lifecycle line of each module that has one, under the module's
+    /// path (`annot.lifecycle.module`), for the unit's interface.
+    pub module_marks: Vec<(DefId, crate::Mark)>,
     /// The interface's private-name index: each top-level declaration
     /// without `pub`, as (module path, name), sorted (§4.9).
     pub private_names: Vec<(String, Symbol)>,
@@ -1497,8 +1503,9 @@ struct Resolver<'a, 'b> {
     /// ([`Item::alias_uses`]); moved into the items once they are lowered.
     alias_uses: RefCell<HashMap<DefId, Vec<crate::AliasUse>>>,
     /// Each declaration a written type or trait names in a header, at its
-    /// last name ([`ModOut::uses`]).
-    written_uses: RefCell<Vec<crate::facts::WrittenUse>>,
+    /// last name, and each module a qualified one goes through
+    /// ([`ModOut::uses`]); `None` when no module asked ([`ModIn::uses`]).
+    written_uses: Option<RefCell<Vec<crate::facts::WrittenUse>>>,
     /// The item and written slot whose types are being lowered, and the
     /// slot its next field takes ([`crate::anchor`] slots).
     use_at: Cell<(DefId, u32, u32)>,
@@ -3465,14 +3472,37 @@ impl Lower<'_, '_, '_> {
         span: Span,
     ) -> Option<(DefId, HeadKind)> {
         let found = self.find_path(segs, span);
-        if let (Some((def, _)), Some(&(_, last))) = (found, segs.last()) {
-            let written = crate::facts::WrittenUse {
-                owner: self.r.use_at.get().0,
-                def,
-                member: Vec::new(),
-                span: self.src.token_span(last),
+        if let (Some(uses), Some((def, _))) = (&self.r.written_uses, found) {
+            let owner = self.r.use_at.get().0;
+            let mut uses = uses.borrow_mut();
+            let mut written = |def: DefId, token: hd_base::TokenIdx| {
+                uses.push(crate::facts::WrittenUse {
+                    owner,
+                    def,
+                    member: Vec::new(),
+                    span: self.src.token_span(token),
+                });
             };
-            self.r.written_uses.borrow_mut().push(written);
+            // Each module the path goes through, at its last name
+            // (`cli.lint.deprecated.module`).
+            if let [(_, first), between @ .., _] = segs
+                && let Some(Binding {
+                    kind: BindingKind::Module,
+                    value,
+                }) = self.scope.lookup(self.sym_token(*first))
+                && let Some(module) = self.scope.modules.get(value as usize)
+            {
+                let mut module = module.clone();
+                written(DefId::from_raw(self.names.module(&module).raw()), *first);
+                for (seg, token) in between {
+                    module.push('.');
+                    module.push_str(seg);
+                    written(DefId::from_raw(self.names.module(&module).raw()), *token);
+                }
+            }
+            if let Some(&(_, last)) = segs.last() {
+                written(def, last);
+            }
         }
         found
     }
@@ -9146,7 +9176,10 @@ fn resolver<'a, 'b>(
         aliases: RefCell::new(HashMap::default()),
         in_order: RefCell::new(HashMap::default()),
         alias_uses: RefCell::new(HashMap::default()),
-        written_uses: RefCell::new(Vec::new()),
+        written_uses: mods
+            .iter()
+            .any(|m| m.uses)
+            .then(|| RefCell::new(Vec::new())),
         use_at: Cell::new((DefId::NONE, 0, 1)),
         seeds: HashMap::default(),
         own_traits: RefCell::new(HashMap::default()),
@@ -9415,6 +9448,7 @@ pub fn build_unit(
     let mut out = UnitOut {
         modules: Vec::new(),
         exports: Vec::new(),
+        module_marks: Vec::new(),
         private_names: Vec::new(),
         loop_names: Vec::new(),
         broken_names: Vec::new(),
@@ -9661,6 +9695,11 @@ pub fn build_unit(
         for (m, o) in mods.iter().zip(&out.modules) {
             let mut low = Lower::new(&r, m.src, &m.path, &o.scope, &o.kinds, diags, &no_locals);
             low.check_module_decorators(&items);
+            let mut marks = Vec::new();
+            low.lifecycle_marks(m.src.root(), &mut marks, &[]);
+            let module = DefId::from_raw(names.module(&m.path).raw());
+            out.module_marks
+                .extend(marks.into_iter().map(|mark| (module, mark)));
         }
     }
     if r.frozen.is_none() {
@@ -9765,7 +9804,11 @@ pub fn build_unit(
         .enumerate()
         .map(|(i, m)| (m.src.file, i))
         .collect();
-    for written in r.written_uses.take() {
+    for written in r
+        .written_uses
+        .take()
+        .map_or_else(Vec::new, RefCell::into_inner)
+    {
         if let Some(&i) = module_of.get(&written.span.file)
             && let Some(o) = out.modules.get_mut(i)
         {
@@ -10274,6 +10317,7 @@ mod prelude_tests {
                 seeds: Vec::new(),
                 tests: false,
                 session: None,
+                uses: false,
             })
             .collect();
         let mut diags = DiagBuf::default();

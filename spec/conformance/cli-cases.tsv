@@ -82,6 +82,8 @@ exe-main-unlisted	cli.exe.main-unlisted,cli.json.diagnostic.fields
 task-name-clash	cli.task.name-clash,cli.exe.default-name.clash,cli.name.task
 lint-default-and-policy	cli.lint.exact-names,cli.lint.levels,cli.lint.cli-conflict,cli.lint.unknown-name,cli.lint.status-warning,cli.lint.status-error
 lint-deprecated	cli.lint.deprecated,cli.lint.deprecated.message,cli.lint.deprecated.members,cli.lint.deprecated.alias,cli.lint.deprecated.own,cli.lint.deprecated.import,cli.lint.deprecated.experimental,cli.lint.deprecated.site-allow
+lint-deprecated-module	cli.lint.deprecated.module,cli.lint.deprecated.message
+lint-deprecated-module-import	cli.lint.deprecated.module,cli.lint.deprecated.import
 lint-derivation-advice	cli.lint.stable-messages,cli.lint.default,cli.lint.levels,cli.lint.ordinary-errors
 lint-errors-unsuppressible	cli.lint.prerequisites,cli.lint.errors-unsuppressible
 lint-lost-write	cli.lint.lost-write,cli.lint.lost-write.scope,cli.lint.default,cli.lint.ordinary-errors

@@ -73,6 +73,7 @@ fn const_declarations_and_arguments_resolve_with_kind_errors() {
         seeds: Vec::new(),
         tests: false,
         session: None,
+        uses: false,
     };
     let mut diags = DiagBuf::default();
     let out = build_unit(&cx, &[input], None, &mut diags);
@@ -138,6 +139,7 @@ fn resolve_with(
         seeds: Vec::new(),
         tests: false,
         session: None,
+        uses: false,
     };
     let mut diags = DiagBuf::default();
     let out = build_unit(&cx, &[input], None, &mut diags);
@@ -239,6 +241,7 @@ fn header_const_arguments_classify_bad_names() {
         seeds: Vec::new(),
         tests: false,
         session: None,
+        uses: false,
     };
     let mut diags = DiagBuf::default();
     build_unit(&cx, &[input], None, &mut diags);
@@ -276,7 +279,7 @@ fn const_parameters_and_parameter_arguments_survive_an_interface() {
         known: &known,
     };
     let (items, exports) = resolve_in(names, text);
-    let bytes = hd_resolve::encode_items(&names, &items, &exports).expect("encode");
+    let bytes = hd_resolve::encode_items(&names, &items, &exports, &[]).expect("encode");
 
     // A fresh session, whose tables number paths and symbols differently.
     let (pool, paths, syms) = (
@@ -400,6 +403,7 @@ fn a_named_constant_chain_evaluates_at_any_length_and_a_cycle_names_its_binding(
         seeds: Vec::new(),
         tests: false,
         session: None,
+        uses: false,
     };
     let mut diags = DiagBuf::default();
     let out = build_unit(&cx, &[input], None, &mut diags);

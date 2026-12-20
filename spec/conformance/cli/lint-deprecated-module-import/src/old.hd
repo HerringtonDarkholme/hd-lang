@@ -1,0 +1,9 @@
+@deprecated("use pkg.text")
+
+## Text helpers, going away.
+
+pub struct Title:
+    pub text: string
+
+pub fn slug(title: string) -> string:
+    title

@@ -131,6 +131,13 @@ impl Run<'_> {
         self.lint_on(m, Requests::CHECKED).is_some()
     }
 
+    /// Whether root module `m`'s lowering records the names its headers
+    /// write, for the lint that reads them with the module's declarations.
+    pub(crate) fn lint_reads_uses(&self, m: usize) -> bool {
+        self.lint_on(m, Requests::DERIVATIONS.union(Requests::CHECKED))
+            .is_some()
+    }
+
     /// Whether the module hook runs on root module `m`.
     pub(crate) fn lint_runs(&self, m: usize) -> bool {
         self.lint_on(m, Requests::NONE)

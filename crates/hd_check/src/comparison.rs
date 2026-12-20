@@ -225,11 +225,7 @@ impl crate::body::Ck<'_, '_> {
         }
         let syms = &self.cx.names.syms;
         let member: Vec<_> = member.iter().map(|m| syms.intern(m)).collect();
-        let marked = self
-            .cx
-            .lookup
-            .item(def)
-            .is_some_and(|item| item.marks.iter().any(|m| m.member == member));
+        let marked = self.cx.lookup.marks_of(def).any(|m| m.member == member);
         if marked {
             let owner = self.b.body().item;
             self.tool_facts.uses.push(hd_resolve::facts::WrittenUse {
@@ -243,8 +239,12 @@ impl crate::body::Ck<'_, '_> {
 
     /// [`Self::note_use_at`] at the name `n` writes: a call's or a type
     /// argument list's callee, then its last token, as in `f`, `m.f`,
-    /// `T::f::[i32]` and `Point(1, 2)`.
+    /// `T::f::[i32]` and `Point(1, 2)`. A qualified name uses each module
+    /// it goes through too ([`Self::note_modules`]).
     pub(crate) fn note_use(&mut self, def: DefId, member: &[&str], n: NodeRef<'_>) {
+        if self.cx.source_facts.is_none() {
+            return;
+        }
         let mut name = n;
         while matches!(
             name.kind(),
@@ -253,8 +253,47 @@ impl crate::body::Ck<'_, '_> {
         {
             name = callee;
         }
+        let src = &self.cx.src;
+        let idents: Vec<_> = src
+            .tokens(name)
+            .filter(|&t| src.tkind(t) == Some(hd_syntax::TokenKind::Ident))
+            .collect();
+        if let [before @ .., _] = idents.as_slice() {
+            self.note_modules(before);
+        }
         let span = self.cx.src.token_span(self.cx.src.last(name));
         self.note_use_at(def, member, span);
+    }
+
+    /// The modules that the leading names `before` of a qualified name go
+    /// through, each used at its last name (`cli.lint.deprecated.module`):
+    /// the first name when it names a module, not a local, then each
+    /// module below it. Cost: one scope lookup, then one path per name.
+    pub(crate) fn note_modules(&mut self, before: &[hd_base::TokenIdx]) {
+        let src = self.cx.src;
+        let Some((&first, below)) = before.split_first() else {
+            return;
+        };
+        let text = src.text(first);
+        if self.find_local(self.cx.names.syms.intern(text)).is_some() {
+            return;
+        }
+        let Some(crate::ty::Named::Module(m)) = self.scope_name(text) else {
+            return;
+        };
+        let Some(module) = self.cx.scope_at(self.at).modules.get(m as usize) else {
+            return;
+        };
+        let mut module = module.clone();
+        let names = self.cx.names;
+        let at = DefId::from_raw(names.module(&module).raw());
+        self.note_use_at(at, &[], src.token_span(first));
+        for &token in below {
+            module.push('.');
+            module.push_str(src.text(token));
+            let at = DefId::from_raw(names.module(&module).raw());
+            self.note_use_at(at, &[], src.token_span(token));
+        }
     }
 
     /// [`Self::note_member_at`] at the last token of `n` spelled as the

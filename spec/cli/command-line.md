@@ -1020,6 +1020,7 @@ hd lint --all --allow unused-local-binding
 49. r[cli.lint.deprecated.import] A name in a `use` declaration produces no `deprecated`.
 50. r[cli.lint.deprecated.experimental] An `@experimental` mark produces no finding.
 51. r[cli.lint.deprecated.site-allow] A site suppression of `deprecated` covers the names written directly in its statement, as [`cli.lint.site-allow`](#r-cli.lint.site-allow) covers calls.
+52. r[cli.lint.deprecated.module] A qualified name that writes the name of a module marked `@deprecated` ([`annot.lifecycle.module`](../lang/14-annotations.md#r-annot.lifecycle.module)) produces `deprecated` at that name, with the module's message. A `use` line naming the module, and an item imported from it and written bare, produce none.
 
 | Level | Effect |
 | --- | --- |

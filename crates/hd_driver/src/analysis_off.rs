@@ -60,6 +60,10 @@ impl Run<'_> {
         self.no_lint();
     }
 
+    pub(crate) fn lint_reads_uses(&self, _: usize) -> bool {
+        false
+    }
+
     pub(crate) fn lint_module(
         &self,
         _: usize,

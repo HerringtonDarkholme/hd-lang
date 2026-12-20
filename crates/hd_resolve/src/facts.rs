@@ -296,7 +296,7 @@ impl<'v> DeclView<'v> {
     /// in its body, or in a default or check body the item holds.
     #[must_use]
     pub fn deprecation(&self, used: &WrittenUse) -> Option<&'v Mark> {
-        let mark = self.lookup.item(used.def)?.marks.iter().find(|m| {
+        let mark = self.lookup.marks_of(used.def).find(|m| {
             m.kind == MarkKind::Deprecated && m.member.as_slice() == used.member.as_slice()
         })?;
         if used.member.is_empty() {
@@ -332,6 +332,15 @@ impl<'v> DeclView<'v> {
     #[must_use]
     pub fn text(&self, s: Symbol) -> &str {
         self.names.text(s)
+    }
+
+    /// Whether `def` is a module's path, as a module's use names it.
+    #[must_use]
+    pub fn is_module(&self, def: DefId) -> bool {
+        matches!(
+            self.names.paths.kind(PathId::from_raw(def.raw())),
+            PathKind::Module | PathKind::Package
+        )
     }
 
     /// An item's name as a use writes it: a method's after its type's or

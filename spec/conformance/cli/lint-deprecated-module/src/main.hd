@@ -1,0 +1,7 @@
+use pkg.old
+
+fn heading(t: old.Title) -> string:
+    old.slug(t.text)
+
+pub fn main() -> void $ Console:
+    println(heading(old.Title { text: "a" }))
