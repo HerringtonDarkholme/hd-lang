@@ -18,6 +18,6 @@ $.with(Random=SeededRandom::new(1)):
 
 ## Functions
 
-- [`fill`](https://herringtondarkholme.github.io/hd-lang/std/random.html#fill): Returns `count` random bytes from the system source.
+- [`fill`](https://herringtondarkholme.github.io/hd-lang/std/random/fn.fill.html): Returns `count` random bytes from the system source.
 
 Reference: [std.crypto.rand](https://herringtondarkholme.github.io/hd-lang/std/crypto/rand.html)

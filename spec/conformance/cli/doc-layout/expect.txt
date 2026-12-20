@@ -2,6 +2,14 @@
 run: hd doc --out site
 same-text: site/pkg.md want/pkg.md.txt
 same-text: site/pkg.html want/pkg.html.txt
+# The module page indexes the items; each item has its page (cli.doc.item-page).
+same-text: site/pkg/struct.Line.html want/struct.Line.html.txt
+same-text: site/pkg/trait.Five.html want/trait.Five.html.txt
+same-text: site/pkg/trait.Eight.html want/trait.Eight.html.txt
+file: site/pkg/constant.ANSWER.html
+file: site/pkg/enum.Size.html
+file: site/pkg/type.Price.html
+file: site/pkg/fn.zero.html
 run: hd doc pkg.Line.price
 stdout: <h3 id="Line.price"><code>pub fn price(self) -&gt; i32</code></h3>
 stdout:

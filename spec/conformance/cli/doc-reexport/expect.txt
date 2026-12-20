@@ -45,5 +45,5 @@ stdout: ```
 stdout:
 stdout: The part of a URL that text is being encoded for.
 stdout:
-stdout: Reference: [std.url.UrlComponent](https://herringtondarkholme.github.io/hd-lang/std/url.html#UrlComponent)
+stdout: Reference: [std.url.UrlComponent](https://herringtondarkholme.github.io/hd-lang/std/url/enum.UrlComponent.html)
 run: hd doc std.hash.Hash

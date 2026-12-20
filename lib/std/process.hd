@@ -26,11 +26,11 @@
 ##     output := Command::new("git").args(["rev-parse", "--abbrev-ref", "HEAD"]).run!()?.ok()?
 ##     .Ok(output.stdout.trim())
 ##
-## git := ScriptedProcess::new()
-## git.reply("git", .Ok(ProcessOutput { stdout: "main\n" }))
-## $.with(Process=git):
-##     assert_equal(current_branch!(), .Ok("main"))
-## assert_equal(git.received().len(), 1)
+## \ git := ScriptedProcess::new()
+## \ git.reply("git", .Ok(ProcessOutput { stdout: "main\n" }))
+## \ $.with(Process=git):
+## \     assert_equal(current_branch!(), .Ok("main"))
+## \ assert_equal(git.received().len(), 1)
 ## ```
 
 # std.process: exit status (spec/lang/10-modules.md#exit-status), subprocesses
@@ -201,9 +201,9 @@ fn exited_message(output: ProcessOutput) -> string:
 ##         .Err(.NotFound(_)) => true
 ##         _ => false
 ##
-## procs := ScriptedProcess::new()
-## $.with(Process=procs):
-##     assert(try_tool!())
+## \ procs := ScriptedProcess::new()
+## \ $.with(Process=procs):
+## \     assert(try_tool!())
 ## ```
 @error
 @derive(Debug, Eq)
@@ -289,12 +289,12 @@ fn routed_source(id: u64?, kind: u32) -> Result[Stdio, IoError]:
 ##     out := Command::new("wc").arg("-l").stdin(text).run!()?
 ##     .Ok(out.stdout.trim())
 ##
-## procs := ScriptedProcess::new()
-## procs.reply("wc", .Ok(ProcessOutput { stdout: "2\n" }))
-## $.with(Process=procs):
-##     assert_equal(lines_in!("a\nb\n"), .Ok("2"))
-## seen := procs.received()
-## assert_equal(&seen[0].stdin, &"a\nb\n")
+## \ procs := ScriptedProcess::new()
+## \ procs.reply("wc", .Ok(ProcessOutput { stdout: "2\n" }))
+## \ $.with(Process=procs):
+## \     assert_equal(lines_in!("a\nb\n"), .Ok("2"))
+## \ seen := procs.received()
+## \ assert_equal(&seen[0].stdin, &"a\nb\n")
 ## ```
 @derive(Debug, Eq)
 pub struct Command:
@@ -333,10 +333,10 @@ pub struct Command:
 ## fn today!() -> string $ Process:
 ##     Command::new("date").run!().unwrap().stdout
 ##
-## procs := ScriptedProcess::new()
-## procs.reply("date", .Ok(ProcessOutput { stdout: "monday" }))
-## $.with(Process=procs):
-##     assert_equal(today!(), "monday")
+## \ procs := ScriptedProcess::new()
+## \ procs.reply("date", .Ok(ProcessOutput { stdout: "monday" }))
+## \ $.with(Process=procs):
+## \     assert_equal(today!(), "monday")
 ## ```
 pub trait Process:
     ## The current process id, or the id supplied by a deterministic provider.
@@ -407,9 +407,9 @@ pub trait ChildOutput < Read:
 ## ```hd
 ## use std.process.{Command, Process, ScriptedChild, ScriptedProcess, Stdio}
 ##
-## procs := ScriptedProcess::new()
+## \ procs := ScriptedProcess::new()
 ## procs.reply_spawn("job", ScriptedChild { stdout: "done\n", status: 0 })
-## $.with(Process=procs):
+## \ $.with(Process=procs):
 ##     child := Command::new("job").stdout(Stdio.Piped).spawn!().unwrap()
 ##     out := child.wait!().unwrap()
 ##     assert_equal(out.stdout, "done\n")
@@ -430,9 +430,9 @@ impl Child:
     ## ```hd
     ## use std.process.{Command, Process, ScriptedChild, ScriptedProcess}
     ##
-    ## procs := ScriptedProcess::new()
+    ## \ procs := ScriptedProcess::new()
     ## procs.reply_spawn("job", ScriptedChild {})
-    ## $.with(Process=procs):
+    ## \ $.with(Process=procs):
     ##     child := Command::new("job").spawn!().unwrap()
     ##     assert(child.id() > 0)
     ## ```
@@ -449,9 +449,9 @@ impl Child:
     ## ```hd
     ## use std.process.{Command, Process, ScriptedChild, ScriptedProcess, Stdio}
     ##
-    ## procs := ScriptedProcess::new()
+    ## \ procs := ScriptedProcess::new()
     ## procs.reply_spawn("cat", ScriptedChild {})
-    ## $.with(Process=procs):
+    ## \ $.with(Process=procs):
     ##     let mut child = Command::new("cat").input(Stdio.Piped).spawn!().unwrap()
     ##     assert(child.take_stdin().is_some())
     ##     assert(child.take_stdin().is_none())
@@ -469,9 +469,9 @@ impl Child:
     ## ```hd
     ## use std.process.{Command, Process, ScriptedChild, ScriptedProcess, Stdio}
     ##
-    ## procs := ScriptedProcess::new()
+    ## \ procs := ScriptedProcess::new()
     ## procs.reply_spawn("tool", ScriptedChild { stdout: "x" })
-    ## $.with(Process=procs):
+    ## \ $.with(Process=procs):
     ##     let mut child = Command::new("tool").stdout(Stdio.Piped).spawn!().unwrap()
     ##     assert(child.take_stdout().is_some())
     ## ```
@@ -487,9 +487,9 @@ impl Child:
     ## ```hd
     ## use std.process.{Command, Process, ScriptedChild, ScriptedProcess, Stdio}
     ##
-    ## procs := ScriptedProcess::new()
+    ## \ procs := ScriptedProcess::new()
     ## procs.reply_spawn("tool", ScriptedChild { stderr: "warn" })
-    ## $.with(Process=procs):
+    ## \ $.with(Process=procs):
     ##     let mut child = Command::new("tool").stderr(Stdio.Piped).spawn!().unwrap()
     ##     assert(child.take_stderr().is_some())
     ## ```
@@ -506,9 +506,9 @@ impl Child:
     ## ```hd
     ## use std.process.{ChildEnd, Command, Process, ScriptedChild, ScriptedProcess}
     ##
-    ## procs := ScriptedProcess::new()
+    ## \ procs := ScriptedProcess::new()
     ## procs.reply_spawn("server", ScriptedChild { runs_until_killed: true })
-    ## $.with(Process=procs):
+    ## \ $.with(Process=procs):
     ##     let mut child = Command::new("server").spawn!().unwrap()
     ##     child.kill()
     ## assert_equal(procs.spawned()[0].ended, ChildEnd.Killed)
@@ -526,9 +526,9 @@ impl Child:
     ## ```hd
     ## use std.process.{ChildEnd, Command, Process, ScriptedChild, ScriptedProcess}
     ##
-    ## procs := ScriptedProcess::new()
+    ## \ procs := ScriptedProcess::new()
     ## procs.reply_spawn("server", ScriptedChild { runs_until_killed: true })
-    ## $.with(Process=procs):
+    ## \ $.with(Process=procs):
     ##     let mut child = Command::new("server").spawn!().unwrap()
     ##     child.terminate()
     ## assert_equal(procs.spawned()[0].ended, ChildEnd.Killed)
@@ -551,9 +551,9 @@ impl Child:
     ## ```hd
     ## use std.process.{Command, Process, ScriptedChild, ScriptedProcess}
     ##
-    ## procs := ScriptedProcess::new()
+    ## \ procs := ScriptedProcess::new()
     ## procs.reply_spawn("server", ScriptedChild { runs_until_killed: true })
-    ## $.with(Process=procs):
+    ## \ $.with(Process=procs):
     ##     let mut child = Command::new("server").spawn!().unwrap()
     ##     assert_equal(child.try_wait!(), .Ok(.None))
     ## ```
@@ -576,9 +576,9 @@ impl Child:
     ## ```hd
     ## use std.process.{Command, Process, ScriptedChild, ScriptedProcess}
     ##
-    ## procs := ScriptedProcess::new()
+    ## \ procs := ScriptedProcess::new()
     ## procs.reply_spawn("job", ScriptedChild { stdout: "out", status: 3 })
-    ## $.with(Process=procs):
+    ## \ $.with(Process=procs):
     ##     child := Command::new("job").spawn!().unwrap()
     ##     out := child.wait!().unwrap()
     ##     assert_equal(out.status, 3)
@@ -820,10 +820,10 @@ impl Command:
     ##     out := Command::new("tool").arg("--version").run!()?
     ##     .Ok(out.stdout.trim())
     ##
-    ## procs := ScriptedProcess::new()
-    ## procs.reply("tool", .Ok(ProcessOutput { stdout: "tool 1.2\n" }))
-    ## $.with(Process=procs):
-    ##     assert_equal(version!(), .Ok("tool 1.2"))
+    ## \ procs := ScriptedProcess::new()
+    ## \ procs.reply("tool", .Ok(ProcessOutput { stdout: "tool 1.2\n" }))
+    ## \ $.with(Process=procs):
+    ## \     assert_equal(version!(), .Ok("tool 1.2"))
     ## ```
     pub fn run!(&mut self) -> Result[ProcessOutput, ProcessError] $ Process:
         process := $.use(Process)
@@ -847,10 +847,10 @@ impl Command:
     ##     out := Command::new("render").output_bytes!()?
     ##     .Ok(out.stdout.len())
     ##
-    ## procs := ScriptedProcess::new()
-    ## procs.reply("render", .Ok(ProcessOutput { stdout: "abc" }))
-    ## $.with(Process=procs):
-    ##     assert_equal(png!(), .Ok(3))
+    ## \ procs := ScriptedProcess::new()
+    ## \ procs.reply("render", .Ok(ProcessOutput { stdout: "abc" }))
+    ## \ $.with(Process=procs):
+    ## \     assert_equal(png!(), .Ok(3))
     ## ```
     pub fn output_bytes!(&mut self) -> Result[ProcessOutputBytes, ProcessError] $ Process:
         $.use(Process).output_bytes!(self.clone())
@@ -893,10 +893,10 @@ impl Command:
     ##     out := child.wait!()?
     ##     .Ok(out.stdout.trim())
     ##
-    ## procs := ScriptedProcess::new()
-    ## procs.reply_spawn("tool", ScriptedChild { stdout: "ready\n" })
-    ## $.with(Process=procs):
-    ##     assert_equal(first_line!(), .Ok("ready"))
+    ## \ procs := ScriptedProcess::new()
+    ## \ procs.reply_spawn("tool", ScriptedChild { stdout: "ready\n" })
+    ## \ $.with(Process=procs):
+    ## \     assert_equal(first_line!(), .Ok("ready"))
     ## ```
     pub fn spawn!(&mut self) -> Result[Child, ProcessError] $ Process:
         process := $.use(Process)
@@ -921,10 +921,10 @@ impl Command:
     ## fn build!() -> Result[i32, ProcessError] $ Process:
     ##     Command::new("make").arg("all").status!()
     ##
-    ## procs := ScriptedProcess::new()
-    ## procs.reply_status("make", .Ok(0))
-    ## $.with(Process=procs):
-    ##     assert_equal(build!(), .Ok(0))
+    ## \ procs := ScriptedProcess::new()
+    ## \ procs.reply_status("make", .Ok(0))
+    ## \ $.with(Process=procs):
+    ## \     assert_equal(build!(), .Ok(0))
     ## ```
     pub fn status!(&mut self) -> Result[i32, ProcessError] $ Process:
         process := $.use(Process)
@@ -946,10 +946,10 @@ impl Command:
 ## fn check!() -> Result[i32, ProcessError] $ Process:
 ##     status!(Command { program: "true" })
 ##
-## procs := ScriptedProcess::new()
-## procs.reply_status("true", .Ok(0))
-## $.with(Process=procs):
-##     assert_equal(check!(), .Ok(0))
+## \ procs := ScriptedProcess::new()
+## \ procs.reply_status("true", .Ok(0))
+## \ $.with(Process=procs):
+## \     assert_equal(check!(), .Ok(0))
 ## ```
 pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process:
     $.use(Process).status!(command)
@@ -967,10 +967,10 @@ pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process:
 ## fn who!() -> u32 $ Process:
 ##     id()
 ##
-## procs := ScriptedProcess::new()
-## procs.process_id = 4242
-## $.with(Process=procs):
-##     assert_equal(who!(), 4242)
+## \ procs := ScriptedProcess::new()
+## \ procs.process_id = 4242
+## \ $.with(Process=procs):
+## \     assert_equal(who!(), 4242)
 ## ```
 pub fn id() -> u32 $ Process:
     $.use(Process).id()
@@ -993,10 +993,10 @@ pub fn id() -> u32 $ Process:
 ## fn has_git!() -> bool $ Process:
 ##     which!("git").unwrap().is_some()
 ##
-## procs := ScriptedProcess::new()
-## procs.reply_which("git", .Ok(.Some(Path("/usr/bin/git"))))
-## $.with(Process=procs):
-##     assert(has_git!())
+## \ procs := ScriptedProcess::new()
+## \ procs.reply_which("git", .Ok(.Some(Path("/usr/bin/git"))))
+## \ $.with(Process=procs):
+## \     assert(has_git!())
 ## ```
 pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process:
     $.use(Process).which!(name)
@@ -1025,10 +1025,10 @@ pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process:
 ##     out := run!(Command { program: "cc" })?
 ##     .Ok(out.stdout)
 ##
-## procs := ScriptedProcess::new()
-## procs.reply("cc", .Ok(ProcessOutput { stderr: "bad\n", status: 1, program: "cc" }))
-## $.with(Process=procs):
-##     assert(compile!().is_err())
+## \ procs := ScriptedProcess::new()
+## \ procs.reply("cc", .Ok(ProcessOutput { stderr: "bad\n", status: 1, program: "cc" }))
+## \ $.with(Process=procs):
+## \     assert(compile!().is_err())
 ## ```
 pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
     output := $.use(Process).run!(command)?
@@ -1133,9 +1133,9 @@ pub enum ChildEnd:
 ## ```hd
 ## use std.process.{ChildEnd, Command, Process, ScriptedChild, ScriptedProcess}
 ##
-## procs := ScriptedProcess::new()
+## \ procs := ScriptedProcess::new()
 ## procs.reply_spawn("job", ScriptedChild {})
-## $.with(Process=procs):
+## \ $.with(Process=procs):
 ##     child := Command::new("job").spawn!().unwrap()
 ##     _ := child.wait!().unwrap()
 ## records := procs.spawned()

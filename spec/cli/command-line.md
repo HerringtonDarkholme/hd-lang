@@ -41,7 +41,7 @@ says which program a command starts. Its diagnostic codes are in the
 | `hd build [--release] [--engine NAME]` | builds the [package](#building-and-checking), or one FILE, in that profile |
 | `hd check [--fix]`, `hd test [--release] [--engine NAME]` | work on the [package](#building-and-checking), or on one FILE; `hd check --fix` [applies safe checker fixes](#check-fixes); `hd test` is [always checked](#r-cli.profile.test) |
 | `hd lint [FILE] [--all] [--allow CODE] [--warn CODE] [--deny CODE] [--fix]` | [reports lint findings](#linting); `--fix` applies behavior-preserving lint fixes |
-| `hd doc [--private] [--out DIR] [--open]`, `hd doc NAME`, `hd doc --std` | [writes the package's documentation](#documentation), or prints one item's |
+| `hd doc [--private] [--out DIR] [--site-nav FILE] [--open]`, `hd doc NAME`, `hd doc --std` | [writes the package's documentation](#documentation), or prints one item's |
 | `hd new [--app \| --lib \| -t TEMPLATE[@QUERY]] [--pages] [--vcs none] [PATH]` | [creates a package](#creating-a-package), or [one from a template](#templates) |
 | `hd add [--dev] [--name NAME] TARGET[@QUERY]...`, `hd update [NAME[@QUERY]]`, `hd remove NAME`, `hd fetch` | [change or fetch the package's dependencies](#dependency-commands) |
 | `hd release X.Y.Z` | [tags the package version](#releasing-a-package) without building or uploading artifacts |
@@ -1300,13 +1300,18 @@ hd doc --private     # the private items and members too
 6. r[cli.doc.root-page] The root module's pages are named `pkg`, as [`module.path.reserved-pkg`](../lang/10-modules.md#r-module.path.reserved-pkg) reserves the name, so no user module's page takes their file names.
 7. r[cli.doc.index-module] A top-level module named `index` has its pages at `index/index.html` and `index/index.md`, so the entry page keeps the names `index.html` and `index.md`.
 8. r[cli.doc.relative] A link between the output's files is a relative path, so the output works from any base path.
-9. r[cli.doc.html.content] A module's HTML page holds everything its Markdown page holds, under the same anchors. Apart from the [page outline](#r-cli.doc.outline.modules), its styling and navigation are not specified.
+9. r[cli.doc.html.content] A module's HTML page and the [pages of its items](#r-cli.doc.item-page) together hold everything its Markdown page holds, under the same anchors. Apart from the [page outline](#r-cli.doc.outline.modules), their styling and navigation are not specified.
+10. r[cli.doc.item-page] In HTML, each item of a module page has a page of its own, `DIR/KIND.NAME.html`. DIR is the module's path with each `.` a `/`, and `pkg` for the root module. KIND is `struct`, `enum`, `trait`, `type`, `fn`, `constant` for a `pub let`, or `builtin` for the methods std gives a built-in type, as `text/builtin.string.html`. So item `Entry` of module `fs` is `fs/struct.Entry.html`.
+11. r[cli.doc.item-page.anchor] A link to an item or to one of its members goes to the item's page, and a member's anchor is on that page. The module page keeps each item's anchor on its row of the index, and it sends a visit to `#NAME` or `#NAME.member` on to the item's page.
+12. r[cli.doc.site-nav] `--site-nav FILE` starts the top bar of every HTML page with the HTML in FILE, as written. Nothing else changes, so a website that publishes `hd doc --std --site-nav FILE --out DIR` serves the pages `hd doc --std` writes, with its own links.
+13. r[cli.doc.site-nav.std] With `--std`, `--site-nav` needs `--out DIR`: the [cached](#r-cli.doc.std.cache) pages have no site links. `hd doc NAME` writes no page and takes no `--site-nav`.
 
 | Files | Hold |
 | --- | --- |
 | `index.md`, `index.html` | a small entry page: the package name, a link to the root module `pkg` when `src/lib.hd` exists, and the list of the other modules |
 | `pkg.md`, `pkg.html` | the root module `pkg`, which is `src/lib.hd`; present only when `src/lib.hd` exists |
 | `PATH.md`, `PATH.html` | one pair for each other module under the source root; `PATH` is the module path with each `.` a `/`, so module `shop.cart` is `shop/cart.md`; a top-level module `index` is the exception of [`cli.doc.index-module`](#r-cli.doc.index-module) |
+| `DIR/KIND.NAME.html` | one page for each item of a module page, by [`cli.doc.item-page`](#r-cli.doc.item-page), as `shop/cart/fn.total.html` |
 | `llms.txt` | the index for agents, by [`cli.doc.llms`](#r-cli.doc.llms) |
 | `llms-full.txt` | the whole documentation in one file, by [`cli.doc.llms-full`](#r-cli.doc.llms-full) |
 
@@ -1314,22 +1319,26 @@ hd doc --private     # the private items and members too
 build/doc/index.html      # the entry page
 build/doc/pkg.md          # the root module, beside pkg.html
 build/doc/shop/cart.md    # module shop.cart, beside shop/cart.html
+build/doc/shop/cart/fn.total.html  # the page of its function total
 build/doc/llms.txt        # the index for agents
 ```
 
 ### Pages
 
 1. r[cli.doc.page.exports] A module's Markdown page starts with the heading `` # Module `PATH` ``, which reads `` # Module `pkg` `` for the root module. The module's documentation leads directly into the item sections, in the [outline](#r-cli.doc.outline.modules)'s kind order. Each kind lists declarations in source order, then [inlined items](#r-cli.doc.reexport.inline) in export order. A Modules section lists each publicly re-exported child module with its summary and a link to its page. [Re-export summaries](#r-cli.doc.reexport.link) follow. Empty sections are omitted.
-2. r[cli.doc.summary] An item's **summary** is the first sentence of its documentation, or empty when it has none. The sentence ends at the first `.`, `!` or `?` followed by whitespace or the end of the first paragraph, outside any code span. A backtick run that no later run of the same length closes is plain text, as in CommonMark.
-3. r[cli.doc.item.headings] Each item has a second-level heading with its name in code, and each member has a third-level heading. A method's heading is its signature in code, with the [anchor](#r-cli.doc.anchor) on the heading itself. Other members have `Type.member` in code as the heading. Except for methods, the signature follows the heading. Documentation and examples follow the signature.
-4. r[cli.doc.anchor] An item's anchor is its item name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms `<item>`, such as `slugify` or `Slug.new`.
-5. r[cli.doc.signature.format] A signature copies the declaration as written and links each type name that resolves in the [item's scope](#r-cli.doc.link.scope) in both Markdown and HTML, by [Links](#r-cli.doc.link.resolved). [Dependency names](#r-cli.doc.link.external) and names without a documented target stay plain. Outside method headings, Markdown uses a `<pre><code class="language-hd">` block for a signature with links and a fenced `hd` block otherwise.
-6. r[cli.doc.impls.order] A type lists its inherent methods under Implementations, each `impl` block under its own head (`impl[T < Ord] List[T]`) in source order. Trait implementations follow under Trait implementations: written ones, then derived ones, one head for each implementation, including those in other modules of the package. In the HTML page each trait implementation lists every method its trait declares, with its signature and the first sentence of the trait's documentation, linked to the trait's entry. A derived implementation is marked `(derived)`.
-7. r[cli.doc.concise] A page holds no function body and no navigation text.
-8. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block, with no label. Its name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, appears only in `hd test` output.
-9. r[cli.doc.example.compile-fail] A compile-fail doc test is preceded by `Does not compile (CODE):`, with its error code, and its block keeps the `# error: CODE` line.
-10. r[cli.doc.trait.methods] In HTML, a trait declaration shows its associated types and its method signatures. A trait with five or more methods puts them behind a toggle, open when it has fewer than eight methods and hidden when it has eight or more. Required methods come first, then provided methods (those with a body), each group in source order. Empty groups are omitted.
-11. r[cli.doc.outline.modules] The HTML sidebar links to the module's item sections under **On this page**. The groups appear in the order Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`) and Modules, skipping empty groups.
+2. r[cli.doc.page.index] A module's HTML page holds the module's documentation, then an index of its items by kind, in the [outline](#r-cli.doc.outline.modules)'s order. Each row is the item's name, linked to [its page](#r-cli.doc.item-page), and its [summary](#r-cli.doc.summary). Re-exports and child modules join the index as [`cli.doc.reexport.link`](#r-cli.doc.reexport.link) and [`cli.doc.page.exports`](#r-cli.doc.page.exports) list them.
+3. r[cli.doc.item-page.content] An item's page holds its kind and path, its signature, its documentation, then its fields or variants and its implementations, by [`cli.doc.item.headings`](#r-cli.doc.item.headings) and [`cli.doc.impls.order`](#r-cli.doc.impls.order).
+4. r[cli.doc.summary] An item's **summary** is the first sentence of its documentation, or empty when it has none. The sentence ends at the first `.`, `!` or `?` followed by whitespace or the end of the first paragraph, outside any code span. A backtick run that no later run of the same length closes is plain text, as in CommonMark.
+5. r[cli.doc.item.headings] Each item has a second-level heading with its name in code, and each member has a third-level heading. A method's heading is its signature in code, with the [anchor](#r-cli.doc.anchor) on the heading itself. Other members have `Type.member` in code as the heading. Except for methods, the signature follows the heading. Documentation and examples follow the signature.
+6. r[cli.doc.anchor] An item's anchor is its item name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms `<item>`, such as `slugify` or `Slug.new`.
+7. r[cli.doc.signature.format] A signature copies the declaration as written and links each type name that resolves in the [item's scope](#r-cli.doc.link.scope) in both Markdown and HTML, by [Links](#r-cli.doc.link.resolved). [Dependency names](#r-cli.doc.link.external) and names without a documented target stay plain. Outside method headings, Markdown uses a `<pre><code class="language-hd">` block for a signature with links and a fenced `hd` block otherwise.
+8. r[cli.doc.impls.order] A type lists its inherent methods under Implementations, each `impl` block under its own head (`impl[T < Ord] List[T]`) in source order. Trait implementations follow under Trait implementations: written ones, then derived ones, one head for each implementation, including those in other modules of the package. In the HTML page each trait implementation lists every method its trait declares, with its signature and the first sentence of the trait's documentation, linked to the trait's entry. A derived implementation is marked `(derived)`.
+9. r[cli.doc.concise] A page holds no function body and no navigation text.
+10. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block, with no label. Its name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, appears only in `hd test` output.
+11. r[cli.doc.example.hidden] In HTML, an example hides its leading `use` declarations, with the blank lines among them, and its [hidden lines](../lang/10-modules.md#r-module.test.doc.hidden). It shows the other lines, without leading and trailing blank lines and without their common indentation, and a **Show all code** button that shows the whole block. An example with no other line shows whole. Markdown shows every example whole, with no hidden-line marker.
+12. r[cli.doc.example.compile-fail] A compile-fail doc test is preceded by `Does not compile (CODE):`, with its error code, and its block keeps the `# error: CODE` line.
+13. r[cli.doc.trait.methods] In HTML, a trait declaration shows its associated types and its method signatures. A trait with five or more methods puts them behind a toggle, open when it has fewer than eight methods and hidden when it has eight or more. Required methods come first, then provided methods (those with a body), each group in source order. Empty groups are omitted.
+14. r[cli.doc.outline.modules] The HTML sidebar has an outline under **On this page**. On a module page it links to each item's page, grouped in the order Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`), Built-in Types and Modules, skipping empty groups. On an item page it links to the item's fields or variants, its methods and its trait implementations.
 
 Here `Cart` comes from a dependency.
 
@@ -1367,7 +1376,7 @@ Here `Cart` comes from a dependency.
 1. r[cli.doc.link.form] A documentation comment links to an item with the Markdown shortcut `` [`NAME`] ``, as in `` [`Slug.new`] ``. A Markdown link with a target is ordinary Markdown and is not checked.
 2. r[cli.doc.link.scope] NAME resolves in the module scope of the documented item: its own declarations and the names its `use` declarations bind. A dotted NAME names a member or a path through modules.
 3. r[cli.doc.link.resolved] A resolved link becomes a link to the target's anchor, on the target's page.
-4. r[cli.doc.link.external] A NAME that resolves to a `std` item links to that item on the published standard library API pages, which `hd doc --std` generates: its declaring module's page, or else the page that shows it as a re-export. A NAME that resolves into a dependency is checked, but shows as plain code.
+4. r[cli.doc.link.external] A NAME that resolves to a `std` item links to that item on the published standard library API pages, which `hd doc --std` generates. The link goes to its [item page](#r-cli.doc.item-page) under its declaring module, or else under the module that shows it as a re-export. A NAME that resolves into a dependency is checked, but shows as plain code.
 5. r[cli.doc.link.broken.lint] An unresolved documentation NAME or an undocumented private target produces a lint finding. Warning: `broken-doc-link`.
 6. r[cli.doc.link.unresolved-text] Documentation renders an unresolved NAME or an undocumented private target as plain code.
 

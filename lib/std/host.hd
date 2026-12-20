@@ -21,7 +21,7 @@
 ## use std.host.{Env, ScriptedEnv, env, env_as}
 ##
 ## let values: Map[string, string] = {"HOME": "/home/ada", "PORT": "8080"}
-## $.with(Env=ScriptedEnv::new(values)):
+## \ $.with(Env=ScriptedEnv::new(values)):
 ##     assert_equal(env("HOME"), .Some("/home/ada"))
 ##     assert_equal(env_as::[i32]("PORT"), .Ok(.Some(8080)))
 ##     assert_equal(env("MISSING"), .None)
@@ -65,8 +65,8 @@ pub enum Signal:
 ## fn wait_for_interrupt!() -> void:
 ##     $.use(Signals).wait!(.Interrupt)
 ##
-## $.with(Signals=ScriptedSignals::new([.Interrupt])):
-##     wait_for_interrupt!()
+## \ $.with(Signals=ScriptedSignals::new([.Interrupt])):
+## \     wait_for_interrupt!()
 ## ```
 pub trait Signals:
     fn wait!(&self, kind: Signal) -> void
@@ -149,7 +149,7 @@ pub trait Env:
 ## use std.host.{Env, ScriptedEnv, env}
 ##
 ## let values: Map[string, string] = {"EDITOR": "ed"}
-## $.with(Env=ScriptedEnv::new(values)):
+## \ $.with(Env=ScriptedEnv::new(values)):
 ##     assert_equal(env("EDITOR"), .Some("ed"))
 ##     assert_equal(env("NOPE"), .None)
 ## ```
@@ -164,7 +164,7 @@ pub fn env(name: string) -> string? $ Env:
 ## use std.host.{Env, ScriptedEnv, vars}
 ##
 ## let values: Map[string, string] = {"A": "1"}
-## $.with(Env=ScriptedEnv::new(values)):
+## \ $.with(Env=ScriptedEnv::new(values)):
 ##     assert_equal(vars().len(), 1)
 ## ```
 pub fn vars() -> List[(string, string)] $ Env:
@@ -188,7 +188,7 @@ pub fn vars() -> List[(string, string)] $ Env:
 ## use std.host.{Env, ScriptedEnv, env_as}
 ##
 ## let values: Map[string, string] = {"PORT": "8080", "DEBUG": "maybe"}
-## $.with(Env=ScriptedEnv::new(values)):
+## \ $.with(Env=ScriptedEnv::new(values)):
 ##     assert_equal(env_as::[u16]("PORT"), .Ok(.Some(8080)))
 ##     assert_equal(env_as::[u16]("UNSET"), .Ok(.None))
 ##     assert(env_as::[bool]("DEBUG").is_err())
@@ -441,7 +441,7 @@ pub trait Sys:
 ## use std.path.Path
 ##
 ## let facts: Map[string, string] = {"current_dir": "/work"}
-## $.with(Sys=ScriptedSys::new(facts)):
+## \ $.with(Sys=ScriptedSys::new(facts)):
 ##     assert_equal(current_dir(), .Ok(Path("/work")))
 ## ```
 pub fn current_dir() -> Result[Path, HostError] $ Sys:
@@ -489,7 +489,7 @@ pub fn cache_dir() -> Result[Path?, HostError] $ Env + Sys:
 ## use std.path.Path
 ##
 ## let values: Map[string, string] = {"TMPDIR": "/scratch"}
-## $.with(Env=ScriptedEnv::new(values)):
+## \ $.with(Env=ScriptedEnv::new(values)):
 ##     assert_equal(temp_dir(), Path("/scratch"))
 ## ```
 pub fn temp_dir() -> Path $ Env:

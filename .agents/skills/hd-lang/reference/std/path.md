@@ -481,12 +481,12 @@ assert(!is_separator('a'))
 
 ## Structs
 
-- [`Components`](https://herringtondarkholme.github.io/hd-lang/std/path.html#Components): The iterator that `Path.components` returns: the pieces of a path, front to back, or back to front with `.rev()`.
-- [`Ancestors`](https://herringtondarkholme.github.io/hd-lang/std/path.html#Ancestors): The iterator that `Path.ancestors` returns: the path, then its parent, and so on up to the top.
-- [`GlobError`](https://herringtondarkholme.github.io/hd-lang/std/path.html#GlobError): Why a glob pattern was refused: `pos` is the byte offset where the fault starts and `message` says what is wrong.
+- [`Components`](https://herringtondarkholme.github.io/hd-lang/std/path/struct.Components.html): The iterator that `Path.components` returns: the pieces of a path, front to back, or back to front with `.rev()`.
+- [`Ancestors`](https://herringtondarkholme.github.io/hd-lang/std/path/struct.Ancestors.html): The iterator that `Path.ancestors` returns: the path, then its parent, and so on up to the top.
+- [`GlobError`](https://herringtondarkholme.github.io/hd-lang/std/path/struct.GlobError.html): Why a glob pattern was refused: `pos` is the byte offset where the fault starts and `message` says what is wrong.
 
 ## Enums
 
-- [`Component`](https://herringtondarkholme.github.io/hd-lang/std/path.html#Component): One piece of a path, as `Path.components` yields it.
+- [`Component`](https://herringtondarkholme.github.io/hd-lang/std/path/enum.Component.html): One piece of a path, as `Path.components` yields it.
 
 Reference: [std.path](https://herringtondarkholme.github.io/hd-lang/std/path.html)

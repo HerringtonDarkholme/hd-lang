@@ -1,0 +1,6 @@
+use pkg.{go}
+
+fn shown() -> i32: 1
+
+$.with(A=1):
+    go(shown())

@@ -220,15 +220,15 @@ The preferred separator of Windows paths, a backslash. Windows also accepts `/`.
 
 ## Functions
 
-- [`is_absolute`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#is_absolute): Tells whether the path starts at the root of the file system instead of at the working directory.
-- [`join`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#join): Returns `path` with `part` appended after a separator.
-- [`parent`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#parent): Returns the path without its last component, or `.None` when there is nothing above it.
-- [`file_name`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#file_name): Returns the last component, or `.None` when the path ends in `..` or has no name, like the root.
-- [`extension`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#extension): Returns the text after the last dot of the file name, or `.None` when the name has no dot or only a leading one.
-- [`file_stem`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#file_stem): Returns the file name without its extension, or `.None` when the path has no file name.
-- [`with_extension`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#with_extension): Returns the path with the extension of its file name replaced by `value`, or removed when `value` is empty.
-- [`normalize`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#normalize): Tidies the path by removing `.` components, repeated separators and any `..` that follows a name.
-- [`strip_prefix`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#strip_prefix): Removes `base` from the front of the path and returns the rest, or `.None` when `base` is not a prefix.
-- [`relative_to`](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html#relative_to): Returns the path that leads from the directory `base` to `path`, using `..` where it must climb, or `.None` when no such path exists.
+- [`is_absolute`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.is_absolute.html): Tells whether the path starts at the root of the file system instead of at the working directory.
+- [`join`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.join.html): Returns `path` with `part` appended after a separator.
+- [`parent`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.parent.html): Returns the path without its last component, or `.None` when there is nothing above it.
+- [`file_name`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.file_name.html): Returns the last component, or `.None` when the path ends in `..` or has no name, like the root.
+- [`extension`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.extension.html): Returns the text after the last dot of the file name, or `.None` when the name has no dot or only a leading one.
+- [`file_stem`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.file_stem.html): Returns the file name without its extension, or `.None` when the path has no file name.
+- [`with_extension`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.with_extension.html): Returns the path with the extension of its file name replaced by `value`, or removed when `value` is empty.
+- [`normalize`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.normalize.html): Tidies the path by removing `.` components, repeated separators and any `..` that follows a name.
+- [`strip_prefix`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.strip_prefix.html): Removes `base` from the front of the path and returns the rest, or `.None` when `base` is not a prefix.
+- [`relative_to`](https://herringtondarkholme.github.io/hd-lang/std/path/windows/fn.relative_to.html): Returns the path that leads from the directory `base` to `path`, using `..` where it must climb, or `.None` when no such path exists.
 
 Reference: [std.path.windows](https://herringtondarkholme.github.io/hd-lang/std/path/windows.html)

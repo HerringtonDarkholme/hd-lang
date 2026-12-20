@@ -37,28 +37,35 @@ after(async () => {
 async function checkStdPages() {
   const dir = join(scratch, "pages");
   const index = await readFile(join(dir, "std/index.html"), "utf8");
-  const expected = [...index.matchAll(/<li><a href="\/hd-lang\/std\/([^"]+\.html)"><code>/g)]
+  const expected = [...index.matchAll(/<li><a href="([^"]+\.html)"><code>/g)]
     .map((match) => match[1])
     .sort();
   const actual = (await readdir(join(dir, "std"), { recursive: true }))
     .filter((name) => name.endsWith(".html") && name !== "index.html")
     .map((name) => name.replaceAll("\\", "/"))
     .sort();
+  // An item's page is KIND.NAME.html beside its module's (cli.doc.item-page).
+  const item = /(^|\/)(struct|enum|trait|type|fn|constant|builtin)\.[^/]+\.html$/;
+  const modules = actual.filter((path) => !item.test(path));
   assert.deepEqual(
-    actual.filter((path) => !path.includes("/")),
+    modules.filter((path) => !path.includes("/")),
     expected,
   );
   assert.doesNotMatch(index, /<li><a href="[^"]+"><code>[^<]*\./);
   assert.match(index, /class="module-heading">[^]*?<h1>std<\/h1>/);
   assert.ok(!actual.some((name) => name.includes("_internal") || name.startsWith("rt/")));
-  assert.ok(!actual.includes("archive/names.html"));
-  assert.ok(!actual.includes("collections/list.html"));
+  assert.ok(!modules.includes("archive/names.html"));
+  assert.ok(!modules.includes("collections/list.html"));
+  // The pages are hd doc's own, with the site's links from --site-nav.
+  assert.match(index, /<nav class="site-nav" aria-label="Site">/);
+  assert.ok(index.includes('href="/hd-lang/guide/learn-in-10-minutes.html">Learn</a>'));
+  assert.ok(index.includes('href="static/doc.css"'));
   const archive = await readFile(join(dir, "std/archive.html"), "utf8");
   assert.match(archive, /href="#module-list">Modules<\/a>/);
   for (const child of ["tar", "zip"]) {
-    assert.ok(archive.includes(`href="/hd-lang/std/archive/${child}.html"><code>${child}</code>`));
+    assert.ok(archive.includes(`href="archive/${child}.html"><code>${child}</code>`));
   }
-  for (const [page, item] of [
+  for (const [page, name] of [
     ["path", "Component"],
     ["http", "FormError"],
     ["url", "UrlComponent"],
@@ -66,47 +73,37 @@ async function checkStdPages() {
     ["collections", "List"],
   ]) {
     const html = await readFile(join(dir, `std/${page}.html`), "utf8");
-    assert.equal(html.split(`id="${item}"`).length, 2);
+    // The index row keeps the old anchor; the item has its own page.
+    assert.equal(html.split(`id="${name}"`).length, 2);
+    assert.ok(actual.some((path) => path.startsWith(page + "/") && path.endsWith(`.${name}.html`)));
   }
   const tar = await readFile(join(dir, "std/archive/tar.html"), "utf8");
+  assert.ok(tar.includes('<details open><summary><a href="../archive.html">archive</a>'));
   assert.ok(
-    tar.includes(
-      '<details class="nav-module" open><summary><a href="/hd-lang/std/archive.html">archive</a>',
-    ),
+    tar.includes('<a href="../archive/tar.html" class="current" aria-current="page">tar</a>'),
   );
-  assert.ok(tar.includes('<a href="/hd-lang/std/archive/tar.html" aria-current="page">tar</a>'));
-  assert.ok(tar.includes('<a href="/hd-lang/std/collections.html">collections</a>'));
+  assert.ok(tar.includes('<a href="../collections.html">collections</a>'));
   assert.doesNotMatch(tar, /_internal\.html/);
-  const time = await readFile(join(dir, "std/time.html"), "utf8");
-  const sections = [
-    ...time.matchAll(/<details class="nav-section"( open)?><summary><svg[^]*?<\/svg>([^<]+)</g),
-  ];
-  assert.deepEqual(
-    sections.map((entry) => entry.slice(1)),
-    [
-      [undefined, "Guide"],
-      [" open", "Standard library"],
-      [undefined, "Spec"],
-      [undefined, "Project"],
-    ],
-  );
-  assert.match(time, /class="nav-start"[^>]*>.*Getting started<\/a>/);
   const collections = await readFile(join(dir, "std/collections.html"), "utf8");
   assert.match(collections, /<h1><span>std\.<\/span>collections<\/h1>/);
   assert.doesNotMatch(
     collections,
     /fonts\.googleapis|fonts\.gstatic|spec-link|type-links|module\.svg/,
   );
-  const related = collections.match(/class="related">([\s\S]*?)<\/div>/)?.[1] ?? "";
-  for (const type of ["ListIter", "ListIterMut", "ListDrain", "ListIntoIter"]) {
-    assert.ok(related.includes(`href="#${type}"`), type);
-  }
-  assert.match(collections, /<span class="hl-comment"># private fields omitted/);
-  assert.match(time, /<h3 id="Duration\.milliseconds"/);
-  const timeText = time.replace(/<[^>]+>/g, "");
-  assert.match(timeText, /impl Add\[Duration\] for Timestamp/);
-  assert.match(timeText, /impl Eq for Date derived/);
-  assert.match(time, /href="#Duration"/);
+  assert.ok(collections.includes('href="collections/struct.List.html"'));
+  const list = await readFile(join(dir, "std/collections/struct.List.html"), "utf8");
+  assert.match(list, /<span class="hl-comment"># private fields omitted/);
+  const time = await readFile(join(dir, "std/time.html"), "utf8");
+  assert.match(time, /<li id="Duration"><a href="time\/struct\.Duration\.html">/);
+  const duration = await readFile(join(dir, "std/time/struct.Duration.html"), "utf8");
+  assert.match(duration, /<h3 id="Duration\.milliseconds"/);
+  // Impl heads are highlighted and linked: read them as text.
+  const text = (html: string) => html.replace(/<[^>]+>/g, "");
+  const timestamp = await readFile(join(dir, "std/time/struct.Timestamp.html"), "utf8");
+  assert.match(text(timestamp), /impl Add\[Duration\] for Timestamp/);
+  assert.match(timestamp, /<a href="\.\.\/ops\/trait\.Add\.html">/);
+  const date = await readFile(join(dir, "std/time/struct.Date.html"), "utf8");
+  assert.match(text(date), /impl Eq for Date derived/);
   const guide = await readFile(join(dir, "guide/working-with-data.html"), "utf8");
   assert.ok(guide.includes('href="/hd-lang/std/sync.html#AsyncMutex"'));
 }

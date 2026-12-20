@@ -389,9 +389,9 @@ impl[R < Read] Archive[R]:
     ##     archive.unpack!(Path("/out")).unwrap()
     ##     assert_equal(read_text!(Path("/out/sub/a.txt")).unwrap(), "inside")
     ##
-    ## fs := MemoryFs::new()
-    ## $.with(FsRead=fs, FsWrite=fs):
-    ##     extract!()
+    ## \ fs := MemoryFs::new()
+    ## \ $.with(FsRead=fs, FsWrite=fs):
+    ## \     extract!()
     ## ```
     pub fn unpack!(&mut self, dest: Path) -> Result[void, TarError] $ FsRead + FsWrite:
         fs.create_dir_all!(dest)?

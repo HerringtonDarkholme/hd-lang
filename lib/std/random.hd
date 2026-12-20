@@ -47,7 +47,7 @@ use std.ops.Range
 ## ```hd
 ## use std.random.{Random, SeededRandom, fill}
 ##
-## $.with(Random=SeededRandom::new(1)):
+## \ $.with(Random=SeededRandom::new(1)):
 ##     assert_equal(fill(4).len(), 4)
 ## ```
 pub trait Random:
@@ -65,7 +65,7 @@ pub trait Random:
 ## ```hd
 ## use std.random.{Random, SeededRandom, fill}
 ##
-## $.with(Random=SeededRandom::new(1)):
+## \ $.with(Random=SeededRandom::new(1)):
 ##     bytes := fill(16)
 ##     assert_equal(bytes.len(), 16)
 ## ```
@@ -88,10 +88,10 @@ pub fn fill(count: usize) -> List[u8] $ Random:
 ## use std.random.{Random, SeededRandom, fill}
 ##
 ## let mut first: List[u8] = []
-## $.with(Random=SeededRandom::new(7)):
+## \ $.with(Random=SeededRandom::new(7)):
 ##     first = fill(4)
 ## let mut second: List[u8] = []
-## $.with(Random=SeededRandom::new(7)):
+## \ $.with(Random=SeededRandom::new(7)):
 ##     second = fill(4)
 ## assert_equal(&first, &second)
 ## ```
@@ -372,7 +372,7 @@ impl Rng:
 ## ```hd
 ## use std.random.{Random, SeededRandom, rng}
 ##
-## $.with(Random=SeededRandom::new(11)):
+## \ $.with(Random=SeededRandom::new(11)):
 ##     generator := rng()
 ##     assert(generator.int(0..10) < 10)
 ## ```

@@ -2271,6 +2271,6 @@ assert_equal(responses[0].text(), .Ok("hello Ada"))
 
 ## Enums
 
-- [`FormError`](https://herringtondarkholme.github.io/hd-lang/std/http.html#FormError): Why query or form data could not be turned into a typed value, or the reverse.
+- [`FormError`](https://herringtondarkholme.github.io/hd-lang/std/http/enum.FormError.html): Why query or form data could not be turned into a typed value, or the reverse.
 
 Reference: [std.http](https://herringtondarkholme.github.io/hd-lang/std/http.html)

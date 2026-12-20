@@ -9,9 +9,9 @@ import * as esbuild from "esbuild";
 import { generatedGlossary } from "./src/generated-glossary.ts";
 import { buildOptions, buildPlayground } from "./playground/build.ts";
 import { renderHome } from "./src/home.ts";
-import { renderLayout, REPL_SCRIPT } from "./src/layout.ts";
+import { renderLayout, REPL_SCRIPT, siteNav } from "./src/layout.ts";
 import { checkHdBlocksParse, checkTourSnippets, LEARN_PAGE } from "./src/learn-check.ts";
-import { stdPages, apiLink, type StdPage } from "./src/std-doc.ts";
+import { stdPages, apiLink } from "./src/std-doc.ts";
 import { checkLinks } from "./src/links.ts";
 import { buildGrammarIndex, type GrammarIndex } from "./src/ebnf.ts";
 import { createMarkdown, fencedBlocks, type Heading, type RenderEnv } from "./src/markdown.ts";
@@ -111,34 +111,6 @@ function linkResolver(
 function playgroundUrl(base: string): (code: string) => string {
   return (code) =>
     `${siteLink(base, PLAYGROUND_PAGE)}#code=${Buffer.from(code, "utf8").toString("base64url")}`;
-}
-
-async function writeStdPages(
-  std: StdPage[],
-  base: string,
-  playground: boolean,
-  write: (output: string, html: string) => Promise<void>,
-): Promise<SearchEntry[]> {
-  const search: SearchEntry[] = [];
-  for (const entry of std) {
-    const title = entry.navTitle === "Overview" ? "Standard library" : "std." + entry.navTitle;
-    search.push({ title, page: "Std", url: siteLink(base, entry.output) });
-    await write(
-      entry.output,
-      renderLayout({
-        base,
-        output: entry.output,
-        title,
-        description: title,
-        body: entry.body,
-        headings: [],
-        stdPages: std,
-        stdOutline: entry.outline,
-        repl: playground,
-      }),
-    );
-  }
-  return search;
 }
 
 /**
@@ -251,7 +223,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
 
   const md = createMarkdown();
   const linkErrors: string[] = [];
-  const std = await stdPages(base);
+  const std = await stdPages(base, outDir, siteNav(base));
   const resolveLink = linkResolver(
     base,
     linkErrors,
@@ -334,7 +306,14 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
     );
   }
   assertLinks(linkErrors, "source");
-  search.push(...(await writeStdPages(std, base, playground, write)));
+  // The std pages are hd doc's own, as built; the search lists each module.
+  search.push(
+    ...std.map((entry) => ({
+      title: entry.navTitle === "Overview" ? "Standard library" : "std." + entry.navTitle,
+      page: "Std",
+      url: siteLink(base, entry.output),
+    })),
+  );
 
   await write(
     PLAYGROUND_PAGE,

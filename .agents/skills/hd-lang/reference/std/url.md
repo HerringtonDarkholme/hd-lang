@@ -275,6 +275,6 @@ assert(decode_component("%zz").is_err())
 
 ## Enums
 
-- [`UrlComponent`](https://herringtondarkholme.github.io/hd-lang/std/url.html#UrlComponent): The part of a URL that text is being encoded for.
+- [`UrlComponent`](https://herringtondarkholme.github.io/hd-lang/std/url/enum.UrlComponent.html): The part of a URL that text is being encoded for.
 
 Reference: [std.url](https://herringtondarkholme.github.io/hd-lang/std/url.html)

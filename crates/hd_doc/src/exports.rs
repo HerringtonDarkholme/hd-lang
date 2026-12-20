@@ -209,8 +209,14 @@ impl<'a> Exports<'a> {
             .resolve_item(module, name)
             .unwrap_or_else(|| (module.to_owned(), name.to_owned()));
         let anchor = self.describe(&home, |d| d.references.names.get(&local).cloned())?;
+        // The item's kind names its page; a member's is its owner's.
+        let head = anchor.split_once('.').map_or(anchor.as_str(), |(h, _)| h);
+        let kind = self
+            .summary(&home, head)
+            .map(|(badge, _)| badge)
+            .filter(|badge| *badge != "item");
         if self.std_page(&home) {
-            return Some(stdref::url(&home, Some(&anchor)));
+            return Some(stdref::url(&home, Some(&anchor), kind));
         }
         let page = if self.std_page(module) {
             module.to_owned()
@@ -223,7 +229,7 @@ impl<'a> Exports<'a> {
             (None, None) if page == module => name.to_owned(),
             _ => anchor,
         };
-        Some(stdref::url(&page, Some(&public)))
+        Some(stdref::url(&page, Some(&public), kind))
     }
 
     /// The page that shows std module `module`: its own, or else its

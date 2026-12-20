@@ -25,7 +25,7 @@ pub use doc_include::{
     DocExpansion, DocInclude, DocLine, doc_include_at, doc_include_path, doc_include_relative,
     doc_include_text_path, doc_includes, expand_doc_includes,
 };
-pub use doctest::{BODY_INDENT, DocTest, doc_tests};
+pub use doctest::{BODY_INDENT, DocTest, doc_tests, example_lines, hidden_line};
 pub use manifest::{
     CAPABILITY_KEYS, Executable, Grant, HostDeclarations, HostPath, HostProvider, LintNames,
     LintTable, Manifest, ManifestError, Problem, Requirement, STD_NAME, Version, Workspace,

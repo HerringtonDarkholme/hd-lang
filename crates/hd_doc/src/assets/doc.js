@@ -7,11 +7,16 @@ function setupCopy() {
     return;
   }
   for (const pre of document.querySelectorAll("main pre.code, .std-doc .trait-sig")) {
-    if (pre.closest(".code-window, .claim")) {
+    if (pre.closest(".code-window, .claim") || pre.matches(".all-code")) {
       continue;
     }
-    let block = pre.parentElement;
-    if (!block?.classList.contains("code-block")) {
+    // An example with hidden setup holds both forms of its code; Copy
+    // copies the form on screen.
+    const example = pre.parentElement?.closest(".example");
+    let block = example ?? pre.parentElement;
+    if (example) {
+      block.classList.add("code-block");
+    } else if (!block?.classList.contains("code-block")) {
       block = document.createElement("div");
       block.className = "code-block";
       pre.replaceWith(block);
@@ -26,9 +31,10 @@ function setupCopy() {
     copy.setAttribute("aria-label", "Copy the code");
     copy.addEventListener("click", async () => {
       try {
+        const shown = example ? example.querySelector("pre:not([hidden])") : pre;
         const text = pre.matches(".trait-sig")
           ? [...pre.querySelectorAll("pre")].map((block) => block.textContent).join("\n")
-          : pre.textContent;
+          : shown.textContent;
         await navigator.clipboard.writeText(text ?? "");
         copy.textContent = "Copied";
         copy.dataset.copied = "";
@@ -44,9 +50,30 @@ function setupCopy() {
     if (tryLink) {
       actions.append(tryLink);
     }
+    if (example) {
+      actions.append(showAll(example));
+    }
     actions.append(copy);
     block.append(actions);
   }
+}
+
+/** The button that shows an example's hidden setup, and hides it again. */
+function showAll(example) {
+  const [short, all] = example.querySelectorAll(":scope > pre");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "show-all";
+  button.textContent = "Show all code";
+  button.setAttribute("aria-expanded", "false");
+  button.addEventListener("click", () => {
+    const open = all.hidden;
+    all.hidden = !open;
+    short.hidden = open;
+    button.textContent = open ? "Hide setup" : "Show all code";
+    button.setAttribute("aria-expanded", String(open));
+  });
+  return button;
 }
 
 function setupMethods() {
@@ -148,6 +175,56 @@ function setupOutline() {
   }
 }
 
+/**
+ * An item has its own page; a module page keeps the old `#Item` and
+ * `#Item.member` anchors on its index rows, and sends them on to the
+ * item's page.
+ */
+function followItemAnchor() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  const head = id.split(".")[0];
+  const link = head && document.getElementById(head)?.closest(".entries > li[id]")?.querySelector("a");
+  if (link) {
+    location.replace(link.href + (id === head ? "" : "#" + encodeURIComponent(id)));
+  }
+}
+
+/**
+ * The theme toggle: the choice is stored under the website's key, so the
+ * site and every `hd doc` page keep one theme.
+ */
+function setupTheme() {
+  const button = document.querySelector(".top .theme-toggle");
+  if (!button) {
+    return;
+  }
+  const root = document.documentElement;
+  try {
+    const stored = localStorage.getItem("hd-theme");
+    if (stored === "light" || stored === "dark") {
+      root.dataset.theme = stored;
+    }
+  } catch {
+    // Storage can be blocked; the page then follows the system theme.
+  }
+  const dark = () =>
+    root.dataset.theme === "dark" ||
+    (root.dataset.theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    const theme = dark() ? "light" : "dark";
+    root.dataset.theme = theme;
+    try {
+      localStorage.setItem("hd-theme", theme);
+    } catch {
+      // Storage can be blocked; the choice then lasts for this page only.
+    }
+  });
+}
+
+followItemAnchor();
+setupTheme();
+window.addEventListener("hashchange", followItemAnchor);
 setupCopy();
 setupOutline();
 if (document.querySelector(".std-doc")) {

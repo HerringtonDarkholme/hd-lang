@@ -169,11 +169,12 @@ pub(crate) fn blocks(md: &str) -> String {
             Event::End(TagEnd::CodeBlock) => {
                 if let Some((lang, body)) = code.take() {
                     let body = body.strip_suffix('\n').unwrap_or(&body);
-                    events.push(Event::Html(CowStr::from(code_block(
-                        body,
-                        lang.as_deref(),
-                        "code",
-                    ))));
+                    let html = if lang.as_deref() == Some("hd") {
+                        example(body)
+                    } else {
+                        code_block(body, lang.as_deref(), "code")
+                    };
+                    events.push(Event::Html(CowStr::from(html)));
                 }
             }
             Event::Start(Tag::Heading { level, .. }) => {
@@ -190,6 +191,73 @@ pub(crate) fn blocks(md: &str) -> String {
     }
     let mut out = String::with_capacity(md.len() * 3 / 2);
     pulldown_cmark::html::push_html(&mut out, events.into_iter());
+    out
+}
+
+/// An `hd` example (`cli.doc.example.hidden`). Its `use` header and its
+/// marked lines are hidden: the block shows the rest, without the blank
+/// lines around it and dedented by its common indentation, and holds the
+/// whole code, without markers, for the page's "Show all code" button.
+/// An example with nothing to hide, or nothing left to show, shows whole.
+/// cost: two passes over the lines.
+pub(crate) fn example(code: &str) -> String {
+    let lines = hd_project::example_lines(code);
+    let full: Vec<&str> = lines.iter().map(|l| l.1).collect();
+    let full = full.join("\n");
+    let shown: Vec<&str> = lines.iter().filter(|l| !l.0).map(|l| l.1).collect();
+    let first = shown.iter().position(|l| !l.trim().is_empty());
+    let last = shown.iter().rposition(|l| !l.trim().is_empty());
+    let (Some(first), Some(last)) = (first, last) else {
+        return code_block(&full, Some("hd"), "code");
+    };
+    if lines.iter().all(|l| !l.0) {
+        return code_block(&full, Some("hd"), "code");
+    }
+    let shown = &shown[first..=last];
+    let indent = shown
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.len() - l.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let short: Vec<&str> = shown
+        .iter()
+        .map(|l| l.get(indent..).unwrap_or(""))
+        .collect();
+    format!(
+        "<div class=\"example\">\n<pre class=\"code\"><code class=\"language-hd\">{}</code></pre>\n<pre class=\"code all-code\" hidden><code class=\"language-hd\">{}</code></pre>\n</div>\n",
+        highlight(&short.join("\n")),
+        highlight(&full)
+    )
+}
+
+/// `md` with the hidden-line markers of its `hd` blocks removed: the
+/// Markdown pages show each example whole (`cli.doc.example.hidden`).
+/// cost: one pass over the lines.
+pub(crate) fn unmark(md: &str) -> String {
+    if !md.contains('\\') {
+        return md.to_owned();
+    }
+    let mut out = String::with_capacity(md.len());
+    // The indentation of the open fence and whether it is `hd`.
+    let mut fence: Option<(usize, bool)> = None;
+    for line in md.split_inclusive('\n') {
+        let t = line.trim_start();
+        let indent = line.len() - t.len();
+        if let Some(info) = t.strip_prefix("```") {
+            fence = match fence {
+                Some(_) => None,
+                None => Some((indent, info.trim() == "hd")),
+            };
+        } else if let Some((at, true)) = fence
+            && let Some(code) = line.get(at..).and_then(hd_project::hidden_line)
+        {
+            out.push_str(&line[..at]);
+            out.push_str(code);
+            continue;
+        }
+        out.push_str(line);
+    }
     out
 }
 
@@ -275,6 +343,72 @@ pub(crate) fn module_heading(out: &mut String, package: &str, module: Option<&st
     );
 }
 
+/// The title of an item's page (`cli.doc.item-page`): its kind, and its
+/// path with the module part linked to the module's page at `module_href`.
+pub(crate) fn item_heading(
+    out: &mut String,
+    kind: &str,
+    name: &str,
+    module: &str,
+    module_href: &str,
+) {
+    let label = match kind {
+        "struct" => "Struct",
+        "enum" => "Enum",
+        "trait" => "Trait",
+        "type" => "Type alias",
+        "fn" => "Function",
+        "builtin" => "Built-in type",
+        _ => "Constant",
+    };
+    let id = escape(name);
+    let _ = writeln!(
+        out,
+        r#"<header class="module-heading item-heading"><div class="module-label">{label}</div>
+<h1 id="{id}"><a class="module-path" href="{}">{}.</a>{id}</h1></header>"#,
+        escape(module_href),
+        escape(module),
+    );
+}
+
+/// An item page's outline: each group's title and its links, as anchor
+/// and label. Empty groups are left out.
+pub(crate) fn item_outline(groups: &[(&str, Vec<(String, String)>)]) -> String {
+    let mut out = String::new();
+    for (title, rows) in groups {
+        if rows.is_empty() {
+            continue;
+        }
+        let _ = writeln!(
+            out,
+            "<div class=\"outline-group\">{title}</div>\n<ul class=\"outline-list\">"
+        );
+        for (id, label) in rows {
+            out.push_str("<li>");
+            Outline::link(&mut out, id, label);
+            out.push_str("</li>\n");
+        }
+        out.push_str("</ul>\n");
+    }
+    out
+}
+
+/// A module page's outline: its items by kind, then its submodules
+/// (`cli.doc.outline.modules`).
+pub(crate) fn module_outline(toc: &[Outline]) -> String {
+    let mut outline = String::new();
+    let mut first = true;
+    for (kind, title) in GROUPS {
+        Outline::group(&mut outline, toc, kind, title, &mut first);
+    }
+    if toc.iter().any(|row| row.kind == "module") {
+        outline.push_str(
+            "<ul class=\"outline-list\"><li><a href=\"#module-list\">Modules</a></li></ul>\n",
+        );
+    }
+    outline
+}
+
 pub(crate) fn method_tools(out: &mut String, owner: &str, count: usize) {
     let _ = writeln!(
         out,
@@ -293,6 +427,8 @@ pub(crate) fn method_name(id: &str) -> &str {
 pub(crate) struct Outline {
     pub kind: &'static str,
     pub anchor: String,
+    /// Where the row links to: the item's page, else `#anchor`.
+    pub href: Option<String>,
     pub methods: Vec<String>,
     pub returns: hd_base::HashSet<String>,
 }
@@ -311,6 +447,15 @@ impl Outline {
     }
 
     fn start(&self, out: &mut String, open: bool) {
+        if let Some(href) = &self.href {
+            let _ = write!(
+                out,
+                "<a href=\"{}\">{}</a>",
+                escape(href),
+                escape(&self.anchor)
+            );
+            return;
+        }
         if self.methods.is_empty() {
             Self::link(out, &self.anchor, &self.anchor);
             return;
@@ -382,26 +527,33 @@ impl Outline {
 }
 
 /// What a page shows around its content: the package, the modules to move
-/// between, the current one, and the page's items by kind.
+/// between, the current one, and the page's outline.
 pub(crate) struct Shell<'a> {
     pub title: &'a str,
     pub package: &'a str,
     /// Each module's shown name and page stem.
     pub modules: &'a [(String, String)],
-    /// This page's stem; `None` for the entry page.
+    /// The stem of the page's module, marked in the module tree; `None`
+    /// for the entry page.
     pub here: Option<&'a str>,
-    /// This page's items: kind and anchor, in page order.
-    pub toc: &'a [Outline],
+    /// The page's own stem, below the output directory: `fs/struct.Entry`.
+    pub path: &'a str,
+    /// The page's outline, under **On this page**; empty for none.
+    pub outline: &'a str,
+    /// `--site-nav`: the site's navigation for the top bar
+    /// (`cli.doc.site-nav`).
+    pub site_nav: Option<&'a str>,
 }
 
 /// The heading a kind of item is listed under, in sidebar order.
-pub(crate) const GROUPS: [(&str, &str); 6] = [
+pub(crate) const GROUPS: [(&str, &str); 7] = [
     ("struct", "Structs"),
     ("enum", "Enums"),
     ("trait", "Traits"),
     ("type", "Type Aliases"),
     ("fn", "Functions"),
     ("let", "Constants"),
+    ("builtin", "Built-in Types"),
 ];
 
 /// The sidebar's modules as a tree (`archive` above `tar` and `zip`).
@@ -460,10 +612,10 @@ fn module_tree(
     }
 }
 
-/// A whole page: a top bar, a sidebar of modules and of this page's items,
+/// A whole page: a top bar, a sidebar of modules, the page's outline,
 /// and `body`. The shared script enhances native links and disclosure controls.
 pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
-    let up = shell.here.map_or(0, |h| h.matches('/').count());
+    let up = shell.path.matches('/').count();
     let root = "../".repeat(up);
     let mut side = String::new();
     side.push_str("<div class=\"side-title\">Modules</div>\n<ul class=\"side-list\">\n");
@@ -476,31 +628,25 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
     hd_base::SliceSort::sort_stable(&mut mods[..]);
     module_tree(&mut side, &mods, 0, shell.here, &root);
     side.push_str("</ul>\n");
-    let mut outline = String::new();
-    let mut first = true;
-    for (kind, title) in GROUPS {
-        Outline::group(&mut outline, shell.toc, kind, title, &mut first);
-    }
-    if shell.toc.iter().any(|row| row.kind == "module") {
-        outline.push_str(
-            "<ul class=\"outline-list\"><li><a href=\"#module-list\">Modules</a></li></ul>\n",
-        );
-    }
-    let aside = if outline.is_empty() {
+    let aside = if shell.outline.is_empty() {
         String::new()
     } else {
         format!(
             "<aside class=\"outline toc std-outline\" aria-label=\"On this page\">\n\
-<div class=\"outline-title\">On this page</div>\n{outline}</aside>\n"
+<div class=\"outline-title\">On this page</div>\n{}</aside>\n",
+            shell.outline
         )
     };
+    let nav = shell.site_nav.unwrap_or("");
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
 <meta name=\"color-scheme\" content=\"light dark\">\n\
-<title>{title}</title>\n<link rel=\"stylesheet\" href=\"{root}fonts/fonts.css\">\n<link rel=\"stylesheet\" href=\"{root}static/doc.css\">\n</head>\n<body class=\"doc-page\">\n\
-<header class=\"top\"><a class=\"brand\" href=\"{root}index.html\">{package}</a>\
-<span class=\"top-note\">API reference</span><input hidden type=\"search\" placeholder=\"Search this page   /\" aria-label=\"Search this page\"><div hidden class=\"doc-results\"></div></header>\n\
+<title>{title}</title>\n\
+<link rel=\"stylesheet\" href=\"{root}fonts/fonts.css\">\n<link rel=\"stylesheet\" href=\"{root}static/doc.css\">\n</head>\n<body class=\"doc-page\">\n\
+<header class=\"top\">{nav}<a class=\"brand\" href=\"{root}index.html\">{package}</a>\
+<span class=\"top-note\">API reference</span><input hidden type=\"search\" placeholder=\"Search this page   /\" aria-label=\"Search this page\"><div hidden class=\"doc-results\"></div>\
+<button class=\"theme-toggle\" type=\"button\" hidden aria-label=\"Toggle dark theme\" title=\"Toggle dark theme\">{THEME_ICON}</button></header>\n\
 <div class=\"layout\">\n<nav class=\"side\" aria-label=\"Modules\">\n{side}</nav>\n\
 <main class=\"doc std-doc\">\n{body}</main>\n{aside}</div>\n<script src=\"{root}static/doc.js\"></script>\n</body>\n</html>\n",
         title = escape(shell.title),
@@ -508,9 +654,12 @@ pub(crate) fn page(shell: &Shell<'_>, body: &str) -> String {
     )
 }
 
+/// The theme toggle's icon: a sun in the dark theme, a moon in the light.
+const THEME_ICON: &str = r#"<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="icon-sun" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"/><path class="icon-moon" fill="currentColor" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>"#;
+
 #[cfg(test)]
 mod tests {
-    use super::{blocks, inline, nest_headings};
+    use super::{blocks, example, inline, nest_headings, unmark};
 
     #[test]
     fn subset() {
@@ -540,6 +689,89 @@ mod tests {
         assert_eq!(
             nest_headings("#hashtag and # not a heading", 1),
             "#hashtag and # not a heading"
+        );
+    }
+
+    /// The two parts of an example: what it shows, and the whole code
+    /// behind Show all code, as plain text.
+    fn parts(code: &str) -> Vec<String> {
+        let html = example(code);
+        html.split("<code class=\"language-hd\">")
+            .skip(1)
+            .map(|part| {
+                let code = part.split("</code>").next().unwrap_or("");
+                let mut text = String::new();
+                let mut tag = false;
+                for c in code.chars() {
+                    match c {
+                        '<' => tag = true,
+                        '>' => tag = false,
+                        _ if !tag => text.push(c),
+                        _ => {}
+                    }
+                }
+                text.replace("&gt;", ">")
+                    .replace("&lt;", "<")
+                    .replace("&quot;", "\"")
+            })
+            .collect()
+    }
+
+    /// A fixture's text without the final newline its file ends with.
+    fn text(file: &str) -> &str {
+        file.strip_suffix('\n').unwrap_or(file)
+    }
+
+    #[test]
+    fn an_example_hides_its_use_header_with_no_marker() {
+        let code = text(include_str!("../tests/fixtures/example/use_header.hd"));
+        assert_eq!(
+            parts(code),
+            [
+                text(include_str!(
+                    "../tests/fixtures/example/use_header.shown.hd"
+                )),
+                code
+            ]
+        );
+        assert!(example(code).contains("<pre class=\"code all-code\" hidden>"));
+    }
+
+    #[test]
+    fn an_example_hides_its_marked_lines_and_dedents_the_rest() {
+        let code = text(include_str!("../tests/fixtures/example/marked.hd"));
+        // The last marked line is empty, so the whole code ends with a newline.
+        assert_eq!(
+            parts(code),
+            [
+                "fn shown() -> i32: 1",
+                include_str!("../tests/fixtures/example/marked.all.hd")
+            ]
+        );
+        // The shown lines lose their common indentation.
+        assert_eq!(
+            parts(text(include_str!("../tests/fixtures/example/indented.hd")))[0],
+            text(include_str!("../tests/fixtures/example/plain.hd"))
+        );
+    }
+
+    #[test]
+    fn an_example_with_nothing_hidden_or_nothing_else_shows_whole() {
+        for code in [
+            include_str!("../tests/fixtures/example/plain.hd"),
+            include_str!("../tests/fixtures/example/only_setup.hd"),
+        ] {
+            let html = example(text(code));
+            assert!(!html.contains("all-code"), "{html}");
+            assert!(!html.contains('\\'), "{html}");
+        }
+    }
+
+    #[test]
+    fn markdown_shows_each_example_whole_without_markers() {
+        assert_eq!(
+            unmark(include_str!("../tests/fixtures/example/unmark.md")),
+            include_str!("../tests/fixtures/example/unmark.want.md")
         );
     }
 }

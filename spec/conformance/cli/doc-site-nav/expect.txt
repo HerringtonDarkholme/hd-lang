@@ -1,0 +1,17 @@
+# --site-nav starts every page's top bar with the file's HTML, as written,
+# and changes nothing else. The cached std pages and `hd doc NAME` take none.
+run: hd doc --site-nav nav.html --out site
+exit: 0
+same-text: site/pkg.html want/pkg.html.txt
+same-text: site/pkg/fn.with_tax.html want/fn.with_tax.html.txt
+run: hd doc --out plain
+exit: 0
+file: plain/pkg/fn.with_tax.html
+run: hd doc --std --site-nav nav.html
+stderr: error: `hd doc --std --site-nav` needs `--out DIR`
+exit: 101
+run: hd doc --site-nav nav.html pkg.with_tax
+stderr: error: `hd doc NAME` writes no page, so it takes no `--site-nav`
+exit: 101
+run: hd doc --site-nav missing.html --out site
+exit: 101

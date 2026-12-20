@@ -498,10 +498,10 @@ impl Debug for Path:
 ## fn full_path!(path: Path) -> Result[Path, HostError] $ Sys:
 ##     absolute(path)
 ##
-## sys := ScriptedSys::new({"current_dir": "/work"})
-## $.with(Sys=sys):
-##     assert_equal(full_path!(Path("data/a.txt")), .Ok(Path("/work/data/a.txt")))
-##     assert_equal(full_path!(Path("/tmp/a.txt")), .Ok(Path("/tmp/a.txt")))
+## \ sys := ScriptedSys::new({"current_dir": "/work"})
+## \ $.with(Sys=sys):
+## \     assert_equal(full_path!(Path("data/a.txt")), .Ok(Path("/work/data/a.txt")))
+## \     assert_equal(full_path!(Path("/tmp/a.txt")), .Ok(Path("/tmp/a.txt")))
 ## ```
 pub fn absolute(path: Path) -> Result[Path, HostError] $ Sys:
     $.use(Sys).absolute(path)

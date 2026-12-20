@@ -9,7 +9,7 @@
 ## use std.crypto.rand.fill
 ## use std.random.{Random, SeededRandom}
 ##
-## $.with(Random=SeededRandom::new(1)):
+## \ $.with(Random=SeededRandom::new(1)):
 ##     key := fill(32)
 ##     assert_equal(key.len(), 32)
 ## ```

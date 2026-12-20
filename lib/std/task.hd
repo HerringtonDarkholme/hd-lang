@@ -37,9 +37,9 @@
 ##     first := race!(slow(), price("tea"))
 ##     (tea, cake, all, first)
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## $.with(Clock=clock):
-##     assert_equal(quotes!(), (300, 400, [100, 200, 300], 300))
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ $.with(Clock=clock):
+## \     assert_equal(quotes!(), (300, 400, [100, 200, 300], 300))
 ## ```
 
 # std.task, the part written in hd (spec/std/task.md). The `Suspend`
@@ -98,11 +98,11 @@ impl[W, I < Layer[W], O < Layer[I::Wrapped]] Layer[W] for (I, O):
 ##     apply!(retry(Backoff { attempts: 5, initial: 10ms })):
 ##         flaky!(calls)
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## calls := box(0)
-## $.with(Clock=clock):
-##     assert_equal(load!(calls), .Ok(42))
-## assert_equal(*calls, 3)
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ calls := box(0)
+## \ $.with(Clock=clock):
+## \     assert_equal(load!(calls), .Ok(42))
+## \ assert_equal(*calls, 3)
 ## ```
 pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](
     policy: P,
@@ -140,9 +140,9 @@ pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S
 ## fn fastest!() -> string $ Clock:
 ##     race!(slow(), quick())
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## $.with(Clock=clock):
-##     assert_equal(fastest!(), "quick")
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ $.with(Clock=clock):
+## \     assert_equal(fastest!(), "quick")
 ## ```
 pub fn race![T](tasks...: List[Suspend[T]]) -> T:
     let mut tasks = tasks
@@ -219,9 +219,9 @@ impl[T] Suspend[T]:
     ##     let job: Suspend[i32] = long_job()
     ##     job.cancel!()
     ##
-    ## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-    ## $.with(Clock=clock):
-    ##     assert_equal(stop!(), CleanupEnd.Finished)
+    ## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    ## \ $.with(Clock=clock):
+    ## \     assert_equal(stop!(), CleanupEnd.Finished)
     ## ```
     pub fn cancel!(self) -> CleanupEnd:
         let cleanup: Suspend[bool] = cleanup_frame(self)
@@ -409,11 +409,11 @@ impl Retry:
     ##     apply!(policy):
     ##         lookup!(calls)
     ##
-    ## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-    ## calls := box(0)
-    ## $.with(Clock=clock):
-    ##     assert_equal(find!(calls), .Err("not found"))
-    ## assert_equal(*calls, 1)
+    ## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    ## \ calls := box(0)
+    ## \ $.with(Clock=clock):
+    ## \     assert_equal(find!(calls), .Err("not found"))
+    ## \ assert_equal(*calls, 1)
     ## ```
     pub fn when[E, F < FnMut(&E) -> bool](self, predicate: F) -> SelectiveRetry[E, F]:
         SelectiveRetry { backoff: self.backoff, when: predicate }
@@ -512,11 +512,11 @@ fn late_copy![T, E, $ R](
 ##     apply!(retry(Backoff { attempts: 3, initial: 10ms })):
 ##         flaky!(calls)
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## calls := box(0)
-## $.with(Clock=clock):
-##     assert_equal(load!(calls), .Err("busy"))
-## assert_equal(*calls, 3)
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ calls := box(0)
+## \ $.with(Clock=clock):
+## \     assert_equal(load!(calls), .Err("busy"))
+## \ assert_equal(*calls, 3)
 ## ```
 pub fn retry(backoff: Backoff) -> Retry:
     Retry { backoff: backoff }
@@ -542,9 +542,9 @@ pub fn retry(backoff: Backoff) -> Retry:
 ##     apply!(timeout(1s)):
 ##         slow!()
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## $.with(Clock=clock):
-##     assert_equal(bounded!().err().map(fn(error: TimedOut): error.limit), .Some(1s))
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ $.with(Clock=clock):
+## \     assert_equal(bounded!().err().map(fn(error: TimedOut): error.limit), .Some(1s))
 ## ```
 pub fn timeout(limit: Duration, cleanup: Duration? = .None) -> TimeLimit:
     TimeLimit { limit: limit, cleanup: cleanup }
@@ -776,9 +776,9 @@ fn pending_frame[T]() -> Suspend[T]:
 ## fn double_all!(values: List[i32]) -> List[i32] $ Clock:
 ##     map_join!(values, 2, fn(value): double(value))
 ##
-## clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-## $.with(Clock=clock):
-##     assert_equal(double_all!([1, 2, 3, 4]), [2, 4, 6, 8])
+## \ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+## \ $.with(Clock=clock):
+## \     assert_equal(double_all!([1, 2, 3, 4]), [2, 4, 6, 8])
 ## ```
 pub fn map_join![T < 'static, U < 'static, F < Copy & Fn(T) -> Suspend[U] $ R, $ R](
     items: List[T],

@@ -39,6 +39,25 @@ code, pre { font-family: var(--font-mono); font-variant-ligatures: none; }
 .brand { color: var(--heading); font-family: var(--font-display); font-size: 18px; font-weight: 600; }
 .brand:hover { text-decoration: none; }
 .top-note { color: var(--text-soft); font-size: 14px; }
+/* `--site-nav`: the website's links, ahead of the package name. */
+.site-nav { display: flex; align-items: center; gap: 2px; margin-right: 8px; }
+.site-nav a { padding: 6px 10px; color: var(--text-soft); font-size: 15px; font-weight: 500; white-space: nowrap; }
+.site-nav a:hover { color: var(--heading); text-decoration: none; }
+.site-nav .site-brand { display: inline-flex; align-items: center; gap: 8px; margin-right: 14px; padding: 0; color: var(--heading); font: 600 18px var(--font-display); }
+.site-nav .site-brand img { width: 46px; height: 30px; }
+/* The theme toggle: the website's choice of theme, kept for these pages too. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+.theme-toggle { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; color: var(--text-soft); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.theme-toggle[hidden] { display: none; }
+.theme-toggle:hover { color: var(--text); background: var(--bg-soft); }
+.icon-moon { display: none; }
+:root[data-theme="dark"] .icon-sun { display: none; }
+:root[data-theme="dark"] .icon-moon { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .icon-sun { display: none; }
+  :root:not([data-theme="light"]) .icon-moon { display: inline; }
+}
 .layout { display: grid; grid-template-columns: 272px minmax(0, 1fr) 240px; }
 .side { position: sticky; top: var(--topbar-height); align-self: start; height: calc(100vh - var(--topbar-height)); overflow-y: auto; overscroll-behavior: contain; padding: 20px 12px 48px 20px; border-right: 1px solid var(--border); scrollbar-width: thin; }
 .side-title { padding: 4px 8px; color: var(--text); font-size: 14px; font-weight: 600; }
@@ -85,7 +104,7 @@ pre code { font-size: inherit; }
   .outline { display: none; }
 }
 @media (max-width: 760px) {
-  .top-note { display: none; }
+  .top-note, .site-nav a:not(.site-brand) { display: none; }
   .layout { display: block; }
   .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
   h1 { font-size: 2.1rem; }

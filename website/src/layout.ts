@@ -27,7 +27,6 @@ export type PageShape = "docs" | "wide" | "home" | "split" | "app";
 
 interface LayoutInput {
   readonly stdPages?: readonly PageSource[];
-  readonly stdOutline?: string;
   /** Site base path, beginning and ending with `/`. */
   readonly base: string;
   /** Output path of this page relative to the site root. */
@@ -72,7 +71,6 @@ function assetVersion(name: string, base = "../assets/"): string {
 
 const DOC_ASSETS = "../../crates/hd_doc/src/assets/";
 const FONT_VERSION = assetVersion("fonts/fonts.css", DOC_ASSETS);
-const DOC_VERSION = assetVersion("doc.css", DOC_ASSETS);
 const OUTLINE_VERSION = assetVersion("doc.js", DOC_ASSETS);
 const STYLE_VERSION = assetVersion("style.css");
 const SCRIPT_VERSION = assetVersion("site.js");
@@ -105,6 +103,15 @@ const PRIMARY: readonly [label: string, output: string, current: (output: string
   ["Tour", "tour/index.html", (output) => output.startsWith("tour/")],
   ["Playground", PLAYGROUND_PAGE, (output) => output === PLAYGROUND_PAGE],
 ];
+
+/**
+ * The site's links for the top bar of the std pages, which
+ * `hd doc --std --site-nav` writes as they are (website/src/std-doc.ts).
+ */
+export function siteNav(base: string): string {
+  const links = PRIMARY.map(([label, output]) => `<a href="${link(base, output)}">${label}</a>`);
+  return `<nav class="site-nav" aria-label="Site"><a class="site-brand" href="${base}"><img src="${base}assets/mark.svg" alt="" width="46" height="30">hd-lang</a>${links.join("")}<a href="${REPOSITORY_URL}">GitHub</a></nav>`;
+}
 
 function primaryLinks(input: LayoutInput): string {
   return PRIMARY.map(([label, output, current]) => {
@@ -178,18 +185,6 @@ function moduleItems(input: LayoutInput, pages: readonly PageSource[]): string {
   return html.join("");
 }
 
-const navIcons: Record<string, string> = {
-  Start: "M4 12 12 4l8 8v8h-6v-6h-4v6H4z",
-  Guide: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
-  Std: "m12 2 9 5-9 5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5",
-  Spec: "M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5",
-  Project: "M3 6h7l2 3h9v11H3z",
-};
-
-function navIcon(section: string): string {
-  return `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="${navIcons[section]}"/></svg>`;
-}
-
 function groupedPages(input: LayoutInput, pages: readonly PageSource[]): string {
   const item = (href: string, label: string, active: boolean): string =>
     `<li><a href="${href}"${active ? ' aria-current="page"' : ""}>${inlineCode(label)}</a></li>`;
@@ -220,26 +215,19 @@ function groupedPages(input: LayoutInput, pages: readonly PageSource[]): string 
 }
 
 function sidebar(input: LayoutInput): string {
-  const std = input.output.startsWith("std/");
   const sections = input.nav
     ? [input.nav]
     : navSections(input.stdPages).map((section) => {
         const pages = section.pages.filter((entry) => !TOP_BAR_ONLY.has(entry.output));
-        const icon = std ? navIcon(section.title) : "";
-        if (std && section.title === "Start") {
-          return `<a class="nav-start" href="${link(input.base, pages[0].output)}">${icon}Getting started</a>`;
-        }
         if (section.title === "Std") {
-          return `<details class="nav-section" open><summary>${icon}${std ? "Standard library" : "Std"}</summary><ul>${moduleItems(input, pages)}</ul></details>`;
+          return `<details class="nav-section" open><summary>Std</summary><ul>${moduleItems(input, pages)}</ul></details>`;
         }
         const current = pages.some((entry) => entry.output === input.output);
         const open =
-          current ||
-          (!std && !CLOSED_SECTIONS.has(section.title) && pages.length <= OPEN_SECTION_LIMIT);
-        return `<details class="nav-section"${open ? " open" : ""}><summary>${icon}${escapeHtml(section.title)}</summary><ul>${groupedPages(input, pages)}</ul></details>`;
+          current || (!CLOSED_SECTIONS.has(section.title) && pages.length <= OPEN_SECTION_LIMIT);
+        return `<details class="nav-section"${open ? " open" : ""}><summary>${escapeHtml(section.title)}</summary><ul>${groupedPages(input, pages)}</ul></details>`;
       });
   return `<nav class="sidebar" id="sidebar" aria-label="Site">
-${std ? '<noscript><a href="#content">Close navigation</a></noscript>' : ""}
 <div class="sidebar-primary">${primaryLinks(input)}<a href="${REPOSITORY_URL}">GitHub</a><a href="${DISCORD_URL}">Discord</a></div>
 ${sections.join("")}</nav>`;
 }
@@ -309,15 +297,12 @@ ${breadcrumb}${input.body}
 ${sourceLink}
 ${pager(input)}
 </main>
-${shape === "wide" ? "" : (input.stdOutline ?? outline(input.headings))}`;
+${shape === "wide" ? "" : outline(input.headings)}`;
 }
 
 export function renderLayout(input: LayoutInput): string {
   const { base } = input;
   const shape = input.shape ?? "docs";
-  const std = input.output.startsWith("std/");
-  const search =
-    std && input.title.startsWith("std.") ? "Search " + escapeHtml(input.title.slice(4)) : "Search";
   const pageTitle = input.output === "index.html" ? "hd-lang" : `${input.title} · hd-lang`;
   return `<!doctype html>
 <html lang="en">
@@ -333,7 +318,6 @@ export function renderLayout(input: LayoutInput): string {
 <script>try{var t=localStorage.getItem("${THEME_KEY}");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="${base}assets/fonts/fonts.css?v=${FONT_VERSION}">
 <link rel="stylesheet" href="${base}assets/style.css?v=${STYLE_VERSION}">
-${std ? `<link rel="stylesheet" href="${base}assets/doc.css?v=${DOC_VERSION}">` : ""}
 <script src="${base}assets/doc.js?v=${OUTLINE_VERSION}" defer></script>
 <link rel="icon" href="${base}assets/favicon.svg" type="image/svg+xml">
 <script src="${base}assets/site.js?v=${SCRIPT_VERSION}" defer></script>${[
@@ -343,7 +327,7 @@ ${std ? `<link rel="stylesheet" href="${base}assets/doc.css?v=${DOC_VERSION}">` 
     .map((script) => `\n<script type="module" src="${base}${script}"></script>`)
     .join("")}
 </head>
-<body${std ? ' class="doc-page"' : ""} data-base="${escapeHtml(base)}"${
+<body data-base="${escapeHtml(base)}"${
     input.repl
       ? ` data-repl-worker="${escapeHtml(`${base}${PLAYGROUND_APP_DIR}/assets/worker.js`)}"`
       : ""
@@ -351,32 +335,19 @@ ${std ? `<link rel="stylesheet" href="${base}assets/doc.css?v=${DOC_VERSION}">` 
 <a class="skip-link" href="#content">Skip to content</a>
 <header class="topbar">
   <div class="topbar-inner">
-  ${std ? '<noscript><a class="menu-button" href="#sidebar" aria-label="Open navigation">☰</a></noscript>' : ""}
   <button class="menu-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
     <span></span><span></span><span></span>
   </button>
   <a class="brand" href="${base}" aria-label="hd-lang home">${BRAND_MARK}<span class="brand-name">hd-lang</span></a>
   <nav class="topnav" aria-label="Primary">${primaryLinks(input)}</nav>
-  ${
-    std && input.title.startsWith("std.")
-      ? `
-  <button type="button" class="search module-search" aria-haspopup="dialog" disabled>
-    ${SEARCH_ICON}${search}<kbd class="search-key" aria-hidden="true">/</kbd>
-  </button>
-  <dialog class="module-dialog" aria-label="${search}">
-    <input type="search" id="search-input" placeholder="${search}" aria-label="${search}" autocomplete="off" autofocus>
-    <ul id="search-results" hidden></ul>
-  </dialog>`
-      : `
-<div class="search" role="search">
+  <div class="search" role="search">
     ${SEARCH_ICON}
-    <input type="search" id="search-input" placeholder="${search}" aria-label="${std ? search : "Search the documentation"}" autocomplete="off">
+    <input type="search" id="search-input" placeholder="Search" aria-label="Search the documentation" autocomplete="off">
     <kbd class="search-key" aria-hidden="true">/</kbd>
     <ul id="search-results" hidden></ul>
-  </div>`
-  }
+  </div>
   <button class="theme-toggle" type="button" aria-label="Toggle dark theme" title="Toggle dark theme">${THEME_ICON}</button>
-  ${std ? "" : `<a class="icon-link" href="${DISCORD_URL}" aria-label="hd-lang on Discord" title="Discord">${DISCORD_ICON}</a>`}
+  <a class="icon-link" href="${DISCORD_URL}" aria-label="hd-lang on Discord" title="Discord">${DISCORD_ICON}</a>
   <a class="icon-link" href="${REPOSITORY_URL}" aria-label="hd-lang on GitHub" title="GitHub">${GITHUB_ICON}</a>
   </div>
 </header>

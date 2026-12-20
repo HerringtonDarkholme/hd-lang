@@ -1,0 +1,5 @@
+## Prices for the shop.
+
+## The price with tax.
+pub fn with_tax(price: i32) -> i32:
+    price + price / 10

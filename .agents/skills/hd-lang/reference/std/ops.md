@@ -883,7 +883,7 @@ The marker function of `@default`: it attaches a [`DefaultVariant`] fact to the 
 
 ## Traits
 
-- [`Copy`](https://herringtondarkholme.github.io/hd-lang/std/core.html#Copy): Marks a type whose values copy.
-- [`Clone`](https://herringtondarkholme.github.io/hd-lang/std/core.html#Clone): A type whose values `clone` duplicates.
+- [`Copy`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Copy.html): Marks a type whose values copy.
+- [`Clone`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Clone.html): A type whose values `clone` duplicates.
 
 Reference: [std.ops](https://herringtondarkholme.github.io/hd-lang/std/ops.html)

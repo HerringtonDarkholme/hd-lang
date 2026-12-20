@@ -1,0 +1,31 @@
+# Module `pkg`
+
+Prices for the shop.
+
+<a id="with_tax"></a>
+## `with_tax`
+
+```hd
+pub fn with_tax(price: i32) -> i32
+```
+
+Adds the tax to a price.
+
+The example's `use` lines and its `\` lines are setup: HTML hides them
+behind Show all code, and the doc test runs them.
+
+```hd
+use pkg.{with_tax}
+use std.testing.{assert_equal}
+
+price := 100
+if price > 0:
+    assert_equal(with_tax(price), 110)
+```
+
+An example with nothing hidden shows whole:
+
+```hd
+assert_equal(1 + 1, 2)
+```
+

@@ -39,6 +39,9 @@ enum Outcome {
     Page {
         stem: String,
         anchor: Option<String>,
+        /// The kind of the item the anchor names, which gives its HTML
+        /// page (`cli.doc.item-page`); `None` for a module.
+        kind: Option<&'static str>,
     },
     /// A link to the standard library reference.
     Std(String),
@@ -78,6 +81,8 @@ pub(crate) struct Links<'a> {
     decls: HashMap<String, HashMap<String, Declared>>,
     /// The anchors each package page has.
     anchors: HashMap<String, HashSet<String>>,
+    /// The kind of each documented item, by its module and name.
+    kinds: HashMap<(String, String), &'static str>,
     /// The dependencies' public items, by `module.name` and
     /// `module.name.member`.
     dep_items: HashSet<String>,
@@ -102,6 +107,7 @@ impl<'a> Links<'a> {
             .collect();
         let mut decls = HashMap::default();
         let mut anchors = HashMap::default();
+        let mut kinds = HashMap::default();
         let mut modules = HashSet::default();
         for m in p.modules {
             let parse = hd_syntax::parse(m.text.as_bytes());
@@ -115,6 +121,12 @@ impl<'a> Links<'a> {
                 })
                 .collect();
             anchors.insert(path.clone(), set);
+            for it in &shown {
+                kinds.insert(
+                    (path.clone(), it.section.anchor.clone()),
+                    crate::kind_of(&it.section.signature.text).0,
+                );
+            }
             decls.insert(
                 path.clone(),
                 items::declared(m.text, &parse)
@@ -129,6 +141,7 @@ impl<'a> Links<'a> {
             scopes,
             decls,
             anchors,
+            kinds,
             dep_items: HashSet::default(),
             dep_exports: HashMap::default(),
             ex: Exports::new(p),
@@ -283,8 +296,8 @@ impl<'a> Links<'a> {
 
     fn link(&self, name: &str, at: &Site<'_>, out: &mut String) {
         match self.walk(at.module, name) {
-            Outcome::Page { stem, anchor } => {
-                let href = href(&stem, anchor.as_deref(), at);
+            Outcome::Page { stem, anchor, kind } => {
+                let href = href(&stem, anchor.as_deref(), kind, at);
                 let _ = write!(out, "[`{name}`]({href})");
             }
             Outcome::Std(url) => {
@@ -320,7 +333,11 @@ impl<'a> Links<'a> {
             Outcome::Page {
                 stem,
                 anchor: Some(a),
-            } => Some((href(&stem, Some(&a), md), href(&stem, Some(&a), html))),
+                kind,
+            } => Some((
+                href(&stem, Some(&a), kind, md),
+                href(&stem, Some(&a), kind, html),
+            )),
             Outcome::Std(url) => Some((url.clone(), url)),
             _ => None,
         }
@@ -466,6 +483,7 @@ impl<'a> Links<'a> {
                     Outcome::Page {
                         stem: page_stem(&path_of(m)),
                         anchor: None,
+                        kind: None,
                     }
                 } else {
                     Outcome::Broken {
@@ -488,8 +506,10 @@ impl<'a> Links<'a> {
                     None if self.ex.published(module) => (module, name),
                     None => return Outcome::Broken { private: true },
                 };
+                let kind = self.kinds.get(&(module.clone(), name.clone())).copied();
                 if self.anchors.get(module).is_some_and(|a| a.contains(&key)) {
                     return Outcome::Page {
+                        kind,
                         stem: page_stem(&path_of(page)),
                         anchor: Some(
                             member
@@ -516,6 +536,7 @@ impl<'a> Links<'a> {
                 Outcome::Page {
                     stem: page_stem(&path_of(page)),
                     anchor: Some(anchor.clone()),
+                    kind,
                 }
             }
         }
@@ -534,9 +555,42 @@ fn shortcut(text: &str) -> Option<(&str, usize)> {
     ok.then_some((name, used))
 }
 
+/// The file prefix of an item page by the item's kind group
+/// (`cli.doc.item-page`): `struct`, `enum`, `trait`, `type`, `fn`,
+/// `builtin` for std's methods on a built-in type, and `constant` for a
+/// `pub let`.
+pub(crate) fn item_prefix(kind: &str) -> &str {
+    if kind == "let" { "constant" } else { kind }
+}
+
+/// The directory of a module's item pages: the module's path with each
+/// `.` a `/`, `pkg` for the root module (`cli.doc.item-page`). `stem` is
+/// the module's page stem.
+pub(crate) fn item_dir(stem: &str) -> &str {
+    if stem == "index/index" { "index" } else { stem }
+}
+
+/// The stem of the HTML page of item `name` of kind `kind` on the module
+/// page `stem`: `fs/struct.Entry`.
+pub(crate) fn item_stem(stem: &str, kind: &str, name: &str) -> String {
+    format!("{}/{}.{name}", item_dir(stem), item_prefix(kind))
+}
+
 /// The relative link from the text of `at` to a page and anchor
-/// (`cli.doc.relative`).
-pub(crate) fn href(stem: &str, anchor: Option<&str>, at: &Site<'_>) -> String {
+/// (`cli.doc.relative`). In HTML an anchor of an item of kind `kind` is on
+/// the item's own page, where the item itself needs no fragment.
+pub(crate) fn href(stem: &str, anchor: Option<&str>, kind: Option<&str>, at: &Site<'_>) -> String {
+    let (stem, anchor) = match (anchor, kind) {
+        (Some(a), Some(kind)) if at.ext == "html" => {
+            let name = a.split_once('.').map_or(a, |(head, _)| head);
+            let page = item_stem(stem, kind, name);
+            // On the item's own page, its name is the title's anchor.
+            let anchor = (a.contains('.') || at.here == Some(page.as_str())).then_some(a);
+            (page, anchor)
+        }
+        _ => (stem.to_owned(), anchor),
+    };
+    let stem = stem.as_str();
     let frag = anchor.map_or_else(String::new, |a| format!("#{a}"));
     if at.here == Some(stem) && anchor.is_some() {
         return frag;

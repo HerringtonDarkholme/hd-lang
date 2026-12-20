@@ -1,0 +1,2 @@
+fs := MemoryFs::new()
+assert_equal(1, 1)

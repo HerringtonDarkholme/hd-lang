@@ -1,0 +1,21 @@
+# test: a hidden struct and impl at a doc test's top level are declarations of its program, which the shown line uses
+# Spec 10 Doc Tests: module.test.doc.hidden.declaration, module.test.doc.declarations, module.test.doc.hidden.
+# fixture-package-tree: doc-tests/src/area.hd
+
+## Doubles an area.
+##
+## ```hd
+## use pkg.area.{double}
+## use std.testing.assert_equal
+##
+## \ struct Square:
+## \     side: i32
+## \
+## \ impl Square:
+## \     fn area(self) -> i32:
+## \         self.side * self.side
+## \
+## assert_equal(double(Square { side: 3 }.area()), 18, reason="twice nine")
+## ```
+pub fn double(area: i32) -> i32:
+    area * 2
