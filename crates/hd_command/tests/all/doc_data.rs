@@ -142,10 +142,10 @@ fn bytes_below(dir: &Path) -> u64 {
 }
 
 /// std's page data and search index together stay under the first bound,
-/// and the search index alone under the second, each about 20% above its
-/// size when measured (#3318): 2.77 MB in all, 1.19 MB of it the index
-/// (675 KB and 221 KB gzipped, file by file), for 3014 symbols and 903
-/// implementations. The examples' facts are 0.64 MB of the page data.
+/// and the search index alone under the second, about 15% and 20% above
+/// their sizes when measured (#3318): 2.88 MB in all, 1.19 MB of it the
+/// index (696 KB and 221 KB gzipped, file by file), for 3014 symbols and
+/// 903 implementations. The examples' facts are 0.76 MB of the page data.
 const STD_DATA_BUDGET: (u64, u64) = (3_300_000, 1_450_000);
 
 /// Asserts every symbol a shown block links to has a record in the search
