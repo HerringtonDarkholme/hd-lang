@@ -1,0 +1,22 @@
+# @dump: diagnostics
+# `solved_by_later` checks `id(panic("x"))` in a trial to learn the
+# closure's parameter type, and that check records `id`'s parameter as met
+# only by `never` (`types.lct.never.all`). Rollback frees the trial's
+# variables for reuse, so it drops the record too: `v`'s element type, the
+# first variable after the trial, still reports `cannot-infer-type`, as it
+# does in `without_trial`, where no trial runs.
+fn apply[T, U](f: fn(T) -> U, x: T) -> U:
+    f(x)
+
+fn id[T](x: T) -> T:
+    x
+
+fn with_trial() -> ():
+    _ := apply(fn(x) -> ():
+        v := []
+    , id(panic("x")))
+
+fn without_trial() -> ():
+    _ := apply(fn(x) -> ():
+        v := []
+    , panic("x"))

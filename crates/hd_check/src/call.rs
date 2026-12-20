@@ -4418,7 +4418,9 @@ impl Ck<'_, '_> {
                 };
                 let t = self.infer.resolve(pool, t);
                 let (r, rt) = self.new_object_ref(*v, t, true, n);
-                self.boxes.insert(r.0);
+                if self.boxes.insert(r.0) {
+                    self.log_undo(crate::trial::BodyUndo::Boxed(r.0));
+                }
                 Some((r, rt))
             }
             // `Ptr[T]`'s `read` and `write`: `emit_call` makes them a read
