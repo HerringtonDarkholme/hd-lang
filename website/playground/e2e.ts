@@ -61,6 +61,29 @@ async function sameOriginHttp(
   await page.context().close();
 }
 
+/**
+ * Hovers a function's name in a call: the tooltip shows its signature as
+ * code and its doc as text, from the language server in the compiler wasm.
+ */
+async function hoverShowsSignature(open: (source: string) => Promise<Page>): Promise<void> {
+  const source = [
+    "## The area of a square.",
+    "fn area(side: i64) -> i64:",
+    "    side * side",
+    "",
+    "pub fn main() -> void $ Console:",
+    "    println(area(3).to_string())",
+    "",
+  ].join("\n");
+  const page = await open(source);
+  await page.locator(".cm-line").nth(5).getByText("area", { exact: true }).hover();
+  const tip = page.locator(".cm-hd-hover");
+  await tip.waitFor({ timeout: 30_000 });
+  assert.equal(await tip.locator("pre").textContent(), "fn area(side: i64) -> i64");
+  assert.equal(await tip.locator("p").textContent(), "The area of a square.");
+  await page.context().close();
+}
+
 /** Opens a program in the editor and checks its token classes against `classify`. */
 async function editorClassesMatch(open: (source: string) => Promise<Page>): Promise<void> {
   const source = [
@@ -172,6 +195,10 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     assert.equal(await page.locator(".stdout").textContent(), "hello, world\n");
     await page.context().close();
   });
+
+  await step("hovering a name shows its signature and doc", () =>
+    hoverShowsSignature((source) => openPage(code(source))),
+  );
 
   await step("Http fetches the playground's own origin, and refuses another", () =>
     sameOriginHttp((source) => openPage(code(source)), `${origin}${base}`),

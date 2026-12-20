@@ -15,6 +15,7 @@
 //! | 5 | repl input | none; entry empty | the input's text (a string), then optionally its number |
 //! | 6 | repl outcome | none; entry empty | the module's number, then one outcome byte |
 //! | 7 | repl rebuild input | none; entry empty | the input's text, then its number; builds a whole linked base |
+//! | 8 | hover | the playground's files; the hovered file | its 0-based line, then its UTF-16 character |
 //!
 //! WAT requests compile as Run. The worker prints those bytes with the
 //! separate `hd_wat` module, loaded only when the WAT view requests it.
@@ -25,6 +26,10 @@
 //! added for the test goal; a malformed one answers `{"error":"..."}`. The
 //! test goal's programs (the unit-test program, then each integration test
 //! file's) follow one another in the bytes, each as long as its `size`.
+//!
+//! A hover answers `{"hover":M}`: M is what the name at the position
+//! refers to, as `hd lsp`'s `textDocument/hover` Markdown, or `null` at no
+//! name ([`crate::lsp`]). It builds nothing and has no bytes.
 //!
 //! **REPL goals** drive the session's REPL session
 //! ([`Session::repl_start`]), one input per request:
@@ -93,6 +98,9 @@ pub enum Action {
     ReplOutcome { input: u32, outcome: ReplOutcome },
     /// Goal byte 7: a whole linked base for a recorded input's replay.
     ReplRebuildInput { text: String, number: u32 },
+    /// Goal byte 8: what the name at a 0-based line and UTF-16 character
+    /// of the entry refers to.
+    Hover { line: u32, character: u32 },
 }
 
 /// Why a request did not decode.
@@ -124,6 +132,19 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
         } => repl_build(session.repl_input_as(number, &text)),
         Action::ReplRebuildInput { text, number } => {
             repl_build(session.repl_rebuild_input_as(number, &text))
+        }
+        Action::Hover { line, character } => {
+            match session.hover(&req.files, &req.entry, (line, character)) {
+                Ok(markdown) => Response {
+                    status: STATUS_OK,
+                    json: format!(
+                        "{{\"hover\":{}}}",
+                        markdown.as_deref().map_or_else(|| "null".to_owned(), quote)
+                    ),
+                    wasm: Vec::new(),
+                },
+                Err(reason) => refused(&reason),
+            }
         }
         Action::ReplOutcome { input, outcome } => match session.repl_outcome(input, outcome) {
             Ok(()) => Response {
@@ -229,6 +250,13 @@ pub fn decode_request(bytes: &[u8]) -> Result<Request, WireError> {
                 u32::try_from(r.leb()?).map_err(|_| WireError("number does not fit 32 bits"))?;
             Action::ReplRebuildInput { text, number }
         }
+        8 => {
+            let line =
+                u32::try_from(r.leb()?).map_err(|_| WireError("number does not fit 32 bits"))?;
+            let character =
+                u32::try_from(r.leb()?).map_err(|_| WireError("number does not fit 32 bits"))?;
+            Action::Hover { line, character }
+        }
         6 => {
             let input =
                 u32::try_from(r.leb()?).map_err(|_| WireError("number does not fit 32 bits"))?;
@@ -245,10 +273,10 @@ pub fn decode_request(bytes: &[u8]) -> Result<Request, WireError> {
     if r.at != bytes.len() {
         return Err(WireError("bytes after the request's last field"));
     }
-    if byte >= 4 && !entry.is_empty() {
+    if (4..8).contains(&byte) && !entry.is_empty() {
         return Err(WireError("a REPL request has no entry"));
     }
-    if byte >= 5 && !files.is_empty() {
+    if (5..8).contains(&byte) && !files.is_empty() {
         return Err(WireError("a REPL input or outcome carries no files"));
     }
     Ok(Request {
@@ -466,6 +494,39 @@ mod tests {
             decode_request(&[1, 1, 0xff, 0, 0, 0]),
             Err(WireError("string is not UTF-8"))
         );
+    }
+
+    #[test]
+    fn a_hover_answers_markdown_or_null() {
+        let main = include_str!("../tests/all/inputs/lsp_hover.hd");
+        let mut session = Session::new(crate::std_fixture::std().clone());
+        let at = |line: usize, character: usize| {
+            let mut bytes = request(&[("src/main.hd", main)], "src/main.hd", 8);
+            leb(&mut bytes, line);
+            leb(&mut bytes, character);
+            bytes
+        };
+        assert_eq!(
+            decode_request(&at(5, 12)).unwrap().action,
+            Action::Hover {
+                line: 5,
+                character: 12
+            }
+        );
+        let r = respond(&mut session, &at(5, 12));
+        assert_eq!(r.status, STATUS_OK);
+        assert!(
+            r.json
+                .starts_with("{\"hover\":\"```hd\\nfn area(side: i64) -> i64"),
+            "{}",
+            r.json
+        );
+        assert!(r.wasm.is_empty());
+        let none = respond(&mut session, &at(3, 0));
+        assert_eq!(none.json, "{\"hover\":null}");
+        let mut cut = at(5, 12);
+        cut.pop();
+        assert_eq!(respond(&mut session, &cut).status, STATUS_MALFORMED);
     }
 
     #[test]

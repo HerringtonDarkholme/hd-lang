@@ -4,7 +4,8 @@
 // the goal's own fields; counts, numbers and lengths are unsigned LEB128 and
 // strings UTF-8 (crates/hd_web/src/wire.rs). The response is JSON text plus
 // the program's bytes. WAT uses those same Run bytes with the optional
-// hd_wat printer module. The REPL goals build one module
+// hd_wat printer module. The hover goal answers what a name refers to
+// (encodeHover). The REPL goals build one module
 // of a REPL session per request (encodeReplStart, encodeReplInput,
 // encodeReplOutcome). The playground's Rust runner and the Node smoke test
 // (website/test/web-compiler-smoke.ts) share this module.
@@ -22,6 +23,7 @@ export const GOAL = {
   replInput: 5,
   replOutcome: 6,
   replRebuildInput: 7,
+  hover: 8,
 } as const;
 /**
  * The outcome byte of a `replOutcome` request: the module ended with status
@@ -100,6 +102,8 @@ export interface WireResponse {
   readonly input?: number;
   /** How the input the outcome reported ended. */
   readonly outcome?: "joined" | "dropped" | "failed";
+  /** A hover's Markdown, null at no name (`textDocument/hover`). */
+  readonly hover?: string | null;
   readonly error?: string;
 }
 
@@ -156,6 +160,22 @@ export function encodeRequest(
   goal: number,
 ): Uint8Array {
   return Uint8Array.from(header(files, entry, goal));
+}
+
+/**
+ * What the name at a 0-based line and UTF-16 character of `file` refers
+ * to, as the language server's hover answers it, over the project's files.
+ */
+export function encodeHover(
+  files: Readonly<Record<string, string>>,
+  file: string,
+  line: number,
+  character: number,
+): Uint8Array {
+  const out = header(files, file, GOAL.hover);
+  leb(out, line);
+  leb(out, character);
+  return Uint8Array.from(out);
 }
 
 /** Starts a REPL session whose package is `files` (`src/lib.hd` when present). */

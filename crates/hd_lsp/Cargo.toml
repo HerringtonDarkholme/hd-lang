@@ -24,11 +24,10 @@ hd_syntax = { workspace = true }
 # `tower_lsp_server::ls_types`, so the core, `hd lsp` and the playground
 # worker share them. Pinned with tower-lsp-server (DESIGN.md, "Crates").
 ls-types = "=0.0.6"
-# JSON-RPC for a transport without tower-lsp-server (the playground worker,
-# `dispatch`). The protocol types serialize through it.
-serde_json = "1"
 
 [dev-dependencies]
+# The tests build the protocol's params from JSON, as a client sends them.
+serde_json = "1"
 hd_cache = { path = "../hd_cache" }
 hd_driver = { path = "../hd_driver" }
 hd_testkit = { path = "../hd_testkit" }

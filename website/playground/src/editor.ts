@@ -5,7 +5,7 @@ import { basicSetup } from "codemirror";
 import { indentWithTab } from "@codemirror/commands";
 import { setDiagnostics, type Diagnostic as LintDiagnostic } from "@codemirror/lint";
 import { EditorState, Prec, type Extension, type Text } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView, hoverTooltip, keymap } from "@codemirror/view";
 
 import { hd } from "./hd-language.ts";
 import type { RunDiagnostic } from "./runner.ts";
@@ -14,6 +14,11 @@ interface EditorCallbacks {
   readonly run: () => void;
   readonly check: () => void;
   readonly changed: () => void;
+  /**
+   * What the name at a 0-based line and UTF-16 character refers to, as the
+   * language server's Markdown (`textDocument/hover`), or null.
+   */
+  readonly hover?: (line: number, character: number) => Promise<string | null>;
 }
 
 const theme = EditorView.theme({
@@ -37,6 +42,9 @@ const theme = EditorView.theme({
     border: "1px solid var(--border)",
   },
   ".cm-panels": { backgroundColor: "var(--panel-bg)", color: "var(--fg)" },
+  ".cm-hd-hover": { maxWidth: "60ch", padding: "4px 8px" },
+  ".cm-hd-hover pre": { margin: "0", fontFamily: "var(--mono)", whiteSpace: "pre-wrap" },
+  ".cm-hd-hover p": { margin: "6px 0 0", whiteSpace: "pre-wrap" },
 });
 
 export function editorExtensions(callbacks: EditorCallbacks): Extension {
@@ -56,12 +64,40 @@ export function editorExtensions(callbacks: EditorCallbacks): Extension {
     keymap.of([indentWithTab]),
     theme,
     EditorView.contentAttributes.of({ "aria-label": "hd source" }),
+    hoverTooltip(async (view, pos) => {
+      const line = view.state.doc.lineAt(pos);
+      const markdown = await callbacks.hover?.(line.number - 1, pos - line.from);
+      if (!markdown) {
+        return null;
+      }
+      return { pos, above: true, create: () => ({ dom: hoverDom(markdown) }) };
+    }),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         callbacks.changed();
       }
     }),
   ];
+}
+
+/**
+ * A hover's Markdown as the tooltip shows it: each fenced code block (the
+ * signature or type) as code, each other paragraph (the doc) as text.
+ */
+export function hoverDom(markdown: string): HTMLElement {
+  const dom = document.createElement("div");
+  dom.className = "cm-hd-hover";
+  const parts = markdown.split(/^```[a-z]*\n?/m);
+  parts.forEach((part, i) => {
+    const text = part.trim();
+    if (!text) {
+      return;
+    }
+    const element = document.createElement(i % 2 === 1 ? "pre" : "p");
+    element.textContent = text;
+    dom.append(element);
+  });
+  return dom;
 }
 
 /** The document offset of a 1-based line and column, clamped into `doc`. */

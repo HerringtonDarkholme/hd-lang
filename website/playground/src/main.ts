@@ -66,6 +66,7 @@ const extensions = editorExtensions({
   run: () => void execute("run"),
   check: () => void execute("check"),
   changed,
+  hover: (line, character) => compiler.hover(project(), current, line, character),
 });
 const view = new EditorView({ parent: byId("editor") });
 const output = new OutputPanel(byId("output"), jumpTo);

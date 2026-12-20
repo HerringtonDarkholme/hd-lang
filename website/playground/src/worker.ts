@@ -10,10 +10,12 @@
 // says it is ready after that. Only a WAT request loads hd_wat.wasm,
 // which prints the compiler's program bytes. REPL requests go to repl-host.ts,
 // which runs the compiler's REPL session and the JS session that runs its
-// modules in this worker too.
+// modules in this worker too. A hover goes to lsp-host.ts, the language
+// server in the same compiler wasm.
 
 import type { Project } from "./project.ts";
 import type { RunMode, RunResult, WatResult } from "./runner.ts";
+import { hover, type HoverMessage, type HoverRequest } from "./lsp-host.ts";
 import { createReplHost, type ReplMessage, type ReplRequest } from "./repl-host.ts";
 import { createRustRunner, type CompiledRun } from "./rust-runner.ts";
 
@@ -26,6 +28,7 @@ export type WorkerRequest =
     }
   /** The WAT of the module `project` compiles to; replies `wat`. */
   | { readonly kind: "wat"; readonly id: number; readonly project: Project }
+  | HoverRequest
   | ReplRequest;
 
 export type WorkerMessage =
@@ -41,6 +44,7 @@ export type WorkerMessage =
   | { readonly kind: "compiled"; readonly id: number; readonly run: CompiledRun }
   | { readonly kind: "wat"; readonly id: number; readonly result: WatResult }
   | { readonly kind: "wat-loading"; readonly id: number }
+  | HoverMessage
   | ReplMessage;
 
 interface WorkerScope {
@@ -82,6 +86,9 @@ scope.onmessage = async ({ data: request }) => {
     } else {
       scope.postMessage({ kind: "result", id, result: built });
     }
+  } else if (request.kind === "hover") {
+    const markdown = await hover(rust.compiler, request);
+    scope.postMessage({ kind: "hover", id: request.id, markdown });
   } else if (request.kind === "wat") {
     const result = await rust.watProject(request.project, () =>
       scope.postMessage({ kind: "wat-loading", id: request.id }),

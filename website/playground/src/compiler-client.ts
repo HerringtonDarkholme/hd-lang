@@ -46,6 +46,8 @@ export class CompilerClient {
   /** A WAT request in progress; a run waits for it instead of stopping it. */
   private watRequest: Promise<unknown> | undefined;
   private runs = 0;
+  /** Hovers in progress, by id; they wait behind a compile, never stop one. */
+  private readonly hovers = new Map<number, (markdown: string | null) => void>();
 
   constructor(options: CompilerClientOptions = {}) {
     this.options = options;
@@ -81,6 +83,9 @@ export class CompilerClient {
         if (data.kind === "ready") {
           resolve();
           this.options.onReady?.();
+        } else if (data.kind === "hover") {
+          this.hovers.get(data.id)?.(data.markdown);
+          this.hovers.delete(data.id);
         } else {
           this.deliver(data);
         }
@@ -227,6 +232,32 @@ export class CompilerClient {
     }
   }
 
+  /**
+   * What the name at a 0-based line and UTF-16 character of `file` refers
+   * to, as Markdown (`textDocument/hover`); null at no name, or while a
+   * program runs or the compiler is not loaded.
+   */
+  async hover(
+    project: Project,
+    file: string,
+    line: number,
+    character: number,
+  ): Promise<string | null> {
+    if (!this.worker || this.runs > 0) {
+      return null;
+    }
+    await this.ready;
+    const worker = this.worker;
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      this.hovers.set(id, resolve);
+      worker.postMessage({ kind: "hover", id, project, file, line, character } satisfies Extract<
+        WorkerRequest,
+        { kind: "hover" }
+      >);
+    });
+  }
+
   stop(): void {
     this.restart("stopped");
   }
@@ -245,6 +276,10 @@ export class CompilerClient {
     }
     this.worker?.terminate();
     this.worker = undefined;
+    for (const resolve of this.hovers.values()) {
+      resolve(null);
+    }
+    this.hovers.clear();
     this.settle(reason);
     this.start();
   }
