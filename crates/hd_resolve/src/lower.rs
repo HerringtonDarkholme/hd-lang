@@ -875,21 +875,26 @@ pub fn heads<'t>(names: &Names<'_>, src: &Src<'t>, module: &str, tests: bool) ->
     // A top-level item whose source holds a parse diagnostic has no
     // head: no check reads it, and its name is poison (`broken_names`).
     let top = src.items().map(|n| (n, None));
-    let in_tests = src
-        .items()
-        .filter(|c| tests && c.kind() == SyntaxKind::TestsBlock)
+    let in_tests = tests
+        .then_some(src)
+        .into_iter()
+        .flat_map(Src::items)
+        .filter(|c| c.kind() == SyntaxKind::TestsBlock)
         .flat_map(|b| {
             Src::child(b, SyntaxKind::Block)
                 .into_iter()
                 .flat_map(hd_syntax::NodeRef::children)
                 .map(move |n| (n, Some(b)))
         });
+    // Resolve the dotted path once, at its first use. An empty module
+    // or one with only skipped declarations still interns nothing here.
+    let module = std::cell::LazyCell::new(|| names.module(module));
     for (n, holder) in top.chain(in_tests) {
         let Some(kind) = decl_kind(src, n) else {
             // The tests block is visited through `in_tests`, so its module
             // declarations stay distinct from registration callbacks' locals.
             if n.kind() != SyntaxKind::TestsBlock {
-                let owner = DefId::from_raw(names.module(module).raw());
+                let owner = DefId::from_raw(module.raw());
                 local_heads(
                     names,
                     src,
@@ -907,12 +912,7 @@ pub fn heads<'t>(names: &Names<'_>, src: &Src<'t>, module: &str, tests: bool) ->
             if *count > 1 {
                 seg = format!("{seg} #{count}");
             }
-            let def = DefId::from_raw(
-                names
-                    .paths
-                    .intern(names.module(module), PathKind::Impl, &seg)
-                    .raw(),
-            );
+            let def = DefId::from_raw(names.paths.intern(*module, PathKind::Impl, &seg).raw());
             Head {
                 name: names.syms.intern(&seg),
                 def,
@@ -933,7 +933,7 @@ pub fn heads<'t>(names: &Names<'_>, src: &Src<'t>, module: &str, tests: bool) ->
             let text = src.text(t);
             Head {
                 name: src.symbol(t, names.syms),
-                def: names.item(module, text),
+                def: DefId::from_raw(names.paths.intern(*module, PathKind::Item, text).raw()),
                 kind,
                 node: n,
                 public: src.is_pub(n),
