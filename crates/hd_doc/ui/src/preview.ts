@@ -5,8 +5,8 @@
 // closes on Escape, scroll, focus departure or pointer exit. A link still
 // navigates on click; touch input gets no panel.
 
-import { clearLights, describeGeneric, lightUp } from "./bind.ts";
-import { fragment, groupOf, resolve, symbols, type Sym } from "./data.ts";
+import { clearLights, describeGeneric, describeLocal, lightUp } from "./bind.ts";
+import { fragment, groupOf, highlighted, resolve, symbol, type Sym } from "./data.ts";
 
 const DWELL_MS = 300;
 const FOCUS_MS = 50;
@@ -28,7 +28,7 @@ export function previewCard(sym: Sym, withOpenLink: boolean): HTMLElement {
   if (sym.d) {
     const pre = document.createElement("pre");
     const code = document.createElement("code");
-    code.append(fragment(sym.d));
+    code.append(highlighted(sym.d, sym.h));
     pre.append(code);
     card.append(pre);
   }
@@ -104,10 +104,19 @@ function place(trigger: HTMLElement, box: HTMLElement): void {
 async function describe(trigger: HTMLElement): Promise<Sym | undefined> {
   if (trigger.dataset.bind) {
     lightUp(trigger);
-    // A local or lifetime has no facts beyond its occurrences: highlight only.
-    return describeGeneric(trigger);
+    // A local shows its type and borrow source when the compiler gave them;
+    // a lifetime or an unbounded generic has no facts beyond its occurrences.
+    return describeLocal(trigger) ?? describeGeneric(trigger);
   }
-  return (await symbols())[trigger.dataset.sym ?? ""];
+  const found = await symbol(trigger.dataset.sym ?? "");
+  if (
+    trigger instanceof HTMLAnchorElement &&
+    trigger.matches(".symbol, .rail a") &&
+    (!found?.u || resolve(found.u) !== trigger.href)
+  ) {
+    return undefined;
+  }
+  return found;
 }
 
 async function open(trigger: HTMLElement): Promise<void> {

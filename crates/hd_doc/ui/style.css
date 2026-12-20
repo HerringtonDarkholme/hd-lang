@@ -304,9 +304,9 @@ pre.decl { background: var(--decl-wash); }
 .reading p a code { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 42%, transparent); }
 
 /* Show all code (S7): only supplemental source hides behind it. */
-.allcode > summary { margin: -6px 0 12px; color: var(--accent); font-size: 13px; }
-.allcode > summary::before { content: "▸ "; }
-.allcode[open] > summary::before { content: "▾ "; }
+.example:not(:has(> .allcode input:checked)) .omitted { display: none; }
+.allcode, .copy-full { display: inline-flex; gap: 5px; align-items: center; color: var(--accent); font: 13px var(--sans); cursor: pointer; margin: 0 14px 12px 0; }
+.allcode input { margin: 0; accent-color: var(--accent); }
 
 /* ---- section row and method groups (S6) ------------------------------------------ */
 
@@ -679,6 +679,7 @@ header .search ~ .row { margin-left: 0; }
 }
 
 /* I2: the same binding gets a translucent pink background. */
+.borrowSource { text-decoration: underline dashed var(--accent) 2px; text-underline-offset: 3px; }
 .sameBind { border-radius: 3px; background: color-mix(in srgb, var(--rose) 85%, transparent); }
 [data-bind][tabindex] { cursor: help; }
 

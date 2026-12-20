@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd doc` now reveals omitted example lines in the original code block.
+  Scripts that read `.allcode pre code` should read `.example > pre code`
+  for the full text. **Copy code** copies the visible lines. Use **Copy
+  with imports** to copy a collapsed example in full.
+
 - `hd doc` writes a new static HTML layout (#3319). Publish the complete
   output directory, including `style.css`, `assets/doc.js` and `fonts/`.
   Scripts that select the old `.method` headings should use

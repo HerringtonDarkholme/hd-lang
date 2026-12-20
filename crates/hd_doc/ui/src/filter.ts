@@ -6,6 +6,7 @@
 // groups hide, and counts, section links and the rail follow. Clearing
 // restores the full listing in source order.
 
+import { pageMethods, type Sym } from "./data.ts";
 import { matches, parseQuery, type Candidate } from "./query.ts";
 
 const FILTER_ICON =
@@ -81,19 +82,23 @@ class GroupCounts {
   }
 }
 
-function methodCandidate(article: HTMLElement, owner: string, self: string): Candidate {
+function methodCandidate(article: HTMLElement, owner: string, self: string, sym?: Sym): Candidate {
   const name = article.dataset.name ?? "";
   return {
     name,
     qualified: `${owner}.${name}`,
-    sig: article.querySelector(".signature code")?.textContent ?? "",
+    ...(sym?.i ? { inputs: sym.i, output: sym.r, suspending: sym.x === 1 } : {}),
+    sig: sym?.d ?? article.querySelector(".signature code")?.textContent ?? "",
     self,
     impl: article.closest(".implBlock")?.querySelector(".grouphead code")?.textContent ?? "",
   };
 }
 
-function filterMethods(body: HTMLElement, text: string): number {
-  const query = parseQuery(text);
+function filterMethods(
+  body: HTMLElement,
+  query: ReturnType<typeof parseQuery>,
+  methods?: Map<string, Sym>,
+): number {
   const active = query.kind !== "empty";
   const owner = body.dataset.owner ?? "";
   const self = body.dataset.self ?? owner;
@@ -102,7 +107,7 @@ function filterMethods(body: HTMLElement, text: string): number {
   for (const section of body.querySelectorAll<HTMLElement>(".methodgroup")) {
     let shown = 0;
     for (const article of section.querySelectorAll<HTMLElement>("article[data-name]")) {
-      const keep = matches(query, methodCandidate(article, owner, self));
+      const keep = matches(query, methodCandidate(article, owner, self, methods?.get(article.id)));
       article.hidden = !keep;
       shown += Number(keep);
       groups.add(railLink(article.id), keep);
@@ -205,9 +210,27 @@ export function initFilter(): void {
   clear.textContent = "Clear the filter";
   empty.append(message, " ", clear);
 
+  let methods: Map<string, Sym> | undefined;
+  let loading = false;
   const run = (): void => {
     const text = input?.value ?? "";
-    const shown = body ? filterMethods(body, text) : filterIndex(reading, text);
+    const query = parseQuery(text);
+    if (
+      body &&
+      !loading &&
+      !methods &&
+      (query.kind === "type" || (query.kind === "name" && query.suspending))
+    ) {
+      loading = true;
+      void pageMethods().then((resolved) => {
+        methods = resolved;
+        // Re-read the field in case the user changed it while fetching.
+        if (input?.value) {
+          run();
+        }
+      });
+    }
+    const shown = body ? filterMethods(body, query, methods) : filterIndex(reading, text);
     empty.hidden = !text.trim() || shown > 0;
     message.textContent = `No ${what} match “${text.trim()}”.`;
   };

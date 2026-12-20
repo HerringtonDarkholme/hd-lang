@@ -1,8 +1,10 @@
 // hd doc's interactive layer (HD_DOC.md I1-I6), one module per behavior. The
-// static page is complete without it. Each behavior finds the elements the
-// page marks with data attributes and does nothing when they are absent.
+// static page is complete without it. The page's compiler facts come from its
+// data file (facts.ts); each behavior finds the elements they mark and does
+// nothing when they are absent.
 
 import { initCopy } from "./copy.ts";
+import { hydrate } from "./facts.ts";
 import { initFilter } from "./filter.ts";
 import { initKeys, openHelp } from "./keys.ts";
 import { initOutline } from "./outline.ts";
@@ -29,6 +31,7 @@ function headerTools(): void {
 }
 
 function start(): void {
+  void hydrate();
   headerTools();
   initTree();
   initFilter();

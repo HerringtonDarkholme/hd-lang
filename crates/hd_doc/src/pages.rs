@@ -329,12 +329,13 @@ fn member(
     id: &str,
     module: &str,
     cx: &Cx<'_, '_>,
+    outer: &signature::Generics<'_>,
     contract: Option<&str>,
     provided: bool,
 ) -> String {
     let name = escape(s.anchor.rsplit('.').next().unwrap_or(&s.anchor));
     let sig = &s.signature;
-    let signature = signature::render(sig, module, cx, sig.text.len());
+    let signature = signature::render_in(sig, module, cx, sig.text.len(), outer);
     let text = if contract.is_some() {
         summary(&s.doc)
     } else {
@@ -410,13 +411,14 @@ fn inherent(it: &Item, cx: &Cx<'_, '_>, out: &mut Members) {
         let id = format!("impl-{}-{}", block[0].anchor, identity(&head.text));
         let mut links = String::new();
         let mut body = String::new();
+        let outer = signature::generics(head);
         for s in block {
             let anchor = if seen.insert(&s.anchor) {
                 s.anchor.clone()
             } else {
                 format!("{}.{}", s.anchor, identity(&head.text))
             };
-            body.push_str(&member(s, &anchor, &cx.module, cx, None, false));
+            body.push_str(&member(s, &anchor, &cx.module, cx, &outer, None, false));
             links.push_str(&link(
                 &format!("#{anchor}"),
                 s.anchor.rsplit('.').next().unwrap_or(&s.anchor),
@@ -465,9 +467,10 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
         );
         let mut body = String::new();
         let mut links = String::new();
+        let outer = source.map_or_default(|w| signature::generics(&w.head));
         if let Some(w) = source {
             for binding in &w.bindings {
-                let code = signature::render(binding, &w.module, cx, binding.text.len());
+                let code = signature::render_in(binding, &w.module, cx, binding.text.len(), &outer);
                 let _ = write!(body, "<pre><code>{code}</code></pre>");
             }
         }
@@ -481,6 +484,7 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
                 &anchor,
                 &h.trait_module,
                 cx,
+                &outer,
                 url.as_deref(),
                 m.signature.provided && source.is_some_and(|w| !w.methods.contains(name)),
             ));
@@ -547,6 +551,7 @@ pub(super) fn item(
 ) -> ItemPage {
     let name = &it.section.anchor;
     let sig = &it.section.signature;
+    let outer = signature::generics(sig);
     let mut rail = format!(
         "<a class=\"totop\" href=\"#top\">↑ {} overview</a>",
         escape(name)
@@ -592,7 +597,7 @@ pub(super) fn item(
             } else {
                 s.anchor.clone()
             };
-            rows.push_str(&member(s, &anchor, &cx.module, cx, None, false));
+            rows.push_str(&member(s, &anchor, &cx.module, cx, &outer, None, false));
             links.push_str(&link(
                 &format!("#{anchor}"),
                 s.anchor.rsplit('.').next().unwrap_or(&s.anchor),
@@ -680,7 +685,13 @@ pub(super) fn item(
                 let _ = write!(
                     lines,
                     "\n    {}",
-                    signature::render(&m.signature, &cx.module, cx, m.signature.text.len())
+                    signature::render_in(
+                        &m.signature,
+                        &cx.module,
+                        cx,
+                        m.signature.text.len(),
+                        &outer
+                    )
                 );
                 count += 1;
             }

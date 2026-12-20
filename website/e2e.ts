@@ -107,6 +107,156 @@ try {
   await step("generated std matches the approved static pages at five widths", () =>
     docGolden(browser, origin + PAGES_BASE + "std/"),
   );
+  await step("std previews use the current page and load search shards on demand", async () => {
+    const { page } = await openPage("std/cmp/fn.min.html");
+    const declaration = page.locator("pre.decl").first();
+    const generic = declaration.locator('[data-bind="T"][tabindex]').first();
+    await generic.focus();
+    await page.locator("#tip code", { hasText: "T < Ord" }).waitFor();
+    assert.equal(await declaration.locator(".sameBind").count(), 4);
+    const requests = () =>
+      page.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .map((entry) => new URL(entry.name).pathname)
+          .filter((path) => path.includes("/std/data/search/"))
+          .map((path) => path.split("/").at(-1)),
+      );
+    assert.deepEqual(await requests(), []);
+    await declaration.locator('[data-sym="std.cmp.Ord"]').first().focus();
+    await page.locator("#tip strong", { hasText: "std.cmp.Ord" }).waitFor();
+    assert.deepEqual(await requests(), ["index.json", "std.cmp.json"]);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("/");
+    await page.getByPlaceholder("Search declarations and methods").fill("List.len");
+    await page.locator("#results a.hit", { hasText: "std.collections.List.len" }).first().waitFor();
+    const search = page.getByPlaceholder("Search declarations and methods");
+    await search.fill("impl Display");
+    await page
+      .locator("#results a.hit", { hasText: "impl Display for ConsoleStream" })
+      .first()
+      .waitFor();
+    await search.fill("fn! Archive.next");
+    await page
+      .locator("#results a.hit", { hasText: "std.archive.tar.Archive.next" })
+      .first()
+      .waitFor();
+    const fetched = await requests();
+    assert.ok(fetched.includes("std.collections.json"));
+    assert.equal(fetched.length, new Set(fetched).size);
+    await page.goto(origin + PAGES_BASE + "std/collections/struct.List.html");
+    const filter = page.getByPlaceholder("Filter methods");
+    const ready = page.waitForResponse((response) =>
+      response.url().endsWith("/data/search/std.collections.json"),
+    );
+    const parameter = page
+      .locator('article[id="List.push"] .signature .tok.generic[data-bind="T"]', { hasText: /^T$/ })
+      .first();
+    await parameter.waitFor();
+    assert.equal(await parameter.getAttribute("data-bind"), "T");
+    await filter.fill("List -> usize");
+    await ready;
+    await page.locator('article[data-name="len"]').waitFor();
+    assert.ok(!(await page.locator('article[data-name="push"]').isVisible()));
+    assert.deepEqual(await requests(), ["index.json", "std.collections.json"]);
+    await page.context().close();
+  });
+  await step("Show all code expands in place and preserves the visible line wraps", async () => {
+    for (const javaScriptEnabled of [false, true]) {
+      const context = await browser.newContext({
+        javaScriptEnabled,
+        viewport: { width: 1280, height: 900 },
+      });
+      try {
+        if (javaScriptEnabled) {
+          await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+        }
+        const page = await context.newPage();
+        await page.goto(origin + PAGES_BASE + "std/cli.html");
+        await page.evaluate(() => document.fonts.ready.then(() => true));
+        const example = page.locator(".example", { hasText: "ArgParser::new" }).first();
+        const code = example.locator("pre code");
+        assert.equal(await code.count(), 1);
+        const full = await code.textContent();
+        const short = await code.innerText();
+        assert.match(full ?? "", /^use std\.cli/);
+        assert.match(short, /^parser :=/);
+        const wraps = () =>
+          code.evaluate((block) => {
+            const range = document.createRange();
+            range.selectNodeContents(block);
+            const rows = [...range.getClientRects()].filter((rect) => rect.width > 0);
+            return rows.map((rect) => [rect.left, rect.width]);
+          });
+        const before = await wraps();
+        if (javaScriptEnabled) {
+          for (const [name, expected] of [
+            ["Copy code", short],
+            ["Copy with imports", full],
+          ] as const) {
+            const button = example.getByRole("button", { name, exact: true });
+            const copy = await button.elementHandle();
+            await button.press("Enter");
+            await page.waitForFunction((el) => el?.getAttribute("data-state") === "done", copy);
+            assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+          }
+        }
+        const toggle = example.getByRole("checkbox", { name: "Show all code" });
+        await toggle.press("Space");
+        assert.equal(await code.innerText(), full);
+        assert.deepEqual((await wraps()).slice(-before.length), before);
+        await toggle.press("Space");
+        assert.equal(await code.innerText(), short);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+  await step("plain example text keeps local types and exact borrow ranges", async () => {
+    const page = await browser.newPage();
+    try {
+      // The highlighter leaves both locals in text nodes. The emoji takes
+      // two UTF-16 units and the method has its own syntax highlighting.
+      const source = "# 🍎\nfirst := xs.first_ref()\nfirst";
+      const code = source.replace("first_ref", '<span class="tok call">first_ref</span>');
+      await page.route("**/std/ranges.html", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<meta charset="utf-8"><script defer src="assets/doc.js"></script><pre><code>${code}</code></pre>`,
+        }),
+      );
+      await page.route("**/std/data/ranges.json", (route) =>
+        route.fulfill({
+          json: {
+            v: 1,
+            page: "std.ranges",
+            code: {
+              c7d7bc8f: {
+                t: [
+                  [5, 10, 0],
+                  [29, 34, 0],
+                ],
+                b: [{ k: "local", n: "first", d: [5, 10], t: "&i32", f: [14, 16] }],
+              },
+            },
+          },
+        }),
+      );
+      await page.goto(origin + PAGES_BASE + "std/ranges.html");
+      const block = page.locator("body > pre code");
+      await block.locator("[data-bind][tabindex]").focus();
+      await page.locator("#tip pre code", { hasText: "&i32" }).waitFor();
+      assert.deepEqual(await block.locator(".sameBind").allTextContents(), ["first", "first"]);
+      assert.deepEqual(await block.locator(".borrowSource").allTextContents(), ["xs"]);
+      assert.equal(await block.textContent(), source);
+      assert.equal(await block.locator(".tok.call").textContent(), "first_ref");
+      await page.keyboard.press("Escape");
+      assert.equal(await block.locator(".borrowSource").count(), 0);
+    } finally {
+      await page.close();
+    }
+  });
+
   await step("hd doc renders a standalone nested library with local assets", async () => {
     const scratch = await mkdtemp(join(tmpdir(), "hd-doc-browser-"));
     const root = join(scratch, "shop");

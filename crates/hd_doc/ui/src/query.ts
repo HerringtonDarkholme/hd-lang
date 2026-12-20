@@ -3,7 +3,7 @@
 // starts only with explicit syntax: `impl Trait`, `fn!`, or a top-level
 // `->` between an input pattern and an output pattern.
 //
-// Structural matching works on signature text. It substitutes type
+// Structural matching uses resolved types when available. It substitutes type
 // variables on both sides: a single capital letter in the query, and a
 // callable's own generics. The owner's parameters (`T` of `List[T]`) are
 // fixed by the receiver, so only a query variable names them. A bounded
@@ -31,6 +31,12 @@ export interface Candidate {
   self?: string;
   /** The implementation header the candidate belongs to or is. */
   impl?: string;
+  trait?: string;
+  /** From the compiler: whether the callable suspends. */
+  suspending?: boolean;
+  /** From the compiler: the input types, receiver first, and the result type. */
+  inputs?: string[];
+  output?: string;
 }
 
 /** The index of the first `->` outside brackets, or -1. */
@@ -131,13 +137,29 @@ interface Shape {
  */
 type Vars = Map<string, string[] | "fixed">;
 
-/** Inputs, output and declared type variables of a callable's signature. */
-function shape(sig: string, self = "Self"): Shape | undefined {
-  const head = /\bfn(!?)\s+\w+/.exec(sig);
-  if (!head) {
-    return undefined;
-  }
+/**
+ * A callable's shape. The compiler's inputs, result and suspension flag
+ * win over the ones read from the signature's text, which stays the source
+ * of its type variables. A suspending callable writes `!` after its name
+ * (`fn sleep!(…)`).
+ */
+function shape(candidate: Candidate): Shape | undefined {
+  const sig = candidate.sig ?? "";
   const vars: Vars = new Map();
+  const resolved =
+    candidate.inputs && candidate.output !== undefined
+      ? {
+          inputs: candidate.inputs,
+          output: candidate.output,
+          suspending: candidate.suspending === true,
+          vars,
+        }
+      : undefined;
+  const self = candidate.self ?? "Self";
+  const head = /\bfn(!?)\s+\w+(!?)/.exec(sig);
+  if (!head) {
+    return resolved;
+  }
   const addVars = (list: string, fixed: boolean): void => {
     for (const part of splitTop(list)) {
       const decl = /^([A-Z]\w*)\s*(?:<\s*(.+))?$/.exec(part);
@@ -156,6 +178,9 @@ function shape(sig: string, self = "Self"): Shape | undefined {
     const [generics, end] = group(sig, at);
     addVars(generics, false);
     at = end;
+  }
+  if (resolved) {
+    return resolved;
   }
   if (sig[at] !== "(") {
     return undefined;
@@ -177,7 +202,12 @@ function shape(sig: string, self = "Self"): Shape | undefined {
       .trim()
       .replace(/^->\s*/, "")
       .replace(/:$/, "") || "void";
-  return { inputs, output, vars, suspending: head[1] === "!" };
+  return {
+    inputs,
+    output,
+    vars,
+    suspending: candidate.suspending ?? (head[1] === "!" || head[2] === "!"),
+  };
 }
 
 function norm(type: string): string {
@@ -359,10 +389,15 @@ function matchesName(query: { text: string; suspending: boolean }, candidate: Ca
   const hit =
     candidate.qualified.toLowerCase().includes(query.text) ||
     candidate.name.toLowerCase().includes(query.text);
-  return hit && (!query.suspending || /\bfn!/.test(candidate.sig ?? ""));
+  return (
+    hit && (!query.suspending || (candidate.suspending ?? shape(candidate)?.suspending === true))
+  );
 }
 
 function matchesImpl(wanted: string, candidate: Candidate): boolean {
+  if (candidate.trait && !wanted.includes("[")) {
+    return candidate.trait === wanted || candidate.trait.endsWith("." + wanted);
+  }
   const trait = candidate.impl ? implTrait(candidate.impl) : undefined;
   if (!trait) {
     return false;
@@ -374,7 +409,7 @@ function matchesType(
   query: { suspending: boolean; input: string; output: string },
   candidate: Candidate,
 ): boolean {
-  const sig = candidate.sig ? shape(candidate.sig, candidate.self) : undefined;
+  const sig = shape(candidate);
   if (!sig || (query.suspending && !sig.suspending)) {
     return false;
   }

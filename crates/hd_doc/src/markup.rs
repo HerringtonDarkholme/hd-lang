@@ -151,41 +151,59 @@ pub(super) fn prose(md: &str, prefix: &str, outline: &mut String) -> String {
     out
 }
 
-/// An `hd` example (`cli.doc.example.hidden`). Its `use` header and its
-/// marked lines are hidden: the block shows the rest, without the blank
-/// lines around it and dedented by its common indentation, and holds the
-/// whole code, without markers, for the page's "Show all code" button.
-/// An example with nothing to hide, or nothing left to show, shows whole.
-/// cost: two passes over the lines.
+/// Mark omitted lines and indentation in one highlighted block. Both
+/// views have the same full text and therefore the same compiler offsets.
+/// cost: a fixed number of line passes, one highlight per source line.
 pub(crate) fn example(code: &str) -> String {
     let lines = hd_project::example_lines(code);
-    let full: Vec<&str> = lines.iter().map(|l| l.1).collect();
-    let full = full.join("\n");
-    let shown: Vec<&str> = lines.iter().filter(|l| !l.0).map(|l| l.1).collect();
-    let first = shown.iter().position(|l| !l.trim().is_empty());
-    let last = shown.iter().rposition(|l| !l.trim().is_empty());
-    let (Some(first), Some(last)) = (first, last) else {
-        return view!("example", short = highlight(&full), more = "");
-    };
-    if lines.iter().all(|l| !l.0) {
-        return view!("example", short = highlight(&full), more = "");
-    }
-    let shown = &shown[first..=last];
-    let indent = shown
+    let visible = |(hidden, line): &(bool, &str)| !hidden && !line.trim().is_empty();
+    let first = lines.iter().position(visible);
+    let last = lines.iter().rposition(visible);
+    let indent = lines
         .iter()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| l.len() - l.trim_start().len())
+        .filter(|l| visible(l))
+        .map(|(_, line)| line.len() - line.trim_start().len())
         .min()
         .unwrap_or(0);
-    let short: Vec<&str> = shown
-        .iter()
-        .map(|l| l.get(indent..).unwrap_or(""))
-        .collect();
-    view!(
-        "example",
-        short = highlight(&short.join("\n")),
-        more = view!("allcode", full = highlight(&full))
-    )
+    let toggle = first.is_some() && lines.iter().any(|l| l.0);
+    let mut body = String::new();
+    for (i, (hidden, line)) in lines.into_iter().enumerate() {
+        let newline = if i == 0 { "" } else { "\n" };
+        if !toggle {
+            body.push_str(newline);
+            body.push_str(&highlight(line));
+        } else if hidden || Some(i) < first || Some(i) > last {
+            let _ = write!(
+                body,
+                "<span class=\"omitted\">{newline}{}</span>",
+                highlight(line)
+            );
+        } else {
+            // Keep the newline before the first visible line with the
+            // omitted header. Subsequent visible lines own their newline.
+            let (before, prefix) = if Some(i) == first {
+                ("", newline)
+            } else {
+                (newline, "")
+            };
+            body.push_str(before);
+            let (pad, rest) = line.split_at_checked(indent).unwrap_or((line, ""));
+            if !prefix.is_empty() || !pad.is_empty() {
+                let _ = write!(
+                    body,
+                    "<span class=\"omitted\">{prefix}{}</span>",
+                    escape(pad)
+                );
+            }
+            body.push_str(&highlight(rest));
+        }
+    }
+    let more = if toggle {
+        view!("allcode")
+    } else {
+        String::new()
+    };
+    view!("example", code = body, more = more)
 }
 
 /// `md` with the hidden-line markers of its `hd` blocks removed: the
@@ -330,32 +348,40 @@ mod tests {
         );
     }
 
-    /// The two parts of an example: what it shows, and the whole code
-    /// behind Show all code, as plain text.
-    fn parts(code: &str) -> Vec<String> {
+    /// Read both views of the same code element, skipping nested markup.
+    fn parts(code: &str) -> [String; 2] {
         let html = example(code);
-        html.split("<code>")
-            .skip(1)
-            .map(|part| {
-                let code = part.split("</code>").next().unwrap_or("");
-                let mut text = String::new();
-                let mut tag = false;
-                for c in code.chars() {
-                    match c {
-                        '<' => tag = true,
-                        '>' => tag = false,
-                        _ if !tag => text.push(c),
-                        _ => {}
-                    }
-                }
-                text.replace("&gt;", ">")
-                    .replace("&lt;", "<")
-                    .replace("&quot;", "\"")
-            })
-            .collect()
+        assert_eq!(html.matches("<pre>").count(), 1);
+        assert_eq!(html.matches("<code>").count(), 1);
+        let code = html
+            .split_once("<code>")
+            .unwrap()
+            .1
+            .split_once("</code>")
+            .unwrap()
+            .0;
+        let mut hidden = 0;
+        let mut shown = String::new();
+        let mut full = String::new();
+        for part in code.split('<') {
+            let (tag, text) = part.split_once('>').unwrap_or(("", part));
+            if tag == "span class=\"omitted\"" || (hidden > 0 && tag.starts_with("span ")) {
+                hidden += 1;
+            } else if hidden > 0 && tag == "/span" {
+                hidden -= 1;
+            }
+            full.push_str(text);
+            if hidden == 0 {
+                shown.push_str(text);
+            }
+        }
+        [shown, full].map(|s| {
+            s.replace("&gt;", ">")
+                .replace("&lt;", "<")
+                .replace("&quot;", "\"")
+        })
     }
 
-    /// A fixture's text without the final newline its file ends with.
     fn text(file: &str) -> &str {
         file.strip_suffix('\n').unwrap_or(file)
     }
@@ -372,7 +398,7 @@ mod tests {
                 code
             ]
         );
-        assert!(example(code).contains("<details class=\"allcode\">"));
+        assert!(example(code).contains("<label class=\"allcode\">"));
     }
 
     #[test]
