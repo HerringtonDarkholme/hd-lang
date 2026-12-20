@@ -156,8 +156,17 @@ fn document(
         })
         .map_err(|errors| include_errors(rep, &errors))?;
     }
+    // The examples' facts for the data files (#3318): one more check,
+    // of the doc tests with the annotate query.
+    let examples = crate::doc_facts::package(&program);
     let rendered = with_package(&program, &out, o.private, |p| {
-        hd_doc::render(p, o.site_nav.as_deref())
+        hd_doc::render(
+            &hd_doc::Package {
+                examples: Some(&examples),
+                ..*p
+            },
+            o.site_nav.as_deref(),
+        )
     })
     .map_err(|errors| include_errors(rep, &errors))?;
 
@@ -206,8 +215,8 @@ fn standard(
     let cache = crate::cache_root();
     let parent = cache.join("doc").join(env!("CARGO_PKG_VERSION"));
     // Older cached pages lack the shared static assets.
-    // Pages with the embedded UI bundle and templates are v7.
-    let dir = parent.join(format!("v7-{:032x}", hd_driver::NATIVE_STD_HASH.0));
+    // Pages with their data files and their examples' facts are v8.
+    let dir = parent.join(format!("v8-{:032x}", hd_driver::NATIVE_STD_HASH.0));
     let index = dir.join("index.html");
     if !index.is_file() {
         let scratch = hd_deps::Cache::new(cache)
@@ -251,6 +260,7 @@ fn render_std(rep: &mut Reporter, site_nav: Option<&str>) -> Result<hd_doc::Rend
             text,
         })
         .collect();
+    let examples = crate::doc_facts::standard(std);
     let pages = hd_doc::render(
         &hd_doc::Package {
             name: "std",
@@ -264,6 +274,7 @@ fn render_std(rep: &mut Reporter, site_nav: Option<&str>) -> Result<hd_doc::Rend
             std: &[],
             documentation: None,
             std_documentation: Some(&crate::stdlib::documentation),
+            examples: Some(&examples),
         },
         site_nav,
     );
@@ -326,6 +337,7 @@ fn std_name(
         std: &std,
         documentation: None,
         std_documentation: Some(&crate::stdlib::documentation),
+        examples: None,
     };
     match hd_doc::lookup(&p, name) {
         Ok(text) => {
@@ -367,6 +379,7 @@ fn with_package<R>(
         std: &std,
         documentation: Some(&documentation),
         std_documentation: Some(&crate::stdlib::documentation),
+        examples: None,
     }))
 }
 
@@ -542,6 +555,7 @@ fn print_name(
                 std: package.std,
                 documentation: Some(&documentation),
                 std_documentation: package.std_documentation,
+                examples: None,
             };
             let prefix = format!("dep.{key}.");
             if item.is_empty() {

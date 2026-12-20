@@ -3,11 +3,15 @@
   "self": "Ordering",
   "v": 1,
   "code": {
+    "0100e110": {"b":[{"d":[22,31],"k":"local","n":"by_length","t":"Ordering"}],"t":[[12,20,"std.cmp.Ordering"],[22,31,0],[46,49,"std.cmp.Ord.cmp"],[63,75,"std.testing.assert_equal"],[76,85,0],[86,90,"std.cmp.Ordering.then"],[96,99,"std.cmp.Ord.cmp"],[109,117,"std.cmp.Ordering"],[127,139,"std.testing.assert_equal"],[140,148,"std.cmp.Ordering"],[154,158,"std.cmp.Ordering.then"],[159,167,"std.cmp.Ordering"],[178,186,"std.cmp.Ordering"]]},
     "099c2081": {"t":[[5,10,"std.format.Debug"],[15,23,"std.cmp.Ordering"]]},
+    "2f04bd65": {"t":[[12,20,"std.cmp.Ordering"],[22,34,"std.testing.assert_equal"],[37,40,"std.cmp.Ord.cmp"],[46,54,"std.cmp.Ordering"],[61,73,"std.testing.assert_equal"],[78,81,"std.cmp.Ord.cmp"],[89,97,"std.cmp.Ordering"],[107,119,"std.testing.assert_equal"],[122,125,"std.cmp.Ord.cmp"],[131,139,"std.cmp.Ordering"]]},
     "513e6331": {"t":[[5,13,"std.cmp.Ordering"]]},
+    "61611492": {"b":[{"d":[0,9],"k":"local","n":"by_length","t":"Ordering"}],"t":[[0,9,0],[24,27,"std.cmp.Ord.cmp"],[41,53,"std.testing.assert_equal"],[54,63,0],[64,68,"std.cmp.Ordering.then"],[74,77,"std.cmp.Ord.cmp"],[87,95,"std.cmp.Ordering"],[105,117,"std.testing.assert_equal"],[118,126,"std.cmp.Ordering"],[132,136,"std.cmp.Ordering.then"],[137,145,"std.cmp.Ordering"],[156,164,"std.cmp.Ordering"]]},
     "8f325778": {"t":[[26,37,"std.format.DebugWriter"]]},
     "a1458c00": {"t":[[9,17,"std.cmp.Ordering"]]},
     "a177dc5c": {"t":[[5,7,"std.core.Eq"],[12,20,"std.cmp.Ordering"]]},
+    "c03a57db": {"t":[[0,12,"std.testing.assert_equal"],[15,18,"std.cmp.Ord.cmp"],[24,32,"std.cmp.Ordering"],[39,51,"std.testing.assert_equal"],[56,59,"std.cmp.Ord.cmp"],[67,75,"std.cmp.Ordering"],[85,97,"std.testing.assert_equal"],[100,103,"std.cmp.Ord.cmp"],[109,117,"std.cmp.Ordering"]]},
     "ec45bfc5": {"t":[[25,33,"std.cmp.Ordering"],[38,46,"std.cmp.Ordering"]]}
   }
 }

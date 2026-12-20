@@ -8,6 +8,12 @@
 //! generic and lifetime is bound to the parameter list that declares it.
 //! What does not resolve is left out, and the page stays as it is.
 //!
+//! An example's facts come from checking it as the doc test it is
+//! ([`Examples`]): each identifier's item, or the local it is, with the
+//! local's type and the place it borrows from where the checker
+//! establishes them. The short snippet and the whole code of an example
+//! with hidden lines are two blocks (`cli.doc.example.hidden`).
+//!
 //! A block is keyed by its text as the page shows it: FNV-1a over its
 //! UTF-16 units, the `textContent` the page script reads.
 
@@ -18,6 +24,7 @@ use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use serde_json::{Map, Value, json};
 
 use crate::DocFile;
+use crate::facts::{Examples, Fact, Spot};
 use crate::items::Item;
 use crate::links::Links;
 
@@ -72,6 +79,8 @@ struct ShownPage {
     /// The generics in scope of each member's declaration, by its text:
     /// its impl block's or its item's, which its own list does not hold.
     outer: HashMap<String, Vec<String>>,
+    /// Each `hd` example's code as written between its fences.
+    examples: Vec<String>,
 }
 
 impl Shown {
@@ -83,7 +92,15 @@ impl Shown {
             self_ty,
             blocks: Vec::new(),
             outer: HashMap::default(),
+            examples: Vec::new(),
         });
+    }
+
+    /// An `hd` example shown on the page last started.
+    pub(crate) fn example(&mut self, code: &str) {
+        if let Some(page) = self.pages.last_mut() {
+            page.examples.push(code.to_owned());
+        }
     }
 
     /// A block shown on the page last started.
@@ -252,14 +269,38 @@ impl Units {
     }
 }
 
-/// One binding of a block: a generic or a lifetime.
+/// What a block's binding is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bind {
+    Generic,
+    Lifetime,
+    Local,
+}
+
+impl Bind {
+    /// A generic or a lifetime, by how its name is written.
+    fn parameter(name: &str) -> Self {
+        if name.starts_with('\'') {
+            Self::Lifetime
+        } else {
+            Self::Generic
+        }
+    }
+}
+
+/// One binding of a block: a generic, a lifetime or an example's local.
 struct Binding {
     name: String,
-    lifetime: bool,
-    /// The declaring token, when the block declares it.
+    kind: Bind,
+    /// The declaring token, when the block shows it.
     decl: Option<(u32, u32)>,
     /// Its bound as written: `Ord` in `T < Ord`.
     bound: Option<String>,
+    /// A local's type as the checker prints it.
+    ty: Option<String>,
+    /// The place a local borrows from, when the checker establishes one
+    /// and the block shows it.
+    borrows: Option<(u32, u32)>,
 }
 
 /// The facts of one code block: token spans, each a symbol or a binding.
@@ -286,13 +327,23 @@ impl Block {
                 .map(|b| {
                     let mut o = Map::new();
                     o.insert("n".to_owned(), json!(b.name));
-                    let kind = if b.lifetime { "lifetime" } else { "generic" };
+                    let kind = match b.kind {
+                        Bind::Generic => "generic",
+                        Bind::Lifetime => "lifetime",
+                        Bind::Local => "local",
+                    };
                     o.insert("k".to_owned(), json!(kind));
                     if let Some((lo, hi)) = b.decl {
                         o.insert("d".to_owned(), json!([lo, hi]));
                     }
                     if let Some(w) = b.bound {
                         o.insert("w".to_owned(), json!(w));
+                    }
+                    if let Some(t) = b.ty {
+                        o.insert("t".to_owned(), json!(t));
+                    }
+                    if let Some((lo, hi)) = b.borrows {
+                        o.insert("f".to_owned(), json!([lo, hi]));
                     }
                     Value::Object(o)
                 })
@@ -354,10 +405,12 @@ fn signature_block(text: &str, module: &str, outer: &[String], links: &Links<'_>
     for (name, bound, (lo, hi)) in declared_generics(text) {
         index.insert(name.clone(), block.bindings.len());
         block.bindings.push(Binding {
-            lifetime: name.starts_with('\''),
+            kind: Bind::parameter(&name),
             name,
             decl: Some((units.of(lo), units.of(hi))),
             bound,
+            ty: None,
+            borrows: None,
         });
     }
     let lexed = hd_syntax::lex(text.as_bytes());
@@ -373,9 +426,11 @@ fn signature_block(text: &str, module: &str, outer: &[String], links: &Links<'_>
                 outer.iter().any(|g| g == word).then(|| {
                     block.bindings.push(Binding {
                         name: word.to_owned(),
-                        lifetime: word.starts_with('\''),
+                        kind: Bind::parameter(word),
                         decl: None,
                         bound: None,
+                        ty: None,
+                        borrows: None,
                     });
                     index.insert(word.to_owned(), block.bindings.len() - 1);
                     block.bindings.len() - 1
@@ -436,8 +491,8 @@ pub(crate) fn self_type(kind: &str, name: &str, signature: &str) -> Option<Strin
 /// and the search index: `data/search/<module>.json`, one shard of
 /// symbols per module, and `data/search/index.json`, which lists the
 /// shards and the public implementations.
-pub(crate) fn files(shown: Shown, links: &Links<'_>) -> Vec<DocFile> {
-    let mut out = page_files(shown.pages, links);
+pub(crate) fn files(shown: Shown, links: &Links<'_>, examples: Option<&Examples>) -> Vec<DocFile> {
+    let mut out = page_files(shown.pages, links, examples);
     let mut shards = BTreeMap::<String, Map<String, Value>>::new();
     for s in shown.symbols {
         let sym = symbol(&s, links);
@@ -600,7 +655,11 @@ fn highlight(text: &str, block: &Block) -> Vec<Value> {
             .as_u64()
             .and_then(|i| block.bindings.get(usize::try_from(i).ok()?));
         if let Some(b) = binding {
-            runs.insert(*lo, (*hi, if b.lifetime { "life" } else { "generic" }));
+            let class = match b.kind {
+                Bind::Lifetime => "life",
+                Bind::Generic | Bind::Local => "generic",
+            };
+            runs.insert(*lo, (*hi, class));
         }
     }
     // `fn sleep!(…)`: the marker after the name.
@@ -621,7 +680,11 @@ fn highlight(text: &str, block: &Block) -> Vec<Value> {
 }
 
 /// The data file of each page the renderer recorded.
-fn page_files(pages: Vec<ShownPage>, links: &Links<'_>) -> Vec<DocFile> {
+fn page_files(
+    pages: Vec<ShownPage>,
+    links: &Links<'_>,
+    examples: Option<&Examples>,
+) -> Vec<DocFile> {
     pages
         .into_iter()
         .map(|page| {
@@ -637,6 +700,16 @@ fn page_files(pages: Vec<ShownPage>, links: &Links<'_>) -> Vec<DocFile> {
                     code.insert(key, block.json());
                 }
             }
+            for example in &page.examples {
+                let Some(facts) = examples.and_then(|e| e.blocks.get(example)) else {
+                    continue;
+                };
+                for (text, block) in example_blocks(example, facts, links) {
+                    if !block.tokens.is_empty() {
+                        code.entry(block_key(&text)).or_insert_with(|| block.json());
+                    }
+                }
+            }
             let mut o = Map::new();
             o.insert("v".to_owned(), json!(1));
             o.insert("page".to_owned(), json!(page.id));
@@ -650,6 +723,137 @@ fn page_files(pages: Vec<ShownPage>, links: &Links<'_>) -> Vec<DocFile> {
             }
         })
         .collect()
+}
+
+/// A line of an example with its index in the example.
+fn numbered<'s>((i, l): (usize, &(bool, &'s str))) -> (u32, &'s str) {
+    (u32::try_from(i).unwrap_or(0), l.1)
+}
+
+/// An example's shown texts with each one's facts: the short snippet and
+/// the whole code when lines are hidden, else the whole code alone
+/// (`cli.doc.example.hidden`, as `markup::example` shows it).
+fn example_blocks(code: &str, facts: &[(Spot, Fact)], links: &Links<'_>) -> Vec<(String, Block)> {
+    let raw: Vec<&str> = code.split('\n').collect();
+    let parsed = hd_project::example_lines(code);
+    // Each line's hidden-line marker, which the shown texts drop.
+    let marker: Vec<u32> = raw
+        .iter()
+        .zip(&parsed)
+        .map(|(r, l)| u32::try_from(r.len() - l.1.len()).unwrap_or(0))
+        .collect();
+    let full: Vec<(u32, &str)> = parsed.iter().enumerate().map(numbered).collect();
+    let mut out = vec![view(
+        &full,
+        |line, col| col.checked_sub(marker[line as usize]),
+        facts,
+        links,
+    )];
+    let shown: Vec<(u32, &str)> = parsed
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !l.0)
+        .map(numbered)
+        .collect();
+    let first = shown.iter().position(|l| !l.1.trim().is_empty());
+    let last = shown.iter().rposition(|l| !l.1.trim().is_empty());
+    if let (Some(first), Some(last)) = (first, last)
+        && parsed.iter().any(|l| l.0)
+    {
+        let shown = &shown[first..=last];
+        let indent = shown
+            .iter()
+            .filter(|l| !l.1.trim().is_empty())
+            .map(|l| l.1.len() - l.1.trim_start().len())
+            .min()
+            .unwrap_or(0);
+        let short: Vec<(u32, &str)> = shown
+            .iter()
+            .map(|(i, l)| (*i, l.get(indent..).unwrap_or("")))
+            .collect();
+        let indent = u32::try_from(indent).unwrap_or(0);
+        out.insert(
+            0,
+            view(
+                &short,
+                |line, col| col.checked_sub(marker[line as usize] + indent),
+                facts,
+                links,
+            ),
+        );
+    }
+    out
+}
+
+/// One shown text of an example and its facts. `rows` are the shown
+/// lines with their example line; `col` moves an example column into a
+/// shown line, `None` when it falls outside.
+/// cost: one pass over the text and one over the facts.
+fn view(
+    rows: &[(u32, &str)],
+    col: impl Fn(u32, u32) -> Option<u32>,
+    facts: &[(Spot, Fact)],
+    links: &Links<'_>,
+) -> (String, Block) {
+    let text = rows.iter().map(|l| l.1).collect::<Vec<_>>().join("\n");
+    let units = Units::new(&text);
+    let mut starts = HashMap::<u32, (usize, usize)>::default();
+    let mut at = 0;
+    for (line, l) in rows {
+        starts.insert(*line, (at, l.len()));
+        at += l.len() + 1;
+    }
+    // A spot's bytes and UTF-16 span in the shown text: only where the
+    // whole spot is shown.
+    let place = |s: Spot| -> Option<(usize, usize)> {
+        let (start, len) = *starts.get(&s.line)?;
+        let lo = col(s.line, s.lo)? as usize;
+        let hi = col(s.line, s.hi)? as usize;
+        (hi <= len && lo < hi).then_some((start + lo, start + hi))
+    };
+    let span = |(lo, hi): (usize, usize)| (units.of(lo), units.of(hi));
+    let mut block = Block::default();
+    let mut locals = BTreeMap::<Spot, usize>::new();
+    for (spot, fact) in facts {
+        let Some(bytes) = place(*spot) else {
+            continue;
+        };
+        let (lo, hi) = span(bytes);
+        match fact {
+            Fact::Item { module, path } => {
+                if let Some(id) = links.symbol(module, path) {
+                    block.tokens.push((lo, hi, json!(id)));
+                }
+            }
+            Fact::Local {
+                binding,
+                ty,
+                borrows,
+            } => {
+                let index = *locals.entry(*binding).or_insert_with(|| {
+                    block.bindings.push(Binding {
+                        name: text[bytes.0..bytes.1].to_owned(),
+                        kind: Bind::Local,
+                        decl: None,
+                        bound: None,
+                        ty: None,
+                        borrows: None,
+                    });
+                    block.bindings.len() - 1
+                });
+                let b = &mut block.bindings[index];
+                if spot == binding {
+                    b.decl = Some((lo, hi));
+                    b.borrows = borrows.and_then(place).map(span);
+                }
+                if b.ty.is_none() {
+                    b.ty.clone_from(ty);
+                }
+                block.tokens.push((lo, hi, json!(index)));
+            }
+        }
+    }
+    (text, block)
 }
 
 #[cfg(test)]

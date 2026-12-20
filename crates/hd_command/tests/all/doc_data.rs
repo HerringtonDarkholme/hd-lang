@@ -142,10 +142,11 @@ fn bytes_below(dir: &Path) -> u64 {
 }
 
 /// std's page data and search index together stay under the first bound,
-/// and the search index alone under the second. Measured when set (#3318):
-/// 2.0 MB in all, 1.07 MB of it the index (509 KB and 206 KB gzipped),
-/// for 2425 symbols and 903 implementations.
-const STD_DATA_BUDGET: (u64, u64) = (2_500_000, 1_300_000);
+/// and the search index alone under the second, each about 20% above its
+/// size when measured (#3318): 2.77 MB in all, 1.19 MB of it the index
+/// (675 KB and 221 KB gzipped, file by file), for 3014 symbols and 903
+/// implementations. The examples' facts are 0.64 MB of the page data.
+const STD_DATA_BUDGET: (u64, u64) = (3_300_000, 1_450_000);
 
 /// Asserts every symbol a shown block links to has a record in the search
 /// shards: a reader previews every target it is given.
@@ -210,19 +211,90 @@ fn std_page_data_matches_the_approved_pages_and_stays_small() {
     );
 }
 
-#[test]
-fn package_page_data_matches_the_twin_impls_fixture() {
-    let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "hd-doc-data-shapes");
-    let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "hd-doc-data-shapes-cache");
+/// A package with the twin-impls fixture's module and a module whose
+/// example borrows from one place and from two, in a scratch directory
+/// of its own per test.
+fn shapes(name: &str) -> (Scratch, Scratch) {
+    let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
+    let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), &format!("{name}-cache"));
     for (path, text) in [
         ("hd.toml", "[package]\nname = \"shapes\"\n"),
         ("src/lib.hd", include_str!("programs/doc_data/lib.hd")),
+        ("src/borrow.hd", include_str!("programs/doc_data/borrow.hd")),
     ] {
         let at = root.join(path);
         std::fs::create_dir_all(at.parent().expect("parent")).expect("mkdir");
         std::fs::write(at, text).expect("write");
     }
+    (root, cache)
+}
+
+#[test]
+fn package_page_data_matches_the_twin_impls_fixture() {
+    let (root, cache) = shapes("hd-doc-data-shapes");
     let out = hd_cached(&root, &cache, &["doc"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     expect(&root.join("build/doc"), "fixtures", &["pkg/struct.Path"]);
+}
+
+/// The example block holding the local `name`, and that local's binding.
+fn local<'v>(page: &'v Value, name: &str) -> (&'v str, &'v Value) {
+    page["code"]
+        .as_object()
+        .expect("code")
+        .iter()
+        .find_map(|(key, block)| {
+            let b = block["b"]
+                .as_array()?
+                .iter()
+                .find(|b| b["n"] == name && b["k"] == "local")?;
+            Some((key.as_str(), b))
+        })
+        .unwrap_or_else(|| panic!("no local `{name}` in {page}"))
+}
+
+/// The example of the borrow fixture as the page shows the block `key`:
+/// whole, or short without its `use` line and the blank after it.
+fn shown_example(key: &str) -> String {
+    let source = include_str!("programs/doc_data/borrow.hd");
+    let code: Vec<&str> = source
+        .lines()
+        .skip_while(|l| !l.starts_with("## ```hd"))
+        .skip(1)
+        .take_while(|l| !l.starts_with("## ```"))
+        .map(|l| l.strip_prefix("## ").unwrap_or(l.trim_start_matches('#')))
+        .collect();
+    [code.join("\n"), code[2..].join("\n")]
+        .into_iter()
+        .find(|t| block_key(t) == key)
+        .unwrap_or_else(|| panic!("no shown text has key {key}"))
+}
+
+#[test]
+fn a_borrow_source_appears_only_where_the_checker_establishes_it() {
+    let (root, cache) = shapes("hd-doc-data-borrow");
+    let out = hd_cached(&root, &cache, &["doc"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let page = json(&root.join("build/doc/data/borrow/fn.pick.json"));
+    // `larger` may come from `x` or `y`: no source.
+    let (_, larger) = local(&page, "larger");
+    assert_eq!(larger["t"], "&i32", "{larger}");
+    assert!(larger.get("f").is_none(), "{larger}");
+    let (_, x) = local(&page, "x");
+    assert!(x.get("f").is_none(), "{x}");
+    // `first` and `whole` borrow from `points`, in the shown text.
+    for name in ["first", "whole"] {
+        let (key, b) = local(&page, name);
+        let f = b["f"].as_array().unwrap_or_else(|| panic!("{name}: {b}"));
+        let shown: Vec<u16> = shown_example(key).encode_utf16().collect();
+        let (lo, hi) = (
+            usize::try_from(f[0].as_u64().expect("lo")).expect("lo"),
+            usize::try_from(f[1].as_u64().expect("hi")).expect("hi"),
+        );
+        assert_eq!(
+            String::from_utf16_lossy(&shown[lo..hi]),
+            "points",
+            "{name}: {b}"
+        );
+    }
 }

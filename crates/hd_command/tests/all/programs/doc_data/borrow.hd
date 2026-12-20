@@ -1,0 +1,26 @@
+## Picks one of two numbers.
+##
+## The result may come from either argument, so no example local that
+## holds it borrows from one place.
+##
+## ```hd
+## use pkg.borrow.{Points, pick}
+##
+## let points = Points { items: [3, 4] }
+## let first = points.first_ref()
+## let whole = &points
+## let x = 1
+## let y = 2
+## let larger = pick(&x, &y)
+## ```
+pub fn pick['a](a: &'a i32, b: &'a i32) -> &'a i32:
+    if *a > *b: a else: b
+
+## Some numbers.
+pub struct Points:
+    pub items: List[i32]
+
+impl Points:
+    ## The first number, if any.
+    pub fn first_ref['a](&'a self) -> (&'a i32)?:
+        self.items.first_ref()

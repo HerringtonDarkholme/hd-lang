@@ -81,10 +81,18 @@ fn link(text: &str) -> Option<(&str, &str, usize)> {
 /// cost: one parser pass over the text.
 #[cfg(test)]
 fn blocks(md: &str) -> String {
-    prose(md, "", &mut String::new())
+    prose(md, "", &mut String::new(), None)
 }
 
-pub(super) fn prose(md: &str, prefix: &str, outline: &mut String) -> String {
+/// `md` as HTML. Each heading gets an id under `prefix` and, without a
+/// prefix, an `outline` entry; each `hd` example is recorded in `shown`
+/// for the page's data file.
+pub(super) fn prose(
+    md: &str,
+    prefix: &str,
+    outline: &mut String,
+    shown: Option<&std::cell::RefCell<crate::data::Shown>>,
+) -> String {
     use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
     let mut ids = hd_base::HashMap::<String, usize>::default();
     let mut start = 0;
@@ -111,6 +119,9 @@ pub(super) fn prose(md: &str, prefix: &str, outline: &mut String) -> String {
                 if let Some((lang, body)) = code.take() {
                     let body = body.strip_suffix('\n').unwrap_or(&body);
                     let html = if lang.as_deref() == Some("hd") {
+                        if let Some(shown) = shown {
+                            shown.borrow_mut().example(body);
+                        }
                         example(body)
                     } else {
                         code_block(body, lang.as_deref(), "code")

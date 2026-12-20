@@ -99,6 +99,16 @@ pub(crate) fn documentation(text: &str) -> String {
     }
 }
 
+/// A std source with each include line replaced by its file's lines as
+/// `##` lines (`cli.doc.include.std`), the text its doc tests are read
+/// from. `None` when std is not installed or an include does not read.
+/// cost: one lexing of `text`; each included file is read once per process.
+pub(crate) fn source_documentation(file: &str, text: &str) -> Option<String> {
+    let std = installed().ok()?;
+    let mut docs = std.docs.lock().ok()?;
+    docs.expand_at_root(file, text).map(|e| e.text.clone())
+}
+
 pub fn errors() -> Vec<String> {
     STD.get()
         .and_then(|value| value.as_ref().ok())

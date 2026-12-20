@@ -89,6 +89,7 @@
     "a3bf7ebb": {"b":[{"k":"generic","n":"T"}],"t":[[35,36,0]]},
     "a538fbd1": {"b":[{"k":"generic","n":"T"}],"t":[[23,24,0]]},
     "a68d3023": {"b":[{"d":[14,16],"k":"lifetime","n":"'a"},{"k":"generic","n":"T"}],"t":[[14,16,0],[19,21,0],[44,48,"std.collections.List"],[49,53,"std.collections.Span"],[54,55,1],[57,59,0]]},
+    "ae10de83": {"b":[{"d":[8,13],"k":"local","n":"names","t":"List[string]"},{"d":[130,134],"k":"local","n":"copy","t":"List[string]"}],"t":[[8,13,0],[15,19,"std.collections.List"],[33,38,0],[39,43,"std.collections.List.push"],[51,56,0],[57,61,"std.collections.List.push"],[71,83,"std.testing.assert_equal"],[84,89,0],[90,93,"std.collections.List.len"],[100,112,"std.testing.assert_equal"],[113,118,0],[130,134,1],[138,143,0],[144,149,"std.core.Clone.clone"],[152,157,0],[158,163,"std.collections.List.clear"],[166,178,"std.testing.assert_equal"],[179,183,1],[184,187,"std.collections.List.len"]]},
     "b038b4c0": {"b":[{"k":"generic","n":"T"}],"t":[[35,36,0],[41,45,"std.collections.List"],[46,47,0]]},
     "b0a27d99": {"b":[{"d":[5,6],"k":"generic","n":"T"}],"t":[[5,6,0],[8,12,"std.collections.List"],[13,14,0]]},
     "b27d1284": {"b":[{"d":[5,6],"k":"generic","n":"T","w":"Ord"}],"t":[[5,6,0],[9,12,"std.cmp.Ord"],[14,18,"std.collections.List"],[19,20,0]]},
