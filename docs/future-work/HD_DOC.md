@@ -167,7 +167,7 @@ Build a reverse index of public implementations in the documented package set. A
 
 **Examples.** Compile documentation examples in their intended scope. Use resolved symbols to highlight and link types, variants, constructors, methods and function references, including calls on inferred receivers. In code examples, reveal link underlines on hover or focus. Keep ordinary text and unresolved symbols readable. Preserve author-written assertions. Do not automatically append captured output or diagnostic panels.
 
-Render the authored example inline. When supporting imports or declarations were omitted for brevity, make the complete source available through **Show all code**. This control applies only to supplemental source. It must never conceal authored package or module prose, examples or documentation sections.
+Render the authored example inline. When supporting imports or declarations were omitted for brevity, make the complete source available through **Show all code**, which reveals the omitted lines in place, in the same code block (owner, 2026-12-20). Never render a second block. Without JavaScript the toggle still works. This control applies only to supplemental source. It must never conceal authored package or module prose, examples or documentation sections.
 
 **Lifecycle metadata.** Add compiler-recognized `@deprecated` and `@experimental` decorators with no runtime overhead. The following spellings are proposed language syntax.
 
