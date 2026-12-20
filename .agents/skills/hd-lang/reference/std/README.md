@@ -72,7 +72,7 @@ For a body or an edge case, read the std source
 | [`std.meta`](meta.md) | What the compiler knows about code: markers, runtime type identity, call sites and annotation machinery. |
 | [`std.net`](net.md) | Open TCP and UDP sockets and look up host names. |
 | [`std.num`](num.md) | Numbers: arithmetic that states what happens on overflow, bit operations, and floating-point math. |
-| [`std.num.complex`](num.complex.md) |  |
+| [`std.num.complex`](num.complex.md) | Complex numbers with `f32` or `f64` components. |
 | [`std.ops`](ops.md) | Operators, indexing, ranges, defaults and cleanup guards: the traits behind the language's syntax. |
 | [`std.option`](option.md) | Methods for optional values: a `T?` that holds `.Some(value)` or `.None`. |
 | [`std.path`](path.md) | Work with file system paths as values: join, split, compare and tidy them without touching the disk. |

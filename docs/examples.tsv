@@ -1243,7 +1243,7 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/net.md	53	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/net.md	54	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	1	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/num.complex.md	2	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/num.complex.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/num.complex.md	3	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	4	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	5	fragment	std doc example; run by the std doc tests
@@ -1251,8 +1251,9 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/num.complex.md	7	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	8	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.complex.md	9	fragment	std doc example; run by the std doc tests
-.agents/skills/hd-lang/reference/std/num.complex.md	10	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/num.complex.md	11	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/num.complex.md	10	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/num.complex.md	11	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/num.complex.md	12	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/num.md	1	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/num.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/num.md	3	fragment	generated API signature; declaration fragment
