@@ -87,7 +87,12 @@ there are no code actions.
   reference, a field's place); a name no body reads (a type, a `use`
   path, a declaration's name) resolves in the module's scope. The answer
   carries the declaration's file and span, a value's type as diagnostics
-  print it, and an item's `hd doc` name.
+  print it, and an item's `hd doc` name. A module with check errors
+  stores no bodies in its entry, so a hover or references query checks
+  the queried module again when its entry has errors, and keeps every
+  checked body, poison and all, in this run's copy (`rechecks_queried`).
+  The stored entry stays as it is. Every name that resolved still
+  answers, as in rust-analyzer, whose analysis never stops at an error.
 - **Completion.** The same run, with `Query::completion` set. When no
   name is being written at the offset, `analysis::complete` inserts a
   placeholder name there, so `p.` parses as a field access and `foo(`

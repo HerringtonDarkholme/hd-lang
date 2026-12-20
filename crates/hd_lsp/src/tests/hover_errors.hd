@@ -1,0 +1,18 @@
+use pkg.other
+
+fn before() -> i64:
+    let early: Missing = 1
+    1
+
+## The words of a line.
+fn words(line: string) -> List[string]:
+    let parts = line.split(",")
+    let wrong: i64 = "inside"
+    parts
+
+fn after() -> i64:
+    println("needs a requirement")
+    1
+
+pub fn total() -> i64:
+    other.broken() + before() + after()

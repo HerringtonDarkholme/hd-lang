@@ -8259,6 +8259,13 @@ impl Run<'_> {
                 (Some((sections, CheckInput::Row)), None)
             } else {
                 match self.lookup_owed(EntryKind::Check, key) {
+                    // An entry with errors holds no bodies, which a hover or
+                    // references query reads: checked again.
+                    Ok(sections)
+                        if self.rechecks_queried(mi) && self.entry_has_errors(mi, &sections) =>
+                    {
+                        (None, None)
+                    }
                     Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
                     Err(owed) => (None, Some(owed)),
                 }
@@ -10361,31 +10368,17 @@ impl Run<'_> {
             let _ = self.check[m].set(None);
             return;
         }
-        let mut tw = Writer::default();
         let mut content = hd_base::StableHasher::new("tir-content");
         let keep: &[Body] = if diags.has_errors() { &[] } else { bodies };
-        tw.len_of(keep);
         let cfg_bodies: HashMap<usize, BuildProfile> = cfg_bodies.iter().copied().collect();
-        for (body_index, b) in keep.iter().enumerate() {
-            let bytes = match hd_tir::wire::write_body(b, &self.pool, &self.paths, &self.syms) {
-                Ok(x) => x,
-                Err(e) => {
-                    self.stage::<()>(Stage::ModuleFinish, Err(e));
-                    let _ = self.check[m].set(None);
-                    return;
-                }
-            };
-            // Each body under its item's path hash: `Collect` indexes the
-            // bodies by it and decodes only the ones it reaches (#49).
-            let canonical = names.path_hash(b.item);
-            let item = cfg_bodies
-                .get(&body_index)
-                .map_or(canonical, |profile| cfg_body_key(canonical, *profile));
-            content.hash(item);
-            content.hash(hd_tir::wire::tir_hash(&bytes));
-            tw.hash(item);
-            tw.blob(&bytes);
-        }
+        let tw = match self.write_bodies(keep, &cfg_bodies, Some(&mut content)) {
+            Ok(tw) => tw,
+            Err(e) => {
+                self.stage::<()>(Stage::ModuleFinish, Err(e));
+                let _ = self.check[m].set(None);
+                return;
+            }
+        };
         // A module with errors has no TIR, so no statement to order.
         let empty = hd_check::init::InitSummary::default();
         let summary = encode_summary(
@@ -10574,7 +10567,71 @@ impl Run<'_> {
         } else {
             CheckInput::Full
         };
+        // A hover or references run reads the queried module's bodies,
+        // which an entry with errors leaves out: this run's copy holds
+        // them, poison and all, while the stored entry stays as it is.
+        if diags.has_errors() && self.rechecks_queried(m) {
+            match self.write_bodies(bodies, &cfg_bodies, None) {
+                Ok(all) => {
+                    sections[3] = &all.bytes;
+                    self.read_check(m, &sections, CheckInput::Full);
+                }
+                Err(e) => {
+                    self.stage::<()>(Stage::ModuleFinish, Err(e));
+                    let _ = self.check[m].set(None);
+                }
+            }
+            return;
+        }
         self.read_check(m, &sections, input);
+    }
+
+    /// Whether the diagnostics of module `m`'s `check` entry `sections`
+    /// hold an error. Cost: one decode of that section.
+    fn entry_has_errors(&self, m: usize, sections: &[impl AsRef<[u8]>]) -> bool {
+        let Some(d) = sections.first() else {
+            return false;
+        };
+        let lines = self.lines(m);
+        diag_rows::read_rows(
+            &mut Reader::new(d.as_ref()),
+            &lines,
+            FileId::from_raw(u32_of(m)),
+            Code::from_name,
+            |r, _| {
+                let _ = read_labels(r);
+            },
+        )
+        .is_none_or(|buf| buf.has_errors())
+    }
+
+    /// The TIR section of a `check` entry: each of `bodies` under its
+    /// item's path hash, which `Collect` indexes and decodes only the
+    /// ones it reaches (#49), a configured body's under its profile's.
+    /// `content` hashes each key and body. Cost: one write per body.
+    fn write_bodies(
+        &self,
+        bodies: &[Body],
+        cfg_bodies: &HashMap<usize, BuildProfile>,
+        mut content: Option<&mut hd_base::StableHasher>,
+    ) -> Result<Writer, NotImplemented> {
+        let names = self.names();
+        let mut tw = Writer::default();
+        tw.len_of(bodies);
+        for (body_index, b) in bodies.iter().enumerate() {
+            let bytes = hd_tir::wire::write_body(b, &self.pool, &self.paths, &self.syms)?;
+            let canonical = names.path_hash(b.item);
+            let item = cfg_bodies
+                .get(&body_index)
+                .map_or(canonical, |profile| cfg_body_key(canonical, *profile));
+            if let Some(content) = content.as_deref_mut() {
+                content.hash(item);
+                content.hash(hd_tir::wire::tir_hash(&bytes));
+            }
+            tw.hash(item);
+            tw.blob(&bytes);
+        }
+        Ok(tw)
     }
 
     /// `module.dbg.release`: a release build rejects each reference to

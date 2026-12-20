@@ -121,6 +121,17 @@ impl Run<'_> {
         self.query.as_ref().is_some_and(|q| q.ask == Ask::Complete) && self.queried(m)
     }
 
+    /// Whether module `m` is checked again for a hover or references
+    /// query, not read from the cache: the queried module, whose entry
+    /// leaves out its bodies when it has errors, and whose bodies the
+    /// query reads. Cost: one check of the module, as an edit makes.
+    pub(crate) fn rechecks_queried(&self, m: usize) -> bool {
+        self.query
+            .as_ref()
+            .is_some_and(|q| matches!(q.ask, Ask::Refers | Ask::Uses))
+            && self.queried(m)
+    }
+
     /// The receiver node the checker probes in module `m`, for a
     /// completion after `.`.
     pub(crate) fn probe_node(&self, m: usize) -> Option<NodeIdx> {

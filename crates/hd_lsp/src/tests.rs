@@ -547,3 +547,30 @@ fn completion_inside_a_delimiter_left_open_offers_the_members() {
     let text = include_str!("tests/complete_unclosed.hd");
     assert_eq!(complete(text, 13, 14), members);
 }
+
+/// A check error anywhere leaves hover to every name that resolved: an
+/// error in an earlier function, in the hovered one after the name, in a
+/// later one, and in another module (the owner's `s.split(",")` case).
+#[test]
+fn hover_answers_in_a_module_with_errors() {
+    let text = include_str!("tests/hover_errors.hd");
+    let disk = Memory::new(&[
+        ("src/lib.hd", text),
+        ("src/other.hd", include_str!("tests/hover_errors_other.hd")),
+    ]);
+    let mut server = opened(&disk, text);
+    let split = hover(&mut server, &disk, 8, 22).unwrap_or_default();
+    assert_eq!(
+        parts(&split).0,
+        "pub fn split(self, separator: string) -> Split"
+    );
+    for ((line, character), shown) in [
+        ((10, 5), "let parts: Split"),
+        ((17, 12), "pub fn broken() -> i64"),
+        ((17, 23), "fn before() -> i64"),
+        ((17, 34), "fn after() -> i64"),
+    ] {
+        let got = hover(&mut server, &disk, line, character).unwrap_or_default();
+        assert_eq!(parts(&got).0, shown, "{line}:{character}");
+    }
+}
