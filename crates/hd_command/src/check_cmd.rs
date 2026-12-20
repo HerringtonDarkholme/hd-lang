@@ -273,7 +273,13 @@ fn compile(
     // Both roles use the same store. Share their validated interfaces
     // even when this is the only package selected.
     let local = hd_driver::Reuse::for_checks();
-    let reuse = reuse.or_else(|| tests.then_some(&local));
+    let member = reuse
+        .filter(|_| tests)
+        .and_then(hd_driver::Reuse::for_member);
+    let reuse = member
+        .as_ref()
+        .or(reuse)
+        .or_else(|| tests.then_some(&local));
     let found = found.as_ref();
     let (mut shown, mut checked) = check_role(
         &t,

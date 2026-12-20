@@ -2872,6 +2872,26 @@ impl Reuse {
             ..Self::default()
         }
     }
+
+    /// Give a workspace member a private slot for its library → test pair.
+    /// The first member fills the shared snapshot directly. Later members
+    /// share its interners and interfaces, retaining only their own root
+    /// additions until the second role finishes.
+    #[must_use]
+    pub fn for_member(&self) -> Option<Self> {
+        let seed = self.snapshot.get()?;
+        Some(Self {
+            snapshot: OnceLock::from(Reused {
+                pool: Arc::clone(&seed.pool),
+                paths: Arc::clone(&seed.paths),
+                syms: Arc::clone(&seed.syms),
+                known: Arc::clone(&seed.known),
+                ifaces: Arc::clone(&seed.ifaces),
+                member: Some(OnceLock::new()),
+            }),
+            allow_package_result: self.allow_package_result,
+        })
+    }
 }
 
 /// A table [`result_key`] discovered and stamped, with the texts the
@@ -2890,7 +2910,18 @@ struct Reused {
     paths: Arc<PathTable>,
     syms: Arc<ShardedInterner>,
     known: Arc<hd_resolve::KnownItems>,
-    ifaces: HashMap<Hash128, ReusedIface>,
+    ifaces: Arc<HashMap<Hash128, ReusedIface>>,
+    member: Option<OnceLock<HashMap<Hash128, ReusedIface>>>,
+}
+
+impl Reused {
+    fn get(&self, key: &Hash128) -> Option<&ReusedIface> {
+        self.member
+            .as_ref()
+            .and_then(OnceLock::get)
+            .and_then(|local| local.get(key))
+            .or_else(|| self.ifaces.get(key))
+    }
 }
 
 /// One reused interface, with what decides whether a later build may take
@@ -3825,8 +3856,12 @@ fn build_packages_inner(
         instruction_origins: OnceLock::new(),
         session: packages.session,
         reused,
-        reusing: (packages.reuse.is_some() && reused.is_none())
-            .then(|| Mutex::new(HashMap::default())),
+        reusing: (packages.reuse.is_some()
+            && reused.is_none_or(|seed| {
+                matches!(goal, Goal::Analyze)
+                    && seed.member.as_ref().is_some_and(|m| m.get().is_none())
+            }))
+        .then(|| Mutex::new(HashMap::default())),
         reused_records: Mutex::new((0, 0)),
         session_added: OnceLock::new(),
         input_entries: Mutex::default(),
@@ -3948,13 +3983,19 @@ fn run_output(
 ) -> Output {
     run.stop_source_error();
     if let (Some(reuse), Some(left)) = (packages.reuse, &run.reusing) {
-        let _ = reuse.snapshot.set(Reused {
-            pool: Arc::clone(&run.pool),
-            paths: Arc::clone(&run.paths),
-            syms: Arc::clone(&run.syms),
-            known: Arc::clone(&run.known),
-            ifaces: std::mem::take(&mut *lock(left)),
-        });
+        let ifaces = std::mem::take(&mut *lock(left));
+        if let Some(member) = run.reused.and_then(|r| r.member.as_ref()) {
+            let _ = member.set(ifaces);
+        } else {
+            let _ = reuse.snapshot.set(Reused {
+                pool: Arc::clone(&run.pool),
+                paths: Arc::clone(&run.paths),
+                syms: Arc::clone(&run.syms),
+                known: Arc::clone(&run.known),
+                ifaces: Arc::new(ifaces),
+                member: None,
+            });
+        }
     }
     check_host_declarations(
         &run.table,
@@ -6056,7 +6097,7 @@ impl Run<'_> {
     /// key was computed over answer the same in this run and each unit
     /// it names has the same deep hash. Whether it did.
     fn take_reused(&self, fi: usize, own: Hash128) -> bool {
-        let Some(kept) = self.reused.and_then(|r| r.ifaces.get(&own)) else {
+        let Some(kept) = self.reused.and_then(|r| r.get(&own)) else {
             return false;
         };
         let unit = &self.table.units[fi];
@@ -6103,6 +6144,10 @@ impl Run<'_> {
         let Some(left) = &self.reusing else {
             return;
         };
+        // A member-local addition is only for the root whose role changes.
+        if self.reused.is_some() && self.table.units[fi].package != 0 {
+            return;
+        }
         let Some(iface) = self.iface_of(self.table.units[fi].id) else {
             return;
         };
@@ -7115,7 +7160,7 @@ impl Run<'_> {
         // A different root or test role can have no disk row yet. Replay
         // only under the full header key, with the current item's anchors.
         if parses
-            && let Some(kept) = self.reused.and_then(|r| r.ifaces.get(&identity))
+            && let Some(kept) = self.reused.and_then(|r| r.get(&identity))
             && Arc::ptr_eq(&own, &kept.iface)
             && let Some((saved, sections)) = &kept.header
             && *saved == key
