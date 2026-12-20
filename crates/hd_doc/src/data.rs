@@ -161,19 +161,10 @@ impl Shown {
                 .anchor
                 .rsplit_once('.')
                 .map_or(m.anchor.as_str(), |(_, n)| n);
-            let member_kind = if m.method {
-                "method"
-            } else if m.signature.text.trim_start().starts_with("type ") {
-                "associated type"
-            } else if kind == "enum" {
-                "variant"
-            } else {
-                "field"
-            };
             self.symbols.push(Symbol {
                 shard: full.to_owned(),
                 id: format!("{full}.{}", m.anchor),
-                kind: member_kind,
+                kind: member_kind(m.method, &m.signature.text, kind),
                 qualified: format!("{}.{name}", s.anchor),
                 decl: Some((m.signature.text.clone(), generics)),
                 summary: crate::summary(&m.doc),
@@ -186,6 +177,45 @@ impl Shown {
                     .map(|h| h.text.clone()),
             });
         }
+        // Undocumented fields, variants and associated types have no row:
+        // the page anchors them inside the item's declaration, as
+        // `<item>.<name>`, and their text is that span, dedented.
+        for (range, name) in &s.signature.inline {
+            let Some(span) = s.signature.text.get(range.clone()) else {
+                continue;
+            };
+            let decl: Vec<&str> = span
+                .trim_start_matches('\n')
+                .split('\n')
+                .map(|l| l.strip_prefix("    ").unwrap_or(l))
+                .collect();
+            let decl = decl.join("\n");
+            self.symbols.push(Symbol {
+                shard: full.to_owned(),
+                id: format!("{full}.{}.{name}", s.anchor),
+                kind: member_kind(false, &decl, kind),
+                qualified: format!("{}.{name}", s.anchor),
+                decl: Some((decl, own.clone())),
+                summary: String::new(),
+                source: source.to_owned(),
+                url: format!("{url}#{}.{name}", s.anchor),
+                owner: owner.clone(),
+                block: None,
+            });
+        }
+    }
+}
+
+/// What previews call a member of an item of `kind`.
+fn member_kind(method: bool, text: &str, kind: &str) -> &'static str {
+    if method {
+        "method"
+    } else if text.trim_start().starts_with("type ") {
+        "associated type"
+    } else if kind == "enum" {
+        "variant"
+    } else {
+        "field"
     }
 }
 

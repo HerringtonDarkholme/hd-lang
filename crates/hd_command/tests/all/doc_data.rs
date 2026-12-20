@@ -147,6 +147,52 @@ fn bytes_below(dir: &Path) -> u64 {
 /// for 2425 symbols and 903 implementations.
 const STD_DATA_BUDGET: (u64, u64) = (2_500_000, 1_300_000);
 
+/// Asserts every symbol a shown block links to has a record in the search
+/// shards: a reader previews every target it is given.
+fn every_target_has_a_preview(data: &Path) {
+    fn pages(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("read dir") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                if !path.ends_with("search") {
+                    pages(&path, out);
+                }
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    let mut known = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(data.join("search")).expect("read search") {
+        let path = entry.expect("entry").path();
+        if !path.ends_with("index.json")
+            && let Value::Object(shard) = json(&path)
+        {
+            known.extend(shard.into_iter().map(|(id, _)| id));
+        }
+    }
+    let mut files = Vec::new();
+    pages(data, &mut files);
+    let mut missing = std::collections::BTreeSet::new();
+    for file in files {
+        let page = json(&file);
+        let blocks = page["code"].as_object().expect("code");
+        for block in blocks.values() {
+            for token in block["t"].as_array().into_iter().flatten() {
+                if let Some(id) = token[2].as_str()
+                    && !known.contains(id)
+                {
+                    missing.insert(id.to_owned());
+                }
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "targets with no shard record: {missing:?}"
+    );
+}
+
 #[test]
 fn std_page_data_matches_the_approved_pages_and_stays_small() {
     let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "hd-doc-data-std");
@@ -155,6 +201,7 @@ fn std_page_data_matches_the_approved_pages_and_stays_small() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     expect(&root.join("site"), "std", STD_PAGES);
     let data = root.join("site/data");
+    every_target_has_a_preview(&data);
     let (all, search) = (bytes_below(&data), bytes_below(&data.join("search")));
     assert!(all < STD_DATA_BUDGET.0, "std data is {all} bytes");
     assert!(
