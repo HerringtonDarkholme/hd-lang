@@ -646,6 +646,47 @@ pub fn problem_diag(from: &Path, p: &hd_deps::Problem) -> Diag {
     Diag::error(p.code, &p.message).at(&file, Some(p.place.line as usize))
 }
 
+/// The successful dependency selection shared by the members of one
+/// command (`module.workspace.selection`). Sources, diagnostics and the
+/// root-relative dependency order still belong to each member.
+#[derive(Default)]
+pub(crate) struct WorkspaceSelection {
+    graphs: Vec<hd_deps::Selection>,
+    members: HashMap<PathBuf, (usize, usize)>,
+    #[cfg(test)]
+    selections: std::cell::Cell<usize>,
+}
+
+impl WorkspaceSelection {
+    pub(crate) fn load(&mut self, root: &Path) -> Result<Program, String> {
+        load_with_selection(root, "main", Some(self))
+    }
+
+    fn remember(&mut self, workspace: &Path, members: &[PathBuf], graph: hd_deps::Selection) {
+        // cost: one index over the selected graph and one pass over
+        // member paths. A path dependency is not itself a member. An
+        // intervening manifest can also give a listed member a different
+        // enclosing workspace, in which case it selects for itself.
+        let indices: HashMap<_, _> = graph
+            .packages
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.dir.as_path(), i))
+            .collect();
+        for member in members {
+            let Ok(dir) = hd_run::canonicalize(member) else {
+                continue;
+            };
+            if let Some(&i) = indices.get(dir.as_path())
+                && dir.parent().and_then(nearest_manifest).as_deref() == Some(workspace)
+            {
+                self.members.insert(dir, (self.graphs.len(), i));
+            }
+        }
+        self.graphs.push(graph);
+    }
+}
+
 /// The packages the root's requirements reach, selected and fetched
 /// (`cli.dep.implicit-fetch`), in the order they are first reached, and
 /// the root's own requirements and dev requirements, with the problems of
@@ -654,11 +695,19 @@ pub fn problem_diag(from: &Path, p: &hd_deps::Problem) -> Diag {
 /// one package, so a cycle stays finite, and the build reports it
 /// (`module.cycle.package`). Native fetching may append asset pins, but
 /// never source pins (`cli.dep.build-records`).
-fn dependencies(root: &Path) -> Result<Dependencies, String> {
+fn dependencies(
+    root: &Path,
+    workspace: Option<&mut WorkspaceSelection>,
+) -> Result<Dependencies, String> {
     if manifest_of(root)?.is_none() {
         return Ok(Dependencies::default());
     }
     let canonical = hd_run::canonicalize(root).map_err(|e| e.to_string())?;
+    if let Some(shared) = &workspace
+        && let Some(&(graph, i)) = shared.members.get(&canonical)
+    {
+        return selected_dependencies(&canonical, &shared.graphs[graph], i, Vec::new());
+    }
     let (sum_dir, members) = selection_start(root);
     let mut problems = Vec::new();
     let sum = read_sum(&sum_dir).unwrap_or_else(|(line, message)| {
@@ -671,6 +720,10 @@ fn dependencies(root: &Path) -> Result<Dependencies, String> {
     });
     let mut progress = |key: &str| eprintln!("hd: fetching {key}");
     let mut remote = hd_deps::Remote::new(hd_deps::Cache::new(crate::cache_root()), &mut progress);
+    #[cfg(test)]
+    if let Some(shared) = &workspace {
+        shared.selections.set(shared.selections.get() + 1);
+    }
     let sel = hd_deps::select(
         &members,
         &sum,
@@ -715,7 +768,16 @@ fn dependencies(root: &Path) -> Result<Dependencies, String> {
             ..Dependencies::default()
         });
     }
-    selected_dependencies(&canonical, &sel, 0, problems)
+    // An error is ordered and located relative to the root that selected
+    // it. Preserve that order by sharing only successful selections.
+    let deps = selected_dependencies(&canonical, &sel, 0, problems)?;
+    if let Some(shared) = workspace
+        && members.len() > 1
+        && deps.problems.is_empty()
+    {
+        shared.remember(&sum_dir, &members, sel);
+    }
+    Ok(deps)
 }
 
 fn selected_dependencies(
@@ -1284,6 +1346,14 @@ const SESSION_PACKAGE: &str = "repl";
 /// The whole package at `root`, with the packages it requires, and the
 /// package-relative file `entry` as its entry module.
 pub fn load_package(root: &Path, entry: &str) -> Result<Program, String> {
+    load_with_selection(root, entry, None)
+}
+
+fn load_with_selection(
+    root: &Path,
+    entry: &str,
+    workspace: Option<&mut WorkspaceSelection>,
+) -> Result<Program, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
     if let Some(d) = manifest_syntax_problem(root) {
         // Nothing else of the package can be read: the program has no
@@ -1301,7 +1371,7 @@ pub fn load_package(root: &Path, entry: &str) -> Result<Program, String> {
         });
     }
     let sources = sources_of(root)?;
-    loaded_package(root, entry, sources, dependencies(root)?, true)
+    loaded_package(root, entry, sources, dependencies(root, workspace)?, true)
 }
 
 /// The selected dependency graph already treats this root as a fetched
@@ -1678,6 +1748,131 @@ pub fn tasks(root: &Path) -> Vec<Runnable> {
         .collect();
     out.sort_stable_by(|a, b| a.name.cmp(&b.name));
     out
+}
+
+#[cfg(test)]
+mod workspace_selection_tests {
+    use super::*;
+    use std::fs;
+
+    fn member(root: &Path, name: &str, requirements: &str) {
+        let dir = root.join(name);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(
+            dir.join("hd.toml"),
+            format!("[package]\nname = \"{name}\"\n{requirements}"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn selects_once_per_command_at_each_workspace_width() {
+        for width in [1, 8, 64] {
+            let root = hd_testkit::Scratch::new(
+                &std::env::temp_dir().to_string_lossy(),
+                "selection-width",
+            );
+            let names: Vec<_> = (0..width).map(|i| format!("member{i}")).collect();
+            fs::write(
+                root.join("hd.toml"),
+                format!("[workspace]\nmembers = {names:?}\n"),
+            )
+            .unwrap();
+            for name in &names {
+                member(&root, name, "");
+            }
+            // cost: two independent commands, each loading every member once.
+            for _ in 0..2 {
+                let mut selection = WorkspaceSelection::default();
+                for name in &names {
+                    let p = selection.load(&root.join(name)).unwrap();
+                    assert_eq!(&p.package, name);
+                    assert!(p.problems.is_empty(), "{:?}", p.problems);
+                }
+                assert_eq!(selection.selections.get(), 1, "width {width}");
+            }
+        }
+    }
+
+    #[test]
+    fn nested_members_use_their_own_workspace_and_sum() {
+        let root =
+            hd_testkit::Scratch::new(&std::env::temp_dir().to_string_lossy(), "selection-nested");
+        let inner = root.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        fs::write(
+            root.join("hd.toml"),
+            "[workspace]\nmembers = ['inner/child', 'app', 'inner/other', 'last']\n",
+        )
+        .unwrap();
+        fs::write(
+            inner.join("hd.toml"),
+            "[workspace]\nmembers = ['child', 'other']\n",
+        )
+        .unwrap();
+        member(&root, "app", "");
+        member(&root, "last", "");
+        member(&inner, "child", "");
+        member(&inner, "other", "");
+        let mut selection = WorkspaceSelection::default();
+        for name in ["inner/child", "app", "inner/other", "last"] {
+            let p = selection.load(&root.join(name)).unwrap();
+            assert!(p.problems.is_empty(), "{:?}", p.problems);
+        }
+        assert_eq!(selection.selections.get(), 2);
+
+        fs::write(inner.join("hd.sum"), "not-a-sum\n").unwrap();
+        let mut selection = WorkspaceSelection::default();
+        for name in ["app", "inner/child", "inner/other", "last"] {
+            let dir = root.join(name);
+            let p = selection.load(&dir).unwrap();
+            let fresh = load_package(&dir, "main").unwrap();
+            assert_eq!(p.problems.is_empty(), !name.starts_with("inner/"));
+            assert_eq!(format!("{:?}", p.problems), format!("{:?}", fresh.problems));
+        }
+        assert_eq!(selection.selections.get(), 3);
+    }
+
+    #[test]
+    fn selected_members_keep_their_own_dev_edges_and_local_paths() {
+        let root =
+            hd_testkit::Scratch::new(&std::env::temp_dir().to_string_lossy(), "selection-edges");
+        fs::write(
+            root.join("hd.toml"),
+            "[workspace]\nmembers = [\"app\", \"corelib\", \"helper\"]\n",
+        )
+        .unwrap();
+        member(
+            &root,
+            "app",
+            "[dependencies]\ncorelib = {path = \"../corelib\"}\n",
+        );
+        member(
+            &root,
+            "corelib",
+            "[dev-dependencies]\nhelper = {path = \"../helper\"}\n",
+        );
+        member(&root, "helper", "");
+        let selected = select_members(&root, &["corelib".to_owned(), "app".to_owned()]).unwrap();
+        let mut selection = WorkspaceSelection::default();
+        for (dir, name) in selected {
+            let p = selection.load(&dir).unwrap();
+            let fresh = load_package(&dir, "main").unwrap();
+            assert_eq!(p.package, name);
+            assert_eq!(p.requires, fresh.requires);
+            assert_eq!(p.dev_requires, fresh.dev_requires);
+            assert_eq!(p.deps.len(), 1);
+            assert_eq!(
+                p.deps[0].name,
+                if name == "app" { "corelib" } else { "helper" }
+            );
+            assert_eq!(
+                p.packages().host_packages[1].identity,
+                fresh.packages().host_packages[1].identity
+            );
+        }
+        assert_eq!(selection.selections.get(), 1);
+    }
 }
 
 #[cfg(test)]
