@@ -1,4 +1,28 @@
-## Authenticated encryption over AES: AES-GCM.
+## Authenticated encryption with AES-GCM, and AES counter mode.
+##
+## [`Gcm`] encrypts and signs a message together: [`Gcm.seal`] returns the ciphertext
+## with a tag, and [`Gcm.open`] returns the message only when the tag is right, so a
+## changed or forged message is rejected. Use a fresh nonce for every message
+## under one key, and never repeat one: draw it with `rand.fill`. Associated
+## data is authenticated but not encrypted, for headers that must stay
+## readable. [`Ctr`] is plain counter mode, which hides content but does not
+## detect changes.
+##
+## # Examples
+##
+## ```hd
+## use std.crypto.aes.Aes
+## use std.crypto.cipher.{CipherError, Gcm}
+##
+## aes := Aes::new([for n in 0..16 => u8(n)]).unwrap()
+## gcm := Gcm::new(aes).unwrap()
+## nonce := [for _ in 0..12 => u8(1)]
+## sealed := gcm.seal(nonce.clone(), "secret".to_utf8(), [])
+## assert_equal(gcm.open(nonce.clone(), sealed.clone(), []).unwrap(), "secret".to_utf8())
+## let mut bad = sealed.clone()
+## bad[0] = bad[0] ^ 1
+## assert_equal(gcm.open(nonce, bad, []), .Err(CipherError.AuthenticationFailed))
+## ```
 
 # GHASH field arithmetic from BearSSL's ghash_ctmul: fixed carryless
 # products with holes for carries, then Karatsuba and polynomial reduction.
@@ -31,7 +55,9 @@ use std.crypto.aes.Aes
 
 type Field = (u32, u32, u32, u32)
 
-## An immutable block cipher writing into caller-provided storage.
+## A block cipher that [`Gcm`] and [`Ctr`] can run on; [`Aes`] is the one provided.
+##
+##
 pub trait Block:
     fn block_size(&self) -> usize
     fn encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void
@@ -43,7 +69,12 @@ impl Block for Aes:
     fn encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void:
         self.encrypt_block_into(bytes, offset)
 
-## A rejected GCM configuration, or a message that did not authenticate.
+## Why a GCM setup was rejected, or why a message did not authenticate.
+##
+## `AuthenticationFailed` means the message, its tag, the nonce, the key or the
+## associated data is wrong. Treat it as a forgery.
+##
+##
 @derive(Debug, Eq)
 @error
 pub enum CipherError:
@@ -56,7 +87,9 @@ pub enum CipherError:
     @error("GCM authentication failed")
     AuthenticationFailed
 
-## Galois/Counter Mode with a fixed nonce size and authentication tag size.
+## AES in Galois/Counter Mode: encryption with a built-in authentication tag.
+##
+##
 pub struct Gcm[B < Block]:
     block: B
     hash: Field
@@ -64,15 +97,42 @@ pub struct Gcm[B < Block]:
     tag_length: usize
 
 impl[B < Block] Gcm[B]:
-    ## Uses 12-byte nonces and 16-byte tags, as Go's NewGCM does.
+    ## Returns a GCM with the standard 12-byte nonce and 16-byte tag.
+    ##
+    ## # Errors
+    ##
+    ## Returns `InvalidBlockSize` when the cipher does not use 16-byte blocks.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.crypto.aes.Aes
+    ## use std.crypto.cipher.Gcm
+    ##
+    ## gcm := Gcm::new(Aes::new([for _ in 0..16 => u8(0)]).unwrap()).unwrap()
+    ## assert_equal(gcm.nonce_size(), 12)
+    ## assert_equal(gcm.overhead(), 16)
+    ## ```
     pub fn new(block: B) -> Result[Gcm[B], CipherError]:
         Gcm::[B].configured(block, 12, 16)
 
-    ## Uses the given positive nonce size and 16-byte tags.
+    ## Returns a GCM with a nonce of `size` bytes and a 16-byte tag.
+    ##
+    ## # Errors
+    ##
+    ## Returns `InvalidNonceSize` when `size` is zero.
+    ##
+    ##
     pub fn with_nonce_size(block: B, size: usize) -> Result[Gcm[B], CipherError]:
         Gcm::[B].configured(block, size, 16)
 
-    ## Uses 12-byte nonces and tags between 12 and 16 bytes.
+    ## Returns a GCM with a 12-byte nonce and a tag of `size` bytes, from 12 to 16.
+    ##
+    ## # Errors
+    ##
+    ## Returns `InvalidTagSize` outside that range.
+    ##
+    ##
     pub fn with_tag_size(block: B, size: usize) -> Result[Gcm[B], CipherError]:
         Gcm::[B].configured(block, 12, size)
 
@@ -95,15 +155,38 @@ impl[B < Block] Gcm[B]:
             },
         )
 
-    ## The nonce size selected at construction.
+    ## Returns the nonce length in bytes.
+    ##
+    ##
     pub fn nonce_size(&self) -> usize:
         self.nonce_length
 
-    ## The number of authentication bytes appended by seal.
+    ## Returns how many bytes [`Gcm.seal`] adds to the message: the tag length.
+    ##
+    ##
     pub fn overhead(&self) -> usize:
         self.tag_length
 
-    ## Encrypts plaintext and appends its authentication tag.
+    ## Encrypts `plaintext` and returns the ciphertext followed by its tag.
+    ##
+    ## `associated` is data that is authenticated but sent in the clear; pass
+    ## `[]` for none. The same nonce must never be used twice with one key.
+    ##
+    ## # Panics
+    ##
+    ## Panics when `nonce` is not the nonce size.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.crypto.aes.Aes
+    ## use std.crypto.cipher.Gcm
+    ##
+    ## gcm := Gcm::new(Aes::new([for _ in 0..16 => u8(7)]).unwrap()).unwrap()
+    ## nonce := [for _ in 0..12 => u8(2)]
+    ## sealed := gcm.seal(nonce, "hello".to_utf8(), "header".to_utf8())
+    ## assert_equal(sealed.len(), 5 + 16)
+    ## ```
     pub fn seal(&self, nonce: List[u8], plaintext: List[u8], associated: List[u8]) -> List[u8]:
         self.check_nonce(nonce.len())
         # SP 800-38D 5.2.1.1: at most 2^39-256 plaintext bits.
@@ -124,7 +207,28 @@ impl[B < Block] Gcm[B]:
             out[plaintext.len() + byte] = field_byte(tag, byte) ^ mask[byte]
         out
 
-    ## Authenticates before allocating or decrypting any plaintext.
+    ## Checks the tag and returns the decrypted message.
+    ##
+    ## Authentication is checked before any plaintext is produced. Pass the
+    ## same `nonce` and `associated` data used to seal.
+    ##
+    ## # Errors
+    ##
+    ## Returns `CipherError.AuthenticationFailed` when the message, tag, nonce
+    ## or associated data was changed, or the key is wrong.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.crypto.aes.Aes
+    ## use std.crypto.cipher.{CipherError, Gcm}
+    ##
+    ## gcm := Gcm::new(Aes::new([for _ in 0..16 => u8(7)]).unwrap()).unwrap()
+    ## nonce := [for _ in 0..12 => u8(2)]
+    ## sealed := gcm.seal(nonce.clone(), "hello".to_utf8(), "h".to_utf8())
+    ## assert_equal(gcm.open(nonce.clone(), sealed.clone(), "h".to_utf8()).unwrap(), "hello".to_utf8())
+    ## assert_equal(gcm.open(nonce, sealed, "x".to_utf8()), .Err(CipherError.AuthenticationFailed))
+    ## ```
     pub fn open(
         &self,
         nonce: List[u8],
@@ -158,7 +262,24 @@ impl[B < Block] Gcm[B]:
         if length != self.nonce_length:
             panic("GCM nonce has the wrong length")
 
-## Counter mode, retaining unused keystream bytes across calls.
+## AES counter mode: a stream cipher that XORs the data with a keystream.
+##
+## It hides content but does not detect changes; use [`Gcm`] unless a format
+## needs CTR. Encrypting and decrypting are the same operation.
+##
+## # Examples
+##
+## ```hd
+## use std.crypto.aes.Aes
+## use std.crypto.cipher.Ctr
+##
+## aes := Aes::new([for _ in 0..16 => u8(1)]).unwrap()
+## iv := [for _ in 0..16 => u8(0)]
+## encrypt := Ctr::new(aes, iv.clone())
+## cipher_text := encrypt.xor_key_stream("stream".to_utf8())
+## decrypt := Ctr::new(Aes::new([for _ in 0..16 => u8(1)]).unwrap(), iv)
+## assert_equal(decrypt.xor_key_stream(cipher_text), "stream".to_utf8())
+## ```
 pub struct Ctr[B < Block]:
     block: B
     counter: List[u8]
@@ -167,7 +288,13 @@ pub struct Ctr[B < Block]:
     width: usize
 
 impl[B < Block] Ctr[B]:
-    ## Starts with the given full-width big-endian counter.
+    ## Starts counter mode with a full-width big-endian counter `iv`.
+    ##
+    ## # Panics
+    ##
+    ## Panics when `iv` is not the cipher's block size.
+    ##
+    ##
     pub fn new(block: B, iv: List[u8]) -> *mut Ctr[B]:
         width := block.block_size()
         if width == 0 || iv.len() != width:
@@ -186,7 +313,11 @@ impl[B < Block] Ctr[B]:
             },
         )
 
-    ## XORs the next keystream bytes with input and advances the stream.
+    ## XORs `bytes` with the next keystream bytes and returns the result.
+    ##
+    ## The stream keeps its place between calls, so data can arrive in pieces.
+    ##
+    ##
     pub fn xor_key_stream(*mut self, bytes: List[u8]) -> List[u8]:
         let mut out: List[u8] = [for _ in 0..bytes.len() => u8(0)]
         let used = self.used

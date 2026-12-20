@@ -1,6 +1,39 @@
 # Module `std.http`
 
-HTTP: the host capability `Http`, `get!`, `Request`, `Response`, and the test provider `ScriptedHttp`.
+Send HTTP requests, handle HTTP requests, and test both without a network.
+
+Use [`get!`] for a quick fetch that treats a 4xx or 5xx answer as an error.
+Use [`Request`] when you need another method, a body, headers or cookies, and
+call `send!` on it. A [`Response`] gives the status, the headers and the body,
+read once as text, bytes or typed JSON. For a server, [`serve!`] runs a
+handler that takes a [`Request`] and returns a [`Response`]. For sockets, or
+protocols other than HTTP, use `std.net`.
+
+A function that sends a request declares `$ Http`. A program run by `hd`
+gets the real network, limited to the hosts the program was granted. In a
+test, install [`ScriptedHttp`], which answers from replies you queue and
+records each request. For a server, [`ScriptedServer`] feeds requests to your
+handler.
+
+Most programs need only [`get!`] to fetch a page, or `Request` with
+[`Request.send`] for other methods, and [`Response.text`] or [`Response.json`]
+to read the answer. Use [`serve!`] to handle requests.
+
+## Examples
+
+```hd
+use std.http.{Http, HttpError, Response, ScriptedHttp, get}
+
+fn page_title!(url: string) -> Result[string, HttpError] $ Http:
+    response := get!(url)?
+    .Ok(response.text()?.trim())
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/title", .Ok(Response::status(.Ok).set_text("Hello\n")))
+$.with(Http=http):
+    assert_equal(page_title!("https://example.com/title"), .Ok("Hello"))
+assert_equal(http.received().len(), 1)
+```
 
 <a id="Body"></a>
 ## `Body`
@@ -10,15 +43,39 @@ pub struct Body:
     # private fields omitted
 ```
 
-A shared read-once message body: whole bytes, or a stream read in chunks. Copying the value shares consumption.
+A message body: whole bytes, or a stream read in chunks.
+
+A body is read once. After `bytes`, `text`, `json`, `form` or [`Body.reader`] has
+taken it, a second read is `BodyError.Used`, and copies share that state. A
+body larger than the limit must be read in pieces with [`Body.reader`].
+
+### Examples
+
+```hd
+use std.http.{Body, BodyError}
+
+body := Body::from_bytes("hello".to_utf8())
+assert_equal(body.text(), .Ok("hello"))
+assert_equal(body.text(), .Err(BodyError.Used))
+```
 
 `impl Body`
 
 <h3 id="Body.from_bytes"><code>pub fn from_bytes(bytes: List[u8]) -&gt; Body</code></h3>
 
+Returns a body holding `bytes`.
+
+#### Examples
+
+```hd
+use std.http.Body
+
+assert_equal(Body::from_bytes([104, 105]).text(), .Ok("hi"))
+```
+
 <h3 id="Body.pipe"><code>pub fn pipe(capacity: usize = 16) -&gt; (BodySink, Body)</code></h3>
 
-A body whose bytes are what the returned sink writes, sent as they are written; each `write!` waits while `capacity` chunks are unread.
+A body whose bytes are what the returned sink writes, sent as they are written; each [`WireServer.write`] waits while `capacity` chunks are unread.
 
 <h3 id="Body.reader"><code>pub fn reader(&amp;self) -&gt; Result[BodyReader, BodyError]</code></h3>
 
@@ -26,11 +83,68 @@ Claims the body and reads it in chunks, with no size limit; any copy's later rea
 
 <h3 id="Body.bytes"><code>pub fn bytes(&amp;self) -&gt; Result[List[u8], BodyError]</code></h3>
 
+Reads the whole body as bytes and uses it up.
+
+#### Errors
+
+Returns `BodyError.Used` if it was already read, and
+`BodyError.TooLarge` when it is longer than the limit; read that with
+[`Body.reader`].
+
+#### Examples
+
+```hd
+use std.http.Body
+
+assert_equal(Body::from_bytes([1, 2, 3]).bytes(), .Ok([1, 2, 3]))
+```
+
 <h3 id="Body.text"><code>pub fn text(&amp;self) -&gt; Result[string, BodyError]</code></h3>
+
+Reads the whole body as UTF-8 text and uses it up.
+
+#### Errors
+
+#### Errors
+
+Returns `BodyError.Used` if it was already read, and an error when the
+bytes are not valid UTF-8 or the body is too large.
+
+#### Examples
+
+```hd
+use std.http.Body
+
+assert_equal(Body::from_bytes("caf\u{e9}".to_utf8()).text(), .Ok("caf\u{e9}"))
+```
 
 <h3 id="Body.json"><code>pub fn json[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
 
+Reads the body as JSON into a `T` and uses it up.
+
+Name the type: `body.json::[List[i32]]()`. For your own structs, derive
+[`Deserialize`].
+
+#### Errors
+
+Returns `BodyError.Json` when the text is not valid JSON for `T`.
+
+#### Examples
+
+```hd
+use std.http.Body
+
+body := Body::from_bytes("[1, 2, 3]".to_utf8())
+assert_equal(body.json::[List[i32]](), .Ok([1, 2, 3]))
+```
+
 <h3 id="Body.form"><code>pub fn form[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
+
+Reads the body as `application/x-www-form-urlencoded` data into a `T` and uses it up.
+
+#### Errors
+
+Returns `BodyError.Form` when the text does not fit `T`.
 
 <a id="BodySink"></a>
 ## `BodySink`
@@ -40,13 +154,13 @@ pub struct BodySink:
     # private fields omitted
 ```
 
-The writing end of a pipe body. Each `write!` waits while `capacity` chunks are unread, so a slow client slows the writer.
+The writing end of a pipe body. Each [`WireServer.write`] waits while `capacity` chunks are unread, so a slow client slows the writer.
 
 `impl BodySink`
 
 <h3 id="BodySink.close"><code>pub fn close(&amp;mut self) -&gt; void</code></h3>
 
-Ends the body. A pipe body in a response also ends when every `wait_until` work of its request has ended.
+Ends the body. A pipe body in a response also ends when every [`RequestInfo.wait_until`] work of its request has ended.
 
 <a id="BodyReader"></a>
 ## `BodyReader`
@@ -66,11 +180,39 @@ pub struct Headers:
     # private fields omitted
 ```
 
-Ordered header pairs. Repeated names retain their individual values.
+Ordered header pairs.
+
+A repeated name keeps each of its values.
+
+Use [`Headers.set`] to replace a header and [`get`] to read one. [`get`] joins repeated
+values with a comma, except `Set-Cookie`, whose first line is returned.
+Names compare without regard to letter case.
+
+### Examples
+
+```hd
+use std.http.{HeaderName, Headers}
+
+let mut headers = Headers::new()
+headers.set(.ContentType, "text/plain")
+assert_equal(headers.get(.ContentType), .Some("text/plain"))
+headers.remove(.ContentType)
+assert_equal(headers.get(.ContentType), .None)
+```
 
 `impl Headers`
 
 <h3 id="Headers.new"><code>pub fn new() -&gt; Headers</code></h3>
+
+Returns an empty set of headers.
+
+#### Examples
+
+```hd
+use std.http.Headers
+
+assert(Headers::new().entries().is_empty())
+```
 
 <h3 id="Headers.get"><code>pub fn get(&amp;self, name: HeaderName) -&gt; string?</code></h3>
 
@@ -82,7 +224,33 @@ Replaces all values for this name. Wire validation happens at send.
 
 <h3 id="Headers.remove"><code>pub fn remove(&amp;mut self, name: HeaderName) -&gt; void</code></h3>
 
+Removes every value of `name`.
+
+#### Examples
+
+```hd
+use std.http.Headers
+
+let mut headers = Headers::new()
+headers.set(.Accept, "*/*")
+headers.remove(.Accept)
+assert_equal(headers.get(.Accept), .None)
+```
+
 <h3 id="Headers.entries"><code>pub fn entries(&amp;self) -&gt; List[(HeaderName, string)]</code></h3>
+
+Returns every name and value in order, with repeated names as separate
+pairs.
+
+#### Examples
+
+```hd
+use std.http.Headers
+
+let mut headers = Headers::new()
+headers.set(.Accept, "*/*")
+assert_equal(headers.entries().len(), 1)
+```
 
 <h3 id="Headers.request_cookie"><code>pub fn request_cookie(&amp;self, name: string) -&gt; string?</code></h3>
 
@@ -131,6 +299,20 @@ Ordered buffered multipart/form-data parts.
 
 <h3 id="Multipart.new"><code>pub fn new() -&gt; Multipart</code></h3>
 
+Returns an empty multipart form.
+
+Add text fields with [`Multipart.text`] and files with [`Multipart.file`], then attach it to a
+request with [`Request.set_multipart`].
+
+#### Examples
+
+```hd
+use std.http.Multipart
+
+form := Multipart::new().text("name", "Ada")
+assert_equal(form.parts.len(), 1)
+```
+
 <h3 id="Multipart.add"><code>pub fn add(mut self, part: MultipartPart) -&gt; Multipart</code></h3>
 
 Adds an arbitrary part without changing its headers or body.
@@ -171,6 +353,19 @@ A response cookie. Outgoing defaults are secure; parsed defaults reflect the wir
 
 <h3 id="Cookie.expired"><code>pub fn expired(name: string) -&gt; Cookie</code></h3>
 
+Returns a cookie that tells a client to delete the cookie called `name`.
+
+Send it in a response to log a user out.
+
+#### Examples
+
+```hd
+use std.http.{Cookie, Response}
+
+response := Response::status(.Ok).set_cookie(Cookie::expired("session"))
+assert_equal(response.cookies().len(), 1)
+```
+
 <a id="Request"></a>
 ## `Request`
 
@@ -182,23 +377,132 @@ pub struct Request:
     pub body: Body = Body::empty()
 ```
 
-A request used for both incoming and outgoing messages.
+An HTTP request, both one you send and one a server receives.
+
+Build one with `Request::get` or `Request::post`, then chain setters:
+`set_header`, `set_json`, `set_text`, [`Request.set_form`], [`Request.set_query_as`] and
+`set_cookie`. Each takes the request and returns it, so calls chain. `send!`
+sends it and returns the [`Response`] whatever its status. A server handler
+reads a received one with `text`, `json`, `header`, [`Request.cookie`] and [`Request.query_as`].
+The body is read once.
+
+### Examples
+
+```hd
+use std.http.{Http, HttpError, Request, Response, ScriptedHttp}
+use std.url.Url
+
+fn create_user!(name: string) -> Result[u16, HttpError] $ Http:
+    url := Url::parse("https://example.com/users")?
+    response := Request::post(url).set_json([name]).set_header(.Accept, "application/json").send!()?
+    .Ok(response.status.code())
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/users", .Ok(Response::status(.Created)))
+$.with(Http=http):
+    assert_equal(create_user!("ada"), .Ok(201))
+sent := http.received()
+assert_equal(sent[0].header(.Accept), .Some("application/json"))
+```
 
 `impl Request`
 
 <h3 id="Request.new"><code>pub fn new(method: Method, url: Url) -&gt; Request</code></h3>
 
+Returns a request with `method` and `url`, no headers and an empty body.
+
+#### Examples
+
+```hd
+use std.http.{Method, Request}
+use std.url.Url
+
+request := Request::new(.Put, Url::parse("https://example.com/a").unwrap())
+assert_equal(request.method, Method.Put)
+```
+
 <h3 id="Request.get"><code>pub fn get(url: Url) -&gt; Request</code></h3>
+
+Returns a GET request for `url`.
+
+#### Examples
+
+```hd
+use std.http.{Method, Request}
+use std.url.Url
+
+request := Request::get(Url::parse("https://example.com/").unwrap())
+assert_equal(request.method, Method.Get)
+```
 
 <h3 id="Request.post"><code>pub fn post(url: Url) -&gt; Request</code></h3>
 
+Returns a POST request for `url`.
+
+Add a body with [`Request.set_json`], [`Request.set_text`] or [`Request.set_form`].
+
+#### Examples
+
+```hd
+use std.http.{Method, Request}
+use std.url.Url
+
+request := Request::post(Url::parse("https://example.com/").unwrap())
+assert_equal(request.method, Method.Post)
+```
+
 <h3 id="Request.set_json"><code>pub fn set_json[T &lt; Serialize](mut self, value: T) -&gt; Request</code></h3>
+
+Sets the body to `value` as JSON and the content type to
+`application/json`.
+
+For your own structs, derive [`Serialize`]. Lists, maps and numbers work
+as they are.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::post(Url::parse("https://example.com/").unwrap()).set_json([1, 2])
+assert_equal(request.header(.ContentType), .Some("application/json"))
+assert_equal(request.text(), .Ok("[1,2]"))
+```
 
 <h3 id="Request.set_text"><code>pub fn set_text(mut self, text: string) -&gt; Request</code></h3>
 
+Sets the body to `text`.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::post(Url::parse("https://example.com/").unwrap()).set_text("hello")
+assert_equal(request.text(), .Ok("hello"))
+```
+
 <h3 id="Request.set_bytes"><code>pub fn set_bytes(mut self, bytes: List[u8]) -&gt; Request</code></h3>
 
+Sets the body to raw `bytes`.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::post(Url::parse("https://example.com/").unwrap()).set_bytes([1, 2, 3])
+assert_equal(request.bytes(), .Ok([1, 2, 3]))
+```
+
 <h3 id="Request.set_form"><code>pub fn set_form[T &lt; Serialize](mut self, value: T) -&gt; Request</code></h3>
+
+Sets the body to `value` as form data and the content type to `application/x-www-form-urlencoded`.
+
+Use a struct that derives [`Serialize`]; its fields become the form pairs.
 
 <h3 id="Request.set_multipart"><code>pub fn set_multipart(mut self, form: Multipart) -&gt; Result[Request, MultipartError]</code></h3>
 
@@ -206,17 +510,105 @@ Encodes ordered multipart parts once, replacing this request's body and Content-
 
 <h3 id="Request.set_query_as"><code>pub fn set_query_as[T &lt; Serialize](mut self, value: T) -&gt; Request</code></h3>
 
+Sets the query string of the URL from `value`, such as a map.
+
+Use a struct that derives [`Serialize`]; its fields become the query pairs.
+
 <h3 id="Request.set_header"><code>pub fn set_header(mut self, name: HeaderName, value: string) -&gt; Request</code></h3>
+
+Sets a header, replacing earlier values of the same name.
+
+The name and value are checked when the request is sent.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::get(Url::parse("https://example.com/").unwrap()).set_header(.Accept, "text/html")
+assert_equal(request.header(.Accept), .Some("text/html"))
+```
 
 <h3 id="Request.set_cookie"><code>pub fn set_cookie(mut self, name: string, value: string) -&gt; Request</code></h3>
 
+Adds a cookie to the request's [`Cookie`] header, replacing one with the
+same name.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::get(Url::parse("https://example.com/").unwrap()).set_cookie("session", "abc")
+assert_equal(request.cookie("session"), .Some("abc"))
+```
+
 <h3 id="Request.json"><code>pub fn json[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
+
+Reads the request body as JSON into a `T`, using it up.
+
+Use it in a server handler. See [`Body.json`].
+
+#### Errors
+
+Returns a [`BodyError`] when the body is used, too large or not valid JSON
+for `T`.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::post(Url::parse("https://example.com/").unwrap()).set_text("[1,2]")
+assert_equal(request.json::[List[i32]](), .Ok([1, 2]))
+```
 
 <h3 id="Request.text"><code>pub fn text(&amp;self) -&gt; Result[string, BodyError]</code></h3>
 
+Reads the request body as text, using it up.
+
+#### Errors
+
+Returns a [`BodyError`] when the body is used, too large or not UTF-8.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::post(Url::parse("https://example.com/").unwrap()).set_text("hi")
+assert_equal(request.text(), .Ok("hi"))
+```
+
 <h3 id="Request.bytes"><code>pub fn bytes(&amp;self) -&gt; Result[List[u8], BodyError]</code></h3>
 
+Reads the request body as bytes, using it up.
+
+#### Errors
+
+Returns a [`BodyError`] when the body is used or too large.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::post(Url::parse("https://example.com/").unwrap()).set_bytes([7])
+assert_equal(request.bytes(), .Ok([7]))
+```
+
 <h3 id="Request.form"><code>pub fn form[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
+
+Reads the request body as form data into a `T`, using it up.
+
+#### Errors
+
+Returns a [`BodyError`] when the body is used or does not fit `T`.
 
 <h3 id="Request.multipart"><code>pub fn multipart(&amp;self) -&gt; Result[Multipart, MultipartError]</code></h3>
 
@@ -224,11 +616,74 @@ Claims this request body and parses its multipart/form-data parts.
 
 <h3 id="Request.query_as"><code>pub fn query_as[T &lt; Deserialize](&amp;self) -&gt; Result[T, FormError]</code></h3>
 
+Reads the URL's query string into a `T`.
+
+#### Errors
+
+Returns a [`FormError`] when the query does not fit `T`.
+
+Use a struct that derives [`Deserialize`]; its fields are read from the query pairs.
+
 <h3 id="Request.header"><code>pub fn header(&amp;self, name: HeaderName) -&gt; string?</code></h3>
+
+Returns the value of a header, or `.None` when it is not set.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::get(Url::parse("https://example.com/").unwrap()).set_header(.Accept, "*/*")
+assert_equal(request.header(.Accept), .Some("*/*"))
+assert_equal(request.header(.Authorization), .None)
+```
 
 <h3 id="Request.cookie"><code>pub fn cookie(&amp;self, name: string) -&gt; string?</code></h3>
 
+Returns the value of the request cookie called `name`, or `.None`.
+
+#### Examples
+
+```hd
+use std.http.Request
+use std.url.Url
+
+request := Request::get(Url::parse("https://example.com/").unwrap()).set_cookie("a", "1")
+assert_equal(request.cookie("a"), .Some("1"))
+assert_equal(request.cookie("b"), .None)
+```
+
 <h3 id="Request.send"><code>pub fn send!(&amp;self, redirects: usize = 10) -&gt; Result[Response, HttpError] $ Http</code></h3>
+
+Sends the request and returns the response, whatever its status.
+
+It follows up to `redirects` redirects, ten by default. A 404 or 500
+answer is still `.Ok`: check [`Response.status`], or call [`Response.ok`] to turn it
+into an error. Use [`get!`] for the common case that wants that check.
+To keep cookies between calls, send through a [`Client`].
+
+#### Errors
+
+Returns an [`HttpError`] when the request cannot be made: a host that is
+not granted, a name that does not resolve, a connection or TLS failure,
+a timeout or too many redirects.
+
+#### Examples
+
+```hd
+use std.http.{Http, HttpError, Request, Response, ScriptedHttp}
+use std.url.Url
+
+fn status_of!(url: string) -> Result[u16, HttpError] $ Http:
+    response := Request::get(Url::parse(url)?).send!()?
+    .Ok(response.status.code())
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/missing", .Ok(Response::status(.NotFound)))
+$.with(Http=http):
+    assert_equal(status_of!("https://example.com/missing"), .Ok(404))
+```
 
 <a id="CookieJar"></a>
 ## `CookieJar`
@@ -244,11 +699,78 @@ Plain cookie data; time is supplied explicitly rather than read implicitly.
 
 <h3 id="CookieJar.new"><code>pub fn new() -&gt; CookieJar</code></h3>
 
+Returns an empty cookie jar.
+
+#### Examples
+
+```hd
+use std.http.CookieJar
+use std.time.Timestamp
+use std.url.Url
+
+jar := CookieJar::new()
+assert(jar.cookies_for(&Url::parse("https://example.com/").unwrap(), Timestamp::from_unix_milliseconds(0)).is_empty())
+```
+
 <h3 id="CookieJar.cookies_for"><code>pub fn cookies_for(&amp;self, url: &amp;Url, now: Timestamp) -&gt; List[(string, string)]</code></h3>
+
+Returns the name and value of each stored cookie that applies to `url`
+at `now`.
+
+Cookies past their expiry, and those for other hosts or paths, are left
+out.
+
+#### Examples
+
+```hd
+use std.http.{CookieJar, Cookie, Response}
+use std.time.Timestamp
+use std.url.Url
+
+url := Url::parse("https://example.com/").unwrap()
+now := Timestamp::from_unix_milliseconds(0)
+let mut jar = CookieJar::new()
+response := Response::status(.Ok).set_cookie(Cookie { name: "a", value: "1" })
+jar.store(&url, &response, now)
+assert_equal(jar.cookies_for(&url, now), [("a", "1")])
+```
 
 <h3 id="CookieJar.store"><code>pub fn store(&amp;mut self, url: &amp;Url, response: &amp;Response, now: Timestamp) -&gt; void</code></h3>
 
+Stores the cookies a response sets, as seen from `url` at `now`.
+
+A [`Client`] calls it for you. Call it yourself only when you manage the
+jar.
+
+#### Examples
+
+```hd
+use std.http.{CookieJar, Cookie, Response}
+use std.time.Timestamp
+use std.url.Url
+
+url := Url::parse("https://example.com/").unwrap()
+now := Timestamp::from_unix_milliseconds(0)
+let mut jar = CookieJar::new()
+jar.store(&url, &Response::status(.Ok).set_cookie(Cookie { name: "k", value: "v" }), now)
+assert_equal(jar.cookies_for(&url, now).len(), 1)
+```
+
 <h3 id="CookieJar.clear_expired"><code>pub fn clear_expired(&amp;mut self, now: Timestamp) -&gt; void</code></h3>
+
+Drops the cookies whose expiry is at or before `now`.
+
+#### Examples
+
+```hd
+use std.http.CookieJar
+use std.time.Timestamp
+use std.url.Url
+
+let mut jar = CookieJar::new()
+jar.clear_expired(Timestamp::from_unix_milliseconds(0))
+assert(jar.cookies_for(&Url::parse("https://example.com/").unwrap(), Timestamp::from_unix_milliseconds(0)).is_empty())
+```
 
 <a id="Client"></a>
 ## `Client`
@@ -258,19 +780,103 @@ pub struct Client:
     pub jar: CookieJar = CookieJar::new()
 ```
 
-Sends through Http with one serializable jar and one Clock read per send.
+Sends requests and keeps the cookies the servers set.
+
+Use it for a conversation that depends on cookies, such as logging in and
+then fetching a page. `send!` adds the stored cookies to each request and
+stores the ones in each response, including across redirects. Without
+cookies, use [`Request.send`]. The jar can be saved and restored, since it is
+plain data.
+
+### Examples
+
+```hd
+use std.http.{Client, Cookie, Http, HttpError, Request, Response, ScriptedHttp}
+use std.time.{Clock, ManualClock, Timestamp}
+use std.url.Url
+
+fn login_then_fetch!() -> Result[string, HttpError] $ Http + Clock:
+    let mut client = Client::new()
+    login := Request::post(Url::parse("https://example.com/login")?)
+    client.send!(&login)?
+    page := Request::get(Url::parse("https://example.com/me")?)
+    .Ok(client.send!(&page)?.text()?)
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/login", .Ok(Response::status(.Ok).set_cookie(Cookie { name: "sid", value: "7" })))
+http.reply("https://example.com/me", .Ok(Response::status(.Ok).set_text("hi")))
+clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+$.with(Http=http, Clock=clock):
+    assert_equal(login_then_fetch!(), .Ok("hi"))
+assert_equal(http.received()[1].cookie("sid"), .Some("7"))
+```
 
 `impl Client`
 
 <h3 id="Client.new"><code>pub fn new() -&gt; Client</code></h3>
 
+Returns a client with an empty cookie jar.
+
+#### Examples
+
+```hd
+use std.http.Client
+use std.time.Timestamp
+use std.url.Url
+
+client := Client::new()
+assert(client.jar.cookies_for(&Url::parse("https://example.com/").unwrap(), Timestamp::from_unix_milliseconds(0)).is_empty())
+```
+
 <h3 id="Client.with_jar"><code>pub fn with_jar(jar: CookieJar) -&gt; Client</code></h3>
+
+Returns a client that starts with `jar`, such as one saved from an
+earlier session.
+
+#### Examples
+
+```hd
+use std.http.{Client, CookieJar}
+use std.time.Timestamp
+use std.url.Url
+
+client := Client::with_jar(CookieJar::new())
+assert(client.jar.cookies_for(&Url::parse("https://example.com/").unwrap(), Timestamp::from_unix_milliseconds(0)).is_empty())
+```
 
 <h3 id="Client.send"><code>pub fn send!(
     &amp;mut self,
     request: &amp;Request,
     redirects: usize = 10,
 ) -&gt; Result[Response, HttpError] $ Http + Clock</code></h3>
+
+Sends `request` with the jar's cookies and stores the cookies in the
+response.
+
+Redirects are followed, up to `redirects`, and cookies from each hop are
+kept. Cookies and the `Authorization` header are not sent to a different
+host after a redirect. The jar is read at the time the clock reports.
+
+#### Errors
+
+Returns an [`HttpError`] when the request cannot be made, as
+[`Request.send`] does.
+
+#### Examples
+
+```hd
+use std.http.{Client, Http, Request, Response, ScriptedHttp}
+use std.time.{Clock, ManualClock, Timestamp}
+use std.url.Url
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/", .Ok(Response::status(.Ok).set_text("hi")))
+clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+let mut client = Client::new()
+$.with(Http=http, Clock=clock):
+    request := Request::get(Url::parse("https://example.com/").unwrap())
+    assert_equal(client.send!(&request).unwrap().text(), .Ok("hi"))
+```
 
 <a id="Response"></a>
 ## `Response`
@@ -283,33 +889,212 @@ pub struct Response:
     pub url: Url? = .None
 ```
 
-A response used for both incoming and outgoing messages.
+An HTTP response, both one you receive and one a server handler returns.
+
+Read one with [`Response.status`], `header`, `text`, `json` and `bytes`; the body is
+read once. Build one in a handler or a test with `Response::status`, then
+chain `set_json`, `set_text`, `set_header` and `set_cookie`. [`Response.ok`] turns a
+4xx or 5xx status into an error.
+
+### Examples
+
+```hd
+use std.http.Response
+
+response := Response::status(.Created).set_json(["a", "b"]).set_header(.Vary, "accept")
+assert_equal(response.status.code(), 201)
+assert_equal(response.header(.ContentType), .Some("application/json"))
+assert_equal(response.json::[List[string]](), .Ok(["a", "b"]))
+```
 
 `impl Response`
 
 <h3 id="Response.status"><code>pub fn status(code: HttpStatus) -&gt; Response</code></h3>
 
+Returns a response with `code`, no headers and an empty body.
+
+#### Examples
+
+```hd
+use std.http.Response
+
+assert_equal(Response::status(.NotFound).status.code(), 404)
+```
+
 <h3 id="Response.set_json"><code>pub fn set_json[T &lt; Serialize](mut self, value: T) -&gt; Response</code></h3>
+
+Sets the body to `value` as JSON and the content type to
+`application/json`.
+
+#### Examples
+
+```hd
+use std.http.Response
+
+response := Response::status(.Ok).set_json([1, 2])
+assert_equal(response.text(), .Ok("[1,2]"))
+```
 
 <h3 id="Response.set_text"><code>pub fn set_text(mut self, text: string) -&gt; Response</code></h3>
 
+Sets the body to `text`.
+
+#### Examples
+
+```hd
+use std.http.Response
+
+assert_equal(Response::status(.Ok).set_text("hi").text(), .Ok("hi"))
+```
+
 <h3 id="Response.set_bytes"><code>pub fn set_bytes(mut self, bytes: List[u8]) -&gt; Response</code></h3>
+
+Sets the body to raw `bytes`.
+
+#### Examples
+
+```hd
+use std.http.Response
+
+assert_equal(Response::status(.Ok).set_bytes([1, 2]).bytes(), .Ok([1, 2]))
+```
 
 <h3 id="Response.set_header"><code>pub fn set_header(mut self, name: HeaderName, value: string) -&gt; Response</code></h3>
 
+Sets a header, replacing earlier values of the same name.
+
+#### Examples
+
+```hd
+use std.http.Response
+
+response := Response::status(.Ok).set_header(.CacheControl, "no-store")
+assert_equal(response.header(.CacheControl), .Some("no-store"))
+```
+
 <h3 id="Response.set_cookie"><code>pub fn set_cookie(mut self, cookie: Cookie) -&gt; Response</code></h3>
+
+Adds a `Set-Cookie` header for `cookie`, replacing one with the same
+name.
+
+A [`Cookie`] is secure and `HttpOnly` by default.
+
+#### Examples
+
+```hd
+use std.http.{Cookie, Response}
+
+response := Response::status(.Ok).set_cookie(Cookie { name: "sid", value: "1" })
+assert_equal(response.cookies()[0].name, "sid")
+```
 
 <h3 id="Response.json"><code>pub fn json[T &lt; Deserialize](&amp;self) -&gt; Result[T, BodyError]</code></h3>
 
+Reads the response body as JSON into a `T`, using it up.
+
+Name the type: `response.json::[Repo]()`. For your own structs, derive
+[`Deserialize`].
+
+#### Errors
+
+Returns a [`BodyError`] when the body is used, too large or not valid JSON
+for `T`.
+
+#### Examples
+
+```hd
+use std.http.Response
+
+response := Response::status(.Ok).set_text("[1, 2]")
+assert_equal(response.json::[List[i32]](), .Ok([1, 2]))
+```
+
 <h3 id="Response.text"><code>pub fn text(&amp;self) -&gt; Result[string, BodyError]</code></h3>
+
+Reads the response body as text, using it up.
+
+#### Errors
+
+Returns a [`BodyError`] when the body is used, too large or not UTF-8.
+
+#### Examples
+
+```hd
+use std.http.{BodyError, Response}
+
+response := Response::status(.Ok).set_text("hi")
+assert_equal(response.text(), .Ok("hi"))
+assert_equal(response.text(), .Err(BodyError.Used))
+```
 
 <h3 id="Response.bytes"><code>pub fn bytes(&amp;self) -&gt; Result[List[u8], BodyError]</code></h3>
 
+Reads the response body as bytes, using it up.
+
+#### Errors
+
+Returns a [`BodyError`] when the body is used or too large.
+
+#### Examples
+
+```hd
+use std.http.Response
+
+assert_equal(Response::status(.Ok).set_bytes([9]).bytes(), .Ok([9]))
+```
+
 <h3 id="Response.header"><code>pub fn header(&amp;self, name: HeaderName) -&gt; string?</code></h3>
+
+Returns the value of a header, or `.None` when it is not set.
+
+#### Examples
+
+```hd
+use std.http.Response
+
+response := Response::status(.Ok).set_header(.ETag, "\"v1\"")
+assert_equal(response.header(.ETag), .Some("\"v1\""))
+```
 
 <h3 id="Response.cookies"><code>pub fn cookies(&amp;self) -&gt; List[Cookie]</code></h3>
 
+Returns the cookies the response sets, one per `Set-Cookie` line.
+
+#### Examples
+
+```hd
+use std.http.{Cookie, Response}
+
+response := Response::status(.Ok).set_cookie(Cookie { name: "a", value: "1" })
+assert_equal(response.cookies().len(), 1)
+```
+
 <h3 id="Response.ok"><code>pub fn ok(&amp;self) -&gt; Result[Response, HttpError]</code></h3>
+
+Returns the response when its status is below 400, or an error that
+holds it.
+
+Use it after [`Request.send`] when a 4xx or 5xx answer should fail the
+call. [`get!`] does this for you.
+
+#### Errors
+
+The response, with its body, is inside the error.
+
+#### Errors
+
+Returns `.Err(.Status(response))` for a 400 to 599 status.
+
+#### Examples
+
+```hd
+use std.http.{HttpError, Response}
+
+assert(Response::status(.Ok).ok().is_ok())
+assert(match Response::status(.NotFound).ok():
+    .Err(.Status(response)) => response.status.code() == 404
+    _ => false)
+```
 
 <a id="DnsResolver"></a>
 ## `DnsResolver`
@@ -364,21 +1149,79 @@ pub struct ScriptedHttp:
     # private fields omitted
 ```
 
-A deterministic Http provider with queued replies and a log of received requests.
+The test [`Http`] provider: it answers from queued replies and records every
+request.
+
+Install it with `$.with(Http=http)`. Queue an answer for a URL with [`ScriptedHttp.reply`];
+each request for that URL takes the next one. A URL with no reply is an
+error. Read back what your code sent with [`ScriptedHttp.received`].
+
+### Examples
+
+```hd
+use std.http.{Http, Response, ScriptedHttp, get}
+
+fn fetch!() -> string $ Http:
+    get!("https://example.com/a").unwrap().text().unwrap()
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/a", .Ok(Response::status(.Ok).set_text("one")))
+$.with(Http=http):
+    assert_equal(fetch!(), "one")
+assert_equal(http.received().len(), 1)
+```
 
 `impl ScriptedHttp`
 
 <h3 id="ScriptedHttp.new"><code>pub fn new() -&gt; *mut ScriptedHttp</code></h3>
 
-Returns a new provider with no replies or received requests.
+Returns a provider with no replies and no recorded requests.
+
+#### Examples
+
+```hd
+use std.http.ScriptedHttp
+
+http := ScriptedHttp::new()
+assert(http.received().is_empty())
+```
 
 <h3 id="ScriptedHttp.reply"><code>pub fn reply(&amp;mut self, url: string, result: Result[Response, HttpError]) -&gt; void</code></h3>
 
-Appends a result to this URL's reply queue.
+Queues a result as the next answer for `url`.
+
+Queue an `.Err(..)` to test how your code handles a failure.
+
+#### Examples
+
+```hd
+use std.http.{HttpError, Response, ScriptedHttp, Http, get}
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/a", .Ok(Response::status(.Ok).set_text("ok")))
+http.reply("https://example.com/a", .Err(HttpError.Timeout))
+$.with(Http=http):
+    assert(get!("https://example.com/a").is_ok())
+    assert(get!("https://example.com/a").is_err())
+```
 
 <h3 id="ScriptedHttp.received"><code>pub fn received(&amp;self) -&gt; List[Request]</code></h3>
 
-The received requests in order, including requests without a reply.
+Returns the requests received so far, in order, including ones that had
+no reply.
+
+#### Examples
+
+```hd
+use std.http.{Http, Response, ScriptedHttp, get}
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/", .Ok(Response::status(.Ok)))
+$.with(Http=http):
+    _ := get!("https://example.com/")
+seen := http.received()
+assert_equal(seen[0].url.to_string(), "https://example.com/")
+```
 
 <a id="WireIdentity"></a>
 ## `WireIdentity`
@@ -475,7 +1318,7 @@ How long a cancelled handler's cleanup may run before it is abandoned.
 pub after: Duration = 30s
 ```
 
-How long `wait_until` work may run after the response ends.
+How long [`RequestInfo.wait_until`] work may run after the response ends.
 
 <a id="ServerLimits.drain"></a>
 ### `ServerLimits.drain`
@@ -562,7 +1405,7 @@ pub struct WireIncoming:
     pub scoped: bool = false
 ```
 
-An admitted request in wire form. `request.body` holds the bytes read so far; `more` says further bytes wait behind `read!`.
+An admitted request in wire form. `request.body` holds the bytes read so far; `more` says further bytes wait behind [`WireServer.read`].
 
 <a id="WireIncoming.scoped"></a>
 ### `WireIncoming.scoped`
@@ -571,7 +1414,7 @@ An admitted request in wire form. `request.body` holds the bytes read so far; `m
 pub scoped: bool = false
 ```
 
-The host binds request-scoped `client`, `clock` and `console` handles.
+The host binds request-scoped [`WireServer.client`], `clock` and [`WireServer.console`] handles.
 
 <a id="ScriptedServer"></a>
 ## `ScriptedServer`
@@ -581,29 +1424,128 @@ pub struct ScriptedServer:
     # private fields omitted
 ```
 
-The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
+The test [`HttpServer`]: it admits queued requests in order and records each
+response.
+
+Queue requests with `send`, run [`serve!`] with your handler under
+`$.with(HttpServer=server)`, then read the answers with [`ScriptedServer.responses`].
+[`serve!`] returns once the queue is empty and no request is in progress. Use
+[`ScriptedServer.stop`] to test a graceful shutdown.
+
+### Examples
+
+```hd
+use std.http.{HttpServer, Request, Response, ScriptedServer, serve}
+use std.url.Url
+
+fn handle!(request: Request) -> Response:
+    Response::status(.NotFound)
+
+server := ScriptedServer::new()
+server.send(Request::get(Url::parse("http://localhost/x").unwrap()))
+$.with(HttpServer=server):
+    serve!(handle).unwrap()
+assert_equal(server.responses()[0].status.code(), 404)
+```
 
 `impl ScriptedServer`
 
 <h3 id="ScriptedServer.new"><code>pub fn new() -&gt; *mut ScriptedServer</code></h3>
 
-A fake server whose limits run on a new `ManualClock` that starts at the Unix epoch.
+Returns a server whose clock is a new [`ManualClock`] starting at the Unix
+epoch.
+
+#### Examples
+
+```hd
+use std.http.ScriptedServer
+
+server := ScriptedServer::new()
+assert(server.responses().is_empty())
+```
 
 <h3 id="ScriptedServer.with_clock"><code>pub fn with_clock(clock: *mut dyn Clock) -&gt; *mut ScriptedServer</code></h3>
 
-A fake server whose limits run on `clock`; a test shares the clock it gives its handlers.
+Returns a server that times deadlines with `clock`.
+
+Pass the clock your handlers use, so a test controls both.
+
+#### Examples
+
+```hd
+use std.http.ScriptedServer
+use std.time.{ManualClock, Timestamp}
+
+clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+server := ScriptedServer::with_clock(clock)
+assert(server.responses().is_empty())
+```
 
 <h3 id="ScriptedServer.send"><code>pub fn send(&amp;mut self, request: Request, client_address: string? = .None) -&gt; void</code></h3>
 
-Sends one request, as if it came from `client_address`. Before `serve!` it waits in the queue; while serving, it gets 503 with `Retry-After: 1` when `concurrency` requests are admitted and unfinished, or a stop has begun.
+Queues a request, as if it came from `client_address`.
+
+Before [`serve!`] it waits in the queue. While serving, it gets a 503
+answer when `concurrency` requests are already in progress or a stop has
+begun.
+
+#### Examples
+
+```hd
+use std.http.{HttpServer, Request, Response, ScriptedServer, serve}
+use std.url.Url
+
+fn handle!(request: Request) -> Response:
+    Response::status(.Ok).set_text(request.url.path)
+
+server := ScriptedServer::new()
+server.send(Request::get(Url::parse("http://localhost/a").unwrap()))
+server.send(Request::get(Url::parse("http://localhost/b").unwrap()))
+$.with(HttpServer=server):
+    serve!(handle).unwrap()
+responses := server.responses()
+assert_equal(responses[0].text(), .Ok("/a"))
+assert_equal(responses[1].text(), .Ok("/b"))
+```
 
 <h3 id="ScriptedServer.stop"><code>pub fn stop(&amp;mut self) -&gt; void</code></h3>
 
-Begins a graceful stop, as SIGTERM does: `accept!` returns `.None`, queued requests get 503, and requests still in progress after `limits.drain` are cancelled with `Stopping`.
+Starts a graceful stop, as a termination signal would.
+
+New requests get a 503 answer, and requests in progress get
+`limits.drain` to finish before they are cancelled.
+
+#### Examples
+
+```hd
+use std.http.{HttpServer, Request, Response, ScriptedServer, serve}
+use std.url.Url
+
+fn handle!(request: Request) -> Response:
+    Response::status(.Ok)
+
+server := ScriptedServer::new()
+server.send(Request::get(Url::parse("http://localhost/").unwrap()))
+server.stop()
+$.with(HttpServer=server):
+    serve!(handle).unwrap()
+assert_equal(server.responses()[0].status.code(), 503)
+```
 
 <h3 id="ScriptedServer.responses"><code>pub fn responses(&amp;self) -&gt; List[Response]</code></h3>
 
-The responses, in the order of the requests, each with a fresh body; a request with no response yet has none.
+Returns the responses in the order of the requests, each with its whole
+body.
+
+A request with no response yet has none.
+
+#### Examples
+
+```hd
+use std.http.ScriptedServer
+
+assert(ScriptedServer::new().responses().is_empty())
+```
 
 <a id="HttpStatus"></a>
 ## `HttpStatus`
@@ -642,15 +1584,65 @@ pub enum HttpStatus:
     Other(code: u16)
 ```
 
-A standard HTTP status or another numeric code.
+An HTTP status: a standard one such as `Ok` or `NotFound`, or another
+numeric code.
+
+Compare it with a variant to branch on an answer, or call [`HttpStatus.code`] for the
+number. [`HttpStatus.from_code`] goes the other way, and any code without a name keeps
+its number. [`HttpStatus.is_success`] is true for 2xx.
+
+### Examples
+
+```hd
+use std.http.HttpStatus
+
+assert_equal(HttpStatus.NotFound.code(), 404)
+assert_equal(HttpStatus::from_code(201), HttpStatus.Created)
+assert(HttpStatus.Ok.is_success())
+```
 
 `impl HttpStatus`
 
 <h3 id="HttpStatus.code"><code>pub fn code(&amp;self) -&gt; u16</code></h3>
 
+Returns the numeric status code, such as `404`.
+
+#### Examples
+
+```hd
+use std.http.HttpStatus
+
+assert_equal(HttpStatus.InternalServerError.code(), 500)
+```
+
 <h3 id="HttpStatus.from_code"><code>pub fn from_code(code: u16) -&gt; HttpStatus</code></h3>
 
+Returns the status for a numeric code.
+
+A code with a standard name gives that variant. Any other code is kept
+as it is, so nothing a server sends is lost.
+
+#### Examples
+
+```hd
+use std.http.HttpStatus
+
+assert_equal(HttpStatus::from_code(404), HttpStatus.NotFound)
+assert_equal(HttpStatus::from_code(299).code(), 299)
+```
+
 <h3 id="HttpStatus.is_success"><code>pub fn is_success(&amp;self) -&gt; bool</code></h3>
+
+Tells whether the status is in the 2xx range.
+
+#### Examples
+
+```hd
+use std.http.HttpStatus
+
+assert(HttpStatus.Created.is_success())
+assert(!HttpStatus.NotFound.is_success())
+```
 
 <a id="HeaderName"></a>
 ## `HeaderName`
@@ -706,11 +1698,34 @@ pub enum HeaderName:
     Other(name: string)
 ```
 
-A header name; equality and hashing use its lowercase wire name.
+The name of a header.
+
+Common names are variants, such as `.ContentType` and `.Authorization`, and
+any other name is `.Other("x-custom")`. Names compare without regard to
+letter case, as HTTP requires. Use one with `set_header` and `header`.
+
+### Examples
+
+```hd
+use std.http.HeaderName
+
+assert_equal(HeaderName.ContentType.wire_name(), "content-type")
+assert_equal(HeaderName.Other("X-Trace").wire_name(), "x-trace")
+```
 
 `impl HeaderName`
 
 <h3 id="HeaderName.wire_name"><code>pub fn wire_name(&amp;self) -&gt; string</code></h3>
+
+Returns the header name as sent on the wire, in lower case.
+
+#### Examples
+
+```hd
+use std.http.HeaderName
+
+assert_equal(HeaderName.Authorization.wire_name(), "authorization")
+```
 
 <a id="HeaderError"></a>
 ## `HeaderError`
@@ -720,6 +1735,12 @@ pub enum HeaderError:
     InvalidName(name: string)
     InvalidValue(name: string)
 ```
+
+Why a header name or value is not allowed.
+
+A name must be a valid HTTP token and a value must not hold line breaks.
+Invalid headers are reported when the message is sent, as an [`HttpError`].
+
 
 <a id="BodyError"></a>
 ## `BodyError`
@@ -782,7 +1803,16 @@ pub enum Method:
     Other(name: string)
 ```
 
-An HTTP method: a standard one, or `Other(name)`.
+An HTTP method: a standard one such as `Get` or `Post`, or `Other(name)`.
+
+### Examples
+
+```hd
+use std.http.Method
+
+assert(Method.Get != Method.Post)
+assert_equal(Method.Other("PURGE"), Method.Other("PURGE"))
+```
 
 <a id="HttpError"></a>
 ## `HttpError`
@@ -805,13 +1835,39 @@ pub enum HttpError:
     UnsupportedSetting(name: string)
 ```
 
-Why a request failed, including transport, content-decoding and response-size failures.
+Why a request failed: transport, redirects, timeouts, body or status.
+
+`Status(response)` holds an answer with a 4xx or 5xx status, produced by
+[`get!`] and [`Response.ok`]. Use [`HttpError.is_transient`] to decide whether a retry may
+help, and convert body and URL errors into your own error with `@from`.
+
+### Examples
+
+```hd
+use std.http.{HttpError, Response}
+
+error := HttpError.Status(Response::status(.ServiceUnavailable))
+assert(error.is_transient())
+```
 
 `impl HttpError`
 
 <h3 id="HttpError.is_transient"><code>pub fn is_transient(&amp;self) -&gt; bool</code></h3>
 
-Whether a timeout, connection failure or retryable status may succeed on retry.
+Tells whether trying again may succeed.
+
+It is true for a timeout, a connection failure and a status such as 503
+or 429, and false for a status like 404 or a malformed request. Use it
+as the test in a retry policy.
+
+#### Examples
+
+```hd
+use std.http.{HttpError, Response}
+
+assert(HttpError.Status(Response::status(.TooManyRequests)).is_transient())
+assert(!HttpError.Status(Response::status(.NotFound)).is_transient())
+```
 
 <a id="HttpConfigError"></a>
 ## `HttpConfigError`
@@ -860,7 +1916,7 @@ pub enum ServerError:
     Other(message: string)
 ```
 
-Why `serve!` stopped, or why a provider could not answer.
+Why [`serve!`] stopped, or why a provider could not answer.
 
 <a id="CancelReason"></a>
 ## `CancelReason`
@@ -900,7 +1956,27 @@ pub trait Http:
     fn body_read_timeout(&self, _limit: Duration) -> *mut dyn Http
 ```
 
-The host capability to send an HTTP request and complete with the whole response.
+The capability to send an HTTP request and receive the whole response.
+
+A function that makes requests declares `$ Http`. Most code uses [`get!`],
+[`Request.send`] and [`Client`]. Implement the trait only to provide a
+different transport.
+
+### Examples
+
+```hd
+use std.http.{Http, Response, ScriptedHttp, get}
+
+fn ping!() -> bool $ Http:
+    get!("https://example.com/ping").is_ok()
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/ping", .Ok(Response::status(.Ok)))
+$.with(Http=http):
+    assert(ping!())
+```
+
+<h3 id="Http.send"><code>fn send!(&amp;mut self, request: &amp;Request, redirects: usize) -&gt; Result[Response, HttpError]</code></h3>
 
 <h3 id="Http.resolver"><code>fn resolver(&amp;self, _resolver: DnsResolver) -&gt; *mut dyn Http</code></h3>
 
@@ -936,6 +2012,8 @@ pub trait WireHttp:
 
 The host-supplied HTTP transport over wire request and response values.
 
+<h3 id="WireHttp.send"><code>fn send!(&amp;mut self, request: WireRequest) -&gt; Result[WireResponse, WireHttpError]</code></h3>
+
 <a id="HttpServer"></a>
 ## `HttpServer`
 
@@ -951,7 +2029,7 @@ pub trait HttpServer:
     fn with_limits(&self, limits: ServerLimits) -> *mut dyn HttpServer
 ```
 
-The server capability that `serve!` drives. Node and Wasmtime provide it; `ScriptedServer` is the fake.
+The server capability that [`serve!`] drives. Node and Wasmtime provide it; [`ScriptedServer`] is the fake.
 
 <h3 id="HttpServer.start"><code>fn start!(&amp;mut self) -&gt; Result[ServerLimits, ServerError]</code></h3>
 
@@ -995,7 +2073,7 @@ pub trait RequestInfo:
     fn wait_until(&mut self, work: Suspend[void]) -> void
 ```
 
-The context of the request being handled, which `serve!` provides to each handler call.
+The context of the request being handled, which [`serve!`] provides to each handler call.
 
 <h3 id="RequestInfo.client_address"><code>fn client_address(&amp;self) -&gt; string?</code></h3>
 
@@ -1031,7 +2109,32 @@ pub trait WireServer:
     fn console(&mut self, id: RequestId) -> *mut dyn Console
 ```
 
-What a host implements so `serve!` runs on it. Node and Wasmtime implement it in hd's hosts; hd-server-sdk implements it for Vercel and Cloudflare.
+What a host implements so [`serve!`] runs on it. Node and Wasmtime implement it in hd's hosts; hd-server-sdk implements it for Vercel and Cloudflare.
+
+<h3 id="WireServer.start"><code>fn start!(&amp;mut self, limits: ServerLimits) -&gt; Result[ServerLimits, ServerError]</code></h3>
+
+<h3 id="WireServer.accept"><code>fn accept!(&amp;mut self) -&gt; Result[WireIncoming?, ServerError]</code></h3>
+
+<h3 id="WireServer.read"><code>fn read!(&amp;mut self, id: RequestId, max: usize) -&gt; Result[List[u8], ServerError]</code></h3>
+
+<h3 id="WireServer.respond"><code>fn respond!(
+    &amp;mut self,
+    id: RequestId,
+    head: WireResponse,
+    more: bool,
+) -&gt; Result[void, ServerError]</code></h3>
+
+<h3 id="WireServer.write"><code>fn write!(&amp;mut self, id: RequestId, chunk: List[u8]) -&gt; Result[void, ServerError]</code></h3>
+
+<h3 id="WireServer.cancelled"><code>fn cancelled!(&amp;mut self, id: RequestId) -&gt; CancelReason</code></h3>
+
+<h3 id="WireServer.finish"><code>fn finish(&amp;mut self, id: RequestId, end: RequestEnd) -&gt; void</code></h3>
+
+<h3 id="WireServer.client"><code>fn client(&amp;mut self, id: RequestId) -&gt; *mut dyn Http</code></h3>
+
+<h3 id="WireServer.clock"><code>fn clock(&amp;mut self, id: RequestId) -&gt; *mut dyn Clock</code></h3>
+
+<h3 id="WireServer.console"><code>fn console(&amp;mut self, id: RequestId) -&gt; *mut dyn Console</code></h3>
 
 <a id="dns_servers"></a>
 ## `dns_servers`
@@ -1067,13 +2170,63 @@ Host adapter: validates fields, then claims the outgoing body once.
 pub fn get!(url: string) -> Result[Response, HttpError] $ Http
 ```
 
-Sends a GET and checks its response for a 400–599 failure.
+Fetches `url` with a GET and fails on a 4xx or 5xx status.
+
+Use it for the common case of reading a page or an API. For other methods,
+headers or a body, build a `Request`. The address is text and is parsed for
+you.
+
+### Errors
+
+### Errors
+
+Returns an [`HttpError`] when the URL is invalid or the request fails, and
+`.Status(response)` for a 400 to 599 answer.
+
+### Examples
+
+```hd
+use std.http.{Http, HttpError, Response, ScriptedHttp, get}
+
+fn body!(url: string) -> Result[string, HttpError] $ Http:
+    .Ok(get!(url)?.text()?)
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/", .Ok(Response::status(.Ok).set_text("hello")))
+http.reply("https://example.com/gone", .Ok(Response::status(.NotFound)))
+$.with(Http=http):
+    assert_equal(body!("https://example.com/"), .Ok("hello"))
+    assert(body!("https://example.com/gone").is_err())
+```
 
 <a id="post"></a>
 ## `post`
 
 ```hd
 pub fn post![T < Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http
+```
+
+Sends `value` as a JSON POST to `url` and fails on a 4xx or 5xx status.
+
+### Errors
+
+### Errors
+
+Returns an [`HttpError`] when the URL is invalid or the request fails, and
+`.Status(response)` for a 400 to 599 answer.
+
+### Examples
+
+```hd
+use std.http.{Http, HttpError, Response, ScriptedHttp, post}
+
+fn submit!() -> Result[u16, HttpError] $ Http:
+    .Ok(post!("https://example.com/items", ["a"])?.status.code())
+
+http := ScriptedHttp::new()
+http.reply("https://example.com/items", .Ok(Response::status(.Created)))
+$.with(Http=http):
+    assert_equal(submit!(), .Ok(201))
 ```
 
 <a id="serve"></a>
@@ -1085,11 +2238,39 @@ pub fn serve![$ R](
 ) -> Result[void, ServerError] $ R + HttpServer
 ```
 
-Serves requests with `handler` until the provider stops: at most `limits.concurrency` at once, each with its own `RequestInfo`.
-Returns `.Ok` after a graceful stop has drained every admitted request.
+Runs `handler` for each incoming request until the server stops.
+
+The handler takes a [`Request`] and returns a [`Response`]; it may suspend, so
+it can call other services. Up to `limits.concurrency` requests run at once,
+each in its own task, and a request past the deadline is cancelled and
+answered 504. It returns `.Ok` after a graceful stop has finished every
+admitted request. A program run by `hd` is given the real server; in a test
+use [`ScriptedServer`].
+
+### Errors
+
+Returns a [`ServerError`] when the server cannot listen or is not granted.
+
+### Examples
+
+```hd
+use std.http.{HttpServer, Request, Response, ScriptedServer, serve}
+use std.url.Url
+
+fn handle!(request: Request) -> Response:
+    name := request.text().unwrap()
+    Response::status(.Ok).set_text("hello ${name}")
+
+server := ScriptedServer::new()
+server.send(Request::post(Url::parse("http://localhost/hi").unwrap()).set_text("Ada"))
+$.with(HttpServer=server):
+    serve!(handle).unwrap()
+responses := server.responses()
+assert_equal(responses[0].text(), .Ok("hello Ada"))
+```
 
 ## Enums
 
-- [`FormError`](https://herringtondarkholme.github.io/hd-lang/std/http.html#FormError): A typed query or form conversion failure.
+- [`FormError`](https://herringtondarkholme.github.io/hd-lang/std/http.html#FormError): Why query or form data could not be turned into a typed value, or the reverse.
 
 Reference: [std.http](https://herringtondarkholme.github.io/hd-lang/std/http.html)

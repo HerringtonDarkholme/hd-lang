@@ -1,4 +1,32 @@
-## Formatting: `Display`, `Debug`, `debug`, `dbg` and `DebugWriter`.
+## Turning values into text: [`Display`] for people, [`Debug`] for programmers.
+##
+## `Display` is the text a user should read. String interpolation,
+## `"${value}"`, uses it, and so does [`Display.to_string`]. Numbers, strings, chars and
+## bool have it; implement it for your own types where there is one natural
+## text. `Debug` is the text for developers: it shows the structure, so a value
+## can be told from its look-alikes. Derive it with `@derive(Debug)` for most
+## types. `debug(value)` returns that text, `dbg(value)` prints it with the
+## file and line, and [`DebugWriter`] lets a hand-written `Debug` describe a type
+## with the same layout as a derived one.
+##
+## Most programs need `Display` for their own error and output types, and
+## `@derive(Debug)` on the rest.
+##
+## # Examples
+##
+## ```hd
+## struct Celsius:
+##     degrees: i32
+##
+## impl Display for Celsius:
+##     fn to_string(&self) -> string:
+##         "${self.degrees} C"
+##
+## temp := Celsius { degrees: 21 }
+## assert_equal("it is ${temp}", "it is 21 C")
+## assert_equal(temp.to_string(), "21 C")
+## assert_equal(debug([1, 2]), "[1, 2]")
+## ```
 
 # std.format, the part written in hd (spec/lang/09-traits.md#debug-trait,
 # spec/std/format.md).
@@ -17,7 +45,27 @@ use std.float_text_internal.{f32_text, f64_text}
 
 # A value's text in string interpolation
 # (spec/lang/05-expressions.md#string-interpolation).
-## The canonical text trait: string interpolation writes a value through it.
+## The text of a value for people to read.
+##
+## String interpolation writes a value through it, so `"${value}"` calls it.
+## Implement [`Display.to_string`] for your type. A type whose text is built from parts
+## can override `write` to stream into the output instead of allocating. Do not
+## use `Display` for structure; that is [`Debug`].
+##
+## # Examples
+##
+## ```hd
+## struct Version:
+##     major: i32
+##     minor: i32
+##
+## impl Display for Version:
+##     fn to_string(&self) -> string:
+##         "v${self.major}.${self.minor}"
+##
+## assert_equal(Version { major: 1, minor: 4 }.to_string(), "v1.4")
+## assert_equal("running ${Version { major: 2, minor: 0 }}", "running v2.0")
+## ```
 pub trait Display:
     fn to_string(&self) -> string
 
@@ -26,11 +74,37 @@ pub trait Display:
     # text is made of parts can stream them into its supplied builder
     # instead of returning a new string per nested level
     # (spec/lang/09-traits.md#r-trait.display.write.default).
-    ## Writes the value's text to `out`; the default pushes `to_string()`.
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         _ := out.push(self.to_string())
 
-## The debug-text trait: `debug(value)` and `dbg` write a value through it, field by field.
+## The developer-facing text of a value, which shows its structure.
+##
+## Derive it with `@derive(Debug)`; the derived text names the type and each
+## field. Implement [`debug`] by hand, with the builders on [`DebugWriter`], when a
+## field should be hidden or shown differently. `assert_equal`, `unwrap` on a
+## `Result` and [`dbg`] need it.
+##
+## # Examples
+##
+## ```hd
+## use std.format.DebugWriter
+##
+## struct Point:
+##     x: i32
+##     y: i32
+##
+## impl Debug for Point:
+##     fn debug(&self, out: *mut DebugWriter) -> void:
+##         out.debug_struct("Point").field("x", self.x).field("y", self.y).finish()
+##
+## assert_equal(debug(Point { x: 1, y: 2 }), "Point { x: 1, y: 2 }")
+## ```
 pub trait Debug:
     fn debug(&self, out: *mut DebugWriter) -> void
 
@@ -63,7 +137,28 @@ impl[T < UnionType] Display for T by Structure:
 # `{:#?}` does.
 # A struct used as a box, `*mut`: every `debug` of one value writes to the
 # one writer (r-std-format.debug.writer-ref).
-## What a `Debug` implementation writes to: one of the builders, or custom text.
+## What a hand-written [`Debug`] writes into.
+##
+## Start with a builder for the shape: [`DebugWriter.debug_struct`], [`DebugWriter.debug_tuple`],
+## [`DebugWriter.debug_list`] or [`DebugWriter.debug_map`]. Add the parts and call `finish`. Use `write`
+## for text that fits no builder. The builders give the same layout as derived
+## `Debug`, including wrapping of long values.
+##
+## # Examples
+##
+## ```hd
+## use std.format.DebugWriter
+##
+## struct Point:
+##     x: i32
+##     y: i32
+##
+## impl Debug for Point:
+##     fn debug(&self, out: *mut DebugWriter) -> void:
+##         out.debug_struct("Point").field("x", self.x).field("y", self.y).finish()
+##
+## assert_equal(debug(Point { x: 3, y: 4 }), "Point { x: 3, y: 4 }")
+## ```
 pub struct DebugWriter:
     # The pieces written so far, joined once by `text`: appending each to
     # one string would copy the text so far on every write.
@@ -80,6 +175,21 @@ pub struct DebugWriter:
 impl DebugWriter:
     # Writes custom text, for a value that no builder fits.
     ## Writes custom text, for a value that no builder fits.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.format.DebugWriter
+    ##
+    ## struct Id:
+    ##     n: i32
+    ##
+    ## impl Debug for Id:
+    ##     fn debug(&self, out: *mut DebugWriter) -> void:
+    ##         out.write("#${self.n}")
+    ##
+    ## assert_equal(debug(Id { n: 7 }), "#7")
+    ## ```
     pub fn write(&mut self, text: string) -> void:
         self.parts.push(text)
 
@@ -88,7 +198,26 @@ impl DebugWriter:
         self.parts.join("")
 
     # A named value with named fields: `.field(name, value)`, then `.finish()`.
-    ## Starts a named value with named fields.
+    ## Starts a value with a name and named fields, such as
+    ## `Point { x: 1, y: 2 }`.
+    ##
+    ## Call `field` for each, then `finish`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.format.DebugWriter
+    ##
+    ## struct Point:
+    ##     x: i32
+    ##     y: i32
+    ##
+    ## impl Debug for Point:
+    ##     fn debug(&self, out: *mut DebugWriter) -> void:
+    ##         out.debug_struct("Point").field("x", self.x).field("y", self.y).finish()
+    ##
+    ## assert_equal(debug(Point { x: 0, y: 5 }), "Point { x: 0, y: 5 }")
+    ## ```
     pub fn debug_struct(*mut self, name: string) -> DebugStruct:
         shown := self.open()
         if shown:
@@ -97,7 +226,26 @@ impl DebugWriter:
 
     # A named value with positional fields: `.field(value)`, then `.finish()`.
     # An empty name describes a tuple, so one field ends with a comma: `(1,)`.
-    ## Starts a named value with positional fields.
+    ## Starts a value with a name and positional fields, such as `Pair(1, 2)`.
+    ##
+    ## An empty name writes a plain tuple. Call `field` for each, then
+    ## `finish`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.format.DebugWriter
+    ##
+    ## struct Pair:
+    ##     a: i32
+    ##     b: i32
+    ##
+    ## impl Debug for Pair:
+    ##     fn debug(&self, out: *mut DebugWriter) -> void:
+    ##         out.debug_tuple("Pair").field(self.a).field(self.b).finish()
+    ##
+    ## assert_equal(debug(Pair { a: 1, b: 2 }), "Pair(1, 2)")
+    ## ```
     pub fn debug_tuple(*mut self, name: string) -> DebugTuple:
         shown := self.open()
         if shown:
@@ -105,13 +253,53 @@ impl DebugWriter:
         DebugTuple { out: self, count: 0, unnamed: name == "", shown: shown }
 
     # A sequence: `.entry(value)` per item, then `.finish()`.
-    ## Starts a sequence.
+    ## Starts a sequence written as `[a, b, c]`.
+    ##
+    ## Call `entry` for each item, then `finish`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.format.DebugWriter
+    ##
+    ## struct Numbers:
+    ##     items: List[i32]
+    ##
+    ## impl Debug for Numbers:
+    ##     fn debug(&self, out: *mut DebugWriter) -> void:
+    ##         let mut list = out.debug_list()
+    ##         for item in &self.items:
+    ##             _ := list.entry(item)
+    ##         list.finish()
+    ##
+    ## assert_equal(debug(Numbers { items: [1, 2, 3] }), "[1, 2, 3]")
+    ## ```
     pub fn debug_list(*mut self) -> DebugList:
         shown := self.open()
         DebugList { out: self, count: 0, shown: shown }
 
     # Key-value pairs: `.entry(key, value)` per pair, then `.finish()`.
-    ## Starts key-value pairs.
+    ## Starts key-value pairs written as `{k: v}`.
+    ##
+    ## Call `entry` for each pair, then `finish`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.format.DebugWriter
+    ##
+    ## struct Ages:
+    ##     names: List[string]
+    ##
+    ## impl Debug for Ages:
+    ##     fn debug(&self, out: *mut DebugWriter) -> void:
+    ##         let mut map = out.debug_map()
+    ##         for name in &self.names:
+    ##             _ := map.entry(name, name.len())
+    ##         map.finish()
+    ##
+    ## assert_equal(debug(Ages { names: ["ada"] }), "{\"ada\": 3}")
+    ## ```
     pub fn debug_map(*mut self) -> DebugMap:
         shown := self.open()
         DebugMap { out: self, count: 0, shown: shown }
@@ -252,7 +440,9 @@ impl DebugWriter:
             count = count + 1
         text
 
-## The builder `debug_struct` returns: `field` per field, then `finish`.
+## The builder [`DebugWriter.debug_struct`] returns: add `field`s, then `finish`.
+##
+##
 @derive(Debug)
 pub struct DebugStruct:
     out: *mut DebugWriter
@@ -260,7 +450,9 @@ pub struct DebugStruct:
     shown: bool
 
 impl DebugStruct:
-    ## Adds one named field.
+    ## Adds a named field and returns the builder, so calls chain.
+    ##
+    ##
     pub fn field[T < Debug](&mut self, name: string, value: T) -> &mut DebugStruct:
         self.part(name, &value, dbg_nested::[T])
 
@@ -277,12 +469,16 @@ impl DebugStruct:
         self.count = self.count + 1
         self
 
-    ## Ends the value the builder writes.
+    ## Ends the value; call it once after the last field or entry.
+    ##
+    ##
     pub fn finish(&mut self) -> void:
         if self.shown:
             self.out.struct_close(self.count)
 
-## The builder `debug_tuple` returns: `field` per field, then `finish`.
+## The builder [`DebugWriter.debug_tuple`] returns: add [`DebugStruct.field`]s, then [`DebugStruct.finish`].
+##
+##
 @derive(Debug)
 pub struct DebugTuple:
     out: *mut DebugWriter
@@ -291,7 +487,9 @@ pub struct DebugTuple:
     shown: bool
 
 impl DebugTuple:
-    ## Adds one positional field.
+    ## Adds a positional field and returns the builder, so calls chain.
+    ##
+    ##
     pub fn field[T < Debug](&mut self, value: T) -> &mut DebugTuple:
         self.part(&value, dbg_nested::[T])
 
@@ -305,7 +503,9 @@ impl DebugTuple:
 
     # A named field, written as the named argument `name=value` that follows
     # the positional fields of a call, as in `Shape.Mixed(1, label="a")`.
-    ## Adds a named argument `name=value` after the positional fields.
+    ## Adds a field written `name=value` after the positional fields.
+    ##
+    ##
     pub fn named_field[T < Debug](&mut self, name: string, value: T) -> &mut DebugTuple:
         self.named_part(name, &value, dbg_nested::[T])
 
@@ -323,12 +523,16 @@ impl DebugTuple:
         self
 
     # An unnamed one with no fields is the empty tuple, `()`.
-    ## Ends the value the builder writes.
+    ## Ends the value; call it once after the last field or entry.
+    ##
+    ##
     pub fn finish(&mut self) -> void:
         if self.shown:
             self.out.tuple_close(self.count, self.unnamed)
 
-## The builder `debug_list` returns: `entry` per item, then `finish`.
+## The builder [`DebugWriter.debug_list`] returns: add `entry` items, then [`DebugTuple.finish`].
+##
+##
 @derive(Debug)
 pub struct DebugList:
     out: *mut DebugWriter
@@ -336,7 +540,9 @@ pub struct DebugList:
     shown: bool
 
 impl DebugList:
-    ## Adds one item.
+    ## Adds one item and returns the builder.
+    ##
+    ##
     pub fn entry[T < Debug](&mut self, value: T) -> &mut DebugList:
         if self.shown && self.out.entry_item(self.count, "["):
             value.debug(self.out)
@@ -344,12 +550,16 @@ impl DebugList:
         self.count = self.count + 1
         self
 
-    ## Ends the value the builder writes.
+    ## Ends the value; call it once after the last field or entry.
+    ##
+    ##
     pub fn finish(&mut self) -> void:
         if self.shown:
             self.out.entry_close(self.count, "[", "]")
 
-## The builder `debug_map` returns: `entry` per pair, then `finish`.
+## The builder [`DebugWriter.debug_map`] returns: add [`DebugList.entry`] pairs, then [`DebugList.finish`].
+##
+##
 @derive(Debug)
 pub struct DebugMap:
     out: *mut DebugWriter
@@ -357,7 +567,9 @@ pub struct DebugMap:
     shown: bool
 
 impl DebugMap:
-    ## Adds one key-value pair.
+    ## Adds one key and value and returns the builder.
+    ##
+    ##
     pub fn entry[K < Debug, V < Debug](&mut self, key: K, value: V) -> &mut DebugMap:
         if self.shown && self.out.entry_item(self.count, "{"):
             key.debug(self.out)
@@ -367,7 +579,9 @@ impl DebugMap:
         self.count = self.count + 1
         self
 
-    ## Ends the value the builder writes.
+    ## Ends the value; call it once after the last field or entry.
+    ##
+    ##
     pub fn finish(&mut self) -> void:
         if self.shown:
             self.out.entry_close(self.count, "{", "}")
@@ -390,6 +604,12 @@ impl Display for string:
     fn to_string(&self) -> string:
         *self
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         _ := out.push(*self)
 
@@ -401,6 +621,12 @@ impl[T < Display] Display for *T:
     fn to_string(&self) -> string:
         (*(*self)).to_string()
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         (*(*self)).write(out)
 
@@ -409,6 +635,12 @@ impl[T < Display] Display for *mut T:
     fn to_string(&self) -> string:
         (*(*self)).to_string()
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         (*(*self)).write(out)
 
@@ -417,6 +649,12 @@ impl[T < Display] Display for &T:
     fn to_string(&self) -> string:
         (*(*self)).to_string()
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         (*(*self)).write(out)
 
@@ -425,6 +663,12 @@ impl[T < Display] Display for &mut T:
     fn to_string(&self) -> string:
         (*(*self)).to_string()
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         (*(*self)).write(out)
 
@@ -438,6 +682,12 @@ impl Display for char:
     fn to_string(&self) -> string:
         scalar_text(i32(char_scalar(*self)))
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         _ := out.push_char(*self)
 
@@ -446,6 +696,12 @@ impl Display for i8:
     fn to_string(&self) -> string:
         format_int(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         TextSink::append_signed(out, i64(*self))
 
@@ -454,6 +710,12 @@ impl Display for i16:
     fn to_string(&self) -> string:
         format_int(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         TextSink::append_signed(out, i64(*self))
 
@@ -462,6 +724,12 @@ impl Display for i32:
     fn to_string(&self) -> string:
         format_int(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         TextSink::append_signed(out, i64(*self))
 
@@ -470,6 +738,12 @@ impl Display for i64:
     fn to_string(&self) -> string:
         format_int(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         TextSink::append_signed(out, i64(*self))
 
@@ -478,6 +752,12 @@ impl Display for u8:
     fn to_string(&self) -> string:
         format_int(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         TextSink::append_unsigned(out, u64(*self))
 
@@ -486,6 +766,12 @@ impl Display for u16:
     fn to_string(&self) -> string:
         format_int(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         TextSink::append_unsigned(out, u64(*self))
 
@@ -494,6 +780,12 @@ impl Display for u32:
     fn to_string(&self) -> string:
         format_int(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         TextSink::append_unsigned(out, u64(*self))
 
@@ -502,6 +794,12 @@ impl Display for usize:
     fn to_string(&self) -> string:
         format_int(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         TextSink::append_unsigned(out, u64(*self))
 
@@ -510,6 +808,12 @@ impl Display for u64:
     fn to_string(&self) -> string:
         format_int(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         TextSink::append_unsigned(out, u64(*self))
 
@@ -518,6 +822,12 @@ impl Display for f32:
     fn to_string(&self) -> string:
         f32_text(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         _ := out.push(f32_text(*self))
 
@@ -526,6 +836,12 @@ impl Display for f64:
     fn to_string(&self) -> string:
         f64_text(*self)
 
+    ## Writes the value's text to `out`.
+    ##
+    ## The default pushes `to_string()`. Override it to write the parts directly and
+    ## skip building an intermediate string.
+    ##
+    ##
     fn write(&self, out: &mut StringBuilder) -> void:
         _ := out.push(f64_text(*self))
 
@@ -685,7 +1001,20 @@ impl[K < Debug & Eq & Hash, V < Debug] Debug for Map[K, V]:
 
 # `debug(value)` (spec/lang/10-modules.md#r-module.prelude.debug): the text that
 # `Debug` writes for `value` (spec/std/format.md#r-std-format.debug.render).
-## Returns the text that `Debug` writes for `value`: stable, field by field, multi-line, and consistently indented.
+## Returns the text [`Debug`] writes for `value`.
+##
+## The text is stable, shows each field, and wraps long values across indented
+## lines. Use it in test messages and logs, not in user-facing output.
+##
+## # Examples
+##
+## ```hd
+## assert_equal(debug("hi"), "\"hi\"")
+## assert_equal(debug([1, 2]), "[1, 2]")
+## assert_equal(debug((1, "a")), "(1, \"a\")")
+## let missing: i32? = .None
+## assert_equal(debug(missing), "Option.None")
+## ```
 pub fn debug[T < Debug](value: T) -> string:
     # Boxed because Debug builder values store the writer in pointer fields.
     out := box(DebugWriter { parts: [], limited: false, pretty: false, depth: 0, active: [] })
@@ -699,7 +1028,19 @@ pub fn debug[T < Debug](value: T) -> string:
 # prints nothing after its arguments are evaluated (r-module.dbg.dependency).
 # Cost per call: one decode of the record, one or two renders per element,
 # one write per line.
-## Prints each value's debug text with its call site, for troubleshooting.
+## Prints each value's debug text with the file, line and source expression,
+## for troubleshooting.
+##
+## It prints nothing in a dependency, so a library can leave a call in without
+## noise. Remove calls before shipping code.
+##
+## # Examples
+##
+## ```hd
+## x := 3
+## dbg(x)
+## dbg(x + 1, "label")
+## ```
 @track_caller
 pub fn dbg[Args < Tuple](values...: Args) -> void:
     at := Location::caller()

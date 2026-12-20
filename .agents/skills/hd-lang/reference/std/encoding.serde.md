@@ -1,6 +1,31 @@
 # Module `std.encoding.serde`
 
-Format-neutral serialization: data kinds, field facts, and derive templates.
+Serialization that does not depend on a format: the traits, the field
+attributes and the enum styles.
+
+A type opts in once, with `@derive(Serialize, Deserialize)`, and then every
+format can write and read it: JSON today, and any format that implements
+[`Serializer`] and [`Deserializer`]. Most programs only derive the traits and
+use `std.encoding.json`. Change how a type looks on the wire with field
+attributes: `@rename("totalCents")`, `@rename_all(.CamelCase)`, `@skip()`,
+`@skip_none()`, `@flatten()` and `@rest()`. Choose how an enum is written
+with `@tag("type")` or `@untagged()`. Numbers, strings, `bool`, lists, maps,
+sets, tuples and options already implement both traits.
+
+Most types only need `@derive(Serialize, Deserialize)`. Add [`rename`],
+[`skip`] or [`flatten`] on fields, and [`tag`] on enums, to match an existing
+format.
+
+## Examples
+
+```hd
+use std.encoding.json.{decode, encode}
+
+# Built-in types need no derive.
+let maybe: List[i32?] = [.Some(1), .None]
+assert_equal(encode(maybe), .Ok("[1,null]"))
+assert_equal(decode::[Map[string, List[i32]]]("{\"a\": [1, 2]}"), .Ok({"a": [1, 2]}))
+```
 
 <a id="Rename"></a>
 ## `Rename`
@@ -10,7 +35,10 @@ pub struct Rename:
     pub name: string
 ```
 
-A member's or variant's document name, independent of its hd source name.
+The attribute value `@rename("name")` makes: the name a field or enum variant has in the written form.
+
+Use it when the document's name is not a valid or pleasant hd name, such as
+`totalCents` for a field written `total_cents`. It wins over [`rename_all`].
 
 <a id="SkipNone"></a>
 ## `SkipNone`
@@ -19,7 +47,7 @@ A member's or variant's document name, independent of its hd source name.
 pub struct SkipNone[F]
 ```
 
-Omits an optional member when it is None.
+The attribute value `@skip_none()` makes: leave an optional field out of the output when it is `.None`.
 
 <a id="Skip"></a>
 ## `Skip`
@@ -28,7 +56,7 @@ Omits an optional member when it is None.
 pub struct Skip
 ```
 
-Omits a member from serialization and restores its declared default.
+The attribute value `@skip()` makes: leave a field out of the written form.
 
 <a id="Flatten"></a>
 ## `Flatten`
@@ -37,7 +65,7 @@ Omits a member from serialization and restores its declared default.
 pub struct Flatten
 ```
 
-Inlines a member's object entries in its containing record.
+The attribute value `@flatten()` makes: write the fields of a nested record or map directly inside its parent.
 
 <a id="Rest"></a>
 ## `Rest`
@@ -46,7 +74,7 @@ Inlines a member's object entries in its containing record.
 pub struct Rest
 ```
 
-Collects the containing record's remaining keys in a map member.
+The attribute value `@rest()` makes: collect the keys no field claims into this map field.
 
 <a id="UnixSeconds"></a>
 ## `UnixSeconds`
@@ -55,7 +83,7 @@ Collects the containing record's remaining keys in a map member.
 pub struct UnixSeconds
 ```
 
-Selects signed whole Unix seconds for a timestamp field.
+The attribute value `@unix_seconds()` makes: write a timestamp field as whole seconds since 1970.
 
 <a id="RenameAll"></a>
 ## `RenameAll`
@@ -65,7 +93,7 @@ pub struct RenameAll:
     pub style: RenameCase
 ```
 
-The default naming style for a record's members or an enum's variants and members.
+The attribute value `@rename_all(style)` makes: the naming style for all fields, or all variants, of a type.
 
 <a id="RenameCase"></a>
 ## `RenameCase`
@@ -82,7 +110,17 @@ pub enum RenameCase:
     ScreamingKebabCase
 ```
 
-The eight document member-name styles.
+The naming styles [`rename_all`] can apply: `Lowercase`, `Uppercase`,
+`PascalCase`, `CamelCase`, `SnakeCase`, `ScreamingSnakeCase`, `KebabCase`
+and `ScreamingKebabCase`.
+
+### Examples
+
+```hd
+use std.encoding.RenameCase
+
+assert(RenameCase.CamelCase != RenameCase.SnakeCase)
+```
 
 <a id="EnumTagging"></a>
 ## `EnumTagging`
@@ -94,7 +132,9 @@ pub enum EnumTagging:
     Untagged
 ```
 
-How an enum is represented on a document wire.
+How an enum is written: with its variant name inside the object (`Internal`), next to its payload (`Adjacent`), or not at all (`Untagged`).
+
+Pick one with [`tag`] or [`untagged`].
 
 <a id="MapKeyValue"></a>
 ## `MapKeyValue`
@@ -107,7 +147,7 @@ pub enum MapKeyValue:
     Text(value: string)
 ```
 
-The scalar kinds a serialization format may preserve for a map key.
+The kinds of value a format can keep as a map key: a `Bool`, an `Int`, a `Uint` or a `Text`.
 
 <a id="ValueKind"></a>
 ## `ValueKind`
@@ -125,7 +165,9 @@ pub enum ValueKind:
     Bytes
 ```
 
-The kind of a single value a `Deserializer` offers.
+The kind of the next value in a document that describes its own contents: `Null`, `Bool`, `Int`, `Uint`, `Float`, `Text`, `List`, `Map` or `Bytes`.
+
+A [`Deserializer`] reports it from [`Deserializer.peek`], so a reader can decide how to read.
 
 <a id="Serialize"></a>
 ## `Serialize`
@@ -140,11 +182,36 @@ pub trait Serialize:
     fn inline_fields[W < Serializer](variant: usize?) -> InlineFields
 ```
 
-A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
+A type that can be written by every format, such as JSON.
+
+Mark your type with `@derive(Serialize)` and `std.encoding.json.encode` can
+write it. Numbers, strings, `bool`, lists, maps, sets, tuples and options
+already implement it. Implement it by hand only for a type that needs its
+own shape on the wire.
+
+### Examples
+
+```hd
+use std.encoding.json.encode
+
+assert_equal(encode(1.5), .Ok("1.5"))
+assert_equal(encode(Option::[string].Some("x")), .Ok("\"x\""))
+assert_equal(encode((1, true)), .Ok("[1,true]"))
+```
+
+<h3 id="Serialize.serialize"><code>fn serialize[W &lt; Serializer](&amp;self, out: &amp;mut W) -&gt; Result[void, W::Error]</code></h3>
+
+<h3 id="Serialize.serialize_field"><code>fn serialize_field[W &lt; Serializer](&amp;self, out: &amp;mut W, facts: Facts) -&gt; Result[void, W::Error]</code></h3>
+
+<h3 id="Serialize.is_absent"><code>fn is_absent(&amp;self) -&gt; bool</code></h3>
 
 <h3 id="Serialize.regular"><code>fn regular() -&gt; bool</code></h3>
 
-Whether every value's `serialize` makes a regular walk, so a format may write it directly: one value, a key before each map or member value, every key new in its object, and each end matching its begin.
+Whether every value's [`Serialize.serialize`] makes a regular walk, so a format may write it directly: one value, a key before each map or member value, every key new in its object, and each end matching its begin.
+
+<h3 id="Serialize.inline_shape"><code>fn inline_shape[W &lt; Serializer](variant: usize?) -&gt; InlineShape?</code></h3>
+
+<h3 id="Serialize.inline_fields"><code>fn inline_fields[W &lt; Serializer](variant: usize?) -&gt; InlineFields</code></h3>
 
 <a id="Deserialize"></a>
 ## `Deserialize`
@@ -156,7 +223,28 @@ pub trait Deserialize:
     fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[Self, R::Error]
 ```
 
-A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
+A type that can be read by every format, such as JSON.
+
+Mark your type with `@derive(Deserialize)` and `std.encoding.json.decode`
+can read it. Numbers, strings, `bool`, lists, maps, sets, tuples and options
+already implement it. Implement it by hand only for a type that needs its
+own shape on the wire.
+
+### Examples
+
+```hd
+use std.encoding.json.decode
+
+assert_equal(decode::[f64]("1.5"), .Ok(1.5))
+assert_equal(decode::[Option[string]]("null"), .Ok(.None))
+assert_equal(decode::[(i32, bool)]("[1, true]"), .Ok((1, true)))
+```
+
+<h3 id="Deserialize.deserialize"><code>fn deserialize[R &lt; Deserializer](input: &amp;mut R) -&gt; Result[Self, R::Error]</code></h3>
+
+<h3 id="Deserialize.deserialize_inline"><code>fn deserialize_inline[R &lt; Deserializer](input: &amp;mut R) -&gt; Result[Self, R::Error]</code></h3>
+
+<h3 id="Deserialize.deserialize_field"><code>fn deserialize_field[R &lt; Deserializer](input: &amp;mut R, facts: Facts) -&gt; Result[Self, R::Error]</code></h3>
 
 <a id="MapKey"></a>
 ## `MapKey`
@@ -168,11 +256,29 @@ pub trait MapKey:
     fn distinct() -> bool
 ```
 
-A value that a serialization format may use as a map key.
+A type that can be the key of a map in a written document.
+
+Strings and integers already are. Keys are written as text in JSON, so
+`Map[i32, string]` writes `{"1": "a"}`.
+
+### Examples
+
+```hd
+use std.encoding.json.{decode, encode}
+
+let mut by_id: Map[i32, string] = {}
+by_id[1] = "a"
+assert_equal(encode(by_id), .Ok("{\"1\":\"a\"}"))
+assert_equal(decode::[Map[i32, string]]("{\"1\": \"a\"}"), .Ok({1: "a"}))
+```
+
+<h3 id="MapKey.to_key"><code>fn to_key(&amp;self) -&gt; MapKeyValue</code></h3>
+
+<h3 id="MapKey.from_key"><code>fn from_key(value: MapKeyValue) -&gt; Self?</code></h3>
 
 <h3 id="MapKey.distinct"><code>fn distinct() -&gt; bool</code></h3>
 
-Whether two different keys always write different `to_key` values, so a map's keys stay new in its object.
+Whether two different keys always write different [`MapKey.to_key`] values, so a map's keys stay new in its object.
 
 <a id="Serializer"></a>
 ## `Serializer`
@@ -219,7 +325,77 @@ pub trait Serializer:
     fn end_variant(&mut self) -> Result[void, Self::Error]
 ```
 
-The format side of writing: it receives a value's parts, or fails with an error of its own type.
+The writing side of a format.
+
+A format implements it so every [`Serialize`] type can be written in that
+format: one method per kind of value (`int`, `text`, `begin_list`, `begin_map`
+and so on). Programs that only use JSON never touch it. Implement it to add a
+new format.
+
+<h3 id="Serializer.invalid"><code>fn invalid(&amp;mut self, expected: string) -&gt; Self::Error</code></h3>
+
+<h3 id="Serializer.inline_output"><code>fn inline_output(&amp;mut self) -&gt; (&amp;mut dyn Serializer[Error = Self::Error], bool)</code></h3>
+
+<h3 id="Serializer.enter_inline"><code>fn enter_inline(&amp;mut self, member: string, inherit: bool) -&gt; void</code></h3>
+
+<h3 id="Serializer.leave_inline"><code>fn leave_inline(&amp;mut self) -&gt; void</code></h3>
+
+<h3 id="Serializer.invalid_flatten"><code>fn invalid_flatten(&amp;mut self) -&gt; Self::Error</code></h3>
+
+<h3 id="Serializer.duplicate_key"><code>fn duplicate_key(&amp;mut self, key: string) -&gt; Self::Error</code></h3>
+
+<h3 id="Serializer.needs_inline_keys"><code>fn needs_inline_keys() -&gt; bool</code></h3>
+
+<h3 id="Serializer.inline_keys"><code>fn inline_keys(
+    &amp;mut self,
+    factory: InlineFactory,
+    variant: usize?,
+) -&gt; Result[(*Map[string, bool])?, Self::Error]</code></h3>
+
+<h3 id="Serializer.null"><code>fn null(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.bool"><code>fn bool(&amp;mut self, value: bool) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.int"><code>fn int(&amp;mut self, value: i64) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.uint"><code>fn uint(&amp;mut self, value: u64) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.float"><code>fn float(&amp;mut self, value: f64) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.text"><code>fn text(&amp;mut self, value: string) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.bytes"><code>fn bytes(&amp;mut self, value: List[u8]) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_list"><code>fn begin_list(&amp;mut self, len: usize) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.end_list"><code>fn end_list(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_map"><code>fn begin_map(&amp;mut self, len: usize) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.key"><code>fn key(&amp;mut self, key: string) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.map_key"><code>fn map_key(&amp;mut self, key: MapKeyValue) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.end_map"><code>fn end_map(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_data"><code>fn begin_data(&amp;mut self, facts: Facts, v: &amp;VariantInfo) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_variant"><code>fn begin_variant(&amp;mut self, facts: Facts, v: &amp;VariantInfo) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_newtype_variant"><code>fn begin_newtype_variant(&amp;mut self, facts: Facts, v: &amp;VariantInfo) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.begin_tuple_variant"><code>fn begin_tuple_variant(
+    &amp;mut self,
+    facts: Facts,
+    v: &amp;VariantInfo,
+    len: usize,
+) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.member"><code>fn member(&amp;mut self, m: &amp;Member) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.end_data"><code>fn end_data(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Serializer.end_variant"><code>fn end_variant(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
 
 <a id="Deserializer"></a>
 ## `Deserializer`
@@ -272,7 +448,85 @@ pub trait Deserializer:
     fn skip(&mut self) -> Result[void, Self::Error]
 ```
 
-The format side of reading: it offers a value's parts, or fails with an error of its own type.
+The reading side of a format.
+
+A format implements it so every [`Deserialize`] type can be read from that
+format: it hands out one value at a time, in the kinds of [`ValueKind`].
+Programs that only use JSON never touch it. Implement it to add a new format.
+
+<h3 id="Deserializer.mark"><code>fn mark(&amp;mut self) -&gt; Self::Mark</code></h3>
+
+<h3 id="Deserializer.reset"><code>fn reset(&amp;mut self, to: Self::Mark) -&gt; void</code></h3>
+
+<h3 id="Deserializer.release"><code>fn release(&amp;mut self, saved: Self::Mark) -&gt; void</code></h3>
+
+<h3 id="Deserializer.peek"><code>fn peek(&amp;mut self) -&gt; Result[ValueKind, Self::Error]</code></h3>
+
+<h3 id="Deserializer.is_null"><code>fn is_null(&amp;mut self) -&gt; Result[bool, Self::Error]</code></h3>
+
+<h3 id="Deserializer.bool"><code>fn bool(&amp;mut self, expected: string) -&gt; Result[bool, Self::Error]</code></h3>
+
+<h3 id="Deserializer.int"><code>fn int(&amp;mut self, expected: string) -&gt; Result[i64, Self::Error]</code></h3>
+
+<h3 id="Deserializer.uint"><code>fn uint(&amp;mut self, expected: string) -&gt; Result[u64, Self::Error]</code></h3>
+
+<h3 id="Deserializer.float"><code>fn float(&amp;mut self, expected: string) -&gt; Result[f64, Self::Error]</code></h3>
+
+<h3 id="Deserializer.text"><code>fn text(&amp;mut self, expected: string) -&gt; Result[string, Self::Error]</code></h3>
+
+<h3 id="Deserializer.bytes"><code>fn bytes(&amp;mut self, expected: string) -&gt; Result[List[u8], Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_list"><code>fn begin_list(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.next_item"><code>fn next_item(&amp;mut self) -&gt; Result[bool, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_map"><code>fn begin_map(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.next_key"><code>fn next_key(&amp;mut self) -&gt; Result[string?, Self::Error]</code></h3>
+
+<h3 id="Deserializer.next_map_key"><code>fn next_map_key(&amp;mut self) -&gt; Result[MapKeyValue?, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_data"><code>fn begin_data(&amp;mut self, facts: Facts, v: &amp;VariantInfo) -&gt; Result[usize, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_variant"><code>fn begin_variant(
+    &amp;mut self,
+    facts: Facts,
+    choices: List[VariantInfo],
+) -&gt; Result[usize, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_newtype_variant"><code>fn begin_newtype_variant(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.begin_tuple_variant"><code>fn begin_tuple_variant(&amp;mut self, len: usize) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.member"><code>fn member(&amp;mut self, m: &amp;Member) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.end_data"><code>fn end_data(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.end_variant"><code>fn end_variant(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.invalid"><code>fn invalid(&amp;mut self, expected: string) -&gt; Self::Error</code></h3>
+
+<h3 id="Deserializer.prepare_fields"><code>fn prepare_fields(&amp;mut self, members: &amp;List[Member], facts: Facts) -&gt; Result[void, Self::Error]</code></h3>
+
+<h3 id="Deserializer.inline_field"><code>fn inline_field[F &lt; Deserialize](&amp;mut self, rest: bool) -&gt; Result[F, Self::Error]</code></h3>
+
+<h3 id="Deserializer.is_absent"><code>fn is_absent(&amp;mut self) -&gt; bool</code></h3>
+
+<h3 id="Deserializer.keyed"><code>fn keyed(&amp;self) -&gt; bool</code></h3>
+
+<h3 id="Deserializer.next_field"><code>fn next_field(
+    &amp;mut self,
+    members: &amp;List[Member],
+    id: usize,
+    facts: Facts,
+    guess: usize,
+) -&gt; Result[usize?, Self::Error]</code></h3>
+
+<h3 id="Deserializer.absent_field"><code>fn absent_field(&amp;mut self, m: &amp;Member, facts: Facts) -&gt; void</code></h3>
+
+<h3 id="Deserializer.duplicate_field"><code>fn duplicate_field(&amp;mut self) -&gt; Self::Error</code></h3>
+
+<h3 id="Deserializer.skip"><code>fn skip(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
 
 <a id="rename"></a>
 ## `rename`
@@ -281,7 +535,19 @@ The format side of reading: it offers a value's parts, or fails with an error of
 pub fn rename(name: string) -> Rename
 ```
 
-Names a member or variant on the document wire.
+Names a field or variant in the written form: write `@rename("totalCents")`
+above the field.
+
+Use it when the wire name differs from the hd name. For a whole type, use
+[`rename_all`].
+
+### Examples
+
+```hd
+use std.encoding.rename
+
+assert_equal(rename("totalCents").name, "totalCents")
+```
 
 <a id="skip_none"></a>
 ## `skip_none`
@@ -290,7 +556,10 @@ Names a member or variant on the document wire.
 pub fn skip_none[T]() -> SkipNone[T?]
 ```
 
-Marks an optional member for omission when absent.
+Leaves an optional field out of the written form when it is `.None`: write `@skip_none()` above the field.
+
+Without it, `.None` is written as [`Serializer.null`]. Reading is unchanged: a missing
+optional field reads as `.None` either way.
 
 <a id="skip"></a>
 ## `skip`
@@ -299,7 +568,10 @@ Marks an optional member for omission when absent.
 pub fn skip() -> Skip
 ```
 
-Marks a member as skipped in this serde derivation.
+Leaves a field out of the written form, and gives it its default value when reading: write `@skip()` above the field.
+
+Use it for caches and runtime state that must not be saved. The field needs a
+default value.
 
 <a id="flatten"></a>
 ## `flatten`
@@ -308,7 +580,10 @@ Marks a member as skipped in this serde derivation.
 pub fn flatten() -> Flatten
 ```
 
-Marks a field whose object entries are written in its containing record.
+Writes the entries of a nested struct or map directly inside the containing object, with no key of their own: write `@flatten()` above the field.
+
+Use it to share a group of fields between several types. Only structs and
+maps can be flattened.
 
 <a id="rest"></a>
 ## `rest`
@@ -317,7 +592,9 @@ Marks a field whose object entries are written in its containing record.
 pub fn rest() -> Rest
 ```
 
-Marks a map field that receives keys not claimed by named members.
+Marks a map field that receives every key the other fields do not name, and writes them back out: write `@rest()` above the field.
+
+Use it to keep unknown keys when reading and rewriting a document.
 
 <a id="unix_seconds"></a>
 ## `unix_seconds`
@@ -326,7 +603,7 @@ Marks a map field that receives keys not claimed by named members.
 pub fn unix_seconds() -> UnixSeconds
 ```
 
-A timestamp's scalar representation, scoped to one serde derivation.
+Writes a [`Timestamp`] field as signed whole Unix seconds, instead of as a date string: write `@unix_seconds()` above the field.
 
 <a id="rename_all"></a>
 ## `rename_all`
@@ -335,7 +612,9 @@ A timestamp's scalar representation, scoped to one serde derivation.
 pub fn rename_all(style: RenameCase) -> RenameAll
 ```
 
-Configures the default document member-name style.
+Sets the naming style of every field of a struct, or every variant of an enum, in the written form: write `@rename_all(.CamelCase)` above the type.
+
+An explicit `@rename` on one field still wins over it.
 
 <a id="tag"></a>
 ## `tag`
@@ -344,7 +623,10 @@ Configures the default document member-name style.
 pub fn tag(tag: string, content: string? = .None) -> EnumTagging
 ```
 
-Places the variant name under `tag`; `content` selects adjacent form when present.
+Writes the variant name under the key `tag`, together with the payload fields: write `@tag("type")` above the enum.
+
+With a `content` key, as in `@tag("type", "data")`, the payload goes under
+that key beside the tag instead. Use it to match APIs that carry a type field.
 
 <a id="untagged"></a>
 ## `untagged`
@@ -353,7 +635,10 @@ Places the variant name under `tag`; `content` selects adjacent form when presen
 pub fn untagged() -> EnumTagging
 ```
 
-Writes only the variant payload and tries variants in declaration order when reading.
+Writes only the payload with no variant name: write `@untagged()` above the enum.
+
+When reading, the variants are tried in the order they are declared and the
+first that fits wins, so put the most specific first.
 
 <a id="member_name"></a>
 ## `member_name`
@@ -362,7 +647,9 @@ Writes only the variant payload and tries variants in declaration order when rea
 pub fn member_name(member: &Member, container: Facts) -> string
 ```
 
-Resolves a wire name: member rename, then container rename_all, then source name.
+Returns the name a member has in the written form, applying [`rename`], then [`rename_all`], then its hd name.
+
+It is for authors of formats; ordinary programs never call it.
 
 <a id="read_parsed"></a>
 ## `read_parsed`
@@ -374,7 +661,10 @@ pub fn read_parsed[T < Parse, R < Deserializer](
 ) -> Result[T, R::Error]
 ```
 
-Reads one text value through an existing Parse implementation.
+Reads a text value and converts it with `T`'s [`Parse`] implementation; a failed parse becomes the format's error.
+
+Use it in a hand-written [`Deserialize`] for a type that is written as a
+string.
 
 <a id="inline_kind"></a>
 ## `inline_kind`
@@ -383,6 +673,8 @@ Reads one text value through an existing Parse implementation.
 pub fn inline_kind(m: &Member) -> u8
 ```
 
+Tells how a member is merged into its parent: 0 for an ordinary field, 1 for [`flatten`], 2 for [`rest`]. For format authors.
+
 <a id="has_inline"></a>
 ## `has_inline`
 
@@ -390,13 +682,15 @@ pub fn inline_kind(m: &Member) -> u8
 pub fn has_inline(members: &List[Member]) -> bool
 ```
 
+Tells whether any member is flattened or collects the rest. For format authors.
+
 ## Structs
 
-- [`InlineFields`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFields)
-- [`InlineShape`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineShape)
+- [`InlineFields`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFields): The key names a flattened type contributes to its parent object, and the descriptions of its own flattened parts; for format authors.
+- [`InlineShape`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineShape): A static description of the keys a derived type can write, used by formats to catch duplicate keys; for format authors.
 
 ## Type Aliases
 
-- [`InlineFactory`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFactory)
+- [`InlineFactory`](https://herringtondarkholme.github.io/hd-lang/std/encoding.html#InlineFactory): Makes the key description of a type, or of one of its variants, for a format that checks flattened keys; for format authors.
 
 Reference: [std.encoding.serde](https://herringtondarkholme.github.io/hd-lang/std/encoding.html)

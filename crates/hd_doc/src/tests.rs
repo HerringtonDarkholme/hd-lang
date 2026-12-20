@@ -147,6 +147,7 @@ fn std_pages_match_external_imports() {
         deps: &[],
         std: &[],
         documentation: None,
+        std_documentation: None,
     });
     assert!(docs.export_errors.is_empty(), "{:?}", docs.export_errors);
     let mut src = MemorySources::default();
@@ -219,6 +220,7 @@ fn site(private: bool) -> Vec<DocFile> {
         deps: &[],
         std: &std,
         documentation: None,
+        std_documentation: None,
     })
     .files
 }
@@ -365,6 +367,7 @@ fn name(private: bool, name: &str) -> Result<String, Vec<String>> {
             deps: &[],
             std: &std,
             documentation: None,
+            std_documentation: None,
         },
         name,
     )
@@ -431,7 +434,7 @@ fn name_prints_a_std_entry() {
     let split = name(false, "std.text.split").unwrap();
     assert!(
         split.starts_with(
-            "```hd\npub fn split(self, separator: string) -> Split\n```\n\nSplits the string around each occurrence of `separator`, in order.\n\n"
+            "```hd\npub fn split(self, separator: string) -> Split\n```\n\nIterates the pieces between each occurrence of `separator`, in order.\n\n"
         ),
         "{split}"
     );
@@ -444,7 +447,7 @@ fn name_prints_a_std_entry() {
     assert_eq!(split, name(false, "std.text.string.split").unwrap());
     // `pad_start` had no summary in the table scraped from the reference.
     let pad = name(false, "std.text.pad_start").unwrap();
-    assert!(pad.contains("Pads the string on the left"), "{pad}");
+    assert!(pad.contains("Adds `fill` characters at the start"), "{pad}");
     assert!(pad.contains("fill: char = ' '"), "{pad}");
 }
 
@@ -541,6 +544,7 @@ fn link_files(private: bool) -> super::Rendered {
         deps: &[],
         std: &std,
         documentation: None,
+        std_documentation: None,
     })
 }
 
@@ -695,6 +699,7 @@ fn reexport_index(modules: &[Module<'_>], check: impl FnOnce(&crate::exports::Ex
         deps: &[("json".to_owned(), "json".to_owned())],
         std: &std,
         documentation: None,
+        std_documentation: None,
     };
     check(&crate::exports::Exports::new(&p));
 }
@@ -872,6 +877,7 @@ fn links_and_pages_follow_reexports() {
         deps: &[],
         std: &std,
         documentation: None,
+        std_documentation: None,
     });
     let pkg = file(&out.files, "pkg.md");
     assert_eq!(pkg.matches("## `Thing`").count(), 1);
@@ -955,12 +961,17 @@ fn methods_are_single_headings_and_impls_follow_members() {
     assert_eq!(html.matches("id=\"Line.new\"").count(), 1);
     let mut rest = html;
     for part in [
-        "impl Line",
+        ">Implementations <span>",
+        "<details class=\"impl\" open><summary><h4 class=\"impl-head\"><code><span class=\"hl-keyword\">impl</span>",
         "<h3 id=\"Line.new\"",
         "Makes a line.",
-        "impl Show for Line",
-        "impl Eq for Line",
-        "(derived)",
+        ">Trait implementations<",
+        "<details class=\"impl\" open><summary><h4 id=\"Line.impl-Show\" class=\"impl-head\"",
+        "<a href=\"#Show\">",
+        "<a href=\"#Line\">",
+        "The text. <a class=\"read-more\" href=\"#Show.show\">Read more</a>",
+        "id=\"Line.impl-Eq\"",
+        "class=\"derived\">derived<",
         "On this page",
         ">Structs<",
         ">Traits<",
@@ -1009,6 +1020,7 @@ fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> 
         deps: &[],
         std: &[],
         documentation: None,
+        std_documentation: None,
     })
     .files;
     let md = file(&files, "index.md");

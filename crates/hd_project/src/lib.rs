@@ -6,6 +6,7 @@
 //! No file system access here (§2.2 rule 3): sources come through
 //! `SourceSet`, which the CLI implements over the disk and `hd_web` over JS.
 
+mod doc_include;
 mod doctest;
 pub mod edit;
 pub mod file_skim;
@@ -20,7 +21,11 @@ use std::sync::Arc;
 use hd_base::{FileId, Hash128, HashMap, ModuleId, Span, UnitId};
 use hd_diag::Code;
 
-pub use doctest::{BODY_INDENT, DocTest, doc_include_path, doc_include_text_path, doc_tests};
+pub use doc_include::{
+    DocExpansion, DocInclude, DocLine, doc_include_at, doc_include_path, doc_include_relative,
+    doc_include_text_path, doc_includes, expand_doc_includes,
+};
+pub use doctest::{BODY_INDENT, DocTest, doc_tests};
 pub use manifest::{
     CAPABILITY_KEYS, Executable, Grant, HostDeclarations, HostPath, HostProvider, LintNames,
     LintTable, Manifest, ManifestError, Problem, Requirement, STD_NAME, Version, Workspace,

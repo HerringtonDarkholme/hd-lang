@@ -1,8 +1,37 @@
-## Complex numbers with f32 or f64 components.
+## Complex numbers with `f32` or `f64` components.
+##
+## A [`Complex`] has a `real` and an `imag` part. Add, subtract, multiply, divide
+## and negate it with the usual operators, mixed with plain floats. The suffix
+## [`i`] writes an imaginary literal, so `3.0 + 2i` is a complex number. Use it
+## for signal processing, rotations and anything in the complex plane.
+##
+## Most programs need the arithmetic, [`Complex.abs`] and [`Complex.from_polar`].
+##
+## # Examples
+##
+## ```hd
+## use std.num.complex.{Complex, i}
+##
+## z := Complex { real: 3.0, imag: 4.0 }
+## assert_equal(z.abs(), 5.0)
+## assert_equal((3.0 + 2i).imag, 2.0)
+## ```
 use std.num.{Float, Num}
 use std.ops.{Add, Sub, Mul, Div, Neg, num_suffix}
 
-## A complex number with real and imaginary components.
+## A complex number: `real + imag * i`.
+##
+## # Examples
+##
+## ```hd
+## use std.num.complex.Complex
+##
+## z := Complex { real: 1.0, imag: 2.0 }
+## w := Complex { real: 0.0, imag: 1.0 }
+## product := z * w
+## assert_equal(product.real, -2.0)
+## assert_equal(product.imag, 1.0)
+## ```
 @derive(Debug, Eq)
 pub struct Complex[T < Float]:
     ## The real component.
@@ -11,27 +40,83 @@ pub struct Complex[T < Float]:
     pub imag: T
 
 impl[T < Float] Complex[T]:
-    ## The complex conjugate, with the imaginary component negated.
+    ## Returns the complex conjugate: the imaginary part negated.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.complex.Complex
+    ##
+    ## assert_equal(Complex { real: 1.0, imag: 2.0 }.conj().imag, -2.0)
+    ## ```
     pub fn conj(self) -> Complex[T]:
         Complex::[T] { real: self.real, imag: -self.imag }
 
-    ## The magnitude, without overflowing intermediate squares.
+    ## Returns the magnitude, computed so the squares do not overflow.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.complex.Complex
+    ##
+    ## assert_equal(Complex { real: 3.0, imag: 4.0 }.abs(), 5.0)
+    ## ```
     pub fn abs(self) -> T:
         self.real.hypot(self.imag)
 
-    ## The principal angle in radians, as atan2(imag, real).
+    ## Returns the angle in radians, from the positive real axis:
+    ## `atan2(imag, real)`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.complex.Complex
+    ##
+    ## assert_equal(Complex { real: 1.0, imag: 0.0 }.arg(), 0.0)
+    ## ```
     pub fn arg(self) -> T:
         self.imag.atan2(self.real)
 
-    ## The sum of the squares of the two components.
+    ## Returns the sum of the squares of the two parts; cheaper than [`Complex.abs`] when
+    ## only comparing sizes.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.complex.Complex
+    ##
+    ## assert_equal(Complex { real: 3.0, imag: 4.0 }.norm_sqr(), 25.0)
+    ## ```
     pub fn norm_sqr(self) -> T:
         self.real * self.real + self.imag * self.imag
 
-    ## A complex number with the given magnitude and angle in radians.
+    ## Returns the complex number with magnitude `radius` and angle `angle` in
+    ## radians.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.num.complex.Complex
+    ##
+    ## p := Complex::from_polar(2.0, 0.0)
+    ## assert_equal(p.real, 2.0)
+    ## assert_equal(p.imag, 0.0)
+    ## ```
     pub fn from_polar(radius: T, angle: T) -> Complex[T]:
         Complex::[T] { real: radius * angle.cos(), imag: radius * angle.sin() }
 
-## The imaginary literal suffix: 2i is a Complex[f64] with real part zero.
+## The imaginary literal suffix: `2i` is a `Complex[f64]` with real part zero.
+##
+## Import it with `use std.num.complex.i`.
+##
+## # Examples
+##
+## ```hd
+## use std.num.complex.i
+##
+## assert_equal((3.0 + 2i).real, 3.0)
+## assert_equal((3.0 + 2i).imag, 2.0)
+## ```
 @num_suffix
 pub fn i[N < Num](value: N) -> Complex[f64]:
     Complex::[f64] { real: 0.0, imag: f64(value) }

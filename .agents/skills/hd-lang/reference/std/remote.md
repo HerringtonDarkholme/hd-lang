@@ -167,6 +167,8 @@ pub trait Call[A < Wire, T < Wire, E < Wire] < Remote:
 
 One served function, such as a server action.
 
+<h3 id="Call.call"><code>fn call!(&amp;mut self, arg: A) -&gt; Result[T, E | CrossError]</code></h3>
+
 <a id="Workers"></a>
 ## `Workers`
 

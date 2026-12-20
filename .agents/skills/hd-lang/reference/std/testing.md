@@ -1,6 +1,32 @@
 # Module `std.testing`
 
-Testing: `it`, `it_each`, `it_prop`, assertions, snapshots, and the runner capabilities.
+Testing: assertions, table tests, property tests, snapshots and test
+helpers.
+
+Write a test as `it("name"):` with a body, or one of the generators below.
+[`assert`] and [`assert_equal`] check a result and fail the test with a clear
+message. [`it_each`] runs one body for every row of a table. [`it_prop`] runs a
+body on many generated inputs and shrinks a failure to a small one. Use
+[`it_prop_with`] and a function over [`Choices`] when the inputs need a shape
+the type's default does not give. [`snapshot`] compares text with a copy in
+the source, which `hd test --update` rewrites. [`temp_dir`] gives a test its
+own scratch directory.
+
+Most tests need `assert_equal`, and then `it_each` for tables or `it_prop`
+for properties.
+
+A test body that reads files, the clock or the network declares the
+capability. A program run by `hd` gets the real one. In a test, install a
+provider such as `MemoryFs`.
+
+## Examples
+
+```hd
+use std.testing.{assert, assert_equal}
+
+assert_equal(1 + 1, 2)
+assert("hd".len() == 2, "two letters")
+```
 
 <a id="CaseRequest"></a>
 ## `CaseRequest`
@@ -14,7 +40,10 @@ pub struct CaseRequest:
     pub mode: i32
 ```
 
-The case an execution instance runs, which the property engine chose.
+The case the property engine chose for an execution instance.
+
+The runner reads it; tests do not use it.
+
 
 <a id="CaseRequest.example"></a>
 ### `CaseRequest.example`
@@ -69,35 +98,133 @@ pub struct Choices:
     # private fields omitted
 ```
 
-The source of one case's drawn values, which the runner records so it can replay and shrink the case.
-A case has limits of 256 draws or 16,384 draw-buffer bytes. An overrun drops
-the case without running the property body, and the result reports it.
-Twenty overruns before ten valid cases fail the generation health check.
-For long inputs, draw a seed and expand it with a deterministic generator.
-After half the draw limit, recursive members and their containers stop growing.
-The limit cannot be changed through `Choices`.
+The source of generated values for a property test.
+
+A generator is a function over `&mut Choices` that draws the pieces of its
+input: [`Choices.int`], [`Choices.float`], [`Choices.bool`], [`Choices.choose`], [`Choices.list`], [`Choices.map`] and [`Choices.string`], or
+[`Choices.draw`] for any type with [`Arbitrary`]. The runner records the draws, replays
+a failing case and shrinks it by moving the draws toward their simplest
+values, so draw through `Choices` and not through `std.random`.
+
+A case has limits of 256 draws or 16,384 bytes of draws. An overrun drops
+the case, and twenty overruns before ten valid cases fail the test. To build
+a long input, draw a seed and expand it with a deterministic generator.
+
+### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn pair(c: &mut Choices) -> (i32, string):
+    (c.int(0..100), c.string(5))
+
+it_prop_with("pairs are in range", gen=pair, prop=fn!(value: (i32, string)):
+    assert(value._0 < 100)
+)
+```
 
 `impl Choices`
 
 <h3 id="Choices.int"><code>pub fn int[N &lt; Integer](&amp;mut self, range: Range[N]) -&gt; N</code></h3>
 
-Draws an integer of `range`.
+Draws an integer in `range`, such as `0..10` or `0..=255`.
+
+Shrinking moves the value toward the range's low end.
+
+#### Panics
+
+An empty range panics.
+
+#### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn digit(c: &mut Choices) -> i32:
+    c.int(0..=9)
+
+it_prop_with("a digit", gen=digit, prop=fn!(n: i32):
+    assert(n >= 0 && n <= 9)
+)
+```
 
 <h3 id="Choices.float"><code>pub fn float[F &lt; Float](&amp;mut self, range: Range[F]) -&gt; F</code></h3>
 
-Draws a finite float of `range`.
+Draws a finite float in `range`.
+
+Never returns NaN or an infinity; use `draw::[f64]()` when those matter.
+
+#### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn unit(c: &mut Choices) -> f64:
+    c.float(0.0..1.0)
+
+it_prop_with("a unit float", gen=unit, prop=fn!(x: f64):
+    assert(x >= 0.0 && x < 1.0)
+)
+```
 
 <h3 id="Choices.bool"><code>pub fn bool(&amp;mut self) -&gt; bool</code></h3>
 
-Draws a `bool`.
+Draws a bool; `false` is simpler, so it is what a failure shrinks
+toward.
+
+#### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn flag(c: &mut Choices) -> bool:
+    c.bool()
+
+it_prop_with("a flag", gen=flag, prop=fn!(on: bool):
+    assert(on || !on)
+)
+```
 
 <h3 id="Choices.choose"><code>pub fn choose[T](&amp;mut self, mut items: List[T]) -&gt; T</code></h3>
 
-Draws one of `items`; earlier items shrink first.
+Draws one of `items`; earlier items are simpler, so list the simplest
+first.
+
+#### Panics
+
+Panics when `items` is empty.
+
+#### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn color(c: &mut Choices) -> string:
+    c.choose(["red", "green", "blue"])
+
+it_prop_with("a color", gen=color, prop=fn!(name: string):
+    assert(name.len() >= 3)
+)
+```
 
 <h3 id="Choices.list"><code>pub fn list[T](&amp;mut self, max: usize, item: fn(&amp;mut Choices) -&gt; T) -&gt; List[T]</code></h3>
 
-Draws at most `max` items, each drawn by `item`.
+Draws a list of at most `max` items, each drawn by `item`.
+
+Shrinking removes items and simplifies the rest.
+
+#### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn numbers(c: &mut Choices) -> List[i32]:
+    c.list(5, fn(inner: &mut Choices) -> i32: inner.int(0..10))
+
+it_prop_with("short lists", gen=numbers, prop=fn!(xs: List[i32]):
+    assert(xs.len() <= 5)
+)
+```
 
 <h3 id="Choices.map"><code>pub fn map[K &lt; Copy &amp; Eq &amp; Hash, V](
     &amp;mut self,
@@ -112,13 +239,57 @@ Draws at most `max` entries, each key drawn by `key` and its value by `value`.
 
 Draws a string of at most `max_chars` chars.
 
+#### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn word(c: &mut Choices) -> string:
+    c.string(8)
+
+it_prop_with("short words", gen=word, prop=fn!(text: string):
+    assert(text.chars().count() <= 8)
+)
+```
+
 <h3 id="Choices.assume"><code>pub fn assume(&amp;mut self, ok: bool) -&gt; bool</code></h3>
 
 Discards the case when `ok` is false, and returns `ok`.
 
+Use it to skip inputs a property does not cover. Discarding too many
+cases fails the test, so prefer generating valid inputs.
+
+#### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn nonzero(c: &mut Choices) -> i32:
+    n := c.int(-10..10)
+    c.assume(n != 0)
+    n
+
+it_prop_with("nonzero", gen=nonzero, prop=fn!(n: i32):
+    assert(n != 0)
+)
+```
+
 <h3 id="Choices.draw"><code>pub fn draw[T &lt; Arbitrary](&amp;mut self) -&gt; T</code></h3>
 
-Draws `T::arbitrary(self)`, the type's default generator.
+Draws a `T` with the type's own [`Arbitrary`] generator.
+
+#### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn small(c: &mut Choices) -> (u8, bool):
+    (c.draw::[u8](), c.draw::[bool]())
+
+it_prop_with("drawn pair", gen=small, prop=fn!(value: (u8, bool)):
+    assert(value._0 <= 255)
+)
+```
 
 <a id="TestRunner"></a>
 ## `TestRunner`
@@ -132,7 +303,20 @@ pub trait TestRunner:
     fn skip(&mut self, reason: string) -> never
 ```
 
-The host capability of the test runner: it reports the run and answers the checks of a test case.
+The capability the test runner provides to a test case.
+
+Most code uses it through [`temp_dir`], [`skip`] and [`snapshot_file`], not directly.
+
+
+<h3 id="TestRunner.row"><code>fn row(&amp;mut self, count: usize) -&gt; usize</code></h3>
+
+<h3 id="TestRunner.report_timeout"><code>fn report_timeout(&amp;mut self, millis: i64) -&gt; void</code></h3>
+
+<h3 id="TestRunner.snapshot_check"><code>fn snapshot_check(&amp;mut self, text: string) -&gt; string</code></h3>
+
+<h3 id="TestRunner.temp_dir"><code>fn temp_dir(&amp;mut self) -&gt; string</code></h3>
+
+<h3 id="TestRunner.skip"><code>fn skip(&amp;mut self, reason: string) -&gt; never</code></h3>
 
 <a id="TestExecution"></a>
 ## `TestExecution`
@@ -144,7 +328,16 @@ pub trait TestExecution:
     fn show(&mut self, text: string) -> void
 ```
 
-The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
+The capability a property test's execution instance uses to read its case.
+
+The runner provides it; tests do not call it.
+
+
+<h3 id="TestExecution.request"><code>fn request(&amp;mut self, cases: usize, shrink: usize, examples: usize) -&gt; CaseRequest</code></h3>
+
+<h3 id="TestExecution.buffer"><code>fn buffer(&amp;mut self, address: usize) -&gt; void</code></h3>
+
+<h3 id="TestExecution.show"><code>fn show(&amp;mut self, text: string) -&gt; void</code></h3>
 
 <a id="Arbitrary"></a>
 ## `Arbitrary`
@@ -154,7 +347,29 @@ pub trait Arbitrary:
     fn arbitrary(c: &mut Choices) -> Self
 ```
 
-A type's default generator, which `it_prop` and `Choices.draw` use.
+A type's default generator, used by [`it_prop`] and [`Choices.draw`].
+
+Numbers, bool, char, string, List, Map, Option, Result and tuples have one.
+Derive it for your own struct or enum with `@derive(Arbitrary)`, and the
+fields are drawn in order. Pick another generator for one field with
+`@arbitrary.with(gen)`.
+
+### Examples
+
+```text
+use std.testing.{Arbitrary, assert, it_prop}
+
+@derive(Arbitrary, Clone, Debug)
+struct Point:
+    x: i16
+    y: i16
+
+it_prop("points", prop=fn!(point: Point):
+    assert(i32(point.x) + i32(point.y) == i32(point.y) + i32(point.x))
+)
+```
+
+<h3 id="Arbitrary.arbitrary"><code>fn arbitrary(c: &amp;mut Choices) -&gt; Self</code></h3>
 
 <a id="it_each"></a>
 ## `it_each`
@@ -170,7 +385,30 @@ pub fn it_each[A, T < Termination, $ R](
 ) -> void $ R
 ```
 
-Registers one test case for each element of `rows`, named `name[i]`, which runs `body` with that element.
+Registers one test case for each element of `rows`, named `name[i]`, which
+runs `body` with that element.
+
+Use it for a table of inputs and expected results. A failing row names its
+index. It registers cases at the top level of a test module only; calling it
+anywhere else is an error.
+
+### Panics
+
+Give `ignore` a reason to skip the cases, `expect_panic` a message to
+require a panic, and `timeout` to bound each one.
+
+### Examples
+
+```text
+use std.testing.{it_each, assert_equal}
+
+fn double(n: i32) -> i32:
+    n * 2
+
+it_each("doubles", rows=[(1, 2), (2, 4)], body=fn!(row: (i32, i32)):
+    assert_equal(double(row._0), row._1)
+)
+```
 
 <a id="it_prop"></a>
 ## `it_prop`
@@ -188,9 +426,28 @@ pub fn it_prop[T < Arbitrary & Clone & Debug, R < Termination, $ Q](
 ) -> void $ Q
 ```
 
-Registers one property test case, whose inputs `T`'s `Arbitrary` draws.
-After half the draw limit, derived recursive members take their simplest
-values, and containers in those members stop at their next continuation.
+Registers a property test: the body runs on many generated values of `T` and
+must hold for all of them.
+
+On a failure the runner shrinks the input to a small one and reports it. By
+default it runs 100 cases and spends up to 500 steps shrinking; change them
+with `cases` and `shrink`. `examples` lists inputs that always run first,
+such as past failures. After half the draw limit, derived recursive members
+take their simplest values. Use [`it_prop_with`] for a custom generator. It
+registers cases at the top level of a test module only.
+
+### Examples
+
+```text
+use std.testing.{it_prop, assert_equal}
+
+it_prop("reversing twice is the identity", examples=[[1, 2, 3]], prop=fn!(xs: List[i32]):
+    let mut copy = xs.clone()
+    copy.reverse()
+    copy.reverse()
+    assert_equal(&copy, &xs)
+)
+```
 
 <a id="it_prop_with"></a>
 ## `it_prop_with`
@@ -209,11 +466,27 @@ pub fn it_prop_with[T < Clone & Debug, R < Termination, $ Q](
 ) -> void $ Q
 ```
 
-Registers one property test case, whose inputs `gen` draws.
-Each generated case has limits of 256 draws or 16,384 draw-buffer bytes. An overrun drops
-that case; the result names the dropped count and limits. Twenty overruns
-before ten valid cases fail the test. Draw a seed and expand it into a
-long input when the input needs more than 256 choices.
+Registers a property test whose inputs come from `gen`, a function over
+[`Choices`].
+
+Use it when the type's [`Arbitrary`] is too wide, such as a list that must be
+sorted or a string in a format. It takes the same options as [`it_prop`]. Each
+generated case is limited to 256 draws or 16,384 bytes of draws; an overrun
+drops the case, and the result reports the count. It registers cases at the
+top level of a test module only.
+
+### Examples
+
+```text
+use std.testing.{Choices, assert, it_prop_with}
+
+fn ports(c: &mut Choices) -> u16:
+    c.int(1024..=65535)
+
+it_prop_with("ports are unprivileged", gen=ports, prop=fn!(port: u16):
+    assert(port >= 1024)
+)
+```
 
 <a id="assert"></a>
 ## `assert`
@@ -222,7 +495,19 @@ long input when the input needs more than 256 choices.
 pub fn assert(condition: bool, reason: string = "") -> void
 ```
 
-A false `condition` is a failed assertion: a checked runtime panic that shows a nonempty `reason`.
+Fails the test when `condition` is false.
+
+`reason` is shown in the failure message; an empty reason is allowed. Use
+[`assert_equal`] to compare two values, so the failure shows both.
+
+### Examples
+
+```hd
+use std.testing.assert
+
+assert("hd".starts_with("h"))
+assert(1 < 2, "one is less than two")
+```
 
 <a id="assert_equal"></a>
 ## `assert_equal`
@@ -231,7 +516,19 @@ A false `condition` is a failed assertion: a checked runtime panic that shows a 
 pub fn assert_equal[T < Eq & Debug](actual: T, expected: T, reason: string = "") -> void
 ```
 
-Compares two values and fails the assertion when they are unequal.
+Fails the test when `actual` and `expected` differ, and shows both.
+
+Pass the value you computed first and the expected one second. Compare
+collections by reference, `assert_equal(&xs, &[1, 2])`, to keep them usable.
+
+### Examples
+
+```hd
+use std.testing.assert_equal
+
+assert_equal(2 * 3, 6)
+assert_equal("a" + "b", "ab", "concatenation")
+```
 
 <a id="snapshot"></a>
 ## `snapshot`
@@ -240,7 +537,20 @@ Compares two values and fails the assertion when they are unequal.
 pub fn snapshot(text: string, expect: string = "") -> void
 ```
 
-Compares `text` with `expect`, the expected text written in the source; a difference is a failed assertion.
+Compares `text` with `expect`, written in the source, and fails on a
+difference.
+
+Use it for output that is long or awkward to write by hand. Run
+`hd test --update` to rewrite `expect` in place to the actual text, and
+review the change like any other.
+
+### Examples
+
+```hd
+use std.testing.snapshot
+
+snapshot("a\nb", expect="a\nb")
+```
 
 <a id="snapshot_file"></a>
 ## `snapshot_file`
@@ -249,7 +559,11 @@ Compares `text` with `expect`, the expected text written in the source; a differ
 pub fn snapshot_file(text: string) -> void $ TestRunner
 ```
 
-Compares `text` with the snapshot file the runner names from the running test case; a mismatch or a missing file is a failed assertion.
+Compares `text` with the snapshot file the runner names for this test case.
+
+Use it for large output. A mismatch or a missing file fails the test;
+`hd test --update` records the file.
+
 
 <a id="hd_run"></a>
 ## `hd_run`
@@ -258,7 +572,14 @@ Compares `text` with the snapshot file the runner names from the running test ca
 pub fn hd_run!(command: Command) -> ProcessOutput $ Process
 ```
 
-Runs `command` and returns the program's output and exit status.
+Runs a program of the package, such as an executable or task, and returns its output and exit status.
+
+Use it to test a command-line program end to end.
+
+### Panics
+
+Panics when the package has no program named `command.program`, or it did not start.
+
 
 <a id="temp_dir"></a>
 ## `temp_dir`
@@ -267,7 +588,19 @@ Runs `command` and returns the program's output and exit status.
 pub fn temp_dir() -> Path $ TestRunner
 ```
 
-Returns the absolute path of a fresh, empty directory that belongs to the running test case alone.
+Returns a fresh, empty directory that belongs to this test case alone.
+
+The runner removes it when the test ends, so tests that write files do not
+collide.
+
+### Examples
+
+```hd
+use std.testing.temp_dir
+
+dir := temp_dir()
+assert(dir.is_absolute())
+```
 
 <a id="skip"></a>
 ## `skip`
@@ -276,7 +609,19 @@ Returns the absolute path of a fresh, empty directory that belongs to the runnin
 pub fn skip(reason: string) -> never $ TestRunner
 ```
 
-Ends the running test with an ignored outcome and the given reason.
+Ends the running test with an ignored outcome and `reason`.
+
+Use it when a test cannot run here, such as a missing tool. It does not
+return.
+
+### Examples
+
+```text
+use std.testing.{it, skip}
+
+it("needs a network"):
+    skip("no network in this environment")
+```
 
 <a id="commands"></a>
 ## `commands`
@@ -291,30 +636,27 @@ pub fn commands[M, C < Copy](
 ) -> List[C]
 ```
 
-Draws a bounded command history while advancing a pure model.
-`next` chooses a command valid for its model, or returns `.None` to stop.
-Replay regenerates the model and commands from the same choices.
+Draws a bounded history of commands, advancing a model as it goes.
 
-The same recipe can be written directly with `Choices` and `it_prop_with`:
-```hd
-use std.testing.{Choices, it_prop_with}
+`next` chooses a command that is valid for the model, or `.None` to stop,
+and `advance` applies it. Use it for model-based tests: replay the history
+against the system and the model and compare. The same recipe can be written
+directly with [`Choices`] and [`it_prop_with`].
+
+### Examples
+
+```text
+use std.testing.{Choices, assert_equal, commands, it_prop_with}
 
 fn increments(c: &mut Choices) -> List[usize]:
-    let mut history: List[usize] = []
-    let model: usize = 0
-    count := c.int(0..=8usize)
-    for _ in 0..count:
-        model += 1
-        history.push(model)
-    history
+    commands(c, 8, 0usize, fn(_c: &mut Choices, _model: &usize) -> usize?: .Some(1), fn(model: &usize, _command: &usize) -> usize: *model + 1)
 
-tests:
-    it_prop_with("counter follows its model", gen=increments, prop=fn!(history: List[usize]):
-        let system: usize = 0
-        for expected in history:
-            system += 1
-            assert_equal(system, expected, reason="the command's expected count")
-    )
+it_prop_with("counter follows its model", gen=increments, prop=fn!(history: List[usize]):
+    let system: usize = 0
+    for _ in &history:
+        system += 1
+    assert_equal(system, history.len())
+)
 ```
 
 ## Structs

@@ -1,5 +1,7 @@
 //! Installed std sources: one manifest read, then only requested source files
-//! and skims.
+//! and skims. Files std's documentation includes are manifest entries too,
+//! read and verified the same way, but they are no sources: [`SourceSet::list`]
+//! leaves them out (`cli.doc.include.std`).
 //! The distributor supplies hashes; opening never walks or hashes the tree.
 //! Each requested file is verified once before its bytes can back cached facts.
 
@@ -10,13 +12,15 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use hd_base::Hash128;
 use hd_project::file_skim::FileSkim;
+use hd_project::std_bundle::{Kind, kind_of};
 use hd_project::{SourceEntry, SourceSet};
 
 pub const MANIFEST: &str = "hd-std.manifest";
 
 struct File {
     entry: SourceEntry,
-    /// The file's skim bytes in [`Inner::manifest`].
+    /// The file's skim bytes in [`Inner::manifest`]; empty for an included
+    /// document, which has no skim.
     skim_bytes: Range<usize>,
     /// The decoded skim, once a check asks for it; `None` when its bytes
     /// do not decode, which is reported as an installation error.
@@ -168,7 +172,12 @@ impl SourceSet for StdSources {
     }
 
     fn list(&self) -> Vec<SourceEntry> {
-        self.0.files.iter().map(|file| file.entry.clone()).collect()
+        self.0
+            .files
+            .iter()
+            .filter(|file| kind_of(&file.skim_bytes) == Kind::Source)
+            .map(|file| file.entry.clone())
+            .collect()
     }
 
     fn read(&self, path: &str) -> Option<Arc<[u8]>> {
@@ -213,6 +222,9 @@ impl SourceSet for StdSources {
             .binary_search_by(|file| file.entry.path.as_str().cmp(path))
             .ok()?;
         let file = &self.0.files[index];
+        if kind_of(&file.skim_bytes) == Kind::Document {
+            return None;
+        }
         // cost: one O(log F) lookup; a requested file's skim is decoded
         // once per process, and an unrequested one never.
         file.skim
@@ -263,7 +275,11 @@ mod tests {
         }
         fn manifest(&self) -> Hash128 {
             let bytes = hd_project::std_bundle::encode_manifest(
-                &[("a.hd", "contents"), ("b.hd", "missing")],
+                &[
+                    ("a.hd", "contents", Kind::Source),
+                    ("b.hd", "missing", Kind::Source),
+                    ("guide.md", "A guide.", Kind::Document),
+                ],
                 "0.0.1",
             )
             .expect("encode manifest");
@@ -305,6 +321,24 @@ mod tests {
         assert_eq!(sources.errors().len(), 1);
         assert!(sources.has_read_errors());
         assert!(sources.errors()[0].contains("b.hd"));
+    }
+
+    /// An included document is no source: it is not listed and has no
+    /// skim, but it is read once and verified as a source is.
+    #[test]
+    fn an_included_document_is_read_and_verified_like_a_source_but_not_listed() {
+        let fixture = Fixture::new();
+        let hash = fixture.manifest();
+        let sources = fixture.open(hash).expect("manifest opens");
+        assert!(sources.list().iter().all(|e| e.path != "guide.md"));
+        assert!(sources.precomputed_skim("guide.md").is_none());
+        assert!(sources.errors().is_empty(), "no skim is no error");
+        std::fs::write(fixture.0.join("guide.md"), "A guide!").expect("document");
+        assert!(sources.text("guide.md").is_none());
+        assert!(sources.errors()[0].contains("guide.md"));
+        let fresh = fixture.open(hash).expect("manifest opens");
+        std::fs::write(fixture.0.join("guide.md"), "A guide.").expect("document");
+        assert_eq!(fresh.text("guide.md").as_deref(), Some("A guide."));
     }
 
     /// A skim is decoded on its first request and kept; one that does not

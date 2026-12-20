@@ -35,6 +35,8 @@ pub trait Eq:
 
 The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.
 
+<h3 id="Eq.eq"><code>fn eq(&amp;self, other: &amp;Self) -&gt; bool</code></h3>
+
 <a id="Hasher"></a>
 ## `Hasher`
 
@@ -54,6 +56,8 @@ pub trait Hasher:
 ```
 
 A sink that hashes the bytes written to it; its methods change it through `&mut self`.
+
+<h3 id="Hasher.write"><code>fn write(&amp;mut self, bytes: &amp;List[u8]) -&gt; void</code></h3>
 
 <h3 id="Hasher.write_u8"><code>fn write_u8(&amp;mut self, value: u8) -&gt; void</code></h3>
 
@@ -104,6 +108,8 @@ pub trait Hash:
 ```
 
 A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
+
+<h3 id="Hash.hash"><code>fn hash[H &lt; Hasher](&amp;self, state: &amp;mut H) -&gt; void</code></h3>
 
 <a id="bytes_len"></a>
 ## `bytes_len`

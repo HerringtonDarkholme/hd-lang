@@ -121,7 +121,7 @@ fn a_std_name_prints_the_lib_std_declaration() {
         text(&out.stderr)
     );
     let out = hd_cached(&root, &cache, &["doc", "std.text.pad_start"]);
-    assert!(text(&out.stdout).contains("Pads the string on the left"));
+    assert!(text(&out.stdout).contains("Adds `fill` characters at the start"));
     let out = hd_cached(&root, &cache, &["doc", "std.text"]);
     let page = text(&out.stdout);
     assert!(page.starts_with("# Module `std.text`\n"), "{page}");

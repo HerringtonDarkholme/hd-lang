@@ -103,8 +103,9 @@ async function checkStdPages() {
   }
   assert.match(collections, /<span class="hl-comment"># private fields omitted/);
   assert.match(time, /<h3 id="Duration\.milliseconds"/);
-  assert.match(time, /impl Add\[Duration\] for Timestamp/);
-  assert.match(time, /impl Eq for Date<\/code> \(derived\)/);
+  const timeText = time.replace(/<[^>]+>/g, "");
+  assert.match(timeText, /impl Add\[Duration\] for Timestamp/);
+  assert.match(timeText, /impl Eq for Date derived/);
   assert.match(time, /href="#Duration"/);
   const guide = await readFile(join(dir, "guide/working-with-data.html"), "utf8");
   assert.ok(guide.includes('href="/hd-lang/std/sync.html#AsyncMutex"'));

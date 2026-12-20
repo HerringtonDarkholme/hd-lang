@@ -1,6 +1,45 @@
 # Module `std.cmp`
 
-Comparison: `PartialOrd`, `Ord` and `Ordering`, with `Eq` from `std.core`.
+Comparing and ordering values: [`Eq`], [`PartialOrd`], [`Ord`] and [`Ordering`].
+
+`Eq` is the `==` operator. `Ord` says a type has a total order: `a.cmp(&b)`
+returns an `Ordering`, `Less`, `Equal` or `Greater`, and sorting, [`min`],
+[`max`] and ordered collections use it. `PartialOrd` is the weaker form for
+types where some pairs do not compare, such as floats with NaN:
+[`PartialOrd.partial_cmp`] returns `.None` for those. Derive all of them with
+`@derive(Eq, PartialOrd, Ord)`; the order is field by field, in declaration
+order. Chain keys by hand with [`Ordering.then`]. Wrap a value in [`Reverse`] to
+sort the other way.
+
+Most programs need only `@derive(Eq, Ord)` and `Ordering.then`.
+
+## Examples
+
+```hd
+use std.cmp.{Ord, Ordering, PartialOrd, max}
+
+struct Version:
+    major: i32
+    minor: i32
+
+impl Eq for Version:
+    fn eq(&self, other: &Version) -> bool:
+        self.major == other.major && self.minor == other.minor
+
+impl PartialOrd for Version:
+    fn partial_cmp(&self, other: &Version) -> Ordering?:
+        .Some(self.major.cmp(&other.major).then(self.minor.cmp(&other.minor)))
+
+impl Ord for Version:
+    fn cmp(&self, other: &Version) -> Ordering:
+        self.major.cmp(&other.major).then(self.minor.cmp(&other.minor))
+
+a := Version { major: 1, minor: 9 }
+b := Version { major: 2, minor: 0 }
+assert_equal(a.cmp(&b), Ordering.Less)
+assert(a < b)
+assert_equal(max(a, b).major, 2)
+```
 
 <a id="Reverse"></a>
 ## `Reverse`
@@ -10,7 +49,20 @@ pub struct Reverse[T]:
     pub value: T
 ```
 
-A wrapper whose order is the wrapped value's order reversed.
+A wrapper that orders its value backwards.
+
+Use it to sort descending, or to make a max-heap from a min-heap.
+
+### Examples
+
+```hd
+use std.cmp.{Ordering, Reverse}
+
+assert_equal(Reverse { value: 1 }.cmp(&Reverse { value: 2 }), Ordering.Greater)
+let mut items = [Reverse { value: 1 }, Reverse { value: 3 }, Reverse { value: 2 }]
+items.sort()
+assert_equal(items[0].value, 3)
+```
 
 <a id="Reverse.value"></a>
 ### `Reverse.value`
@@ -29,7 +81,22 @@ pub struct Id[T]:
     pub target: *T
 ```
 
-A reference compared and hashed by the place it refers to, not by the value there, so a map keyed by `Id[T]` keys by identity.
+A reference that compares and hashes by where it points, not by the value
+there.
+
+Use it as a map key to keep one entry per object, even when two objects hold
+equal values.
+
+### Examples
+
+```hd
+use std.cmp.Id
+
+x := box(5)
+y := box(5)
+assert(Id { target: x } == Id { target: x })
+assert(Id { target: x } != Id { target: y })
+```
 
 <a id="Id.target"></a>
 ### `Id.target`
@@ -48,7 +115,8 @@ pub struct DeepVisits:
     # private fields omitted
 ```
 
-The pairs of references a `deep_equal` call is comparing; a pair met again counts as equal, which ends a walk around a cycle.
+The pairs of references a [`deep_equal`] call is comparing; derived [`DeepEq`] uses it to stop at cycles.
+
 
 <a id="Ordering"></a>
 ## `Ordering`
@@ -60,13 +128,37 @@ pub enum Ordering:
     Greater
 ```
 
-How two values order: `Less`, `Equal`, or `Greater`.
+How two values compare: `Less`, `Equal` or `Greater`.
+
+It is what [`Ord.cmp`] returns, and what a sort comparator returns.
+
+### Examples
+
+```hd
+use std.cmp.Ordering
+
+assert_equal(1.cmp(&2), Ordering.Less)
+assert_equal("b".cmp(&"a"), Ordering.Greater)
+assert_equal(3.cmp(&3), Ordering.Equal)
+```
 
 `impl Ordering`
 
 <h3 id="Ordering.then"><code>pub fn then(self, other: Ordering) -&gt; Ordering</code></h3>
 
-`self` unless it is `.Equal`, and `other` for `.Equal`: chains the keys of a comparator.
+Returns `self` unless it is `Equal`, and `other` otherwise.
+
+Use it to compare by one key and break ties with the next.
+
+#### Examples
+
+```hd
+use std.cmp.Ordering
+
+by_length := "bb".len().cmp(&"aa".len())
+assert_equal(by_length.then("bb".cmp(&"aa")), Ordering.Greater)
+assert_equal(Ordering.Less.then(Ordering.Greater), Ordering.Less)
+```
 
 <a id="PartialOrd"></a>
 ## `PartialOrd`
@@ -76,7 +168,25 @@ pub trait PartialOrd < Eq:
     fn partial_cmp(&self, other: &Self) -> Ordering?
 ```
 
-Partial ordering: `partial_cmp` answers `.None` when the two values are unordered, as NaN is.
+A partial order: [`PartialOrd.partial_cmp`] returns `.None` for values that cannot be
+compared.
+
+Floats are the common case, since NaN compares with nothing. The `<`, `<=`,
+`>` and `>=` operators use it. Implement [`Ord`] instead when every pair
+compares.
+
+### Examples
+
+```hd
+use std.cmp.Ordering
+
+assert_equal(2.5.partial_cmp(&1.0), .Some(Ordering.Greater))
+nan := 0.0 / 0.0
+assert(nan.partial_cmp(&1.0).is_none())
+assert(!(nan < 1.0) && !(nan > 1.0))
+```
+
+<h3 id="PartialOrd.partial_cmp"><code>fn partial_cmp(&amp;self, other: &amp;Self) -&gt; Ordering?</code></h3>
 
 <a id="Ord"></a>
 ## `Ord`
@@ -86,7 +196,40 @@ pub trait Ord < PartialOrd:
     fn cmp(&self, other: &Self) -> Ordering
 ```
 
-Total ordering: `cmp` always answers, and agrees with the type's `PartialOrd`.
+A total order: [`Ord.cmp`] always returns an [`Ordering`], and agrees with
+[`PartialOrd.partial_cmp`].
+
+Sorting, [`min`], [`max`], [`clamp`] and ordered collections need it. Derive it
+with `@derive(Eq, PartialOrd, Ord)`, or write `cmp` by hand to order by
+chosen keys.
+
+### Examples
+
+```hd
+use std.cmp.{Ord, Ordering, PartialOrd}
+
+struct Version:
+    major: i32
+    minor: i32
+
+impl Eq for Version:
+    fn eq(&self, other: &Version) -> bool:
+        self.major == other.major && self.minor == other.minor
+
+impl PartialOrd for Version:
+    fn partial_cmp(&self, other: &Version) -> Ordering?:
+        .Some(self.major.cmp(&other.major).then(self.minor.cmp(&other.minor)))
+
+impl Ord for Version:
+    fn cmp(&self, other: &Version) -> Ordering:
+        self.major.cmp(&other.major).then(self.minor.cmp(&other.minor))
+
+let mut versions = [Version { major: 2, minor: 0 }, Version { major: 1, minor: 5 }]
+versions.sort()
+assert_equal(versions[0].major, 1)
+```
+
+<h3 id="Ord.cmp"><code>fn cmp(&amp;self, other: &amp;Self) -&gt; Ordering</code></h3>
 
 <a id="DeepEq"></a>
 ## `DeepEq`
@@ -96,7 +239,13 @@ pub trait DeepEq:
     fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool
 ```
 
-Values that `deep_equal` compares member by member, through references, ending on cycles; `@derive(DeepEq)` writes it.
+Types that [`deep_equal`] can compare through references, member by member.
+
+Derive it with `@derive(DeepEq)`. A cycle of references ends the walk as equal
+instead of looping.
+
+
+<h3 id="DeepEq.deep_eq"><code>fn deep_eq(&amp;self, other: &amp;Self, visits: &amp;mut DeepVisits) -&gt; bool</code></h3>
 
 <a id="min"></a>
 ## `min`
@@ -105,7 +254,16 @@ Values that `deep_equal` compares member by member, through references, ending o
 pub fn min[T < Ord](a: T, b: T) -> T
 ```
 
-The smaller of the two; the first on a tie.
+Returns the smaller of two values; the first when they are equal.
+
+### Examples
+
+```hd
+use std.cmp.min
+
+assert_equal(min(3, 5), 3)
+assert_equal(min("b", "a"), "a")
+```
 
 <a id="max"></a>
 ## `max`
@@ -114,7 +272,16 @@ The smaller of the two; the first on a tie.
 pub fn max[T < Ord](a: T, b: T) -> T
 ```
 
-The larger of the two; the second on a tie.
+Returns the larger of two values; the second when they are equal.
+
+### Examples
+
+```hd
+use std.cmp.max
+
+assert_equal(max(3, 5), 5)
+assert_equal(max("b", "a"), "b")
+```
 
 <a id="clamp"></a>
 ## `clamp`
@@ -123,7 +290,21 @@ The larger of the two; the second on a tie.
 pub fn clamp[T < Ord](value: T, low: T, high: T) -> T
 ```
 
-`value` held between `low` and `high`.
+Returns `value`, or `low` if it is below, or `high` if it is above.
+
+### Panics
+
+Panics when `low` is greater than `high`.
+
+### Examples
+
+```hd
+use std.cmp.clamp
+
+assert_equal(clamp(10, 0, 5), 5)
+assert_equal(clamp(-3, 0, 5), 0)
+assert_equal(clamp(3, 0, 5), 3)
+```
 
 <a id="deep_equal"></a>
 ## `deep_equal`
@@ -132,7 +313,22 @@ pub fn clamp[T < Ord](value: T, low: T, high: T) -> T
 pub fn deep_equal[T < DeepEq](left: T, right: T) -> bool
 ```
 
-Whether `left` and `right` are equal member by member, through references; a pair of references met again while comparing counts as equal, so a comparison of cyclic structures ends.
+Tells whether two values are equal member by member, following references.
+
+`==` on references compares the places; this compares the values behind
+them. A pair of references met again while comparing counts as equal, so
+cyclic data terminates.
+
+### Examples
+
+```hd
+use std.cmp.deep_equal
+
+x := box(5)
+y := box(5)
+assert(deep_equal(x, y))
+assert(!deep_equal(x, box(6)))
+```
 
 ## Traits
 

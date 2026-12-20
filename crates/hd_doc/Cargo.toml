@@ -15,6 +15,7 @@ hd_project = { workspace = true }
 hd_resolve = { workspace = true }
 hd_syntax = { workspace = true }
 hd_types = { workspace = true }
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 
 [lints]
 workspace = true

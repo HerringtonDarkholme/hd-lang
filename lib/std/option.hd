@@ -1,4 +1,4 @@
-## The methods of optional values, `T?`.
+## @include("option.md")
 
 use std.error.{Error, message}
 pub use std.iter.{OptionIter}
@@ -9,61 +9,181 @@ use std.ops.{Default, FnMut}
 use std.rt.{Ptr, address_of}
 
 impl[T] T?:
-    ## `.Some` of `transform(value)` for a `.Some`, and `.None` for a `.None`.
+    ## Applies `transform` to the value inside a `.Some`, and leaves `.None`
+    ## alone.
+    ##
+    ## Use it to change what is inside without unwrapping. If `transform`
+    ## itself returns an optional, use `and_then` instead, to avoid a nested
+    ## optional.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(2)
+    ## let opt2: i32? = .None
+    ## assert_equal(opt.map(fn(n): n + 1), .Some(3))
+    ## assert_equal(opt2.map(fn(n): n + 1), .None)
+    ## ```
     pub fn map[U, F < FnMut(T) -> U](self, mut transform: F) -> U?:
         match self:
             .Some(value) => .Some(transform(value))
             .None => .None
 
-    ## For a `.Some`, `transform(value)`; for a `.None`, `.None`.
+    ## Calls `transform` on the value of a `.Some`, which itself returns an
+    ## optional, and returns that.
+    ##
+    ## Use it to chain steps that can each come up empty.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(8)
+    ## let opt2: i32? = .Some(3)
+    ## fn half(n: i32) -> i32?:
+    ##     if n % 2 == 0: .Some(n / 2) else: .None
+    ##
+    ## assert_equal(opt.and_then(half), .Some(4))
+    ## assert_equal(opt2.and_then(half), .None)
+    ## ```
     pub fn and_then[U](self, transform: fn(T) -> U?) -> U?:
         match self:
             .Some(value) => transform(value)
             .None => .None
 
-    ## The value of a `.Some`, and `fallback` for a `.None`.
+    ## Returns the value of a `.Some`, or `fallback` for a `.None`.
+    ##
+    ## The fallback is computed even when it is not used. When it is costly,
+    ## use `unwrap_or_else`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(5)
+    ## let opt2: i32? = .None
+    ## assert_equal(opt.unwrap_or(0), 5)
+    ## assert_equal(opt2.unwrap_or(0), 0)
+    ## ```
     pub fn unwrap_or(self, fallback: T) -> T:
         match self:
             .Some(value) => value
             .None => fallback
 
-    ## The optional itself for a `.Some`, and `other` for a `.None`.
+    ## Returns the optional itself when it is `.Some`, and `other` when it is
+    ## `.None`.
+    ##
+    ## Use it to try a second source. Use `or_else` when computing `other` is
+    ## costly.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(1)
+    ## let opt2: i32? = .None
+    ## assert_equal(opt.or(.Some(2)), .Some(1))
+    ## assert_equal(opt2.or(.Some(2)), .Some(2))
+    ## ```
     pub fn or(self, other: T?) -> T?:
         match self:
             .Some(_) => self
             .None => other
 
-    ## `.Ok` of the value for a `.Some`, and `.Err` of `error` for a `.None`.
+    ## Turns the optional into a `Result`: `.Ok(value)` for a `.Some`,
+    ## `.Err(error)` for a `.None`.
+    ##
+    ## Use it when an absent value is a failure you want to report with `?`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(1)
+    ## let opt2: i32? = .None
+    ## assert_equal(opt.ok_or("missing"), .Ok(1))
+    ## assert_equal(opt2.ok_or("missing"), .Err("missing"))
+    ## ```
     pub fn ok_or[E](self, error: E) -> Result[T, E]:
         match self:
             .Some(value) => .Ok(value)
             .None => .Err(error)
 
-    ## True for a `.Some`.
+    ## Tells whether the optional holds a value.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(1)
+    ## let opt2: i32? = .None
+    ## assert(opt.is_some())
+    ## assert(!opt2.is_some())
+    ## ```
     pub fn is_some(&self) -> bool:
         match self:
             .Some(_) => true
             .None => false
 
-    ## True for a `.None`.
+    ## Tells whether the optional is empty.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .None
+    ## assert(opt.is_none())
+    ## ```
     pub fn is_none(&self) -> bool:
         match self:
             .Some(_) => false
             .None => true
 
-    ## `.Some` of a reference to the value of a `.Some`, and `.None` for a `.None`; the optional stays in place.
+    ## Returns an optional reference to the value, so you can look at it
+    ## without moving it out.
+    ##
+    ## The optional stays where it is.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: string? = .Some("ada")
+    ## name := opt
+    ## assert_equal(name.as_ref().map(fn(n): n.len()), .Some(3))
+    ## assert(name.is_some())
+    ## ```
     pub fn as_ref(&self) -> (&T)?:
         match self:
             .Some(value) => .Some(value)
             .None => .None
 
-    ## `.Some` of a writable reference to the value of a `.Some`, and `.None` for a `.None`.
+    ## Returns an optional writable reference to the value, to change it in
+    ## place.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(1)
+    ## let mut count = opt
+    ## match count.as_mut():
+    ##     .Some(value) => *value += 1
+    ##     .None => pass
+    ## assert_equal(count, .Some(2))
+    ## ```
     pub fn as_mut(&mut self) -> (&mut T)?:
         match self:
             .Some(value) => .Some(value)
             .None => .None
 
-    ## The value of a `.Some`; for a `.None` it panics, showing `message`.
+    ## Returns the value of a `.Some`, and panics with `message` for a `.None`.
+    ##
+    ## Use it only where `.None` would be a bug in the program, and say why in
+    ## the message. For input from outside, handle the `.None`.
+    ##
+    ## # Panics
+    ##
+    ## Panics with `message` when the optional is `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(7)
+    ## assert_equal(opt.expect("a seven"), 7)
+    ## ```
     pub fn expect(self, message: string) -> T:
         match self:
             .Some(value) => value
@@ -71,7 +191,17 @@ impl[T] T?:
 
 # A copy of the referred-to payload (STDLIB_REFERENCES slice 2).
 impl['a, T < Copy] (&'a T)?:
-    ## `.Some` of a copy of the value a `.Some` refers to, and `.None` for a `.None`.
+    ## Turns an optional reference into an optional copy of the value.
+    ##
+    ## Use it after `get` or `first` to get an owned value from a list of
+    ## copyable items.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let slot: i32? = .Some(3)
+    ## assert_equal(slot.as_ref().copied(), .Some(3))
+    ## ```
     @inline(.Always)
     pub fn copied(self) -> T?:
         match self:
@@ -80,25 +210,69 @@ impl['a, T < Copy] (&'a T)?:
 
 # Established lazy fallbacks and filtering (#2283).
 impl[T] T?:
-    ## The payload of `.Some`; panics with `explicit-panic` for `.None`.
+    ## Returns the value of a `.Some`, and panics for a `.None`.
+    ##
+    ## Prefer `unwrap_or`, `?` or `match`. Use `unwrap` in tests and where
+    ## `.None` cannot happen.
+    ##
+    ## # Panics
+    ##
+    ## Panics when the optional is `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(3)
+    ## assert_equal(opt.unwrap(), 3)
+    ## ```
     pub fn unwrap(self) -> T:
         match self:
             .Some(value) => value
             .None => panic("called `Option::unwrap()` on a `None` value")
 
-    ## The payload, or one call of `fallback` for `.None`.
+    ## Returns the value of a `.Some`, or calls `fallback` for a `.None`.
+    ##
+    ## Use it when the default is costly to compute, or needs a capability: it
+    ## runs only when needed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .None
+    ## assert_equal(opt.unwrap_or_else(fn(): 40 + 2), 42)
+    ## ```
     pub fn unwrap_or_else[F < FnMut() -> T $ R, $ R](self, mut fallback: F) -> T $ R:
         match self:
             .Some(value) => value
             .None => fallback()
 
-    ## The optional itself, or one call of `fallback` for `.None`.
+    ## Returns the optional itself when it is `.Some`, and calls `fallback`
+    ## when it is `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .None
+    ## let opt2: i32? = .Some(1)
+    ## assert_equal(opt.or_else(fn(): .Some(9)), .Some(9))
+    ## assert_equal(opt2.or_else(fn(): .Some(9)), .Some(1))
+    ## ```
     pub fn or_else[F < FnMut() -> T? $ R, $ R](self, mut fallback: F) -> T? $ R:
         match self:
             .Some(_) => self
             .None => fallback()
 
-    ## Keeps a present payload only when `predicate` accepts its reference.
+    ## Keeps the value of a `.Some` only when `predicate` accepts it; otherwise
+    ## returns `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(4)
+    ## let opt2: i32? = .Some(2)
+    ## assert_equal(opt.filter(fn(n): *n > 3), .Some(4))
+    ## assert_equal(opt2.filter(fn(n): *n > 3), .None)
+    ## ```
     pub fn filter[F < FnMut(&T) -> bool $ R, $ R](self, mut predicate: F) -> T? $ R:
         match self:
             .Some(value) =>
@@ -106,7 +280,20 @@ impl[T] T?:
             .None => .None
 
 impl[T] T?:
-    ## `.Ok` of the value for a `.Some`, and `.Err` of `message(text)` for a `.None`.
+    ## Turns the optional into a `Result` whose error is a message:
+    ## `.Ok(value)` or `.Err(message(text))`.
+    ##
+    ## Use it in a script or `main` where a missing value should stop with a
+    ## clear message, and no error type is worth declaring.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(1)
+    ## let opt2: i32? = .None
+    ## assert_equal(opt.context("no value").unwrap_or(0), 1)
+    ## assert_equal(opt2.context("no value").err().unwrap().to_string(), "no value")
+    ## ```
     pub fn context(self, text: string) -> Result[T, *dyn Error]:
         match self:
             .Some(value) => .Ok(value)
@@ -114,19 +301,49 @@ impl[T] T?:
 
 # Rust core::option parity (#2871).
 impl[T] T?:
-    ## True for a `.Some` whose value `predicate` accepts; `false` for a `.None`.
+    ## Tells whether the optional holds a value that `predicate` accepts; false
+    ## for `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(5)
+    ## let opt2: i32? = .None
+    ## assert(opt.is_some_and(fn(n): n > 3))
+    ## assert(!opt2.is_some_and(fn(n): n > 3))
+    ## ```
     pub fn is_some_and[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
         match self:
             .Some(value) => predicate(value)
             .None => false
 
-    ## True for a `.None`, or for a `.Some` whose value `predicate` accepts.
+    ## Tells whether the optional is `.None`, or holds a value that `predicate`
+    ## accepts.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .None
+    ## let opt2: i32? = .Some(1)
+    ## assert(opt.is_none_or(fn(n): n > 3))
+    ## assert(!opt2.is_none_or(fn(n): n > 3))
+    ## ```
     pub fn is_none_or[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
         match self:
             .Some(value) => predicate(value)
             .None => true
 
-    ## `transform(value)` for a `.Some`, and `fallback` for a `.None`.
+    ## Applies `transform` to the value of a `.Some`, or returns `fallback` for
+    ## a `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: string? = .Some("abc")
+    ## let opt2: string? = .None
+    ## assert_equal(opt.map_or(0, fn(s): s.len()), 3)
+    ## assert_equal(opt2.map_or(0, fn(s): s.len()), 0)
+    ## ```
     pub fn map_or[U, F < FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R:
         match self:
             .Some(value) => transform(value)
@@ -142,36 +359,98 @@ impl[T] T?:
             .Some(value) => transform(value)
             .None => fallback()
 
-    ## `.Ok` of the value for a `.Some`, and `.Err` of one call of `error` for a `.None`.
+    ## Turns the optional into a `Result`, building the error with `error` only
+    ## for a `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .None
+    ## assert_equal(opt.ok_or_else(fn(): "gone"), .Err("gone"))
+    ## ```
     pub fn ok_or_else[E, F < FnMut() -> E $ R, $ R](self, mut error: F) -> Result[T, E] $ R:
         match self:
             .Some(value) => .Ok(value)
             .None => .Err(error())
 
-    ## `other` for a `.Some`, and `.None` for a `.None`.
+    ## Returns `other` when the optional is `.Some`, and `.None` when it is
+    ## `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(1)
+    ## let opt2: string? = .Some("x")
+    ## let opt3: i32? = .None
+    ## let opt4: string? = .Some("x")
+    ## assert_equal(opt.and(opt2), .Some("x"))
+    ## assert_equal(opt3.and(opt4), .None)
+    ## ```
     pub fn and[U](self, other: U?) -> U?:
         match self:
             .Some(_) => other
             .None => .None
 
-    ## The one optional that is `.Some`, or `.None` when both or neither are.
+    ## Returns whichever of the two is `.Some`, and `.None` when both or
+    ## neither are.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(1)
+    ## let opt2: i32? = .Some(1)
+    ## assert_equal(opt.xor(.None), .Some(1))
+    ## assert_equal(opt2.xor(.Some(2)), .None)
+    ## ```
     pub fn xor(self, other: T?) -> T?:
         match (self, other):
             (.Some(value), .None) => .Some(value)
             (.None, .Some(value)) => .Some(value)
             _ => .None
 
-    ## `.Some` of the pair of both values when both are `.Some`, and `.None` otherwise.
+    ## Pairs the two values when both are `.Some`, and returns `.None`
+    ## otherwise.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(1)
+    ## let opt2: string? = .Some("a")
+    ## let opt3: i32? = .Some(1)
+    ## let opt4: string? = .None
+    ## assert_equal(opt.zip(opt2), .Some((1, "a")))
+    ## assert_equal(opt3.zip(opt4), .None)
+    ## ```
     pub fn zip[U](self, other: U?) -> (T, U)?:
         match (self, other):
             (.Some(left), .Some(right)) => .Some((left, right))
             _ => .None
 
-    ## The optional, leaving `.None` in its place.
+    ## Takes the optional out, leaving `.None` in its place.
+    ##
+    ## Use it to move a value out of a field you only hold by reference.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(3)
+    ## let mut slot = opt
+    ## assert_equal(slot.take(), .Some(3))
+    ## assert_equal(slot, .None)
+    ## ```
     pub fn take(&mut self) -> T?:
         self.replace_with(.None)
 
-    ## The optional, leaving `.Some(value)` in its place.
+    ## Puts `.Some(value)` in place and returns the optional that was there.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(1)
+    ## let mut slot = opt
+    ## assert_equal(slot.replace(2), .Some(1))
+    ## assert_equal(slot, .Some(2))
+    ## ```
     pub fn replace(&mut self, value: T) -> T?:
         self.replace_with(.Some(value))
 
@@ -185,24 +464,70 @@ impl[T] T?:
         slot.write(next)
         old
 
-    ## Stores `.Some(value)`, dropping the old payload, and returns a writable reference to the new one.
+    ## Stores `.Some(value)`, dropping any old value, and returns a writable
+    ## reference to it.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .None
+    ## let mut slot = opt
+    ## *slot.insert(5) += 1
+    ## assert_equal(slot, .Some(6))
+    ## ```
     pub fn insert(&mut self, value: T) -> &mut T:
         *self = .Some(value)
         self.payload()
 
-    ## A writable reference to the payload, first storing `.Some(value)` for a `.None`.
+    ## Returns a writable reference to the value, first storing `value` when
+    ## the optional is `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .None
+    ## let mut slot = opt
+    ## *slot.get_or_insert(1) += 10
+    ## assert_equal(slot, .Some(11))
+    ## ```
     pub fn get_or_insert(&mut self, value: T) -> &mut T:
         if self.is_none():
             *self = .Some(value)
         self.payload()
 
-    ## A writable reference to the payload, first storing `.Some(make())` for a `.None`.
+    ## Returns a writable reference to the value, first storing `make()` when
+    ## the optional is `.None`.
+    ##
+    ## Use it for a lazily created value: `make` runs only when the slot is
+    ## empty.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .None
+    ## let mut slot = opt
+    ## *slot.get_or_insert_with(fn(): 7) += 1
+    ## assert_equal(slot, .Some(8))
+    ## ```
     pub fn get_or_insert_with[F < FnMut() -> T $ R, $ R](&mut self, mut make: F) -> &mut T $ R:
         if self.is_none():
             *self = .Some(make())
         self.payload()
 
-    ## Calls `observe` with a reference to the payload of a `.Some`, and returns the optional.
+    ## Calls `observe` with a reference to the value of a `.Some`, then returns
+    ## the optional.
+    ##
+    ## Use it to log a value in the middle of a chain.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .Some(4)
+    ## let mut seen = 0
+    ## result := opt.inspect(fn(n): seen = *n)
+    ## assert_equal(result, .Some(4))
+    ## assert_equal(seen, 4)
+    ## ```
     pub fn inspect[F < FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> T? $ R:
         match &self:
             .Some(value) => observe(value)
@@ -216,28 +541,73 @@ impl[T] T?:
             .None => panic("unreachable: the optional was just made `.Some`")
 
 impl[T < Default] T?:
-    ## The value of a `.Some`, and `T::default()` for a `.None`.
+    ## Returns the value of a `.Some`, or the type's default for a `.None`.
+    ##
+    ## The default is `0` for numbers, `""` for strings and an empty list for
+    ## lists.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: i32? = .None
+    ## let opt2: string? = .None
+    ## assert_equal(opt.unwrap_or_default(), 0)
+    ## assert_equal(opt2.unwrap_or_default(), "")
+    ## ```
     pub fn unwrap_or_default(self) -> T:
         match self:
             .Some(value) => value
             .None => T::default()
 
 impl[T, U] (T, U)?:
-    ## A `.Some` pair split into two `.Some`s, and `.None` into two `.None`s.
+    ## Splits an optional pair into a pair of optionals.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: (i32, string)? = .Some((1, "x"))
+    ## let (a, b) = opt.unzip()
+    ## assert_equal(a, .Some(1))
+    ## assert_equal(b, .Some("x"))
+    ## ```
     pub fn unzip(self) -> (T?, U?):
         match self:
             .Some((left, right)) => (.Some(left), .Some(right))
             .None => (.None, .None)
 
 impl[T] T??:
-    ## The inner optional of a `.Some`, and `.None` for a `.None`.
+    ## Removes one level of nesting: `.Some(.Some(x))` becomes `.Some(x)`,
+    ## anything else `.None`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: Option[i32]? = .Some(.Some(1))
+    ## nested := opt
+    ## assert_equal(nested.flatten(), .Some(1))
+    ## ```
     pub fn flatten(self) -> T?:
         match self:
             .Some(inner) => inner
             .None => .None
 
 impl[T, E] Result[T, E]?:
-    ## `.Ok(.Some(value))` for `.Some(.Ok(value))`, `.Err(error)` for `.Some(.Err(error))`, and `.Ok(.None)` for `.None`.
+    ## Swaps the layers of an optional `Result` into a `Result` of an optional.
+    ##
+    ## Use it to propagate an error from an optional step with `?`.
+    ##
+    ## # Errors
+    ##
+    ## `.Some(.Ok(x))` becomes `.Ok(.Some(x))`, `.Some(.Err(e))` becomes
+    ## `.Err(e)`, and `.None` becomes `.Ok(.None)`.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## let opt: Result[i32, string]? = .Some(.Ok(1))
+    ## value := opt
+    ## assert_equal(value.transpose(), .Ok(.Some(1)))
+    ## ```
     pub fn transpose(self) -> Result[T?, E]:
         match self:
             .Some(.Ok(value)) => .Ok(.Some(value))

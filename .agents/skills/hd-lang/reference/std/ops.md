@@ -1,6 +1,42 @@
 # Module `std.ops`
 
-Operators: the operator and index traits, and the range types.
+Operators, indexing, ranges, defaults and cleanup guards: the traits behind
+the language's syntax.
+
+Each operator is a trait: `a + b` calls [`Add`], `-a` calls [`Neg`], `r[k]`
+calls [`Index`], `v()` calls [`Apply`]. Implement the trait for your type to
+give it the operator. Numbers already have theirs, and cannot be replaced.
+[`Range`] is what `a..b` and `a..=b` build, and `for` loops and slicing use
+it. [`Default`] gives a type a default value, which `@derive(Default)` writes
+for most structs. [`defer`] runs an action when the scope exits, and
+[`Disposable`] is what `using` calls at the end of a binding.
+
+Most programs use ranges and `defer`, and implement `Add`, `Index` or
+`Default` for their own types.
+
+## Examples
+
+```hd
+use std.ops.{Add, Neg}
+
+struct V2:
+    x: i32
+    y: i32
+
+impl Add for V2:
+    type Out = V2
+    fn add(self, rhs: V2) -> V2:
+        V2 { x: self.x + rhs.x, y: self.y + rhs.y }
+
+impl Neg for V2:
+    type Out = V2
+    fn neg(self) -> V2:
+        V2 { x: -self.x, y: -self.y }
+
+sum := V2 { x: 1, y: 2 } + V2 { x: 3, y: 4 }
+assert_equal(sum.x, 4)
+assert_equal((-sum).y, -6)
+```
 
 <a id="NumSuffix"></a>
 ## `NumSuffix`
@@ -53,7 +89,8 @@ pub struct DeferGuard[F < FnMut() -> void $ R & 'a, $ R, 'a]:
     # private fields omitted
 ```
 
-A guard registered by `defer`; its action runs when the calling scope exits.
+The guard [`defer`] returns; its action runs when the calling scope exits.
+
 
 <a id="ScopeGuard"></a>
 ## `ScopeGuard`
@@ -63,7 +100,8 @@ pub struct ScopeGuard[F < FnMut() -> void $ R & 'a, $ R, 'a]:
     # private fields omitted
 ```
 
-A guard that runs `action` when a `using` binding of it ends. The action may require `R` and may capture references of lifetime `'a`.
+A guard that runs its action when a `using` binding of it ends.
+
 
 <a id="Range"></a>
 ## `Range`
@@ -75,7 +113,21 @@ pub struct Range[T]:
     pub inclusive: bool
 ```
 
-The range `a..b` or `a..=b`: a lower and an upper bound.
+The range `a..b` or `a..=b`: a start and an end.
+
+It is a value with `start`, `end` and `inclusive`. For integers it is
+iterable, and it slices lists and strings. `step_by` and [`RangeIter.rev`] work on
+integer ranges. Iterating a range costs no allocation.
+
+### Examples
+
+```hd
+r := 2..5
+assert_equal(r.start, 2)
+assert_equal(r.end, 5)
+assert_equal((0..10).step_by(3).collect::[List[i32]](), [0, 3, 6, 9])
+assert_equal((1..=3).into_iter().sum::[i32](), 6)
+```
 
 <a id="Range.start"></a>
 ### `Range.start`
@@ -104,11 +156,16 @@ pub inclusive: bool
 
 True for the `..=` form, false for the `..` form.
 
-`impl Range`
+`impl[T < Integer] Range[T]`
 
 <h3 id="Range.step_by"><code>pub fn step_by(self, step: usize) -&gt; RangeStepBy[T]</code></h3>
 
-Yields the start, then every `step`th integer; zero panics.
+Yields the start, then every `step`th integer up to the end.
+
+#### Panics
+
+Panics when `step` is zero.
+
 
 <a id="RangeFrom"></a>
 ## `RangeFrom`
@@ -118,7 +175,19 @@ pub struct RangeFrom[T]:
     pub start: T
 ```
 
-The range `a..`: a lower bound and no end.
+The range `a..`: a start and no end.
+
+### Panics
+
+Iterating it counts up until you stop, and panics on overflow past the
+type's largest value.
+
+### Examples
+
+```hd
+first := (5..).into_iter().take(3).collect::[List[i32]]()
+assert_equal(first, [5, 6, 7])
+```
 
 <a id="RangeFrom.start"></a>
 ### `RangeFrom.start`
@@ -129,7 +198,7 @@ pub start: T
 
 The range's lower bound.
 
-`impl RangeFrom`
+`impl[T < Integer] RangeFrom[T]`
 
 <h3 id="RangeFrom.step_by"><code>pub fn step_by(self, step: usize) -&gt; RangeFromStepBy[T]</code></h3>
 
@@ -144,7 +213,8 @@ pub struct RangeTo[T]:
     pub inclusive: bool
 ```
 
-The range `..b` or `..=b`: an upper bound and no start.
+The range `..b` or `..=b`: an end and no start; it slices from the beginning.
+
 
 <a id="RangeTo.end"></a>
 ### `RangeTo.end`
@@ -171,7 +241,8 @@ True for the `..=` form, false for the `..` form.
 pub struct RangeFull
 ```
 
-The range `..`: the whole extent.
+The range `..`: the whole extent, as in `list[..]`.
+
 
 <a id="RangeIter"></a>
 ## `RangeIter`
@@ -183,11 +254,18 @@ pub struct RangeIter[T]:
 
 The cursor of a range's `into_iter`: the integers from its start up to its end.
 
-`impl RangeIter`
+`impl[T < Integer] RangeIter[T]`
 
 <h3 id="RangeIter.step_by"><code>pub fn step_by(self, step: usize) -&gt; RangeStepBy[T]</code></h3>
 
-Steps through the remaining range without visiting discarded integers.
+Yields the start, then every `step`th integer up to the end.
+
+#### Panics
+
+Panics when `step` is zero.
+
+
+`impl[T < Integer] RangeIter[T]`
 
 <h3 id="RangeIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
 
@@ -203,7 +281,7 @@ pub struct RangeFromIter[T]:
 
 The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
 
-`impl RangeFromIter`
+`impl[T < Integer] RangeFromIter[T]`
 
 <h3 id="RangeFromIter.step_by"><code>pub fn step_by(self, step: usize) -&gt; RangeFromStepBy[T]</code></h3>
 
@@ -217,7 +295,7 @@ pub struct RangeStepBy[T]:
     # private fields omitted
 ```
 
-The lazy cursor of `Range.step_by`: one value every `step` integers.
+The lazy cursor of [`Range.step_by`]: one value every `step` integers.
 
 <a id="RangeFromStepBy"></a>
 ## `RangeFromStepBy`
@@ -227,7 +305,7 @@ pub struct RangeFromStepBy[T]:
     # private fields omitted
 ```
 
-The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
+The lazy cursor of [`RangeFrom.step_by`], retaining unbounded overflow rules.
 
 <a id="DefaultVariant"></a>
 ## `DefaultVariant`
@@ -245,7 +323,37 @@ pub trait Add[Rhs = Self]:
     fn add(self, rhs: Rhs) -> Self::Out
 ```
 
-The trait of the `+` operator: `a + b` is the call `Add::add(a, b)`.
+The `+` operator: `a + b` calls `Add::add(a, b)`.
+
+Implement it to add values of your type. `Out` is the result type, and `Rhs`
+the right operand's type, the same as `Self` by default. [`Sub`], [`Mul`], [`Div`]
+and [`Rem`] work the same way for `-`, `*`, `/` and `%`. An operator on
+built-in numbers never goes through the trait.
+
+### Examples
+
+```hd
+use std.ops.{Add, Neg}
+
+struct V2:
+    x: i32
+    y: i32
+
+impl Add for V2:
+    type Out = V2
+    fn add(self, rhs: V2) -> V2:
+        V2 { x: self.x + rhs.x, y: self.y + rhs.y }
+
+impl Neg for V2:
+    type Out = V2
+    fn neg(self) -> V2:
+        V2 { x: -self.x, y: -self.y }
+
+total := V2 { x: 1, y: 1 } + V2 { x: 2, y: 3 }
+assert_equal(total.y, 4)
+```
+
+<h3 id="Add.add"><code>fn add(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Sub"></a>
 ## `Sub`
@@ -258,6 +366,8 @@ pub trait Sub[Rhs = Self]:
 
 The trait of the binary `-` operator: `a - b` is the call `Sub::sub(a, b)`.
 
+<h3 id="Sub.sub"><code>fn sub(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Mul"></a>
 ## `Mul`
 
@@ -268,6 +378,8 @@ pub trait Mul[Rhs = Self]:
 ```
 
 The trait of the `*` operator: `a * b` is the call `Mul::mul(a, b)`.
+
+<h3 id="Mul.mul"><code>fn mul(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Div"></a>
 ## `Div`
@@ -280,6 +392,8 @@ pub trait Div[Rhs = Self]:
 
 The trait of the `/` operator: `a / b` is the call `Div::div(a, b)`.
 
+<h3 id="Div.div"><code>fn div(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Rem"></a>
 ## `Rem`
 
@@ -291,6 +405,8 @@ pub trait Rem[Rhs = Self]:
 
 The trait of the `%` operator: `a % b` is the call `Rem::rem(a, b)`.
 
+<h3 id="Rem.rem"><code>fn rem(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Neg"></a>
 ## `Neg`
 
@@ -300,7 +416,31 @@ pub trait Neg:
     fn neg(self) -> Self::Out
 ```
 
-The trait of the unary `-` operator: `-a` is the call `Neg::neg(a)`.
+The unary `-` operator: `-a` calls `Neg::neg(a)`.
+
+### Examples
+
+```hd
+use std.ops.{Add, Neg}
+
+struct V2:
+    x: i32
+    y: i32
+
+impl Add for V2:
+    type Out = V2
+    fn add(self, rhs: V2) -> V2:
+        V2 { x: self.x + rhs.x, y: self.y + rhs.y }
+
+impl Neg for V2:
+    type Out = V2
+    fn neg(self) -> V2:
+        V2 { x: -self.x, y: -self.y }
+
+assert_equal((-V2 { x: 2, y: -3 }).y, 3)
+```
+
+<h3 id="Neg.neg"><code>fn neg(self) -&gt; Self::Out</code></h3>
 
 <a id="BitAnd"></a>
 ## `BitAnd`
@@ -313,6 +453,8 @@ pub trait BitAnd[Rhs = Self]:
 
 The trait of the `&` operator: `a & b` is the call `BitAnd::bitand(a, b)`.
 
+<h3 id="BitAnd.bit_and"><code>fn bit_and(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="BitOr"></a>
 ## `BitOr`
 
@@ -323,6 +465,8 @@ pub trait BitOr[Rhs = Self]:
 ```
 
 The trait of the `|` operator: `a | b` is the call `BitOr::bitor(a, b)`.
+
+<h3 id="BitOr.bit_or"><code>fn bit_or(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="BitXor"></a>
 ## `BitXor`
@@ -335,6 +479,8 @@ pub trait BitXor[Rhs = Self]:
 
 The trait of the `^` operator: `a ^ b` is the call `BitXor::bitxor(a, b)`.
 
+<h3 id="BitXor.bit_xor"><code>fn bit_xor(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Not"></a>
 ## `Not`
 
@@ -345,6 +491,8 @@ pub trait Not:
 ```
 
 The trait of the `!` operator: `!a` is the call `Not::not(a)`.
+
+<h3 id="Not.not"><code>fn not(self) -&gt; Self::Out</code></h3>
 
 <a id="Shl"></a>
 ## `Shl`
@@ -357,6 +505,8 @@ pub trait Shl[Rhs = Self]:
 
 The trait of the `<<` operator: `a << b` is the call `Shl::shl(a, b)`.
 
+<h3 id="Shl.shl"><code>fn shl(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Shr"></a>
 ## `Shr`
 
@@ -368,6 +518,8 @@ pub trait Shr[Rhs = Self]:
 
 The trait of the `>>` operator: `a >> b` is the call `Shr::shr(a, b)`.
 
+<h3 id="Shr.shr"><code>fn shr(self, rhs: Rhs) -&gt; Self::Out</code></h3>
+
 <a id="Index"></a>
 ## `Index`
 
@@ -377,7 +529,32 @@ pub trait Index[K]:
     fn index(&self, key: K) -> &Self::Out
 ```
 
-Lends the element place of `r[k]`. Reading copies its value; `&r[k]` borrows it.
+The `r[k]` read: it lends the element at key `k`.
+
+Reading copies the element, and `&r[k]` borrows it. `Out` is the element
+type. Panic on a bad key, as lists do for an index out of bounds. Add
+[`IndexMut`] so `&mut r[k]`, field writes and compound assignment work.
+
+### Examples
+
+```hd
+use std.ops.Index
+
+struct Grid:
+    cells: List[i32]
+    width: usize
+
+impl Index[(usize, usize)] for Grid:
+    type Out = i32
+    fn index(&self, key: (usize, usize)) -> &i32:
+        &self.cells[key._1 * self.width + key._0]
+
+grid := Grid { cells: [1, 2, 3, 4], width: 2 }
+assert_equal(grid[(1, 1)], 4)
+assert_equal(grid[(0, 1)], 3)
+```
+
+<h3 id="Index.index"><code>fn index(&amp;self, key: K) -&gt; &amp;Self::Out</code></h3>
 
 <a id="IndexMut"></a>
 ## `IndexMut`
@@ -387,7 +564,32 @@ pub trait IndexMut[K] < Index[K]:
     fn index_mut(&mut self, key: K) -> &mut Self::Out
 ```
 
-Lends a mutable element place for `&mut r[k]`, field writes, and compound assignment.
+Mutable access for `r[k]`: it lends a place that `&mut r[k]` and compound
+assignment write.
+
+### Examples
+
+```hd
+use std.ops.{Index, IndexMut}
+
+struct Row:
+    cells: List[i32]
+
+impl Index[usize] for Row:
+    type Out = i32
+    fn index(&self, key: usize) -> &i32:
+        &self.cells[key]
+
+impl IndexMut[usize] for Row:
+    fn index_mut(&mut self, key: usize) -> &mut i32:
+        &mut self.cells[key]
+
+let mut row = Row { cells: [1, 2] }
+row[1] += 10
+assert_equal(row[1], 12)
+```
+
+<h3 id="IndexMut.index_mut"><code>fn index_mut(&amp;mut self, key: K) -&gt; &amp;mut Self::Out</code></h3>
 
 <a id="IndexSet"></a>
 ## `IndexSet`
@@ -397,7 +599,12 @@ pub trait IndexSet[K, V]:
     fn index_set(&mut self, key: K, value: V) -> void
 ```
 
-The trait of assigning `r[k] = v`: it is the call `IndexSet::[K, V]::index_set(r, k, v)`.
+The `r[k] = v` assignment, for a container that stores a value under a key.
+
+It is how `Map` supports `m[key] = value`, where the key may be new.
+
+
+<h3 id="IndexSet.index_set"><code>fn index_set(&amp;mut self, key: K, value: V) -&gt; void</code></h3>
 
 <a id="Apply"></a>
 ## `Apply`
@@ -408,7 +615,12 @@ pub trait Apply:
     fn apply(self) -> Self::Out
 ```
 
-The trait of calling a value: `v()` is the call `Apply::apply(v)`.
+Calling a value: `v()` calls `Apply::apply(v)`.
+
+Implement it to make a value usable like a function.
+
+
+<h3 id="Apply.apply"><code>fn apply(self) -&gt; Self::Out</code></h3>
 
 <a id="Update"></a>
 ## `Update`
@@ -418,7 +630,10 @@ pub trait Update[V]:
     fn update(&mut self, value: V) -> void
 ```
 
-The trait of assigning to a call: `v() = x` is the call `Update::[V]::update(v, x)`.
+Assigning to a call: `v() = x` calls `Update::update(v, x)`.
+
+
+<h3 id="Update.update"><code>fn update(&amp;mut self, value: V) -&gt; void</code></h3>
 
 <a id="Disposable"></a>
 ## `Disposable`
@@ -428,7 +643,34 @@ pub trait Disposable[$ R = $()]:
     fn dispose(&mut self) -> void $ R
 ```
 
-A value that releases what it holds synchronously when a `using` binding of it ends. `dispose` is best-effort and reports nothing. Its cleanup may require the row `R`, which defaults to the empty row.
+A value that releases what it holds when a `using` binding of it ends.
+
+`dispose` runs at the end of the scope, once, and reports nothing, so it is
+best effort. Use it for files, locks and other handles. Its cleanup may need
+a capability, named by the `$ R` row.
+
+### Examples
+
+```hd
+use std.ops.Disposable
+
+struct Handle:
+    log: *mut List[string]
+
+impl Disposable for Handle:
+    fn dispose(&mut self) -> void:
+        self.log.push("released")
+
+log := box(List::[string]::new())
+fn work(log: *mut List[string]) -> void:
+    using handle = Handle { log: log }
+    log.push("using")
+
+work(log)
+assert_equal(&*log, &["using", "released"])
+```
+
+<h3 id="Disposable.dispose"><code>fn dispose(&amp;mut self) -&gt; void $ R</code></h3>
 
 <a id="AsyncDisposable"></a>
 ## `AsyncDisposable`
@@ -438,7 +680,10 @@ pub trait AsyncDisposable[$ R = $()]:
     fn dispose!(&mut self) -> void $ R
 ```
 
-A value that releases what it holds when a `using!` binding of it ends. `dispose!` may suspend, is best-effort, and reports nothing. Its cleanup may require the row `R`, which defaults to the empty row.
+Like [`Disposable`], for cleanup that may suspend; `using!` calls [`AsyncDisposable.dispose`].
+
+
+<h3 id="AsyncDisposable.dispose"><code>fn dispose!(&amp;mut self) -&gt; void $ R</code></h3>
 
 <a id="AutoClosing"></a>
 ## `AutoClosing`
@@ -447,7 +692,10 @@ A value that releases what it holds when a `using!` binding of it ends. `dispose
 pub trait AutoClosing
 ```
 
-Marks a guard-like value that an `@auto_closing` call registers immediately. The type also implements `Disposable` or `AsyncDisposable` to select its cleanup protocol.
+Marks a guard that an `@auto_closing` function, such as [`defer`], registers at once.
+
+Library code uses it; programs call `defer` or `ensure`.
+
 
 <a id="Default"></a>
 ## `Default`
@@ -459,6 +707,27 @@ pub trait Default:
 
 A type's default value, which `T::default()` returns.
 
+Numbers are zero, `bool` is false, strings, lists and maps are empty, and an
+option is `.None`. Derive it with `@derive(Default)` for a struct whose
+fields all have one, and mark an enum's default variant with `@default`. Use
+it for configuration structs, with
+`Config { port: 8080, ..Default::default() }` style construction.
+
+### Examples
+
+```hd
+use std.ops.Default
+
+let count: i32 = Default::default()
+let name: string = Default::default()
+let items: List[i32] = Default::default()
+assert_equal(count, 0)
+assert_equal(name, "")
+assert(items.is_empty())
+```
+
+<h3 id="Default.default"><code>fn default() -&gt; Self</code></h3>
+
 <a id="Tuple"></a>
 ## `Tuple`
 
@@ -466,7 +735,10 @@ A type's default value, which `T::default()` returns.
 pub trait Tuple
 ```
 
-The empty sealed marker trait that every tuple type implements, `()` and `(A,)` included.
+The marker of every tuple type, `()` and `(A,)` included.
+
+It is sealed; use it as a bound for code that is generic over argument lists.
+
 
 <a id="FnMut"></a>
 ## `FnMut`
@@ -476,7 +748,24 @@ pub trait FnMut[I < Tuple, O, $ R = $()]:
     fn call_mut(&mut self, args: I) -> O $ R
 ```
 
-The static-dispatch trait implemented by every function value, for a callee that may change its captures.
+Every function value: callable, and allowed to change what it captured.
+
+`I` is the tuple of parameter types, `O` the result, and `R` the
+capabilities the body needs. Write a bound as `F < FnMut(A) -> B`.
+
+### Examples
+
+```hd
+use std.ops.FnMut
+
+fn apply_twice[F < FnMut(i32) -> i32](mut step: F, start: i32) -> i32:
+    step(step(start))
+
+fn double(n: i32) -> i32:
+    n * 2
+
+assert_equal(apply_twice(double, 3), 12)
+```
 
 <h3 id="FnMut.call_mut"><code>fn call_mut(&amp;mut self, args: I) -&gt; O $ R</code></h3>
 
@@ -490,7 +779,24 @@ pub trait Fn[I < Tuple, O, $ R = $()] < FnMut[I, O, $ R]:
     fn call(&self, args: I) -> O $ R
 ```
 
-The static-dispatch trait for a function value that changes none of its captures; it extends `FnMut`.
+A function value that changes none of its captures; it can be called through
+a shared reference.
+
+Write a bound as `F < Fn(A) -> B`.
+
+### Examples
+
+```hd
+use std.ops.Fn
+
+fn twice[F < Fn(i32) -> i32](step: F, start: i32) -> i32:
+    step(step(start))
+
+fn plus_one(n: i32) -> i32:
+    n + 1
+
+assert_equal(twice(plus_one, 5), 7)
+```
 
 <h3 id="Fn.call"><code>fn call(&amp;self, args: I) -&gt; O $ R</code></h3>
 
@@ -521,7 +827,24 @@ Returns the `@str_prefix` marker for a prefix function of that signature.
 pub fn defer[F < FnMut() -> void $ R & 'a, $ R, 'a](action: F) -> DeferGuard[F, $ R, 'a]
 ```
 
-Registers `action` to run when the calling scope exits.
+Runs `action` when the calling scope exits, however it exits.
+
+Call it right after acquiring something, so the cleanup sits next to it.
+Several defers run in reverse order.
+
+### Examples
+
+```hd
+use std.ops.defer
+
+fn run(log: *mut List[string]) -> void:
+    defer(fn(): log.push("closed"))
+    log.push("working")
+
+log := box(List::[string]::new())
+run(log)
+assert_equal(&*log, &["working", "closed"])
+```
 
 <a id="on_exit"></a>
 ## `on_exit`
@@ -530,7 +853,24 @@ Registers `action` to run when the calling scope exits.
 pub fn on_exit[F < FnMut() -> void $ R & 'a, $ R, 'a](action: F) -> ScopeGuard[F, $ R, 'a]
 ```
 
-Builds a scope guard whose cleanup runs `action`.
+Returns a guard that runs `action` when a `using` binding of it ends.
+
+Use it when the cleanup should be a named value, rather than registered with
+[`defer`].
+
+### Examples
+
+```hd
+use std.ops.on_exit
+
+fn run(log: *mut List[string]) -> void:
+    using guard = on_exit(fn(): log.push("done"))
+    log.push("working")
+
+log := box(List::[string]::new())
+run(log)
+assert_equal(&*log, &["working", "done"])
+```
 
 <a id="default"></a>
 ## `default`
@@ -539,7 +879,7 @@ Builds a scope guard whose cleanup runs `action`.
 pub fn default() -> DefaultVariant
 ```
 
-The marker function of `@default`: it attaches a `DefaultVariant` fact to the variant.
+The marker function of `@default`: it attaches a [`DefaultVariant`] fact to the variant.
 
 ## Traits
 

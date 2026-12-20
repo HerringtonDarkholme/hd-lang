@@ -17,87 +17,87 @@ For a body or an edge case, read the std source
 
 | Module | Summary |
 | --- | --- |
-| [`std.archive`](archive.md) | Archive formats: tar streams and zip archives. |
+| [`std.archive`](archive.md) | Archive formats: tar streams and zip files. |
 | [`std.archive.names`](archive.names.md) | The destination checks that `tar` and `zip` share when they unpack entries under a directory. |
 | [`std.archive.tar`](archive.tar.md) | Tar streams, read and written in order. |
-| [`std.archive.zip`](archive.zip.md) | Zip archives, read through their central directory and written entry by entry. |
-| [`std.arena`](arena.md) | Arenas: values of any types that live and die together. |
-| [`std.cli`](cli.md) | The command line: the host capability `Args`, a declaration builder, and parsed options. |
-| [`std.cmp`](cmp.md) | Comparison: `PartialOrd`, `Ord` and `Ordering`, with `Eq` from `std.core`. |
-| [`std.collections`](collections.md) | Collections: `List`, `Map`, `Set`, `Deque`, `Heap` and spans. |
-| [`std.collections.deque`](collections.deque.md) | `Deque`, a double-ended queue in a ring buffer. |
-| [`std.collections.heap`](collections.heap.md) | `Heap`, a binary max-heap, as Rust's `BinaryHeap`. |
-| [`std.collections.list`](collections.list.md) | `List`, a uniquely owned growable list that may hold non-copyable elements. |
-| [`std.collections.map`](collections.map.md) | `Map`, a uniquely owned hash map whose values may be non-copyable. |
-| [`std.collections.set`](collections.set.md) | `Set`, a set of distinct elements in its map's deterministic order. |
-| [`std.collections.sort`](collections.sort.md) | The stable sort behind `List.sort`: Rust's driftsort. |
-| [`std.collections.span`](collections.span.md) | `Span` and `SpanMut`, live views of a list's elements. |
-| [`std.compress`](compress.md) | DEFLATE data, raw or in its zlib or gzip container: whole buffers or streamed. |
+| [`std.archive.zip`](archive.zip.md) | Zip archives, read through their central directory and written one entry at a time. |
+| [`std.arena`](arena.md) | Arenas: values of any type that live and die together. |
+| [`std.cli`](cli.md) | Read the command line: declare the options and flags, parse the arguments, and show usage. |
+| [`std.cmp`](cmp.md) | Comparing and ordering values: [`Eq`], [`PartialOrd`], [`Ord`] and [`Ordering`]. |
+| [`std.collections`](collections.md) | The collection types: [`List`], [`Map`], [`Set`], [`Deque`], [`Heap`], and the views [`Span`] and [`SpanMut`]. |
+| [`std.collections.deque`](collections.deque.md) | A queue with fast access to both ends. |
+| [`std.collections.heap`](collections.heap.md) | A priority queue that gives the largest item first. |
+| [`std.collections.list`](collections.list.md) | A growable list of values, in order. |
+| [`std.collections.map`](collections.map.md) | A table that finds a value by its key. |
+| [`std.collections.set`](collections.set.md) | A set of distinct values. |
+| [`std.collections.sort`](collections.sort.md) | The stable sort that `List.sort`, `sort_by` and `sort_by_key` use. |
+| [`std.collections.span`](collections.span.md) | Views of a list's elements that copy nothing. |
+| [`std.compress`](compress.md) | Compression and decompression of DEFLATE data, as raw DEFLATE, zlib or gzip. |
 | [`std.compress.deflate`](compress.deflate.md) | The DEFLATE encoder (RFC 1951) behind `std.compress`. |
 | [`std.compress.huffman_internal`](compress.huffman_internal.md) | Code helpers that DEFLATE's encoder and decoder share. |
 | [`std.compress.inflate`](compress.inflate.md) | The DEFLATE decoder (RFC 1951) behind `std.compress`. |
-| [`std.console`](console.md) | The console: `println`, `eprintln`, standard input, and a recording provider for tests. |
-| [`std.contract`](contract.md) | Contracts: `require`, `ensure` and their guards. |
-| [`std.convert`](convert.md) | Conversion: the trait `From`, which postfix `?` uses, and `TryFrom`. |
+| [`std.console`](console.md) | Print text, read from standard input, and test programs that do both. |
+| [`std.contract`](contract.md) | Contracts: state what a function needs and what it promises, checked while it runs. |
+| [`std.convert`](convert.md) | Converting one type to another: [`From`] for conversions that always work, [`TryFrom`] for those that can fail. |
 | [`std.core`](core.md) | The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name. |
-| [`std.crypto`](crypto.md) | Cryptography: digests, AES, authenticated ciphers and secure random bytes. |
-| [`std.crypto.aes`](crypto.aes.md) | The AES block cipher, in constant time. |
+| [`std.crypto`](crypto.md) | Cryptography: hashes, HMAC, AES, authenticated encryption and secure random bytes. |
+| [`std.crypto.aes`](crypto.aes.md) | The AES block cipher: encrypts and decrypts one 16-byte block, in constant time. |
 | [`std.crypto.block_internal`](crypto.block_internal.md) | The block-hash framing that `std.crypto`'s digests share. |
-| [`std.crypto.cipher`](crypto.cipher.md) | Authenticated encryption over AES: AES-GCM. |
-| [`std.crypto.md5`](crypto.md5.md) | The MD5 digest of bytes, per RFC 1321. |
-| [`std.crypto.rand`](crypto.rand.md) | Secure random bytes from the host's `Random` provider. |
-| [`std.crypto.sha1`](crypto.sha1.md) | The SHA-1 digest of bytes, per FIPS 180-4. |
-| [`std.crypto.sha256`](crypto.sha256.md) | The SHA-256 hash of bytes, per FIPS 180-4. |
-| [`std.crypto.sha512`](crypto.sha512.md) | The SHA-512 hash of bytes, per FIPS 180-4. |
+| [`std.crypto.cipher`](crypto.cipher.md) | Authenticated encryption with AES-GCM, and AES counter mode. |
+| [`std.crypto.md5`](crypto.md5.md) | The MD5 hash, 16 bytes. |
+| [`std.crypto.rand`](crypto.rand.md) | Secure random bytes for keys, nonces and salts. |
+| [`std.crypto.sha1`](crypto.sha1.md) | The SHA-1 hash, 20 bytes. |
+| [`std.crypto.sha256`](crypto.sha256.md) | The SHA-256 hash, 32 bytes, from FIPS 180-4. |
+| [`std.crypto.sha512`](crypto.sha512.md) | The SHA-512 hash, 64 bytes, from FIPS 180-4. |
 | [`std.crypto.words_internal`](crypto.words_internal.md) | Word helpers that the hash functions share. |
 | [`std.durable`](durable.md) | Durable steps. |
-| [`std.encoding`](encoding.md) | Data formats: JSON, hex and base64, and the format-neutral serialization opt-in. |
+| [`std.encoding`](encoding.md) | Data formats: JSON, hex, base64, and the serialization traits they build on. |
 | [`std.encoding.base64`](encoding.base64.md) | Bytes as base64 text, and back. |
-| [`std.encoding.codec`](encoding.codec.md) | The parts the hex and base64 codecs share, such as `DecodeError`. |
-| [`std.encoding.hex`](encoding.hex.md) | Bytes as hex text, and back. |
+| [`std.encoding.codec`](encoding.codec.md) | The parts that the hex and base64 decoders share. |
+| [`std.encoding.hex`](encoding.hex.md) | Bytes as hexadecimal text, and back. |
 | [`std.encoding.inline_keys`](encoding.inline_keys.md) |  |
-| [`std.encoding.json`](encoding.json.md) | JSON: the untyped `Json` value, its parser and writers, and typed `encode` and `decode`. |
-| [`std.encoding.serde`](encoding.serde.md) | Format-neutral serialization: data kinds, field facts, and derive templates. |
-| [`std.error`](error.md) | Errors: the trait `Error`, its source chain, `ErrorReport`, and `Result.context`. |
+| [`std.encoding.json`](encoding.json.md) | Read and write JSON text. |
+| [`std.encoding.serde`](encoding.serde.md) | Serialization that does not depend on a format: the traits, the field attributes and the enum styles. |
+| [`std.error`](error.md) | The error trait, the chain of causes behind an error, and a report to print. |
 | [`std.float_text_internal`](float_text_internal.md) | Float text and float reading, private to std: `Display` for `f64` and `f32`, `to_fixed`, `to_precision`, and the rounding of `f64.parse`. |
-| [`std.format`](format.md) | Formatting: `Display`, `Debug`, `debug`, `dbg` and `DebugWriter`. |
-| [`std.fs`](fs.md) | Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the test provider `MemoryFs`. |
-| [`std.hash`](hash.md) | Hashing: `Hash`, `Hasher`, `DefaultHasher`, and checksums. |
+| [`std.format`](format.md) | Turning values into text: [`Display`] for people, [`Debug`] for programmers. |
+| [`std.fs`](fs.md) | Read and write files and directories. |
+| [`std.hash`](hash.md) | Hashing and checksums: [`Hash`] for map keys, hashers, and CRC-32 and Adler-32. |
 | [`std.hash_crc32_internal`](hash_crc32_internal.md) | The slicing-by-8 tables of `std.hash.crc32`. |
-| [`std.host`](host.md) | The host: the capabilities `Env`, `Sys` and `Signals`, their helpers, and test providers. |
-| [`std.http`](http.md) | HTTP: the host capability `Http`, `get!`, `Request`, `Response`, and the test provider `ScriptedHttp`. |
-| [`std.io`](io.md) | Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered readers and writers, and `copy!`. |
-| [`std.iter`](iter.md) | Iterators: `Iterator`, user-defined cursors, and lazy, named adapters. |
-| [`std.mem`](mem.md) | Moving values in and out of places: `replace`, `swap` and `take`. |
-| [`std.meta`](meta.md) | What the compiler knows about code: domain markers, function facts, type identity and derivation. |
-| [`std.net`](net.md) | Networking: the host capability `Net`, socket traits, and scripted test providers. |
-| [`std.num`](num.md) | Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and parse errors. |
+| [`std.host`](host.md) | The host around the program: environment variables, system facts, directories and signals. |
+| [`std.http`](http.md) | Send HTTP requests, handle HTTP requests, and test both without a network. |
+| [`std.io`](io.md) | Read and write bytes: the traits every stream shares, and tools to buffer and copy them. |
+| [`std.iter`](iter.md) | Iterators: lazy sequences you transform with `map`, `filter` and friends. |
+| [`std.mem`](mem.md) | Moving values in and out of places: [`replace`], [`swap`] and [`take`]. |
+| [`std.meta`](meta.md) | What the compiler knows about code: markers, runtime type identity, call sites and annotation machinery. |
+| [`std.net`](net.md) | Open TCP and UDP sockets and look up host names. |
+| [`std.num`](num.md) | Numbers: arithmetic that states what happens on overflow, bit operations, and floating-point math. |
 | [`std.num.complex`](num.complex.md) |  |
-| [`std.ops`](ops.md) | Operators: the operator and index traits, and the range types. |
-| [`std.option`](option.md) | The methods of optional values, `T?`. |
-| [`std.path`](path.md) | File system paths: `Path`, and the pure POSIX and Windows dialects. |
-| [`std.path.posix`](path.posix.md) | Pure POSIX paths, whatever the host's dialect. |
-| [`std.path.windows`](path.windows.md) | Pure Windows paths, whatever the host's dialect. |
+| [`std.ops`](ops.md) | Operators, indexing, ranges, defaults and cleanup guards: the traits behind the language's syntax. |
+| [`std.option`](option.md) | Methods for optional values: a `T?` that holds `.Some(value)` or `.None`. |
+| [`std.path`](path.md) | Work with file system paths as values: join, split, compare and tidy them without touching the disk. |
+| [`std.path.posix`](path.posix.md) | Paths written in the POSIX style, on any machine. |
+| [`std.path.windows`](path.windows.md) | Paths written in the Windows style, on any machine. |
 | [`std.path_parts_internal`](path_parts_internal.md) | The component cursor that the path APIs share. |
 | [`std.path_posix_internal`](path_posix_internal.md) | Pure POSIX path operations, independent of the host's path dialect. |
 | [`std.path_windows_internal`](path_windows_internal.md) | The Windows path prefix and component parser behind `std.path`. |
 | [`std.prelude`](prelude.md) | The prelude: the names every module has without a `use`. |
 | [`std.prelude.testing`](prelude.testing.md) | The prelude names of test code, such as `it`, `assert` and `assert_equal`. |
-| [`std.process`](process.md) | Processes: exit status, subprocesses through `Command`, and the test provider `ScriptedProcess`. |
-| [`std.random`](random.md) | Random numbers: the host capability `Random` and its deterministic provider. |
-| [`std.regex`](regex.md) | Regular expressions in the RE2 subset. |
-| [`std.regex.unicode`](regex.unicode.md) | The Unicode property and case-folding tables of regex classes. |
+| [`std.process`](process.md) | Start other programs and wait for them, and the exit status a program returns. |
+| [`std.random`](random.md) | Random numbers: a seeded generator for simulations and tests, and random bytes from the system. |
+| [`std.regex`](regex.md) | Regular expressions that match in linear time. |
+| [`std.regex.unicode`](regex.unicode.md) | The Unicode property and case-folding tables behind `\p{...}` classes and `(?i)` matching in `std.regex`. |
 | [`std.remote`](remote.md) | Execution boundaries: homes, served functions, workers, and the HTTP adapters. |
-| [`std.result`](result.md) | The methods of `Result[T, E]`. |
+| [`std.result`](result.md) | Methods for `Result[T, E]`: a success value, or an error. |
 | [`std.simd`](simd.md) | SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together. |
-| [`std.sync`](sync.md) | Shared ownership and shared state across threads. |
-| [`std.task`](task.md) | Tasks: suspension, `join!`, `race!`, timeouts, retries, and channels. |
-| [`std.testing`](testing.md) | Testing: `it`, `it_each`, `it_prop`, assertions, snapshots, and the runner capabilities. |
+| [`std.sync`](sync.md) | Sharing data between threads: [`Arc`], atomics, locks, condition variables and one-time cells. |
+| [`std.task`](task.md) | Run waits together, with deadlines, retries and channels. |
+| [`std.testing`](testing.md) | Testing: assertions, table tests, property tests, snapshots and test helpers. |
 | [`std.testing.arbitrary`](testing.arbitrary.md) | The fact that a derived `Arbitrary` reads. |
 | [`std.testing.engine`](testing.engine.md) | The property-test engine that `hd test` runs beside the test module. |
-| [`std.text`](text.md) | Text: the `string` methods, `join`, and `StringBuilder`. |
-| [`std.thread`](thread.md) | Scoped threads on one heap. |
-| [`std.time`](time.md) | Time: `Duration` and its suffixes, the capability `Clock`, `Timestamp`, `Instant`, and `Date`. |
-| [`std.url`](url.md) | URI references (RFC 3986): parsing, components, and percent-encoding. |
+| [`std.text`](text.md) | Work with text: search, split, trim, convert and build `string` values. |
+| [`std.thread`](thread.md) | Threads that share one heap: [`scope`] for parallel work that borrows, [`background!`] for work off the main thread. |
+| [`std.time`](time.md) | Lengths of time, points in time, the clock that reads them, and calendar dates. |
+| [`std.url`](url.md) | Parse, build and compare URLs, and percent-encode text for them. |
 | [`std.url_internal`](url_internal.md) | The URI and form implementation that `std.url` and `std.http` share. |
-| [`std.validate`](validate.md) | Validation of values after decoding or construction. |
+| [`std.validate`](validate.md) | Validation of a value after it is decoded or built: ranges, lengths, formats and your own checks. |
