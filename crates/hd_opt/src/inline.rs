@@ -3351,19 +3351,11 @@ impl dyn InlineEnv + '_ {
         // when one flows out, and whether a use ends nowhere visible.
         let mut last = [0usize; 64];
         let mut unknown = 0u64;
-        let mut uses = vec![0u32; n];
-        if forwarder {
-            for i in 0..n {
-                hd_tir::ir::slots(copy, i, |_, v, w| {
-                    if matches!(w, Word::Value(_) | Word::Provider | Word::ProviderRef)
-                        && let Some(v) = Ref(v).as_inst()
-                        && let Some(u) = uses.get_mut(v.0 as usize)
-                    {
-                        *u += 1;
-                    }
-                });
-            }
-        }
+        let uses = if forwarder {
+            hd_tir::ir::use_counts(copy, 0..n, Word::uses_value)
+        } else {
+            vec![0u32; n]
+        };
         for i in 0..n {
             let tag = copy.tags[i];
             // Places rooted at a parameter or a derived value.
@@ -3851,19 +3843,9 @@ thread_local! {
 fn drop_dead_reads(body: &mut Body, words: &[u32]) {
     use hd_tir::ir::{Word, slots};
     let n = body.len();
-    let mut uses = vec![0u32; n];
-    for i in 0..n {
-        #[cfg(test)]
-        DEAD_WORK.with(|w| w.set(w.get() + 1));
-        slots(body, i, |_, v, w| {
-            if matches!(w, Word::Value(_) | Word::Provider | Word::ProviderRef)
-                && let Some(v) = Ref(v).as_inst()
-                && let Some(u) = uses.get_mut(v.0 as usize)
-            {
-                *u += 1;
-            }
-        });
-    }
+    #[cfg(test)]
+    DEAD_WORK.with(|w| w.set(w.get() + n));
+    let mut uses = hd_tir::ir::use_counts(body, 0..n, Word::uses_value);
     let words: HashSet<u32> = words.iter().copied().collect();
     let pure = |b: &Body, i: usize| match b.tags[i] {
         Tag::Read => {
@@ -4145,27 +4127,12 @@ fn writer_uses(body: &Body) -> Vec<u32> {
 }
 
 fn writer_uses_counted(body: &Body, mut visit: impl FnMut()) -> Vec<u32> {
-    let mut uses = vec![0u32; body.len()];
-    for i in 0..body.len() {
+    let rows = (0..body.len()).filter(|&i| {
         visit();
-        if matches!(body.tags[i], Tag::Drop | Tag::LoanEnd) {
-            continue;
-        }
-        hd_tir::ir::slots(body, i, |_, value, word| {
-            if matches!(
-                word,
-                hd_tir::ir::Word::Value(_) | hd_tir::ir::Word::Provider
-            ) {
-                visit();
-                if let Some(inst) = Ref(value).as_inst()
-                    && let Some(count) = uses.get_mut(inst.0 as usize)
-                {
-                    *count = count.saturating_add(1);
-                }
-            }
-        });
-    }
-    uses
+        !matches!(body.tags[i], Tag::Drop | Tag::LoanEnd)
+    });
+    let counted = |w| matches!(w, hd_tir::ir::Word::Value(_) | hd_tir::ir::Word::Provider);
+    hd_tir::ir::use_counts(body, rows, counted)
 }
 
 /// Only the call reads this evaluated shared address. Replacing it by a
@@ -4962,7 +4929,7 @@ mod tests {
                         .all(|&private| private == Some(super::WriterOrigin::Local(0)))
                 );
             }
-            assert_eq!(visits, super::MAX_ROUNDS * (width * 5 + depth));
+            assert_eq!(visits, super::MAX_ROUNDS * (width * 4 + depth));
         }
     }
 

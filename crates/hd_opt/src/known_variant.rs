@@ -921,7 +921,7 @@ fn exposure(b: &Body) -> Exposure {
         }
         slots(b, i, |_, v, w| {
             if v != handled
-                && matches!(w, Word::Value(_) | Word::Provider | Word::ProviderRef)
+                && w.uses_value()
                 && let Some(v) = Ref(v).as_inst()
             {
                 escapes.push((v.0, u32_of(i)));

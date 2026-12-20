@@ -232,7 +232,7 @@ pub fn run(
             {
                 *users += 1;
             }
-            if matches!(w, Word::Value(_) | Word::Provider | Word::ProviderRef)
+            if w.uses_value()
                 && let Some(v) = Ref(v).as_inst()
                 && let Some(u) = d.uses.get_mut(v.0 as usize)
             {

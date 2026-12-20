@@ -547,7 +547,7 @@ impl Flow {
         let mut writes = vec![0u32; stores.len()];
         let mut whole = vec![false; stores.len()];
         let mut shared = vec![NONE; n];
-        let mut uses = vec![0u32; n];
+        let mut uses = crate::ir::use_counts(body, 0..n, |w| matches!(w, Word::Value(_)));
         // The local each value is stored to whole, and the local each
         // local is a copy of: its one store is a whole read of it.
         let mut stored_to = vec![NONE; n];
@@ -580,13 +580,6 @@ impl Flow {
                     whole[local.idx()] = true;
                 }
             }
-            slots(body, i, |_, value, kind| {
-                if matches!(kind, Word::Value(_))
-                    && let Some(v) = Ref(value).as_inst()
-                {
-                    uses[v.0 as usize] += 1;
-                }
-            });
         }
         // Each field read, with the local it reads and the field.
         let mut reads = Vec::new();
@@ -724,7 +717,7 @@ impl Flow {
         for i in 0..n {
             work!(1);
             slots(body, i, |loc, value, kind| {
-                if !matches!(kind, Word::Value(_) | Word::Provider | Word::ProviderRef) {
+                if !kind.uses_value() {
                     return;
                 }
                 let Some(value) = Ref(value).as_inst() else {

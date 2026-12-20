@@ -5,7 +5,7 @@
 use hd_base::{Hash128, Range32, StableHasher};
 use hd_tir::ir::{
     Body, Coercion, NONE, Op, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Root, Tag, VecOp, Word,
-    local_flags, ref_word, slots,
+    local_flags, ref_word, slots, use_counts,
 };
 use hd_types::Ty;
 
@@ -998,17 +998,7 @@ fn specialize_swept(
     // A pure condition only its folded decision used goes too, as
     // dead-code elimination would remove it: an inlined trait method's
     // constant body leaves no empty block behind.
-    let mut uses = vec![0u32; body.len()];
-    for i in 0..body.len() {
-        slots(body, i, |_, v, w| {
-            if matches!(w, Word::Value(_) | Word::Provider)
-                && v & Ref::CONST_BIT == 0
-                && let Some(u) = uses.get_mut(v as usize)
-            {
-                *u += 1;
-            }
-        });
-    }
+    let uses = use_counts(body, 0..body.len(), counted);
     let mut out = body.clone();
     let empty = index(out.extra.len());
     out.extra.push(0);
@@ -1448,25 +1438,18 @@ fn constant_vector(out: &mut Body, i: usize, shape: Shape, bytes: &[u8]) {
     out.tags[i] = Tag::Vector;
 }
 
+/// The slots the folds here count as uses: values and providers, not a
+/// provider pair's callable (`ProviderRef`).
+fn counted(word: Word) -> bool {
+    matches!(word, Word::Value(_) | Word::Provider)
+}
+
 /// Removes each known scalar or vector value of `out` that nothing reads
 /// any more, once its readers folded to constants, and then what only it
 /// read: one backward sweep, as TIR is topological (operands first), so
 /// a value's last reader is gone before it is reached. O(n + r).
 fn dead_values(out: &mut Body, values: &Values, live: &mut [bool], empty: u32) {
-    let mut uses = vec![0u32; out.len()];
-    let count = |out: &Body, i: usize, uses: &mut [u32], by: i32| {
-        slots(out, i, |_, v, w| {
-            if matches!(w, Word::Value(_) | Word::Provider)
-                && v & Ref::CONST_BIT == 0
-                && let Some(u) = uses.get_mut(v as usize)
-            {
-                *u = u.saturating_add_signed(by);
-            }
-        });
-    };
-    for i in (0..out.len()).filter(|&i| live[i]) {
-        count(out, i, &mut uses, 1);
-    }
+    let mut uses = use_counts(out, (0..out.len()).filter(|&i| live[i]), counted);
     for i in (0..out.len()).rev() {
         let known = values.val[i].is_some_and(|v| matches!(v, Value::Scalar(_)))
             || values.vector(index(i)).is_some();
@@ -1482,7 +1465,14 @@ fn dead_values(out: &mut Body, values: &Values, live: &mut [bool], empty: u32) {
         {
             continue;
         }
-        count(out, i, &mut uses, -1);
+        slots(out, i, |_, v, w| {
+            if counted(w)
+                && let Some(v) = Ref(v).as_inst()
+                && let Some(u) = uses.get_mut(v.0 as usize)
+            {
+                *u = u.saturating_sub(1);
+            }
+        });
         out.tags[i] = Tag::Block;
         out.data[i] = [empty, NONE];
         out.ty[i] = Ty::VOID;

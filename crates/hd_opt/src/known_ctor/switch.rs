@@ -59,22 +59,8 @@ pub(super) fn to_match(
         return Ok(false);
     }
     let topo = Topology::new(b);
-    let mut uses = vec![0u32; n];
-    for i in 0..n {
-        hd_tir::ir::slots(b, i, |_, w, word| {
-            charge(1);
-            if matches!(
-                word,
-                hd_tir::ir::Word::Value(_)
-                    | hd_tir::ir::Word::Provider
-                    | hd_tir::ir::Word::ProviderRef
-            ) && w & Ref::CONST_BIT == 0
-                && (w as usize) < n
-            {
-                uses[w as usize] += 1;
-            }
-        });
-    }
+    charge(n);
+    let uses = hd_tir::ir::use_counts(b, 0..n, hd_tir::ir::Word::uses_value);
     // A match's own decision switch is not a `?`.
     let mut decision = vec![false; n];
     for m in (0..n).filter(|&m| b.tags[m] == Tag::Match) {

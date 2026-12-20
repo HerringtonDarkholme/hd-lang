@@ -36,7 +36,7 @@
 
 use hd_base::{HashMap, NodeIdx, Symbol};
 use hd_tir::ir::{
-    Body, NONE, PlaceRoot, Proj, Ref, Tag, Topology, Word, buckets, place, slots, u32_of,
+    Body, NONE, PlaceRoot, Proj, Ref, Tag, Topology, Word, buckets, place, u32_of, use_counts,
 };
 use hd_types::Ty;
 
@@ -128,18 +128,7 @@ pub fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, temp: Symbol) -> Result<bo
         return Ok(turned);
     }
     let topo = Topology::new(b);
-    let mut uses = vec![0u32; n];
-    for i in 0..n {
-        slots(b, i, |_, w, word| {
-            charge(1);
-            if matches!(word, Word::Value(_) | Word::Provider | Word::ProviderRef)
-                && w & Ref::CONST_BIT == 0
-                && (w as usize) < n
-            {
-                uses[w as usize] += 1;
-            }
-        });
-    }
+    let uses = use_counts(b, 0..n, Word::uses_value);
     // The `Break`s to each block.
     let (from, breaks) = buckets(n, |i| match b.tags[i] {
         Tag::Break => b.label_inst[b.data[i][0] as usize],

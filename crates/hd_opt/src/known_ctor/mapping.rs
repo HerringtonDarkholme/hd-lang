@@ -3,7 +3,8 @@
 //! and incoming edge in one plan. Evaluations, lexical scopes and closes stay.
 use super::{Site, charge, producer, value};
 use hd_tir::ir::{
-    Body, Coercion, IntrinsicOp, NONE, Ref, Tag, TagMap, Topology, Word, buckets, slots, u32_of,
+    Body, Coercion, IntrinsicOp, NONE, Ref, Tag, TagMap, Topology, Word, buckets, u32_of,
+    use_counts,
 };
 use hd_types::Ty;
 
@@ -17,18 +18,7 @@ pub(super) fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, no_drop: &dyn Fn(Ty
     let n = b.len();
     charge(n);
     let topo = Topology::new(b);
-    let mut uses = vec![0u32; n];
-    for i in 0..n {
-        slots(b, i, |_, w, kind| {
-            charge(1);
-            if matches!(kind, Word::Value(_) | Word::Provider | Word::ProviderRef)
-                && w & Ref::CONST_BIT == 0
-                && (w as usize) < n
-            {
-                uses[w as usize] += 1;
-            }
-        });
-    }
+    let uses = use_counts(b, 0..n, Word::uses_value);
     let (from, breaks) = buckets(n, |i| {
         charge(1);
         if b.tags[i] == Tag::Break {
