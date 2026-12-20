@@ -36,6 +36,10 @@ pub struct Parse {
     /// ([`broken_items`]). Empty, with no work done, for a clean
     /// parse.
     pub broken: Vec<NodeIdx>,
+    /// The broken items whose only diagnostics are delimiters the lexer
+    /// found unclosed, each closed where its scope ends: their trees are
+    /// whole, so an analysis that reports nothing may check them.
+    pub unclosed: Vec<NodeIdx>,
     /// The parsed text's line index, built on the first
     /// [`Self::line_column`], so every position located in the file,
     /// from any thread, shares one pass over its bytes.
@@ -183,13 +187,27 @@ pub fn parse_lexed(source: &[u8], lexed: Lexed) -> Parse {
     let items = build_item_index(&tree);
     diagnostics.sort_stable_by_key(|diagnostic| (diagnostic.primary.lo, diagnostic.code as u16));
     diagnostics.dedup_by_key(|diagnostic| (diagnostic.primary.lo, diagnostic.code as u16));
-    let broken = broken_items(&tree, &lexed.tokens, &placed, &parser.errored_items);
+    let mut unclosed_at: Vec<u32> = lexed
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == Code::UnclosedDelimiter)
+        .map(|d| d.primary.lo)
+        .collect();
+    unclosed_at.sort_stable();
+    let (broken, unclosed) = broken_items(
+        &tree,
+        &lexed.tokens,
+        &placed,
+        &parser.errored_items,
+        &unclosed_at,
+    );
     Parse {
         tokens: lexed.tokens,
         tree,
         diagnostics,
         items,
         broken,
+        unclosed,
         lines: std::sync::OnceLock::new(),
         use_at: std::sync::OnceLock::new(),
     }
@@ -524,6 +542,16 @@ impl<'t> Parser<'t> {
         if self.eat(kind) {
             return true;
         }
+        // grammar.recovery.unclosed: a closer missing where an unclosed
+        // delimiter's scope ends closes it there. The lexer reported it, so
+        // the item has no error of its own.
+        if matches!(
+            kind,
+            TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace
+        ) && self.at_unclosed_end()
+        {
+            return false;
+        }
         if kind == TokenKind::Colon
             && self.toks.kind.get(self.pos()) == Some(&TokenKind::Colon)
             && self.at_layout(Layout::Newline)
@@ -692,6 +720,16 @@ impl<'t> Parser<'t> {
             .iter()
             .any(|&(_, hi)| offset < hi.max(1))
             || self.lexed[..index].iter().any(|&(lo, _)| lo == offset)
+    }
+
+    /// The current token ends the scope of a delimiter the lexer found
+    /// unclosed: the end of the file, or the item start that ended it.
+    pub(crate) fn at_unclosed_end(&self) -> bool {
+        let (at, _) = self.token_span(self.pos());
+        let end_of_file = self.pos() >= self.toks.len();
+        self.unclosed
+            .iter()
+            .any(|&(lo, end)| lo < at && (at == end || (end_of_file && end == u32::MAX)))
     }
 
     /// A lexer error's span or an unclosed delimiter's scope reaches the
@@ -1199,14 +1237,18 @@ fn diag(code: Code, lo: u32, hi: u32, message: impl Into<String>) -> Diagnostic 
 /// child that is junk (`ERROR`) is broken too.
 /// One pass over the root's children, with a binary search each, and only
 /// when the parse reported something.
+///
+/// Also the broken items that hold no diagnostic but the `unclosed_at`
+/// openers' (sorted), and raised no parse error of their own.
 fn broken_items(
     tree: &GreenTree,
     tokens: &TokenBuf,
     placed: &[u32],
     errored: &[u32],
-) -> Vec<NodeIdx> {
+    unclosed_at: &[u32],
+) -> (Vec<NodeIdx>, Vec<NodeIdx>) {
     if placed.is_empty() && errored.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let starts: Vec<(NodeIdx, u32, u32)> = tree
         .root()
@@ -1220,18 +1262,22 @@ fn broken_items(
         })
         .collect();
     let mut out = Vec::new();
+    let mut unclosed = Vec::new();
     for (i, &(node, first, lo)) in starts.iter().enumerate() {
         let hi = starts.get(i + 1).map_or(u32::MAX, |&(_, _, next)| next);
         let at = placed.partition_point(|&p| p < lo);
+        let held = &placed[at..at + placed[at..].partition_point(|&p| p < hi)];
+        let errored = errored.binary_search(&first).is_ok();
         // Junk a line's recovery skipped is never an item to check.
-        if errored.binary_search(&first).is_ok()
-            || placed.get(at).is_some_and(|&p| p < hi)
-            || tree.node(node).kind() == SyntaxKind::Error
-        {
+        let junk = tree.node(node).kind() == SyntaxKind::Error;
+        if errored || !held.is_empty() || junk {
             out.push(node);
+            if !errored && !junk && held.iter().all(|p| unclosed_at.binary_search(p).is_ok()) {
+                unclosed.push(node);
+            }
         }
     }
-    out
+    (out, unclosed)
 }
 
 fn build_item_index(tree: &GreenTree) -> Vec<NodeIdx> {

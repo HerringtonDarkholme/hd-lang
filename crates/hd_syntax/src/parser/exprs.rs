@@ -1387,7 +1387,9 @@ impl Parser<'_> {
         if self.eat(TokenKind::Comma) {
             return true;
         }
-        if !self.at(close) {
+        // grammar.recovery.unclosed: the list closes where an unclosed
+        // delimiter's scope ends.
+        if !self.at(close) && !self.at_unclosed_end() {
             let closer = match close {
                 TokenKind::RParen => ')',
                 TokenKind::RBracket => ']',

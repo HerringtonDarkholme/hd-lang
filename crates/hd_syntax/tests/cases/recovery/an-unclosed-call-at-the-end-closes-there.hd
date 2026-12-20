@@ -1,0 +1,6 @@
+# @dump: tree
+# grammar.recovery.unclosed: a bracket still open at the end of the input
+# closes there, so what it holds parses as written.
+fn main():
+    let p = 1
+    println(p.

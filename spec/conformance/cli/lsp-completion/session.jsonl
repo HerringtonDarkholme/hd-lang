@@ -7,5 +7,7 @@
 {"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd"},"position":{"line":11,"character":11},"context":{"triggerKind":2,"triggerCharacter":"."}}}
 {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd","version":4},"contentChanges":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":14}},"text":""}]}}
 {"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd"},"position":{"line":0,"character":8}}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd","version":5},"contentChanges":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":8}},"text":"shapes"},{"range":{"start":{"line":11,"character":4},"end":{"line":11,"character":11}},"text":"shapes.area(p."}]}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"${ROOT}/src/lib.hd"},"position":{"line":11,"character":18},"context":{"triggerKind":2,"triggerCharacter":"."}}}
 {"jsonrpc":"2.0","id":5,"method":"shutdown"}
 {"jsonrpc":"2.0","method":"exit"}

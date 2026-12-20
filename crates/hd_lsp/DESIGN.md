@@ -92,6 +92,11 @@ there are no code actions.
   name is being written at the offset, `analysis::complete` inserts a
   placeholder name there, so `p.` parses as a field access and `foo(`
   as a call, as tsserver and rust-analyzer complete on a recovered tree.
+  A delimiter still open (`f(p.` with no `)`) closes where its scope
+  ends, at the end of the input or the next item, and its item, which
+  `hd check` skips as broken, is checked in this run
+  (`Parse::unclosed`): the run reports nothing, and a module that does
+  not parse is never cached.
   The run checks the queried module again (its cached entry holds no
   types of expressions) with a probe on the receiver: the checker
   records the receiver's visible fields and methods when it types that

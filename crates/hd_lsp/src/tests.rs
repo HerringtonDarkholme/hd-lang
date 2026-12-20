@@ -523,3 +523,27 @@ fn references_find_members_and_types_from_a_use_or_the_declaration() {
     // `shapes` in `use pkg.shapes`.
     assert_eq!(references(&mut server, &disk, (0, 8), true), []);
 }
+
+/// `grammar.recovery.unclosed`: a delimiter still open where the input
+/// or the function ends closes there, so `.` in it completes as if it
+/// were closed: in a call, a list, a struct literal and nested calls.
+#[test]
+fn completion_inside_a_delimiter_left_open_offers_the_members() {
+    let members = [
+        ("twice".to_owned(), Some(CompletionItemKind::METHOD)),
+        ("x".to_owned(), Some(CompletionItemKind::FIELD)),
+    ];
+    for written in [
+        "println(p.",
+        "let l = [p.",
+        "let q = P { x: p.",
+        "println(shapes.area(p.",
+    ] {
+        let text = COMPLETE.replace("println(p.twice().to_string())", written);
+        let col = 4 + u32::try_from(written.len()).unwrap();
+        assert_eq!(complete(&text, 13, col), members, "{written}");
+    }
+    // Mid-file: the delimiter's scope ends at the next item.
+    let text = include_str!("tests/complete_unclosed.hd");
+    assert_eq!(complete(text, 13, 14), members);
+}
