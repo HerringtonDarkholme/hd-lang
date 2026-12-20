@@ -416,10 +416,28 @@ pub(crate) fn disk_store() -> work::Store {
 /// runs only `check` and `build`, which go through [`disk_store`], so none
 /// of its work is counted.
 pub(crate) fn open_disk_store() -> DiskStore {
+    set_cache_file_budget();
     DiskStore::new(cache_dir())
         .with_cap(cache_cap().unwrap_or(hd_cache::disk::DEFAULT_CAP))
         .on_write_failure(warn_cache_write)
         .on_collection_due(spawn_collection)
+}
+
+/// Gives the stores of this process a quarter of its open-file limit for
+/// the cache's packs and segments, once (`crates/hd_cache/DESIGN.md` §5.4):
+/// 64 under macOS's default soft limit of 256, which the REPL's session
+/// and completion stores met without a shared budget. The rest is the
+/// program's: its sources, its host's files and sockets, and the engine.
+/// Cost: one `getrlimit` per process.
+fn set_cache_file_budget() {
+    static SET: std::sync::Once = std::sync::Once::new();
+    SET.call_once(|| {
+        #[cfg(unix)]
+        if let Some(limit) = rustix::process::getrlimit(rustix::process::Resource::Nofile).current {
+            let files = usize::try_from(limit / 4).unwrap_or(usize::MAX);
+            hd_cache::disk::set_open_file_budget(files);
+        }
+    });
 }
 
 /// Starts `hd cache gc` in the background, with `HD_CACHE_GC=auto`: it
@@ -449,11 +467,46 @@ fn spawn_collection(_root: &std::path::Path) {
 fn warn_cache_write(root: &Path, error: &std::io::Error) {
     static WARNED: std::sync::Once = std::sync::Once::new();
     WARNED.call_once(|| {
-        eprintln!(
+        warn(format!(
             "warning: cannot write the compiled cache in {}: {error}; continuing without it",
             root.display()
-        );
+        ));
     });
+}
+
+/// Where [`warn`] sends its lines while the REPL's line editor holds the
+/// terminal line (`cli.repl.warnings`), or `None` while it does not.
+static EDITING: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> =
+    std::sync::Mutex::new(None);
+
+/// Prints a warning line on standard error. While the REPL edits a line,
+/// which Tab's completion may build beside, it goes to the line editor
+/// instead ([`route_warnings`]), which prints it above the prompt and draws
+/// the line again, never into the line being edited.
+pub(crate) fn warn(line: String) {
+    let editing = EDITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // A sink whose receiver is gone falls back to standard error.
+    let line = match editing.as_ref() {
+        Some(to) => match to.send(line) {
+            Ok(()) => return,
+            Err(std::sync::mpsc::SendError(line)) => line,
+        },
+        None => line,
+    };
+    drop(editing);
+    eprintln!("{line}");
+}
+
+/// Sends [`warn`]'s lines to `to` from now on, or with `None` to standard
+/// error again. The REPL routes them to its line editor while it reads a
+/// line.
+#[cfg(any(test, feature = "wasmtime"))]
+pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
+    *EDITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = to;
 }
 
 /// The `--jobs N` the command line gave (`cli.jobs`); 0 when none did.
@@ -2621,6 +2674,35 @@ mod stored_artifact_tests {
         assert!(!hit, "an edit builds again");
         assert_ne!(edited, cold);
         assert_eq!(build(&root, &store), (edited, true));
+    }
+}
+
+#[cfg(test)]
+mod warning_tests {
+    use super::{route_warnings, warn};
+
+    /// `cli.repl.warnings`: a warning another thread raises while the line
+    /// editor holds the line, as Tab's completion build does, goes to the
+    /// editor, in order, and none does once the line is read.
+    #[test]
+    fn a_warning_raised_while_a_line_is_edited_goes_to_the_editor() {
+        let (to, editor) = std::sync::mpsc::channel();
+        route_warnings(Some(to));
+        // cost: one thread for this test, as a completion build is one.
+        std::thread::scope(|s| {
+            s.spawn(|| warn("warning: first".to_owned()));
+        });
+        warn("warning: second".to_owned());
+        route_warnings(None);
+        warn("warning: after the read".to_owned());
+        let lines: Vec<String> = editor.try_iter().collect();
+        let first = lines.iter().position(|l| l == "warning: first");
+        let second = lines.iter().position(|l| l == "warning: second");
+        assert!(first.is_some() && first < second, "{lines:?}");
+        assert!(
+            !lines.iter().any(|l| l.ends_with("after the read")),
+            "{lines:?}"
+        );
     }
 }
 

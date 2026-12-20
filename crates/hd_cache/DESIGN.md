@@ -459,8 +459,15 @@ obj/
 - **Readers take no publication or lease lock.** A command reads each
   shard's log once and each page it needs once, and reads only the addressed frame
   ranges. A process-local mutex protects those pages and cached file
-  cursors; it is not shared with other processes. At most 64 open pack
-  handles are cached. A concurrent replacement or eviction leaves an older
+  cursors; it is not shared with other processes. Every store in a
+  process shares one window of open pack and segment files, read at
+  positions, so two stores reading one pack hold one handle. The window
+  holds at most a quarter of the process's open-file limit (64 when the
+  limit is unknown) and closes the least recently used file to open
+  another, as git's pack window does (`close_one_pack`). A REPL holds a
+  store for its session and one for Tab's completion; before the window,
+  their caches of 64 packs each, with segments beside them, ran out of
+  macOS's default 256 descriptors. A concurrent replacement or eviction leaves an older
   reader whole frame bytes or a miss, never a partial publication. A merge
   or GC deletes a pack only after committing an index that no longer names
   it, so a pack a reader's pages name but it cannot find means another

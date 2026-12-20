@@ -3041,7 +3041,7 @@ impl Ck<'_, '_> {
             let msg = format!("no method `{name}` on {}", self.show(bt));
             self.err(Code::UnknownMethod, n, &msg);
         } else {
-            self.unknown_field(bt, &name, n);
+            self.unknown_field_read(bt, &name, n);
         }
         Ok((Ref(NONE), Ty::POISON))
     }

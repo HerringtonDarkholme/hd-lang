@@ -1,0 +1,14 @@
+# test: an enum's method read without a call is an unknown field whose message says to call it
+# Spec 05 Member Access: expr.member.field-read.method.
+enum Cell:
+    Full(value: i32)
+    Empty
+
+impl Cell:
+    fn is_full(self) -> bool:
+        match self:
+            .Full(_) => true
+            .Empty => false
+
+fn demo(c: Cell) -> bool:
+    c.is_full # diagnostic: unknown-field

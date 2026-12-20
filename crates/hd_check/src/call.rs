@@ -5953,8 +5953,20 @@ impl Ck<'_, '_> {
     }
 
     /// `unknown-field` at `n`, which writes the member `name` of `t`, with
-    /// the field it misspells and the fix-it that writes it.
+    /// the field it misspells and the fix-it that writes it. A `name` that
+    /// is a method of `t` is said to be one instead
+    /// (`expr.member.field-read.method`).
     pub(crate) fn unknown_field(&mut self, t: Ty, name: &str, n: NodeRef<'_>) {
+        let method = self.method_named(t, name);
+        self.unknown_member(t, name, n, method);
+    }
+
+    /// [`Self::unknown_field`], with what [`Self::method_named`] found.
+    fn unknown_member(&mut self, t: Ty, name: &str, n: NodeRef<'_>, method: Option<bool>) {
+        if method.is_some() {
+            self.err(Code::UnknownField, n, &self.method_not_field(t, name));
+            return;
+        }
         let best = self.field_typo(t, name);
         let did = hd_diag::suggest::did_you_mean(best.as_deref());
         self.err(
@@ -5965,6 +5977,87 @@ impl Ck<'_, '_> {
         if let Some(span) = self.member_span(n, name) {
             self.diags.add_typo_fix(span, best.as_deref());
         }
+    }
+
+    /// `unknown-field` for the read `n` of the member `name` of `t`, which
+    /// writes no call. A method's name is said to be one, as rustc's E0615
+    /// does, and a method that needs no argument takes the exact fix-it
+    /// that calls it (`expr.member.field-read.method`).
+    pub(crate) fn unknown_field_read(&mut self, t: Ty, name: &str, n: NodeRef<'_>) {
+        let method = self.method_named(t, name);
+        self.unknown_member(t, name, n, method);
+        // The call follows the whole access, type arguments included:
+        // `s.helper::[3]` becomes `s.helper::[3]()`.
+        let src = &self.cx.src;
+        let tree = &src.parse.tree;
+        let access = tree
+            .parent(n.index())
+            .map(|p| tree.node(p))
+            .filter(|p| p.kind() == SyntaxKind::TypeArgsExpr)
+            .unwrap_or(n);
+        if method == Some(true)
+            && let Some(last) = src.tokens(access).last()
+        {
+            let span = src.token_span(last);
+            let at = hd_base::Span {
+                lo: span.hi,
+                ..span
+            };
+            self.diags.add_fix(
+                &format!("call `{name}()`"),
+                hd_diag::FixSafety::Exact,
+                &[(at, "()")],
+            );
+        }
+    }
+
+    /// The message of a field access that names the method `name` of `t`.
+    fn method_not_field(&self, t: Ty, name: &str) -> String {
+        format!(
+            "no field `{name}` on {}; `{name}` is a method: call it as `{name}(…)`",
+            self.show(t)
+        )
+    }
+
+    /// Whether `t`, through its references, has a method `name` here, tried
+    /// and rolled back: `Some` with whether a call of it needs no argument,
+    /// or `None` when `t` has none, or `name` takes no receiver.
+    fn method_named(&mut self, t: Ty, name: &str) -> Option<bool> {
+        let mut bare = self.resolved(self.infer.resolve(self.pool(), t));
+        while let Some((inner, _)) = self.ref_of(bare) {
+            bare = self.resolved(self.infer.resolve(self.pool(), inner));
+        }
+        if matches!(bare, Ty::NEVER | Ty::POISON)
+            || matches!(self.pool().get(bare), TyData::Infer(_))
+        {
+            return None;
+        }
+        let checkpoint = self.checkpoint();
+        let memo = std::mem::take(&mut self.memo);
+        let fuel = std::mem::replace(&mut self.fuel, hd_base::Fuel::new(4096));
+        let method = match self.resolve_method(bare, name) {
+            Ok(Some(
+                Hit::Inherent { method, .. }
+                | Hit::Trait { method, .. }
+                | Hit::Choice { method, .. }
+                | Hit::Pending { method, .. },
+            )) => Some(method),
+            _ => None,
+        };
+        self.rollback(checkpoint);
+        self.memo = memo;
+        self.fuel = fuel;
+        let sig = self.declared_sig(method?)?;
+        let (receiver, rest) = sig.params.split_first()?;
+        if self.cx.names.text(receiver.0) != "self" {
+            return None;
+        }
+        // A defaulted parameter, and a rest parameter, take no argument.
+        let optional = sig.defaults.iter().skip(1).filter(|&&d| d).count();
+        let required = rest
+            .len()
+            .saturating_sub(optional + usize::from(sig.variadic));
+        Some(required == 0)
     }
 
     /// The variant names of `t`, when it is an enum.

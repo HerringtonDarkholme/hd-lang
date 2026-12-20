@@ -1,0 +1,7 @@
+# test: a method a generic parameter's bound declares, read without a call, is an unknown field whose message says to call it
+# Spec 05 Member Access: expr.member.field-read.method.
+trait Named:
+    fn label(self) -> string
+
+fn demo[T < Named](t: T) -> string:
+    t.label # diagnostic: unknown-field

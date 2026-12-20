@@ -826,10 +826,11 @@ fn demo(items: List[i32]) -> usize:
 
 1. r[expr.member.select-identifier] `value.member` selects a member named by an identifier, and `tuple._0` selects a tuple element.
 2. r[expr.member.field-read] Without an argument clause, `value.name` reads a field. A field the type does not declare is an error. Error: `unknown-field`.
-3. r[expr.member.field-read.unknown-receiver] A field read whose receiver type is unknown there is an error, even if later context fixes it. Error: `cannot-infer-type`.
-4. r[expr.member.lookup] [Member Resolution](03-names-and-scopes.md#member-resolution) defines field and method lookup, including promoted members and the declaration-time check `ambiguous-promoted-member`.
-5. r[expr.member.enum-variant] `Enum.Variant` is not member access: it names an enum variant.
-6. r[expr.member.variant-fn-value] A variant constructor with exactly one payload field is a function value.
+3. r[expr.member.field-read.method] When a read or write names an undeclared field and the type has a method of that name, `unknown-field` says so and shows the call, as in `` `contains` is a method: call it as `contains(…)` ``. A read of a method that needs no argument has an exact fix-it that adds `()`. Error: `unknown-field`.
+4. r[expr.member.field-read.unknown-receiver] A field read whose receiver type is unknown there is an error, even if later context fixes it. Error: `cannot-infer-type`.
+5. r[expr.member.lookup] [Member Resolution](03-names-and-scopes.md#member-resolution) defines field and method lookup, including promoted members and the declaration-time check `ambiguous-promoted-member`.
+6. r[expr.member.enum-variant] `Enum.Variant` is not member access: it names an enum variant.
+7. r[expr.member.variant-fn-value] A variant constructor with exactly one payload field is a function value.
 
 ```hd
 struct Point:

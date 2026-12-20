@@ -2036,6 +2036,7 @@ echo 'println(1 + 2)' | hd    # prints 3
 18. r[cli.repl.panic.binding] An input that panics adds no binding to the session.
 19. r[cli.repl.panic.mutations] Changes that the input made before the panic, to values that earlier inputs bound, remain. So do its host calls, by [`cli.repl.host.once`](#r-cli.repl.host.once).
 20. r[cli.repl.panic.declarations] An input that panics adds no declaration to the session either.
+21. r[cli.repl.warnings] A warning that arrives while the REPL edits a line, such as one from building what Tab completes, is never written into that line. The REPL holds it and writes it to standard error once the line is read.
 
 ```sh
 hd> let mut log: List[string] = []
