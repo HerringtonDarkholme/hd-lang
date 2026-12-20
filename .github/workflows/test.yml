@@ -879,7 +879,7 @@ jobs:
           fi
           changed="$(git diff --name-only "$base" HEAD)"
           echo "$changed"
-          if echo "$changed" | grep -qE '(^|/)(Cargo\.toml|Cargo\.lock|build\.rs)$|^(scripts/publish-crates\.ts|scripts/ship-host\.ts|host/|\.github/|rust-toolchain)'; then
+          if echo "$changed" | grep -qE '(^|/)(Cargo\.toml|Cargo\.lock|build\.rs)$|^(tools/(tasks/publish-crates|src/publish_crates)\.hd$|scripts/ship-host\.ts|host/|\.github/|rust-toolchain)'; then
             echo "packages=true" >> "$GITHUB_OUTPUT"
           else
             echo "packages=false" >> "$GITHUB_OUTPUT"
