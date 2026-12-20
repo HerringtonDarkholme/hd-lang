@@ -1,0 +1,15 @@
+use std.net.{Net, NetError, connect, lookup}
+
+fn attempt!(port: u16) -> string $ Net:
+    match connect!("127.0.0.1", port):
+        .Ok(_) => "connected"
+        .Err(.NotGranted(address)) => "connect not granted: ${address}"
+        .Err(error) => "connect failed: ${error}"
+
+pub fn main!() -> void $ Console + Net:
+    println(attempt!(80))
+    println(attempt!(9))
+    match lookup!("127.0.0.1"):
+        .Ok(_) => println("lookup granted")
+        .Err(.NotGranted(_)) => println("lookup not granted")
+        .Err(error) => println("lookup failed: ${error}")

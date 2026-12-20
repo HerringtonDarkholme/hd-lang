@@ -1,6 +1,6 @@
 use std::net::IpAddr;
 
-use hd_run::{Grants, Limit};
+use hd_run::Grants;
 
 use super::client::NetError;
 
@@ -48,30 +48,4 @@ pub(crate) fn ip_literal(host: &str) -> bool {
         return true;
     }
     false
-}
-
-#[must_use]
-pub fn covers_lookup(grants: &Grants, host: &str) -> bool {
-    match grants.limit("Net") {
-        None => true,
-        Some(Limit::Deny) => false,
-        Some(Limit::Entries(entries)) => entries.iter().any(|entry| {
-            let name = if let Some(rest) = entry.strip_prefix('[') {
-                rest.split_once(']')
-                    .map_or(entry.as_str(), |(host, _)| host)
-            } else if entry.bytes().filter(|b| *b == b':').count() == 1 {
-                entry
-                    .split_once(':')
-                    .map_or(entry.as_str(), |(host, _)| host)
-            } else {
-                entry.as_str()
-            };
-            if let Some(suffix) = name.strip_prefix("*.") {
-                host.strip_suffix(suffix)
-                    .is_some_and(|head| head.ends_with('.') && head.len() > 1)
-            } else {
-                name.eq_ignore_ascii_case(host)
-            }
-        }),
-    }
 }
