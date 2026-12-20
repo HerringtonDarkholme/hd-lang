@@ -75,12 +75,14 @@ pub(crate) struct Site<'a> {
 }
 
 pub(crate) struct Links<'a> {
+    pub(super) implementations: crate::impls::Index,
     p: &'a Package<'a>,
     scopes: HashMap<&'a str, HashMap<&'a str, &'a Named>>,
     /// The package's declarations by full module path.
     decls: HashMap<String, HashMap<String, Declared>>,
     /// The anchors each package page has.
     anchors: HashMap<String, HashSet<String>>,
+    inline: HashSet<(String, String)>,
     /// The kind of each documented item, by its module and name.
     kinds: HashMap<(String, String), &'static str>,
     /// The dependencies' public items, by `module.name` and
@@ -105,13 +107,25 @@ impl<'a> Links<'a> {
                 (m.as_str(), map)
             })
             .collect();
+        let mut implementations = crate::impls::Index::default();
         let mut decls = HashMap::default();
         let mut anchors = HashMap::default();
+        let mut inline = HashSet::default();
         let mut kinds = HashMap::default();
         let mut modules = HashSet::default();
         for m in p.modules {
             let parse = hd_syntax::parse(m.text.as_bytes());
             let path = module_path(p, m.path);
+            for (tr, ty, mut w) in items::written(m.text, &parse, &path) {
+                if let Some(expand) = if p.root == "std" {
+                    p.std_documentation
+                } else {
+                    p.documentation
+                } {
+                    w.head.doc = expand(&w.head.doc);
+                }
+                implementations.add(&tr, &ty, w);
+            }
             let shown = items::items(m.text, &parse, p.private, p.root == "std");
             let set = shown
                 .iter()
@@ -122,6 +136,9 @@ impl<'a> Links<'a> {
                 .collect();
             anchors.insert(path.clone(), set);
             for it in &shown {
+                for (_, member) in &it.section.signature.inline {
+                    inline.insert((path.clone(), format!("{}.{member}", it.section.anchor)));
+                }
                 kinds.insert(
                     (path.clone(), it.section.anchor.clone()),
                     crate::kind_of(&it.section.signature.text).0,
@@ -137,10 +154,12 @@ impl<'a> Links<'a> {
             modules.insert(path);
         }
         let mut links = Self {
+            implementations,
             p,
             scopes,
             decls,
             anchors,
+            inline,
             kinds,
             dep_items: HashSet::default(),
             dep_exports: HashMap::default(),
@@ -152,6 +171,17 @@ impl<'a> Links<'a> {
         links
     }
 
+    pub(super) fn index_impls(&mut self, lines: &crate::impls::ImplLines) {
+        self.implementations.reverse(lines, &self.ex);
+    }
+    pub(super) fn local_item(&self, module: &str, name: &str, site: &Site<'_>) -> Option<String> {
+        match self.package(&Self::item(module, name)) {
+            Outcome::Page { stem, anchor, kind } => {
+                Some(href(&stem, anchor.as_deref(), kind, site))
+            }
+            _ => None,
+        }
+    }
     /// The exports and public items of the units outside this package and
     /// `std`, which the checks of dependency links read.
     fn read_ifaces(&mut self) {
@@ -295,7 +325,7 @@ impl<'a> Links<'a> {
     }
 
     fn link(&self, name: &str, at: &Site<'_>, out: &mut String) {
-        match self.walk(at.module, name) {
+        match self.walk_to(at.module, name, at.ext == "html") {
             Outcome::Page { stem, anchor, kind } => {
                 let href = href(&stem, anchor.as_deref(), kind, at);
                 let _ = write!(out, "[`{name}`]({href})");
@@ -345,6 +375,9 @@ impl<'a> Links<'a> {
 
     /// NAME resolved from the scope of `module`.
     fn walk(&self, module: &str, name: &str) -> Outcome {
+        self.walk_to(module, name, false)
+    }
+    fn walk_to(&self, module: &str, name: &str, html: bool) -> Outcome {
         let segs: Vec<&str> = name.split('.').collect();
         if segs.iter().any(|s| s.is_empty()) {
             return Outcome::Broken { private: false };
@@ -390,6 +423,27 @@ impl<'a> Links<'a> {
                     member: Some((*seg).to_owned()),
                 },
                 At::Item { .. } => return Outcome::Broken { private: false },
+            };
+        }
+        if html
+            && let At::Item {
+                module,
+                name,
+                member: Some(member),
+            } = &at
+            && self
+                .inline
+                .contains(&(module.clone(), format!("{name}.{member}")))
+            && let Outcome::Page {
+                stem,
+                anchor: Some(item),
+                kind,
+            } = self.outcome(&Self::item(module, name))
+        {
+            return Outcome::Page {
+                stem,
+                anchor: Some(format!("{item}.{member}")),
+                kind,
             };
         }
         self.outcome(&at)

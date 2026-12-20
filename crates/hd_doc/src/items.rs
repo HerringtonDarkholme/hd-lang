@@ -15,7 +15,7 @@ pub(crate) struct Section {
     pub anchor: String,
     pub signature: Signature,
     pub doc: String,
-    /// The implementation heads of a type (`cli.doc.impls.order`).
+    /// The implementation heads of a type (`cli.doc.impls.blocks`).
     pub impls: Vec<crate::impls::ImplHead>,
     pub method: bool,
     /// For a method, the index of its `impl` block in `Item::blocks`.
@@ -44,6 +44,15 @@ pub(crate) enum TraitMember {
 #[derive(Clone, Default)]
 pub(crate) struct Signature {
     pub text: String,
+    pub doc: String,
+    /// Direct AST delimiters and separators. Nested calls and tuples do not split.
+    pub lists: Vec<(bool, Vec<usize>)>,
+    pub generic_names: Vec<String>,
+    pub provided: bool,
+    /// Fields, variants and associated types with no separate row. Keep
+    /// their targets on the declaration without repeating their signatures.
+    pub inline: Vec<(Range<usize>, String)>,
+
     /// Named types in the displayed text, excluding locally bound parameters.
     pub types: Vec<Range<usize>>,
     /// Start of each trait member, before its leading newline.
@@ -141,7 +150,30 @@ impl Src<'_> {
             Some(colon) => self.start(colon),
             None => self.end(node.last_token()),
         };
-        self.slice(self.start(head), end)
+        let lo = self.start(head);
+        let mut sig = self.slice(lo, end);
+        sig.provided = node.kind() == SyntaxKind::FnDecl
+            && node.direct_token(self.toks, TokenKind::Colon).is_some();
+        for list in node.children().filter(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::ParameterList | SyntaxKind::GenericParameterList
+            )
+        }) {
+            let generic = list.kind() == SyntaxKind::GenericParameterList;
+            if generic {
+                sig.generic_names
+                    .extend(list.children().filter_map(|c| self.name(c)));
+            }
+            if sig.text.contains('\n') {
+                continue;
+            }
+            let offsets: Vec<_> = list.direct_tokens().map(|t| self.start(t) - lo).collect();
+            if offsets.len() >= 2 && offsets.last().is_some_and(|i| *i < sig.text.len()) {
+                sig.lists.push((generic, offsets));
+            }
+        }
+        sig
     }
     fn whole(&self, node: NodeRef<'_>) -> Signature {
         self.slice(self.start(Self::head(node)), self.end(node.last_token()))
@@ -255,9 +287,17 @@ fn collect(
         };
         out.push(item(&s, node, name, private));
     }
+    // Join each block to its owner once, including synthetic builtin pages.
+    let mut owners = HashMap::default();
+    for (i, item) in out.iter().enumerate() {
+        if let Some(name) = &item.type_name {
+            owners.entry(name.clone()).or_insert(i);
+        }
+    }
     if foreign {
         for (owner, signature, doc, _) in &blocks {
-            if !out.iter().any(|it| it.type_name.as_deref() == Some(owner)) {
+            if !owners.contains_key(owner) {
+                owners.insert(owner.clone(), out.len());
                 let (owner, signature, doc) = (owner.clone(), signature.clone(), doc.clone());
                 out.push(Item {
                     section: Section {
@@ -275,17 +315,28 @@ fn collect(
             }
         }
     }
-    for (owner, head, _, methods) in blocks {
-        if let Some(it) = out
-            .iter_mut()
-            .find(|it| it.type_name.as_deref() == Some(owner.as_str()))
-        {
+    for (owner, mut head, doc, methods) in blocks {
+        head.doc = doc;
+        if let Some(&index) = owners.get(&owner) {
+            let it = &mut out[index];
             let block = it.blocks.len();
             it.blocks.push(head);
             it.members.extend(methods.into_iter().map(|m| Section {
                 block: Some(block),
                 ..m
             }));
+        }
+    }
+    for item in &mut out {
+        let methods: hd_base::HashSet<_> = item
+            .members
+            .iter()
+            .filter_map(|s| s.anchor.split_once('.').map(|(_, n)| n))
+            .collect();
+        for (_, name) in &mut item.section.signature.inline {
+            if methods.contains(name.as_str()) {
+                name.insert_str(0, "field-");
+            }
         }
     }
     out
@@ -323,13 +374,15 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             };
             sig.members.push((sig.text.len(), kind));
         }
+        let start = sig.text.len();
         sig.member(&text);
         let doc = s.doc(m);
         // A trait lists every method, documented or not: its
         // implementations show them all.
         let listed = !doc.is_empty()
             || (node.kind() == SyntaxKind::TraitDecl && m.kind() == SyntaxKind::FnDecl);
-        if let Some(member) = s.name(m).filter(|_| listed) {
+        let Some(member) = s.name(m) else { continue };
+        if listed {
             member_sections.push(Section {
                 anchor: format!("{name}.{member}"),
                 signature: text,
@@ -338,6 +391,8 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
                 block: None,
                 method: m.kind() == SyntaxKind::FnDecl,
             });
+        } else {
+            sig.inline.push((start..sig.text.len(), member));
         }
     }
     if omitted {
@@ -503,4 +558,58 @@ pub(crate) fn declared(text: &str, parse: &Parse) -> Vec<Declared> {
         }
     }
     out
+}
+
+/// Written facts the semantic interface deliberately omits.
+pub(super) struct Written {
+    pub module: String,
+    pub head: Signature,
+    pub methods: hd_base::HashSet<String>,
+    pub bindings: Vec<Signature>,
+}
+
+/// cost: inspect top-level declarations once. Collect type ranges once
+/// per module with an implementation and visit each written member once.
+pub(super) fn written(text: &str, parse: &Parse, module: &str) -> Vec<(String, String, Written)> {
+    let mut result = Vec::new();
+    let mut src = None;
+    for node in parse.tree.root().children() {
+        let Some((Some(tr), Some(ty))) =
+            hd_syntax::ImplDecl::cast(node).map(hd_syntax::ImplDecl::header_types)
+        else {
+            continue;
+        };
+        let s = src.get_or_insert_with(|| Src {
+            text,
+            toks: &parse.tokens,
+            types: type_ranges(text, parse),
+        });
+        let mut head = s.signature(node, false);
+        head.doc = s.doc(node);
+        let mut methods = hd_base::HashSet::default();
+        let mut bindings = Vec::new();
+        for m in members(node) {
+            if m.kind() == SyntaxKind::FnDecl {
+                if let Some(name) = s.name(m) {
+                    methods.insert(name);
+                }
+            } else if matches!(
+                m.kind(),
+                SyntaxKind::AssociatedTypeDecl | SyntaxKind::TypeDecl | SyntaxKind::LetStmt
+            ) {
+                bindings.push(s.whole(m));
+            }
+        }
+        result.push((
+            s.whole(tr).text,
+            s.whole(ty).text,
+            Written {
+                module: module.to_owned(),
+                head,
+                methods,
+                bindings,
+            },
+        ));
+    }
+    result
 }

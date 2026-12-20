@@ -37,7 +37,7 @@ after(async () => {
 async function checkStdPages() {
   const dir = join(scratch, "pages");
   const index = await readFile(join(dir, "std/index.html"), "utf8");
-  const expected = [...index.matchAll(/<li><a href="([^"]+\.html)"><code>/g)]
+  const expected = [...index.matchAll(/<a class="symbol module" href="([^"]+\.html)"/g)]
     .map((match) => match[1])
     .sort();
   const actual = (await readdir(join(dir, "std"), { recursive: true }))
@@ -51,19 +51,19 @@ async function checkStdPages() {
     modules.filter((path) => !path.includes("/")),
     expected,
   );
-  assert.doesNotMatch(index, /<li><a href="[^"]+"><code>[^<]*\./);
-  assert.match(index, /class="module-heading">[^]*?<h1>std<\/h1>/);
+  assert.doesNotMatch(index, /class="symbol module" href="[^"]+" data-name="[^"]*\./);
+  assert.match(index, /class="docIntro"><h1>std<\/h1>/);
   assert.ok(!actual.some((name) => name.includes("_internal") || name.startsWith("rt/")));
   assert.ok(!modules.includes("archive/names.html"));
   assert.ok(!modules.includes("collections/list.html"));
   // The pages are hd doc's own, with the site's links from --site-nav.
   assert.match(index, /<nav class="site-nav" aria-label="Site">/);
   assert.ok(index.includes('href="/hd-lang/guide/learn-in-10-minutes.html">Learn</a>'));
-  assert.ok(index.includes('href="static/doc.css"'));
+  assert.ok(index.includes('href="style.css"'));
   const archive = await readFile(join(dir, "std/archive.html"), "utf8");
-  assert.match(archive, /href="#module-list">Modules<\/a>/);
+  assert.match(archive, /href="#modules">[^]*?Modules <small>/);
   for (const child of ["tar", "zip"]) {
-    assert.ok(archive.includes(`href="archive/${child}.html"><code>${child}</code>`));
+    assert.ok(archive.includes(`href="archive/${child}.html" data-name="${child}"`));
   }
   for (const [page, name] of [
     ["path", "Component"],
@@ -78,30 +78,33 @@ async function checkStdPages() {
     assert.ok(actual.some((path) => path.startsWith(page + "/") && path.endsWith(`.${name}.html`)));
   }
   const tar = await readFile(join(dir, "std/archive/tar.html"), "utf8");
-  assert.ok(tar.includes('<details open><summary><a href="../archive.html">archive</a>'));
+  assert.ok(tar.includes('<details open><summary><a class="module" href="../archive.html">'));
   assert.ok(
-    tar.includes('<a href="../archive/tar.html" class="current" aria-current="page">tar</a>'),
+    tar.includes('<a class="module active" href="../archive/tar.html" aria-current="page">'),
   );
-  assert.ok(tar.includes('<a href="../collections.html">collections</a>'));
+  assert.ok(tar.includes('<a class="module" href="../collections.html">'));
   assert.doesNotMatch(tar, /_internal\.html/);
   const collections = await readFile(join(dir, "std/collections.html"), "utf8");
-  assert.match(collections, /<h1><span>std\.<\/span>collections<\/h1>/);
+  assert.match(
+    collections,
+    /<h1><span class="ns"><a href="index.html">std<\/a>\.<\/span>collections<\/h1>/,
+  );
   assert.doesNotMatch(
     collections,
     /fonts\.googleapis|fonts\.gstatic|spec-link|type-links|module\.svg/,
   );
   assert.ok(collections.includes('href="collections/struct.List.html"'));
   const list = await readFile(join(dir, "std/collections/struct.List.html"), "utf8");
-  assert.match(list, /<span class="hl-comment"># private fields omitted/);
+  assert.match(list, /<span class="tok comment"># private fields omitted/);
   const time = await readFile(join(dir, "std/time.html"), "utf8");
-  assert.match(time, /<li id="Duration"><a href="time\/struct\.Duration\.html">/);
+  assert.match(time, /id="Duration" data-item href="time\/struct\.Duration\.html"/);
   const duration = await readFile(join(dir, "std/time/struct.Duration.html"), "utf8");
-  assert.match(duration, /<h3 id="Duration\.milliseconds"/);
+  assert.match(duration, /<article id="Duration\.milliseconds"/);
   // Impl heads are highlighted and linked: read them as text.
   const text = (html: string) => html.replace(/<[^>]+>/g, "");
   const timestamp = await readFile(join(dir, "std/time/struct.Timestamp.html"), "utf8");
   assert.match(text(timestamp), /impl Add\[Duration\] for Timestamp/);
-  assert.match(timestamp, /<a href="\.\.\/ops\/trait\.Add\.html">/);
+  assert.match(timestamp, /href="\.\.\/ops\/trait\.Add\.html">/);
   const date = await readFile(join(dir, "std/time/struct.Date.html"), "utf8");
   assert.match(text(date), /impl Eq for Date derived/);
   const guide = await readFile(join(dir, "guide/working-with-data.html"), "utf8");

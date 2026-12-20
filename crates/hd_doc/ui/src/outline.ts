@@ -35,6 +35,18 @@ function stackHeight(target: Element): number {
 
 /** Scrolls `id` into view below the sticky stack, opening what hides it. */
 export function reveal(id: string): void {
+  // Published module URLs predate item pages. Only follow an actual
+  // generated declaration link, preserving the member fragment.
+  const [name, member] = id.split(".");
+  const row = document.getElementById(name ?? "");
+  if (row instanceof HTMLAnchorElement && row.matches(".symbol[data-item]")) {
+    const url = new URL(row.href);
+    if (member) {
+      url.hash = id;
+    }
+    location.replace(url.href);
+    return;
+  }
   const target = document.getElementById(id);
   if (!target) {
     return;

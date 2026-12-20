@@ -217,6 +217,14 @@ export function initFilter(): void {
     }
     run();
   };
+  window.addEventListener("hashchange", () => {
+    if (
+      input?.value &&
+      document.getElementById(decodeURIComponent(location.hash.slice(1)))?.hidden
+    ) {
+      reset();
+    }
+  });
   input.addEventListener("input", run);
   input.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.isComposing) {

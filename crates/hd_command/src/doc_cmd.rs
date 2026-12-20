@@ -206,8 +206,8 @@ fn standard(
     let cache = crate::cache_root();
     let parent = cache.join("doc").join(env!("CARGO_PKG_VERSION"));
     // Older cached pages lack the shared static assets.
-    // Pages with item pages (`cli.doc.item-page`) are v6.
-    let dir = parent.join(format!("v6-{:032x}", hd_driver::NATIVE_STD_HASH.0));
+    // Pages with the embedded UI bundle and templates are v7.
+    let dir = parent.join(format!("v7-{:032x}", hd_driver::NATIVE_STD_HASH.0));
     let index = dir.join("index.html");
     if !index.is_file() {
         let scratch = hd_deps::Cache::new(cache)

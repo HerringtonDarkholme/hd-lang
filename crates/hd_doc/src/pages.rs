@@ -1,0 +1,764 @@
+//! Static pages. All URLs are relative to the actual output file.
+use super::*;
+use markup::{escape, prose};
+pub(crate) struct Shell<'a> {
+    pub kind: Option<&'a str>,
+    pub intro: &'a str,
+    pub title: &'a str,
+    pub package: &'a str,
+    /// Each module's shown name and page stem.
+    pub modules: &'a [(String, String)],
+    /// The stem of the page's module, marked in the module tree; `None`
+    /// for the entry page.
+    pub here: Option<&'a str>,
+    /// The page's own stem, below the output directory: `fs/struct.Entry`.
+    pub path: &'a str,
+    /// The page's outline, under **On this page**; empty for none.
+    pub outline: &'a str,
+    /// `--site-nav`: the site's navigation for the top bar
+    /// (`cli.doc.site-nav`).
+    pub site_nav: Option<&'a str>,
+}
+
+/// The heading a kind of item is listed under, in sidebar order.
+pub(crate) const GROUPS: [(&str, &str); 7] = [
+    ("struct", "Structs"),
+    ("enum", "Enums"),
+    ("trait", "Traits"),
+    ("type", "Type Aliases"),
+    ("fn", "Functions"),
+    ("let", "Constants"),
+    ("builtin", "Built-in Types"),
+];
+
+pub(super) fn slug(text: &str) -> String {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_lowercase()
+}
+
+fn icon(kind: &str) -> String {
+    match kind {
+        "enum" => view!("enum"),
+        "trait" => view!("trait"),
+        "fn" => view!("fn"),
+        "struct" => view!("struct"),
+        "module" => view!("folder"),
+        _ => view!("type"),
+    }
+}
+
+fn link(href: &str, label: &str) -> String {
+    format!("<a href=\"{}\">{}</a>", escape(href), escape(label))
+}
+
+/// cost: one pass to index paths and one pass to write the module tree
+/// per page. The stack holds at most one entry per ancestor. Each page
+/// contains its complete local navigation, even with scripting off.
+pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
+    let root = "../".repeat(shell.path.matches('/').count());
+    let package = escape(shell.package);
+    let mut side = String::new();
+    let mut path = None;
+    let mut parents = HashMap::default();
+    for (name, stem) in shell.modules {
+        parents.insert(name.as_str(), stem);
+        if shell.here == Some(stem) {
+            path = Some(name.as_str());
+        }
+    }
+    // The module order is segment-sorted once. Close branches iteratively
+    // so a deeply nested package never consumes the native stack.
+    let mut stack: Vec<&str> = Vec::new();
+    for (i, (name, stem)) in shell.modules.iter().enumerate() {
+        while stack.last().is_some_and(|p| {
+            !name
+                .strip_prefix(*p)
+                .is_some_and(|tail| tail.starts_with('.'))
+        }) {
+            stack.pop();
+            side.push_str("</details>");
+        }
+        let prefix = format!("{name}.");
+        let branch = shell
+            .modules
+            .get(i + 1)
+            .is_some_and(|(next, _)| next.starts_with(&prefix));
+        if branch {
+            let open = path.is_some_and(|n| n == name || n.starts_with(&prefix));
+            side.push_str(if open {
+                "<details open><summary>"
+            } else {
+                "<details><summary>"
+            });
+        }
+        let active = shell.here == Some(stem);
+        side.push_str(&view!(
+            "module",
+            active = if active { " active" } else { "" },
+            current = if active { " aria-current=\"page\"" } else { "" },
+            href = format!("{root}{}.html", escape(stem)),
+            name = escape(
+                stack
+                    .last()
+                    .and_then(|p| name.strip_prefix(*p))
+                    .and_then(|s| s.strip_prefix('.'))
+                    .unwrap_or(name)
+            )
+        ));
+        if branch {
+            side.push_str("</summary>");
+            stack.push(name);
+        }
+    }
+    side.push_str(&"</details>".repeat(stack.len()));
+    let home = format!("{root}index.html");
+    let mut crumb = link(&home, "API reference");
+    let sep = view!("separator");
+    let mut ns = String::new();
+    let mut parent = home.clone();
+    let mut label = shell.package.to_string();
+    let mut leaf = package.clone();
+    if let Some(name) = path {
+        let item = shell.here != Some(shell.path);
+        let mut trail = vec![(shell.package.to_owned(), home.clone())];
+        if name != "pkg" {
+            for end in name.match_indices('.').map(|(i, _)| i).chain([name.len()]) {
+                let part = &name[..end];
+                if let Some(stem) = parents.get(part) {
+                    trail.push((
+                        part.rsplit('.').next().unwrap_or(part).to_string(),
+                        format!("{root}{stem}.html"),
+                    ));
+                }
+            }
+        } else if !item {
+            trail.push((name.to_owned(), format!("{root}pkg.html")));
+        }
+        if item {
+            leaf = escape(shell.path.rsplit('.').next().unwrap_or(shell.path));
+            if name == "pkg" {
+                parent = format!("{root}pkg.html");
+                trail[0].1.clone_from(&parent);
+            }
+        } else if let Some((last, _)) = trail.pop() {
+            leaf = escape(&last);
+        }
+        for (i, (part, url)) in trail.iter().enumerate() {
+            let anchor = link(url, part);
+            crumb.push_str(&sep);
+            crumb.push_str(&anchor);
+            ns.push_str(&anchor);
+            ns.push('.');
+            if name != "pkg" {
+                parent.clone_from(url);
+            }
+            if i > 0 {
+                label.push('.');
+                label.push_str(part);
+            }
+        }
+    }
+    let _ = write!(crumb, "{sep}<b aria-current=\"page\">{leaf}</b>");
+    let up = if path.is_some() {
+        format!(
+            "<a href=\"{}\">← <span>Back to</span> {}</a>",
+            escape(&parent),
+            escape(&label)
+        )
+    } else {
+        String::new()
+    };
+    let header = if let Some(kind) = shell.kind {
+        let label = match kind {
+            "fn" => "Function",
+            "type" => "Type alias",
+            "let" => "Constant",
+            "struct" => "Struct",
+            "trait" => "Trait",
+            "enum" => "Enum",
+            _ => "Built-in type",
+        };
+        view!("item", icon = icon(kind), kind = label, id = leaf, ns = ns)
+    } else {
+        let title = if ns.is_empty() {
+            leaf
+        } else {
+            format!("<span class=\"ns\">{ns}</span>{leaf}")
+        };
+        view!("intro", title = title, docs = shell.intro)
+    };
+    let body = format!("{header}{body}");
+    let reading = view!("reading", crumb = crumb, body = body);
+    let content = if shell.outline.is_empty() {
+        reading
+    } else {
+        view!("detail", reading = reading, outline = shell.outline)
+    };
+    let nav = if shell.site_nav.is_some() {
+        String::new()
+    } else {
+        view!("nav", root = root)
+    };
+    view!(
+        "page",
+        root = root,
+        title = escape(shell.title),
+        package = package,
+        side = side,
+        nav = nav,
+        site = shell.site_nav.unwrap_or(""),
+        up = up,
+        content = content
+    )
+}
+
+fn heading(id: &str, title: &str, count: usize) -> String {
+    view!("heading", id = id, title = title, count = count.to_string())
+}
+fn outline(title: &str, count: usize, links: &str, open: bool) -> String {
+    view!(
+        "outline",
+        title = title,
+        count = count.to_string(),
+        links = links,
+        open = if open { " open" } else { "" }
+    )
+}
+
+pub(super) fn directory(page: &mut Page, groups: &mut HashMap<&str, Vec<Entry>>, package: bool) {
+    let mut jumps = String::new();
+    let mut sections = String::new();
+    for (kind, title) in GROUPS
+        .into_iter()
+        .chain([("module", "Modules"), ("item", "Re-exports")])
+    {
+        let Some(entries) = groups.remove(kind) else {
+            continue;
+        };
+        if entries.is_empty() {
+            continue;
+        }
+        let id = slug(title);
+        let count = entries.len();
+        let icon = icon(kind);
+        let mut rows = String::new();
+        let mut links = String::new();
+        for entry in entries {
+            let name = escape(&entry.code);
+            let url = escape(&entry.html_href);
+            let (tag, href, arrow) = if url.is_empty() {
+                ("div", String::new(), String::new())
+            } else {
+                links.push_str(&link(&entry.html_href, &entry.code));
+                ("a", format!(" href=\"{url}\""), view!("arrow"))
+            };
+            // A row is one link. Flatten links in its summary to avoid nested anchors.
+            let summary = markup::summary_html(&entry.html);
+            let anchor = entry
+                .anchor
+                .as_ref()
+                .map_or_else(String::new, |a| format!(" id=\"{}\" data-item", escape(a)));
+            rows.push_str(&view!(
+                "symbol",
+                tag = tag,
+                kind = kind,
+                anchor = anchor,
+                href = href,
+                name = name,
+                icon = icon,
+                summary = summary,
+                arrow = arrow
+            ));
+        }
+        let mut h = heading(&id, title, count);
+        if package {
+            h = format!("<div class=\"bar titlebar\" data-filter=\"modules\">{h}</div>");
+        } else {
+            if !links.is_empty() {
+                page.outline
+                    .push_str(&outline(title, count, &links, jumps.is_empty()));
+            }
+            let _ = write!(
+                jumps,
+                "<a href=\"#{id}\">{icon}{title} <small>{count}</small></a>"
+            );
+        }
+        sections.push_str(&view!("directory", id = id, heading = h, rows = rows));
+    }
+    if !jumps.is_empty() {
+        page.html.push_str(&view!("kinds", links = jumps));
+    }
+    page.html.push_str(&sections);
+}
+
+#[derive(Default)]
+struct Members {
+    groups: String,
+    jumps: String,
+    rail: String,
+}
+
+impl Members {
+    fn group(&mut self, id: &str, title: &str, count: usize, rows: &str, rail: &str) {
+        if rows.is_empty() {
+            return;
+        }
+        let _ = write!(
+            self.jumps,
+            "<a href=\"#{id}\">{title} <small>{count}</small> ↓</a>"
+        );
+        self.groups.push_str(&view!(
+            "group",
+            id = id,
+            heading = heading(id, title, count),
+            rows = rows
+        ));
+        if rail.is_empty() {
+            let _ = write!(self.rail, "<a class=\"cap\" href=\"#{id}\">{title}</a>");
+        } else {
+            self.rail.push_str(rail);
+        }
+    }
+}
+
+fn member(
+    s: &Section,
+    id: &str,
+    module: &str,
+    cx: &Cx<'_, '_>,
+    contract: Option<&str>,
+    provided: bool,
+) -> String {
+    let name = escape(s.anchor.rsplit('.').next().unwrap_or(&s.anchor));
+    let sig = &s.signature;
+    let signature = signature::render(sig, module, cx, sig.text.len());
+    let text = if contract.is_some() {
+        summary(&s.doc)
+    } else {
+        with_examples(&s.doc)
+    };
+    let mut docs = prose(
+        &markup::nest_headings(&cx.in_module(&text, module).1, 3),
+        &format!("{id}."),
+        &mut String::new(),
+    );
+    if let Some(url) = contract {
+        let _ = write!(
+            docs,
+            "<a class=\"read-more\" href=\"{}\">Read more</a>",
+            escape(url)
+        );
+    }
+    let tag = if provided {
+        "<small class=\"tag\">provided</small>"
+    } else {
+        ""
+    };
+    view!(
+        "member",
+        id = escape(id),
+        name = name,
+        signature = signature,
+        tag = tag,
+        width = signature::width(&sig.text),
+        docs = docs
+    )
+}
+
+fn impl_block(id: &str, head: &str, doc: &str, derived: bool, rows: &str) -> String {
+    let docs = if doc.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=\"implDocs\">{}</div>",
+            prose(
+                &markup::nest_headings(doc, 2),
+                &format!("{id}."),
+                &mut String::new()
+            )
+        )
+    };
+    let tag = if derived {
+        " <small class=\"tag\">derived</small>"
+    } else {
+        ""
+    };
+    view!(
+        "block",
+        id = id,
+        head = head,
+        docs = docs,
+        tag = tag,
+        rows = rows
+    )
+}
+
+fn inherent(it: &Item, cx: &Cx<'_, '_>, out: &mut Members) {
+    let mut rows = String::new();
+    let mut rail = String::new();
+    let mut count = 0;
+    let mut seen = hd_base::HashSet::default();
+    for block in it.members.chunk_by(|a, b| a.block == b.block) {
+        let Some(head) = block[0].block.and_then(|i| it.blocks.get(i)) else {
+            continue;
+        };
+        // The first declared method identifies a block independently of
+        // identical headers, documentation edits and other blocks' positions.
+        let id = format!("impl-{}-{}", block[0].anchor, identity(&head.text));
+        let mut links = String::new();
+        let mut body = String::new();
+        for s in block {
+            let anchor = if seen.insert(&s.anchor) {
+                s.anchor.clone()
+            } else {
+                format!("{}.{}", s.anchor, identity(&head.text))
+            };
+            body.push_str(&member(s, &anchor, &cx.module, cx, None, false));
+            links.push_str(&link(
+                &format!("#{anchor}"),
+                s.anchor.rsplit('.').next().unwrap_or(&s.anchor),
+            ));
+        }
+        let docs = if head.doc == it.section.doc {
+            String::new()
+        } else {
+            cx.both(&head.doc).1
+        };
+        let label = head
+            .doc
+            .lines()
+            .find_map(|l| l.strip_prefix("# "))
+            .unwrap_or(&head.text);
+        let title = link(&format!("#{id}"), label);
+        rail.push_str(&outline(&title, block.len(), &links, count == 0));
+        rows.push_str(&impl_block(
+            &id,
+            &signature::render(head, &cx.module, cx, head.text.len()),
+            &docs,
+            false,
+            &body,
+        ));
+        count += block.len();
+    }
+    if count > 0 {
+        out.rail
+            .push_str("<a class=\"cap\" href=\"#inherent\">Inherent methods</a>");
+    }
+    out.group("inherent", "Inherent methods", count, &rows, &rail);
+}
+
+fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out: &mut Members) {
+    let mut rows = String::new();
+    let mut rail = String::new();
+    let mut count = 0;
+    for (h, methods) in heads {
+        let source = cx.links.and_then(|l| l.implementations.written(h));
+        let href = signature::href(cx, &cx.module, &h.trait_path);
+        let label = format!("{}{}", h.trait_name, h.args);
+        let id = format!(
+            "{owner}.impl-{}-{}",
+            h.trait_module,
+            identity(&format!("{label} for {}", h.self_ty))
+        );
+        let mut body = String::new();
+        let mut links = String::new();
+        if let Some(w) = source {
+            for binding in &w.bindings {
+                let code = signature::render(binding, &w.module, cx, binding.text.len());
+                let _ = write!(body, "<pre><code>{code}</code></pre>");
+            }
+        }
+        for m in methods {
+            let name = m.anchor.rsplit('.').next().unwrap_or(&m.anchor);
+            let anchor = format!("{id}.{name}");
+            let url = signature::href(cx, &cx.module, &format!("{}.{name}", h.trait_path))
+                .or_else(|| href.clone());
+            body.push_str(&member(
+                m,
+                &anchor,
+                &h.trait_module,
+                cx,
+                url.as_deref(),
+                m.signature.provided && source.is_some_and(|w| !w.methods.contains(name)),
+            ));
+            links.push_str(&link(&format!("#{anchor}"), name));
+        }
+        let title = link(&format!("#{id}"), &label);
+        rail.push_str(&outline(&title, methods.len(), &links, false));
+        let name = href.map_or_else(
+            || markup::highlight(&h.trait_name),
+            |url| link(&url, &h.trait_name),
+        );
+        let head = format!(
+            "{}{name}{}{}{}",
+            markup::highlight("impl "),
+            markup::highlight(&h.args),
+            markup::highlight(" for "),
+            link(&format!("#{owner}"), &h.self_ty)
+        );
+        let (head, doc) = source.map_or_else(
+            || (head, String::new()),
+            |w| {
+                (
+                    signature::render(&w.head, &w.module, cx, w.head.text.len()),
+                    cx.in_module(&w.head.doc, &w.module).1,
+                )
+            },
+        );
+        rows.push_str(&impl_block(&id, &head, &doc, h.derived, &body));
+        count += methods.len();
+    }
+    if !rows.is_empty() {
+        out.rail
+            .push_str("<a class=\"cap\" href=\"#traits\">Trait methods</a>");
+    }
+    out.group("traits", "Trait methods", count, &rows, &rail);
+}
+
+// Injective over UTF-8, including punctuation and the escape marker itself.
+fn identity(text: &str) -> String {
+    let mut id = String::new();
+    for c in text.bytes() {
+        if c.is_ascii_alphanumeric() {
+            id.push(char::from(c));
+        } else {
+            let _ = write!(id, "-{c:02x}");
+        }
+    }
+    id
+}
+
+/// cost: a fixed number of passes over the members, then one visit to
+/// each displayed trait method and each indexed public implementor.
+pub(super) fn item(
+    it: &Item,
+    kind: &'static str,
+    heads: &[(ImplHead, Vec<Section>)],
+    cx: &Cx<'_, '_>,
+) -> ItemPage {
+    let name = &it.section.anchor;
+    let sig = &it.section.signature;
+    let mut rail = format!(
+        "<a class=\"totop\" href=\"#top\">↑ {} overview</a>",
+        escape(name)
+    );
+    let doc = cx.both(&with_examples(&it.section.doc)).1;
+    let docs = prose(&markup::nest_headings(&doc, 1), "", &mut rail);
+    if !rail.contains("href=\"#doc-") && it.members.is_empty() && heads.is_empty() {
+        rail.clear();
+    }
+    let split = if docs.starts_with("<p>") {
+        docs.find("</p>").map_or(0, |i| i + 4)
+    } else {
+        0
+    };
+    let (intro, docs) = docs.split_at(split);
+    let mut out = Members::default();
+    let method_names: hd_base::HashSet<_> = it
+        .members
+        .iter()
+        .filter(|s| s.method)
+        .map(|s| &s.anchor)
+        .collect();
+    let fields = match kind {
+        "struct" => "Fields",
+        "enum" => "Variants",
+        _ => "Associated types",
+    };
+    for (id, title, method, provided) in [
+        ("fields", fields, false, false),
+        ("required", "Required methods", true, false),
+        ("provided", "Provided methods", true, true),
+    ] {
+        let mut rows = String::new();
+        let mut links = String::new();
+        let mut count = 0;
+        for s in it
+            .members
+            .iter()
+            .filter(|s| s.block.is_none() && s.method == method && s.signature.provided == provided)
+        {
+            let anchor = if !method && method_names.contains(&s.anchor) {
+                format!("field-{}", s.anchor)
+            } else {
+                s.anchor.clone()
+            };
+            rows.push_str(&member(s, &anchor, &cx.module, cx, None, false));
+            links.push_str(&link(
+                &format!("#{anchor}"),
+                s.anchor.rsplit('.').next().unwrap_or(&s.anchor),
+            ));
+            count += 1;
+        }
+        out.group(
+            id,
+            title,
+            count,
+            &rows,
+            &outline(title, count, &links, true),
+        );
+    }
+    inherent(it, cx, &mut out);
+    traits(heads, name, cx, &mut out);
+    if kind == "trait"
+        && let Some(l) = cx.links
+        && let Some(entries) = l
+            .implementations
+            .implementors
+            .get(&(cx.module.clone(), name.clone()))
+    {
+        let mut rows = String::new();
+        let mut count = 0;
+        for ((module, ty), h) in entries {
+            let Some(target) = l.local_item(module, ty, &cx.site("html")) else {
+                continue;
+            };
+            let code = if let Some(w) = l.implementations.written(h) {
+                signature::render(&w.head, &w.module, cx, w.head.text.len())
+            } else {
+                format!(
+                    "{}{}",
+                    markup::highlight(&format!("impl {}{} for ", h.trait_name, h.args)),
+                    link(&target, &h.self_ty)
+                )
+            };
+            let _ = write!(rows, "<div class=\"implementor\"><code>{code}</code></div>");
+            count += 1;
+        }
+        if count > 0 {
+            out.group(
+                "implementors",
+                "Implementors",
+                count,
+                &format!("<p class=\"scope\">Public implementations in this package.</p>{rows}"),
+                "",
+            );
+        }
+    }
+    rail.push_str(&out.rail);
+    let ty = if kind == "trait" { "Self" } else { name };
+    let members = if out.groups.is_empty() {
+        String::new()
+    } else {
+        view!(
+            "methods",
+            name = escape(name),
+            ty = escape(ty),
+            links = out.jumps,
+            groups = out.groups
+        )
+    };
+    let end = sig
+        .members
+        .iter()
+        .find(|(_, k)| *k != items::TraitMember::Type)
+        .map_or(sig.text.len(), |(at, _)| *at);
+    let decl = signature::render(sig, &cx.module, cx, end);
+    let mut sections = String::new();
+    let mut count = 0;
+    if kind == "trait" {
+        for (provided, title) in [(false, "Required methods"), (true, "Provided methods")] {
+            let mut lines = String::new();
+            for m in it
+                .members
+                .iter()
+                .filter(|s| s.method && s.signature.provided == provided)
+            {
+                let _ = write!(
+                    lines,
+                    "\n    {}",
+                    signature::render(&m.signature, &cx.module, cx, m.signature.text.len())
+                );
+                count += 1;
+            }
+            if !lines.is_empty() {
+                let _ = write!(
+                    sections,
+                    "<pre><code><span class=\"tok comment\"># {title}</span>{lines}</code></pre>"
+                );
+            }
+        }
+    }
+    let disclosure = if count > 0 {
+        view!(
+            "disclosure",
+            open = if sig.members.len() > 5 { "" } else { " open" },
+            count = count.to_string(),
+            sections = sections
+        )
+    } else {
+        String::new()
+    };
+    let width = if kind == "fn" {
+        format!(" signature {}", signature::width(&sig.text))
+    } else {
+        String::new()
+    };
+    let html = format!(
+        "{intro}{}",
+        view!(
+            "declaration",
+            width = width,
+            decl = decl,
+            disclosure = disclosure,
+            docs = docs,
+            members = members
+        )
+    );
+    ItemPage {
+        name: name.clone(),
+        kind,
+        html,
+        outline: rail,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_impl_ids_follow_their_members_across_reordering() {
+        let source = include_str!("../../../spec/conformance/cli/doc-layout/src/lib.hd");
+        let parse = hd_syntax::parse(source.as_bytes());
+        let mut items = items::linked_items(source, &parse, false, false);
+        let line = items
+            .iter_mut()
+            .find(|it| it.section.anchor == "Line")
+            .expect("fixture has Line");
+        let cx = Cx {
+            links: None,
+            module: "shop".into(),
+            dir: String::new(),
+            here: None,
+            item: None,
+        };
+        let mut before = Members::default();
+        inherent(line, &cx, &mut before);
+        line.members.reverse();
+        let mut after = Members::default();
+        inherent(line, &cx, &mut after);
+        for (method, title) in [("new", "Construction"), ("price", "Pricing")] {
+            let anchor = format!("impl-Line.{method}-{}", identity("impl Line"));
+            for page in [&before, &after] {
+                assert!(
+                    page.rail
+                        .contains(&format!("href=\"#{anchor}\">{title}</a>"))
+                );
+                let (_, block) = page
+                    .groups
+                    .split_once(&format!("id=\"{anchor}\""))
+                    .expect("matching block");
+                assert!(
+                    block
+                        .split("</details>")
+                        .next()
+                        .is_some_and(|b| b.contains(&format!("id=\"Line.{method}\"")))
+                );
+            }
+        }
+    }
+}

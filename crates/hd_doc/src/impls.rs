@@ -1,4 +1,4 @@
-//! Implementation heads per type (`cli.doc.impls.order`), from the package's
+//! Implementation heads per type (`cli.doc.impls.blocks`), from the package's
 //! unit interfaces: every trait implementation of the package, in
 //! whichever module, with derived ones marked. The blobs decode into
 //! fresh run tables, so this needs nothing of the run but the bytes.
@@ -19,6 +19,7 @@ pub(crate) type ImplLines = HashMap<(String, String), Vec<ImplHead>>;
 /// One trait implementation of a type: `impl Write for Md5`.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct ImplHead {
+    pub module: String,
     /// The module that declares the trait, and the trait's name there.
     pub trait_module: String,
     pub trait_name: String,
@@ -121,6 +122,7 @@ pub(crate) fn impl_lines(root: &str, ifaces: &[(String, Arc<[u8]>)]) -> ImplLine
                 None => format!("{trait_module}.{trait_name}"),
             };
             let head = ImplHead {
+                module: names.module_of(it.def),
                 trait_module,
                 trait_path,
                 trait_name,
@@ -141,4 +143,51 @@ pub(crate) fn impl_lines(root: &str, ifaces: &[(String, Arc<[u8]>)]) -> ImplLine
         out.entry(key).or_default().extend(lines);
     }
     out
+}
+
+type Symbol = (String, String);
+#[derive(Default)]
+pub(super) struct Index {
+    /// The trait, the target and their written arguments identify a specialization.
+    source: HashMap<(String, String, String), super::items::Written>,
+    pub implementors: HashMap<Symbol, Vec<(Symbol, ImplHead)>>,
+}
+
+fn compact(s: &str) -> String {
+    s.split_whitespace().collect()
+}
+
+impl Index {
+    pub fn add(&mut self, tr: &str, ty: &str, w: super::items::Written) {
+        let tr = tr.rsplit_once('.').map_or(tr, |(_, name)| name);
+        self.source
+            .insert((w.module.clone(), compact(tr), compact(ty)), w);
+    }
+
+    pub fn written(&self, h: &ImplHead) -> Option<&super::items::Written> {
+        self.source.get(&(
+            h.module.clone(),
+            compact(&format!("{}{}", h.trait_name, h.args)),
+            compact(&h.self_ty),
+        ))
+    }
+
+    /// cost: sort the distinct implementing types once for deterministic
+    /// output, then one index insertion per implementation.
+    pub fn reverse(&mut self, lines: &ImplLines, ex: &super::Exports<'_>) {
+        use hd_base::SliceSort as _;
+        let mut entries: Vec<_> = lines.iter().collect();
+        entries.sort_stable_by_key(|(key, _)| *key);
+        for (key, heads) in entries {
+            if !ex.published(&key.0) && ex.home(&key.0, &key.1).is_none() {
+                continue;
+            }
+            for h in heads {
+                self.implementors
+                    .entry((h.trait_module.clone(), h.trait_name.clone()))
+                    .or_default()
+                    .push((key.clone(), h.clone()));
+            }
+        }
+    }
 }

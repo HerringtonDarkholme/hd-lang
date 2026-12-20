@@ -1,13 +1,6 @@
-// Dev server for the doc pages: serves crates/hd_doc/ui/ and reloads the
-// open page when a file there changes. A stylesheet change swaps the
-// stylesheet in place, with no page reload. The reload snippet is added to
-// each HTML response here. It also rebuilds assets/doc.js from src/ on every
-// change, and the rebuilt bundle reloads the page like any other file. The
-// fonts come from ../src/assets/fonts, where the stylesheet points.
-//
-//   pnpm doc:dev            # http://localhost:4174/
-//   PORT=5000 pnpm doc:dev
-
+// pnpm doc:dev builds hd once, then regenerates std with templates from
+// disk. CSS and the esbuild bundle are served directly for live reload.
+import { execFileSync } from "node:child_process";
 import { watch } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
@@ -17,7 +10,26 @@ import { context } from "esbuild";
 import { OPTIONS } from "./build.ts";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const FONTS = join(ROOT, "..", "src", "assets", "fonts");
+const REPO = join(ROOT, "../../..");
+const SITE = join(REPO, "target", "doc-dev");
+const HD =
+  process.env.HD ?? join(REPO, "target/debug", process.platform === "win32" ? "hd.exe" : "hd");
+if (!process.env.HD) {
+  execFileSync("cargo", ["build", "-j", "2", "-p", "hd_command", "--bin", "hd"], {
+    cwd: REPO,
+    stdio: "inherit",
+    timeout: 600000,
+  });
+}
+function generate(): void {
+  execFileSync(HD, ["doc", "--std", "--out", SITE], {
+    cwd: REPO,
+    stdio: "inherit",
+    timeout: 120000,
+    env: { ...process.env, HD_DOC_TEMPLATES: join(ROOT, "templates") },
+  });
+}
+generate();
 const PORT = Number(process.env.PORT ?? "4174");
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -63,17 +75,22 @@ watch(ROOT, { recursive: true }, (_kind, file) => {
   timer = setTimeout(() => {
     const kinds = pending;
     pending = new Set();
+    if (kinds.has(".html")) {
+      try {
+        generate();
+      } catch (error) {
+        console.error(error);
+        return;
+      }
+    }
     send(kinds.size === 1 && kinds.has(".css") ? "css" : "page");
   }, 40);
 });
 
 async function fileFor(urlPath: string): Promise<string | null> {
-  const relative = normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
-  const fonts = relative.match(/^[/\\]src[/\\]assets[/\\]fonts[/\\]([\w.-]+)$/);
-  let path = fonts ? join(FONTS, fonts[1]) : join(ROOT, relative);
-  if (!fonts && !path.startsWith(ROOT)) {
-    return null;
-  }
+  const relative = normalize("/" + decodeURIComponent(urlPath)).slice(1);
+  const base = relative === "style.css" || relative === "assets/doc.js" ? ROOT : SITE;
+  let path = join(base, relative);
   try {
     if ((await stat(path)).isDirectory()) {
       path = join(path, "index.html");

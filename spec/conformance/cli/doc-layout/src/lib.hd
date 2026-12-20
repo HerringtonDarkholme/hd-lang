@@ -24,11 +24,15 @@ impl Show for Line:
     fn show(self) -> string:
         self.name
 
+## # Construction
+## Start here.
 impl Line:
     ## Makes a line.
     pub fn new(name: string) -> Line:
         Line { name: name }
 
+## # Pricing
+## Query a line.
 impl Line:
     ## The price.
     pub fn price(self) -> i32:

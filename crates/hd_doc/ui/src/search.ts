@@ -33,6 +33,26 @@ function rank(text: string, sym: Sym): number {
   return name.startsWith(last) ? 1 : 2;
 }
 
+// A local file cannot always fetch the index. Preserve page search from
+// the static links, even offline and with no metadata.
+function pageSymbols(): Record<string, Sym> {
+  const table: Record<string, Sym> = Object.create(null);
+  for (const row of document.querySelectorAll<HTMLElement>(
+    "article[data-name],a.symbol,.side a.module",
+  )) {
+    const method = row.tagName === "ARTICLE";
+    const qualified = method ? row.id : (row.dataset.name ?? row.textContent ?? "");
+    const url =
+      row instanceof HTMLAnchorElement ? row.href : new URL("#" + row.id, location.href).href;
+    const kind = row.classList.contains("module") ? "module" : "item";
+    table[qualified] = {
+      q: qualified,
+      u: url,
+      k: method ? "method" : kind,
+    };
+  }
+  return table;
+}
 function build(): HTMLDialogElement {
   const box = document.createElement("dialog");
   box.id = "search";
@@ -80,8 +100,10 @@ function build(): HTMLDialogElement {
       hits[i]!.scrollIntoView({ block: "nearest" });
     }
   };
+  let local: Record<string, Sym> | undefined;
   const run = async (): Promise<void> => {
-    const table = await symbols();
+    const data = location.protocol === "file:" ? {} : await symbols();
+    const table = Object.keys(data).length ? data : (local ??= pageSymbols());
     const text = input.value.trim();
     const query = parseQuery(text);
     list.replaceChildren();
@@ -170,7 +192,9 @@ export function openSearch(): void {
   const input = dialog.querySelector("input")!;
   dialog.showModal();
   input.select();
-  void symbols();
+  if (location.protocol !== "file:") {
+    void symbols();
+  }
 }
 
 /** The header's search button, before the other header tools. */
