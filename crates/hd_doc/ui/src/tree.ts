@@ -21,6 +21,19 @@ export function initTree(): void {
       side.scrollTop = top - side.clientHeight / 2;
     }
   }
+  // The clicked module takes the active wash at once, so its fade from the
+  // hover's mint plays while the next page loads.
+  side.addEventListener("click", (event) => {
+    const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+    if (!link || link.classList.contains("close") || event.defaultPrevented) {
+      return;
+    }
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    side.querySelector(".active")?.classList.remove("active");
+    link.classList.add("active");
+  });
   addEventListener("pagehide", () => {
     try {
       sessionStorage.setItem(KEY, String(side.scrollTop));

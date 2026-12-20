@@ -8,6 +8,7 @@
 // website/build.ts bundles this file to assets/repl.js when the playground
 // build exists; the layout then includes it and names the worker on <body>.
 
+import { tokenClass } from "../src/highlight.ts";
 import { ReplPanel } from "../playground/src/repl-panel.ts";
 import { isShareHash } from "../playground/src/repl-state.ts";
 
@@ -75,7 +76,7 @@ class DockedRepl {
     this.repl = new ReplPanel(panel, {
       workerUrl,
       storageKey: "site",
-      tokenClass: (kind) => `hl-${kind}`,
+      tokenClass,
       reloadHelp: "rebuild the session from its record",
       onBusy: (busy) => {
         this.stopButton.hidden = !busy;

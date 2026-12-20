@@ -1,9 +1,11 @@
 // Sticky controls and outline tracking (HD_DOC.md I6). The method toolbar
 // hides on a downward scroll and returns on an upward one, and never while
 // it holds focus. The rail marks the method being read, opens its group and
-// closes the group it opened before, leaving groups the reader toggled
-// alone. A deep link opens a collapsed impl block and lands below the
+// closes every other group the reader didn't toggle, including one the page
+// opened by default. A deep link opens a collapsed impl block and lands below the
 // visible sticky stack.
+
+import { page } from "./page.ts";
 
 const root = document.documentElement;
 // A scroll the page makes itself (a jump, `j`, `k`) is not reading, so it
@@ -33,8 +35,15 @@ function stackHeight(target: Element): number {
   return height;
 }
 
-/** Scrolls `id` into view below the sticky stack, opening what hides it. */
-export function reveal(id: string): void {
+/** Whether the reader asked the system for less motion. */
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+/**
+ * Scrolls `id` into view below the sticky stack, opening what hides it. A
+ * jump the reader asks for glides there; landing on a page's deep link and
+ * a reader who asked for less motion jump at once.
+ */
+export function reveal(id: string, motion: "smooth" | "instant" = "smooth"): void {
   // Published module URLs predate item pages. Only follow an actual
   // generated declaration link, preserving the member fragment.
   const [name, member] = id.split(".");
@@ -59,8 +68,13 @@ export function reveal(id: string): void {
     details.open = true;
   }
   document.querySelector("#toolbar")?.classList.remove("away");
-  quietUntil = performance.now() + 150;
-  scrollTo({ top: scrollY + target.getBoundingClientRect().top - stackHeight(target) - 8 });
+  const behavior = still.matches ? "instant" : motion;
+  // A glide lasts longer than a jump; it ends at its scrollend.
+  quietUntil = performance.now() + (behavior === "smooth" ? 1500 : 150);
+  scrollTo({
+    top: scrollY + target.getBoundingClientRect().top - stackHeight(target) - 8,
+    behavior,
+  });
 }
 
 export function visibleMethods(): HTMLElement[] {
@@ -101,7 +115,7 @@ function initToolbar(): void {
       // A long jump (a link, a search result) is not reading: keep the row.
       bar.classList.toggle("away", dy > 0 && dy < 125 && stuck);
     },
-    { passive: true },
+    { passive: true, signal: page() },
   );
   bar.addEventListener("focusin", () => bar.classList.remove("away"));
 }
@@ -118,7 +132,6 @@ function initTracking(): void {
     details.querySelector("summary")?.addEventListener("click", () => delete details.dataset.auto);
   }
   let link: HTMLAnchorElement | null = null;
-  let opened: HTMLDetailsElement | null = null;
   const markSection = (line: number): void => {
     const sections = [...body.querySelectorAll<HTMLElement>(".methodgroup:not([hidden])")];
     const section =
@@ -143,13 +156,16 @@ function initTracking(): void {
       return;
     }
     link.classList.add("current");
+    // Only the reader's group stays open: one the page opened by default
+    // closes like one the script opened, and a reader's own toggle stays.
     const group = link.closest("details");
-    if (opened && opened !== group && "auto" in opened.dataset) {
-      opened.open = false;
+    for (const other of rail.querySelectorAll<HTMLDetailsElement>("details[data-auto][open]")) {
+      if (other !== group) {
+        other.open = false;
+      }
     }
-    if (group && !group.open && "auto" in group.dataset) {
+    if (group && "auto" in group.dataset) {
       group.open = true;
-      opened = group;
     }
     const top = link.offsetTop - rail.offsetTop;
     if (top < rail.scrollTop || top > rail.scrollTop + rail.clientHeight - 32) {
@@ -165,7 +181,7 @@ function initTracking(): void {
         update();
       });
     },
-    { passive: true },
+    { passive: true, signal: page() },
   );
   update();
 }
@@ -174,16 +190,29 @@ export function initOutline(): void {
   initToolbar();
   initTracking();
   if (location.hash.length > 1) {
-    requestAnimationFrame(() => reveal(decodeURIComponent(location.hash.slice(1))));
+    requestAnimationFrame(() => reveal(decodeURIComponent(location.hash.slice(1)), "instant"));
   }
-  addEventListener("hashchange", () => reveal(decodeURIComponent(location.hash.slice(1))));
-  // Following the link already in the address bar fires no hashchange.
-  document.addEventListener("click", (event) => {
-    const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href^='#']");
-    if (link && link.hash && link.hash === location.hash) {
-      event.preventDefault();
-      reveal(decodeURIComponent(link.hash.slice(1)));
-    }
+  addEventListener("hashchange", () => reveal(decodeURIComponent(location.hash.slice(1))), {
+    signal: page(),
   });
+  addEventListener(
+    "scrollend",
+    () => {
+      quietUntil = 0;
+    },
+    { signal: page() },
+  );
+  // Following the link already in the address bar fires no hashchange.
+  document.addEventListener(
+    "click",
+    (event) => {
+      const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href^='#']");
+      if (link && link.hash && link.hash === location.hash) {
+        event.preventDefault();
+        reveal(decodeURIComponent(link.hash.slice(1)));
+      }
+    },
+    { signal: page() },
+  );
   root.classList.add("js");
 }

@@ -11,13 +11,13 @@
     />
     <title>hd playground</title>
     <script>
-      // The site's theme toggle stores its choice under this key (website/assets/site.js).
+      // The site's theme toggle stores its choice under this key (website/client/theme.ts).
       try {
         const theme = localStorage.getItem("hd-theme");
         if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
       } catch {}
     </script>
-    <link rel="stylesheet" href="./assets/fonts/fonts.css" />
+    <link rel="stylesheet" href="./assets/theme.css" />
     <link rel="stylesheet" href="./assets/main.css" />
     <script type="module" src="./assets/main.js"></script>
   </head>

@@ -1236,6 +1236,8 @@ pub trait Iterable[T]:
 
 What `for` iterates: a type whose [`Iterable.into_iter`] returns its cursor type `IntoIter`, an iterator of its items.
 
+<h3 id="Iterable.IntoIter"><code>type IntoIter &lt; Iterator[T]</code></h3>
+
 <h3 id="Iterable.into_iter"><code>fn into_iter(self) -&gt; Self::IntoIter</code></h3>
 
 <a id="DoubleEndedIterator"></a>

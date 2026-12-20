@@ -382,6 +382,8 @@ new format.
     variant: usize?,
 ) -&gt; Result[(*Map[string, bool])?, Self::Error]</code></h3>
 
+<h3 id="Serializer.Error"><code>type Error</code></h3>
+
 <h3 id="Serializer.null"><code>fn null(&amp;mut self) -&gt; Result[void, Self::Error]</code></h3>
 
 <h3 id="Serializer.bool"><code>fn bool(&amp;mut self, value: bool) -&gt; Result[void, Self::Error]</code></h3>
@@ -483,6 +485,10 @@ The reading side of a format.
 A format implements it so every [`Deserialize`] type can be read from that
 format: it hands out one value at a time, in the kinds of [`ValueKind`].
 Programs that only use JSON never touch it. Implement it to add a new format.
+
+<h3 id="Deserializer.Error"><code>type Error</code></h3>
+
+<h3 id="Deserializer.Mark"><code>type Mark &lt; Copy</code></h3>
 
 <h3 id="Deserializer.mark"><code>fn mark(&amp;mut self) -&gt; Self::Mark</code></h3>
 

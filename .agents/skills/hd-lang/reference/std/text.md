@@ -459,6 +459,8 @@ assert_equal(point.x + point.y, 7)
 assert_equal("3;4".parse::[Point]().is_err(), true)
 ```
 
+<h3 id="Parse.Error"><code>type Error</code></h3>
+
 <h3 id="Parse.parse"><code>fn parse(text: string) -&gt; Result[Self, Self::Error]</code></h3>
 
 <a id="r"></a>

@@ -592,6 +592,8 @@ pub trait Walker[S, 's]:
 
 The protocol that walks a value variant and member by member.
 
+<h3 id="Walker.Error"><code>type Error</code></h3>
+
 <h3 id="Walker.data_variant"><code>fn data_variant(&amp;mut self, v: Variant[S]) -&gt; Result[void, Self::Error]</code></h3>
 
 <h3 id="Walker.variant"><code>fn variant(&amp;mut self, v: Variant[S]) -&gt; Result[void, Self::Error]</code></h3>
@@ -614,6 +616,8 @@ pub trait Describer[S]:
 
 The protocol that describes a type variant and member by member, without a value.
 
+<h3 id="Describer.Error"><code>type Error</code></h3>
+
 <h3 id="Describer.variant"><code>fn variant(&amp;mut self, v: Variant[S]) -&gt; Result[void, Self::Error]</code></h3>
 
 <h3 id="Describer.member"><code>fn member[F](&amp;mut self, h: Field[S, F]) -&gt; Result[void, Self::Error]</code></h3>
@@ -633,6 +637,8 @@ pub trait Source[S]:
 ```
 
 The protocol that builds a value: it chooses a variant and supplies each member.
+
+<h3 id="Source.Error"><code>type Error</code></h3>
 
 <h3 id="Source.data_variant"><code>fn data_variant(&amp;mut self, choice: Variant[S]) -&gt; Result[Variant[S], Self::Error]</code></h3>
 

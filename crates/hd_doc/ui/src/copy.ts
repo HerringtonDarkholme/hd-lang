@@ -3,15 +3,21 @@ const COPY =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h12v12H9zM5 15H3V3h12v2"/></svg>';
 
 function source(pre: HTMLElement, full = true): string {
-  const code = pre.querySelector("code");
+  // A declaration holds one code element per signature; copy them all.
+  const code = pre.classList.contains("decl") ? pre : pre.querySelector("code");
   if (!code) {
     return "";
   }
-  if (full || !pre.parentElement?.querySelector(".allcode input:not(:checked)")) {
+  // A trait declaration's fold label ("Show 46 methods") is UI, not code.
+  const hidden =
+    full || !pre.parentElement?.querySelector(".allcode input:not(:checked)")
+      ? "summary"
+      : ".omitted, summary";
+  if (!code.querySelector(hidden)) {
     return code.textContent ?? "";
   }
   const visible = code.cloneNode(true) as Element;
-  for (const part of visible.querySelectorAll(".omitted")) {
+  for (const part of visible.querySelectorAll(hidden)) {
     part.remove();
   }
   return visible.textContent ?? "";

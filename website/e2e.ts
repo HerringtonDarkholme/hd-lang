@@ -347,20 +347,34 @@ try {
       await page.context().close();
     }
   });
-  await step("a large trait keeps its declaration visible while its methods toggle", async () => {
+  await step("a large trait folds its methods inside its declaration block", async () => {
     const { page } = await openPage("std/iter/trait.Iterator.html");
-    const signature = page.locator(".reading");
-    const toggle = signature.locator(".trait-sig summary");
+    const decl = page.locator(".reading > pre.decl");
+    const fold = decl.locator(".fold");
+    const toggle = fold.locator("summary");
     assert.match(await toggle.innerText(), /^Show [0-9]+ methods$/);
-    const methods = signature.locator(".trait-sig pre");
-    assert.equal(await methods.first().isVisible(), false);
+    assert.doesNotMatch(await fold.innerText(), /fn next\(/);
     await toggle.click();
     assert.match(await toggle.innerText(), /^Hide [0-9]+ methods$/);
-    assert.match(await methods.first().innerText(), /Required methods[\s\S]*fn next\(/);
-    assert.match(await methods.last().innerText(), /Provided methods[\s\S]*fn size_hint\(/);
+    // The methods render once the opening animation starts.
+    await page.waitForFunction(() =>
+      document
+        .querySelector<HTMLElement>(".reading > pre.decl .fold")
+        ?.innerText.includes("size_hint"),
+    );
+    assert.match(
+      await fold.innerText(),
+      /Required methods[\s\S]*fn next\([\s\S]*Provided methods[\s\S]*fn size_hint\(/,
+    );
     await toggle.click();
-    assert.equal(await methods.first().isVisible(), false);
-    assert.equal(await signature.locator(":scope > pre.decl").isVisible(), true);
+    assert.equal(await fold.evaluate((node) => (node as HTMLDetailsElement).open), false);
+    assert.equal(await decl.isVisible(), true);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await decl.getByRole("button", { name: "Copy code" }).click();
+    await decl.getByRole("button", { name: "Copied" }).waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(copied, /trait Iterator[\s\S]+fn next\(/);
+    assert.doesNotMatch(copied, /(?:Show|Hide) [0-9]+ methods/);
     await page.context().close();
   });
   await step("std methods filter and page search reveal hidden targets", async () => {
@@ -421,6 +435,20 @@ try {
     await page.waitForURL("**/collections/struct.List.html#List.push");
     await page.context().close();
   });
+  await step("site and std docs share the selected theme in both directions", async () => {
+    const { page } = await openPage("", { colorScheme: "light", width: 1280 });
+    await page.click(".theme-toggle");
+    const dark = await assertBackgroundToken(page.locator("body"), "--bg", "dark");
+    await page.goto(`${origin}${PAGES_BASE}std/path.html`);
+    assert.equal(await assertBackgroundToken(page.locator("body"), "--bg", "dark"), dark);
+    await page.getByRole("button", { name: "Switch to the light theme" }).click();
+    const light = await assertBackgroundToken(page.locator("body"), "--bg", "light");
+    await page.goto(`${origin}${PAGES_BASE}`);
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+    assert.equal(await assertBackgroundToken(page.locator("body"), "--bg", "light"), light);
+    await page.context().close();
+  });
+
   await step("std module pages fit both themes and phones", async () => {
     for (const colorScheme of ["light", "dark"] as const) {
       const { page } = await openPage("std/path.html", { colorScheme, width: 1440 });

@@ -294,6 +294,8 @@ A policy that wraps a piece of work and returns new work with extra behaviour.
 them with `|>`, as in `retry(backoff) |> with_timeout(1s, _)`, and run the
 result with [`apply!`]. You implement it only to write a policy of your own.
 
+<h3 id="Layer.Wrapped"><code>type Wrapped</code></h3>
+
 <h3 id="Layer.wrap"><code>fn wrap(self, work: W) -&gt; Self::Wrapped</code></h3>
 
 <a id="apply"></a>

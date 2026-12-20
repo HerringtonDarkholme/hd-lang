@@ -3,7 +3,7 @@ import { posix } from "node:path";
 import markdownIt, { type MarkdownIt, type Token } from "markdown-it";
 import footnote from "markdown-it-footnote";
 
-import { classify } from "./highlight.ts";
+import { classify, tokenClass } from "./highlight.ts";
 import { type GrammarIndex, ruleAnchor, ruleTarget, tokenizeEbnf } from "./ebnf.ts";
 import { parsesAsHd } from "./syntax-check.ts";
 
@@ -95,7 +95,7 @@ const ERROR_LINE = /#\s*error(?::\s*[a-z0-9-]+)?\s*$/;
 /**
  * Renders hd source as spans carrying the repository highlighter's token
  * classes. A line that an error example marks as rejected is wrapped in a
- * `line-error` span, and its marker comment gets `hl-error-marker`.
+ * `line-error` span, and its marker comment gets `error-marker`.
  */
 export function highlightHd(code: string): string {
   return code
@@ -108,7 +108,7 @@ export function highlightHd(code: string): string {
             return escapeHtml(text);
           }
           const marker = rejected && kind === "comment" && ERROR_LINE.test(text);
-          const classes = marker ? `hl-${kind} hl-error-marker` : `hl-${kind}`;
+          const classes = tokenClass(kind) + (marker ? " error-marker" : "");
           return `<span class="${classes}">${escapeHtml(text)}</span>`;
         })
         .join("");

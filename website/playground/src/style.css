@@ -1,40 +1,16 @@
+/* Editor surfaces use the shared site palette. */
 :root {
-  /* The site's "Orbit" palette and faces (website/assets/style.css). */
-  color-scheme: light dark;
-  --bg: light-dark(#f8fafb, #162229);
-  --panel-bg: light-dark(#ffffff, #0b0f14);
-  --editor-bg: light-dark(#ffffff, #0b0f14);
-  --fg: light-dark(#18222b, #dbe6e8);
-  --muted: light-dark(#53636b, #8d9ea5);
-  --border: light-dark(#e2e9ec, #293942);
-  --accent: light-dark(#007b69, #63ddc7);
-  --accent-fg: light-dark(#ffffff, #04211e);
-  --active-line: light-dark(#f1f7f7, #10171e);
-  --selection: light-dark(#c9ece7, #17414a);
-  --ok: light-dark(#1f7a3a, #5fd58a);
-  --error: light-dark(#c4302b, #ff7b72);
-  --warning: light-dark(#9a6700, #e3b341);
-  --tok-keyword: light-dark(#b4387a, #ff9fcc);
-  --tok-literal: light-dark(#a15a0a, #ffc27d);
-  --tok-type: light-dark(#087f75, #5eeedf);
-  --tok-function: light-dark(#1f66c2, #86bfff);
-  --tok-number: light-dark(#a15a0a, #ffc27d);
-  --tok-string: light-dark(#3b7a1e, #b7e58a);
-  --tok-interpolation: light-dark(#2a5a14, #d8f5b8);
-  --tok-comment: light-dark(#6a7880, #66777f);
-  --tok-operator: light-dark(#4f5d66, #a3b3ba);
-  --tok-name: light-dark(#0b6fa3, #7fd7ff);
+  --panel-bg: var(--bg);
+  --editor-bg: var(--bg);
+  --fg: var(--heading);
+  --muted: var(--text-soft);
+  --accent-fg: var(--accent-contrast);
+  --active-line: var(--bg-soft);
+  --selection: var(--accent-soft);
+  --error: var(--repl-error);
+  --warning: var(--repl-warning);
   --mono: var(--font-mono);
   --sans: var(--font-body);
-}
-
-/* The site's theme toggle sets data-theme; without it the system setting wins. */
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
 }
 
 * {
@@ -112,7 +88,7 @@ button.quiet {
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  background: var(--bg);
+  background: var(--bg-soft);
   border-bottom: 1px solid var(--border);
   font-size: 13.5px;
 }
@@ -192,7 +168,7 @@ button.quiet {
   min-height: 36px;
   padding: 0 8px;
   overflow-x: auto;
-  background: var(--bg);
+  background: var(--bg-soft);
   border-bottom: 1px solid var(--border);
 }
 
@@ -290,7 +266,7 @@ button.quiet {
   align-items: stretch;
   min-height: 36px;
   padding: 0 8px;
-  background: var(--bg);
+  background: var(--bg-soft);
   border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-size: 13px;
@@ -391,36 +367,6 @@ button.quiet {
   display: block;
   color: var(--muted);
   margin-top: 2px;
-}
-
-.hd-keyword {
-  color: var(--tok-keyword);
-}
-.hd-literal {
-  color: var(--tok-literal);
-}
-.hd-type {
-  color: var(--tok-type);
-}
-.hd-function {
-  color: var(--tok-function);
-}
-.hd-number {
-  color: var(--tok-number);
-}
-.hd-string {
-  color: var(--tok-string);
-}
-.hd-interpolation {
-  color: var(--tok-interpolation);
-  font-weight: 600;
-}
-.hd-comment {
-  color: var(--tok-comment);
-  font-style: italic;
-}
-.hd-operator {
-  color: var(--tok-operator);
 }
 
 @media (max-width: 800px) {
@@ -529,7 +475,7 @@ button.quiet {
   margin-right: 2ch;
   padding-left: 8px;
   text-align: right;
-  color: var(--tok-comment);
+  color: var(--hl-comment);
   opacity: 0.7;
   user-select: none;
 }
@@ -548,29 +494,29 @@ button.quiet {
 }
 
 .wat-keyword {
-  color: var(--tok-keyword);
+  color: var(--hl-keyword);
 }
 .wat-instruction {
-  color: var(--tok-function);
+  color: var(--hl-function);
 }
 .wat-type {
-  color: var(--tok-type);
+  color: var(--hl-type);
 }
 .wat-name {
-  color: var(--tok-name);
+  color: var(--hl-name);
 }
 .wat-number {
-  color: var(--tok-number);
+  color: var(--hl-number);
 }
 .wat-string {
-  color: var(--tok-string);
+  color: var(--hl-string);
 }
 .wat-comment {
-  color: var(--tok-comment);
+  color: var(--hl-comment);
   font-style: italic;
 }
 .wat-paren {
-  color: var(--tok-operator);
+  color: var(--hl-operator);
 }
 
 /* The REPL view (src/repl-panel.ts): the transcript, then the input line. */

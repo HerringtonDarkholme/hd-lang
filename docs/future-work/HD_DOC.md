@@ -71,17 +71,17 @@ Reference CSS from the adaptive mockup, with the container outside the element w
 | Package | Breadcrumb, plain package name, complete package documentation and examples, module index |
 | Module | Breadcrumb, qualified module name, complete module documentation and examples, declaration-kind links and filter location, declaration indexes |
 | Struct or enum | Breadcrumb, kind, qualified name, summary, declaration, remaining documentation and examples, inherent methods, trait implementations |
-| Trait | Breadcrumb, kind, qualified name, summary, declaration, remaining documentation and examples, required methods, provided methods, implementors |
+| Trait | Breadcrumb, kind, qualified name, summary, declaration, remaining documentation and examples, required associated types, required methods, provided methods, implementors |
 | Type alias | Breadcrumb, kind, qualified name, summary, linked alias declaration, remaining authored documentation and examples |
 | Function or constant | Breadcrumb, kind, qualified name, summary, linked declaration, remaining authored documentation and examples |
 
-Treat the summary as part of the authored documentation. Render it once. Preserve the order of all remaining blocks, including safety, complexity, panic and example sections when authored. Omit empty sections and their navigation links.
+Treat the summary as part of the authored documentation. Render it once. A function or method with a requirement row gets a generated **Requirements** section before its first authored section: each required trait, linked, with its summary (owner, 2026-12-20). A row parameter is not listed. Preserve the order of all remaining blocks, including safety, complexity, panic and example sections when authored. Omit empty sections and their navigation links.
 
 **Package and module headers.** Use a plain heading aligned with the first paragraph. Put kind metadata in the breadcrumb or a quiet text label. No banner, artwork, gradient panel, showcase shortcuts or introductory disclosure control. Render the entire introduction in normal flow regardless of length. If the introduction is long, provide anchors to the indexes so experienced readers can skip ahead.
 
-**Declaration pages.** Use a muted, clickable namespace and a prominent terminal identifier. A subtle mint-to-pink wash may distinguish the primary declaration block. Keep regular example blocks neutral. Avoid duplicate supertrait, return-type, alias-target and bound panels. Enum declarations show variants as text. Do not repeat them in a diagram.
+**Declaration pages.** Use a muted, clickable namespace and a prominent terminal identifier. A subtle mint-to-pink wash may distinguish the primary declaration block. Keep regular example blocks neutral. Avoid duplicate supertrait, return-type, alias-target and bound panels. Enum declarations show variants as text. Do not repeat them in a diagram. A trait's declaration is one block, as rustdoc shows it: the header and associated types, then the required and provided method signatures under a comment each. Past five methods they fold behind a "Show N methods" toggle inside the block, which works without JavaScript (owner, 2026-12-20).
 
-**Navigation.** The left tree represents the actual module hierarchy. The right outline mirrors the current page's sections. Use alphabetical module browsing where appropriate. Do not invent semantic module categories, type-specific illustrations or a hand-curated collection chooser.
+**Navigation.** The left tree represents the actual module hierarchy. Following a link to another documentation page swaps only the reading area: the header, the tree and its scroll position stay, and back and forward restore the page and its scroll (owner, 2026-12-20). A `file://` page loads normally. The right outline mirrors the current page's sections. Use alphabetical module browsing where appropriate. Do not invent semantic module categories, type-specific illustrations or a hand-curated collection chooser.
 
 ## S3. Typography and syntax · S-A1–A7
 
@@ -140,7 +140,7 @@ Use a single renderer for method sections, headings, counts, signature rows, des
 | Owner | First section | Second section | Subsequent information |
 |---|---|---|---|
 | Struct or enum | Inherent methods | Trait methods grouped by implementation | Further authored sections as applicable |
-| Trait | Required methods | Provided methods | Public implementors |
+| Trait | Required associated types | Required and provided methods | Public implementors |
 
 Both sections appear in **one continuous scroll**. Section controls are links. They never switch tabs or hide the other section. Skip an empty section entirely.
 
@@ -149,7 +149,7 @@ Both sections appear in **one continuous scroll**. Section controls are links. T
 - Keep each source `impl` block distinct, including adjacent blocks with identical signatures. Preserve source order. Never regroup methods by receiver or by inferred purpose.
 - Render the linked, syntax-highlighted `impl` signature as its heading, including original generic constraints. Avoid separate constraint badges.
 - Accept ordinary documentation comments attached to an `impl` block. Render their Markdown, headings and examples directly below its signature. A separate grouping decorator is unnecessary.
-- Present associated type bindings and associated constants before methods. Preserve order within each member category. Link associated references such as `Self::Out` to their declarations when resolvable.
+- Present associated type bindings and associated constants before methods, each as a member row like a method's, unboxed, with its anchor and an outline entry (owner, 2026-12-20). Preserve order within each member category. Link associated references such as `Self::Out` to their declarations when resolvable.
 - Preserve implementation-level disclosure controls, with method content available by default. A collapsed block retains its heading and anchor. Section jumps and method targets must reveal the requested content.
 - Mirror the same blocks in the right outline. Prefer an author-supplied block heading, otherwise use the inherent `impl` signature or the implemented trait name. Use enough type arguments to distinguish specializations. Keep separate anchors even when labels match.
 

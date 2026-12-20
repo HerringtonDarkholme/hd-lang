@@ -57,6 +57,10 @@ async function copyStatic(outDir: string): Promise<void> {
   await cp(join(playground, "../../crates/hd_doc/src/assets/fonts"), join(outDir, "assets/fonts"), {
     recursive: true,
   });
+  await copyFile(
+    join(playground, "../../crates/hd_doc/src/assets/theme.css"),
+    join(outDir, "assets/theme.css"),
+  );
   await copyFile(join(playground, "index.html"), join(outDir, "index.html"));
   // Next to worker.js, which loads it relative to its own URL.
   await copyFile(COMPILER_WASM, join(outDir, "assets", "hd_web.wasm"));

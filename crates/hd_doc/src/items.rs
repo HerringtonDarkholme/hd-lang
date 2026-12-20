@@ -382,10 +382,9 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
         let start = sig.text.len();
         sig.member(&text);
         let doc = s.doc(m);
-        // A trait lists every method, documented or not: its
-        // implementations show them all.
-        let listed = !doc.is_empty()
-            || (node.kind() == SyntaxKind::TraitDecl && m.kind() == SyntaxKind::FnDecl);
+        // A trait lists every member, documented or not: each one is
+        // required or provided, and its implementations show them all.
+        let listed = !doc.is_empty() || node.kind() == SyntaxKind::TraitDecl;
         let Some(member) = s.name(m) else { continue };
         if listed {
             member_sections.push(Section {

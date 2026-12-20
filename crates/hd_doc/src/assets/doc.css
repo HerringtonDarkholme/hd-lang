@@ -135,7 +135,7 @@
 .std-doc .trait-sig > pre { padding-right: 54px; }
 .std-doc .method { margin: 0 0 6px; font: 400 15px/1.65 var(--font-mono); }
 .std-doc .method code { color: var(--heading); min-width: 0; font: inherit; white-space: pre-wrap; }
-.std-doc .method .hl-function { font-weight: 700; }
+.std-doc .method .tok.call { font-weight: 700; }
 .std-doc .method .anchor { color: var(--text-soft); font-size: .8em; }
 .std-doc .member[data-method] { padding: 10px 0 12px; }
 .std-doc .member > p { margin: 0; font-size: 14.5px; }

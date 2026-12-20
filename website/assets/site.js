@@ -1,3 +1,5 @@
+import { setupTheme } from "../client/theme.ts";
+
 // Client behavior for the hd-lang site: the mobile navigation toggle, the
 // theme toggle, heading search, copy buttons on code blocks, passing
 // `#code=` from the playground page to the playground, and the home page's
@@ -28,44 +30,6 @@ function setupMenu() {
     if (event.target instanceof Element && event.target.closest("a")) {
       close();
     }
-  });
-}
-
-/** The localStorage key layout.ts's head script reads before the first paint. */
-const THEME_KEY = "hd-theme";
-
-function setupTheme() {
-  const button = document.querySelector(".theme-toggle");
-  if (!button) {
-    return;
-  }
-  const root = document.documentElement;
-  const dark = () =>
-    root.dataset.theme === "dark" ||
-    (root.dataset.theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  const label = () => {
-    const next = dark() ? "light" : "dark";
-    button.setAttribute("aria-label", `Switch to the ${next} theme`);
-    button.setAttribute("title", `Switch to the ${next} theme`);
-  };
-  label();
-  button.addEventListener("click", () => {
-    const theme = dark() ? "light" : "dark";
-    root.dataset.theme = theme;
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // Storage can be blocked; the choice then lasts for this page only.
-    }
-    // The framed playground reads the stored choice when it loads; tell it now too.
-    for (const frame of document.querySelectorAll("iframe")) {
-      try {
-        frame.contentDocument.documentElement.dataset.theme = theme;
-      } catch {
-        // A frame from another origin keeps its own theme.
-      }
-    }
-    label();
   });
 }
 
@@ -921,7 +885,7 @@ function setupSky() {
 }
 
 setupMenu();
-setupTheme();
+setupTheme(document.querySelector(".theme-toggle"));
 setupSearch();
 setupPlayground();
 setupExplorer();

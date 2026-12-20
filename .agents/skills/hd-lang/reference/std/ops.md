@@ -353,6 +353,8 @@ total := V2 { x: 1, y: 1 } + V2 { x: 2, y: 3 }
 assert_equal(total.y, 4)
 ```
 
+<h3 id="Add.Out"><code>type Out</code></h3>
+
 <h3 id="Add.add"><code>fn add(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Sub"></a>
@@ -365,6 +367,8 @@ pub trait Sub[Rhs = Self]:
 ```
 
 The trait of the binary `-` operator: `a - b` is the call `Sub::sub(a, b)`.
+
+<h3 id="Sub.Out"><code>type Out</code></h3>
 
 <h3 id="Sub.sub"><code>fn sub(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
@@ -379,6 +383,8 @@ pub trait Mul[Rhs = Self]:
 
 The trait of the `*` operator: `a * b` is the call `Mul::mul(a, b)`.
 
+<h3 id="Mul.Out"><code>type Out</code></h3>
+
 <h3 id="Mul.mul"><code>fn mul(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Div"></a>
@@ -392,6 +398,8 @@ pub trait Div[Rhs = Self]:
 
 The trait of the `/` operator: `a / b` is the call `Div::div(a, b)`.
 
+<h3 id="Div.Out"><code>type Out</code></h3>
+
 <h3 id="Div.div"><code>fn div(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Rem"></a>
@@ -404,6 +412,8 @@ pub trait Rem[Rhs = Self]:
 ```
 
 The trait of the `%` operator: `a % b` is the call `Rem::rem(a, b)`.
+
+<h3 id="Rem.Out"><code>type Out</code></h3>
 
 <h3 id="Rem.rem"><code>fn rem(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
@@ -440,6 +450,8 @@ impl Neg for V2:
 assert_equal((-V2 { x: 2, y: -3 }).y, 3)
 ```
 
+<h3 id="Neg.Out"><code>type Out</code></h3>
+
 <h3 id="Neg.neg"><code>fn neg(self) -&gt; Self::Out</code></h3>
 
 <a id="BitAnd"></a>
@@ -452,6 +464,8 @@ pub trait BitAnd[Rhs = Self]:
 ```
 
 The trait of the `&` operator: `a & b` is the call `BitAnd::bitand(a, b)`.
+
+<h3 id="BitAnd.Out"><code>type Out</code></h3>
 
 <h3 id="BitAnd.bit_and"><code>fn bit_and(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
@@ -466,6 +480,8 @@ pub trait BitOr[Rhs = Self]:
 
 The trait of the `|` operator: `a | b` is the call `BitOr::bitor(a, b)`.
 
+<h3 id="BitOr.Out"><code>type Out</code></h3>
+
 <h3 id="BitOr.bit_or"><code>fn bit_or(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="BitXor"></a>
@@ -478,6 +494,8 @@ pub trait BitXor[Rhs = Self]:
 ```
 
 The trait of the `^` operator: `a ^ b` is the call `BitXor::bitxor(a, b)`.
+
+<h3 id="BitXor.Out"><code>type Out</code></h3>
 
 <h3 id="BitXor.bit_xor"><code>fn bit_xor(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
@@ -492,6 +510,8 @@ pub trait Not:
 
 The trait of the `!` operator: `!a` is the call `Not::not(a)`.
 
+<h3 id="Not.Out"><code>type Out</code></h3>
+
 <h3 id="Not.not"><code>fn not(self) -&gt; Self::Out</code></h3>
 
 <a id="Shl"></a>
@@ -505,6 +525,8 @@ pub trait Shl[Rhs = Self]:
 
 The trait of the `<<` operator: `a << b` is the call `Shl::shl(a, b)`.
 
+<h3 id="Shl.Out"><code>type Out</code></h3>
+
 <h3 id="Shl.shl"><code>fn shl(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
 <a id="Shr"></a>
@@ -517,6 +539,8 @@ pub trait Shr[Rhs = Self]:
 ```
 
 The trait of the `>>` operator: `a >> b` is the call `Shr::shr(a, b)`.
+
+<h3 id="Shr.Out"><code>type Out</code></h3>
 
 <h3 id="Shr.shr"><code>fn shr(self, rhs: Rhs) -&gt; Self::Out</code></h3>
 
@@ -553,6 +577,8 @@ grid := Grid { cells: [1, 2, 3, 4], width: 2 }
 assert_equal(grid[(1, 1)], 4)
 assert_equal(grid[(0, 1)], 3)
 ```
+
+<h3 id="Index.Out"><code>type Out</code></h3>
 
 <h3 id="Index.index"><code>fn index(&amp;self, key: K) -&gt; &amp;Self::Out</code></h3>
 
@@ -619,6 +645,8 @@ Calling a value: `v()` calls `Apply::apply(v)`.
 
 Implement it to make a value usable like a function.
 
+
+<h3 id="Apply.Out"><code>type Out</code></h3>
 
 <h3 id="Apply.apply"><code>fn apply(self) -&gt; Self::Out</code></h3>
 
