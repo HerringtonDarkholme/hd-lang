@@ -1,0 +1,36 @@
+use pkg.shapes.{slugify, slug, Draft, Sketch, Mode, LIMIT, Tool, Measured, countdown}
+
+fn show(s: Sketch) -> string:
+    s.body
+
+fn plain(d: Draft) -> string:
+    d.body
+
+struct Crate:
+    weight: i32
+
+impl Measured for Crate:
+    fn size(self) -> i32:
+        self.weight
+
+fn mode_name(m: Mode) -> string:
+    match m:
+        .Fast => "fast"
+        .Slow => "slow"
+        .Sized(n) => "sized $n"
+
+pub fn main() -> void $ Console:
+    a := slugify("x")
+    d := Draft { body: "b", legacy: "l" }
+    println(d.legacy)
+    let s: Sketch = Draft { body: "c", legacy: "" }
+    c := countdown(2)
+    println("$a ${show(s)} ${plain(d)} $LIMIT $c")
+    println(slug("y"))
+    println(mode_name(Mode.Slow))
+    println(mode_name(Mode.Sized(limit=3)))
+    t := Tool { name: "t" }
+    println(t.label())
+    # lint-allow: deprecated
+    b := slugify("z")
+    println(b)

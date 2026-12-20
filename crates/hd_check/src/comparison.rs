@@ -3,6 +3,7 @@
 //! checked view), and no diagnostic or policy lives here.
 
 use hd_base::{DefId, LocalId, NodeIdx};
+use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::Prim;
 
 /// One ordering comparison: its binary node and each operand's checked
@@ -125,11 +126,14 @@ pub struct SourceFacts {
     /// The calls, by name, of a step function or `step_do!` written in a
     /// step's own body (`cli.lint.nested-step`).
     pub nested_steps: Vec<NodeIdx>,
+    /// The written names of items and members that carry a lifecycle
+    /// mark (`cli.lint.deprecated`).
+    pub uses: Vec<hd_resolve::facts::WrittenUse>,
 }
 
 /// The lengths of each fact column at a trial's start.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FactsMark([usize; 7]);
+pub(crate) struct FactsMark([usize; 8]);
 
 impl SourceFacts {
     /// cost: one row prefix and constant work per observation, O(N + F),
@@ -177,6 +181,7 @@ impl SourceFacts {
             self.parameter_writes.len(),
             self.discarded.len(),
             self.nested_steps.len(),
+            self.uses.len(),
         ])
     }
 
@@ -189,6 +194,7 @@ impl SourceFacts {
         self.parameter_writes.truncate(mark[4]);
         self.discarded.truncate(mark[5]);
         self.nested_steps.truncate(mark[6]);
+        self.uses.truncate(mark[7]);
     }
 
     pub fn extend(&mut self, other: Self) {
@@ -200,5 +206,117 @@ impl SourceFacts {
         self.parameter_writes.extend(other.parameter_writes);
         self.discarded.extend(other.discarded);
         self.nested_steps.extend(other.nested_steps);
+        self.uses.extend(other.uses);
+    }
+}
+
+impl crate::body::Ck<'_, '_> {
+    /// Records the written name at `span` of `def`, or of its member
+    /// `member`, when a tool asked for facts and that target carries a
+    /// lifecycle mark (`cli.lint.deprecated`). A derive instance's names
+    /// are its template's, which the template's own body records.
+    /// cost: one item lookup and a scan of its few marks per written name,
+    /// only while facts are collected.
+    pub(crate) fn note_use_at(&mut self, def: DefId, member: &[&str], span: hd_base::Span) {
+        if self.cx.source_facts.is_none()
+            || self.b.body().kind == hd_tir::ir::BodyKind::DeriveInstance
+        {
+            return;
+        }
+        let syms = &self.cx.names.syms;
+        let member: Vec<_> = member.iter().map(|m| syms.intern(m)).collect();
+        let marked = self.cx.lookup.marks_of(def).any(|m| m.member == member);
+        if marked {
+            let owner = self.b.body().item;
+            self.tool_facts.uses.push(hd_resolve::facts::WrittenUse {
+                owner,
+                def,
+                member,
+                span,
+            });
+        }
+    }
+
+    /// [`Self::note_use_at`] at the name `n` writes: a call's or a type
+    /// argument list's callee, then its last token, as in `f`, `m.f`,
+    /// `T::f::[i32]` and `Point(1, 2)`. A qualified name uses each module
+    /// it goes through too ([`Self::note_modules`]).
+    pub(crate) fn note_use(&mut self, def: DefId, member: &[&str], n: NodeRef<'_>) {
+        if self.cx.source_facts.is_none() {
+            return;
+        }
+        let mut name = n;
+        while matches!(
+            name.kind(),
+            SyntaxKind::CallExpr | SyntaxKind::TrailingCallExpr | SyntaxKind::TypeArgsExpr
+        ) && let Some(callee) = name.children().next()
+        {
+            name = callee;
+        }
+        let src = &self.cx.src;
+        let idents: Vec<_> = src
+            .tokens(name)
+            .filter(|&t| src.tkind(t) == Some(hd_syntax::TokenKind::Ident))
+            .collect();
+        if let [before @ .., _] = idents.as_slice() {
+            self.note_modules(before);
+        }
+        let span = self.cx.src.token_span(self.cx.src.last(name));
+        self.note_use_at(def, member, span);
+    }
+
+    /// The modules that the leading names `before` of a qualified name go
+    /// through, each used at its last name (`cli.lint.deprecated.module`):
+    /// the first name when it names a module, not a local, then each
+    /// module below it. Cost: one scope lookup, then one path per name.
+    pub(crate) fn note_modules(&mut self, before: &[hd_base::TokenIdx]) {
+        let src = self.cx.src;
+        let Some((&first, below)) = before.split_first() else {
+            return;
+        };
+        let text = src.text(first);
+        if self.find_local(self.cx.names.syms.intern(text)).is_some() {
+            return;
+        }
+        let Some(crate::ty::Named::Module(m)) = self.scope_name(text) else {
+            return;
+        };
+        let Some(module) = self.cx.scope_at(self.at).modules.get(m as usize) else {
+            return;
+        };
+        let mut module = module.clone();
+        let names = self.cx.names;
+        let at = DefId::from_raw(names.module(&module).raw());
+        self.note_use_at(at, &[], src.token_span(first));
+        for &token in below {
+            module.push('.');
+            module.push_str(src.text(token));
+            let at = DefId::from_raw(names.module(&module).raw());
+            self.note_use_at(at, &[], src.token_span(token));
+        }
+    }
+
+    /// [`Self::note_member_at`] at the last token of `n` spelled as the
+    /// member's last name.
+    pub(crate) fn note_member_use(&mut self, t: hd_types::Ty, member: &[&str], n: NodeRef<'_>) {
+        if self.cx.source_facts.is_none() {
+            return;
+        }
+        let src = &self.cx.src;
+        let last = member.last().copied().unwrap_or_default();
+        if let Some(token) = src.tokens(n).filter(|&t| src.text(t) == last).last() {
+            self.note_member_at(t, member, src.token_span(token));
+        }
+    }
+
+    /// [`Self::note_use_at`] for the member `member` of the declared type
+    /// of `t`.
+    pub(crate) fn note_member_at(&mut self, t: hd_types::Ty, member: &[&str], span: hd_base::Span) {
+        if self.cx.source_facts.is_none() {
+            return;
+        }
+        if let Some((def, _)) = self.pool().adt(self.resolved(t)) {
+            self.note_use_at(def, member, span);
+        }
     }
 }

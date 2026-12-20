@@ -72,6 +72,12 @@ pub const RULES: &[Rule] = &[
         dbg_in_dependency,
     ),
     Rule::new(
+        Code::Deprecated,
+        Level::Warn,
+        Events::DEPRECATED_USE,
+        deprecated,
+    ),
+    Rule::new(
         Code::DeprecatedDeriveClone,
         Level::Warn,
         Events::DERIVATIONS,
@@ -176,6 +182,35 @@ pub const RULES: &[Rule] = &[
 ];
 
 fn no_event(_: &Event<'_>, _: &Cx<'_>, _: &mut DiagBuf) {}
+
+/// A written name of a `@deprecated` item or member, with the mark's
+/// message (`cli.lint.deprecated`).
+fn deprecated(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
+    let Event::DeprecatedUse(used) = event else {
+        return;
+    };
+    let decls = used.decls;
+    // A module is named as the use writes it, as `old` in `old.slug`.
+    let mut name = match cx.text_at(used.span) {
+        Some(written) if decls.is_module(used.def) => written.to_owned(),
+        _ => decls.used_name(used.def),
+    };
+    for &member in used.member {
+        name.push('.');
+        name.push_str(decls.text(member));
+    }
+    let message = match used.mark.message {
+        Some(why) => format!("`{name}` is deprecated: {}", decls.text(why)),
+        None => format!("`{name}` is deprecated"),
+    };
+    out.push(
+        Code::Deprecated,
+        Severity::Warning,
+        used.span,
+        &message,
+        None,
+    );
+}
 
 fn unbound_disposable(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
     let (span, message) = match event {
@@ -776,7 +811,10 @@ fn statement_kind(kind: SyntaxKind) -> bool {
 fn site_reachable(code: Code) -> bool {
     matches!(
         code,
-        Code::UnboundDisposable | Code::UnsignedComparisonAlways | Code::UnusedDebugText
+        Code::Deprecated
+            | Code::UnboundDisposable
+            | Code::UnsignedComparisonAlways
+            | Code::UnusedDebugText
     )
 }
 

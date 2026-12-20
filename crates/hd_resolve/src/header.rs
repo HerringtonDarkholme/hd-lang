@@ -111,7 +111,7 @@ impl<'a> Universe<'a> {
     /// When a record holds a type no interface can encode.
     pub fn head_hash(&self, impls: &[&Item], ranks: &[String]) -> StageResult<Hash128> {
         let items: Vec<Item> = impls.iter().map(|i| (*i).clone()).collect();
-        let bytes = crate::iface::encode_items(&self.names, &items, &[])?;
+        let bytes = crate::iface::encode_items(&self.names, &items, &[], &[])?;
         let mut k = StableHasher::new("coh-head");
         k.bytes(&bytes);
         k.u32(u32::try_from(ranks.len()).unwrap_or(u32::MAX));

@@ -1,13 +1,30 @@
 //! Which decorators of a function attach a value (annotations, "Function
 //! Facts"): every decorator line but the ones the compiler reads itself.
 
-use hd_base::{DefId, NodeIdx, PathId, Symbol, UnitId};
+use hd_base::{DefId, NodeIdx, PathId, Span, Symbol, UnitId};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::AdtId;
 
 use crate::view::Src;
-use crate::{Binding, BindingKind, ImplKind, Item, ItemData, Lookup, ModuleScope, Names};
+use crate::{
+    Binding, BindingKind, ImplKind, Item, ItemData, Lookup, Mark, MarkKind, ModuleScope, Names,
+};
+use hd_intern::PathKind;
 use hd_types::TyData;
+
+/// A declaration, or a member of one, named where source writes it: in a
+/// header or a body, never in a `use` (`cli.lint.deprecated`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrittenUse {
+    /// The item whose header or body writes the name.
+    pub owner: DefId,
+    pub def: DefId,
+    /// The member's names below `def`, as [`Mark::member`] keys them;
+    /// empty for `def` itself.
+    pub member: Vec<Symbol>,
+    /// The written name.
+    pub span: Span,
+}
 
 /// The decorators that are not facts: each is read by the compiler.
 const COMPILER_DECORATORS: &[&str] = &[
@@ -274,6 +291,30 @@ impl<'v> DeclView<'v> {
         Some((def, self.lookup.item(def)?))
     }
 
+    /// The `@deprecated` mark that `used` names, unless the use is inside
+    /// the marked item itself (`cli.lint.deprecated.own`): in its header,
+    /// in its body, or in a default or check body the item holds.
+    #[must_use]
+    pub fn deprecation(&self, used: &WrittenUse) -> Option<&'v Mark> {
+        let mark = self.lookup.marks_of(used.def).find(|m| {
+            m.kind == MarkKind::Deprecated && m.member.as_slice() == used.member.as_slice()
+        })?;
+        if used.member.is_empty() {
+            let paths = &self.names.paths;
+            let mut at = PathId::from_raw(used.owner.raw());
+            loop {
+                if at.raw() == used.def.raw() {
+                    return None;
+                }
+                if at == PathId::NONE || paths.kind(at) != PathKind::Hidden {
+                    break;
+                }
+                at = paths.parent(at);
+            }
+        }
+        Some(mark)
+    }
+
     /// Whether this name, including an import alias, names the prelude Clone.
     #[must_use]
     pub fn names_clone(&self, name: &str) -> bool {
@@ -285,6 +326,43 @@ impl<'v> DeclView<'v> {
     #[must_use]
     pub fn package_of(&self, def: DefId) -> PathId {
         self.names.package_node(def)
+    }
+
+    /// The text of an interned name.
+    #[must_use]
+    pub fn text(&self, s: Symbol) -> &str {
+        self.names.text(s)
+    }
+
+    /// Whether `def` is a module's path, as a module's use names it.
+    #[must_use]
+    pub fn is_module(&self, def: DefId) -> bool {
+        matches!(
+            self.names.paths.kind(PathId::from_raw(def.raw())),
+            PathKind::Module | PathKind::Package
+        )
+    }
+
+    /// An item's name as a use writes it: a method's after its type's or
+    /// trait's, as `Tool.label`.
+    #[must_use]
+    pub fn used_name(&self, def: DefId) -> String {
+        let name = self.names.display_name(def);
+        let Some(Item {
+            data: ItemData::Method { owner, .. },
+            ..
+        }) = self.lookup.item(def)
+        else {
+            return name.to_owned();
+        };
+        let owner = match self.lookup.item(*owner).map(|i| &i.data) {
+            Some(ItemData::Impl { self_ty, .. }) => match self.names.pool.get(*self_ty) {
+                TyData::Adt(AdtId::Declared(target), _) => target,
+                _ => return name.to_owned(),
+            },
+            _ => *owner,
+        };
+        format!("{}.{name}", self.names.display_name(owner))
     }
 
     /// An item's declared name, as messages write it.

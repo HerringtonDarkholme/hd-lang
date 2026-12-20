@@ -5969,7 +5969,7 @@ impl Run<'_> {
         } else {
             hd_resolve::interface_items(&self.pool, all)
         };
-        let blob = match hd_resolve::encode_items(&names, &items, &out.exports) {
+        let blob = match hd_resolve::encode_items(&names, &items, &out.exports, &out.module_marks) {
             Ok(b) => b,
             Err(e) => {
                 self.stage::<()>(Stage::UnitIface, Err(e));
@@ -5983,7 +5983,7 @@ impl Run<'_> {
         let api_blob = if hidden.is_empty() {
             Ok(None)
         } else {
-            hd_resolve::encode_items(&names, api_read.clone(), &out.exports)
+            hd_resolve::encode_items(&names, api_read.clone(), &out.exports, &out.module_marks)
                 .map(|b| Some(hd_base::hash128(&b)))
         };
         // The part of that a unit reads without naming this one (#2986).
@@ -6067,9 +6067,11 @@ impl Run<'_> {
             |e| &mut e.mentions,
             || mentions.clone(),
         );
+        let mut own_items = Items::new(items);
+        own_items.set_module_marks(out.module_marks);
         let mut iface = hd_resolve::unit_iface(
             &unit.path,
-            Items::new(items),
+            own_items,
             out.exports,
             Arc::from(blob),
             api_blob,
@@ -6557,6 +6559,7 @@ impl Run<'_> {
             seeds,
             tests: false,
             session: self.session_scope(m),
+            uses: false,
         }
     }
 
@@ -7009,6 +7012,7 @@ impl Run<'_> {
         // In the test role, its `tests:` block's items are its items too.
         let mods = [hd_resolve::ModIn {
             tests: self.role(m) == "test",
+            uses: self.lint_reads_uses(m),
             ..self.mod_in(m)
         }];
         let out = hd_resolve::lower::build_unit(&cx, &mods, Some(own), diags);
@@ -9284,7 +9288,7 @@ impl Run<'_> {
             return;
         }
         if !diags.has_errors() {
-            self.lint_module(m, &cx, &lowered.blocks);
+            self.lint_module(m, &cx, &lowered.blocks, &lowered.uses);
         }
         note_bodies(&derived.bodies);
         bodies.extend(derived.bodies);
@@ -10448,7 +10452,7 @@ impl Run<'_> {
         }
         let mut rw = Writer::default();
         encode_regs(regs, &mut rw, &lines);
-        let items = match hd_resolve::encode_items(&names, &all_items, &[]) {
+        let items = match hd_resolve::encode_items(&names, &all_items, &[], &[]) {
             Ok(x) => x,
             Err(e) => {
                 self.stage::<()>(Stage::ModuleFinish, Err(e));

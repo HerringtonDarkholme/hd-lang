@@ -38,7 +38,7 @@ fn with_lookups(mut test: impl FnMut(Names<'_>, &Lookup<'_>)) {
     };
     let (items, exports) =
         super::const_generics::resolve_in(names, include_str!("inputs/trait_queries.hd"));
-    let bytes = encode_items(&names, &items, &exports).expect("valid source interface");
+    let bytes = encode_items(&names, &items, &exports, &[]).expect("valid source interface");
     let (decoded, exports) = decode_items(&names, &bytes).expect("interface roundtrip");
     let iface = unit_iface(
         "app",

@@ -81,6 +81,7 @@ pub(crate) fn build(std: &dyn SourceSet) -> ImportIndex {
             seeds: hd_resolve::seed::items(&names, &m.path),
             tests: false,
             session: None,
+            uses: false,
         })
         .collect();
     let mut exports = hd_resolve::lower::public_exports(

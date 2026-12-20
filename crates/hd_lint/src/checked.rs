@@ -296,6 +296,13 @@ impl<'v> CheckedView<'v> {
             .map(move |binding| BindingView { binding, src })
     }
 
+    /// The written names in bodies of items and members that carry a
+    /// lifecycle mark.
+    #[must_use]
+    pub fn uses(self) -> &'v [hd_resolve::facts::WrittenUse] {
+        self.all(|f| &f.uses)
+    }
+
     /// The calls of a step written in a step's own body: each call node.
     pub fn nested_steps(self) -> impl Iterator<Item = NodeRef<'v>> + 'v {
         let tree = &self.src.parse.tree;

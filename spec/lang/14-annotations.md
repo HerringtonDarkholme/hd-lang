@@ -406,6 +406,9 @@ fn draft() -> void:
 > mark where the item is declared. Documentation, completion and search
 > read the same mark.
 
+See also: [`cli.lint.deprecated`](../cli/command-line.md#r-cli.lint.deprecated),
+which reports each use of a `@deprecated` target.
+
 #### Literal Defaults
 
 `@literal_default` marks the implementation whose target a type takes when

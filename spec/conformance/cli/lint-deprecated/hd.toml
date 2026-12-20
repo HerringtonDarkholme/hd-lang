@@ -1,0 +1,5 @@
+[package]
+name = "lint_deprecated"
+
+[capabilities]
+Console = true

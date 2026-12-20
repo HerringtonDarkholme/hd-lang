@@ -7,12 +7,14 @@
 //! O(n log n) in the events.
 
 use crate::checked::{BindingView, BodyRef, CallView, CheckedView, ComparisonView, PatternView};
+use hd_base::{DefId, Symbol};
 use hd_base::{HashMap, SliceSort as _, Span, TokenIdx};
 use hd_diag::DiagBuf;
 use hd_driver::analysis::{Module, Requests};
 use hd_project::MainSite;
+use hd_resolve::Mark;
 use hd_resolve::Src;
-use hd_resolve::facts::DeclView;
+use hd_resolve::facts::{DeclView, WrittenUse};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 
 /// Event families a rule reads.
@@ -32,6 +34,8 @@ impl Events {
     pub const FETCHED_DEBUG: Self = Self(1 << 9);
     pub const PARAMETER_WRITE: Self = Self(1 << 10);
     pub const NESTED_STEP: Self = Self(1 << 11);
+    /// A written name of a `@deprecated` item or member.
+    pub const DEPRECATED_USE: Self = Self(1 << 12);
     const CHECKED: Self = Self(
         Self::COMPARISON.0
             | Self::BINDING.0
@@ -39,7 +43,8 @@ impl Events {
             | Self::PATTERN.0
             | Self::DISCARD.0
             | Self::PARAMETER_WRITE.0
-            | Self::NESTED_STEP.0,
+            | Self::NESTED_STEP.0
+            | Self::DEPRECATED_USE.0,
     );
 
     #[must_use]
@@ -67,7 +72,7 @@ impl Events {
         if self.intersects(Self::CHECKED) {
             requests = requests.union(Requests::CHECKED);
         }
-        if self.contains(Self::DERIVATIONS) {
+        if self.intersects(Self(Self::DERIVATIONS.0 | Self::DEPRECATED_USE.0)) {
             requests = requests.union(Requests::DERIVATIONS);
         }
         if self.contains(Self::MAIN_SITE) {
@@ -97,6 +102,17 @@ pub struct Derivations<'v> {
     pub decls: DeclView<'v>,
 }
 
+/// A written name of a `@deprecated` item or member, outside the item.
+#[derive(Clone, Copy)]
+pub struct DeprecatedUse<'v> {
+    pub span: Span,
+    /// The item, then the member's names below it.
+    pub def: DefId,
+    pub member: &'v [Symbol],
+    pub mark: &'v Mark,
+    pub decls: DeclView<'v>,
+}
+
 /// One event of a module walk.
 #[derive(Clone, Copy)]
 pub enum Event<'v> {
@@ -110,6 +126,7 @@ pub enum Event<'v> {
     Discard(CallView<'v>),
     /// A call that starts a step, written in a step's own body.
     NestedStep(NodeRef<'v>),
+    DeprecatedUse(DeprecatedUse<'v>),
     Derivations(Derivations<'v>),
     MainSite(MainSite),
     /// The first cached `dbg` reference found in one fetched package.
@@ -132,6 +149,7 @@ impl Event<'_> {
             Self::Pattern(_) => Events::PATTERN,
             Self::Discard(_) => Events::DISCARD,
             Self::NestedStep(_) => Events::NESTED_STEP,
+            Self::DeprecatedUse(_) => Events::DEPRECATED_USE,
             Self::Derivations(_) => Events::DERIVATIONS,
             Self::MainSite(_) => Events::MAIN_SITE,
             Self::FetchedDebug { .. } => Events::FETCHED_DEBUG,
@@ -290,6 +308,11 @@ pub fn walk<'v>(
             event: Event::NestedStep(call),
         }));
     }
+    if interests.contains(Events::DEPRECATED_USE)
+        && let Some(decls) = module.decls
+    {
+        pending.extend(deprecated_uses(src, module.uses, checked.uses(), decls));
+    }
     if interests.contains(Events::DERIVATIONS)
         && let Some(decls) = module.decls
     {
@@ -309,6 +332,45 @@ pub fn walk<'v>(
     if interests.contains(Events::MODULE) {
         sink(&Event::Module, &cx, out);
     }
+}
+
+/// The written names of `@deprecated` targets in the module's headers and
+/// bodies, once per name: a header may be lowered more than once, and a
+/// call names its callee for the call and for the name.
+///
+/// Cost: one mark lookup per recorded use, then one sort of the findings.
+fn deprecated_uses<'v>(
+    src: Src<'v>,
+    headers: &'v [WrittenUse],
+    bodies: &'v [WrittenUse],
+    decls: DeclView<'v>,
+) -> Vec<Pending<'v>> {
+    let mut found: Vec<_> = headers
+        .iter()
+        .chain(bodies)
+        .filter(|used| used.span.file == src.file)
+        .filter_map(|used| {
+            let mark = decls.deprecation(used)?;
+            Some(DeprecatedUse {
+                span: used.span,
+                def: used.def,
+                member: &used.member,
+                mark,
+                decls,
+            })
+        })
+        .collect();
+    found.sort_stable_by_key(|f| (f.span.lo, f.span.hi));
+    found.dedup_by_key(|f| (f.span.lo, f.span.hi));
+    found
+        .into_iter()
+        .map(|used| Pending {
+            at: used.span.lo,
+            finish: false,
+            family: 4,
+            event: Event::DeprecatedUse(used),
+        })
+        .collect()
 }
 
 /// The byte offset of the line break before `span`, which names its line.

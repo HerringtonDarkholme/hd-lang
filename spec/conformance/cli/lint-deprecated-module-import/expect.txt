@@ -1,0 +1,4 @@
+# Items imported from the deprecated module `old` and written bare are not
+# marked themselves, so nothing warns.
+run: hd lint --format json
+stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]
