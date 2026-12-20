@@ -75,6 +75,34 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) -> bo
     true
 }
 
+/// Whether a component owned inside a recursive one, by a nested walk on
+/// this thread, leaves the outer component's assumptions and owning flag
+/// as it found them, when it ends and when it panics (#3296): the outer
+/// component's remaining members are owned under the same assumptions.
+#[must_use]
+pub fn nested_owning_keeps_assumptions() -> bool {
+    use super::{ASSUME, OWNING, Owning};
+    let member = (hd_base::DefId::from_raw(7), hd_types::TyList::EMPTY);
+    let assumed = || ASSUME.with_borrow(|a| a.get(&member).copied());
+    let outer = Owning::enter();
+    ASSUME.with_borrow_mut(|a| a.insert(member, 0b101));
+    let inner = Owning::enter();
+    let inner_fresh = assumed().is_none() && OWNING.get();
+    ASSUME.with_borrow_mut(|a| a.insert(member, 1));
+    drop(inner);
+    let after_inner = assumed() == Some(0b101) && OWNING.get();
+    let unwound = std::panic::catch_unwind(|| {
+        let _inner = Owning::enter();
+        ASSUME.with_borrow_mut(|a| a.insert(member, 2));
+        panic!("a nested component's passes stop");
+    })
+    .is_err();
+    let after_panic = assumed() == Some(0b101) && OWNING.get();
+    drop(outer);
+    let after_outer = !OWNING.get() && ASSUME.with_borrow(super::HashMap::is_empty);
+    inner_fresh && after_inner && unwound && after_panic && after_outer
+}
+
 /// Verifies each body that the next builds on this thread take from the
 /// store, which they count (`Counters::stored_verified`).
 pub fn verify_stored_bodies() {
