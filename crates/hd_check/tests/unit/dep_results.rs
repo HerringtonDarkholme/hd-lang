@@ -675,6 +675,36 @@ mod runtime_site_tests {
         }
     }
 
+    #[test]
+    fn only_a_marked_site_triggers_the_call_loan_walk() {
+        hd_check::testing::with_checker(|ck| {
+            let thin = ck.pool().reference(Ty::I32, true, false);
+            for width in [1_000, 10_000] {
+                for crossing in [false, true] {
+                    let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+                    let block = b.open_block();
+                    let param = b.local(thin, Symbol::NONE, local_flags::PARAM, AT);
+                    let local = b.local(thin, Symbol::NONE, 0, AT);
+                    for i in 0..width {
+                        let root = if crossing && i + 1 == width {
+                            local
+                        } else {
+                            param
+                        };
+                        lend(&mut b, PlaceRoot::Local(root), vec![Proj::Deref], thin);
+                    }
+                    let end = b.close_block(block, None, Ty::VOID, AT);
+                    let body = finish(b, end);
+                    let sites = runtime_sites(&body, ck.pool());
+                    let (args, work) =
+                        hd_check::work::count_scan_work(|| ck.lent_args(&body, &sites));
+                    assert!(args.is_empty());
+                    assert_eq!(work, if crossing { body.len() as u64 } else { 0 });
+                }
+            }
+        });
+    }
+
     /// One look per local and per instruction, plus each place's steps:
     /// linear at 1,000 and 10,000 references through parameters.
     #[test]

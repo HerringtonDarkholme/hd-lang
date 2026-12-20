@@ -196,6 +196,12 @@ impl<'a, 'c> Checker<'_, 'a, 'c> {
         self.ck.pool()
     }
 
+    /// Run the call-loan walk with the supplied runtime site flags.
+    #[must_use]
+    pub fn lent_args(&self, body: &hd_tir::ir::Body, sites: &[bool]) -> Vec<(u32, bool, u32)> {
+        self.ck.lent_args(body, sites)
+    }
+
     /// Normalize literal item contexts through already committed equations.
     pub fn resolve_literal_arguments(&self, args: &mut [Ty]) {
         self.ck.resolve_literal_arguments(args);
