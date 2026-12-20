@@ -1309,11 +1309,12 @@ impl Run<'_> {
                 let mut rest = head.trim_start_matches("impl");
                 if rest.starts_with('[') {
                     let mut depth = 0usize;
+                    // Only brackets nest; every other character keeps the depth.
                     let close = rest.char_indices().find_map(|(i, c)| {
-                        match c {
-                            '[' => depth += 1,
-                            ']' => depth = depth.saturating_sub(1),
-                            _ => {}
+                        if c == '[' {
+                            depth += 1;
+                        } else if c == ']' {
+                            depth = depth.saturating_sub(1);
                         }
                         (depth == 0).then_some(i)
                     });
