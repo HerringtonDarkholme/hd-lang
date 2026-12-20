@@ -380,11 +380,11 @@ fn items_signatures_members_impls_and_examples() {
     // The example's `use` header is hidden behind Show all code
     // (`cli.doc.example.hidden`).
     assert!(
-        html.contains("<div class=\"example\"><pre><code>l := "),
+        html.contains("<div class=\"example\"><pre><code><span class=\"omitted\">"),
         "{html}"
     );
     assert!(
-        html.contains("<details class=\"allcode\"><summary>Show all code</summary><pre><code><span class=\"tok kw\">use</span> pkg.{<span class=\"tok ty\">Line</span>}"),
+        html.contains("<span class=\"omitted\"><span class=\"tok kw\">use</span> pkg.{<span class=\"tok ty\">Line</span>}"),
         "{html}"
     );
     // The item page's outline lists its members.

@@ -161,6 +161,57 @@ try {
     assert.deepEqual(await requests(), ["index.json", "std.collections.json"]);
     await page.context().close();
   });
+  await step("Show all code expands in place and preserves the visible line wraps", async () => {
+    for (const javaScriptEnabled of [false, true]) {
+      const context = await browser.newContext({
+        javaScriptEnabled,
+        viewport: { width: 1280, height: 900 },
+      });
+      try {
+        if (javaScriptEnabled) {
+          await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+        }
+        const page = await context.newPage();
+        await page.goto(origin + PAGES_BASE + "std/cli.html");
+        await page.evaluate(() => document.fonts.ready.then(() => true));
+        const example = page.locator(".example", { hasText: "ArgParser::new" }).first();
+        const code = example.locator("pre code");
+        assert.equal(await code.count(), 1);
+        const full = await code.textContent();
+        const short = await code.innerText();
+        assert.match(full ?? "", /^use std\.cli/);
+        assert.match(short, /^parser :=/);
+        const wraps = () =>
+          code.evaluate((block) => {
+            const range = document.createRange();
+            range.selectNodeContents(block);
+            const rows = [...range.getClientRects()].filter((rect) => rect.width > 0);
+            return rows.map((rect) => [rect.left, rect.width]);
+          });
+        const before = await wraps();
+        if (javaScriptEnabled) {
+          for (const [name, expected] of [
+            ["Copy code", short],
+            ["Copy with imports", full],
+          ] as const) {
+            const button = example.getByRole("button", { name, exact: true });
+            const copy = await button.elementHandle();
+            await button.press("Enter");
+            await page.waitForFunction((el) => el?.getAttribute("data-state") === "done", copy);
+            assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+          }
+        }
+        const toggle = example.getByRole("checkbox", { name: "Show all code" });
+        await toggle.press("Space");
+        assert.equal(await code.innerText(), full);
+        assert.deepEqual((await wraps()).slice(-before.length), before);
+        await toggle.press("Space");
+        assert.equal(await code.innerText(), short);
+      } finally {
+        await context.close();
+      }
+    }
+  });
   await step("plain example text keeps local types and exact borrow ranges", async () => {
     const page = await browser.newPage();
     try {

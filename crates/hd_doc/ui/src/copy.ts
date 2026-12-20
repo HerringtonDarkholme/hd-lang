@@ -1,41 +1,85 @@
-// Copy on declarations and examples (HD_DOC.md I5). An example copies its
-// complete source, including the imports "Show all code" holds, never the
-// button text. Feedback is brief and announced.
-
+// Copy exactly the visible code or the full example, without UI labels.
 const COPY =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h12v12H9zM5 15H3V3h12v2"/></svg>';
 
-function source(pre: HTMLElement): string {
-  const full = pre.closest(".example")?.querySelector(".allcode pre code");
-  return (full ?? pre.querySelector("code") ?? pre).textContent ?? "";
+function source(pre: HTMLElement, full = true): string {
+  const code = pre.querySelector("code");
+  if (!code) {
+    return "";
+  }
+  if (full || !pre.parentElement?.querySelector(".allcode input:not(:checked)")) {
+    return code.textContent ?? "";
+  }
+  const visible = code.cloneNode(true) as Element;
+  for (const part of visible.querySelectorAll(".omitted")) {
+    part.remove();
+  }
+  return visible.textContent ?? "";
+}
+
+// A local file or a plain HTTP preview may have no Clipboard API.
+async function copy(text: string): Promise<void> {
+  if (navigator.clipboard) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const focused = document.activeElement;
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.style.cssText = "position:fixed;left:-10000px;top:0";
+  document.body.append(field);
+  try {
+    field.select();
+    if (!document.execCommand("copy")) {
+      throw new Error("Copy failed");
+    }
+  } finally {
+    field.remove();
+    if (focused instanceof HTMLElement) {
+      focused.focus({ preventScroll: true });
+    }
+  }
+}
+
+function copyButton(pre: HTMLElement, full: boolean): HTMLButtonElement {
+  const button = document.createElement("button");
+  const name = full ? "Copy with imports" : "Copy code";
+  button.type = "button";
+  button.className = full ? "copy-full" : "copy";
+  button.setAttribute("aria-label", name);
+  if (full) {
+    button.textContent = name;
+  } else {
+    button.innerHTML = COPY;
+  }
+  button.addEventListener("click", async () => {
+    let label = "Copied";
+    try {
+      await copy(source(pre, full));
+    } catch {
+      label = "Copy failed";
+    }
+    button.setAttribute("aria-label", label);
+    button.dataset.state = label === "Copied" ? "done" : "failed";
+    if (full) {
+      button.textContent = label;
+    }
+    setTimeout(() => {
+      button.setAttribute("aria-label", name);
+      delete button.dataset.state;
+      if (full) {
+        button.textContent = name;
+      }
+    }, 1200);
+  });
+  return button;
 }
 
 export function initCopy(): void {
-  if (!navigator.clipboard) {
-    return;
-  }
   for (const pre of document.querySelectorAll<HTMLElement>(
     ".reading pre.decl, .reading .example > pre",
   )) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "copy";
-    button.setAttribute("aria-label", "Copy code");
-    button.innerHTML = COPY;
-    button.addEventListener("click", async () => {
-      let label = "Copied";
-      try {
-        await navigator.clipboard.writeText(source(pre));
-      } catch {
-        label = "Copy failed";
-      }
-      button.setAttribute("aria-label", label);
-      button.dataset.state = label === "Copied" ? "done" : "failed";
-      setTimeout(() => {
-        button.setAttribute("aria-label", "Copy code");
-        delete button.dataset.state;
-      }, 1200);
-    });
-    pre.append(button);
+    pre.append(copyButton(pre, false));
+    pre.parentElement?.querySelector(":scope > .allcode")?.after(copyButton(pre, true));
   }
 }
