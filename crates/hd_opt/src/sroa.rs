@@ -281,7 +281,7 @@ pub fn run(
         let coercion = b.same_value_coercion(i);
         slots(b, i, |at, w, word| {
             charge(1);
-            if !matches!(word, Word::Value(_) | Word::Provider | Word::ProviderRef) {
+            if !word.uses_value() {
                 return;
             }
             let Some(v) = value(w, n) else {

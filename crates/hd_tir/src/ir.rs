@@ -56,7 +56,7 @@ pub use owned::verify_owned;
 pub(crate) use owned::{owned_guard, param_flag_starts};
 pub use repeat::Regions;
 pub use root::{RootTables, root_places};
-pub use slots::{Loc, Operand, Role, Word, operands, slot_words, slots};
+pub use slots::{Loc, Operand, Role, Word, operands, slot_words, slots, use_counts};
 pub use stores::{FieldStores, LocalStores};
 pub use tag_map::{TagMap, TagTest};
 pub use topo::Topology;
@@ -3394,7 +3394,7 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
         if call {
             slots(b, i as usize, |loc, v, slot| {
                 if matches!(loc, Loc::Extra(_))
-                    && matches!(slot, Word::Value(_) | Word::Provider | Word::ProviderRef)
+                    && slot.uses_value()
                     && v != NONE
                     && v & Ref::CONST_BIT == 0
                     && v >= i
@@ -3796,9 +3796,7 @@ fn types_are_global(b: &Body, errs: &mut Vec<VerifyError>) {
 /// The row's type against its position is invariant 4's.
 fn constant_rows(b: &Body, errs: &mut Vec<VerifyError>) {
     for i in 0..b.len() {
-        let mut rows = slot_words(b, i, |s| {
-            matches!(s, Word::Value(_) | Word::Provider | Word::ProviderRef)
-        });
+        let mut rows = slot_words(b, i, Word::uses_value);
         rows.retain(|&v| v != NONE && v & Ref::CONST_BIT != 0);
         // A constant can fill two slots.
         rows.sort_stable();

@@ -78,7 +78,7 @@ pub fn remove(
         }
         slots(b, i, |_, v, kind| {
             super::charge();
-            if !matches!(kind, Word::Value(_) | Word::Provider | Word::ProviderRef) {
+            if !kind.uses_value() {
                 return;
             }
             if matches!(kind,Word::Value(role) if accepted==Some((v,role)))

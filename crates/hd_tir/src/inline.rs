@@ -1557,18 +1557,9 @@ pub fn place_params(
     }
     // A whole read nothing uses passes the reference nowhere: the argument
     // of a call the copy itself copied with this reference in place.
-    let mut used = vec![false; copy.len()];
-    for i in 0..copy.len() {
-        slots(copy, i, |_, value, word| {
-            work!(1);
-            if matches!(word, Word::Value(_) | Word::Provider | Word::ProviderRef)
-                && let Some(v) = crate::ir::Ref(value).as_inst()
-                && let Some(u) = used.get_mut(v.0 as usize)
-            {
-                *u = true;
-            }
-        });
-    }
+    let uses = crate::ir::use_counts(copy, 0..copy.len(), Word::uses_value, |_| {
+        work!(1);
+    });
     for i in 0..copy.len() {
         work!(1);
         let (a, b) = copy.tags[i].operands();
@@ -1586,7 +1577,7 @@ pub fn place_params(
                 continue;
             };
             let unused = copy.tags[i] == Tag::Read
-                && !used[i]
+                && uses[i] == 0
                 && copy.data[i][1] != crate::ir::ReadMode::Move as u32;
             if view.whole() && !unused
                 || !view.whole() && view.steps(copy).next() != Some(crate::ir::Proj::Deref)

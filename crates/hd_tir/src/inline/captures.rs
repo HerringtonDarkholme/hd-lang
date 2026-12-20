@@ -13,7 +13,7 @@
 
 use hd_base::{HashMap, HashSet};
 
-use crate::ir::{Body, NONE, Op, Tag, Topology, Word, loan_word, local_flags, slots, u32_of};
+use crate::ir::{Body, NONE, Op, Tag, Topology, loan_word, local_flags, slots, u32_of};
 
 /// Recomputes `b`'s capture facts from its remaining instructions:
 ///
@@ -266,7 +266,7 @@ fn observed_cells(b: &Body, candidates: &[bool]) -> Vec<bool> {
         }
         slots(b, i, |_, v, word| {
             work!(1);
-            if matches!(word, Word::Value(_) | Word::Provider | Word::ProviderRef)
+            if word.uses_value()
                 && let Some(&l) = carried.get(v as usize)
                 && l != NONE
             {
