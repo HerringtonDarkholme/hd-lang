@@ -471,6 +471,30 @@ fn references_find_an_items_uses_across_the_package() {
     assert_eq!(references(&mut server, &disk, (4, 12), true), with);
 }
 
+/// A module with a check error keeps its uses of a method, which only
+/// its checked bodies name: `user.hd`'s `wrong` returns `b.grow()` as a
+/// string, and its three calls are found from `lib.hd`, cold and from
+/// the cache.
+#[test]
+fn references_find_uses_in_another_module_with_errors() {
+    let lib = include_str!("tests/boxes_lib.hd");
+    let disk = Memory::new(&[
+        ("src/lib.hd", lib),
+        ("src/boxes.hd", include_str!("tests/boxes.hd")),
+        ("src/user.hd", include_str!("tests/boxes_user_errors.hd")),
+    ]);
+    let mut server = opened(&disk, lib);
+    let uses = [
+        ("src/lib.hd".to_owned(), 3, 6),
+        ("src/user.hd".to_owned(), 3, 6),
+        ("src/user.hd".to_owned(), 3, 17),
+        ("src/user.hd".to_owned(), 6, 6),
+    ];
+    for _ in 0..2 {
+        assert_eq!(references(&mut server, &disk, (3, 7), false), uses);
+    }
+}
+
 #[test]
 fn references_find_a_locals_uses_in_its_function() {
     let disk = Memory::new(&[("src/lib.hd", LIB), ("src/shapes.hd", SHAPES)]);

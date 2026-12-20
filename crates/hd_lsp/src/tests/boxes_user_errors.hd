@@ -1,0 +1,7 @@
+use pkg.boxes
+
+pub fn twice(b: boxes.Box) -> i64:
+    b.grow() + b.grow()
+
+fn wrong(b: boxes.Box) -> string:
+    b.grow()

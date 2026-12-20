@@ -88,9 +88,11 @@ there are no code actions.
   path, a declaration's name) resolves in the module's scope. The answer
   carries the declaration's file and span, a value's type as diagnostics
   print it, and an item's `hd doc` name. A module with check errors
-  stores no bodies in its entry, so a hover or references query checks
-  the queried module again when its entry has errors, and keeps every
-  checked body, poison and all, in this run's copy (`rechecks_queried`).
+  stores no bodies in its entry, so a query checks again each module
+  whose bodies it reads when that module's entry has errors: the queried
+  module, and for references each module whose text holds the name. The
+  run's copy keeps every checked body, poison and all
+  (`rechecks_queried`).
   The stored entry stays as it is. Every name that resolved still
   answers, as in rust-analyzer, whose analysis never stops at an error.
 - **Completion.** The same run, with `Query::completion` set. When no

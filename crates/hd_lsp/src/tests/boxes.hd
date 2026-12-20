@@ -1,0 +1,6 @@
+pub struct Box:
+    pub size: i64
+
+impl Box:
+    pub fn grow(self) -> i64:
+        self.size + 1
