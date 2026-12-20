@@ -9,8 +9,8 @@
 use hd_base::HashMap;
 use std::cell::RefCell;
 use std::fmt::Write as _;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use hd_base::{AppendVec, DefId, Hash128, PathId, StableHasher, Symbol};
 
@@ -125,7 +125,7 @@ type PathIndex = Shard<(PathId, PathKind, Symbol), PathId>;
 pub struct PathTable {
     parent: AppendVec<PathId>,
     seg: AppendVec<Symbol>,
-    symbols: ShardedInterner,
+    symbols: Arc<ShardedInterner>,
     kind: AppendVec<PathKind>,
     hash: AppendVec<Hash128>,
     def_module: AppendVec<PathId>,
@@ -155,7 +155,7 @@ impl Default for PathTable {
         Self {
             parent: AppendVec::new(),
             seg: AppendVec::new(),
-            symbols: ShardedInterner::default(),
+            symbols: Arc::default(),
             kind: AppendVec::new(),
             hash: AppendVec::new(),
             def_module: AppendVec::new(),
@@ -176,6 +176,13 @@ impl PathTable {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Share segment spellings with the run's tokens and declarations.
+    /// A path's stable hash still uses the segment text, never its symbol ID.
+    #[must_use]
+    pub fn symbols(&self) -> Arc<ShardedInterner> {
+        Arc::clone(&self.symbols)
     }
 
     /// A node key's content hash, from its parent's stable hash, its kind
@@ -471,6 +478,22 @@ impl ShardedInterner {
 mod tests {
     use super::{PathKind, PathTable, ShardedInterner};
     use hd_base::PathId;
+
+    #[test]
+    fn tokens_and_path_segments_intern_each_spelling_once() {
+        let paths = PathTable::new();
+        let symbols = paths.symbols();
+        let root = paths.intern(PathId::NONE, PathKind::Package, "app");
+        for i in 0..1000 {
+            let name = format!("name{i}");
+            if i % 2 == 0 {
+                symbols.intern(&name);
+            }
+            let path = paths.intern(root, PathKind::Item, &name);
+            assert_eq!(paths.seg[path.raw()], symbols.intern(&name));
+            assert_eq!(symbols.len(), i + 2);
+        }
+    }
 
     #[test]
     fn equal_paths_are_one_node_with_a_stable_hash() {
