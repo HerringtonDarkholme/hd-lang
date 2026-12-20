@@ -126,7 +126,7 @@ Use a compact two-column name and summary layout on desktop. Stack each entry on
 
 | Kind | Default name column | Hover or focus preview |
 |---|---|---|
-| Struct, enum, trait | Name with generic and lifetime parameter names | Declaration and summary |
+| Struct, enum, trait | Name with generic and lifetime parameter names | None: the row already shows the name, parameters and summary (owner, 2026-12-20) |
 | Type alias | `Field[HdS, HdF]` | Full definition including alias target |
 | Function | Function name only | Full signature, including bounds, parameters and return type |
 | Constant | Constant name only | Type and initializer when publicly available |
