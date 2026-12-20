@@ -2,7 +2,7 @@ mod tests {
     use crate::net::test_support::Net;
     use hd_run::{Grants, Limit};
     use hd_run_wasmtime::internals::codec::Enc;
-    use hd_run_wasmtime::internals::net::validate::{covers_lookup, valid_host};
+    use hd_run_wasmtime::internals::net::validate::valid_host;
 
     #[test]
     fn names_literal_spelling_and_lookup_grants_match_node() {
@@ -27,11 +27,11 @@ mod tests {
                 "*.example:8".into(),
             ]),
         )]);
-        assert!(covers_lookup(&grants, "127.0.0.1"));
-        assert!(covers_lookup(&grants, "::1"));
-        assert!(covers_lookup(&grants, "one.example"));
-        assert!(!covers_lookup(&grants, "example"));
-        assert!(!covers_lookup(&grants, "one.EXAMPLE"));
+        assert!(grants.covers_host_name("Net", "127.0.0.1"));
+        assert!(grants.covers_host_name("Net", "::1"));
+        assert!(grants.covers_host_name("Net", "one.example"));
+        assert!(!grants.covers_host_name("Net", "example"));
+        assert!(!grants.covers_host_name("Net", "one.EXAMPLE"));
         let mut net = Net::new();
         for host in ["0:0:0:0:0:0:0:1", "fe80::1%lo0"] {
             let actual = net

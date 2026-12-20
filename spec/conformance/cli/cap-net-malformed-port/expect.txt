@@ -1,0 +1,18 @@
+# cli.cap.scope.host.port: a Net entry whose port is malformed covers no
+# connect and no lookup on either engine, where it once covered every port.
+run: hd run --engine node --cap Net=127.0.0.1:99999
+stdout: connect not granted: 127.0.0.1:80
+stdout: connect not granted: 127.0.0.1:9
+stdout: lookup not granted
+run: hd run --engine wasmtime --cap Net=127.0.0.1:99999
+stdout: connect not granted: 127.0.0.1:80
+stdout: connect not granted: 127.0.0.1:9
+stdout: lookup not granted
+run: hd run --engine node --cap Net=127.0.0.1:+80
+stdout: connect not granted: 127.0.0.1:80
+stdout: connect not granted: 127.0.0.1:9
+stdout: lookup not granted
+run: hd run --engine wasmtime --cap Net=127.0.0.1:+80
+stdout: connect not granted: 127.0.0.1:80
+stdout: connect not granted: 127.0.0.1:9
+stdout: lookup not granted
