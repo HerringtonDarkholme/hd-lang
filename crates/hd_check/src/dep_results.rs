@@ -5415,8 +5415,8 @@ impl Ck<'_, '_> {
                 }
             }
             // A write after such a call (`ref.excl.call`, `ref.excl.live`).
-            if constraints::writes_place(pool, body, i) {
-                through |= first_held < w(i);
+            if !through && first_held < w(i) && constraints::writes_place(pool, body, i) {
+                through = true;
             }
             match body.tags[i] {
                 // A block's or a loop's value may leave a local's scope.
@@ -5618,9 +5618,16 @@ impl Ck<'_, '_> {
     /// callee's declared signature, and whether as `&mut`
     /// (`ref.excl.alias.loan`): a `*T` passed where `&T` is expected takes
     /// a run-time loan for the call, whether or not its result holds it.
-    /// Cost: one pass over the calls, each callee's signature read once
-    /// per call.
-    fn lent_args(&self, b: &Body, sites: &[bool]) -> Vec<(u32, bool, u32)> {
+    /// Cost: scan the site flags, then only if a loan is possible, one
+    /// body walk with one signature lookup per direct call.
+    pub(crate) fn lent_args(&self, b: &Body, sites: &[bool]) -> Vec<(u32, bool, u32)> {
+        // Even an argument reached through a coercion must resolve to
+        // a marked site in runtime_site. No signature can change that.
+        if !sites.contains(&true) {
+            return Vec::new();
+        }
+        #[cfg(feature = "testing")]
+        crate::work::scan_work(b.len());
         let pool = self.pool();
         let mut out = Vec::new();
         for i in 0..b.len() {
