@@ -773,7 +773,11 @@ fn judge_step(dir: &Path, step: &Step, ran: &Ran) -> Result<(), String> {
     };
     let want = i32::from(step.exit.unwrap_or(0));
     if code != want {
-        return Err(format!("exit: want {want}, got {code}; stderr {stderr:?}"));
+        // The standard output names a failing test when stderr is quiet,
+        // as `hd test --format json` reports it there (#3269).
+        return Err(format!(
+            "exit: want {want}, got {code}; stderr {stderr:?}; stdout {stdout:?}"
+        ));
     }
     judge_stream("stdout", &stdout, &step.stdout, step.stdout_json.as_ref())?;
     if let Some(path) = &step.transcript {
