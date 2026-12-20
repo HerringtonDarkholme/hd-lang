@@ -787,5 +787,6 @@ pre:has(> .copy) { padding-right: 48px; }
   summary::before, summary svg { transition: transform 0.18s ease; }
   a, button, summary { transition: color 0.15s ease, background-color 0.2s ease; }
   .side a::after { transition: opacity 0.3s ease; }
-  @view-transition { navigation: auto; }
+  /* nav.ts animates soft navigation. Full loads must stay interactive
+     even when scripting is disabled and Chromium cannot finish a transition. */
 }
