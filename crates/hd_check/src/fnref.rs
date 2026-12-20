@@ -174,6 +174,9 @@ impl Ck<'_, '_> {
             }
             self.scope_name(&text)
         };
+        if let Some(Named::Item(def)) = named {
+            self.note_use(def, &[], bnode);
+        }
         Ok(match named {
             Some(Named::Poison) => Some(PathOwner::Poison),
             Some(Named::Missing) => Some(PathOwner::Missing),
@@ -265,6 +268,7 @@ impl Ck<'_, '_> {
         want: Option<Ty>,
         n: NodeRef<'_>,
     ) -> StageResult<(Ref, Ty)> {
+        self.note_use(def, &[], n);
         if def == self.cx.names.known.dbg {
             self.note_dbg(n, false);
         }
@@ -326,7 +330,10 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
     ) -> StageResult<(Ref, Ty)> {
         match self.member_of(t, name, explicit, n)? {
-            Some(m) => self.unbound(m, want, n),
+            Some(m) => {
+                self.note_use(m.def, &[], n);
+                self.unbound(m, want, n)
+            }
             None => Ok((Ref(NONE), Ty::POISON)),
         }
     }
@@ -380,6 +387,7 @@ impl Ck<'_, '_> {
         let Some((n_trait, method)) = self.trait_method(tr, name, n) else {
             return Ok((Ref(NONE), Ty::POISON));
         };
+        self.note_use(method, &[], n);
         while trait_args.len() < n_trait {
             trait_args.push(self.infer.fresh(pool, VarKind::General));
         }
@@ -1134,6 +1142,7 @@ impl Ck<'_, '_> {
         let Some(mut m) = self.member_of(lookup, name, explicit, n)? else {
             return Ok((Ref(NONE), Ty::POISON));
         };
+        self.note_use(m.def, &[], n);
         // `fn.ref.bound.associated`.
         if !m.sig.receiver {
             let msg = format!(

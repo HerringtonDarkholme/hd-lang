@@ -1419,6 +1419,9 @@ pub struct ModOut {
     pub anchors: crate::anchor::Anchors,
     /// The syntax nodes of the module's derivation blocks.
     pub blocks: Vec<hd_base::NodeIdx>,
+    /// Each declaration a written type or trait in its headers names, at
+    /// that name: what the `deprecated` lint reads of headers.
+    pub uses: Vec<crate::facts::WrittenUse>,
 }
 
 pub struct UnitOut {
@@ -1493,6 +1496,9 @@ struct Resolver<'a, 'b> {
     /// The bounded alias uses each item's written types make, by item
     /// ([`Item::alias_uses`]); moved into the items once they are lowered.
     alias_uses: RefCell<HashMap<DefId, Vec<crate::AliasUse>>>,
+    /// Each declaration a written type or trait names in a header, at its
+    /// last name ([`ModOut::uses`]).
+    written_uses: RefCell<Vec<crate::facts::WrittenUse>>,
     /// The item and written slot whose types are being lowered, and the
     /// slot its next field takes ([`crate::anchor`] slots).
     use_at: Cell<(DefId, u32, u32)>,
@@ -3451,8 +3457,29 @@ impl Lower<'_, '_, '_> {
                 .is_some_and(|b| b.kind == BindingKind::Poison)
     }
 
-    /// The declaration a (possibly qualified) name reaches.
+    /// The declaration a (possibly qualified) name reaches, recorded as
+    /// a use of it ([`ModOut::uses`]).
     fn resolve_path(
+        &mut self,
+        segs: &[(String, hd_base::TokenIdx)],
+        span: Span,
+    ) -> Option<(DefId, HeadKind)> {
+        let found = self.find_path(segs, span);
+        if let (Some((def, _)), Some(&(_, last))) = (found, segs.last()) {
+            let written = crate::facts::WrittenUse {
+                owner: self.r.use_at.get().0,
+                def,
+                member: Vec::new(),
+                span: self.src.token_span(last),
+            };
+            self.r.written_uses.borrow_mut().push(written);
+        }
+        found
+    }
+
+    /// The declaration a written path names, as [`Self::resolve_path`]
+    /// resolves it without recording the use.
+    fn find_path(
         &mut self,
         segs: &[(String, hd_base::TokenIdx)],
         span: Span,
@@ -9119,6 +9146,7 @@ fn resolver<'a, 'b>(
         aliases: RefCell::new(HashMap::default()),
         in_order: RefCell::new(HashMap::default()),
         alias_uses: RefCell::new(HashMap::default()),
+        written_uses: RefCell::new(Vec::new()),
         use_at: Cell::new((DefId::NONE, 0, 1)),
         seeds: HashMap::default(),
         own_traits: RefCell::new(HashMap::default()),
@@ -9605,6 +9633,7 @@ pub fn build_unit(
             kinds,
             anchors,
             blocks,
+            uses: Vec::new(),
         });
     }
     let index = UnitItems::new(&out.modules);
@@ -9728,6 +9757,19 @@ pub fn build_unit(
             if m.tests {
                 reread_uses(&r, &test_use_decls(&m.src, &m.roots), &seen);
             }
+        }
+    }
+    // Each recorded header use to its module, by the file it is written in.
+    let module_of: HashMap<_, _> = mods
+        .iter()
+        .enumerate()
+        .map(|(i, m)| (m.src.file, i))
+        .collect();
+    for written in r.written_uses.take() {
+        if let Some(&i) = module_of.get(&written.span.file)
+            && let Some(o) = out.modules.get_mut(i)
+        {
+            o.uses.push(written);
         }
     }
     out

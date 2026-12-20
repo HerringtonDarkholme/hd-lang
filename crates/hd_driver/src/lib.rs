@@ -9284,7 +9284,7 @@ impl Run<'_> {
             return;
         }
         if !diags.has_errors() {
-            self.lint_module(m, &cx, &lowered.blocks);
+            self.lint_module(m, &cx, &lowered.blocks, &lowered.uses);
         }
         note_bodies(&derived.bodies);
         bodies.extend(derived.bodies);

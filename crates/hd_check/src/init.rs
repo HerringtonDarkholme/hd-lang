@@ -1651,6 +1651,7 @@ impl Ck<'_, '_> {
             GlobalRead::Other => None,
             GlobalRead::Error => Some(self.poison_value(n)),
             GlobalRead::Binding(def, ty) => {
+                self.note_use(def, &[], n);
                 Some((self.b.read_global(def, ReadMode::Use, ty, n.index()), ty))
             }
         }

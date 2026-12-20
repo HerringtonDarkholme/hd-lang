@@ -796,6 +796,14 @@ impl Ck<'_, '_> {
                     self.pattern_rejected = true;
                     return self.declare_poisoned_fields(p, binds);
                 };
+                if let Some(last) = p
+                    .direct_tokens()
+                    .filter(|&tk| self.cx.src.text(tk) == name)
+                    .last()
+                {
+                    let span = self.cx.src.token_span(last);
+                    self.note_member_at(t, &[&name], span);
+                }
                 let (subs, unknown) = self.variant_subpatterns(p, t, &name);
                 for (fname, k, repeated) in unknown {
                     let sub = k.children().next().unwrap_or(k);

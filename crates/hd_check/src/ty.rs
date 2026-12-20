@@ -1168,6 +1168,10 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
     fn resolve(&mut self, segs: &written::Segs, n: NodeRef<'_>) -> written::Found {
         let names: Vec<&str> = segs.iter().map(|s| s.0.as_str()).collect();
         if let Some(def) = self.resolve_path(&names) {
+            if let Some(&(_, last)) = segs.last() {
+                let span = self.cx.src.token_span(last);
+                self.note_use_at(def, &[], span);
+            }
             // A declaration whose header failed is poison.
             return match self.kind_of_item(def) {
                 Some(kind) => written::Found::Item(def, kind),

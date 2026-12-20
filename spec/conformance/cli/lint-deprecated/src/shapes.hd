@@ -1,0 +1,44 @@
+## Shapes, some going away.
+
+@deprecated("call `slug` instead")
+pub fn slugify(title: string) -> string:
+    title
+
+pub fn slug(title: string) -> string:
+    title
+
+@experimental
+pub struct Draft:
+    pub body: string
+    @deprecated
+    pub legacy: string
+
+@deprecated("renamed to `Draft`")
+pub type Sketch = Draft
+
+pub enum Mode:
+    Fast
+    @deprecated("use `Fast`")
+    Slow
+    Sized(@deprecated limit: i32)
+
+@deprecated
+pub let LIMIT: i32 = 10
+
+pub struct Tool:
+    pub name: string
+
+impl Tool:
+    @deprecated("read `name`")
+    pub fn label(self) -> string:
+        self.name
+
+@deprecated
+pub trait Measured:
+    fn size(self) -> i32
+
+@deprecated
+pub fn countdown(n: i32) -> i32:
+    if n <= 0:
+        return 0
+    countdown(n - 1)
