@@ -6,12 +6,14 @@
 //! loop forest (Go's `loopnest`) is `Topology::loop_of`, bucketed per loop.
 //! Cost: O(instructions) once per body, by an explicit stack.
 
-use super::{Body, NONE, Tag, Topology, u32_of};
+use super::{Body, NONE, Tag, Topology, Word, slots, u32_of};
 use hd_base::SliceSort as _;
 
 /// The block tree in preorder, with each loop's own instructions: a
 /// non-block's parent is `Topology::blk`, a block's `Topology::owner`.
 pub struct Nest {
+    /// Each instruction's parent, `NONE` for a root.
+    parent: Vec<u32>,
     /// Each instruction's preorder number, or `NONE` under no root.
     entry: Vec<u32>,
     /// The last preorder number in each instruction's subtree.
@@ -20,8 +22,9 @@ pub struct Nest {
     low: Vec<u32>,
     /// The instructions in preorder.
     order: Vec<u32>,
-    /// Each instruction's children, `kids[at[i]..at[i + 1]]`, in the
-    /// order of the statements that hold them.
+    /// Each instruction's children, `kids[at[i]..at[i + 1]]`: a block's
+    /// in the order of its statements, a non-block's in index order or,
+    /// built by [`Nest::in_operand_order`], in the order of its operands.
     at: Vec<u32>,
     kids: Vec<u32>,
     /// Each loop's own instructions, those whose innermost loop it is,
@@ -33,17 +36,49 @@ pub struct Nest {
 impl Nest {
     #[must_use]
     pub fn new(b: &Body, topo: &Topology) -> Self {
+        Self::build(b, topo, false)
+    }
+
+    /// The nest with a non-block's blocks in the order its operands name
+    /// them, so a `match`'s decision comes before its arms, then the
+    /// blocks it runs that no operand names, in index order. A pass that
+    /// walks the preorder as evaluation order builds this one.
+    /// cost: one walk of each non-block's slots that runs two blocks or
+    /// more.
+    #[must_use]
+    pub fn in_operand_order(b: &Body, topo: &Topology) -> Self {
+        Self::build(b, topo, true)
+    }
+
+    fn build(b: &Body, topo: &Topology, operand_order: bool) -> Self {
         let n = b.len();
-        let parent = |i: usize| -> u32 {
-            match (b.tags[i], topo.is_root[i]) {
+        let parent: Vec<u32> = (0..n)
+            .map(|i| match (b.tags[i], topo.is_root[i]) {
                 (Tag::Block, true) => NONE,
                 (Tag::Block, false) => topo.owner[i],
                 _ => topo.blk[i],
+            })
+            .collect();
+        let (at, mut kids) = buckets(n, |i| parent[i]);
+        let mut named = vec![false; if operand_order { n } else { 0 }];
+        let mut ordered = Vec::new();
+        for x in 0..n {
+            let mine = &mut kids[at[x] as usize..at[x + 1] as usize];
+            if b.tags[x] == Tag::Block {
+                mine.sort_stable_by_key(|&k| topo.pos[k as usize]);
+            } else if operand_order && mine.len() > 1 {
+                ordered.clear();
+                slots(b, x, |_, k, w| {
+                    if w == Word::Block
+                        && parent.get(k as usize) == Some(&u32_of(x))
+                        && !std::mem::replace(&mut named[k as usize], true)
+                    {
+                        ordered.push(k);
+                    }
+                });
+                ordered.extend(mine.iter().filter(|&&k| !named[k as usize]));
+                mine.copy_from_slice(&ordered);
             }
-        };
-        let (at, mut kids) = buckets(n, parent);
-        for x in (0..n).filter(|&x| b.tags[x] == Tag::Block) {
-            kids[at[x] as usize..at[x + 1] as usize].sort_stable_by_key(|&k| topo.pos[k as usize]);
         }
         let mut entry = vec![NONE; n];
         let mut order = Vec::with_capacity(n);
@@ -63,7 +98,7 @@ impl Nest {
         let mut size = vec![1u32; n];
         let mut low = vec![NONE; n];
         for &x in order.iter().rev() {
-            let p = parent(x as usize) as usize;
+            let p = parent[x as usize] as usize;
             if p < n {
                 size[p] += size[x as usize];
                 low[p] = low[p].min(x).min(low[x as usize]);
@@ -75,6 +110,7 @@ impl Nest {
             .collect();
         let (own_at, own) = buckets(n, |i| topo.loop_of[i]);
         Self {
+            parent,
             entry,
             exit,
             low,
@@ -114,6 +150,32 @@ impl Nest {
     #[must_use]
     pub fn preorder(&self) -> &[u32] {
         &self.order
+    }
+
+    /// Each instruction's parent: a non-block's block, a block's
+    /// instruction that runs it, `NONE` for a root.
+    #[must_use]
+    pub fn parents(&self) -> &[u32] {
+        &self.parent
+    }
+
+    /// Each instruction's preorder number ([`Nest::entry`]).
+    #[must_use]
+    pub fn entries(&self) -> &[u32] {
+        &self.entry
+    }
+
+    /// Each instruction's last subtree number ([`Nest::exit`]).
+    #[must_use]
+    pub fn exits(&self) -> &[u32] {
+        &self.exit
+    }
+
+    /// Whether instruction `j` is in `i`'s subtree, `i` included.
+    #[must_use]
+    pub fn holds(&self, i: u32, j: u32) -> bool {
+        let (e, p) = (self.entry[i as usize], self.entry[j as usize]);
+        e != NONE && p != NONE && e <= p && p <= self.exit[i as usize]
     }
 
     /// The child of block `blk` whose subtree holds `j`, when `j` is
@@ -368,5 +430,32 @@ mod tests {
             Some(vec![(body, at(s1)), (root, at(l))])
         );
         assert_eq!(Nest::block_path(&topo, &b, root), Some(Vec::new()));
+    }
+
+    /// An `If` whose arms record names the later-built block first: the
+    /// plain nest numbers its blocks in index order, the operand-order
+    /// nest in the order the `If` names them.
+    #[test]
+    fn operand_order_numbers_a_non_blocks_blocks_as_its_operands_name_them() {
+        let n = NodeIdx::from_raw(1);
+        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+        let root = b.open_block();
+        let truth = b.const_value(Ty::BOOL, 1);
+        let first = b.open_block();
+        let first = b.close_block(first, None, Ty::VOID, n);
+        let second = b.open_block();
+        let second = b.close_block(second, None, Ty::VOID, n);
+        let arms = b.refs_record(&[second, first]);
+        let test = b.emit(Tag::If, truth.0, arms, Ty::VOID, n);
+        let root = b.close_block(root, None, Ty::VOID, n);
+        let b = b.finish(root, &[]).expect("verifies");
+        let topo = Topology::new(&b);
+        let [first, second, test] = [first, second, test].map(|r| r.0);
+        let plain = Nest::new(&b, &topo);
+        assert!(plain.entry(first) < plain.entry(second));
+        let named = Nest::in_operand_order(&b, &topo);
+        assert!(named.entry(second) < named.entry(first));
+        assert_eq!(named.parents()[first as usize], test);
+        assert!(named.holds(test, first) && !named.holds(first, second));
     }
 }
