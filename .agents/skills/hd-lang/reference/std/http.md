@@ -2,22 +2,26 @@
 
 Send HTTP requests, handle HTTP requests, and test both without a network.
 
-Use [`get!`] for a quick fetch that treats a 4xx or 5xx answer as an error.
-Use [`Request`] when you need another method, a body, headers or cookies, and
-call `send!` on it. A [`Response`] gives the status, the headers and the body,
-read once as text, bytes or typed JSON. For a server, [`serve!`] runs a
-handler that takes a [`Request`] and returns a [`Response`]. For sockets, or
-protocols other than HTTP, use `std.net`.
+## Choosing an API
 
-A function that sends a request declares `$ Http`. A program run by `hd`
-gets the real network, limited to the hosts the program was granted. In a
-test, install [`ScriptedHttp`], which answers from replies you queue and
-records each request. For a server, [`ScriptedServer`] feeds requests to your
-handler.
+- [`get!`] fetches a page, and treats a 4xx or 5xx answer as an error.
+- [`Request`] with [`Request.send`] covers another method, a body, headers
+  or cookies.
+- A [`Response`] gives the status, the headers and the body, read once with
+  [`Response.text`], as bytes, or as typed JSON with [`Response.json`].
+- [`serve!`] runs a server: a handler that takes a [`Request`] and returns a
+  [`Response`].
+- For sockets, or protocols other than HTTP, use `std.net`.
 
-Most programs need only [`get!`] to fetch a page, or `Request` with
-[`Request.send`] for other methods, and [`Response.text`] or [`Response.json`]
-to read the answer. Use [`serve!`] to handle requests.
+## Effects and tests
+
+A function that sends a request declares `$ Http`.
+
+- A program run by `hd` gets the real network, limited to the hosts it was
+  granted.
+- In a test, [`ScriptedHttp`] answers from replies you queue and records
+  each request.
+- For a server, [`ScriptedServer`] feeds requests to your handler.
 
 ## Examples
 

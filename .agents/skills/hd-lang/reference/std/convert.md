@@ -104,6 +104,8 @@ assert_equal(char::try_from(65u32).unwrap(), 'A')
 assert(char::try_from(u32(0xD800)).is_err())
 ```
 
+<h3 id="TryFrom.Error"><code>type Error</code></h3>
+
 <h3 id="TryFrom.try_from"><code>fn try_from(value: T) -&gt; Result[Self, Self::Error]</code></h3>
 
 Reference: [std.convert](https://herringtondarkholme.github.io/hd-lang/std/convert.html)

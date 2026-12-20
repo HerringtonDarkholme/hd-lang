@@ -2,20 +2,28 @@
 ## returns.
 ##
 ## Use it to run a tool and read its output: `git`, a compiler, a converter.
-## Describe the program with a [`Command`], then call [`run!`] to wait for the
-## result, or `spawn!` to keep working while it runs and talk to it through
-## pipes. Arguments are passed as a list, never through a shell, so there is no
-## quoting to get wrong. To find files, read the environment or talk to a
-## server, use `std.fs`, `std.host` or `std.net` instead of a subprocess.
+## Arguments are passed as a list, never through a shell, so there is no
+## quoting to get wrong.
 ##
-## A function that starts a program declares `$ Process`. A program run by `hd`
-## gets the real thing, which needs permission to start each program. In a
-## test, install [`ScriptedProcess`], which answers from replies you queue and
-## records each command it was asked to run.
+## # Choosing an API
 ##
-## Most programs build a [`Command`] and call [`Command.run`]; use
-## [`Command.status`] when the program should use the terminal, and
-## [`Command.spawn`] to keep working while it runs.
+## Describe the program with a [`Command`], then:
+##
+## - [`Command.run`] waits and returns its output; most programs need only this.
+## - [`Command.status`] lets the program use the terminal.
+## - [`Command.spawn`] keeps working while it runs, talking to it through pipes.
+##
+## To find files, read the environment or talk to a server, use `std.fs`,
+## `std.host` or `std.net` instead of a subprocess.
+##
+## # Effects and tests
+##
+## A function that starts a program declares `$ Process`.
+##
+## - A program run by `hd` gets the real thing, with permission to start each
+##   program.
+## - In a test, [`ScriptedProcess`] answers from replies you queue and records
+##   each command it was asked to run.
 ##
 ## # Examples
 ##

@@ -3,18 +3,31 @@
 The collection types: [`List`], [`Map`], [`Set`], [`Deque`], [`Heap`], and the views
 [`Span`] and [`SpanMut`].
 
-Pick the one that matches how you use the data. A [`List`] keeps items in
-order and is the default. A [`Map`] finds a value by key. A [`Set`] holds each
-value once and answers "is it in there". A [`Deque`] takes and gives items at
-both ends. A [`Heap`] always hands out the largest item first. A [`Span`] is a
-borrowed view of part of a list. Each collection has one owner: assigning or
-passing it moves it, `.clone()` copies it, and `&c` and `&mut c` borrow it.
-`List`, `Map` and `Set` literals need no import; import the others from
-`std.collections`.
+## Choosing one
 
-Most programs use `List` and `Map`, which need no import. Reach for `Set`
-for distinct values, `Deque` for a queue, and `Heap` to take the largest
-first.
+Most programs use `List` and `Map`. Pick by how you use the data:
+
+| Type | Use it to |
+|---|---|
+| [`List`] | keep items in order; the default |
+| [`Map`] | find a value by key |
+| [`Set`] | hold each value once and ask "is it in there" |
+| [`Deque`] | take and give items at both ends, as a queue |
+| [`Heap`] | always take the largest item first |
+| [`Span`], [`SpanMut`] | borrow part of a list |
+
+## Ownership
+
+Each collection has one owner:
+
+- assigning or passing it moves it;
+- `.clone()` copies it;
+- `&c` and `&mut c` borrow it.
+
+## Imports
+
+`List`, `Map` and `Set` literals need no import. Import the others from
+`std.collections`.
 
 ## Examples
 
