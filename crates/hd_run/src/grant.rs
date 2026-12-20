@@ -633,8 +633,9 @@ fn join_address(host: &str, port: impl std::fmt::Display) -> String {
     }
 }
 
-/// Whether an entry's host matches `host` (`cli.cap.scope.host.forms`):
-/// equal ignoring case, or for `*.example.com` a name ending in it.
+/// Whether an entry's host matches `host` (`cli.cap.scope.host.forms`,
+/// `.host.case`): equal ignoring ASCII case, or for `*.example.com` a name
+/// ending in it.
 fn host_matches(entry: &str, host: &str) -> bool {
     match entry.strip_prefix("*.") {
         Some(suffix) => host
@@ -1052,6 +1053,26 @@ mod tests {
         )]);
         assert!(g.covers_host("Net", "db", Some(80)) && !g.covers_host("Net", "db", Some(81)));
         assert!(g.covers_host_name("Net", "db") && !g.covers_host_name("Net", "db2"));
+    }
+
+    /// `cli.cap.scope.host.case`: only ASCII letters match without case, so
+    /// the Kelvin sign (U+212A) in an entry never matches `k`.
+    #[test]
+    fn a_host_matches_ignoring_ascii_case_only() {
+        let g = Grants::with_limits(vec![(
+            "Net".to_owned(),
+            Limit::Entries(vec![
+                "\u{212A}iwi.example".to_owned(),
+                "Fig.Example".to_owned(),
+            ]),
+        )]);
+        assert!(!g.covers_host("Net", "kiwi.example", Some(80)));
+        assert!(!g.covers_host_name("Net", "kiwi.example"));
+        assert!(g.covers_host("Net", "\u{212A}iwi.example", Some(80)));
+        assert!(
+            g.covers_host("Net", "fig.example", Some(80))
+                && g.covers_host_name("Net", "FIG.EXAMPLE")
+        );
     }
 
     #[test]

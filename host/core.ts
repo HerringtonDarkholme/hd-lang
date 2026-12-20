@@ -321,7 +321,13 @@ export const isAsciiUrl = (text: string): boolean => {
   return !authority.slice(authority.lastIndexOf("@") + 1).includes("%");
 };
 
-// The host of an absolute URL as written, in lowercase and without the
+// `text` with its ASCII letters lowercased and every other character kept,
+// as Rust's `to_ascii_lowercase` (cli.cap.scope.host.case): `toLowerCase`
+// would turn the Kelvin sign (U+212A) into `k` and widen a grant.
+const asciiLower = (text: string): string =>
+  text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
+// The host of an absolute URL as written, in ASCII lowercase and without the
 // brackets of an IPv6 literal (std-http.url.grant, .no-normalize): `new URL`
 // rewrites `127.1` to `127.0.0.1` and drops a trailing dot's meaning, which
 // a grant must not see.
@@ -329,7 +335,7 @@ export const writtenHost = (text: string): string => {
   const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(text)?.[1] ?? "";
   const hostport = authority.slice(authority.lastIndexOf("@") + 1);
   const v6 = /^\[([^\]]*)\]/.exec(hostport);
-  return (v6 ? v6[1]! : hostport.replace(/:[^:]*$/, "")).toLowerCase();
+  return asciiLower(v6 ? v6[1]! : hostport.replace(/:[^:]*$/, ""));
 };
 
 // The port of an `Http`, `Net` or `HttpServer` entry, as hd_run's
@@ -363,12 +369,13 @@ function splitHost(entry: string): [string, EntryPort] {
   return [entry, null];
 }
 
-// Whether an entry's host matches `host` (cli.cap.scope.host.forms):
-// equal ignoring case, or for `*.example.com` a name ending in it.
+// Whether an entry's host matches `host`, as hd_run's `host_matches`
+// (cli.cap.scope.host.forms, .host.case): equal ignoring ASCII case, or for
+// `*.example.com` a name ending in it.
 const hostMatches = (offered: string, host: string): boolean =>
   offered.startsWith("*.")
     ? host.endsWith(offered.slice(1)) && host.length > offered.length - 1
-    : offered.toLowerCase() === host.toLowerCase();
+    : asciiLower(offered) === asciiLower(host);
 
 // `host:port`, with an IPv6 host in brackets, as Rust's `SocketAddr` prints it.
 const joinAddress = (host: string, port: number | string): string =>

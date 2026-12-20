@@ -1,0 +1,6 @@
+[package]
+name = "net-case"
+
+[capabilities]
+Console = true
+Net = []
