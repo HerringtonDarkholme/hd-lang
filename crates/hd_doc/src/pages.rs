@@ -620,7 +620,7 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
             },
         );
         rows.push_str(&impl_block(&id, &head, &doc, h.derived, &body));
-        count += methods.len();
+        count += bindings + methods.len();
     }
     if !rows.is_empty() {
         out.rail

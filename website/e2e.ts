@@ -367,7 +367,7 @@ try {
       /Required methods[\s\S]*fn next\([\s\S]*Provided methods[\s\S]*fn size_hint\(/,
     );
     await toggle.click();
-    assert.equal(await fold.evaluate((d) => (d as HTMLDetailsElement).open), false);
+    assert.equal(await fold.evaluate((node) => (node as HTMLDetailsElement).open), false);
     assert.equal(await decl.isVisible(), true);
     await page.context().close();
   });
