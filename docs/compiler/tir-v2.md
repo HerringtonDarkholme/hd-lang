@@ -582,14 +582,28 @@ state before `mark_reads` runs; the passes refuse it
 reads: `&p` and `&mut p` (a `Ref`), and `*r = v` and other writes (a
 `Store`).
 
-The passes never change a `move` or a `borrow`, with one exception.
-Whether a by-value parameter is lent or owned is the passes' choice, as
-with Swift's guaranteed and owned conventions. A `move` of a non-`Copy`
-value whose only uses are lent arguments (`Pass::Lent`) becomes `copy`
-at insertion (`own/insert.rs`); a `move` of a `Copy` value is read as
-`copy` there too. Keeping the `move` would leave a callee that does not
-own its parameter moving out of it (invariant 23). `own/moves.rs` and
-`own/derive.rs` then settle the read.
+The checker's mark is where the passes start, not their answer. They
+rewrite read modes in this order (`hd_tir::own::run`):
+
+1. `copy_borrows` (`crates/hd_tir/src/own.rs`): a `borrow` of a value the instance
+   copies becomes `copy`.
+2. `own/lent_moves.rs`: a `borrow` of a local's or an owned value's
+   place that no path touches again becomes `move`.
+3. `own/insert.rs`: a `move` of a non-`Copy` value whose only uses are
+   lent arguments (`Pass::Lent`) becomes `copy`, as does a `move` of a
+   `Copy` value. Whether a by-value parameter is lent or owned is the
+   passes' choice, as with Swift's guaranteed and owned conventions;
+   keeping the `move` would leave a callee that does not own its
+   parameter moving out of it (invariant 23).
+4. `own/place_moves.rs`: a `copy` of a place behind a `&mut T` parameter
+   that every path overwrites whole becomes `move`.
+5. `own/derive.rs`: a read borrows when its value only lends and
+   nothing changes its source while it lives.
+6. `own/moves.rs`: a `copy` whose place no path reads again becomes
+   `move`.
+
+Before the passes, `hd_opt::clone_copy` turns the builtin `clone` of a
+`Copy` type into a read of its place.
 
 The checker reports a read after a move of a non-`Copy` place as a
 source error (`ref.move.holds`), so the passes never see a second read
@@ -771,12 +785,13 @@ Owner direction: "push TIR to the end, this is what swift is
 doing". A backend lowers TIR knowing no hd rule; the test for each
 statement is that an LLVM backend could lower it as written.
 
-- **Phases** (`hd_tir::ir::Phase`). `Checked` is the checker's output and
-  may name type parameters. `Instance` is one instance body
-  (`hd_mono::instantiate`). `Elaborated` is an instance body after its
-  last lowering (`own::elaborate`): what a backend emits. `Lowered` is a
-  body built already lowered, a per-type count shim
-  (`hd_layout::shims`), on which no ownership pass runs.
+- **Phases** (`hd_tir::ir::Phase`). `Checked` is the form the
+  ownership passes take: the checker's output, which may name type
+  parameters, and an instance body (`hd_mono::instantiate`) keeps it.
+  `Elaborated` is a body after its last lowering (`own::elaborate`):
+  what a backend emits. `Lowered` is a body built already lowered, a
+  per-type count shim (`hd_layout::shims`), on which no ownership pass
+  runs.
 - **The contract** (invariant 25, `owned::lowered`, one walk,
   O(instructions)). No cleanup scope or `Defer` is left: `own::scopes`
   turns them into blocks and chains. Every suspension point names its

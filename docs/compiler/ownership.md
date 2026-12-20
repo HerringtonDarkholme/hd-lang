@@ -43,12 +43,16 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
 
 ## Ownership Per Instance
 
-Decide every count once, in one TIR pass, per monomorphized instance.
-Before it, never-addressed locals become values and a storage pass picks
-where each remaining place lives. The pass writes every retain, release
-and loan as a TIR statement with a reason. A checked
-build verifies each reason; the emitter lowers the statements one to one
-and decides nothing.
+Decide every count once per monomorphized instance, in the ownership
+passes (`hd_tir::own::run`). Within them, never-addressed locals become
+values and a storage pass picks where each remaining place lives. The
+passes write every retain, release and loan as a TIR statement with a
+reason, and a checked build verifies each reason. The emitter lowers
+those statements as written. It still reads each read's `ReadMode` and
+decides two things: whether a consumed value's count moves into its one
+consumer (`take_from` in `crates/hd_wasm/src/emit/count.rs`), and
+whether an exit's `Drop` of a local releases anything
+(`release_exit` in `count.rs`).
 
 The reasons are `hd_tir/src/own/reason.rs`, and the checked build's
 verifier is `verify_owned`. Pointer loans are `LoanBegin` and `LoanClose`
@@ -91,18 +95,26 @@ lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads)).
 ### Pipeline
 
 ```ir
-check ─► decode ─► per instance:
+check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
            substitute types, rechoose impls (instance_body)
-           inline (release)                     hd_opt::inline
-           values: never-addressed locals → SSA values
-           storage: value | frame slot | heap cell, per place, env, frame
-           ownership: one derivation → Retain/Release/Loan* with reasons
-           verify (checked builds and CI)
-         ─► emit: lowers each statement one to one ─► Wasm cleanup (no count rules)
+           builtin clone of a Copy type → read  hd_opt::clone_copy
+           inline                               hd_opt::inline
+           ownership passes                     hd_tir::own::run
+             values: never-addressed locals → SSA values
+             storage: value | frame slot | heap cell, per place, env, frame
+             read modes, then Retain/Release/Loan* with reasons
+           proofs, then selection               hd_opt::prove, hd_opt::select
+           verify (checked builds and CI)       verify_owned
+           exit sets as statements              hd_tir::own::elaborate
+           tail calls (release)                 hd_tir::own::tail
+         ─► emit: lowers the statements, reads ReadMode ─► Wasm cleanup (no count rules)
 ```
 
-Each stage is a TIR-to-TIR pass in `hd_tir` (`crates/hd_tir/src/own/`,
-`values.rs` and `storage.rs` for the first two). There is no second IR.
+Each stage is a TIR-to-TIR pass; there is no second IR. The ownership
+passes are in `crates/hd_tir/src/own/` (`values.rs` and `storage.rs`
+for the first two). `hd_opt::prove` and `hd_opt::select` run on the
+owned body (`own_passes` in `crates/hd_driver/src/own.rs`) and only remove or
+move counts; a checked build compares the counts before and after them.
 
 **Values.** A local is a value when no `Ref` of it survives inlining, no
 closure shares it through a cell, and no cleanup suite reads it. Its reads
