@@ -1,7 +1,7 @@
 # @dump: wat counts
 # @build: release
 # expected: Complex arithmetic operates on its two scalar components, with no allocation or count operations.
-use std.num.complex.Complex
+use std.num.Complex
 
 fn add32(left: Complex[f32], right: Complex[f32]) -> Complex[f32]:
     left + right

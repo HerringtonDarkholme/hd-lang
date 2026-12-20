@@ -1,6 +1,6 @@
 # test: Float alone does not promise a scalar-left complex operator
 use std.num.Float
-use std.num.complex.Complex
+use std.num.Complex
 
 fn add[T < Float](value: T, complex: Complex[T]) -> Complex[T]:
     value + complex # diagnostic: type-mismatch

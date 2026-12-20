@@ -1,5 +1,5 @@
 # test: explicitly imported imaginary suffix always produces Complex[f64]
-use std.num.complex.{Complex, i}
+use std.num.{Complex, i}
 use std.testing.assert_equal
 
 fn quarter_turn(value: Complex[f64]) -> Complex[f64]:

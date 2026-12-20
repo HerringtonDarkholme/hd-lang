@@ -29,6 +29,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `Complex` and the imaginary suffix `i` moved into `std.num` (#3324).
+  Replace `use std.num.complex.{Complex, i}` with `use std.num.{Complex, i}`.
+  The `std.num.complex` submodule has been removed.
+
 - `hd doc` now reveals omitted example lines in the original code block.
   Scripts that read `.allcode pre code` should read `.example > pre code`
   for the full text. **Copy code** copies the visible lines. Use **Copy

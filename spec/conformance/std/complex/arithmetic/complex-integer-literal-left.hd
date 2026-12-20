@@ -1,5 +1,5 @@
 # test: integer left is rejected
-use std.num.complex.{Complex, i}
+use std.num.{Complex, i}
 
 pub fn main() -> void:
     let _ = 1 + 2i # diagnostic: type-mismatch

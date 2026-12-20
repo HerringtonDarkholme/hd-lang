@@ -1,5 +1,5 @@
 # test: scaled division avoids squared denominator overflow and underflow
-use std.num.complex.Complex
+use std.num.Complex
 use std.testing.{assert, assert_equal}
 
 tests:

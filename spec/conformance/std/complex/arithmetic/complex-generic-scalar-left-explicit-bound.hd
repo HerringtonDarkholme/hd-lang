@@ -1,6 +1,6 @@
 # test: explicit mixed-operator bounds compose with Float for concrete scalar-left implementations
 use std.num.Float
-use std.num.complex.Complex
+use std.num.Complex
 use std.ops.Add
 use std.testing.assert_equal
 
