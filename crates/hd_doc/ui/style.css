@@ -102,7 +102,6 @@ pre code { font-size: inherit; }
 summary { list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 
-.unbuilt { opacity: 0.55; }
 
 /* ---- top bar ---------------------------------------------------------------- */
 
@@ -187,7 +186,7 @@ main { min-width: 0; padding: 0 4.2% 100px; }
 .reading-slot { container: column / inline-size; min-width: 0; }
 
 .reading {
-  max-inline-size: 90ch;
+  max-inline-size: 85ch;
   margin-inline: auto;
   font-size: clamp(0.9375rem, 0.6875rem + 0.65cqi, 1.0625rem);
   line-height: 1.65;
@@ -299,8 +298,8 @@ pre.decl { background: var(--decl-wash); }
 .docIntro h1 + p { margin-top: 10px; color: var(--ink); }
 .docIntro p { margin: 14px 0 0; }
 
-/* A linked name in prose reads as a link; other code stays ink. */
-.reading p a code, .reading li a code { color: var(--accent); }
+/* A documented name in prose reads as a name: accent, underlined when linked. */
+.reading p a code, .reading li a code, .reading .inlineType { color: var(--accent); }
 .reading p a code { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 42%, transparent); }
 
 /* Show all code (S7): only supplemental source hides behind it. */
