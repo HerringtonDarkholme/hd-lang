@@ -85,8 +85,9 @@ async function hoverShowsSignature(open: (source: string) => Promise<Page>): Pro
 }
 
 /**
- * Types `.` after a struct value: the completion list offers its method and
- * its field, with the field's type, from the language server.
+ * Types `.` after a struct value, inside the call's parentheses as the
+ * editor closes them: the completion list offers its method and its field,
+ * with the field's type, from the language server.
  */
 async function completionOffersMembers(open: (source: string) => Promise<Page>): Promise<void> {
   const source = [
@@ -99,11 +100,12 @@ async function completionOffersMembers(open: (source: string) => Promise<Page>):
     "",
     "pub fn main() -> void:",
     "    let p = P { x: 1 }",
-    "    println(p",
+    "    println(p)",
   ].join("\n");
   const page = await open(source);
   await page.locator(".cm-line").last().click();
   await page.keyboard.press("End");
+  await page.keyboard.press("ArrowLeft");
   await page.keyboard.type(".");
   const list = page.locator(".cm-tooltip-autocomplete");
   await list.waitFor({ timeout: 30_000 });

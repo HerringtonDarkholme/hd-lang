@@ -82,6 +82,9 @@ const theme = EditorView.theme({
 });
 
 export function editorExtensions(callbacks: EditorCallbacks): Extension {
+  // One object for every position: the autocompletion tells its sources
+  // apart by identity, and a new one per lookup restarts its query forever.
+  const completion = [{ autocomplete: completionSource(callbacks) }];
   return [
     Prec.highest(
       keymap.of([
@@ -98,33 +101,7 @@ export function editorExtensions(callbacks: EditorCallbacks): Extension {
     keymap.of([indentWithTab]),
     theme,
     EditorView.contentAttributes.of({ "aria-label": "hd source" }),
-    EditorState.languageData.of(() => [
-      {
-        autocomplete: async (context: CompletionContext): Promise<CompletionResult | null> => {
-          const word = context.matchBefore(WORD);
-          const from = word?.from ?? context.pos;
-          // After a `.`, or once a name is begun, or on request (Ctrl+Space).
-          const dot = context.state.sliceDoc(from - 1, from) === ".";
-          if (!callbacks.complete || (!context.explicit && !dot && from === context.pos)) {
-            return null;
-          }
-          const line = context.state.doc.lineAt(context.pos);
-          const items = await callbacks.complete(line.number - 1, context.pos - line.from);
-          if (items.length === 0) {
-            return null;
-          }
-          return {
-            from,
-            options: items.map((item) => ({
-              label: item.label,
-              type: COMPLETION_TYPES[item.kind],
-              detail: item.detail ?? undefined,
-            })),
-            validFor: /^[\p{ID_Continue}_]*$/u,
-          };
-        },
-      },
-    ]),
+    EditorState.languageData.of(() => completion),
     hoverTooltip(async (view, pos) => {
       const line = view.state.doc.lineAt(pos);
       const markdown = await callbacks.hover?.(line.number - 1, pos - line.from);
@@ -194,4 +171,35 @@ export function withDiagnostics(
   diagnostics: readonly RunDiagnostic[],
 ): EditorState {
   return state.update(setDiagnostics(state, lintDiagnostics(state.doc, diagnostics))).state;
+}
+
+/**
+ * The completion source: after a `.`, once a name is begun, or on request
+ * (Ctrl+Space), the names the language server offers there.
+ */
+function completionSource(
+  callbacks: EditorCallbacks,
+): (context: CompletionContext) => Promise<CompletionResult | null> {
+  return async (context: CompletionContext): Promise<CompletionResult | null> => {
+    const word = context.matchBefore(WORD);
+    const from = word?.from ?? context.pos;
+    const dot = context.state.sliceDoc(from - 1, from) === ".";
+    if (!callbacks.complete || (!context.explicit && !dot && from === context.pos)) {
+      return null;
+    }
+    const line = context.state.doc.lineAt(context.pos);
+    const items = await callbacks.complete(line.number - 1, context.pos - line.from);
+    if (items.length === 0) {
+      return null;
+    }
+    return {
+      from,
+      options: items.map((item) => ({
+        label: item.label,
+        type: COMPLETION_TYPES[item.kind],
+        detail: item.detail ?? undefined,
+      })),
+      validFor: /^[\p{ID_Continue}_]*$/u,
+    };
+  };
 }
