@@ -4006,7 +4006,6 @@ lang/modules/path-inferred-modules/doc-test-text-fence.hd	runtime	accept	lang/10
 lang/modules/path-inferred-modules/doc-test-derived-struct.hd	runtime	accept	lang/10-modules.md#r-module.test.doc.declarations
 lang/modules/path-inferred-modules/doc-test-impl.hd	runtime	accept	lang/10-modules.md#r-module.test.doc.declarations
 lang/modules/path-inferred-modules/doc-test-plain-fn.hd	runtime	accept	lang/10-modules.md#r-module.test.doc.declarations
-lang/modules/path-inferred-modules/doc-test-capturing-fn.hd	runtime	accept	lang/10-modules.md#r-module.test.doc.capture
 lang/modules/path-inferred-modules/doc-test-statements-only.hd	runtime	accept	lang/10-modules.md#r-module.test.doc.body
 lang/modules/path-inferred-modules/doc-test-tests-block.hd	runtime	panic:assertion-failed	lang/10-modules.md#r-module.test.doc.tests-block
 lang/modules/path-inferred-modules/doc-test-validate.hd	runtime	accept	lang/10-modules.md#r-module.test.doc.declarations

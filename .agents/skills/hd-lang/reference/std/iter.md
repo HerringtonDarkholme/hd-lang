@@ -1266,12 +1266,10 @@ Use it for a sequence a closure can produce, such as reading until empty.
 use std.iter.{Iterator, from_fn}
 
 let mut n = 0
-
-fn next_number() -> i32?:
+source := from_fn(fn() -> i32?:
     n += 1
     if n < 4: .Some(n) else: .None
-
-source := from_fn(next_number)
+)
 assert_equal(source.collect::[List[i32]](), [1, 2, 3])
 ```
 

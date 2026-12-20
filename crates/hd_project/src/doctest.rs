@@ -6,8 +6,7 @@
 //! whose lines map back to the `##` lines they came from
 //! (`cli.test.doc.source`).
 
-use hd_base::HashSet;
-use hd_syntax::{NodeRef, SyntaxKind, TokenBuf, TokenKind};
+use hd_syntax::SyntaxKind;
 
 /// One doc test.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -260,10 +259,12 @@ fn roles(rest: &[(String, u32)]) -> Vec<Role> {
     let toks = &parse.tokens;
     let line = |t: hd_base::TokenIdx| toks.line_of(toks.start[t.idx()]);
     let last = rest.len().saturating_sub(1);
-    let declaration = |node: NodeRef| {
-        toks.kind[node.first_token().idx()] == TokenKind::At
+    for node in parse.tree.root().children() {
+        let kind = node.kind();
+        let decorated = toks.kind[node.first_token().idx()] == hd_syntax::TokenKind::At;
+        let moved = decorated
             || matches!(
-                node.kind(),
+                kind,
                 SyntaxKind::FnDecl
                     | SyntaxKind::StructDecl
                     | SyntaxKind::EnumDecl
@@ -271,22 +272,8 @@ fn roles(rest: &[(String, u32)]) -> Vec<Role> {
                     | SyntaxKind::ImplDecl
                     | SyntaxKind::TypeDecl
                     | SyntaxKind::TestsBlock
-            )
-    };
-    // The variables the body's statements bind, anywhere in them: a
-    // function that reads one stays in the body, where it captures it
-    // (`module.test.doc.declarations`).
-    let mut locals = HashSet::default();
-    for node in parse.tree.root().children() {
-        if !declaration(node) && node.kind() != SyntaxKind::UseDecl {
-            bound(node, toks, &source, &mut locals);
-        }
-    }
-    for node in parse.tree.root().children() {
-        let kind = node.kind();
-        if !declaration(node)
-            || (kind == SyntaxKind::FnDecl && captures(node, toks, &source, &locals))
-        {
+            );
+        if !moved {
             continue;
         }
         let (lo, hi) = (line(node.first_token()), line(node.last_token()).min(last));
@@ -305,40 +292,6 @@ fn roles(rest: &[(String, u32)]) -> Vec<Role> {
         }
     }
     roles
-}
-
-/// Adds the names `node` binds: its parameters, `let` patterns and `:=`
-/// names, at any depth.
-fn bound<'s>(node: NodeRef, toks: &TokenBuf, source: &'s str, out: &mut HashSet<&'s str>) {
-    for inner in node.descendants() {
-        if matches!(
-            inner.kind(),
-            SyntaxKind::BindingPattern | SyntaxKind::Parameter
-        ) && let Some(name) = inner.name(toks)
-        {
-            out.insert(word(toks, source, name.idx()));
-        }
-    }
-}
-
-/// Whether the function `node` reads a name of `locals` that it does not
-/// bind itself.
-fn captures(node: NodeRef, toks: &TokenBuf, source: &str, locals: &HashSet<&str>) -> bool {
-    let mut own = HashSet::default();
-    bound(node, toks, source, &mut own);
-    (node.first_token().idx()..=node.last_token().idx()).any(|t| {
-        matches!(toks.kind[t], TokenKind::Ident | TokenKind::RawIdent) && {
-            let name = word(toks, source, t);
-            locals.contains(name) && !own.contains(name)
-        }
-    })
-}
-
-/// The text of token `t`.
-fn word<'s>(toks: &TokenBuf, source: &'s str, t: usize) -> &'s str {
-    source
-        .get(toks.start[t] as usize..toks.end[t] as usize)
-        .unwrap_or_default()
 }
 
 /// The synthetic program of one doc test: its leading `use` lines, its
@@ -474,8 +427,5 @@ mod tests {
             tests[0].shifts,
             [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -4, -4, -4, 0, 4, 4, 4, 4]
         );
-        // A function that reads a body variable stays in the body; one
-        // whose parameter shadows that variable moves.
-        assert_eq!(tests[3].lines, [39, 38, 38, 40, 41, 42]);
     }
 }

@@ -461,17 +461,16 @@ pub fn slugify(title: string) -> string:
 4. r[module.test.doc.uses] A doc test's `use` declarations must come first in its block, and they are the uses of its program.
 5. r[module.test.doc.body] The rest of the block, apart from its top-level declarations and `tests:` blocks, is the body of that test case, as a trailing block given to `it` is.
 6. r[module.test.doc.declarations] A declaration at the top level of a doc test's block is a declaration of its program's module, not a local declaration of its test case. This holds for `struct`, `enum`, `trait`, `impl`, `fn` and `type` declarations, with their decorators.
-7. r[module.test.doc.capture] A top-level `fn` that names a variable bound in the body, and that it does not bind itself, stays in the body, where it captures that variable.
-8. r[module.test.doc.tests-block] A `tests:` block at the top level of a doc test's block is not an error. Its use declarations, declarations and test cases belong to the top level of the doc test's program, which is [test position](#r-module.testing.test-position), and its cases run with the doc test.
-9. r[module.test.doc.misplaced-case] A test case registered in the body of a doc test's case is not in test position. Error: `misplaced-test-case`.
-10. r[module.test.doc.view] A doc test sees the package as an integration test module does, by [`module.test.integration.view`](#r-module.test.integration.view) and [`module.test.integration.pkg-root`](#r-module.test.integration.pkg-root).
-11. r[module.test.doc.relative] A use path in a doc test that starts with `self` or `super` is an error. Error: `unknown-module`.
-12. r[module.test.doc.not-integration] A doc test is not an integration test module, and a rule for those applies to it only where this section cites the rule.
-13. r[module.test.doc.requirements] The runner binds a doc test's requirements by [`module.testing.integration-row`](#r-module.testing.integration-row) and [`module.testing.integration-row.unbound`](#r-module.testing.integration-row.unbound), as for an integration test case.
-14. r[module.test.doc.private-items] The documentation comment of a private declaration or member holds doc tests too, and they still see only the package's public declarations.
-15. r[module.test.doc.compile-fail] A doc test that holds a line comment `# error: CODE` is a compile-fail doc test. It never runs, and it passes only when compiling it reports `CODE`.
-16. r[module.test.doc.compile-fail.fails] A compile-fail doc test whose compilation reports no diagnostic with that code fails, including when it compiles.
-17. r[module.test.doc.no-attributes] A doc test has no other attributes: no hidden lines, no ignore option, and no comparison of its output.
+7. r[module.test.doc.tests-block] A `tests:` block at the top level of a doc test's block is not an error. Its use declarations, declarations and test cases belong to the top level of the doc test's program, which is [test position](#r-module.testing.test-position), and its cases run with the doc test.
+8. r[module.test.doc.misplaced-case] A test case registered in the body of a doc test's case is not in test position. Error: `misplaced-test-case`.
+9. r[module.test.doc.view] A doc test sees the package as an integration test module does, by [`module.test.integration.view`](#r-module.test.integration.view) and [`module.test.integration.pkg-root`](#r-module.test.integration.pkg-root).
+10. r[module.test.doc.relative] A use path in a doc test that starts with `self` or `super` is an error. Error: `unknown-module`.
+11. r[module.test.doc.not-integration] A doc test is not an integration test module, and a rule for those applies to it only where this section cites the rule.
+12. r[module.test.doc.requirements] The runner binds a doc test's requirements by [`module.testing.integration-row`](#r-module.testing.integration-row) and [`module.testing.integration-row.unbound`](#r-module.testing.integration-row.unbound), as for an integration test case.
+13. r[module.test.doc.private-items] The documentation comment of a private declaration or member holds doc tests too, and they still see only the package's public declarations.
+14. r[module.test.doc.compile-fail] A doc test that holds a line comment `# error: CODE` is a compile-fail doc test. It never runs, and it passes only when compiling it reports `CODE`.
+15. r[module.test.doc.compile-fail.fails] A compile-fail doc test whose compilation reports no diagnostic with that code fails, including when it compiles.
+16. r[module.test.doc.no-attributes] A doc test has no other attributes: no hidden lines, no ignore option, and no comparison of its output.
 
 A compile-fail doc test shows a misuse that the compiler rejects:
 

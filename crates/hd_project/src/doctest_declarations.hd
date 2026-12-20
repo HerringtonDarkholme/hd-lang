@@ -33,12 +33,3 @@ pub fn g() -> i32: 1
 ## fn h() -> i32: 2
 ## ```
 pub fn k() -> i32: 1
-
-## ```hd
-## let mut n = 0
-## fn next(n: i32) -> i32: n + 1
-## fn bump():
-##     n += 1
-## bump()
-## ```
-pub fn m() -> i32: 1

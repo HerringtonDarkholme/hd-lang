@@ -23,9 +23,3 @@ it("doc pkg.g[0]"):
 fn h() -> i32: 2
 it("doc pkg.k[0]"):
     pass
-fn next(n: i32) -> i32: n + 1
-it("doc pkg.m[0]"):
-    let mut n = 0
-    fn bump():
-        n += 1
-    bump()
