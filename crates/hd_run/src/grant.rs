@@ -638,9 +638,10 @@ fn join_address(host: &str, port: impl std::fmt::Display) -> String {
 /// ending in it.
 fn host_matches(entry: &str, host: &str) -> bool {
     match entry.strip_prefix("*.") {
-        Some(suffix) => host
-            .strip_suffix(suffix)
-            .is_some_and(|head| head.ends_with('.') && head.len() > 1),
+        Some(suffix) => host.len().checked_sub(suffix.len()).is_some_and(|at| {
+            let (head, tail) = host.as_bytes().split_at(at);
+            tail.eq_ignore_ascii_case(suffix.as_bytes()) && head.ends_with(b".") && head.len() > 1
+        }),
         None => entry.eq_ignore_ascii_case(host),
     }
 }
@@ -1072,6 +1073,16 @@ mod tests {
         assert!(
             g.covers_host("Net", "fig.example", Some(80))
                 && g.covers_host_name("Net", "FIG.EXAMPLE")
+        );
+        // A wildcard's ending compares the same way.
+        let g = Grants::with_limits(vec![(
+            "Net".to_owned(),
+            Limit::Entries(vec!["*.Example.com".to_owned(), "*.\u{212A}iwi".to_owned()]),
+        )]);
+        assert!(g.covers_host("Net", "one.EXAMPLE.com", Some(80)));
+        assert!(g.covers_host_name("Net", "a.b.example.COM"));
+        assert!(
+            !g.covers_host_name("Net", "EXAMPLE.com") && !g.covers_host_name("Net", "one.kiwi")
         );
     }
 

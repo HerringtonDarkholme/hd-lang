@@ -538,7 +538,7 @@ Sys = ["os", "arch"]
 6. r[cli.cap.scope.rename] `rename!` needs an `FsWrite` entry that covers each of its two paths.
 7. r[cli.cap.scope.host] An `Http` entry covers a request whose URL host matches the entry's host, and whose port equals the entry's port when the entry gives one.
 8. r[cli.cap.scope.host.forms] An entry's host is a name, an IPv4 address, or a bracketed IPv6 address. The entry `*.example.com` matches every name that ends in `.example.com`.
-9. r[cli.cap.scope.host.case] A name matches an entry's host when the two are equal once ASCII letters are lowercased. No other character changes case, so the Kelvin sign (U+212A) never matches `k`.
+9. r[cli.cap.scope.host.case] A name matches an entry's host when the two are equal once ASCII letters are lowercased, and `*.example.com` matches a name whose ending is `.example.com` in that sense. No other character changes case, so the Kelvin sign (U+212A) never matches `k`.
 10. r[cli.cap.scope.host.port] An `Http`, `Net` or `HttpServer` entry's port is decimal digits that name a port from 0 to 65535. An entry with other text after the host's colon, as `db:99999` or `db:+80`, covers nothing.
 11. r[cli.cap.scope.redirect] `hd` checks each redirect target of an `Http` request as a new request.
 12. r[cli.cap.scope.net] A `Net` entry covers the address of a connect, listen, bind, or send by the host match of an `Http` entry. An entry without a port covers every port.

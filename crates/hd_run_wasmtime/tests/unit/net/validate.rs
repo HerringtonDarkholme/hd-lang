@@ -31,7 +31,7 @@ mod tests {
         assert!(grants.covers_host_name("Net", "::1"));
         assert!(grants.covers_host_name("Net", "one.example"));
         assert!(!grants.covers_host_name("Net", "example"));
-        assert!(!grants.covers_host_name("Net", "one.EXAMPLE"));
+        assert!(grants.covers_host_name("Net", "one.EXAMPLE"));
         let mut net = Net::new();
         for host in ["0:0:0:0:0:0:0:1", "fe80::1%lo0"] {
             let actual = net
