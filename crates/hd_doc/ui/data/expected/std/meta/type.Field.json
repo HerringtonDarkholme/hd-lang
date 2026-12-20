@@ -1,0 +1,7 @@
+{
+  "page": "std.meta.Field",
+  "v": 1,
+  "code": {
+    "3a87defc": {"b":[{"d":[15,18],"k":"generic","n":"HdS"},{"d":[20,23],"k":"generic","n":"HdF"}],"t":[[9,14,"std.meta.Field"],[15,18,0],[20,23,1],[28,39,"std.meta.FieldRecord"],[40,43,0],[45,48,1]]}
+  }
+}

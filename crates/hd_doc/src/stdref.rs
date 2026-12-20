@@ -105,7 +105,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
             text: m.text,
         };
         let lines = impls::impl_lines(p.root, &[]);
-        let (page, _) = module_page(&doc, p, ex, &lines, None, false, true);
+        let (page, _) = module_page(&doc, p, ex, &lines, None, false, true, None);
         let mut out = spec_paths(&page.md, false);
         if let Some(page) = ex.std_page_of(&shown) {
             let _ = writeln!(out, "Reference: [{shown}]({})", url(&page, None, None));

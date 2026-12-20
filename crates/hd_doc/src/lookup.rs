@@ -63,6 +63,7 @@ pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>>
             (!p.scopes.is_empty()).then_some(&all),
             true,
             false,
+            None,
         )
         .0
     };

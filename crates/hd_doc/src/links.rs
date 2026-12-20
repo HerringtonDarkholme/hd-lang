@@ -373,14 +373,76 @@ impl<'a> Links<'a> {
         }
     }
 
+    /// The symbol id of NAME resolved from the scope of `module`, when it
+    /// has a page here or in the standard library's reference: the module
+    /// that documents it and its public name there, `std.collections.List`
+    /// or `std.collections.List.push`; a module's path for a module.
+    pub(crate) fn symbol(&self, module: &str, name: &str) -> Option<String> {
+        let at = self.locate(module, name)?;
+        match self.outcome(&at) {
+            Outcome::Page { .. } | Outcome::Std(_) => {}
+            Outcome::Plain | Outcome::Broken { .. } => return None,
+        }
+        Some(match at {
+            At::Module(m) => m,
+            At::Item {
+                module,
+                name,
+                member,
+            } => {
+                let (home, public) = self
+                    .ex
+                    .home(&module, &name)
+                    .map_or((module.clone(), name.clone()), |(h, p)| {
+                        (h.clone(), p.clone())
+                    });
+                match member {
+                    Some(m) => format!("{home}.{public}.{m}"),
+                    None => format!("{home}.{public}"),
+                }
+            }
+        })
+    }
+
     /// NAME resolved from the scope of `module`.
     fn walk(&self, module: &str, name: &str) -> Outcome {
         self.walk_to(module, name, false)
     }
+
     fn walk_to(&self, module: &str, name: &str, html: bool) -> Outcome {
+        let Some(at) = self.locate(module, name) else {
+            return Outcome::Broken { private: false };
+        };
+        if html
+            && let At::Item {
+                module,
+                name,
+                member: Some(member),
+            } = &at
+            && self
+                .inline
+                .contains(&(module.clone(), format!("{name}.{member}")))
+            && let Outcome::Page {
+                stem,
+                anchor: Some(item),
+                kind,
+            } = self.outcome(&Self::item(module, name))
+        {
+            return Outcome::Page {
+                stem,
+                anchor: Some(format!("{item}.{member}")),
+                kind,
+            };
+        }
+        self.outcome(&at)
+    }
+
+    /// Where NAME stands from the scope of `module`, before it is checked
+    /// against the pages; `None` when it names nothing.
+    fn locate(&self, module: &str, name: &str) -> Option<At> {
         let segs: Vec<&str> = name.split('.').collect();
         if segs.iter().any(|s| s.is_empty()) {
-            return Outcome::Broken { private: false };
+            return None;
         }
         let (mut at, rest) = match segs[0] {
             "std" => (At::Module("std".to_owned()), &segs[1..]),
@@ -395,7 +457,7 @@ impl<'a> Links<'a> {
                 match bound {
                     Some(Named::Module(m)) => (At::Module(m.clone()), &segs[1..]),
                     Some(Named::Item { module, name }) => (self.target(module, name), &segs[1..]),
-                    None => return Outcome::Broken { private: false },
+                    None => return None,
                 }
             }
         };
@@ -422,31 +484,10 @@ impl<'a> Links<'a> {
                     name,
                     member: Some((*seg).to_owned()),
                 },
-                At::Item { .. } => return Outcome::Broken { private: false },
+                At::Item { .. } => return None,
             };
         }
-        if html
-            && let At::Item {
-                module,
-                name,
-                member: Some(member),
-            } = &at
-            && self
-                .inline
-                .contains(&(module.clone(), format!("{name}.{member}")))
-            && let Outcome::Page {
-                stem,
-                anchor: Some(item),
-                kind,
-            } = self.outcome(&Self::item(module, name))
-        {
-            return Outcome::Page {
-                stem,
-                anchor: Some(format!("{item}.{member}")),
-                kind,
-            };
-        }
-        self.outcome(&at)
+        Some(at)
     }
 
     /// Where `name` of `module` stands: the item its `pub use` chain

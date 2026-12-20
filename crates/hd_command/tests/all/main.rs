@@ -77,6 +77,7 @@ mod check_cmd;
 mod claims_concurrent;
 mod dbg;
 mod deps;
+mod doc_data;
 mod doc_links;
 mod doc_name;
 mod doc_tests;

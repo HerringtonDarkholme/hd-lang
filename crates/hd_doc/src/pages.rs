@@ -492,6 +492,12 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
             || markup::highlight(&h.trait_name),
             |url| link(&url, &h.trait_name),
         );
+        if source.is_none() {
+            cx.shown(
+                &format!("impl {}{} for {}", h.trait_name, h.args, h.self_ty),
+                &[],
+            );
+        }
         let head = format!(
             "{}{name}{}{}{}",
             markup::highlight("impl "),
@@ -619,6 +625,10 @@ pub(super) fn item(
             let code = if let Some(w) = l.implementations.written(h) {
                 signature::render(&w.head, &w.module, cx, w.head.text.len())
             } else {
+                cx.shown(
+                    &format!("impl {}{} for {}", h.trait_name, h.args, h.self_ty),
+                    &[],
+                );
                 format!(
                     "{}{}",
                     markup::highlight(&format!("impl {}{} for ", h.trait_name, h.args)),
@@ -735,6 +745,7 @@ mod tests {
             dir: String::new(),
             here: None,
             item: None,
+            facts: None,
         };
         let mut before = Members::default();
         inherent(line, &cx, &mut before);

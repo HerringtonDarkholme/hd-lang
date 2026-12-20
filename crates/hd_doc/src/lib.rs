@@ -7,6 +7,7 @@
 //! strings: the Markdown copies the documentation unchanged, and the HTML
 //! holds the same content under the same anchors.
 
+mod data;
 mod entry;
 mod exports;
 #[macro_use]
@@ -406,9 +407,22 @@ struct Cx<'a, 'b> {
     /// The HTML item page being written, as its directory and stem: the
     /// HTML links of its text resolve from there (`cli.doc.item-page`).
     item: Option<(String, String)>,
+    /// Where the code blocks the HTML pages show are recorded, for their
+    /// data files (#3318); `None` records nothing.
+    facts: Option<&'a std::cell::RefCell<data::Shown>>,
 }
 
 impl Cx<'_, '_> {
+    /// Records a code block an item page shows, its names resolving in
+    /// the page's module, for the page's data file.
+    fn shown(&self, text: &str, generics: &[String]) {
+        if self.item.is_some()
+            && let Some(f) = self.facts
+        {
+            f.borrow_mut().block(text, &self.module, generics);
+        }
+    }
+
     fn site(&self, ext: &'static str) -> Site<'_> {
         let (dir, here) = match &self.item {
             Some((dir, stem)) if ext == "html" => (dir.as_str(), Some(stem.as_str())),
@@ -462,6 +476,7 @@ fn module_page(
     links: Option<&Links<'_>>,
     in_place: bool,
     foreign: bool,
+    facts: Option<&std::cell::RefCell<data::Shown>>,
 ) -> (Page, String) {
     let parse = hd_syntax::parse(m.text.as_bytes());
     let mut module_doc = hd_syntax::module_doc_text(m.text, &parse.tokens);
@@ -533,7 +548,11 @@ fn module_page(
         },
         here: in_place.then(|| stem.clone()),
         item: None,
+        facts,
     };
+    if let Some(f) = facts {
+        f.borrow_mut().page(&stem, &full, None);
+    }
     let mut page = Page::default();
     let _ = writeln!(page.md, "# Module `{name}`\n");
     let (md, html) = cx.both(&with_examples(&module_doc));
@@ -583,6 +602,11 @@ fn module_page(
                 anchor: Some(it.section.anchor.clone()),
             },
         ));
+        if let Some(f) = facts {
+            let id = format!("{full}.{}", it.section.anchor);
+            let self_ty = data::self_type(kind, &it.section.anchor, &it.section.signature.text);
+            f.borrow_mut().page(&item_stem, &id, self_ty);
+        }
         cx.item = Some((links::item_dir(&stem).to_owned(), item_stem));
         let start = page.section(2, &it.section, &cx);
         // Each trait implementation with the methods its trait documents,
@@ -747,6 +771,8 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
     all.index_impls(&impl_lines);
     let ex = all.exports();
     let links = (!p.scopes.is_empty()).then_some(&all);
+    // The code blocks the HTML pages show, for their data files (#3318).
+    let shown = std::cell::RefCell::new(data::Shown::default());
     let mut modules: Vec<&Module<'_>> = p
         .modules
         .iter()
@@ -768,7 +794,16 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
         .collect();
     nav.sort_stable_by(|a, b| a.0.split('.').cmp(b.0.split('.')));
     for m in &modules {
-        let (page, sum) = module_page(m, p, ex, &impl_lines, links, true, false);
+        let (page, sum) = module_page(
+            m,
+            p,
+            ex,
+            &impl_lines,
+            links,
+            true,
+            false,
+            links.map(|_| &shown),
+        );
         let stem = page_stem(m.path);
         let name = shown_name(m.path);
         let module = module_path(p, m.path);
@@ -818,7 +853,11 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
             full.push('\n');
         }
         // The pages of `llms-full.txt` are read from the output directory.
-        full.push_str(&module_page(m, p, ex, &impl_lines, links, false, false).0.md);
+        full.push_str(
+            &module_page(m, p, ex, &impl_lines, links, false, false, None)
+                .0
+                .md,
+        );
         let title = format!("Module {name} - {}", p.name);
         files.push(DocFile {
             path: format!("{stem}.md"),
@@ -932,6 +971,9 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
             })
         })
         .collect();
+    if let Some(l) = links {
+        files.extend(data::files(shown.into_inner(), l));
+    }
     Rendered {
         files,
         export_errors,

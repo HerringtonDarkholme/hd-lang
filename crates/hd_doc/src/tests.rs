@@ -286,9 +286,22 @@ fn the_page_set() {
             "index.md",
             "index.html",
             "llms.txt",
-            "llms-full.txt"
+            "llms-full.txt",
+            // Each module and item page's data file (#3318).
+            "data/pkg.json",
+            "data/pkg/struct.Line.json",
+            "data/pkg/trait.Show.json",
+            "data/pkg/type.Price.json",
+            "data/pkg/fn.total.json",
+            "data/text.json",
+            "data/text/fn.slugify.json"
         ]
     );
+    // `Line`'s page names `Line` in `new` and `Show` in its trait head.
+    let line = file(&files, "data/pkg/struct.Line.json");
+    assert!(line.contains("\"page\":\"shop.Line\""), "{line}");
+    assert!(line.contains("\"shop.Line\"]"), "{line}");
+    assert!(line.contains("\"shop.Show\"]"), "{line}");
     assert_eq!(
         file(&files, "llms.txt"),
         "# shop\n\n> Tools for the shop.\n\n## Modules\n- [pkg](pkg.md): Tools for the shop.\n- [text](text.md): Text helpers.\n"

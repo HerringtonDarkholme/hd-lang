@@ -1,0 +1,30 @@
+## A path made of straight segments.
+##
+## The two `impl Path` blocks below share one header. Each opens with its
+## own doc heading, and each keeps its own methods, anchor and outline entry.
+pub struct Path:
+    pub points: List[(f64, f64)]
+
+## # Building
+##
+## Methods that add to a path.
+impl Path:
+    ## Returns a path with no points.
+    pub fn new() -> Path:
+        Path { points: [] }
+
+    ## Adds a point at the end.
+    pub fn line_to(&mut self, x: f64, y: f64) -> void:
+        self.points.push((x, y))
+
+## # Measuring
+##
+## Methods that read a path without changing it.
+impl Path:
+    ## Returns the total length of the segments.
+    pub fn length(&self) -> f64:
+        0.0
+
+    ## Returns how many points the path holds.
+    pub fn len(&self) -> usize:
+        self.points.len()
