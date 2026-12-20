@@ -148,22 +148,14 @@ fn declaration_queries_keep_misses_neutral_and_check_reference_capabilities() {
             assert!(view.own_assocs(missing).is_empty());
             assert!(view.own_assoc(missing, "Item").is_none());
             assert!(reached_assocs(pool, &view, missing).is_empty());
-            assert!(!declares_assoc_function(
-                names.syms,
-                |d| lookup.item(d),
-                missing
-            ));
+            assert!(!declares_assoc_function(|d| lookup.item(d), missing));
             assert!(!decls.has_unavailable_member(missing));
             for mutable in [false, true] {
                 assert!(!decls.has_unavailable_reference_member(missing, mutable));
             }
         }
         let base = names.item("app", "Base");
-        assert!(declares_assoc_function(
-            names.syms,
-            |d| lookup.item(d),
-            base
-        ));
+        assert!(declares_assoc_function(|d| lookup.item(d), base));
         assert!(decls.has_unavailable_member(base));
         for mutable in [false, true] {
             assert!(decls.has_unavailable_reference_member(base, mutable));

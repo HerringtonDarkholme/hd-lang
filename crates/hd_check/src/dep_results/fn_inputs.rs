@@ -209,8 +209,7 @@ impl Ck<'_, '_> {
         };
         let rec = sig.fn_lifetimes.get(sig.params.len());
         let rec = rec.map_or(&[][..], Vec::as_slice);
-        let is_self = |s| self.cx.names.text(s) == "self";
-        let outs = DepSig::new(ls, &sig.params, is_self, sig.ret, &sig.lifetimes).outs;
+        let outs = DepSig::new(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes).outs;
         let paths = self.fn_paths(ls, sig.ret);
         let returned = if paths.is_empty() {
             Vec::new()
@@ -424,7 +423,7 @@ impl Ck<'_, '_> {
         else {
             return out.push(None);
         };
-        let dep = self.call_dep(ls, sig);
+        let dep = Self::call_dep(ls, sig);
         for (p, (pt, ids)) in dep.params.iter().enumerate() {
             let Some(a) = source_arg(b, c as usize, p) else {
                 continue;

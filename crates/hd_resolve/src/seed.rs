@@ -272,7 +272,8 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                     (sym(names, "args"), input),
                 ],
                 output,
-            );
+            )
+            .with_receiver();
             sig.row = row;
             let method = names.member(tr, PathKind::Member, "call");
             item(
@@ -375,6 +376,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 params.push((sym(names, "p"), pool.reference(p, true, false)));
                 let ok = if ret_self { self_ty } else { Ty::VOID };
                 let mut sig = FnSig::simple(g, params, result(ok, err));
+                sig.receiver = has_receiver;
                 if has_receiver {
                     // `&'s self`, then the walker's own `&mut`.
                     sig.lifetimes = vec![1, 0];

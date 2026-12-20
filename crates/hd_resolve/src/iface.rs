@@ -492,6 +492,9 @@ pub struct FnSig {
     pub suspends: bool,
     /// The last parameter collects the rest of the arguments (`xs...: T`).
     pub variadic: bool,
+    /// The first parameter is the method's receiver, written `self`
+    /// (`fn.method.receiver-forms`).
+    pub receiver: bool,
     /// The receiver is written `mut self`: the method's own changeable
     /// copy of a receiver of type `Self` (`fn.method.mut-self-value`).
     pub mut_self: bool,
@@ -576,6 +579,15 @@ impl FnSig {
         self.has_own_params() || !self.wheres.is_empty()
     }
 
+    /// This signature with its first parameter the receiver.
+    #[must_use]
+    pub fn with_receiver(self) -> Self {
+        Self {
+            receiver: true,
+            ..self
+        }
+    }
+
     #[must_use]
     pub fn simple(generics: Vec<Generic>, params: Vec<(Symbol, Ty)>, ret: Ty) -> Self {
         let n = params.len();
@@ -587,6 +599,7 @@ impl FnSig {
             row: RowId::EMPTY,
             suspends: false,
             variadic: false,
+            receiver: false,
             mut_self: false,
             lifetimes: Vec::new(),
             fn_lifetimes: Vec::new(),
@@ -1760,7 +1773,6 @@ pub struct LookupDecls<'a> {
 /// (`trait.dyn.member.assoc-function`). `item` reads a declaration.
 #[must_use]
 pub fn declares_assoc_function<'i>(
-    syms: &ShardedInterner,
     item: impl Fn(DefId) -> Option<&'i Item>,
     trait_: DefId,
 ) -> bool {
@@ -1771,7 +1783,7 @@ pub fn declares_assoc_function<'i>(
         matches!(
             item(*m).map(|i| &i.data),
             Some(ItemData::Method { sig, .. })
-                if sig.params.first().is_none_or(|p| syms.resolve(p.0) != "self")
+                if !sig.receiver
         )
     })
 }
@@ -1796,7 +1808,7 @@ impl Declarations for LookupDecls<'_> {
     }
     fn has_unavailable_member(&self, trait_: DefId) -> bool {
         // A reference receiver is available (`trait.dyn.member.other-with-opaque`).
-        declares_assoc_function(self.syms, |d| self.lookup.item(d), trait_)
+        declares_assoc_function(|d| self.lookup.item(d), trait_)
     }
     fn has_unavailable_reference_member(&self, trait_: DefId, mutable: bool) -> bool {
         let Some(ItemData::Trait(t)) = self.lookup.item(trait_).map(|i| &i.data) else {
@@ -1810,9 +1822,8 @@ impl Declarations for LookupDecls<'_> {
                 // A required by-value `self` member has no body to run at
                 // the reference, whose object cannot move out
                 // (`trait.dyn.ref.by-value-self`).
-                self.pool.has_opaque(sig.ret) || (required && sig.needs_static_call()) || sig.params.first().is_none_or(|&(name, ty)| {
-                    self.syms.resolve(name) != "self"
-                        || matches!(self.pool.get(ty), TyData::Ref { mutable: true, .. } if !mutable)
+                self.pool.has_opaque(sig.ret) || (required && sig.needs_static_call()) || !sig.receiver || sig.params.first().is_none_or(|&(_, ty)| {
+                    matches!(self.pool.get(ty), TyData::Ref { mutable: true, .. } if !mutable)
                         || (required && !matches!(self.pool.get(ty), TyData::Ref { .. }))
                 })
             })
@@ -2148,7 +2159,8 @@ fn put_sig(w: &mut Writer, t: &mut TableWriter<'_>, s: &FnSig) -> StageResult<()
     w.u8(u8::from(s.suspends)
         | (u8::from(s.variadic) << 1)
         | (u8::from(s.mut_self) << 2)
-        | (u8::from(!s.spans.is_empty()) << 3));
+        | (u8::from(!s.spans.is_empty()) << 3)
+        | (u8::from(s.receiver) << 4));
     w.len_of(&s.lifetimes);
     for l in &s.lifetimes {
         w.u32(u32::from(*l));
@@ -2243,6 +2255,7 @@ fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
         row,
         suspends: flags & 1 != 0,
         variadic: flags & 2 != 0,
+        receiver: flags & 16 != 0,
         mut_self: flags & 4 != 0,
         lifetimes,
         fn_lifetimes,

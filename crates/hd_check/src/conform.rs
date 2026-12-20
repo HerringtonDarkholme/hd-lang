@@ -133,7 +133,7 @@ pub fn omitted_trait_methods(names: &Names<'_>, lookup: &Lookup<'_>, imp: DefId)
                         has_body: false,
                         sig,
                         ..
-                    }) if !delegated || sig.params.first().is_none_or(|p| names.text(p.0) != "self")
+                    }) if !delegated || !sig.receiver
                 )
         })
         .map(|(name, _)| names.text(*name).to_owned())
