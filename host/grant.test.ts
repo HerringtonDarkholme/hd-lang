@@ -52,6 +52,12 @@ test("a host matches ignoring ASCII case only, as the Rust host does", () => {
   assert.equal(grant.coversHost("Net", "\u212Aiwi.example", 80), true);
   assert.equal(grant.coversHost("Net", "fig.example", 80), true);
   assert.equal(grant.coversHostName("Net", "FIG.EXAMPLE"), true);
+  // A wildcard's ending compares the same way.
+  const wild = createGrant({ Net: ["*.Example.com", "*.\u212Aiwi"] });
+  assert.equal(wild.coversHost("Net", "one.EXAMPLE.com", 80), true);
+  assert.equal(wild.coversHostName("Net", "a.b.example.COM"), true);
+  assert.equal(wild.coversHostName("Net", "EXAMPLE.com"), false);
+  assert.equal(wild.coversHostName("Net", "one.kiwi"), false);
 });
 
 // #1901: an unrestricted grant or a total deny answers without resolving

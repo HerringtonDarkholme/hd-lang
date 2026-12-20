@@ -1,9 +1,17 @@
 # cli.cap.scope.host.case: the entry's first letter is the Kelvin sign
 # (U+212A), which only Unicode folding turns into `k`, so it grants
 # nothing for kiwi.invalid on either engine, and the run never reaches DNS.
+# `*.INVALID` differs from the name's ending in ASCII case only, so it
+# grants both calls; the .invalid name then fails to resolve.
 run: hd run --engine node --cap Net=Kiwi.invalid
 stdout: connect not granted: kiwi.invalid:80
 stdout: lookup not granted: kiwi.invalid
 run: hd run --engine wasmtime --cap Net=Kiwi.invalid
 stdout: connect not granted: kiwi.invalid:80
 stdout: lookup not granted: kiwi.invalid
+run: hd run --engine node --cap Net=*.INVALID
+stdout: connect granted
+stdout: lookup granted
+run: hd run --engine wasmtime --cap Net=*.INVALID
+stdout: connect granted
+stdout: lookup granted

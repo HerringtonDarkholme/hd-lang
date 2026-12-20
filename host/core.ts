@@ -374,7 +374,7 @@ function splitHost(entry: string): [string, EntryPort] {
 // `*.example.com` a name ending in it.
 const hostMatches = (offered: string, host: string): boolean =>
   offered.startsWith("*.")
-    ? host.endsWith(offered.slice(1)) && host.length > offered.length - 1
+    ? asciiLower(host).endsWith(asciiLower(offered.slice(1))) && host.length > offered.length - 1
     : asciiLower(offered) === asciiLower(host);
 
 // `host:port`, with an IPv6 host in brackets, as Rust's `SocketAddr` prints it.
