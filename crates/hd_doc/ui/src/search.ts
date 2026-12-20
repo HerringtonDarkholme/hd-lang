@@ -1,0 +1,187 @@
+// Global API search (HD_DOC.md I3). The header button opens a dialog over
+// the symbol table. Results show name, kind and owning path; the selected
+// result shows the shared preview directly below it. Arrow keys move the
+// selection, Enter opens it, Escape closes and returns focus.
+
+import { groupOf, resolve, symbols, type Sym } from "./data.ts";
+import { closePreview, previewCard } from "./preview.ts";
+import { matches, parseQuery, type Candidate } from "./query.ts";
+
+const LIMIT = 60;
+
+let dialog: HTMLDialogElement | undefined;
+let returnFocus: Element | null = null;
+
+function candidate(key: string, sym: Sym): Candidate {
+  const name = sym.q.split(".").at(-1) ?? sym.q;
+  return {
+    name,
+    qualified: key.startsWith("impl#") ? sym.q : sym.q,
+    sig: sym.t,
+    self: sym.o,
+    impl: sym.b,
+  };
+}
+
+/** Exact names first, then prefixes, then the rest; source order within each. */
+function rank(text: string, sym: Sym): number {
+  const name = (sym.q.split(".").at(-1) ?? "").toLowerCase();
+  const last = text.split(".").at(-1) ?? text;
+  if (name === last) {
+    return 0;
+  }
+  return name.startsWith(last) ? 1 : 2;
+}
+
+function build(): HTMLDialogElement {
+  const box = document.createElement("dialog");
+  box.id = "search";
+  box.setAttribute("aria-label", "Search the API");
+  const row = document.createElement("div");
+  row.className = "bar";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.placeholder = "Search declarations and methods";
+  input.setAttribute("aria-label", "API search");
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-controls", "results");
+  input.setAttribute("aria-expanded", "true");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "Esc";
+  close.addEventListener("click", () => box.close());
+  row.append(input, close);
+  const list = document.createElement("div");
+  list.id = "results";
+  list.setAttribute("role", "listbox");
+  const foot = document.createElement("footer");
+  foot.textContent = "↑ ↓ Navigate · Enter Open · Esc Close";
+  box.append(row, list, foot);
+
+  let shown: Sym[] = [];
+  let selected = 0;
+  const select = (i: number, scroll: boolean): void => {
+    const hits = list.querySelectorAll<HTMLElement>(".hit");
+    if (!hits[i]) {
+      return;
+    }
+    selected = i;
+    hits.forEach((hit, j) => hit.setAttribute("aria-selected", String(i === j)));
+    list.querySelector(".peek")?.remove();
+    const peek = document.createElement("div");
+    peek.className = "peek";
+    peek.append(previewCard(shown[i]!, false));
+    hits[i]!.after(peek);
+    input.setAttribute("aria-activedescendant", hits[i]!.id);
+    if (scroll) {
+      peek.scrollIntoView({ block: "nearest" });
+      hits[i]!.scrollIntoView({ block: "nearest" });
+    }
+  };
+  const run = async (): Promise<void> => {
+    const table = await symbols();
+    const text = input.value.trim();
+    const query = parseQuery(text);
+    list.replaceChildren();
+    if (query.kind === "empty") {
+      shown = [];
+      return;
+    }
+    const lower = text.toLowerCase();
+    shown = Object.entries(table)
+      .filter(([key, sym]) => matches(query, candidate(key, sym)))
+      .map(([, sym]) => sym)
+      .sort((left, right) => (query.kind === "name" ? rank(lower, left) - rank(lower, right) : 0))
+      .slice(0, LIMIT);
+    if (!shown.length) {
+      const none = document.createElement("p");
+      none.className = "none";
+      none.textContent = "No matching declarations.";
+      list.append(none);
+      return;
+    }
+    shown.forEach((sym, i) => {
+      const hit = document.createElement(sym.u ? "a" : "div");
+      hit.className = "hit";
+      hit.id = `result-${i}`;
+      hit.setAttribute("role", "option");
+      if (hit instanceof HTMLAnchorElement && sym.u) {
+        hit.href = resolve(sym.u);
+      }
+      const name = document.createElement("span");
+      name.textContent = sym.b && sym.k === "implementation" ? sym.b : sym.q;
+      const kind = document.createElement("small");
+      kind.textContent = groupOf(sym);
+      hit.append(name, kind);
+      list.append(hit);
+    });
+    list.scrollTop = 0;
+    select(0, false);
+  };
+  input.addEventListener("input", () => void run());
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing) {
+      return;
+    }
+    // A search field clears itself on Escape and keeps the dialog open; here
+    // Escape always closes.
+    if (event.key === "Escape") {
+      event.preventDefault();
+      box.close();
+      return;
+    }
+    if (!shown.length) {
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      select((selected + (event.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length, true);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      list.querySelectorAll<HTMLElement>(".hit")[selected]?.click();
+    }
+  });
+  list.addEventListener("pointermove", (event) => {
+    const hit = (event.target as Element).closest<HTMLElement>(".hit");
+    const i = hit ? Number(hit.id.slice("result-".length)) : -1;
+    if (i >= 0 && i !== selected) {
+      select(i, false);
+    }
+  });
+  list.addEventListener("click", (event) => {
+    if ((event.target as Element).closest("a.hit")) {
+      box.close();
+    }
+  });
+  box.addEventListener("close", () => {
+    (returnFocus as HTMLElement | null)?.focus?.();
+    returnFocus = null;
+  });
+  document.body.append(box);
+  return box;
+}
+
+export function openSearch(): void {
+  closePreview();
+  returnFocus = document.activeElement;
+  dialog ??= build();
+  const input = dialog.querySelector("input")!;
+  dialog.showModal();
+  input.select();
+  void symbols();
+}
+
+/** The header's search button, before the other header tools. */
+export function initSearch(tools: HTMLElement): void {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "search";
+  button.setAttribute("aria-label", "Search API");
+  button.setAttribute("aria-keyshortcuts", "/");
+  button.innerHTML =
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M17 10a7 7 0 1 0-14 0 7 7 0 1 0 14 0M15 15l6 6"/></svg><span>Search API</span><kbd>/</kbd>';
+  button.addEventListener("click", openSearch);
+  tools.before(button);
+}

@@ -1,0 +1,177 @@
+// Sticky controls and outline tracking (HD_DOC.md I6). The method toolbar
+// hides on a downward scroll and returns on an upward one, and never while
+// it holds focus. The rail marks the method being read, opens its group and
+// closes the group it opened before, leaving groups the reader toggled
+// alone. A deep link opens a collapsed impl block and lands below the
+// visible sticky stack.
+
+const root = document.documentElement;
+// A scroll the page makes itself (a jump, `j`, `k`) is not reading, so it
+// leaves the toolbar where it is.
+let quietUntil = 0;
+
+function headerBottom(): number {
+  return document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+}
+
+/**
+ * The height of the sticky stack above `target` once it is scrolled to the
+ * top: the header, the method toolbar when the target follows it, and the
+ * impl heading when the target is a method in an impl block. Measured from
+ * sizes, not positions, so it does not depend on what is stuck right now.
+ */
+function stackHeight(target: Element): number {
+  let height = document.querySelector("header")?.getBoundingClientRect().height ?? 0;
+  const bar = document.querySelector<HTMLElement>("#toolbar");
+  if (bar && bar.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING) {
+    height += bar.offsetHeight;
+  }
+  const head = target.closest(".implBlock")?.querySelector<HTMLElement>(":scope > .grouphead");
+  if (head && target.tagName === "ARTICLE") {
+    height += head.offsetHeight;
+  }
+  return height;
+}
+
+/** Scrolls `id` into view below the sticky stack, opening what hides it. */
+export function reveal(id: string): void {
+  const target = document.getElementById(id);
+  if (!target) {
+    return;
+  }
+  for (
+    let details = target.closest("details");
+    details;
+    details = details.parentElement?.closest("details") ?? null
+  ) {
+    details.open = true;
+  }
+  document.querySelector("#toolbar")?.classList.remove("away");
+  quietUntil = performance.now() + 150;
+  scrollTo({ top: scrollY + target.getBoundingClientRect().top - stackHeight(target) - 8 });
+}
+
+export function visibleMethods(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>("#bodyMethods article")].filter(
+    (article) => article.offsetHeight > 0,
+  );
+}
+
+let current: HTMLElement | undefined;
+
+/** The method being read: the last one whose top has passed the stack. */
+export function currentMethod(): HTMLElement | undefined {
+  return current;
+}
+
+function initToolbar(): void {
+  const bar = document.querySelector<HTMLElement>("#toolbar");
+  if (!bar) {
+    return;
+  }
+  let last = scrollY;
+  addEventListener(
+    "scroll",
+    () => {
+      const dy = scrollY - last;
+      if (Math.abs(dy) <= 3) {
+        return;
+      }
+      last = scrollY;
+      if (performance.now() < quietUntil) {
+        return;
+      }
+      if (bar.contains(document.activeElement)) {
+        bar.classList.remove("away");
+        return;
+      }
+      const stuck = bar.getBoundingClientRect().top <= headerBottom() + 1;
+      // A long jump (a link, a search result) is not reading: keep the row.
+      bar.classList.toggle("away", dy > 0 && dy < 125 && stuck);
+    },
+    { passive: true },
+  );
+  bar.addEventListener("focusin", () => bar.classList.remove("away"));
+}
+
+function initTracking(): void {
+  const rail = document.querySelector<HTMLElement>(".rail");
+  const body = document.querySelector<HTMLElement>("#bodyMethods");
+  if (!rail || !body) {
+    return;
+  }
+  // Groups the script may open and close; a reader's toggle takes one out.
+  for (const details of rail.querySelectorAll("details")) {
+    details.dataset.auto = "";
+    details.querySelector("summary")?.addEventListener("click", () => delete details.dataset.auto);
+  }
+  let link: HTMLAnchorElement | null = null;
+  let opened: HTMLDetailsElement | null = null;
+  const markSection = (line: number): void => {
+    const sections = [...body.querySelectorAll<HTMLElement>(".methodgroup:not([hidden])")];
+    const section =
+      sections.findLast((each) => each.getBoundingClientRect().top < line) ?? sections[0];
+    for (const jump of document.querySelectorAll<HTMLAnchorElement>("#jumps a")) {
+      jump.classList.toggle("here", jump.hash === `#${section?.id}`);
+    }
+  };
+  const update = (): void => {
+    const line = headerBottom() + 140;
+    markSection(line);
+    current = visibleMethods().findLast((article) => article.getBoundingClientRect().top <= line);
+    const next = current
+      ? rail.querySelector<HTMLAnchorElement>(`a[href="#${CSS.escape(current.id)}"]`)
+      : null;
+    if (next === link) {
+      return;
+    }
+    link?.classList.remove("current");
+    link = next;
+    if (!link) {
+      return;
+    }
+    link.classList.add("current");
+    const group = link.closest("details");
+    if (opened && opened !== group && "auto" in opened.dataset) {
+      opened.open = false;
+    }
+    if (group && !group.open && "auto" in group.dataset) {
+      group.open = true;
+      opened = group;
+    }
+    const top = link.offsetTop - rail.offsetTop;
+    if (top < rail.scrollTop || top > rail.scrollTop + rail.clientHeight - 32) {
+      rail.scrollTop = Math.max(0, top - 120);
+    }
+  };
+  let frame = 0;
+  addEventListener(
+    "scroll",
+    () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    },
+    { passive: true },
+  );
+  update();
+}
+
+export function initOutline(): void {
+  initToolbar();
+  initTracking();
+  if (location.hash.length > 1) {
+    requestAnimationFrame(() => reveal(decodeURIComponent(location.hash.slice(1))));
+  }
+  addEventListener("hashchange", () => reveal(decodeURIComponent(location.hash.slice(1))));
+  // Following the link already in the address bar fires no hashchange.
+  document.addEventListener("click", (event) => {
+    const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href^='#']");
+    if (link && link.hash && link.hash === location.hash) {
+      event.preventDefault();
+      reveal(decodeURIComponent(link.hash.slice(1)));
+    }
+  });
+  root.classList.add("js");
+}

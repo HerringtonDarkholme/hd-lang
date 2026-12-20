@@ -1,0 +1,208 @@
+// The one preview component (HD_DOC.md I1). Linked symbols, index rows, rail
+// entries, generic parameters and search results all render through
+// `previewCard`. The floating panel opens after a 300 ms pointer dwell or on
+// keyboard focus, stays open while the pointer or focus moves into it, and
+// closes on Escape, scroll, focus departure or pointer exit. A link still
+// navigates on click; touch input gets no panel.
+
+import { clearLights, describeGeneric, lightUp } from "./bind.ts";
+import { fragment, groupOf, resolve, symbols, type Sym } from "./data.ts";
+
+const DWELL_MS = 300;
+const FOCUS_MS = 50;
+const GRACE_MS = 160;
+const TRIGGER = "[data-sym], [data-bind]";
+
+/** The preview body: name and kind, up to six lines of declaration, summary. */
+export function previewCard(sym: Sym, withOpenLink: boolean): HTMLElement {
+  const card = document.createElement("div");
+  card.className = "preview";
+  const bar = document.createElement("div");
+  bar.className = "bar";
+  const name = document.createElement("strong");
+  name.textContent = sym.q;
+  const kind = document.createElement("small");
+  kind.textContent = groupOf(sym);
+  bar.append(name, kind);
+  card.append(bar);
+  if (sym.d) {
+    const pre = document.createElement("pre");
+    const code = document.createElement("code");
+    code.append(fragment(sym.d));
+    pre.append(code);
+    card.append(pre);
+  }
+  if (sym.s) {
+    const summary = document.createElement("div");
+    summary.className = "summary";
+    summary.append(fragment(sym.s.startsWith("<p>") ? sym.s : `<p>${sym.s}</p>`));
+    card.append(summary);
+  }
+  if (withOpenLink && sym.u) {
+    const open = document.createElement("a");
+    open.className = "openDef";
+    open.href = resolve(sym.u);
+    open.textContent = "Open declaration →";
+    card.append(open);
+  }
+  return card;
+}
+
+let tip: HTMLElement | undefined;
+let anchor: HTMLElement | null = null;
+let openTimer: number | undefined;
+let closeTimer: number | undefined;
+
+function panel(): HTMLElement {
+  if (!tip) {
+    tip = document.createElement("div");
+    tip.id = "tip";
+    tip.setAttribute("role", "tooltip");
+    tip.hidden = true;
+    tip.addEventListener("pointerenter", () => clearTimeout(closeTimer));
+    tip.addEventListener("pointerleave", () => scheduleClose());
+    tip.addEventListener("focusout", (event) => {
+      if (!tip?.contains(event.relatedTarget as Node | null) && event.relatedTarget !== anchor) {
+        scheduleClose();
+      }
+    });
+    document.body.append(tip);
+  }
+  return tip;
+}
+
+export function closePreview(): boolean {
+  clearTimeout(openTimer);
+  clearTimeout(closeTimer);
+  clearLights();
+  const wasOpen = tip !== undefined && !tip.hidden;
+  if (tip) {
+    tip.hidden = true;
+    tip.replaceChildren();
+  }
+  anchor?.removeAttribute("aria-describedby");
+  anchor = null;
+  return wasOpen;
+}
+
+function scheduleClose(): void {
+  clearTimeout(closeTimer);
+  closeTimer = window.setTimeout(closePreview, GRACE_MS);
+}
+
+/** Below the trigger when it fits, else above; always inside the viewport. */
+function place(trigger: HTMLElement, box: HTMLElement): void {
+  const rect = trigger.getBoundingClientRect();
+  const height = box.offsetHeight;
+  const left = Math.max(10, Math.min(innerWidth - box.offsetWidth - 12, rect.left));
+  const below = rect.bottom + 7;
+  const top = below + height < innerHeight - 6 ? below : rect.top - height - 7;
+  box.style.left = `${Math.round(left)}px`;
+  box.style.top = `${Math.round(Math.max(6, top))}px`;
+}
+
+async function describe(trigger: HTMLElement): Promise<Sym | undefined> {
+  if (trigger.dataset.bind) {
+    lightUp(trigger);
+    // A local or lifetime has no facts beyond its occurrences: highlight only.
+    return describeGeneric(trigger);
+  }
+  return (await symbols())[trigger.dataset.sym ?? ""];
+}
+
+async function open(trigger: HTMLElement): Promise<void> {
+  const sym = await describe(trigger);
+  // A preview must add facts the trigger does not show (HD_DOC.md S5): a
+  // record with neither a declaration nor a summary would repeat the name.
+  if (!sym || !(sym.d || sym.s) || !trigger.isConnected || anchor !== trigger) {
+    return;
+  }
+  const box = panel();
+  box.replaceChildren(previewCard(sym, true));
+  box.hidden = false;
+  trigger.setAttribute("aria-describedby", box.id);
+  place(trigger, box);
+}
+
+function triggerOf(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Element) || tip?.contains(target) || target.closest(".preview")) {
+    return null;
+  }
+  return target.closest<HTMLElement>(TRIGGER);
+}
+
+function start(trigger: HTMLElement, delay: number): void {
+  if (trigger === anchor) {
+    clearTimeout(closeTimer);
+    return;
+  }
+  closePreview();
+  anchor = trigger;
+  openTimer = window.setTimeout(() => void open(trigger), delay);
+}
+
+export function initPreview(): void {
+  document.addEventListener("pointerover", (event) => {
+    const trigger = triggerOf(event.target);
+    if (trigger && event.pointerType !== "touch") {
+      start(trigger, DWELL_MS);
+    }
+  });
+  document.addEventListener("pointerout", (event) => {
+    const trigger = triggerOf(event.target);
+    if (
+      !trigger ||
+      trigger.contains(event.relatedTarget as Node | null) ||
+      tip?.contains(event.relatedTarget as Node | null)
+    ) {
+      return;
+    }
+    clearTimeout(openTimer);
+    scheduleClose();
+  });
+  document.addEventListener("focusin", (event) => {
+    const trigger = triggerOf(event.target);
+    if (trigger) {
+      start(trigger, FOCUS_MS);
+    }
+  });
+  document.addEventListener("focusout", (event) => {
+    const trigger = triggerOf(event.target);
+    if (trigger && !tip?.contains(event.relatedTarget as Node | null)) {
+      scheduleClose();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && tip && !tip.hidden) {
+      event.preventDefault();
+      const back = anchor;
+      closePreview();
+      back?.focus({ preventScroll: true });
+    } else if (
+      event.key === "Tab" &&
+      !event.shiftKey &&
+      anchor &&
+      anchor === document.activeElement &&
+      tip &&
+      !tip.hidden
+    ) {
+      const link = tip.querySelector<HTMLAnchorElement>("a[href]");
+      if (link) {
+        event.preventDefault();
+        link.focus();
+      }
+    }
+  });
+  // Scrolling moves the trigger away from an open panel, so it closes. A
+  // pending open survives: focusing an off-screen token scrolls it into view
+  // first. A pointer that leaves its trigger cancels through pointerout.
+  addEventListener(
+    "scroll",
+    () => {
+      if (tip && !tip.hidden) {
+        closePreview();
+      }
+    },
+    { passive: true },
+  );
+}
