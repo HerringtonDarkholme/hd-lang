@@ -1089,6 +1089,28 @@ impl Parser<'_> {
             match kind {
                 TokenKind::Dot => {
                     match self.nth(1) {
+                        // cli.lsp.documents: a member name missing at
+                        // the end of a logical line or before a closer, as a
+                        // line being typed leaves it (`p.`). The error is
+                        // reported, the dot stands alone, and the receiver
+                        // stays the whole expression.
+                        next if next.is_none_or(|k| {
+                            matches!(
+                                k,
+                                TokenKind::RParen
+                                    | TokenKind::RBracket
+                                    | TokenKind::RBrace
+                                    | TokenKind::Comma
+                            )
+                        }) || (self.nth_line_first(1) && self.cur.line_ends_after()) =>
+                        {
+                            let at = self.pos() + 1;
+                            let errored = self.item_errored;
+                            self.expected_name_at("a member name after '.'", at);
+                            self.item_errored = errored;
+                            self.item_whole = true;
+                            self.bump();
+                        }
                         Some(TokenKind::Ident | TokenKind::RawIdent) => {
                             let marker = self.precede(lhs);
                             self.bump();

@@ -36,10 +36,12 @@ pub struct Parse {
     /// ([`broken_items`]). Empty, with no work done, for a clean
     /// parse.
     pub broken: Vec<NodeIdx>,
-    /// The broken items whose only diagnostics are delimiters the lexer
-    /// found unclosed, each closed where its scope ends: their trees are
-    /// whole, so an analysis that reports nothing may check them.
-    pub unclosed: Vec<NodeIdx>,
+    /// The broken items whose trees are whole (`cli.lsp.documents`):
+    /// their only diagnostics are delimiters the lexer found unclosed,
+    /// each closed where its scope ends, and member names missing after a
+    /// `.`, which leave the receiver whole. An analysis that reports
+    /// nothing may check them.
+    pub whole: Vec<NodeIdx>,
     /// The parsed text's line index, built on the first
     /// [`Self::line_column`], so every position located in the file,
     /// from any thread, shares one pass over its bytes.
@@ -194,11 +196,11 @@ pub fn parse_lexed(source: &[u8], lexed: Lexed) -> Parse {
         .map(|d| d.primary.lo)
         .collect();
     unclosed_at.sort_stable();
-    let (broken, unclosed) = broken_items(
+    let (broken, whole) = broken_items(
         &tree,
         &lexed.tokens,
         &placed,
-        &parser.errored_items,
+        (&parser.errored_items, &parser.whole_items),
         &unclosed_at,
     );
     Parse {
@@ -207,7 +209,7 @@ pub fn parse_lexed(source: &[u8], lexed: Lexed) -> Parse {
         diagnostics,
         items,
         broken,
-        unclosed,
+        whole,
         lines: std::sync::OnceLock::new(),
         use_at: std::sync::OnceLock::new(),
     }
@@ -322,6 +324,11 @@ pub(crate) struct Parser<'t> {
     /// at a token past its end: a name missing before the next item's
     /// keyword is reported at that keyword.
     item_errored: bool,
+    /// The current top-level item raised an error whose recovery left its
+    /// tree whole (`cli.lsp.documents`).
+    pub(crate) item_whole: bool,
+    /// The first token of each item that raised only such errors.
+    whole_items: Vec<u32>,
     /// The first token of each top-level item that raised an error.
     errored_items: Vec<u32>,
     /// Alongside `errors`: whether a top-level item raised it.
@@ -387,6 +394,8 @@ impl<'t> Parser<'t> {
             stmt_errored: false,
             in_item: false,
             item_errored: false,
+            item_whole: false,
+            whole_items: Vec::new(),
             errored_items: Vec::new(),
             raised_in_item: Vec::new(),
             suite_closed: false,
@@ -1244,10 +1253,10 @@ fn broken_items(
     tree: &GreenTree,
     tokens: &TokenBuf,
     placed: &[u32],
-    errored: &[u32],
+    (errored, whole): (&[u32], &[u32]),
     unclosed_at: &[u32],
 ) -> (Vec<NodeIdx>, Vec<NodeIdx>) {
-    if placed.is_empty() && errored.is_empty() {
+    if placed.is_empty() && errored.is_empty() && whole.is_empty() {
         return (Vec::new(), Vec::new());
     }
     let starts: Vec<(NodeIdx, u32, u32)> = tree
@@ -1262,22 +1271,23 @@ fn broken_items(
         })
         .collect();
     let mut out = Vec::new();
-    let mut unclosed = Vec::new();
+    let mut kept = Vec::new();
     for (i, &(node, first, lo)) in starts.iter().enumerate() {
         let hi = starts.get(i + 1).map_or(u32::MAX, |&(_, _, next)| next);
         let at = placed.partition_point(|&p| p < lo);
         let held = &placed[at..at + placed[at..].partition_point(|&p| p < hi)];
         let errored = errored.binary_search(&first).is_ok();
+        let whole = whole.binary_search(&first).is_ok();
         // Junk a line's recovery skipped is never an item to check.
         let junk = tree.node(node).kind() == SyntaxKind::Error;
-        if errored || !held.is_empty() || junk {
+        if errored || whole || !held.is_empty() || junk {
             out.push(node);
             if !errored && !junk && held.iter().all(|p| unclosed_at.binary_search(p).is_ok()) {
-                unclosed.push(node);
+                kept.push(node);
             }
         }
     }
-    (out, unclosed)
+    (out, kept)
 }
 
 fn build_item_index(tree: &GreenTree) -> Vec<NodeIdx> {

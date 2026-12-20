@@ -1,0 +1,6 @@
+
+## Half typed.
+fn typing(line: string):
+    let bad: i64 = "s"
+    let pieces = line.split(",")
+    println(line.

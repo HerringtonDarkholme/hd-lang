@@ -97,11 +97,6 @@ there are no code actions.
   name is being written at the offset, `analysis::complete` inserts a
   placeholder name there, so `p.` parses as a field access and `foo(`
   as a call, as tsserver and rust-analyzer complete on a recovered tree.
-  A delimiter still open (`f(p.` with no `)`) closes where its scope
-  ends, at the end of the input or the next item, and its item, which
-  `hd check` skips as broken, is checked in this run
-  (`Parse::unclosed`): the run reports nothing, and a module that does
-  not parse is never cached.
   The run checks the queried module again (its cached entry holds no
   types of expressions) with a probe on the receiver: the checker
   records the receiver's visible fields and methods when it types that
@@ -112,6 +107,16 @@ there are no code actions.
   that module's public items; after `.` on a value, the probe's members;
   in a `use` path, the module paths of the packages and std; elsewhere,
   the module's scope and the bindings whose block holds the offset.
+- **A line being typed.** Every query run checks the queried module's
+  items whose parse errors left a whole tree (`Parse::whole`), which
+  `hd check` skips as broken: a delimiter still open (`f(p.` with no
+  `)`) closes where its scope ends, at the end of the input or the next
+  item, and a `.` with no member name at the end of a logical line or
+  before a closer stands alone, so `p.` reads as `p`. rust-analyzer's
+  parser likewise keeps the receiver of a field access with a missing
+  name. The run reports nothing, and a module that does not parse is
+  never cached. Cost: none for a module that parses; the parser copies
+  its layout cursor once per `.` whose next token starts a line.
 - **Handler.** A pure function over what the run found and the texts.
 - **Response.** Protocol types from `ls_types`, which a transport
   serializes.

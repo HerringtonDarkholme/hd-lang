@@ -1,0 +1,9 @@
+struct P:
+    x: i64
+
+fn helper() -> i64:
+    1
+
+fn typing(p: P, line: string):
+    let n = helper()
+    let pieces = line.split(",")

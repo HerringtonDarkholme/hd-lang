@@ -5124,14 +5124,15 @@ impl Run<'_> {
                 .unwrap_or_else(|| hd_syntax::lex(text.as_bytes()));
             let mut p = parse_lexed(text.as_bytes(), lexed);
             p.tokens.intern_symbols(&self.texts[m], &self.syms);
-            // A completion reads the queried module as written: an item
-            // broken only by a delimiter left open, whose tree is whole,
-            // is checked for it (`grammar.recovery.unclosed`). The run
+            // A query reads the queried module as written, a line half
+            // typed included: an item whose parse errors left its tree
+            // whole (a delimiter left open, a member name missing after a
+            // `.`) is checked for it (`cli.lsp.documents`). The run
             // reports nothing, and a module that does not parse is never
             // cached, so a check never sees the item.
-            if self.probing(m) && !p.unclosed.is_empty() {
-                let unclosed = std::mem::take(&mut p.unclosed);
-                p.broken.retain(|n| !unclosed.contains(n));
+            if self.queried(m) && !p.whole.is_empty() {
+                let whole = std::mem::take(&mut p.whole);
+                p.broken.retain(|n| !whole.contains(n));
             }
             {
                 let mut c = lock(&self.counters);
