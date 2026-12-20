@@ -1,0 +1,11 @@
+use std.net.{Net, connect, lookup}
+
+pub fn main!() -> void $ Console + Net:
+    match connect!("kiwi.invalid", 80):
+        .Ok(_) => println("connected")
+        .Err(.NotGranted(address)) => println("connect not granted: ${address}")
+        .Err(error) => println("connect failed: ${error}")
+    match lookup!("kiwi.invalid"):
+        .Ok(_) => println("lookup granted")
+        .Err(.NotGranted(host)) => println("lookup not granted: ${host}")
+        .Err(error) => println("lookup failed: ${error}")

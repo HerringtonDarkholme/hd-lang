@@ -43,6 +43,17 @@ test("an entry with a malformed port covers nothing, not every port", () => {
   assert.equal(grant.coversHostName("Net", "db"), true);
 });
 
+// cli.cap.scope.host.case: the same table as hd_run's
+// `a_host_matches_ignoring_ascii_case_only`.
+test("a host matches ignoring ASCII case only, as the Rust host does", () => {
+  const grant = createGrant({ Net: ["\u212Aiwi.example", "Fig.Example"] });
+  assert.equal(grant.coversHost("Net", "kiwi.example", 80), false);
+  assert.equal(grant.coversHostName("Net", "kiwi.example"), false);
+  assert.equal(grant.coversHost("Net", "\u212Aiwi.example", 80), true);
+  assert.equal(grant.coversHost("Net", "fig.example", 80), true);
+  assert.equal(grant.coversHostName("Net", "FIG.EXAMPLE"), true);
+});
+
 // #1901: an unrestricted grant or a total deny answers without resolving
 // the path; a scoped grant resolves it once, however many names it has.
 test("coversPath resolves a path only under a scoped grant, once per call", () => {

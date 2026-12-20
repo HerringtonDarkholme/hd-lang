@@ -538,13 +538,14 @@ Sys = ["os", "arch"]
 6. r[cli.cap.scope.rename] `rename!` needs an `FsWrite` entry that covers each of its two paths.
 7. r[cli.cap.scope.host] An `Http` entry covers a request whose URL host matches the entry's host, and whose port equals the entry's port when the entry gives one.
 8. r[cli.cap.scope.host.forms] An entry's host is a name, an IPv4 address, or a bracketed IPv6 address. The entry `*.example.com` matches every name that ends in `.example.com`.
-9. r[cli.cap.scope.host.port] An `Http`, `Net` or `HttpServer` entry's port is decimal digits that name a port from 0 to 65535. An entry with other text after the host's colon, as `db:99999` or `db:+80`, covers nothing.
-10. r[cli.cap.scope.redirect] `hd` checks each redirect target of an `Http` request as a new request.
-11. r[cli.cap.scope.net] A `Net` entry covers the address of a connect, listen, bind, or send by the host match of an `Http` entry. An entry without a port covers every port.
-12. r[cli.cap.scope.net.lookup] A `Net` entry covers a DNS lookup of a host that its host matches.
-13. r[cli.cap.scope.env] An `Env` entry covers the variable it names. An entry that ends in `*` covers every name that starts with the text before the `*`.
-14. r[cli.cap.scope.process] A `Process` entry covers a `run!` call whose `program` argument equals it, as written, before the host looks the program up.
-15. r[cli.cap.scope.sys-method-name] A `Sys` entry covers only the `Sys` method whose name matches that entry.
+9. r[cli.cap.scope.host.case] A name matches an entry's host when the two are equal once ASCII letters are lowercased. No other character changes case, so the Kelvin sign (U+212A) never matches `k`.
+10. r[cli.cap.scope.host.port] An `Http`, `Net` or `HttpServer` entry's port is decimal digits that name a port from 0 to 65535. An entry with other text after the host's colon, as `db:99999` or `db:+80`, covers nothing.
+11. r[cli.cap.scope.redirect] `hd` checks each redirect target of an `Http` request as a new request.
+12. r[cli.cap.scope.net] A `Net` entry covers the address of a connect, listen, bind, or send by the host match of an `Http` entry. An entry without a port covers every port.
+13. r[cli.cap.scope.net.lookup] A `Net` entry covers a DNS lookup of a host that its host matches.
+14. r[cli.cap.scope.env] An `Env` entry covers the variable it names. An entry that ends in `*` covers every name that starts with the text before the `*`.
+15. r[cli.cap.scope.process] A `Process` entry covers a `run!` call whose `program` argument equals it, as written, before the host looks the program up.
+16. r[cli.cap.scope.sys-method-name] A `Sys` entry covers only the `Sys` method whose name matches that entry.
 
 > **Note.** In an integration test, `run!` names an executable or a task
 > of the package ([`cli.test.process`](#r-cli.test.process)), so a
