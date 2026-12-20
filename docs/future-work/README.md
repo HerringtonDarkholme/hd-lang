@@ -16,6 +16,7 @@ action at a distance.
 Parked work is labelled `parked` on its own GitHub issue.
 
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
+- [API Documentation](HD_DOC.md): the owner's spec for `hd doc`, a static reference plus an interactive layer.
 
 Better native performance is a goal; its route (wasm2c and clang, or
 emitting C directly) is not chosen yet. Lowered TIR
