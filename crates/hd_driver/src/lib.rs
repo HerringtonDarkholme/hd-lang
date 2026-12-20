@@ -701,6 +701,9 @@ pub struct Output {
     /// declaration among them, each as an output file index and a byte
     /// span, in file and offset order.
     pub name_uses: Option<Vec<(usize, u32, u32)>>,
+    /// With an annotate [`Packages::query`], what each identifier of the
+    /// queried modules refers to ([`ide::Ask::Annotate`]).
+    pub annotations: Option<Vec<ide::Annotated>>,
     /// Readable TIR of the bodies a `Host::render_tir` named, by item path.
     pub tir_text: std::collections::BTreeMap<String, String>,
     /// The bodies a `Host::render_tir` named that collection read, after
@@ -4239,6 +4242,7 @@ fn run_output(
         reference: run.reference(),
         completion: run.completion(),
         name_uses: run.uses(),
+        annotations: run.annotations(),
         tir_text: std::mem::take(&mut *lock(&run.tir_text)),
         own_text: std::mem::take(&mut *lock(&run.own_text)),
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
@@ -4377,6 +4381,7 @@ fn stored_output(
         reference: None,
         completion: None,
         name_uses: None,
+        annotations: None,
         tir_text: std::collections::BTreeMap::new(),
         own_text: std::collections::BTreeMap::new(),
         fixture_notes: Vec::new(),

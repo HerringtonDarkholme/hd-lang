@@ -109,7 +109,10 @@ fn after_attributes(lines: &[&str], mut at: usize) -> usize {
 fn owner_name(line: &str) -> Option<String> {
     let t = line.trim();
     let t = t.strip_prefix("pub ").unwrap_or(t);
-    let after = if let Some(rest) = t.strip_prefix("impl ") {
+    let after = if let Some(rest) = t.strip_prefix("impl").filter(|r| r.starts_with([' ', '['])) {
+        // A generic block, `impl[T < Ord] List[T]:`, names its owner after
+        // its parameter list.
+        let rest = skip_brackets(rest).trim_start();
         let rest = rest.split(':').next().unwrap_or(rest);
         rest.rsplit(" for ").next().unwrap_or(rest).trim()
     } else {
@@ -122,6 +125,28 @@ fn owner_name(line: &str) -> Option<String> {
         .take_while(|c| c.is_alphanumeric() || *c == '_')
         .collect();
     (!name.is_empty()).then_some(name)
+}
+
+/// `text` past a leading bracketed list, `[...]` with nested brackets;
+/// `text` itself when it opens no list.
+fn skip_brackets(text: &str) -> &str {
+    if !text.starts_with('[') {
+        return text;
+    }
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &text[i + 1..];
+                }
+            }
+            _ => {}
+        }
+    }
+    ""
 }
 
 /// The `##` blocks of a file, in order.
@@ -459,6 +484,16 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
 #[cfg(test)]
 mod tests {
     use super::doc_tests;
+
+    #[test]
+    fn a_generic_impl_blocks_methods_are_doc_tests() {
+        let text = include_str!("doctest_generic_impl.hd");
+        let names: Vec<String> = doc_tests("src/pair.hd", text)
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, ["doc pair.Pair.swap[0]", "doc pair.Pair.show[0]"]);
+    }
 
     #[test]
     fn names_programs_and_lines() {

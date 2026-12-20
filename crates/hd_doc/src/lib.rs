@@ -10,6 +10,7 @@
 mod data;
 mod entry;
 mod exports;
+mod facts;
 #[macro_use]
 mod template;
 mod impls;
@@ -31,6 +32,7 @@ use impls::ImplHead;
 use items::{Item, Section};
 use links::{Links, Site};
 
+pub use facts::{Examples, Fact, Spot};
 pub use hd_resolve::Named;
 pub use links::BrokenLink;
 
@@ -103,6 +105,9 @@ pub struct Package<'a> {
     /// The same view of std's modules, whose includes are std's own
     /// (`cli.doc.include.std`).
     pub std_documentation: Option<&'a dyn Fn(&str) -> String>,
+    /// What checking the examples established, for the data files
+    /// (#3318); `None` leaves the examples without facts.
+    pub examples: Option<&'a Examples>,
 }
 
 /// One output file, by its path below the output directory.
@@ -569,7 +574,12 @@ fn module_page(
     let _ = writeln!(page.md, "# Module `{name}`\n");
     let (md, html) = cx.both(&with_examples(&module_doc));
     page.text(&md);
-    page.intro = markup::prose(&markup::nest_headings(&html, 1), "", &mut page.outline);
+    page.intro = markup::prose(
+        &markup::nest_headings(&html, 1),
+        "",
+        &mut page.outline,
+        cx.facts,
+    );
     // cost: bucket each declaration once in source order. The same
     // fixed list of kinds orders both page formats and the outline.
     let mut groups = HashMap::<_, Vec<_>>::default();
@@ -933,6 +943,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
             &markup::nest_headings(&with_examples(&doc), 1),
             "",
             &mut String::new(),
+            None,
         );
     }
     index.links_md(&entries);
@@ -986,7 +997,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
         })
         .collect();
     if let Some(l) = links {
-        files.extend(data::files(shown.into_inner(), l));
+        files.extend(data::files(shown.into_inner(), l, p.examples));
     }
     Rendered {
         files,
