@@ -7,7 +7,6 @@ The tasks require released hd v0.0.8. Release packaging uses its process environ
 From the repository root:
 
 ```sh
-bash scripts/hd-tools.sh lane-gate --plan origin/main...HEAD none
 bash scripts/hd-tools.sh check-spec
 bash scripts/hd-tools.sh diagnostic-codes --check
 bash scripts/hd-tools.sh gen-std-api [--check] [--hd /path/to/current-main/hd]
@@ -124,14 +123,6 @@ those with `expected.out`.
 Count-audit merges JSONL reports with exact u64 counts and rejects overflow.
 Equal totals sort by function, file, line and reason using hd byte order.
 Both are owner decisions.
-
-Lane-gate runs through `bash scripts/hd-tools.sh lane-gate STEP [CASES]`.
-`--plan [A..B] [CASES]` prints the selected commands without executing them.
-The planner reads Git changes and Cargo metadata once, then follows reverse
-workspace dependencies with an explicit stack. Execution stops at the first
-failed status or literal failure marker and records both streams in each step's
-log. `GATE_RANGE` sets the range (default `origin/main...HEAD`), and a
-non-empty `GATE_STAGES_DONE` marks the stage steps as already run.
 
 `check-spec` runs the specification checks in order. It reuses fixture text
 between inventory, header and tier checks, and shares the directory walker.
