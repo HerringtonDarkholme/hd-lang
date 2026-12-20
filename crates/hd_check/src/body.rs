@@ -7117,10 +7117,7 @@ impl Ck<'_, '_> {
         let Some((target, args)) = pool.adt(self_ty) else {
             return;
         };
-        // The built-in collections' variance is the language's, as in
-        // lowering.
-        let known = self.cx.names.known;
-        if target == known.list || target == known.map {
+        if self.cx.names.known.language_variance(target).is_some() {
             return;
         }
         let declared = self.declared_variances(target);
@@ -7128,18 +7125,7 @@ impl Ck<'_, '_> {
             return;
         }
         let global = self.cx.names.pool;
-        let var_of = |d: DefId| {
-            if d == known.list {
-                return vec![1];
-            }
-            if d == known.map {
-                return vec![0, 1];
-            }
-            self.cx
-                .lookup
-                .item(d)
-                .map_or_default(|i| i.generics.iter().map(|g| g.variance).collect())
-        };
+        let var_of = |d: DefId| self.declared_variances(d);
         let mut seen = vec![hd_resolve::variance::Seen::default(); generics.len()];
         for (a, v) in global.list_items(args).iter().copied().zip(&declared) {
             hd_resolve::variance::walk(global, a, *v, owner, &var_of, &mut seen);
