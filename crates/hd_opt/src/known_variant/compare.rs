@@ -199,7 +199,7 @@ impl Walk<'_> {
         // depends on it: a constant, a value or a fixed local depends on
         // none, a length behind a reference on memory alone.
         let nodes = &self.keys.nodes;
-        let entry = &self.tree.entry;
+        let entry = self.tree.nest.entries();
         let earliest = |depends: fn(&super::Node) -> bool| {
             [lo, hi]
                 .into_iter()
@@ -256,7 +256,7 @@ impl Walk<'_> {
         let mut cmp = std::mem::take(&mut self.cmp);
         for i in 0..b.len() {
             charge(1);
-            if self.tree.entry[i] == NONE {
+            if self.tree.nest.entries()[i] == NONE {
                 continue;
             }
             let row = u32_of(i);
@@ -286,8 +286,8 @@ impl Walk<'_> {
                 // the same kind, just before this one in preorder.
                 if let Some(l) = Ref(a).as_inst()
                     && b.tags[l.0 as usize] == b.tags[i]
-                    && self.tree.entry[l.0 as usize] != NONE
-                    && self.tree.exit[l.0 as usize] + 1 == self.tree.entry[i]
+                    && self.tree.nest.entries()[l.0 as usize] != NONE
+                    && self.tree.nest.exits()[l.0 as usize] + 1 == self.tree.nest.entries()[i]
                 {
                     cmp.chained.insert(row, l.0);
                 }
@@ -350,9 +350,9 @@ impl Walk<'_> {
             }
         }
         // Each chain's end, from its last operator back.
-        for &x in self.tree.order.iter().rev() {
+        for &x in self.tree.nest.preorder().iter().rev() {
             if matches!(b.tags[x as usize], Tag::And | Tag::Or) {
-                let own = self.tree.exit[x as usize];
+                let own = self.tree.nest.exits()[x as usize];
                 let end = cmp.ends.get(&x).copied().unwrap_or(own).max(own);
                 cmp.ends.insert(x, end);
                 if let Some(&l) = cmp.chained.get(&x) {
@@ -464,6 +464,6 @@ impl Walk<'_> {
             .ends
             .get(&x)
             .copied()
-            .unwrap_or(self.tree.exit[x as usize])
+            .unwrap_or(self.tree.nest.exits()[x as usize])
     }
 }

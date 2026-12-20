@@ -98,8 +98,8 @@
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_tir::ir::{
-    Body, Callee, Coercion, IntrinsicOp, NONE, Op, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref,
-    Tag, Topology, VecOp, Word, buckets, local_flags, ref_word, slots, u32_of,
+    Body, Callee, Coercion, IntrinsicOp, NONE, Nest, Op, Place, PlaceRoot, PrimOp, Proj, ReadMode,
+    Ref, Tag, Topology, VecOp, Word, local_flags, ref_word, slots, u32_of,
 };
 use hd_types::{Prim, Ty};
 
@@ -288,124 +288,33 @@ impl Keys {
     }
 }
 
-/// The block tree: a non-block's parent is the block that lists it, a
-/// block's the instruction that runs it ([`hd_tir::ir::Nest`]'s), with an
-/// instruction's blocks in the order of its operands, so a `match`'s
-/// decision comes before its arms.
+/// The block tree in operand order ([`Nest::in_operand_order`]), so a
+/// `match`'s decision comes before its arms, and the field stores that
+/// reach each read along it.
 struct Tree {
+    nest: Nest,
     fields: hd_tir::ir::FieldStores,
-    parent: Vec<u32>,
-    entry: Vec<u32>,
-    exit: Vec<u32>,
-    order: Vec<u32>,
 }
 
 impl Tree {
     fn new(b: &Body, topo: &Topology) -> Self {
-        let n = b.len();
-        let parent: Vec<u32> = (0..n)
-            .map(|i| match (b.tags[i], topo.is_root[i]) {
-                (Tag::Block, true) => NONE,
-                (Tag::Block, false) => topo.owner[i],
-                _ => topo.blk[i],
-            })
-            .collect();
-        // The blocks each instruction runs that its operands do not name
-        // (a cancel block, an exit chain's node), in index order.
-        let (owned_at, owned) = buckets(n, |i| {
-            if b.tags[i] == Tag::Block && !topo.is_root[i] {
-                topo.owner[i]
-            } else {
-                NONE
-            }
-        });
-        let mut kid_at = Vec::with_capacity(n + 1);
-        let mut kids = Vec::with_capacity(n);
-        let mut seen = vec![false; n];
-        for i in 0..n {
-            kid_at.push(u32_of(kids.len()));
-            if b.tags[i] == Tag::Block {
-                for &m in b.record(b.data[i][0]) {
-                    charge(1);
-                    if (m as usize) < n && parent[m as usize] == u32_of(i) {
-                        kids.push(m);
-                    }
-                }
-            } else {
-                slots(b, i, |_, x, w| {
-                    charge(1);
-                    if w == Word::Block
-                        && (x as usize) < n
-                        && parent[x as usize] == u32_of(i)
-                        && !seen[x as usize]
-                    {
-                        seen[x as usize] = true;
-                        kids.push(x);
-                    }
-                });
-            }
-            for &x in &owned[owned_at[i] as usize..owned_at[i + 1] as usize] {
-                if b.tags[i] != Tag::Block && seen[x as usize] {
-                    continue;
-                }
-                seen[x as usize] = true;
-                kids.push(x);
-            }
-        }
-        kid_at.push(u32_of(kids.len()));
-        let mut entry = vec![NONE; n];
-        let mut order = Vec::with_capacity(n);
-        let mut stack = Vec::new();
-        for root in (0..n).filter(|&i| topo.is_root[i]) {
-            stack.push(u32_of(root));
-            while let Some(x) = stack.pop() {
-                let x = x as usize;
-                if entry[x] != NONE {
-                    continue;
-                }
-                entry[x] = u32_of(order.len());
-                order.push(u32_of(x));
-                stack.extend(
-                    kids[kid_at[x] as usize..kid_at[x + 1] as usize]
-                        .iter()
-                        .rev(),
-                );
-            }
-        }
-        let mut size = vec![1u32; n];
-        for &x in order.iter().rev() {
-            let p = parent[x as usize] as usize;
-            if p < n && entry[p] != NONE {
-                size[p] += size[x as usize];
-            }
-        }
-        let exit = (0..n)
-            .map(|i| entry[i].saturating_add(size[i] - 1))
-            .collect();
-        Self {
-            fields: hd_tir::ir::FieldStores::with_preorder(b, topo, &entry),
-            parent,
-            entry,
-            exit,
-            order,
-        }
-    }
-
-    /// Whether instruction `j` is in `i`'s subtree.
-    fn holds(&self, i: u32, j: u32) -> bool {
-        let (e, p) = (self.entry[i as usize], self.entry[j as usize]);
-        e != NONE && p != NONE && e <= p && p <= self.exit[i as usize]
+        // cost: the nest's walk of each row and slot.
+        charge(b.len() + b.extra.len());
+        let nest = Nest::in_operand_order(b, topo);
+        let fields = hd_tir::ir::FieldStores::with_preorder(b, topo, nest.entries());
+        Self { nest, fields }
     }
 }
 
 /// Whether statement `d` runs before `j` on every path to it: a later
 /// statement of `d`'s block, or one inside it, holds `j`.
 fn dominates(b: &Body, tree: &Tree, d: u32, j: u32) -> bool {
-    let blk = tree.parent[d as usize];
+    let nest = &tree.nest;
+    let blk = nest.parents()[d as usize];
     (blk as usize) < b.len()
         && b.tags[blk as usize] == Tag::Block
-        && tree.holds(blk, j)
-        && tree.entry[j as usize] > tree.exit[d as usize]
+        && nest.holds(blk, j)
+        && nest.entry(j) > nest.exit(d)
 }
 
 /// What an instruction may change, as bits.
@@ -1080,8 +989,8 @@ impl<'a> Walk<'a> {
             };
         }
         // Children before parents: the kills of each subtree.
-        for &x in tree.order.iter().rev() {
-            let p = tree.parent[x as usize];
+        for &x in tree.nest.preorder().iter().rev() {
+            let p = tree.nest.parents()[x as usize];
             if (p as usize) < n {
                 self.inner_kill[p as usize] |= self.kill[x as usize] | self.inner_kill[x as usize];
             }
@@ -1122,7 +1031,7 @@ impl<'a> Walk<'a> {
         let tree = self.tree;
         let mut since = v;
         let earlier = |a: u32, c: u32| {
-            if tree.entry[c as usize] < tree.entry[a as usize] {
+            if tree.nest.entries()[c as usize] < tree.nest.entries()[a as usize] {
                 c
             } else {
                 a
@@ -1215,7 +1124,7 @@ impl<'a> Walk<'a> {
                     if store != NONE
                         && dominates(b, tree, store, reader)
                         && let Some(at) = Ref(w).as_inst()
-                        && tree.entry[at.0 as usize] != NONE
+                        && tree.nest.entries()[at.0 as usize] != NONE
                     {
                         since = earlier(since, at.0);
                         root = PlaceRoot::Value(Ref(w));
@@ -1236,7 +1145,7 @@ impl<'a> Walk<'a> {
             };
             node = self.keys.child(node, step);
         }
-        (tree.entry[since as usize] != NONE).then_some((node, since))
+        (tree.nest.entries()[since as usize] != NONE).then_some((node, since))
     }
 
     fn fresh(&mut self) -> u32 {
@@ -1386,8 +1295,8 @@ impl<'a> Walk<'a> {
     fn walk(&mut self) {
         let tree = self.tree;
         let b = self.b;
-        for k in 0..tree.order.len() {
-            let x = tree.order[k];
+        for k in 0..tree.nest.preorder().len() {
+            let x = tree.nest.preorder()[k];
             let p = u32_of(k);
             while self.frames.last().is_some_and(|f| f.exit < p) {
                 if let Some(f) = self.frames.pop() {
@@ -1399,7 +1308,7 @@ impl<'a> Walk<'a> {
             }
             let i = x as usize;
             if b.tags[i] == Tag::Block {
-                let owner = tree.parent[i];
+                let owner = tree.nest.parents()[i];
                 if owner == NONE {
                     // A sub-body starts fresh.
                     self.now = Gen {
@@ -1414,15 +1323,17 @@ impl<'a> Walk<'a> {
                 }
             }
             if b.tags[i] == Tag::Block {
-                let owner = tree.parent[i];
+                let owner = tree.nest.parents()[i];
                 self.through[i] = if b.tags.get(owner as usize) == Some(&Tag::Scope)
                     && b.data[owner as usize][0] == x
                     && self.falls_out(owner)
-                    && let Some(&end) = self.through.get(tree.parent[owner as usize] as usize)
+                    && let Some(&end) = self
+                        .through
+                        .get(tree.nest.parents()[owner as usize] as usize)
                 {
                     end
                 } else {
-                    tree.exit[i]
+                    tree.nest.exits()[i]
                 };
             }
             self.stamps[i] = self.now;
@@ -1459,11 +1370,11 @@ impl<'a> Walk<'a> {
                 && let Some(&source) = self.origin.get(b.data[i][1] as usize)
                 && b.tags[source as usize] == Tag::NewVariant
                 && let variant @ 0..64 = b.data[source as usize][0]
-                && let Some(&hi) = self.through.get(tree.parent[i] as usize)
+                && let Some(&hi) = self.through.get(tree.nest.parents()[i] as usize)
             {
                 self.put(node, Set::In(bit(variant)), p, hi, source);
             }
-            if b.tags[i] != Tag::Block && tree.exit[i] > p {
+            if b.tags[i] != Tag::Block && tree.nest.exits()[i] > p {
                 self.open(x);
             }
         }
@@ -1486,7 +1397,7 @@ impl<'a> Walk<'a> {
                 && (d as usize) < b.len()
             {
                 start = self.after(before, self.inner_kill[d as usize] | self.kill[d as usize]);
-                self.deciders.push((self.tree.exit[d as usize], x));
+                self.deciders.push((self.tree.nest.exits()[d as usize], x));
             }
         } else if tag == Tag::Scope {
             self.opened.insert(x, self.log.len());
@@ -1505,7 +1416,7 @@ impl<'a> Walk<'a> {
         }
         self.frames.push(Frame {
             at: x,
-            exit: self.tree.exit[i],
+            exit: self.tree.nest.exits()[i],
             start,
             before,
             truths,
@@ -1519,7 +1430,7 @@ impl<'a> Walk<'a> {
     fn enter(&mut self, x: u32, owner: u32, p: u32) {
         let b = self.b;
         let o = owner as usize;
-        let hi = self.tree.exit[x as usize];
+        let hi = self.tree.nest.exits()[x as usize];
         let Some(top) = self.frames.last() else {
             return;
         };
@@ -1584,7 +1495,7 @@ impl<'a> Walk<'a> {
                 0
             }
         };
-        let parent = self.tree.parent[i];
+        let parent = self.tree.nest.parents()[i];
         let hi = if (parent as usize) < b.len() {
             self.through[parent as usize]
         } else {
@@ -1721,7 +1632,7 @@ impl<'a> Walk<'a> {
     fn only_exit(&self, x: usize) -> Option<u32> {
         let b = self.b;
         let &body = b.label_inst.get(b.data[x][0] as usize)?;
-        let scope = *self.tree.parent.get(body as usize)?;
+        let scope = *self.tree.nest.parents().get(body as usize)?;
         (b.tags.get(scope as usize) == Some(&Tag::Scope)
             && b.data[scope as usize][0] == body
             && self.breaks.get(body as usize).map(|e| e.0) == Some(1)
@@ -1873,12 +1784,15 @@ impl<'a> Walk<'a> {
                 return r.clone();
             }
             let mut out = Vec::new();
-            if (blk as usize) < b.len() && tree.entry[blk as usize] != NONE {
-                let (lo, hi) = (tree.entry[blk as usize], tree.exit[blk as usize]);
+            if (blk as usize) < b.len() && tree.nest.entries()[blk as usize] != NONE {
+                let (lo, hi) = (
+                    tree.nest.entries()[blk as usize],
+                    tree.nest.exits()[blk as usize],
+                );
                 let mut q = lo;
                 while q <= hi {
                     charge(1);
-                    let y = tree.order[q as usize] as usize;
+                    let y = tree.nest.preorder()[q as usize] as usize;
                     let tag = b.tags[y];
                     if tag == Tag::ToArm {
                         out.push(b.data[y][0]);
@@ -1886,7 +1800,7 @@ impl<'a> Walk<'a> {
                         out.extend(b.record(b.data[y][1]).first().copied());
                     // Another match's arms are its own.
                     } else if tag == Tag::Match {
-                        q = tree.exit[y] + 1;
+                        q = tree.nest.exits()[y] + 1;
                         continue;
                     }
                     q += 1;
@@ -2100,7 +2014,11 @@ fn single_stores(b: &Body, tree: &Tree, exposed: &[bool]) -> Vec<(u32, u32)> {
             || o.1 == NONE
             || exposed[l]
             || b.local_flags[l] & local_flags::PARAM != 0
-            || tree.entry.get(o.0 as usize).is_none_or(|&e| e == NONE)
+            || tree
+                .nest
+                .entries()
+                .get(o.0 as usize)
+                .is_none_or(|&e| e == NONE)
         {
             *o = (NONE, NONE);
         }
@@ -2304,9 +2222,9 @@ impl Arguments {
         // Evaluation order: a value comes before its users, and a store
         // that dominates a read before the read, so what a row resolves
         // through is resolved first; anything else stays unknown.
-        for k in 0..out.tree.order.len() {
+        for k in 0..out.tree.nest.preorder().len() {
             charge(1);
-            let i = out.tree.order[k] as usize;
+            let i = out.tree.nest.preorder()[k] as usize;
             let at = u32_of(i);
             let (x, need) = match b.tags[i] {
                 Tag::Coerce if b.same_value_coercion(i) => {
@@ -2387,7 +2305,13 @@ impl Arguments {
     #[must_use]
     pub fn given(&self, b: &Body, call: usize) -> Vec<Given> {
         let mut out = Vec::new();
-        if self.tree.entry.get(call).is_none_or(|&e| e == NONE) {
+        if self
+            .tree
+            .nest
+            .entries()
+            .get(call)
+            .is_none_or(|&e| e == NONE)
+        {
             return out;
         }
         for (k, &arg) in b.call_args(call).iter().enumerate() {
