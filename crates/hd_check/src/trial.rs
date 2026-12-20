@@ -56,6 +56,9 @@ pub(crate) enum BodyUndo {
     NormReported(Ty),
     /// A use's `trait-resolution-depth` first reported by this trial.
     DepthAt(u32, u32),
+    /// A `box(e)` reference first recorded by this trial: its instruction
+    /// is gone after the rollback, and a later one may take its index.
+    Boxed(u32),
 }
 
 /// Everything a trial may change, as lengths and a mark in the undo log
@@ -106,6 +109,10 @@ pub(crate) struct Checkpoint {
     clauses: usize,
     depths: [usize; 6],
     crossing_closures: usize,
+    /// `never_args` names the trial's variables, which the rollback frees
+    /// for reuse: a stale entry would make a later variable `never`.
+    never_args: usize,
+    structure_calls: usize,
     /// The receiver root waiting for its check: a trial that takes it
     /// leaves it waiting.
     place_root: Option<(hd_base::NodeIdx, (Ref, Ty))>,
@@ -231,6 +238,9 @@ impl Ck<'_, '_> {
                 BodyUndo::DepthAt(lo, hi) => {
                     self.depth_at.remove(&(lo, hi));
                 }
+                BodyUndo::Boxed(r) => {
+                    self.boxes.remove(&r);
+                }
                 BodyUndo::Call(d) => {
                     self.facts.calls.remove(&d);
                 }
@@ -335,6 +345,8 @@ impl Ck<'_, '_> {
             clauses: self.env.len(),
             depths: self.depths(),
             crossing_closures: self.crossing_closures.len(),
+            never_args: self.never_args.len(),
+            structure_calls: self.structure_calls.len(),
             place_root: self.place_root,
         }
     }
@@ -415,6 +427,8 @@ impl Ck<'_, '_> {
         self.recursive_returns.truncate(c.recursive_returns);
         self.env.truncate(c.clauses);
         self.crossing_closures.truncate(c.crossing_closures);
+        self.never_args.truncate(c.never_args);
+        self.structure_calls.truncate(c.structure_calls);
         self.place_root = c.place_root;
         self.cond_flow = None;
         // A check that stopped with "not implemented" may leave frames

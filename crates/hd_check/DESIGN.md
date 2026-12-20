@@ -743,9 +743,9 @@ argument `mutable-upgrade`
 
 | Class | Rollback | State |
 | --- | --- | --- |
-| **append-only column** | truncated to its length | the builder's columns (`TirCheckpoint`: instructions, locals, sub-bodies, the local pool); diagnostics; pending goals; literal nodes, overflow literals, negations; user locals; pre-inferred arguments; open, reference and call parameters; `:=` bindings; row waits |
+| **append-only column** | truncated to its length | the builder's columns (`TirCheckpoint`: instructions, locals, sub-bodies, the local pool); diagnostics; pending goals; literal nodes, overflow literals, negations; user locals; pre-inferred arguments; open, reference and call parameters; `:=` bindings; row waits; parameters met only by `never` arguments; structure protocol calls |
 | **trailed** | the inference trail is unwound and the trial's variables dropped (`InferTable::rollback_trial`) | parent, rank, kind, binding |
-| **undo log** | `Joins::rollback`; the body undo log (`BodyUndo`), newest first | join sites and their values; the flags of locals older than the trial; init facts; the possibly-uninitialized set; the keys, row parameters and edges added to row frames |
+| **undo log** | `Joins::rollback`; the body undo log (`BodyUndo`), newest first | join sites and their values; the flags of locals older than the trial; init facts; the possibly-uninitialized set; the keys, row parameters and edges added to row frames; `box(e)` references |
 | **balanced stack** | equal depth asserted | scopes, loops, open closures, suspension flags, result types, row frames |
 | **kept on purpose** | never rolled back | fuel; the solver's body memo and its `met` set (rule TS-5); an M1 body checked during a trial, which is final (TC-4) |
 
