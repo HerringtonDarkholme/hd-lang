@@ -66,6 +66,7 @@ impl Parser<'_> {
             let before = self.pos();
             self.stmt_errored = false;
             self.item_errored = false;
+            self.item_whole = false;
             self.in_item = true;
             self.bound_keywords.clear();
             self.item(Place::Top);
@@ -76,6 +77,9 @@ impl Parser<'_> {
             self.in_item = false;
             if self.item_errored {
                 self.errored_items
+                    .push(u32::try_from(before).unwrap_or(u32::MAX));
+            } else if self.item_whole {
+                self.whole_items
                     .push(u32::try_from(before).unwrap_or(u32::MAX));
             }
         }

@@ -1,0 +1,17 @@
+fn end_of_line(p: P):
+    p.
+# ---
+fn binding(p: P):
+    let n = p.
+# ---
+fn call(p: P):
+    println(p.
+# ---
+fn before_a_statement(p: P):
+    p.
+    println(p.x)
+# ---
+fn inside(p: P):
+    f(p.
+        x)
+    f(p.

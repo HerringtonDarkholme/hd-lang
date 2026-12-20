@@ -573,4 +573,60 @@ fn hover_answers_in_a_module_with_errors() {
         let got = hover(&mut server, &disk, line, character).unwrap_or_default();
         assert_eq!(parts(&got).0, shown, "{line}:{character}");
     }
+    // A function whose last line is half typed, `println(line.`, with a
+    // check error besides: hover, definition and references read it as
+    // written, as completion does.
+    let typing = format!("{text}{}", include_str!("tests/hover_errors_typing.hd"));
+    let disk = Memory::new(&[
+        ("src/lib.hd", &typing),
+        ("src/other.hd", include_str!("tests/hover_errors_other.hd")),
+    ]);
+    let mut server = opened(&disk, &typing);
+    for (line, character) in [(22, 24), (8, 22)] {
+        eprintln!(
+            "PROBE {line} {:?}",
+            hover(&mut server, &disk, line, character)
+        );
+        let got = hover(&mut server, &disk, line, character).unwrap_or_default();
+        assert_eq!(
+            parts(&got).0,
+            "pub fn split(self, separator: string) -> Split",
+            "{line}:{character}"
+        );
+    }
+}
+
+/// `cli.lsp.documents`: a line being typed, `p.` at the end of a
+/// line, `let m = p.`, `println(p.` and `p.` before another statement,
+/// leaves its function whole for every request: hover, definition and
+/// references inside it, and completion at the dot.
+#[test]
+fn a_half_typed_line_leaves_its_function_to_every_request() {
+    let head = include_str!("tests/half_typed.hd");
+    for form in include_str!("tests/half_typed_forms.hd").split("# ---\n") {
+        let text = format!("{head}{form}");
+        let disk = Memory::new(&[("src/lib.hd", &text)]);
+        let mut server = opened(&disk, &text);
+        let split = hover(&mut server, &disk, 8, 24).unwrap_or_default();
+        assert_eq!(
+            parts(&split).0,
+            "pub fn split(self, separator: string) -> Split",
+            "{form}"
+        );
+        let to = definition(&mut server, &disk, 7, 13).map(|(_, at)| (at.line, at.character));
+        assert_eq!(to, Some((3, 3)), "{form}");
+        assert_eq!(
+            references(&mut server, &disk, (3, 3), false),
+            [("src/lib.hd".to_owned(), 7, 12)],
+            "{form}"
+        );
+        let dot = text.rfind("p.").expect("a dot") + 2;
+        let line = u32::try_from(text[..dot].matches('\n').count()).unwrap();
+        let character = u32::try_from(dot - text[..dot].rfind('\n').unwrap() - 1).unwrap();
+        assert_eq!(
+            complete(&text, line, character),
+            [("x".to_owned(), Some(CompletionItemKind::FIELD))],
+            "{form}"
+        );
+    }
 }

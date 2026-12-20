@@ -369,7 +369,7 @@ fn a_format_spec_error_and_an_inline_if_spec() {
 /// ends, at the end of the input or at the next item, closes there. Its
 /// item stays broken for a check, with the lexer's diagnostic alone, yet
 /// its tree is whole: an analysis that reports nothing may read it
-/// (`Parse::unclosed`). An item with an error of its own inside the
+/// (`Parse::whole`). An item with an error of its own inside the
 /// delimiter is not whole.
 #[test]
 fn a_delimiter_open_at_its_scope_end_leaves_a_whole_item() {
@@ -378,7 +378,7 @@ fn a_delimiter_open_at_its_scope_end_leaves_a_whole_item() {
         let parsed = parse(source.as_bytes());
         let codes = parsed.diagnostic_codes();
         let kinds: Vec<SyntaxKind> = parsed
-            .unclosed
+            .whole
             .iter()
             .map(|&n| parsed.tree.node(n).kind())
             .collect();
@@ -400,4 +400,33 @@ fn a_delimiter_open_at_its_scope_end_leaves_a_whole_item() {
     assert_eq!(unclosed(cases[5]), (open(1), vec![SyntaxKind::FnDecl], 1));
     // `2` is an error of the item's own, which the lexer's hides.
     assert_eq!(unclosed(cases[6]), (open(1), vec![], 1));
+}
+
+/// `cli.lsp.documents`: a member name missing after a `.` at the end
+/// of a line, as a line being typed leaves it, is reported, and its item
+/// stays broken for a check; the dot stands alone and the receiver stays
+/// whole, so an analysis that reports nothing may read the item. Inside
+/// a delimiter a name on the next line is the member's (`lex.continue.delimiters`).
+#[test]
+fn a_member_name_missing_after_a_dot_leaves_a_whole_item() {
+    let cases: Vec<&str> = include_str!("whole_items.hd").split("# ---\n").collect();
+    for (source, codes) in cases.iter().zip([
+        vec![hd_diag::Code::SyntaxError],
+        vec![hd_diag::Code::SyntaxError],
+        vec![hd_diag::Code::UnclosedDelimiter],
+        vec![hd_diag::Code::SyntaxError],
+        vec![hd_diag::Code::UnclosedDelimiter],
+    ]) {
+        let parsed = parse(source.as_bytes());
+        let kinds: Vec<SyntaxKind> = parsed
+            .whole
+            .iter()
+            .map(|&n| parsed.tree.node(n).kind())
+            .collect();
+        assert_eq!(
+            (parsed.diagnostic_codes(), kinds, parsed.broken.len()),
+            (codes, vec![SyntaxKind::FnDecl], 1),
+            "{source}"
+        );
+    }
 }

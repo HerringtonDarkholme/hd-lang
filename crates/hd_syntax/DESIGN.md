@@ -155,6 +155,12 @@ pass. `precede` wraps a finished node through `forward_parent`;
   through the token that ended its scope (`grammar.recovery.unclosed`).
   Other column-0 lines (closers, operands, `@`, `use`) still continue
   the brackets.
+  An item whose only errors leave its tree whole is listed in
+  `Parse::whole` for an analysis that reports nothing (`cli.lsp.documents`):
+  delimiters left open, and a `.` with no member name at the end of a
+  logical line or before a closer. That dot stands alone in the tree and
+  the receiver stays whole; whether a line break ends the logical line
+  is the layout cursor's answer on a copy of it.
 - **Progress and depth.** Each repetition consumes at least one token,
   into an `ERROR` node if the grammar made no progress. Brackets, blocks,
   closures and interpolations share one depth counter. At 160 the parser

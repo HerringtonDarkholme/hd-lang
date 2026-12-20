@@ -59,6 +59,7 @@ struct Block {
 /// The open blocks: the file's root block, which never closes, under the
 /// suites opened inside it, innermost last. The root is a field of its
 /// own, so the innermost block always exists.
+#[derive(Clone)]
 struct Blocks {
     root: Block,
     nested: Vec<Block>,
@@ -88,6 +89,7 @@ impl Blocks {
     }
 }
 
+#[derive(Clone)]
 pub struct LayoutCursor<'t> {
     tokens: &'t TokenBuf,
     source: &'t str,
@@ -153,6 +155,19 @@ impl<'t> LayoutCursor<'t> {
         } else {
             TokenOrLayout::Eof
         }
+    }
+
+    /// Whether the logical line ends after the current token: a line
+    /// ending, a dedent or the end of the file follows it. Cost: a copy
+    /// of the cursor.
+    #[must_use]
+    pub fn line_ends_after(&self) -> bool {
+        let mut after = self.clone();
+        after.bump();
+        matches!(
+            after.peek(),
+            TokenOrLayout::Layout { .. } | TokenOrLayout::Eof
+        )
     }
 
     /// The layout token `peek` would return, if it is already prepared.
