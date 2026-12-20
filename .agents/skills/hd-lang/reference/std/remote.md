@@ -283,9 +283,9 @@ needs [`Random`] and [`Clock`] to issue and expire object tokens.
 
 ```hd
 use std.http.Request
-use std.random.SeededRandom
+use std.random.{Random, SeededRandom}
 use std.remote.{CrossError, Home, Refused, Remote, Rooted, Session, http_handler, per_request}
-use std.time.{ManualClock, Timestamp}
+use std.time.{Clock, ManualClock, Timestamp}
 use std.url.Url
 
 trait Greeter < Remote:
