@@ -95,6 +95,9 @@ pub struct Package<'a> {
     /// A preloaded, documentation-only text view. Parsing and metadata
     /// always use the module's original source.
     pub documentation: Option<&'a dyn Fn(&str) -> String>,
+    /// The same view of std's modules, whose includes are std's own
+    /// (`cli.doc.include.std`).
+    pub std_documentation: Option<&'a dyn Fn(&str) -> String>,
 }
 
 /// One output file, by its path below the output directory.
@@ -725,7 +728,12 @@ fn module_page(
             items.push((source, it));
         }
     }
-    if !foreign && let Some(expand) = p.documentation {
+    let expand = if foreign || p.root == "std" {
+        p.std_documentation
+    } else {
+        p.documentation
+    };
+    if let Some(expand) = expand {
         module_doc = expand(&module_doc);
         for (_, item) in &mut items {
             item.section.doc = expand(&item.section.doc);

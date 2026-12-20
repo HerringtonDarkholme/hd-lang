@@ -6,6 +6,9 @@ use std::sync::{Arc, OnceLock};
 struct Installed {
     library: hd_driver::StandardLibrary,
     source: hd_deps::stdlib::StdSources,
+    /// std's documentation includes (`cli.doc.include.std`), read on a
+    /// rendered page's first use and never by a check.
+    docs: std::sync::Mutex<crate::doc_include::Cache>,
 }
 
 static STD: OnceLock<Result<Installed, String>> = OnceLock::new();
@@ -61,7 +64,12 @@ fn installed() -> Result<&'static Installed, String> {
         )?;
         let library =
             hd_driver::StandardLibrary::new(Arc::new(source.clone()), hd_driver::NATIVE_STD_HASH);
-        Ok(Installed { library, source })
+        let docs = std::sync::Mutex::new(crate::doc_include::Cache::std(&root, source.clone()));
+        Ok(Installed {
+            library,
+            source,
+            docs,
+        })
     })
     .as_ref()
     .map_err(Clone::clone)
@@ -75,6 +83,20 @@ pub fn root() -> Option<&'static std::path::Path> {
 
 pub fn library() -> Result<&'static hd_driver::StandardLibrary, String> {
     installed().map(|std| &std.library)
+}
+
+/// A std documentation text with each include line replaced by its file
+/// (`cli.doc.include.std`), the view every std page and summary renders.
+/// cost: one line scan; each included file is read and verified once per
+/// process, on its first rendered use.
+pub(crate) fn documentation(text: &str) -> String {
+    match installed() {
+        Ok(std) => std.docs.lock().map_or_else(
+            |_| text.to_owned(),
+            |mut docs| docs.documentation_reading(text),
+        ),
+        Err(_) => text.to_owned(),
+    }
 }
 
 pub fn errors() -> Vec<String> {

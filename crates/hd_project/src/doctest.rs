@@ -8,21 +8,6 @@
 
 use std::fmt::Write as _;
 
-/// The literal path of a whole documentation-comment include line. This
-/// recognizes the CLI form only; loading and expansion belong to the CLI.
-#[must_use]
-pub fn doc_include_path(comment: &str) -> Option<&str> {
-    let text = comment.strip_prefix("##")?;
-    doc_include_text_path(text.strip_prefix(' ').unwrap_or(text))
-}
-
-/// The same include form after documentation markers have been removed.
-#[must_use]
-pub fn doc_include_text_path(text: &str) -> Option<&str> {
-    let text = text.trim_end_matches('\r');
-    text.strip_prefix("@include(\"")?.strip_suffix("\")")
-}
-
 /// One doc test.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocTest {

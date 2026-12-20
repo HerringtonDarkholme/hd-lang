@@ -12,6 +12,27 @@ const MAGIC: &[u8; 8] = b"HDSTD\0\0\x01";
 const MANIFEST_MAGIC: &[u8; 8] = b"HDSTM\0\0\x02";
 const MANIFEST_MAGIC_V1: &[u8; 8] = b"HDSTM\0\0\x01";
 
+/// What a native manifest entry holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A module source, with its skim as its metadata.
+    Source,
+    /// A file a std documentation comment includes
+    /// (`cli.doc.include.std`): no skim, and empty metadata.
+    Document,
+}
+
+/// A native manifest entry's metadata: a source's skim never encodes empty.
+/// cost: O(1).
+#[must_use]
+pub fn kind_of(metadata: &Range<usize>) -> Kind {
+    if metadata.is_empty() {
+        Kind::Document
+    } else {
+        Kind::Source
+    }
+}
+
 #[derive(Debug)]
 pub struct ManifestFile<'a, M = ()> {
     pub path: &'a str,
@@ -48,19 +69,31 @@ fn valid_path(path: &str) -> bool {
 /// cost: O(B+P+F) time and O(B+P+F) output for text bytes B, path bytes P,
 /// files F. No sorting, recursive traversal or per-file process.
 pub fn encode(files: &[(&str, &str)]) -> Result<Vec<u8>, &'static str> {
-    encode_with(files, None)
+    let sources: Vec<_> = files
+        .iter()
+        .map(|&(path, text)| (path, text, Kind::Source))
+        .collect();
+    encode_with(&sources, None)
 }
 
 /// Native ships the original source tree; only its build-time directory and
 /// hashes belong in this file. Same framing and ordering as the web archive.
-/// `version` is the release version of the `hd` that builds it, which a
-/// compiler it does not match names (`cli.command.std-version`).
-pub fn encode_manifest(files: &[(&str, &str)], version: &str) -> Result<Vec<u8>, &'static str> {
+/// Sources and included documents share one sorted directory, so each is
+/// found, read and verified one way. `version` is the release version of
+/// the `hd` that builds it, which a compiler it does not match names
+/// (`cli.command.std-version`).
+pub fn encode_manifest(
+    files: &[(&str, &str, Kind)],
+    version: &str,
+) -> Result<Vec<u8>, &'static str> {
     encode_with(files, Some(version))
 }
 
 /// A manifest has a `version`; the browser bundle, its payload instead.
-fn encode_with(files: &[(&str, &str)], version: Option<&str>) -> Result<Vec<u8>, &'static str> {
+fn encode_with(
+    files: &[(&str, &str, Kind)],
+    version: Option<&str>,
+) -> Result<Vec<u8>, &'static str> {
     let payload = version.is_none();
     let count = u32::try_from(files.len()).map_err(|_| "std bundle file count exceeds u32")?;
     // Native identity covers derived facts too, so changed skim output cannot
@@ -71,7 +104,7 @@ fn encode_with(files: &[(&str, &str)], version: Option<&str>) -> Result<Vec<u8>,
         "native-std-manifest"
     });
     let mut previous = None;
-    for &(path, text) in files {
+    for &(path, text, _) in files {
         if !valid_path(path) || previous.is_some_and(|p| p >= path) {
             return Err("std bundle paths must be normalized, unique and sorted");
         }
@@ -90,7 +123,7 @@ fn encode_with(files: &[(&str, &str)], version: Option<&str>) -> Result<Vec<u8>,
     }
     out.extend_from_slice(&count.to_le_bytes());
     let mut offset = 0_u64;
-    for &(path, text) in files {
+    for &(path, text, kind) in files {
         // ruled out: the first pass checked each path's u32 wire length.
         let len = u32::try_from(path.len()).map_err(|_| "std bundle path length exceeds u32")?;
         let text_len =
@@ -104,7 +137,9 @@ fn encode_with(files: &[(&str, &str)], version: Option<&str>) -> Result<Vec<u8>,
         out.extend_from_slice(&stamp.finish().0.to_le_bytes());
         if !payload {
             let mut writer = hd_base::wire::Writer::default();
-            FileSkim::of(text).write(&mut writer);
+            if kind == Kind::Source {
+                FileSkim::of(text).write(&mut writer);
+            }
             let len =
                 u32::try_from(writer.bytes.len()).map_err(|_| "std file metadata exceeds u32")?;
             out.extend_from_slice(&len.to_le_bytes());
@@ -117,7 +152,7 @@ fn encode_with(files: &[(&str, &str)], version: Option<&str>) -> Result<Vec<u8>,
             .ok_or("std bundle payload exceeds u64")?;
     }
     if payload {
-        for &(_, text) in files {
+        for &(_, text, _) in files {
             out.extend_from_slice(text.as_bytes());
         }
     }
@@ -182,8 +217,9 @@ pub fn manifest_identity(bytes: &[u8]) -> Option<(Hash128, Option<&str>)> {
 }
 
 /// A native manifest's directory, each file's metadata given as its byte
-/// range in `bytes` for [`decode_skim`]. Framing is validated here; a skim
-/// is decoded only when its reader asks for it.
+/// range in `bytes` for [`decode_skim`], empty for a document ([`kind_of`]).
+/// Framing is validated here; a skim is decoded only when its reader asks
+/// for it.
 /// cost: O(P+F) for path bytes P and files F; no skim is decoded.
 pub fn decode_manifest(bytes: &[u8]) -> Result<Manifest<'_, Range<usize>>, &'static str> {
     let (hash, mut reader) = header(bytes, *MANIFEST_MAGIC)?;

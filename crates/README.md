@@ -128,7 +128,8 @@ procedure are in [RELEASING.md](../RELEASING.md).
 Release archives contain `hd`, `.node-version`, and the original plain
 `lib/std` tree with `hd-std.manifest`. The binary contains no std sources.
 The manifest supplies source hashes and lexical facts generated at build
-time; native commands read only the source files they need. `HD_STD`
+time, and the hashes of the files std's documentation includes
+(`cli.doc.include.std`); native commands read only the files they need. `HD_STD`
 overrides the matching tree; shipped binaries otherwise use `lib/std`
 beside the executable. Developer builds use the checkout and build output.
 

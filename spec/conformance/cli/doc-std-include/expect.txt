@@ -1,0 +1,35 @@
+# std's module documentation includes `option.md` from the installed std
+# tree; the page shows the included text, not the include line.
+run: hd doc std.option
+stdout: # Module `std.option`
+stdout:
+stdout: Methods for optional values: a `T?` that holds `.Some(value)` or `.None`.
+stdout:
+stdout: Use an optional when a value may be absent in the normal course of things: a
+stdout: lookup that finds nothing, the first item of an empty list, a field the user
+stdout: left out. If the absence is a failure that the caller must understand, use a
+stdout: `Result` with an error instead. These methods let you transform, combine and
+stdout: unwrap optionals without writing a `match` each time. Take the value out
+stdout: with `unwrap_or` or `unwrap_or_else` for a default, with `?` inside a
+stdout: function that returns an optional, or with `match` when each case needs its
+stdout: own code. `unwrap` and `expect` panic on `.None`, so keep them for cases
+stdout: that cannot happen.
+stdout:
+stdout: Most code needs only `map`, `and_then`, `unwrap_or` and `ok_or`.
+stdout:
+stdout: ## Examples
+stdout:
+stdout: ```hd
+stdout: fn first_even(numbers: List[i32]) -> i32?:
+stdout:     numbers.find(fn(n): n % 2 == 0)
+stdout:
+stdout: assert_equal(first_even([1, 3, 4]).map(fn(n): n * 10), .Some(40))
+stdout: assert_equal(first_even([1, 3]).unwrap_or(0), 0)
+stdout: assert_equal(first_even([1, 3]).ok_or("no even number"), .Err("no even number"))
+stdout: ```
+stdout:
+stdout: ## Structs
+stdout:
+stdout: - [`OptionIter`](https://herringtondarkholme.github.io/hd-lang/std/iter.html#OptionIter): A cursor yielding an optional's payload once, if present.
+stdout:
+stdout: Reference: [std.option](https://herringtondarkholme.github.io/hd-lang/std/option.html)

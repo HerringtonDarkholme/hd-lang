@@ -406,19 +406,7 @@ fn doc_key(text: &str, lexed: &Lexed) -> (Hash128, usize, bool) {
         let toks = &lexed.tokens;
         let mut last = None;
         for (i, kind) in toks.com_kind.iter().enumerate() {
-            if matches!(
-                kind,
-                hd_syntax::CommentKind::Doc | hd_syntax::CommentKind::ModuleDoc
-            ) && super::doc_include_path(
-                &text[toks.com_start[i] as usize..toks.com_end[i] as usize],
-            )
-            .is_some()
-            {
-                let start = toks.line_start[toks.line_of(toks.com_start[i])] as usize;
-                includes |= text[start..toks.com_start[i] as usize]
-                    .chars()
-                    .all(char::is_whitespace);
-            }
+            includes = includes || super::doc_include_at(text, lexed, i).is_some();
             if *kind != hd_syntax::CommentKind::Doc {
                 continue;
             }
