@@ -3,7 +3,7 @@
 use super::{
     CancelReason, Error, Limits, RequestEnd, RequestId, Server, WireIncoming, WireResponse,
 };
-use crate::abi::{self, HostMethod, Id};
+use crate::abi::{self, HostMethod, Id, Trait};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::host::offload::{finished, not_completed};
 use crate::host::{Host, Ret, Stop, bytes, int_arg, usize_arg};
@@ -167,10 +167,10 @@ fn ordinary(
         }
         &params[1..]
     };
-    match original.module {
-        "hd:Http" => crate::http::call(original, finish, caller, params),
-        "hd:Clock" => crate::sys::call(original, finish, caller, params),
-        "hd:Console" => crate::console::call(original, finish, caller, params),
+    match original.trait_ {
+        Trait::Http => crate::http::call(original, finish, caller, params),
+        Trait::Clock => crate::sys::call(original, finish, caller, params),
+        Trait::Console => crate::console::call(original, finish, caller, params),
         _ => Err(crate::host::misrouted(method)),
     }
 }

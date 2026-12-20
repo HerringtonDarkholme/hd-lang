@@ -161,7 +161,7 @@ impl Kind {
     /// `.finish`.
     fn host(module: &str, name: &str) -> Option<Kind> {
         METHODS.iter().find_map(|method| {
-            if method.module != module {
+            if method.trait_.module() != module {
                 return None;
             }
             let finish = match method.wait {
@@ -243,12 +243,12 @@ impl Kind {
     #[cfg(feature = "testing")]
     pub(crate) fn imports(profile: RuntimeProfile) -> Vec<(&'static str, String)> {
         let mut all = Vec::new();
-        for method in METHODS.iter().filter(|m| !Self::runner(m.module)) {
+        for method in METHODS.iter().filter(|m| !Self::runner(m.trait_.module())) {
             match method.wait {
-                Wait::Never => all.push((method.module, method.name.to_owned())),
+                Wait::Never => all.push((method.trait_.module(), method.name.to_owned())),
                 Wait::May => {
-                    all.push((method.module, format!("{}.start", method.name)));
-                    all.push((method.module, format!("{}.finish", method.name)));
+                    all.push((method.trait_.module(), format!("{}.start", method.name)));
+                    all.push((method.trait_.module(), format!("{}.finish", method.name)));
                 }
             }
         }

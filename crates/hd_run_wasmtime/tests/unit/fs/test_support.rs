@@ -25,8 +25,8 @@ pub(crate) fn text_path(dir: &Path, name: &str) -> String {
 pub(crate) fn key(method: &str) -> &'static str {
     hd_run_wasmtime::internals::abi::METHODS
         .iter()
-        .find(|m| m.name == method && m.module.starts_with("hd:Fs"))
-        .and_then(|m| m.module.strip_prefix("hd:"))
+        .find(|m| m.name == method && m.trait_.module().starts_with("hd:Fs"))
+        .and_then(|m| m.trait_.module().strip_prefix("hd:"))
         .expect("an Fs method")
 }
 
