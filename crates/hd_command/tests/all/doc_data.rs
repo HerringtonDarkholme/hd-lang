@@ -142,11 +142,11 @@ fn bytes_below(dir: &Path) -> u64 {
 }
 
 /// std's page data and search index together stay under the first bound,
-/// and the search index alone under the second, about 15% and 20% above
-/// their sizes when measured (#3318): 2.88 MB in all, 1.19 MB of it the
-/// index (696 KB and 221 KB gzipped, file by file), for 3014 symbols and
-/// 903 implementations. The examples' facts are 0.76 MB of the page data.
-const STD_DATA_BUDGET: (u64, u64) = (3_300_000, 1_450_000);
+/// and the search index alone under the second, each about 20% above its
+/// size when measured (#3318): 2.59 MB in all, 1.19 MB of it the index
+/// (646 KB and 221 KB gzipped, file by file), for 3014 symbols and 903
+/// implementations. The examples' facts are 0.46 MB of the page data.
+const STD_DATA_BUDGET: (u64, u64) = (3_100_000, 1_450_000);
 
 /// Asserts every symbol a shown block links to has a record in the search
 /// shards: a reader previews every target it is given.
@@ -253,8 +253,7 @@ fn local<'v>(page: &'v Value, name: &str) -> (&'v str, &'v Value) {
         .unwrap_or_else(|| panic!("no local `{name}` in {page}"))
 }
 
-/// The example of the borrow fixture as the page shows the block `key`:
-/// whole, or short without its `use` line and the blank after it.
+/// The example of the borrow fixture as the page keys it: its whole code.
 fn shown_example(key: &str) -> String {
     let source = include_str!("programs/doc_data/borrow.hd");
     let code: Vec<&str> = source
@@ -264,10 +263,13 @@ fn shown_example(key: &str) -> String {
         .take_while(|l| !l.starts_with("## ```"))
         .map(|l| l.strip_prefix("## ").unwrap_or(l.trim_start_matches('#')))
         .collect();
-    [code.join("\n"), code[2..].join("\n")]
-        .into_iter()
-        .find(|t| block_key(t) == key)
-        .unwrap_or_else(|| panic!("no shown text has key {key}"))
+    let text = code.join("\n");
+    assert_eq!(
+        block_key(&text),
+        key,
+        "the example's block is its whole code"
+    );
+    text
 }
 
 #[test]

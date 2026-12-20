@@ -11,8 +11,8 @@
 //! An example's facts come from checking it as the doc test it is
 //! ([`Examples`]): each identifier's item, or the local it is, with the
 //! local's type and the place it borrows from where the checker
-//! establishes them. The short snippet and the whole code of an example
-//! with hidden lines are two blocks (`cli.doc.example.hidden`).
+//! establishes them. An example is one block, its whole code: Show all
+//! code reveals its hidden lines in place (`cli.doc.example.hidden`).
 //!
 //! A block is keyed by its text as the page shows it: FNV-1a over its
 //! UTF-16 units, the `textContent` the page script reads.
@@ -704,10 +704,9 @@ fn page_files(
                 let Some(facts) = examples.and_then(|e| e.blocks.get(example)) else {
                     continue;
                 };
-                for (text, block) in example_blocks(example, facts, links) {
-                    if !block.tokens.is_empty() {
-                        code.entry(block_key(&text)).or_insert_with(|| block.json());
-                    }
+                let (text, block) = example_block(example, facts, links);
+                if !block.tokens.is_empty() {
+                    code.entry(block_key(&text)).or_insert_with(|| block.json());
                 }
             }
             let mut o = Map::new();
@@ -730,59 +729,26 @@ fn numbered<'s>((i, l): (usize, &(bool, &'s str))) -> (u32, &'s str) {
     (u32::try_from(i).unwrap_or(0), l.1)
 }
 
-/// An example's shown texts with each one's facts: the short snippet and
-/// the whole code when lines are hidden, else the whole code alone
-/// (`cli.doc.example.hidden`, as `markup::example` shows it).
-fn example_blocks(code: &str, facts: &[(Spot, Fact)], links: &Links<'_>) -> Vec<(String, Block)> {
+/// An example's one block and its facts: its whole code, without the
+/// hidden-line markers. The page shows that text in one code block, its
+/// hidden lines revealed in place by Show all code (`HD_DOC.md`, owner
+/// 2026-12-20), so the key and the offsets hold collapsed and expanded.
+fn example_block(code: &str, facts: &[(Spot, Fact)], links: &Links<'_>) -> (String, Block) {
     let raw: Vec<&str> = code.split('\n').collect();
     let parsed = hd_project::example_lines(code);
-    // Each line's hidden-line marker, which the shown texts drop.
+    // Each line's hidden-line marker, which the shown text drops.
     let marker: Vec<u32> = raw
         .iter()
         .zip(&parsed)
         .map(|(r, l)| u32::try_from(r.len() - l.1.len()).unwrap_or(0))
         .collect();
     let full: Vec<(u32, &str)> = parsed.iter().enumerate().map(numbered).collect();
-    let mut out = vec![view(
+    view(
         &full,
         |line, col| col.checked_sub(marker[line as usize]),
         facts,
         links,
-    )];
-    let shown: Vec<(u32, &str)> = parsed
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| !l.0)
-        .map(numbered)
-        .collect();
-    let first = shown.iter().position(|l| !l.1.trim().is_empty());
-    let last = shown.iter().rposition(|l| !l.1.trim().is_empty());
-    if let (Some(first), Some(last)) = (first, last)
-        && parsed.iter().any(|l| l.0)
-    {
-        let shown = &shown[first..=last];
-        let indent = shown
-            .iter()
-            .filter(|l| !l.1.trim().is_empty())
-            .map(|l| l.1.len() - l.1.trim_start().len())
-            .min()
-            .unwrap_or(0);
-        let short: Vec<(u32, &str)> = shown
-            .iter()
-            .map(|(i, l)| (*i, l.get(indent..).unwrap_or("")))
-            .collect();
-        let indent = u32::try_from(indent).unwrap_or(0);
-        out.insert(
-            0,
-            view(
-                &short,
-                |line, col| col.checked_sub(marker[line as usize] + indent),
-                facts,
-                links,
-            ),
-        );
-    }
-    out
+    )
 }
 
 /// One shown text of an example and its facts. `rows` are the shown
