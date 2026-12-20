@@ -117,13 +117,20 @@ interface CompileResult {
 answers). Requests are LEB128 length-prefixed UTF-8: the file count,
 then path and text pairs, then the entry, then a goal byte (0 run,
 1 check, 2 test, 3 wat, 4 repl start, 5 repl input, 6 repl outcome,
-7 repl rebuild input),
+7 repl rebuild input, 8 hover, 9 completion),
 then the goal's own fields. A response is JSON text, written by hand
 (rule 2.2.4: no serde), plus the program bytes in a second buffer. The
 exports are `hd_input(len) -> ptr`, `hd_std() -> status`, `hd_compile() -> status`,
 `hd_output(kind) -> ptr` and `hd_output_len(kind) -> len`. They work over
 buffers the crate owns, so Rust needs no raw-pointer `unsafe` blocks
 (§6).
+
+**Hover** (goal 8) takes the playground's files, the hovered file as the
+entry, then its 0-based line and UTF-16 character, and answers
+`{"hover":M}`: `hd lsp`'s hover Markdown, or `null` at no name
+(`src/lsp.rs`, `crates/hd_lsp/DESIGN.md` §3). **Completion** (goal 9)
+takes the same fields and answers `{"completion":[{"label","kind","detail"}]}`,
+sorted by label.
 
 **REPL goals** drive one REPL session per worker through
 `Session::repl_start`, `repl_input`, `repl_rebuild_input_as` and

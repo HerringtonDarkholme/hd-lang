@@ -18,8 +18,7 @@ hd_cache = { path = "../hd_cache" }
 hd_diag = { path = "../hd_diag" }
 hd_project = { path = "../hd_project" }
 hd_driver = { path = "../hd_driver", default-features = false }
-# The language server core, for the worker entry (`src/lsp.rs`, #3265);
-# nothing exports it yet, so the compiler Wasm carries none of it.
+# The language server core, for the editor's hover (`src/lsp.rs`, #3265).
 hd_lsp = { path = "../hd_lsp" }
 
 [dev-dependencies]
