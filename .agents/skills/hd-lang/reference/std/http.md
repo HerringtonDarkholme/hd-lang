@@ -146,6 +146,21 @@ Reads the body as `application/x-www-form-urlencoded` data into a `T` and uses i
 
 Returns `BodyError.Form` when the text does not fit `T`.
 
+#### Examples
+
+```hd
+use std.encoding.Deserialize
+use std.http.Body
+
+@derive(Deserialize, Debug, Eq)
+struct Login:
+    user: string
+    remember: bool
+
+body := Body::from_bytes("user=ada&remember=true".to_utf8())
+assert_equal(body.form::[Login](), .Ok(Login { user: "ada", remember: true }))
+```
+
 <a id="BodySink"></a>
 ## `BodySink`
 
@@ -462,12 +477,19 @@ as they are.
 #### Examples
 
 ```hd
+use std.encoding.{Deserialize, Serialize}
 use std.http.Request
 use std.url.Url
 
-request := Request::post(Url::parse("https://example.com/").unwrap()).set_json([1, 2])
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Login:
+    user: string
+    remember: bool
+
+request := Request::post(Url::parse("https://example.com/login").unwrap())
+    .set_json(Login { user: "ada", remember: true })
 assert_equal(request.header(.ContentType), .Some("application/json"))
-assert_equal(request.text(), .Ok("[1,2]"))
+assert_equal(request.json::[Login](), .Ok(Login { user: "ada", remember: true }))
 ```
 
 <h3 id="Request.set_text"><code>pub fn set_text(mut self, text: string) -&gt; Request</code></h3>
@@ -504,6 +526,24 @@ Sets the body to `value` as form data and the content type to `application/x-www
 
 Use a struct that derives [`Serialize`]; its fields become the form pairs.
 
+#### Examples
+
+```hd
+use std.encoding.Serialize
+use std.http.Request
+use std.url.Url
+
+@derive(Serialize)
+struct Login:
+    user: string
+    remember: bool
+
+request := Request::post(Url::parse("https://example.com/login").unwrap())
+    .set_form(Login { user: "ada", remember: false })
+assert_equal(request.header(.ContentType), .Some("application/x-www-form-urlencoded"))
+assert_equal(request.text(), .Ok("user=ada&remember=false"))
+```
+
 <h3 id="Request.set_multipart"><code>pub fn set_multipart(mut self, form: Multipart) -&gt; Result[Request, MultipartError]</code></h3>
 
 Encodes ordered multipart parts once, replacing this request's body and Content-Type.
@@ -513,6 +553,23 @@ Encodes ordered multipart parts once, replacing this request's body and Content-
 Sets the query string of the URL from `value`, such as a map.
 
 Use a struct that derives [`Serialize`]; its fields become the query pairs.
+
+#### Examples
+
+```hd
+use std.encoding.Serialize
+use std.http.Request
+use std.url.Url
+
+@derive(Serialize)
+struct Search:
+    q: string
+    page: u32
+
+request := Request::get(Url::parse("https://example.com/search").unwrap())
+    .set_query_as(Search { q: "tea", page: 2 })
+assert_equal(request.url.to_string(), "https://example.com/search?q=tea&page=2")
+```
 
 <h3 id="Request.set_header"><code>pub fn set_header(mut self, name: HeaderName, value: string) -&gt; Request</code></h3>
 
@@ -610,6 +667,23 @@ Reads the request body as form data into a `T`, using it up.
 
 Returns a [`BodyError`] when the body is used or does not fit `T`.
 
+#### Examples
+
+```hd
+use std.encoding.{Deserialize, Serialize}
+use std.http.Request
+use std.url.Url
+
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Login:
+    user: string
+    remember: bool
+
+request := Request::post(Url::parse("https://example.com/login").unwrap())
+    .set_form(Login { user: "ada", remember: true })
+assert_equal(request.form::[Login](), .Ok(Login { user: "ada", remember: true }))
+```
+
 <h3 id="Request.multipart"><code>pub fn multipart(&amp;self) -&gt; Result[Multipart, MultipartError]</code></h3>
 
 Claims this request body and parses its multipart/form-data parts.
@@ -623,6 +697,22 @@ Reads the URL's query string into a `T`.
 Returns a [`FormError`] when the query does not fit `T`.
 
 Use a struct that derives [`Deserialize`]; its fields are read from the query pairs.
+
+#### Examples
+
+```hd
+use std.encoding.Deserialize
+use std.http.Request
+use std.url.Url
+
+@derive(Deserialize, Debug, Eq)
+struct Search:
+    q: string
+    page: u32 = 1
+
+request := Request::get(Url::parse("https://example.com/search?q=tea").unwrap())
+assert_equal(request.query_as::[Search](), .Ok(Search { q: "tea", page: 1 }))
+```
 
 <h3 id="Request.header"><code>pub fn header(&amp;self, name: HeaderName) -&gt; string?</code></h3>
 
@@ -929,10 +1019,26 @@ Sets the body to `value` as JSON and the content type to
 #### Examples
 
 ```hd
-use std.http.Response
+use std.encoding.{Deserialize, Serialize}
+use std.http.{HttpServer, Request, Response, ScriptedServer, serve}
+use std.url.Url
 
-response := Response::status(.Ok).set_json([1, 2])
-assert_equal(response.text(), .Ok("[1,2]"))
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Greeting:
+    message: string
+
+# A handler that answers with a typed body.
+fn handle!(request: Request) -> Response:
+    name := request.text().unwrap()
+    Response::status(.Ok).set_json(Greeting { message: "hello $name" })
+
+server := ScriptedServer::new()
+server.send(Request::post(Url::parse("http://localhost/hi").unwrap()).set_text("Ada"))
+$.with(HttpServer=server):
+    serve!(handle).unwrap()
+responses := server.responses()
+assert_equal(responses[0].header(.ContentType), .Some("application/json"))
+assert_equal(responses[0].json::[Greeting](), .Ok(Greeting { message: "hello Ada" }))
 ```
 
 <h3 id="Response.set_text"><code>pub fn set_text(mut self, text: string) -&gt; Response</code></h3>

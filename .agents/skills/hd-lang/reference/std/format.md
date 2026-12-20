@@ -345,6 +345,17 @@ impl Debug for Point:
 assert_equal(debug(Point { x: 1, y: 2 }), "Point { x: 1, y: 2 }")
 ```
 
+Derived, it names the type and each field:
+
+```hd
+@derive(Debug)
+struct Point:
+    x: i32
+    y: i32
+
+assert_equal(debug(Point { x: 1, y: 2 }), "Point { x: 1, y: 2 }")
+```
+
 <h3 id="Debug.debug"><code>fn debug(&amp;self, out: *mut DebugWriter) -&gt; void</code></h3>
 
 <a id="debug"></a>

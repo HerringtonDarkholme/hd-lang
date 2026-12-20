@@ -301,6 +301,26 @@ call.
 Returns `HostError.Missing` for a required variable that is unset, and
 `InvalidValue` for one that does not read as its field's type.
 
+### Examples
+
+```hd
+use std.encoding.Deserialize
+use std.host.{Env, HostError, ScriptedEnv, env_decode}
+
+@derive(Deserialize, Debug, Eq)
+struct Settings:
+    host: string
+    port: u16 = 8080
+    regions: List[string]
+
+let values: Map[string, string] = {"APP_HOST": "example.com", "APP_REGIONS": "eu,us"}
+$.with(Env=ScriptedEnv::new(values)):
+    assert_equal(
+        env_decode::[Settings]("APP_"),
+        .Ok(Settings { host: "example.com", port: 8080, regions: ["eu", "us"] }),
+    )
+    assert_equal(env_decode::[Settings]("OTHER_"), .Err(HostError.Missing("OTHER_HOST")))
+```
 
 <a id="current_dir"></a>
 ## `current_dir`

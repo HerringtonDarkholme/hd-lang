@@ -510,6 +510,24 @@ flag, and `Option`, `List` and numeric fields work as you would expect. Then
 reads a list in a test. Use [`short`] and [`positional`] annotations on fields to
 choose their form. For a one-off, use [`ArgParser`] directly.
 
+### Examples
+
+```hd
+use std.cli.{Cli, positional, short}
+
+@derive(Cli, Debug, Eq)
+struct Compress:
+    @positional
+    input: string
+    @short('l')
+    level: u8 = 6
+    @short('v')
+    verbose: bool
+
+assert_equal(Compress::parse(["notes.txt", "-l", "9", "-v"]), .Ok(Compress { input: "notes.txt", level: 9, verbose: true }))
+assert_equal(Compress::parse(["notes.txt"]).unwrap().level, 6)
+assert(Compress::parse([]).is_err())
+```
 
 <h3 id="Cli.declare"><code>fn declare(parser: *mut ArgParser, arg: Arg) -&gt; void</code></h3>
 
@@ -562,6 +580,19 @@ Gives a field a one-letter option, such as `-n`, as well as its long name.
 
 Use it as a field annotation on a type that derives [`Cli`].
 
+### Examples
+
+```hd
+use std.cli.{Cli, short}
+
+@derive(Cli)
+struct Compress:
+    @short('l')
+    level: u8 = 6
+
+assert_equal(Compress::parse(["-l", "1"]).unwrap().level, 1)
+assert_equal(Compress::parse(["--level", "2"]).unwrap().level, 2)
+```
 
 <a id="positional"></a>
 ## `positional`
@@ -574,6 +605,19 @@ Makes a field a positional argument, given by its place on the command line.
 
 Use it as a field annotation on a type that derives [`Cli`].
 
+### Examples
+
+```hd
+use std.cli.{Cli, positional}
+
+@derive(Cli)
+struct Show:
+    @positional
+    file: string
+
+assert_equal(Show::parse(["notes.txt"]).unwrap().file, "notes.txt")
+assert(Show::parse(["--file", "notes.txt"]).is_err())
+```
 
 <a id="args"></a>
 ## `args`

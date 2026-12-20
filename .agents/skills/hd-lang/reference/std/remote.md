@@ -279,6 +279,37 @@ Use it for a server, so a root can hold its verified caller; return `.Err` of
 [`Refused`] to turn a caller away. `make` captures no local reference. The home
 needs [`Random`] and [`Clock`] to issue and expire object tokens.
 
+### Examples
+
+```hd
+use std.http.Request
+use std.random.SeededRandom
+use std.remote.{CrossError, Home, Refused, Remote, Rooted, Session, http_handler, per_request}
+use std.time.{ManualClock, Timestamp}
+use std.url.Url
+
+trait Greeter < Remote:
+    fn greet!(&mut self) -> Result[string, string | CrossError]
+
+struct Hello:
+    user: string
+
+impl Greeter for Hello:
+    fn greet!(&mut self) -> Result[string, string]:
+        .Ok("hello ${self.user}")
+
+# Each call's root greets the caller its request names, and a request
+# with no credentials is refused before any call runs.
+clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+let server: *mut Home[Hello, Request] = $.with(Random=SeededRandom::new(7), Clock=clock):
+    per_request(fn!(request: &Request) -> Result[Rooted[Hello], Refused]:
+        match request.header(.Authorization):
+            .Some(user) => .Ok(Rooted { root: Hello { user }, session: Session { id: user } })
+            .None => .Err(Refused { reason: "no credentials" })
+    )
+anonymous := Request::post(Url::parse("https://home.test/rpc").unwrap())
+assert_equal(http_handler!(anonymous, &mut *server).status.code(), 403)
+```
 
 <a id="home"></a>
 ## `home`
