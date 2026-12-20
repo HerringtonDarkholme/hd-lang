@@ -125,13 +125,13 @@ pub fn find_ref[F < FnMut(&T) -> bool, 'a](
 Use a compact two-column name and summary layout on desktop. Stack each entry on narrow screens. Group by declaration kind, preserve source order within a group, and show a count and anchor for each nonempty group.
 
 | Kind | Default name column | Hover or focus preview |
+|---|---|---|
 | Struct, enum, trait | Name only (owner, 2026-12-20) | Declaration with its generic and lifetime parameters, and summary |
-| Struct, enum, trait | Name with generic and lifetime parameter names | None: the row already shows the name, parameters and summary (owner, 2026-12-20) |
-| Type alias | `Field[HdS, HdF]` | Full definition including alias target |
+| Type alias | Alias name only | Full definition including alias target |
 | Function | Function name only | Full signature, including bounds, parameters and return type |
 | Constant | Constant name only | Type and initializer when publicly available |
 
-Omit constraints from compact generic parameter lists. Preserve links to the detail pages so the full information is accessible without hover. Use the common preview behavior in I1.
+Preserve links to the detail pages so the full information is accessible without hover. Use the common preview behavior in I1.
 
 ## S6. Method lists and implementation structure · S-C1–C4, S-F1–F5
 
