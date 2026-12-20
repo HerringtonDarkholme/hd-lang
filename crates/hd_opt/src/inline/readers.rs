@@ -3,7 +3,7 @@
 //! Bound the callee once at preparation. Each site then proves at most
 //! 64 references with the caller's shared static index and fixed link
 //! budget. A site that fails any proof keeps its original call.
-use super::{InlineEnv, InlineHint, Inlined, LOCALLY_HOT_THRESHOLD, Site, lock};
+use super::{InlineHint, Inlined, LOCALLY_HOT_THRESHOLD, OptEnv, Site, lock};
 use crate::static_data::{Operation, Statics};
 use hd_base::{Hash128, StableHasher};
 use hd_tir::ir::{Body, Callee, LocalStores, PlaceRoot, Ref, Tag};
@@ -32,7 +32,7 @@ pub(super) struct Reader {
     refs: u64,
 }
 
-pub(super) fn defer(env: &dyn InlineEnv, copy: Body, hash: Hash128) -> Option<Candidate> {
+pub(super) fn defer(env: &dyn OptEnv, copy: Body, hash: Hash128) -> Option<Candidate> {
     if !super::copy_metadata_fits(&copy)
         || copy.tags.contains(&Tag::Loop)
         || !env.fits_size(&copy, LOCALLY_HOT_THRESHOLD)
@@ -76,7 +76,7 @@ pub(super) fn defer(env: &dyn InlineEnv, copy: Body, hash: Hash128) -> Option<Ca
     Some(Candidate::Reader(Arc::new(Reader { copy, hash, refs })))
 }
 
-pub(super) fn sites(env: &dyn InlineEnv, body: &Body) -> Vec<(usize, Arc<Reader>)> {
+pub(super) fn sites(env: &dyn OptEnv, body: &Body) -> Vec<(usize, Arc<Reader>)> {
     let Some(memo) = env.memo() else {
         return Vec::new();
     };
@@ -104,7 +104,7 @@ impl Reader {
 }
 
 pub(super) fn inline(
-    env: &dyn InlineEnv,
+    env: &dyn OptEnv,
     body: &mut Body,
     hash: Hash128,
     mut index: Statics<'_>,

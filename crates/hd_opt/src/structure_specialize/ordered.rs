@@ -1,7 +1,7 @@
 //! Recognize the counted source idiom by data flow, independent of the
 //! implementing type. A constant directory alone does not imply order:
 //! arbitrary sources can repeat, reorder, reject or skip members.
-use super::StructureEnv;
+use crate::inline::OptEnv;
 use hd_tir::ir::{Body, Callee, NONE, PlaceRoot, PrimOp, Proj, Ref, Tag};
 use hd_types::{Prim, Ty};
 
@@ -43,7 +43,7 @@ fn exhausted(b: &Body, branch: u32) -> Option<()> {
 /// read can refer to the old cursor except a saved value. No other
 /// operations or exits may disappear. Cost: bounded by the inline
 /// metadata budget on next; one scan, no callees traversed.
-pub(super) fn cursor(env: &dyn StructureEnv, b: &Body) -> Option<u32> {
+pub(super) fn cursor(env: &dyn OptEnv, b: &Body) -> Option<u32> {
     use Value::{AtEnd, Cursor, Directory, Increment, Info, Infos, Key, Length, Position, Success};
     let &[root] = b.sub_root.as_slice() else {
         return None;
@@ -274,7 +274,7 @@ fn forward(b: &Body) -> Option<Callee> {
 /// Cost: inspect each selected method once per closed argument list.
 /// Both bridge and delegate charge the same fixed metadata allowance.
 pub(super) fn sequence(
-    env: &dyn super::FactEnv,
+    env: &dyn super::OptEnv,
     b: &Body,
     target: Ty,
 ) -> Option<(Option<u32>, Hash128)> {
@@ -354,7 +354,7 @@ fn protocol<const N: usize>(b: &Body, block: u32) -> Option<[u32; N]> {
 /// holds a borrowed field. The list contains every tag exactly once, so
 /// no code after exhaustion can run. Match the lowered iterator protocol
 /// and both arms, including the origin of the returned handle.
-fn held(env: &dyn StructureEnv, b: &Body, target: Ty) -> Option<u32> {
+fn held(env: &dyn OptEnv, b: &Body, target: Ty) -> Option<u32> {
     let &[root] = b.sub_root.as_slice() else {
         return None;
     };

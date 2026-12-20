@@ -1,7 +1,7 @@
 //! The inliner (`docs/compiler/tir-v2.md`, "The inliner"): before the
 //! ownership passes, each call of a small function is copied into its
 //! caller, the callee's own calls copied first in a release build. It
-//! rewrites TIR and reads the program only through [`InlineEnv`], which
+//! rewrites TIR and reads the program only through [`OptEnv`], which
 //! the driver implements; [`bottom_up`] is the call-graph order a release
 //! build owns bodies in, callees first.
 
@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
+use crate::structure_specialize::{GeneratedHandle, Traversal};
 use hd_base::{DefId, Hash128, HashMap, HashSet, LocalId, SliceSort, StableHasher};
 use hd_mono::ProgramEnv;
 use hd_tir::inline::RowCost;
@@ -232,20 +233,12 @@ pub enum InlineHint {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct InlineWork {
     pub preparations: usize,
-    /// Prepared copies given their instance's cleanup ([`InlineEnv::simplify`]).
+    /// Prepared copies given their instance's cleanup ([`OptEnv::simplify`]).
     pub simplified: usize,
     pub polls: usize,
     pub rows: usize,
     pub ancestor_queries: usize,
     pub depth: usize,
-}
-
-/// A checked module's private functions have no external users.
-/// Record the source caller, so a call copied elsewhere does not
-/// receive the last-call bonus a second time.
-pub trait CallUses {
-    /// None includes exports, table uses and recursive calls.
-    fn sole_caller(&self, def: DefId) -> Option<DefId>;
 }
 
 /// Group the lazy body keys once. Decode a module for this query only
@@ -258,7 +251,7 @@ pub struct ModuleUses {
 
 /// What the inliner reads of the program beyond collection's view: the
 /// driver's tables, its decoded bodies and the backend's layout facts.
-pub trait InlineEnv: ProgramEnv + RowCost + CallUses {
+pub trait OptEnv: ProgramEnv + RowCost + hd_mono::facts::SourceEnv {
     /// Number of logical alternatives, independent of layout.
     fn logical_variants(&self, _ty: Ty) -> Option<usize> {
         None
@@ -273,7 +266,7 @@ pub trait InlineEnv: ProgramEnv + RowCost + CallUses {
     fn memo(&self) -> Option<&Memo>;
     /// Release reuse of inlined bodies (#2826): opens a frame of what the
     /// inliner reads of the program (checked bodies, summaries) until the
-    /// matching [`InlineEnv::reads_close`]. Frames nest as the trampoline's
+    /// matching [`OptEnv::reads_close`]. Frames nest as the trampoline's
     /// copies do: a copy's preparation is one.
     fn reads_open(&self) {}
     /// Closes the innermost frame, which the enclosing one takes in too:
@@ -301,7 +294,7 @@ pub trait InlineEnv: ProgramEnv + RowCost + CallUses {
     /// The checker's body of `def`, decoded once per run, and its hash.
     fn checked_body(&self, def: DefId) -> Option<&(Body, Hash128)>;
     /// A fresh decoding of the checker's body of `def`, as
-    /// [`InlineEnv::checked_body`] gives it, for a caller to change.
+    /// [`OptEnv::checked_body`] gives it, for a caller to change.
     fn fresh_body(&self, def: DefId) -> Option<Body>;
     /// Whether a value of type `t`, which names no parameter, is a
     /// reference in the backend's layout.
@@ -362,7 +355,7 @@ pub trait InlineEnv: ProgramEnv + RowCost + CallUses {
     /// dev the call stays a call.
     fn rooted_referent(&self, t: Ty) -> Option<Ty>;
     /// Whether the referent of a reference of type `t`, one
-    /// [`InlineEnv::lent_referent`] gives, holds a counted part.
+    /// [`OptEnv::lent_referent`] gives, holds a counted part.
     fn counted_referent(&self, t: Ty) -> bool;
     /// Whether a call of `callee` may write memory its caller reaches: the
     /// callee's resolved effects, the least fixed point of its checked
@@ -478,9 +471,88 @@ pub trait InlineEnv: ProgramEnv + RowCost + CallUses {
     /// its instance simplifies (#3034). Returns the copy's hash; `None`
     /// where a pass refuses the copy, whose call then stays.
     fn simplify(&self, copy: &mut Body, inlined: bool, hash: Hash128) -> Option<Hash128>;
+
+    /// None includes exports, table uses and recursive calls.
+    fn sole_caller(&self, def: DefId) -> Option<DefId>;
+
+    // The generator facts structure specialization reads
+    // (`crate::structure_specialize`), so `hd_opt` stays independent of
+    // `hd_structure`.
+    /// An inherent operation on the standard member directory or its list.
+    fn directory_method(&self, def: DefId, name: &str, receiver: Ty) -> bool;
+    /// The Index trait method.
+    fn index_method(&self) -> DefId;
+    /// Whether a constructed variant needs no cleanup.
+    fn inert_variant(&self, body: &Body, i: usize) -> bool;
+    /// The private template selected by collection for a closed receiver.
+    fn private_template(&self, callee: &Callee) -> Option<(DefId, TyList)>;
+    /// The selected Source operation.
+    fn source_method(&self, method: DefId, name: &str) -> bool;
+    /// `Iterable.into_iter` and `Iterator.next`.
+    fn list_iteration(&self) -> (DefId, DefId);
+    /// The dense supplied traversal with its proven source cursor.
+    fn counted_build(
+        &self,
+        method: DefId,
+        args: TyList,
+        cursor: u32,
+        sequential: bool,
+        subject: Option<u32>,
+    ) -> Option<Body>;
+    /// A compiler-supplied traversal, with the same generated family used
+    /// by collection. User Structure implementations do not satisfy this.
+    fn supplied_traversal(
+        &self,
+        origin: DefId,
+        callee: &Callee,
+    ) -> Option<(Body, Hash128, TyList, Traversal)>;
+
+    /// Whether `def` is the hidden `walk` body emitted by `hd_structure`.
+    fn generated_structure_walk(&self, def: DefId) -> bool;
+
+    /// Whether `def` is the hidden `build` body emitted by `hd_structure`.
+    fn generated_structure_build(&self, def: DefId) -> bool;
+
+    /// Whether `def` is the hidden `describe` body emitted by `hd_structure`.
+    fn generated_structure_describe(&self, def: DefId) -> bool;
+
+    /// The compiler-known `std.meta.Describer` trait.
+    fn describer_trait(&self) -> DefId;
+
+    /// The compiler-known `std.meta.Walker` trait.
+    fn walker_trait(&self) -> DefId;
+
+    /// The compiler-known `std.meta.Source` trait.
+    fn source_trait(&self) -> DefId;
+
+    /// The data-only `Walker` hooks whose defaults bridge to the ordinary
+    /// protocol.
+    fn walker_data_variant(&self) -> DefId;
+    fn walker_data_member(&self) -> DefId;
+
+    /// A generated immutable handle factory, if `def` is one.
+    fn generated_structure_handle(&self, def: DefId) -> Option<GeneratedHandle>;
+
+    /// For a generated handle factory `def` at `args`: whether building its record
+    /// runs only discardable calls, with a digest of
+    /// the body that says so. A member's or variant's facts body runs
+    /// user code (`annot.fact.read`), so a handle with one is not inert.
+    fn inert_handle(&self, def: DefId, args: TyList) -> Option<(bool, Hash128)>;
+
+    // Declaration facts (`crate::fact_specialize`).
+    fn reads_fact(&self, def: DefId) -> bool;
+    fn list_is_empty(&self, def: DefId) -> bool;
+
+    // The backend's type layout, as the mutation scan reads it
+    // (`crate::whole`).
+    /// `t` with newtypes erased: what its layout reads.
+    fn strip(&self, t: Ty) -> Ty;
+    /// The stripped target of a mutable reference type of either kind, or
+    /// none.
+    fn mutable_counted_ref_target(&self, t: Ty) -> Option<Ty>;
 }
 
-/// What preparing one copy read ([`InlineEnv::reads_close`]).
+/// What preparing one copy read ([`OptEnv::reads_close`]).
 pub type CopyReads = Option<std::sync::Arc<[u8]>>;
 
 /// The items of a cycle of calls the inliner found ([`Memo`]).
@@ -489,7 +561,7 @@ type Cycle = std::sync::Arc<[DefId]>;
 /// A release build's inliner state for one run. Only looked up, never
 /// iterated, so output stays deterministic. Each answer keeps what making
 /// it read, which a caller that takes the answer reads too
-/// ([`InlineEnv::reads_note`]).
+/// ([`OptEnv::reads_note`]).
 #[derive(Default)]
 pub struct Memo {
     pub uses: std::sync::OnceLock<HashMap<usize, ModuleUses>>,
@@ -549,7 +621,7 @@ impl Memo {
     /// for `key` read: its copy's or solve's reads, and its cycle's
     /// bodies. One that has none yet (another thread's copy, whose frame
     /// has not closed) cannot be stored.
-    fn note(&self, env: &dyn InlineEnv, key: (DefId, TyList)) {
+    fn note(&self, env: &dyn OptEnv, key: (DefId, TyList)) {
         if let Some(cycle) = lock(&self.cycles).get(&key).cloned() {
             env.reads_bodies(&cycle);
         }
@@ -710,7 +782,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Non-generic bodies skip instantiation. Resolve bound calls at closed
 /// receivers (including opaque results) before inlining both ordinary
 /// bodies and analysis copies of initializers. Open receivers stay bound.
-pub fn rechoose_closed(env: &dyn InlineEnv, body: &mut Body) {
+pub fn rechoose_closed(env: &dyn OptEnv, body: &mut Body) {
     hd_tir::inline::rechoose(body, &|t, s, a| {
         let s = hd_mono::reveal(env.pool(), env, s)?;
         env.select_choice(t, s, a)
@@ -721,7 +793,7 @@ pub fn rechoose_closed(env: &dyn InlineEnv, body: &mut Body) {
 /// allows (`docs/compiler/tir-v2.md`, "The inliner"), before the passes,
 /// each parameter bound by its pass mode, and returns the body's hash with
 /// each copied callee's TIR hash.
-pub fn inline_calls(env: &dyn InlineEnv, body: &mut Body, args: TyList, hash: Hash128) -> Hash128 {
+pub fn inline_calls(env: &dyn OptEnv, body: &mut Body, args: TyList, hash: Hash128) -> Hash128 {
     let h = inline_raw(env, body, args, hash);
     initializers::fold(env, body, h)
 }
@@ -732,7 +804,7 @@ pub use initializers::fold as fold_initializers;
 
 // Initializer discovery uses this entry point. It must never start a
 // second initializer walk on the native stack.
-fn inline_raw(env: &dyn InlineEnv, body: &mut Body, args: TyList, hash: Hash128) -> Hash128 {
+fn inline_raw(env: &dyn OptEnv, body: &mut Body, args: TyList, hash: Hash128) -> Hash128 {
     let stack = Stack::new((body.item, None), false, env.inline_hint(body.item));
     stack.root_args.set(args);
     run_inline(env, body, hash, &stack)
@@ -798,7 +870,7 @@ type CopyTask<'a> = (Pin<Box<dyn Future<Output = Option<Inlined>> + 'a>>, Reply)
 /// suspended rounds retain their cursor, sites and borrowed effect indexes.
 /// Flag solving may enter one separate trampoline; solving mode prevents
 /// another flag solve, so that nesting is bounded by two, not call depth.
-fn run_inline(env: &dyn InlineEnv, body: &mut Body, hash: Hash128, stack: &Stack) -> Hash128 {
+fn run_inline(env: &dyn OptEnv, body: &mut Body, hash: Hash128, stack: &Stack) -> Hash128 {
     let mut root = std::pin::pin!(env.inline_into(body, hash, stack));
     let mut work: Vec<(CopyTask<'_>, Key)> = Vec::new();
     let memo = env.memo();
@@ -953,7 +1025,7 @@ impl Stack {
     }
 }
 
-impl dyn InlineEnv + '_ {
+impl dyn OptEnv + '_ {
     /// The backend's cost of each row with each call's penalty
     /// ([`Priced`]), which prices a copy.
     fn rows(&self) -> Priced<'_> {
@@ -1947,7 +2019,7 @@ impl dyn InlineEnv + '_ {
     }
 
     /// The copy of `def` as the one value it makes, where the folds its
-    /// own instance body takes (`InlineEnv::prepare_copy`) expose a body
+    /// own instance body takes (`OptEnv::prepare_copy`) expose a body
     /// whose effects all stay in its frame (a derived flag's describer
     /// walk, #1445). `None` when those folds change nothing, so every
     /// other callee keeps the ordinary path, or no constant results.
@@ -1973,7 +2045,7 @@ impl dyn InlineEnv + '_ {
 
     /// The body of `def`, a function with no parameters, at `targs`,
     /// with its types settled, its trait calls chosen, and the folds its
-    /// own instance body takes (`InlineEnv::prepare_copy`) applied; with
+    /// own instance body takes (`OptEnv::prepare_copy`) applied; with
     /// its checked hash and the hash after those folds. Only a function
     /// with no parameters can make one value at every call; its body need
     /// not be one the inliner copies as written.
@@ -2273,7 +2345,7 @@ impl dyn InlineEnv + '_ {
     /// reference parameters ([`Self::takes_reference`]), promoted ones
     /// ([`Self::by_value`]), and release readers that keep them
     /// ([`Self::read_only_refs`]), or that take local references when the
-    /// engine asks ([`InlineEnv::local_readers`]); `.Auto` accepts them,
+    /// engine asks ([`OptEnv::local_readers`]); `.Auto` accepts them,
     /// and `.Always` has no limit. The checker has already rejected
     /// uncopyable `.Always` bodies.
     fn fits(&self, key: Key, copy: &Body) -> bool {
@@ -2623,7 +2695,7 @@ impl dyn InlineEnv + '_ {
     }
 
     /// The copy a [`Key::closure`] key with arguments `args` inlines: the
-    /// closure's code ([`InlineEnv::closure_body`]) with its captures
+    /// closure's code ([`OptEnv::closure_body`]) with its captures
     /// read from the closure value, its last parameter
     /// (`hd_tir::inline::bind_captures`).
     fn closure_code(&self, args: TyList) -> Option<(Body, Hash128)> {
@@ -2669,7 +2741,7 @@ impl dyn InlineEnv + '_ {
     /// the site's arguments give its parameters: each constant replaces
     /// its parameter's reads (`constants`,
     /// [`hd_tir::inline::substitute_constants`]); scalar replacement
-    /// ([`InlineEnv::clean_copy`]) lets what the copy reads through its
+    /// ([`OptEnv::clean_copy`]) lets what the copy reads through its
     /// own bindings reach the parameters; the tag tests the given
     /// variants decide go to their known arms
     /// ([`crate::known_variant::run_given`]); and the folder folds what
@@ -2984,8 +3056,8 @@ impl dyn InlineEnv + '_ {
     /// call would address the local and count it.
     ///
     /// With the mask, the parameters among them whose referents hold
-    /// counted parts (`InlineEnv::counted_referent`), and those whose
-    /// referents hold a `std.rt.Drop` value (`InlineEnv::rooted_referent`).
+    /// counted parts (`OptEnv::counted_referent`), and those whose
+    /// referents hold a `std.rt.Drop` value (`OptEnv::rooted_referent`).
     fn by_value(&self, copy: &Body) -> Option<(u64, u64, u64)> {
         let (mut mask, mut counted, mut rooted) = (0, 0, 0);
         for (k, t) in self.reference_params(copy, false)? {
@@ -2995,7 +3067,7 @@ impl dyn InlineEnv + '_ {
                 }
             } else {
                 // Kept a reference, or the call stays a call
-                // ([`InlineEnv::rooted_referent`]).
+                // ([`OptEnv::rooted_referent`]).
                 self.rooted_referent(t)?;
                 rooted |= 1 << k;
                 counted |= 1 << k;
@@ -3119,7 +3191,7 @@ impl dyn InlineEnv + '_ {
     }
 
     /// The arguments of call `call` in `body` whose element a counted
-    /// result may be read from ([`InlineEnv::local_readers`]): those that
+    /// result may be read from ([`OptEnv::local_readers`]): those that
     /// lend a local place, or none.
     fn site_lends(&self, body: &Body, call: usize) -> u64 {
         if self.local_readers() {

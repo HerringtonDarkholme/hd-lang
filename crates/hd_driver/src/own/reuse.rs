@@ -228,8 +228,9 @@ fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
     r.ok().then_some(asks)
 }
 
-impl hd_opt::inline::CallUses for Env<'_> {
-    fn sole_caller(&self, def: hd_base::DefId) -> Option<hd_base::DefId> {
+impl Env<'_> {
+    /// [`hd_opt::inline::OptEnv::sole_caller`], noted in the run's reads.
+    pub(super) fn noted_sole_caller(&self, def: hd_base::DefId) -> Option<hd_base::DefId> {
         let id = self.run.names().path_hash(def);
         let (caller, answer) = self.caller_answer(id);
         note_program(Kind::Caller, id, answer);

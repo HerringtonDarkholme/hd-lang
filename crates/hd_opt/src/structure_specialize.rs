@@ -8,8 +8,7 @@ use hd_tir::inline::Site;
 use hd_tir::ir::{Body, BodyKind, Callee, Tag};
 use hd_types::{Ty, TyList};
 
-use crate::fact_specialize::FactEnv;
-use crate::inline::{InlineEnv, InlineHint};
+use crate::inline::{InlineHint, OptEnv};
 
 mod ordered;
 
@@ -21,71 +20,6 @@ pub enum Traversal {
     Describe,
 }
 
-/// The generator facts needed by this pass, supplied by the driver so
-/// `hd_opt` remains independent of `hd_structure`.
-pub trait StructureEnv: InlineEnv {
-    /// An inherent operation on the standard member directory or its list.
-    fn directory_method(&self, def: DefId, name: &str, receiver: Ty) -> bool;
-    /// The Index trait method.
-    fn index_method(&self) -> DefId;
-    /// Whether a constructed variant needs no cleanup.
-    fn inert_variant(&self, body: &Body, i: usize) -> bool;
-    /// The private template selected by collection for a closed receiver.
-    fn private_template(&self, callee: &Callee) -> Option<(DefId, TyList)>;
-    /// The selected Source operation.
-    fn source_method(&self, method: DefId, name: &str) -> bool;
-    /// `Iterable.into_iter` and `Iterator.next`.
-    fn list_iteration(&self) -> (DefId, DefId);
-    /// The dense supplied traversal with its proven source cursor.
-    fn counted_build(
-        &self,
-        method: DefId,
-        args: TyList,
-        cursor: u32,
-        sequential: bool,
-        subject: Option<u32>,
-    ) -> Option<Body>;
-    /// A compiler-supplied traversal, with the same generated family used
-    /// by collection. User Structure implementations do not satisfy this.
-    fn supplied_traversal(
-        &self,
-        origin: DefId,
-        callee: &Callee,
-    ) -> Option<(Body, Hash128, TyList, Traversal)>;
-
-    /// Whether `def` is the hidden `walk` body emitted by `hd_structure`.
-    fn generated_structure_walk(&self, def: DefId) -> bool;
-
-    /// Whether `def` is the hidden `build` body emitted by `hd_structure`.
-    fn generated_structure_build(&self, def: DefId) -> bool;
-
-    /// Whether `def` is the hidden `describe` body emitted by `hd_structure`.
-    fn generated_structure_describe(&self, def: DefId) -> bool;
-
-    /// The compiler-known `std.meta.Describer` trait.
-    fn describer_trait(&self) -> DefId;
-
-    /// The compiler-known `std.meta.Walker` trait.
-    fn walker_trait(&self) -> DefId;
-
-    /// The compiler-known `std.meta.Source` trait.
-    fn source_trait(&self) -> DefId;
-
-    /// The data-only `Walker` hooks whose defaults bridge to the ordinary
-    /// protocol.
-    fn walker_data_variant(&self) -> DefId;
-    fn walker_data_member(&self) -> DefId;
-
-    /// A generated immutable handle factory, if `def` is one.
-    fn generated_structure_handle(&self, def: DefId) -> Option<GeneratedHandle>;
-
-    /// For a generated handle factory `def` at `args`: whether building its record
-    /// runs only discardable calls, with a digest of
-    /// the body that says so. A member's or variant's facts body runs
-    /// user code (`annot.fact.read`), so a handle with one is not inert.
-    fn inert_handle(&self, def: DefId, args: TyList) -> Option<(bool, Hash128)>;
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GeneratedHandle {
     Variant { variant: u32 },
@@ -95,7 +29,7 @@ pub enum GeneratedHandle {
 /// Specializes hooks in one shared concrete generated traversal. The caller
 /// admission budget remains unchanged: an overbudget walk stays a call. Only
 /// bounded individual hooks are copied here, through four fixed stages.
-pub fn specialize_shared_walk(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+pub fn specialize_shared_walk(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
@@ -119,7 +53,7 @@ pub fn specialize_shared_walk(env: &dyn FactEnv, body: &mut Body, hash: Hash128)
 
 /// Resolve the shared build's two Source bridge layers only for a
 /// counted source. Dynamic keyed readers retain their shared dispatch.
-pub fn specialize_shared_build(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+pub fn specialize_shared_build(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
@@ -148,7 +82,7 @@ pub fn specialize_shared_build(env: &dyn FactEnv, body: &mut Body, hash: Hash128
 /// derived method's `holds` that the walk's known variant decided. Returns
 /// `hash`, extended by the handle bodies that decided it when the body
 /// calls any. Linear in the body.
-pub fn drop_unread_records(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+pub fn drop_unread_records(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
@@ -168,13 +102,13 @@ pub fn drop_unread_records(env: &dyn StructureEnv, body: &mut Body, hash: Hash12
 /// substituting its concrete instance and reselecting trait implementations.
 /// Open targets and custom `Structure` implementations never satisfy the
 /// generator predicate and remain calls.
-pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+pub fn specialize_calls(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     specialize(env, body, hash, true)
 }
 
 // Cost: one extra level, never a fixpoint. A nested copy cannot
 // request its own nested expansion, even for recursive derives.
-fn specialize(env: &dyn FactEnv, body: &mut Body, hash: Hash128, allow_nested: bool) -> Hash128 {
+fn specialize(env: &dyn OptEnv, body: &mut Body, hash: Hash128, allow_nested: bool) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
@@ -299,7 +233,7 @@ fn specialize(env: &dyn FactEnv, body: &mut Body, hash: Hash128, allow_nested: b
     key.finish()
 }
 
-fn inline_source_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
+fn inline_source_methods(env: &dyn OptEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
     let source = env.source_trait();
     inline_selected_methods_with(
         env,
@@ -313,10 +247,10 @@ fn inline_source_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Ve
 /// variant uses the active payload alone, as in rustc drop elaboration.
 /// Also deletes the generated handle records whose accessors all folded
 /// ([`unused::drop_unused`]), when building them has no observable effects
-/// ([`StructureEnv::inert_handle`]); returns the hashes of the handle
+/// ([`OptEnv::inert_handle`]); returns the hashes of the handle
 /// bodies that decided it. Each factory is asked once: linear in the
 /// body and in the distinct factories it calls.
-fn drop_unused_records(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128> {
+fn drop_unused_records(env: &dyn OptEnv, body: &mut Body) -> Vec<Hash128> {
     let mut asked = hd_base::HashMap::<(DefId, TyList), bool>::default();
     let mut hashes = Vec::new();
     let mut inert = vec![false; body.len()];
@@ -351,7 +285,7 @@ fn drop_unused_records(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128> 
 /// These methods take `&mut self`, which deliberately keeps them out of the
 /// general inliner; here the generated traversal and closed receiver prove
 /// the narrower copy safe.
-fn inline_walker_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
+fn inline_walker_methods(env: &dyn OptEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
     inline_selected_methods_with(
         env,
         body,
@@ -360,7 +294,7 @@ fn inline_walker_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Ve
     )
 }
 
-fn inline_data_walker_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
+fn inline_data_walker_methods(env: &dyn OptEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
     let variant = env.walker_data_variant();
     let member = env.walker_data_member();
     inline_selected_methods_with(
@@ -371,7 +305,7 @@ fn inline_data_walker_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) 
     )
 }
 
-fn inline_always_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
+fn inline_always_methods(env: &dyn OptEnv, body: &mut Body, phase: Phase) -> Vec<Hash128> {
     inline_selected_methods_with(
         env,
         body,
@@ -381,7 +315,7 @@ fn inline_always_methods(env: &dyn FactEnv, body: &mut Body, phase: Phase) -> Ve
 }
 
 fn inline_selected_methods(
-    env: &dyn FactEnv,
+    env: &dyn OptEnv,
     body: &mut Body,
     selected: &dyn Fn(&Callee) -> bool,
 ) -> Vec<Hash128> {
@@ -405,14 +339,14 @@ enum Phase {
 /// Leave nested derivations to their own specialization. A method
 /// inspecting facts needs mono's argument-context fold. Copying it
 /// early loses the known fact source at that boundary.
-fn inspects_facts(env: &dyn FactEnv, body: &Body) -> bool {
+fn inspects_facts(env: &dyn OptEnv, body: &Body) -> bool {
     (0..body.len()).any(|i| {
         matches!(hd_tir::inline::plain_call(body, i), Some(Callee::Item { def, .. }) if env.reads_fact(def))
     })
 }
 
 fn inline_selected_methods_with(
-    env: &dyn FactEnv,
+    env: &dyn OptEnv,
     body: &mut Body,
     phase: Phase,
     selected: &dyn Fn(&Callee) -> bool,
@@ -527,7 +461,7 @@ fn inline_selected_methods_with(
 
 /// The general inliner's call-shape check, repeated here because this pass
 /// deliberately bypasses only its candidate policy, never its type safety.
-fn fits_call(env: &dyn StructureEnv, caller: &Body, call: usize, copy: &mut Body) -> bool {
+fn fits_call(env: &dyn OptEnv, caller: &Body, call: usize, copy: &mut Body) -> bool {
     let pool = env.pool();
     let open = |ty: Ty| hd_mono::reveal(pool, env, ty);
     let fits = |got: Option<Ty>, want: Ty| {
@@ -572,14 +506,14 @@ fn fits_call(env: &dyn StructureEnv, caller: &Body, call: usize, copy: &mut Body
     fits(open(caller.ty[call]), root_ty)
 }
 
-fn closed(env: &dyn StructureEnv, args: TyList) -> bool {
+fn closed(env: &dyn OptEnv, args: TyList) -> bool {
     env.pool().list_items(args).iter().all(|&ty| {
         !env.pool().has_param(ty) && !env.pool().has_assoc(ty) && !env.pool().has_opaque(ty)
     })
 }
 
 fn instance(
-    env: &dyn StructureEnv,
+    env: &dyn OptEnv,
     def: DefId,
     args: TyList,
     budget: usize,
@@ -596,7 +530,7 @@ fn instance(
 }
 
 fn instantiate(
-    env: &dyn StructureEnv,
+    env: &dyn OptEnv,
     copy: Body,
     hash: Hash128,
     def: DefId,
@@ -617,7 +551,7 @@ fn instantiate(
 // Every arm of a generated build calls the same Source[S].next.
 // Cost: find its first call once per build. The closed next body and
 // the regenerated traversal independently have to fit the copy budget.
-fn source_cursor(env: &dyn FactEnv, b: &Body) -> Option<(u32, Hash128)> {
+fn source_cursor(env: &dyn OptEnv, b: &Body) -> Option<(u32, Hash128)> {
     let callee = (0..b.len())
         .filter_map(|i| hd_tir::inline::known_call(b, i))
         .find(|callee| {
@@ -630,7 +564,7 @@ fn source_cursor(env: &dyn FactEnv, b: &Body) -> Option<(u32, Hash128)> {
 }
 
 fn counted_build(
-    env: &dyn FactEnv,
+    env: &dyn OptEnv,
     b: &Body,
     args: TyList,
     caller: &Body,

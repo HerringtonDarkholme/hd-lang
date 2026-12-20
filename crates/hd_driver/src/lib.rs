@@ -14031,8 +14031,7 @@ impl Run<'_> {
                 let _span = phase("link: own program");
                 env.own_program(&instances);
             }
-            let mutation_targets =
-                || hd_opt::whole::mutation_targets(&self.pool, env, env, &instances);
+            let mutation_targets = || hd_opt::whole::mutation_targets(&self.pool, env, &instances);
             let coinductive_flags =
                 hd_opt::whole::coinductive_flags(env, &instances, &c.collected.calls);
             let ready = hd_opt::whole::completes_at_once(env, &instances, &c.collected, &|item| {
@@ -15851,28 +15850,6 @@ impl LayoutEnv for Env<'_> {
             ItemData::Newtype(inner, _) => Some(self.low(*inner)),
             _ => None,
         }
-    }
-}
-
-/// The backend's layout as the mutation scan reads it (`hd_opt::whole`).
-impl hd_opt::whole::ObjectLayout for Env<'_> {
-    fn strip(&self, t: Ty) -> Ty {
-        hd_layout::strip_newtype(&self.run.pool, self, t)
-    }
-    fn mutable_counted_ref_target(&self, t: Ty) -> Option<Ty> {
-        let TyData::Ref {
-            inner,
-            mutable: true,
-            ..
-        } = self.run.pool.get(t)
-        else {
-            return None;
-        };
-        Some(hd_layout::strip_newtype(
-            &self.run.pool,
-            self,
-            self.low(inner),
-        ))
     }
 }
 

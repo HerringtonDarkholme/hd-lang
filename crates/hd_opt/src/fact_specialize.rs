@@ -1,18 +1,13 @@
 //! Declaration-fact folds using the same source proof as mono's
 //! argument-context specialization. Fact values still evaluate normally.
 
-use hd_base::{DefId, Hash128, HashMap, StableHasher};
+use hd_base::{Hash128, HashMap, StableHasher};
 use hd_tir::ir::{Body, Callee, PrimOp, Ref, Tag};
 use hd_types::Ty;
 
-use crate::structure_specialize::StructureEnv;
+use crate::inline::OptEnv;
 
-pub trait FactEnv: StructureEnv + hd_mono::facts::SourceEnv {
-    fn reads_fact(&self, def: DefId) -> bool;
-    fn list_is_empty(&self, def: DefId) -> bool;
-}
-
-pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+pub fn specialize_calls(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
