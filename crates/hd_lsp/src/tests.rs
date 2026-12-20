@@ -8,8 +8,8 @@ use hd_driver::ide::Kind;
 use hd_driver::{Host, Packages};
 use hd_project::MemorySources;
 use ls_types::{
-    CompletionItemKind, CompletionParams, CompletionResponse, GotoDefinitionParams,
-    GotoDefinitionResponse, HoverContents, HoverParams, Position,
+    CompletionItemKind, CompletionParams, GotoDefinitionParams, GotoDefinitionResponse,
+    HoverContents, HoverParams, Position,
 };
 use serde_json::json;
 
@@ -285,9 +285,10 @@ fn complete(text: &str, line: u32, character: u32) -> Vec<(String, Option<Comple
     let mut server = opened(&disk, text);
     let params: CompletionParams = serde_json::from_value(at(line, character)).unwrap();
     match server.completion(&disk, &params).unwrap() {
-        Some(CompletionResponse::Array(items)) => {
-            items.into_iter().map(|i| (i.label, i.kind)).collect()
-        }
+        Some(items) => items
+            .into_iter()
+            .map(|o| (o.item.label, o.item.kind))
+            .collect(),
         other => panic!("{other:?}"),
     }
 }
@@ -573,4 +574,100 @@ fn hover_answers_in_a_module_with_errors() {
         let got = hover(&mut server, &disk, line, character).unwrap_or_default();
         assert_eq!(parts(&got).0, shown, "{line}:{character}");
     }
+}
+
+/// The items a completion at `(line, character)` of the open `src/lib.hd`
+/// offers, with their keys.
+fn offered(
+    server: &mut Server,
+    disk: &Memory,
+    line: u32,
+    character: u32,
+) -> Vec<crate::handlers::completion::Offered> {
+    let params: CompletionParams = serde_json::from_value(at(line, character)).unwrap();
+    server
+        .completion(disk, &params)
+        .unwrap()
+        .unwrap_or_default()
+}
+
+/// The documentation of the item labelled `label` among `items`, as
+/// `completionItem/resolve` gives it.
+fn resolved(
+    server: &Server,
+    items: &[crate::handlers::completion::Offered],
+    label: &str,
+) -> Option<String> {
+    let o = items.iter().find(|o| o.item.label == label)?;
+    match server
+        .completion_resolve(o.item.clone(), o.key.as_ref())
+        .documentation?
+    {
+        ls_types::Documentation::MarkupContent(m) => Some(m.value),
+        ls_types::Documentation::String(s) => Some(s),
+    }
+}
+
+/// `completionItem/resolve` gives an item the documentation its hover
+/// shows, from the declaration its key names: a field, a method of the
+/// module, a std method, another module's item and a private struct. A
+/// local has none, and a key from an earlier list resolves nothing.
+#[test]
+fn a_resolved_completion_item_shows_its_hover() {
+    let disk = Memory::new(&[("src/lib.hd", COMPLETE), ("src/shapes.hd", SHAPES)]);
+    let mut server = opened(&disk, COMPLETE);
+    let twice = hover(&mut server, &disk, 13, 15).expect("twice");
+    let x = hover(&mut server, &disk, 8, 14).expect("x");
+    assert!(x.contains("Across."), "{x}");
+    let open = |server: &mut Server, text: &str| {
+        server.did_change(
+            serde_json::from_value(json!({
+                "textDocument": {"uri": "file:///p/src/lib.hd", "version": 2},
+                "contentChanges": [{"text": text}]
+            }))
+            .unwrap(),
+        );
+    };
+    open(
+        &mut server,
+        &COMPLETE.replace("println(p.twice().to_string())", "println(p.)"),
+    );
+    let members = offered(&mut server, &disk, 13, 14);
+    assert_eq!(resolved(&server, &members, "twice"), Some(twice));
+    assert_eq!(resolved(&server, &members, "x"), Some(x));
+    open(
+        &mut server,
+        &COMPLETE.replace(
+            "println(p.twice().to_string())",
+            "println(p.x.abs().to_string())",
+        ),
+    );
+    let abs = hover(&mut server, &disk, 13, 19).expect("abs");
+    assert!(parts(&abs).0.starts_with("pub fn abs("), "{abs}");
+    open(
+        &mut server,
+        &COMPLETE.replace("println(p.twice().to_string())", "println(p.x.)"),
+    );
+    let methods = offered(&mut server, &disk, 13, 16);
+    assert_eq!(resolved(&server, &methods, "abs"), Some(abs));
+    open(
+        &mut server,
+        &COMPLETE.replace("println(p.twice().to_string())", "println(shapes.)"),
+    );
+    let items = offered(&mut server, &disk, 13, 19);
+    let area = resolved(&server, &items, "area").unwrap_or_default();
+    assert_eq!(
+        parts(&area),
+        ("pub fn area(side: i64) -> i64", "The area of a square.")
+    );
+    open(
+        &mut server,
+        &COMPLETE.replace("println(p.twice().to_string())", "println()"),
+    );
+    let scope = offered(&mut server, &disk, 13, 12);
+    let p = resolved(&server, &scope, "P").expect("P");
+    assert!(parts(&p).0.starts_with("struct P"), "{p}");
+    assert_eq!(resolved(&server, &scope, "count"), None);
+    // The earlier list's keys are stale once another completion ran.
+    assert_eq!(resolved(&server, &members, "twice"), None);
 }

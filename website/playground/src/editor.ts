@@ -25,6 +25,11 @@ interface EditorCallbacks {
    * as the language server offers them (`textDocument/completion`).
    */
   readonly complete?: (line: number, character: number) => Promise<readonly WireCompletion[]>;
+  /**
+   * The documentation of an item `complete` offered, as the language
+   * server's Markdown (`completionItem/resolve`), or null.
+   */
+  readonly resolve?: (item: WireCompletion) => Promise<string | null>;
 }
 
 /**
@@ -41,7 +46,13 @@ interface CompletionContext {
 
 interface CompletionResult {
   readonly from: number;
-  readonly options: readonly { label: string; type?: string; detail?: string }[];
+  readonly options: readonly {
+    label: string;
+    type?: string;
+    detail?: string;
+    /** Asked for only when the item is selected: its documentation. */
+    info?: () => Promise<Node | null>;
+  }[];
   readonly validFor: RegExp;
 }
 
@@ -198,6 +209,13 @@ function completionSource(
         label: item.label,
         type: COMPLETION_TYPES[item.kind],
         detail: item.detail ?? undefined,
+        info:
+          item.key && callbacks.resolve
+            ? async () => {
+                const markdown = await callbacks.resolve?.(item);
+                return markdown ? hoverDom(markdown) : null;
+              }
+            : undefined,
       })),
       validFor: /^[\p{ID_Continue}_]*$/u,
     };

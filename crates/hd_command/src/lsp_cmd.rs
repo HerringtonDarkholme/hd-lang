@@ -16,10 +16,12 @@ use std::time::Instant;
 
 use hd_cache::{DeferredStore, Recent};
 use hd_driver::Host;
+use hd_lsp::handlers::completion::ItemKey;
 use hd_lsp::types::{
-    CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
-    InitializeParams, InitializeResult, InitializedParams, Location as Place, ReferenceParams,
+    CompletionItem, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, GotoDefinitionParams,
+    GotoDefinitionResponse, Hover, HoverParams, InitializeParams, InitializeResult,
+    InitializedParams, Location as Place, ReferenceParams,
 };
 use hd_lsp::{Location, Project, Projects, ResponseError, Server};
 use tower_lsp_server::jsonrpc::{Error, ErrorCode, Result};
@@ -137,8 +139,34 @@ impl LanguageServer for Backend {
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
-        self.analyze(move |core, projects| core.completion(projects, &params))
-            .await
+        let offered = self
+            .analyze(move |core, projects| core.completion(projects, &params))
+            .await?;
+        Ok(offered.map(|offered| {
+            CompletionResponse::Array(
+                offered
+                    .into_iter()
+                    .map(|o| CompletionItem {
+                        data: o.key.map(|k| serde_json::json!(k.words())),
+                        ..o.item
+                    })
+                    .collect(),
+            )
+        }))
+    }
+
+    /// `completionItem/resolve`: the item's `data` is its key's words.
+    #[allow(
+        clippy::unused_async_trait_impl,
+        reason = "the trait's methods are async"
+    )]
+    async fn completion_resolve(&self, item: CompletionItem) -> Result<CompletionItem> {
+        let key = item
+            .data
+            .as_ref()
+            .and_then(|d| serde_json::from_value::<Vec<u32>>(d.clone()).ok())
+            .and_then(|words| ItemKey::from_words(&words));
+        Ok(lock(&self.core).completion_resolve(item, key.as_ref()))
     }
 
     async fn goto_definition(

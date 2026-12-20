@@ -25,6 +25,7 @@ export const GOAL = {
   replRebuildInput: 7,
   hover: 8,
   complete: 9,
+  resolve: 10,
 } as const;
 /**
  * The outcome byte of a `replOutcome` request: the module ended with status
@@ -107,14 +108,20 @@ export interface WireResponse {
   readonly hover?: string | null;
   /** The names a completion offers, sorted by label (`textDocument/completion`). */
   readonly completion?: readonly WireCompletion[];
+  /** A resolved item's Markdown, null when it has none (`completionItem/resolve`). */
+  readonly documentation?: string | null;
   readonly error?: string;
 }
 
-/** One name a completion offers; `detail` is a field's type. */
+/**
+ * One name a completion offers; `detail` is a field's type, and `key`
+ * names its declaration for `encodeResolve`, null when it has no doc.
+ */
 export interface WireCompletion {
   readonly label: string;
   readonly kind: "local" | "item" | "method" | "field" | "module";
   readonly detail: string | null;
+  readonly key: readonly number[] | null;
 }
 
 export interface Compiled {
@@ -186,6 +193,19 @@ export function encodePosition(
   const out = header(files, file, goal);
   leb(out, line);
   leb(out, character);
+  return Uint8Array.from(out);
+}
+
+/**
+ * The documentation of an item the last completion offered, by its label
+ * and key: what its hover shows (`completionItem/resolve`).
+ */
+export function encodeResolve(label: string, key: readonly number[]): Uint8Array {
+  const out = header({}, "", GOAL.resolve);
+  string(out, label);
+  for (const word of key) {
+    leb(out, word);
+  }
   return Uint8Array.from(out);
 }
 

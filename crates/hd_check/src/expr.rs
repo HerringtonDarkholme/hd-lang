@@ -287,8 +287,10 @@ impl Ck<'_, '_> {
         {
             for f in fields {
                 if self.member_visible(def, f.public || f.embedded) {
+                    let name = self.cx.names.text(f.name).to_owned();
                     members.push(crate::comparison::Member {
-                        name: self.cx.names.text(f.name).to_owned(),
+                        def: Some(self.cx.names.member(def, PathKind::Member, &name)),
+                        name,
                         method: false,
                         detail: self.show(f.ty),
                     });
@@ -304,12 +306,16 @@ impl Ck<'_, '_> {
         methods.dedup();
         // The names are those of every impl and trait the receiver's head
         // may reach; a call keeps only those its lookup resolves here.
-        methods.retain(|m| self.method_applies(t, m));
-        members.extend(methods.into_iter().map(|name| crate::comparison::Member {
-            name,
-            method: true,
-            detail: String::new(),
-        }));
+        for name in methods {
+            if let Some(def) = self.applicable_method(t, &name) {
+                members.push(crate::comparison::Member {
+                    name,
+                    method: true,
+                    detail: String::new(),
+                    def: def.get().is_some().then_some(def),
+                });
+            }
+        }
         if let Some(facts) = &self.cx.source_facts {
             facts.borrow_mut().members = members;
         }

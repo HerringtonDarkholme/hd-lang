@@ -17,6 +17,7 @@
 //! | 7 | repl rebuild input | none; entry empty | the input's text, then its number; builds a whole linked base |
 //! | 8 | hover | the playground's files; the hovered file | its 0-based line, then its UTF-16 character |
 //! | 9 | completion | the playground's files; the edited file | its 0-based line, then its UTF-16 character |
+//! | 10 | resolve | none; entry empty | an item's label (a string), then the seven numbers of its key |
 //!
 //! WAT requests compile as Run. The worker prints those bytes with the
 //! separate `hd_wat` module, loaded only when the WAT view requests it.
@@ -31,10 +32,13 @@
 //! A hover answers `{"hover":M}`: M is what the name at the position
 //! refers to, as `hd lsp`'s `textDocument/hover` Markdown, or `null` at no
 //! name ([`crate::lsp`]). A completion answers
-//! `{"completion":[{"label":L,"kind":K,"detail":D},...]}`, sorted by
-//! label: K is `local`, `item`, `method`, `field` or `module`, and D, a
-//! field's type, is `null` for the others. Neither builds anything or has
-//! bytes.
+//! `{"completion":[{"label":L,"kind":K,"detail":D,"key":Y},...]}`, sorted
+//! by label: K is `local`, `item`, `method`, `field` or `module`, D, a
+//! field's type, is `null` for the others, and Y is the seven numbers of
+//! the key that resolves the item's documentation, or `null` for an item
+//! with none. A resolve answers `{"documentation":M}`: M is the Markdown
+//! the item's hover shows, from the last completion's run, or `null`.
+//! None of the three builds anything or has bytes.
 //!
 //! **REPL goals** drive the session's REPL session
 //! ([`Session::repl_start`]), one input per request:
@@ -109,6 +113,9 @@ pub enum Action {
     /// Goal byte 9: the names that may be written at a 0-based line and
     /// UTF-16 character of the entry.
     Complete { line: u32, character: u32 },
+    /// Goal byte 10: the documentation of an item the last completion
+    /// offered, by its label and key.
+    Resolve { label: String, key: [u32; 7] },
 }
 
 /// Why a request did not decode.
@@ -164,6 +171,17 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
                 Err(reason) => refused(&reason),
             }
         }
+        Action::Resolve { label, key } => Response {
+            status: STATUS_OK,
+            json: format!(
+                "{{\"documentation\":{}}}",
+                hd_lsp::handlers::completion::ItemKey::from_words(&key)
+                    .and_then(|key| session.resolve(&label, &key))
+                    .as_deref()
+                    .map_or_else(|| "null".to_owned(), quote)
+            ),
+            wasm: Vec::new(),
+        },
         Action::ReplOutcome { input, outcome } => match session.repl_outcome(input, outcome) {
             Ok(()) => Response {
                 status: STATUS_OK,
@@ -184,10 +202,11 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
 
 /// A request that did not decode or does not fit the session's state.
 /// A completion's items as JSON (the goal 9 answer).
-fn encode_completion(items: &[hd_lsp::types::CompletionItem]) -> String {
+fn encode_completion(items: &[hd_lsp::handlers::completion::Offered]) -> String {
     use hd_lsp::types::CompletionItemKind as K;
     let mut json = String::from("{\"completion\":[");
-    for (i, item) in items.iter().enumerate() {
+    for (i, offered) in items.iter().enumerate() {
+        let item = &offered.item;
         let kind = match item.kind {
             Some(K::VARIABLE) => "local",
             Some(K::METHOD) => "method",
@@ -201,10 +220,17 @@ fn encode_completion(items: &[hd_lsp::types::CompletionItem]) -> String {
             .map_or_else(|| "null".to_owned(), quote);
         let _ = write!(
             json,
-            "{}{{\"label\":{},\"kind\":\"{kind}\",\"detail\":{detail}}}",
+            "{}{{\"label\":{},\"kind\":\"{kind}\",\"detail\":{detail},\"key\":",
             if i == 0 { "" } else { "," },
             quote(&item.label)
         );
+        match offered.key {
+            Some(key) => {
+                let [a, b, c, d, e, f, g] = key.words();
+                let _ = write!(json, "[{a},{b},{c},{d},{e},{f},{g}]}}");
+            }
+            None => json.push_str("null}"),
+        }
     }
     json.push_str("]}");
     json
@@ -308,6 +334,15 @@ pub fn decode_request(bytes: &[u8]) -> Result<Request, WireError> {
             let character =
                 u32::try_from(r.leb()?).map_err(|_| WireError("number does not fit 32 bits"))?;
             Action::Complete { line, character }
+        }
+        10 => {
+            let label = r.string()?;
+            let mut key = [0; 7];
+            for word in &mut key {
+                *word = u32::try_from(r.leb()?)
+                    .map_err(|_| WireError("number does not fit 32 bits"))?;
+            }
+            Action::Resolve { label, key }
         }
         6 => {
             let input =
@@ -592,13 +627,31 @@ mod tests {
         let r = respond(&mut session, &bytes);
         assert_eq!(r.status, STATUS_OK);
         assert!(r.json.starts_with("{\"completion\":["), "{}", r.json);
-        assert!(
-            r.json
-                .contains("{\"label\":\"area\",\"kind\":\"item\",\"detail\":null}"),
-            "{}",
-            r.json
-        );
+        let lead = "{\"label\":\"area\",\"kind\":\"item\",\"detail\":null,\"key\":[";
+        let at = r.json.find(lead).expect("area's item") + lead.len();
+        let key: Vec<usize> = r.json[at..r.json[at..].find(']').unwrap() + at]
+            .split(',')
+            .map(|w| w.parse().unwrap())
+            .collect();
+        assert_eq!(key.len(), 7, "{}", r.json);
         assert!(r.wasm.is_empty());
+        // Goal 10 resolves the item's documentation from its key.
+        let mut resolve = |label: &str, key: &[usize]| {
+            let mut bytes = request(&[], "", 10);
+            string(&mut bytes, label);
+            for &w in key {
+                leb(&mut bytes, w);
+            }
+            respond(&mut session, &bytes)
+        };
+        let doc = resolve("area", &key);
+        assert_eq!(doc.status, STATUS_OK);
+        assert_eq!(
+            doc.json,
+            "{\"documentation\":\"```hd\\nfn area(side: i64) -> i64\\n```\\n\\nThe area of a square.\"}"
+        );
+        assert_eq!(resolve("area", &[0; 7]).json, "{\"documentation\":null}");
+        assert_eq!(resolve("area", &key[..6]).status, STATUS_MALFORMED);
     }
 
     #[test]

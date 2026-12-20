@@ -5,7 +5,7 @@
 // run worker, so the compiler worker keeps its warm store (#254).
 
 import type { WireCompletion } from "./compiler-wire.ts";
-import type { PositionMessage, PositionRequest } from "./lsp-host.ts";
+import type { PositionMessage, PositionRequest, ResolveRequest } from "./lsp-host.ts";
 import type { Project } from "./project.ts";
 import type { RunMessage, RunRequest } from "./run-worker.ts";
 import type { RunMode, RunResult, WatResult } from "./runner.ts";
@@ -88,7 +88,7 @@ export class CompilerClient {
         if (data.kind === "ready") {
           resolve();
           this.options.onReady?.();
-        } else if (data.kind === "hover" || data.kind === "complete") {
+        } else if (data.kind === "hover" || data.kind === "complete" || data.kind === "resolve") {
           this.asked.get(data.id)?.(data);
           this.asked.delete(data.id);
         } else {
@@ -267,8 +267,20 @@ export class CompilerClient {
     return got?.kind === "complete" ? got.items : [];
   }
 
-  /** Sends a hover or completion request under a fresh id. */
-  private async ask(request: PositionRequest): Promise<PositionMessage | null> {
+  /**
+   * The documentation of `item`, which the last completion offered: what
+   * its hover shows (`completionItem/resolve`); null when it has none.
+   */
+  async resolve(item: WireCompletion): Promise<string | null> {
+    if (!item.key) {
+      return null;
+    }
+    const got = await this.ask({ kind: "resolve", id: 0, label: item.label, key: item.key });
+    return got?.kind === "resolve" ? got.markdown : null;
+  }
+
+  /** Sends a hover, completion or resolve request under a fresh id. */
+  private async ask(request: PositionRequest | ResolveRequest): Promise<PositionMessage | null> {
     if (!this.worker || this.runs > 0) {
       return null;
     }

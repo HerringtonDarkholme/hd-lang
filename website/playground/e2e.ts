@@ -95,6 +95,7 @@ async function completionOffersMembers(open: (source: string) => Promise<Page>):
     "    x: i64",
     "",
     "impl P:",
+    "    ## Doubles the x.",
     "    fn twice(self) -> i64:",
     "        self.x * 2",
     "",
@@ -111,6 +112,13 @@ async function completionOffersMembers(open: (source: string) => Promise<Page>):
   await list.waitFor({ timeout: 30_000 });
   assert.deepEqual(await list.locator(".cm-completionLabel").allTextContents(), ["twice", "x"]);
   assert.equal(await list.locator(".cm-completionDetail").first().textContent(), "i64");
+  // The selected item's documentation, resolved when it is shown.
+  const info = page.locator(".cm-completionInfo");
+  await info.waitFor({ timeout: 30_000 });
+  assert.deepEqual(await info.locator("pre, p").allTextContents(), [
+    "fn twice(self) -> i64",
+    "Doubles the x.",
+  ]);
   await page.context().close();
 }
 
@@ -226,10 +234,13 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     await page.context().close();
   });
 
-  await step("hover shows a signature and doc; `.` completes a receiver's members", async () => {
-    await hoverShowsSignature((source) => openPage(code(source)));
-    await completionOffersMembers((source) => openPage(code(source)));
-  });
+  await step(
+    "hover shows a signature and doc; `.` completes a receiver's members with their docs",
+    async () => {
+      await hoverShowsSignature((source) => openPage(code(source)));
+      await completionOffersMembers((source) => openPage(code(source)));
+    },
+  );
 
   await step("Http fetches the playground's own origin, and refuses another", () =>
     sameOriginHttp((source) => openPage(code(source)), `${origin}${base}`),

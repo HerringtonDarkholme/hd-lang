@@ -40,6 +40,7 @@ pub fn server_capabilities(encoding: Encoding) -> ServerCapabilities {
         references_provider: Some(OneOf::Left(true)),
         completion_provider: Some(CompletionOptions {
             trigger_characters: Some(vec![".".to_owned()]),
+            resolve_provider: Some(true),
             ..CompletionOptions::default()
         }),
         ..ServerCapabilities::default()

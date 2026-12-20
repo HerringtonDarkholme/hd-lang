@@ -49,6 +49,67 @@ pub struct Candidate {
     pub kind: Kind,
     /// A field's type; `None` for the rest.
     pub detail: Option<String>,
+    /// Where an item, method or field is declared, which its
+    /// documentation reads; `None` for a local, a module, and a name with
+    /// no source.
+    pub declared: Option<Declared>,
+}
+
+/// Where a completion candidate is declared: an output file
+/// ([`crate::Output::files`]) and the declaration's anchor
+/// ([`hd_resolve::anchor::Anchor`]: declaration, member, token and count),
+/// or for a field, the anchor of the type that declares it. Read from
+/// the interface or the queried module's lowering, so naming it parses
+/// nothing; [`declaration_offset`] finds it in the file's text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Declared {
+    pub file: usize,
+    pub anchor: [u32; 4],
+    pub field: bool,
+}
+
+/// The byte offset in `text`, the text of a [`Declared`]'s file, of the
+/// declaration its `anchor` names, or for a `field`, of the field so
+/// named within it; what `hd_doc::entry_at` takes. `None` when the text
+/// holds no such declaration. Cost: one parse of the text.
+#[must_use]
+pub fn declaration_offset(text: &str, anchor: [u32; 4], field: Option<&str>) -> Option<u32> {
+    let parse = hd_syntax::parse(text.as_bytes());
+    let src = hd_resolve::Src {
+        parse: &parse,
+        text,
+        file: hd_base::FileId::from_raw(0),
+    };
+    let [decl, member, tok, count] = anchor;
+    let span = hd_resolve::anchor::resolve(
+        &src,
+        &hd_resolve::anchor::Anchor {
+            decl,
+            member,
+            tok,
+            count,
+        },
+    )?;
+    let Some(name) = field else {
+        return Some(span.lo);
+    };
+    // The field's name within its type's declaration: the identifier so
+    // written that a `:` follows.
+    let tokens = &parse.tokens;
+    let first = tokens.start.partition_point(|&s| s < span.lo);
+    let whole = src
+        .root()
+        .children()
+        .map(|n| src.span(n))
+        .find(|s| s.lo <= span.lo && span.lo < s.hi)?;
+    (first..tokens.start.len())
+        .take_while(|&t| tokens.start[t] < whole.hi)
+        .find(|&t| {
+            tokens.kind[t] == TokenKind::Ident
+                && text.get(tokens.start[t] as usize..tokens.end[t] as usize) == Some(name)
+                && tokens.kind.get(t + 1) == Some(&TokenKind::Colon)
+        })
+        .map(|t| tokens.start[t])
 }
 
 /// Where the queried offset is, for a completion.
@@ -195,6 +256,14 @@ impl Run<'_> {
         let q = self.query.as_ref().filter(|q| q.ask == Ask::Complete)?;
         let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
         let names = self.names();
+        // The queried module's lowering, at most once: its scope, and the
+        // anchors of its private items.
+        let local = std::cell::OnceCell::new();
+        let lowered = || {
+            local
+                .get_or_init(|| self.lower_module(m, &mut hd_diag::DiagBuf::default()))
+                .as_ref()
+        };
         let mut out: Vec<Candidate> = match self.context(m)? {
             Context::UsePath { prefix } => self.module_paths(&prefix),
             Context::Member { receiver } => {
@@ -205,10 +274,7 @@ impl Run<'_> {
                         let text = src
                             .text
                             .get(src.span(node).lo as usize..src.span(node).hi as usize)?;
-                        let scope = self
-                            .lower_module(m, &mut hd_diag::DiagBuf::default())?
-                            .scope
-                            .named(&names);
+                        let scope = lowered()?.scope.named(&names);
                         scope.into_iter().find_map(|(n, b)| match b {
                             hd_resolve::Named::Module(path) if n == text => Some(path),
                             _ => None,
@@ -226,11 +292,12 @@ impl Run<'_> {
                             name: mb.name.clone(),
                             kind: if mb.method { Kind::Method } else { Kind::Field },
                             detail: (!mb.detail.is_empty()).then(|| mb.detail.clone()),
+                            declared: mb.def.and_then(|d| self.declared(d, m, &lowered)),
                         })
                         .collect(),
                 }
             }
-            Context::Scope => self.scope_names(m, q.offset),
+            Context::Scope => self.scope_names(m, q.offset, &lowered),
         };
         // Each name once, a local before the item it shadows; a field
         // and a method may share a name (names.member.shared-name).
@@ -290,6 +357,7 @@ impl Run<'_> {
                     name: next.to_owned(),
                     kind: Kind::Module,
                     detail: None,
+                    declared: None,
                 })
             })
             .collect()
@@ -311,6 +379,7 @@ impl Run<'_> {
                         name: names.text(it.name).to_owned(),
                         kind: Kind::Item,
                         detail: None,
+                        declared: self.declared(it.def, m, &|| None),
                     })
                     .collect()
             })
@@ -319,25 +388,35 @@ impl Run<'_> {
     /// The names in scope at `offset` of module `m`: the module's items,
     /// its `use` names and the prelude, and the locals whose binding
     /// comes before the offset in a block that holds it.
-    fn scope_names(&self, m: usize, offset: u32) -> Vec<Candidate> {
+    fn scope_names<'l>(
+        &self,
+        m: usize,
+        offset: u32,
+        lowered: &dyn Fn() -> Option<&'l hd_resolve::lower::ModOut>,
+    ) -> Vec<Candidate> {
         let names = self.names();
-        let mut out: Vec<Candidate> = self
-            .lower_module(m, &mut hd_diag::DiagBuf::default())
-            .map_or_default(|lowered| {
-                lowered
-                    .scope
-                    .named(&names)
-                    .into_iter()
-                    .map(|(name, bound)| Candidate {
+        let mut out: Vec<Candidate> = lowered().map_or_default(|lowered| {
+            lowered
+                .scope
+                .named(&names)
+                .into_iter()
+                .map(|(name, bound)| {
+                    let (kind, declared) = match &bound {
+                        hd_resolve::Named::Item { module, name } => (
+                            Kind::Item,
+                            self.declared(names.item(module, name), m, &|| Some(lowered)),
+                        ),
+                        hd_resolve::Named::Module(_) => (Kind::Module, None),
+                    };
+                    Candidate {
                         name,
-                        kind: match bound {
-                            hd_resolve::Named::Item { .. } => Kind::Item,
-                            hd_resolve::Named::Module(_) => Kind::Module,
-                        },
+                        kind,
                         detail: None,
-                    })
-                    .collect()
-            });
+                        declared,
+                    }
+                })
+                .collect()
+        });
         if let Some(number) = self.repl_number(m) {
             out.extend(self.session_candidates(number));
         }
@@ -385,6 +464,7 @@ impl Run<'_> {
                     name: name.to_owned(),
                     kind: Kind::Local,
                     detail: None,
+                    declared: None,
                 });
             }
         }
@@ -408,6 +488,7 @@ impl Run<'_> {
                 name: name.clone(),
                 kind: Kind::Item,
                 detail: None,
+                declared: None,
             })
             .collect();
         if let Some(lib) = self.lib_scope() {
@@ -423,6 +504,7 @@ impl Run<'_> {
                             hd_resolve::Named::Module(_) => Kind::Module,
                         },
                         detail: None,
+                        declared: None,
                     }),
             );
         }
@@ -856,6 +938,52 @@ impl Run<'_> {
         };
         let ty = if deref { types.ref_inner(ty) } else { ty };
         types.adt(ty).map(|(d, _)| d)
+    }
+
+    /// Where completion candidate `d` is declared ([`Declared`]): its
+    /// anchor in its unit's interface, else for a private item of the
+    /// queried module `m`, in that module's `lowered` anchors; a field,
+    /// which has no anchor, names its type's. Cost: a hash lookup or two,
+    /// or a scan of the queried module's anchors.
+    fn declared<'l>(
+        &self,
+        d: DefId,
+        m: usize,
+        lowered: &dyn Fn() -> Option<&'l hd_resolve::lower::ModOut>,
+    ) -> Option<Declared> {
+        let anchor = |d: DefId| -> Option<(usize, hd_resolve::anchor::Anchor)> {
+            let mid = self.item_module(d)?.idx();
+            let unit = self.table.modules[mid].unit;
+            if let Some(iface) = self.iface_of(unit)
+                && let Some((k, a)) = iface.spans.get(&(d, 0))
+            {
+                let target = self.table.units[unit.idx()].modules.get(*k as usize)?;
+                return Some((target.idx(), *a));
+            }
+            if mid != m {
+                return None;
+            }
+            let (_, _, a) = lowered()?
+                .anchors
+                .iter()
+                .find(|&&(def, slot, _)| def == d && slot == 0)?;
+            Some((mid, *a))
+        };
+        let (at, field) = if let Some(found) = anchor(d) {
+            (found, false)
+        } else {
+            let owner = self.paths.parent(hd_base::PathId::from_raw(d.raw()));
+            if owner.get().is_none() || self.paths.kind(owner) != PathKind::Item {
+                return None;
+            }
+            (anchor(DefId::from_raw(owner.raw()))?, true)
+        };
+        let (target, a) = at;
+        Some(Declared {
+            file: self.table.modules[target].file.idx(),
+            anchor: [a.decl, a.member, a.tok, a.count],
+            field,
+        })
     }
 
     /// Where `d` is declared: its name in its declaration's header, as
