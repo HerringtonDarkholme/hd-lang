@@ -351,13 +351,14 @@ mod tests {
 
     #[test]
     fn hidden_lines_compile_without_their_marker() {
-        let text = "## ```hd\n## use std.fs.MemoryFs\n##\n## \\ fs := MemoryFs::new()\n## \\ $.with(FsRead=fs):\n##     go()\n## \\\n## ```\npub fn go(): pass\n";
-        let tests = doc_tests("src/lib.hd", text);
+        let tests = doc_tests("src/lib.hd", include_str!("doctest_hidden.hd"));
+        // The empty marked line ends the program with an indented blank line.
         assert_eq!(
             tests[0].program,
-            "use std.fs.MemoryFs\n\nit(\"doc pkg.go[0]\"):\n    fs := MemoryFs::new()\n    $.with(FsRead=fs):\n        go()\n    \n"
+            format!("{}    \n", include_str!("doctest_hidden_program.hd"))
         );
-        let shown = super::example_lines("use a.b\n\n\\ x := 1\n\\ if x > 0:\n    go(x)\nend()");
+        let source = include_str!("doctest_example_lines.hd");
+        let shown = super::example_lines(source.strip_suffix('\n').unwrap_or(source));
         assert_eq!(
             shown,
             [

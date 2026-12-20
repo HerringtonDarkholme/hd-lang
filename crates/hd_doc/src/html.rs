@@ -717,14 +717,21 @@ mod tests {
             .collect()
     }
 
+    /// A fixture's text without the final newline its file ends with.
+    fn text(file: &str) -> &str {
+        file.strip_suffix('\n').unwrap_or(file)
+    }
+
     #[test]
     fn an_example_hides_its_use_header_with_no_marker() {
-        let code = "use std.fs.{MemoryFs}\nuse std.testing.{assert_equal}\n\nfs := MemoryFs::new()\nassert_equal(1, 1)";
+        let code = text(include_str!("../tests/fixtures/example/use_header.hd"));
         assert_eq!(
             parts(code),
             [
-                "fs := MemoryFs::new()\nassert_equal(1, 1)",
-                "use std.fs.{MemoryFs}\nuse std.testing.{assert_equal}\n\nfs := MemoryFs::new()\nassert_equal(1, 1)"
+                text(include_str!(
+                    "../tests/fixtures/example/use_header.shown.hd"
+                )),
+                code
             ]
         );
         assert!(example(code).contains("<pre class=\"code all-code\" hidden>"));
@@ -732,26 +739,29 @@ mod tests {
 
     #[test]
     fn an_example_hides_its_marked_lines_and_dedents_the_rest() {
-        let code =
-            "use pkg.{go}\n\nfn shown() -> i32: 1\n\n\\ $.with(A=1):\n\\     go(shown())\n\\";
+        let code = text(include_str!("../tests/fixtures/example/marked.hd"));
+        // The last marked line is empty, so the whole code ends with a newline.
         assert_eq!(
             parts(code),
             [
                 "fn shown() -> i32: 1",
-                "use pkg.{go}\n\nfn shown() -> i32: 1\n\n$.with(A=1):\n    go(shown())\n"
+                include_str!("../tests/fixtures/example/marked.all.hd")
             ]
         );
         // The shown lines lose their common indentation.
         assert_eq!(
-            parts("\\ $.with(A=1):\n    go()\n    stop()")[0],
-            "go()\nstop()"
+            parts(text(include_str!("../tests/fixtures/example/indented.hd")))[0],
+            text(include_str!("../tests/fixtures/example/plain.hd"))
         );
     }
 
     #[test]
     fn an_example_with_nothing_hidden_or_nothing_else_shows_whole() {
-        for code in ["go()\nstop()", "use pkg.{go}\n\\ go()"] {
-            let html = example(code);
+        for code in [
+            include_str!("../tests/fixtures/example/plain.hd"),
+            include_str!("../tests/fixtures/example/only_setup.hd"),
+        ] {
+            let html = example(text(code));
             assert!(!html.contains("all-code"), "{html}");
             assert!(!html.contains('\\'), "{html}");
         }
@@ -759,10 +769,9 @@ mod tests {
 
     #[test]
     fn markdown_shows_each_example_whole_without_markers() {
-        let md = "Text with a \\ backslash.\n\n```hd\nuse a.b\n\\ x := 1\n\\\ngo(x)\n```\n\n```sh\n\\ kept\n```\n";
         assert_eq!(
-            unmark(md),
-            "Text with a \\ backslash.\n\n```hd\nuse a.b\nx := 1\n\ngo(x)\n```\n\n```sh\n\\ kept\n```\n"
+            unmark(include_str!("../tests/fixtures/example/unmark.md")),
+            include_str!("../tests/fixtures/example/unmark.want.md")
         );
     }
 }
