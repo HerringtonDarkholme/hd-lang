@@ -7,11 +7,16 @@ function source(pre: HTMLElement, full = true): string {
   if (!code) {
     return "";
   }
-  if (full || !pre.parentElement?.querySelector(".allcode input:not(:checked)")) {
+  // A trait declaration's fold label ("Show 46 methods") is UI, not code.
+  const hidden =
+    full || !pre.parentElement?.querySelector(".allcode input:not(:checked)")
+      ? "summary"
+      : ".omitted, summary";
+  if (!code.querySelector(hidden)) {
     return code.textContent ?? "";
   }
   const visible = code.cloneNode(true) as Element;
-  for (const part of visible.querySelectorAll(".omitted")) {
+  for (const part of visible.querySelectorAll(hidden)) {
     part.remove();
   }
   return visible.textContent ?? "";
