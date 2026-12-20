@@ -245,7 +245,10 @@ pub fn command(args: &[OsString]) -> ExitCode {
     };
     // cost: keep the first build's interfaces across the workspace.
     // Each program still checks its own keys and runs its own cases.
-    let reuse = (units.len() > 1).then(hd_driver::Reuse::default);
+    let mut workspace = TestWorkspace {
+        selection: disk::WorkspaceSelection::default(),
+        reuse: (units.len() > 1).then(hd_driver::Reuse::default),
+    };
     for (root, file, member, alone) in units {
         if let Err(code) = test_one(
             &root,
@@ -253,7 +256,7 @@ pub fn command(args: &[OsString]) -> ExitCode {
             member.as_deref(),
             alone,
             &o,
-            reuse.as_ref(),
+            &mut workspace,
             &mut report,
         ) {
             return code;
@@ -640,6 +643,11 @@ pub(crate) fn doc_tests(
     }
 }
 
+struct TestWorkspace {
+    selection: disk::WorkspaceSelection,
+    reuse: Option<hd_driver::Reuse>,
+}
+
 /// Tests one package: builds its unit-test program, each integration test
 /// file and each doc test as programs of their own, reports their
 /// diagnostics, then runs the selected cases into `report`, in the order of
@@ -651,7 +659,7 @@ fn test_one(
     member: Option<&str>,
     alone: bool,
     o: &Options,
-    reuse: Option<&hd_driver::Reuse>,
+    workspace: &mut TestWorkspace,
     report: &mut Report,
 ) -> Result<(), ExitCode> {
     let rep = &mut report.rep;
@@ -668,7 +676,15 @@ fn test_one(
         }),
         None => disk::load_package(root, "main"),
     };
-    let mut program = load().map_err(|e| rep.fail(&e))?;
+    // Only the initial build shares selection. A later panic-frame
+    // rebuild still reloads from disk to check the module identity.
+    let mut program = if member.is_some() {
+        workspace.selection.load(root)
+    } else {
+        load()
+    }
+    .map_err(|e| rep.fail(&e))?;
+    let reuse = workspace.reuse.as_ref();
     if rep.diags(&program.problems) {
         return Err(rep.finish(HD_FAILURE));
     }

@@ -106,11 +106,12 @@ fn targets(
     let Some(file) = file else {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         if let Some(members) = disk::scope(&cwd, packages)? {
+            let mut selection = disk::WorkspaceSelection::default();
             return members
                 .into_iter()
                 .map(|(dir, rel)| {
                     Ok(Target {
-                        program: disk::load_package(&dir, "main")?,
+                        program: selection.load(&dir)?,
                         only: None,
                         member: Some(rel),
                     })
