@@ -1,0 +1,5 @@
+# test: a lifecycle line has at most one argument
+# Spec lang/14 Lifecycle Marks: annot.lifecycle.argument.
+@experimental("may change", "soon") # diagnostic: decorator-target-kind
+fn draft() -> void:
+    pass

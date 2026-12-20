@@ -177,6 +177,50 @@ fn std_interfaces_hold_no_poison_type() {
     }
 }
 
+/// `annot.lifecycle.interface`: an item's lifecycle marks, and those of
+/// its fields, variants and payload fields, are in its interface record.
+/// The module's own line marks no item.
+#[test]
+fn lifecycle_marks_are_in_the_interface() {
+    let mut src = MemorySources::default();
+    src.insert("main.hd", include_str!("programs/std_interfaces/marks.hd"));
+    let out = run(&src);
+    assert!(out.diags.is_empty(), "{}", out.render());
+    let (_, blob) = out
+        .ifaces
+        .iter()
+        .find(|(unit, _)| !unit.starts_with("std"))
+        .expect("the program's interface");
+    let mut marks = fresh(|n| {
+        let (items, _) = decode_items(n, blob).expect("decode");
+        items
+            .iter()
+            .flat_map(|it| {
+                it.marks.iter().map(|m| {
+                    let mut path = vec![n.text(it.name).to_owned()];
+                    path.extend(m.member.iter().map(|s| n.text(*s).to_owned()));
+                    let message = m.message.map(|s| n.text(s).to_owned());
+                    format!("{} {:?} {message:?}", path.join("."), m.kind)
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    marks.sort_stable();
+    assert_eq!(
+        marks,
+        [
+            "Draft.legacy Experimental None",
+            "LIMIT Experimental None",
+            "Mode.Exact Deprecated Some(\"slow\")",
+            "Mode.Exact.limit Experimental None",
+            "Sketch Deprecated Some(\"renamed to `Draft`\")",
+            "area Deprecated None",
+            "begin Deprecated Some(\"use start\")",
+            "words Experimental None",
+        ]
+    );
+}
+
 #[test]
 fn blobs_decode_to_equal_interfaces() {
     let out = run(&hello());

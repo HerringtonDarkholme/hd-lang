@@ -1,0 +1,13 @@
+# test: a marked alias and its target stay one type
+# Spec lang/14 Lifecycle Marks: annot.lifecycle.alias.
+struct Draft:
+    body: string
+
+@deprecated("renamed to `Draft`")
+type Sketch = Draft
+
+fn body(sketch: Sketch) -> string:
+    sketch.body
+
+fn demo() -> string:
+    body(Draft { body: "a" })

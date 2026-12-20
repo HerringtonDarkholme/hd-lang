@@ -1,0 +1,2 @@
+@experimental("x")
+fn f(): +1

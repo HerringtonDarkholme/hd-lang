@@ -35,8 +35,8 @@ pub use generic_scope::{Entry as GenericScopeEntry, Scoped as GenericScope};
 pub use header::Universe;
 pub use iface::{
     AliasUse, AllocKind, CallAttrs, Crossing, Export, Field, FnAttrs, FnSig, Generic, HeadKind,
-    ImplKind, Item, ItemData, ItemFingerprint, Items, Lookup, LookupDecls, MustUse, Names,
-    ResultPath, STATIC_LIFETIME, ShowAlias, TraitData, TypeAttrs, UnitIface, Variant,
+    ImplKind, Item, ItemData, ItemFingerprint, Items, Lookup, LookupDecls, Mark, MarkKind, MustUse,
+    Names, ResultPath, STATIC_LIFETIME, ShowAlias, TraitData, TypeAttrs, UnitIface, Variant,
     declares_assoc_function, decode_items, decode_lazy, decode_lazy_in, decode_module_uses,
     decode_private_names, deep_hash, encode_docs, encode_items, encode_module_uses,
     encode_private_names, fill_trait_args, fill_type_args, generic_kind_mismatch, header_parts,

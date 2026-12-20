@@ -1,0 +1,49 @@
+@deprecated("use pkg.text2")
+
+## Text helpers.
+
+@deprecated("call `slug` instead")
+pub fn slugify(title: string) -> string:
+    title
+
+pub fn slug(title: string) -> string:
+    title
+
+@experimental
+pub struct Draft:
+    pub body: string
+    @deprecated
+    pub legacy: string
+
+@deprecated("renamed to `Draft`")
+pub type Sketch = Draft
+
+pub enum Mode:
+    Fast
+    @experimental("may be renamed")
+    Exact
+    Sized(@deprecated limit: i32)
+
+@deprecated
+pub let LIMIT: i32 = 10
+
+@experimental
+let draft_count = 0
+
+@deprecated
+type Meters(i32)
+
+@experimental
+trait Shape:
+    @deprecated("use area2")
+    fn area(self) -> i32
+
+impl Draft:
+    @experimental
+    fn words(self) -> i32:
+        0
+
+@deprecated
+@experimental
+fn both() -> void:
+    pass

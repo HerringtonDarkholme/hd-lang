@@ -1,0 +1,4 @@
+@deprecated
+@deprecated
+fn old() -> void:
+    pass

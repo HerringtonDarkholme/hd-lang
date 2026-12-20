@@ -91,7 +91,7 @@ type ToolId(i64)
 2. r[annot.decorator.members] A decorator may also precede a member: a struct field, an enum variant, a value parameter, or a method of a trait or implementation.
 3. r[annot.decorator.attach.v2] A decorator before a function, trait, implementation, newtype, or method attaches its value to that declaration. It changes nothing else about it, except that a step function's body is checked as [`annot.step.body`](#r-annot.step.body) says.
 4. r[annot.decorator.no-locals] A local declaration, a statement, and an expression take no decorator. A decorator there is an error. Error: `decorator-not-top-level`.
-5. r[annot.decorator.no-module] A module takes no decorator, because it has no declaration.
+5. r[annot.decorator.module] A module has no declaration. Its only decorator is a [lifecycle line](#r-annot.lifecycle.module) on the first line of its source file.
 6. r[annot.decorator.function-derive] A `@derive(...)` line before a module-level function declaration is an error, reported on the decorator. Error: `decorator-not-annotator`.
 7. r[annot.decorator.derive-targets] A `@derive(...)` line before a trait, an implementation, or a method is the same error. Error: `decorator-not-annotator`.
 8. r[annot.decorator.duplicate] Two values of one concrete type before one function, trait, implementation, newtype, or method are an error, reported on the later value. Error: `duplicate-fact`.
@@ -331,6 +331,80 @@ struct Response:
 > **Why.** As in Rust, the type that must be used and the function whose
 > result must be used each declare it, so std's `Result` gets the rule from
 > its declaration like any user type.
+
+#### Lifecycle Marks
+
+`@deprecated` marks an API that is going away and `@experimental` one that
+may still change, each optionally with a message:
+
+```text
+@deprecated("use pkg.text2")
+
+## Text helpers.
+
+@deprecated("call `slug` instead")
+pub fn slugify(title: string) -> string:
+    title
+
+@experimental
+pub struct Draft:
+    pub body: string
+    @deprecated
+    pub legacy: string
+
+@deprecated("renamed to `Draft`")
+pub type Sketch = Draft
+
+pub enum Mode:
+    Fast
+    @experimental("may be renamed")
+    Exact
+
+@deprecated
+pub let LIMIT: i32 = 10
+```
+
+1. r[annot.lifecycle.compiler-decorator] `deprecated` and `experimental` are compiler-known prefix decorators. They are not values, need no import, and attach no fact.
+2. r[annot.lifecycle.targets] A `@deprecated` or `@experimental` line may precede a module-level function, struct, enum, newtype, transparent alias, trait, or `let` binding. It may also precede a method, an enum variant, and a field of a struct or a variant. Before any other item or member it is an error. Error: `decorator-target-kind`.
+3. r[annot.lifecycle.trait-impl] A method of a trait implementation takes no lifecycle mark, because a call reaches the trait's method. A mark there is an error. Error: `decorator-target-kind`.
+4. r[annot.lifecycle.module] A `@deprecated` or `@experimental` line that is the first line of a module's source file marks the module. It is never a decorator of the declaration after it.
+5. r[annot.lifecycle.argument] A lifecycle line is bare or has one argument, a string literal without interpolation: its message. Any other spelling is an error. Error: `decorator-target-kind`.
+6. r[annot.lifecycle.duplicate] A target has at most one `@deprecated` line and at most one `@experimental` line. Error: `duplicate-fact`.
+7. r[annot.lifecycle.alias] A mark on a transparent alias marks the alias's name, not its target type. The two stay one type.
+8. r[annot.lifecycle.own] A mark covers only its own target. The members of a marked type or trait, the items of a marked module, and the implementations of a marked trait are not marked.
+9. r[annot.lifecycle.meaning] A mark changes neither a program's typing nor its behavior.
+10. r[annot.lifecycle.interface] A mark and its message are part of its target's declaration, which other packages read.
+
+```text
+struct Tool:
+    name: string
+
+trait Named:
+    fn name(self) -> string
+
+@deprecated  # error: decorator-target-kind
+impl Tool:
+    fn label(self) -> string:
+        self.name
+
+impl Named for Tool:
+    @deprecated  # error: decorator-target-kind
+    fn name(self) -> string:
+        self.name
+
+@deprecated(404)  # error: decorator-target-kind
+fn old() -> void:
+    pass
+
+@experimental
+@experimental  # error: duplicate-fact
+fn draft() -> void:
+    pass
+```
+
+> **Why.** As in Rust, each marked item says so itself, so a reader sees the
+> mark where the item is declared. Documentation, completion and search
+> read the same mark.
 
 #### Literal Defaults
 

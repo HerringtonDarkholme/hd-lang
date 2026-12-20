@@ -1,4 +1,4 @@
 # test: a must-use decorator cannot precede a public binding
-# grammar.annot.item-targets: a binding is not a decorated declaration.
+# grammar.annot.binding-lines: only a lifecycle line precedes a binding.
 @must_use
 pub let x: i32 = 1 # diagnostic: syntax-error

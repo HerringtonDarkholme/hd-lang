@@ -419,7 +419,7 @@ name := "Ada"  # A comment after code.
 4. r[lex.doc.text] The lexer removes `##` and one following space when present, then joins lines with `\n`.
 5. r[lex.doc.field] For a field or variant, the resulting string is the `doc` field of its `Member` or `VariantInfo`; for any other target it is for tools. Without an attached documentation comment, `doc` is `.None`.
 6. r[lex.doc.trailing] A trailing `##` comment after source code is ordinary commentary and does not attach.
-7. r[lex.doc.module] The first documentation-comment block of a file documents the file's module when no token precedes it and a blank line follows it.
+7. r[lex.doc.module.v2] The first documentation-comment block of a file documents the file's module when no token precedes it and a blank line follows it. The tokens of the module's [lifecycle line](02-grammar.md#r-grammar.annot.module-line) do not count.
 8. r[lex.doc.module.once] A file has at most one module documentation block. A later block follows `lex.doc.attach`.
 9. r[lex.doc.module.text] The text of module documentation is formed as `lex.doc.text` forms it, and is for tools.
 10. r[lex.doc.unattached] An otherwise unattached documentation-comment line is a lexical error. Error: `doc-comment-without-target`.

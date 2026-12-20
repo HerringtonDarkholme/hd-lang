@@ -21,7 +21,7 @@ fn demo() -> i32:
 A source file is a sequence of top-level items:
 
 ```ebnf
-source_file = { NEWLINE | top_level_item }, EOF ;
+source_file = [ lifecycle_line ], { NEWLINE | top_level_item }, EOF ;
 
 top_level_item = use_decl
                | tests_block
@@ -2024,9 +2024,14 @@ context_entry = requirement_key, "=", expression
 decorated_decl = decorator_line, { decorator_line },
                  ( [ "pub" ], ( data_decl | enum_decl | function_decl
                               | trait_decl | newtype_decl )
-                 | impl_decl ) ;
+                 | impl_decl )
+               | lifecycle_line, { lifecycle_line }, [ "pub" ],
+                 ( let_statement | type_decl ) ;
 
 decorator_line = "@", ( derive_decorator | closed_expression ), NEWLINE ;
+
+lifecycle_line = "@", ( "deprecated" | "experimental" ),
+                 [ "(", [ argument_list ], ")" ], NEWLINE ;
 
 newtype_decl = "type", identifier, [ type_params ], "(", type, ")", NEWLINE ;
 
@@ -2036,8 +2041,10 @@ derive_decorator = "derive", "(", qualified_name,
 
 1. r[grammar.annot.item-targets] Decorator lines may precede a struct, enum, function, trait, newtype, or implementation declaration.
 2. r[grammar.annot.member-targets] Decorator lines may also precede a struct field, an enum variant, and a method of a trait or implementation. The `data_member`, `enum_variant`, `trait_member`, and `impl_member` productions show this.
-3. r[grammar.annot.alias-no-decorator] Any decorator before a transparent alias is an error. Error: `syntax-error`.
+3. r[grammar.annot.alias-lines] Only `lifecycle_line`s may precede a transparent alias. Any other decorator line before one is an error. Error: `syntax-error`.
 4. r[grammar.annot.derive-traits] The names in a `derive_decorator` are traits. [Opting In](14-annotations.md#opting-in) defines which traits it accepts.
+5. r[grammar.annot.binding-lines] Only `lifecycle_line`s may precede a top-level `let` binding. Any other decorator line before one is an error. Error: `syntax-error`.
+6. r[grammar.annot.module-line] A `lifecycle_line` on the first line of a source file is the [module's](14-annotations.md#r-annot.lifecycle.module), not the next declaration's.
 
 Member metadata written away from a declaration uses a derivation block
 with no trait, an `impl_decl`, as [`grammar.impl.by-no-trait`](#r-grammar.impl.by-no-trait)

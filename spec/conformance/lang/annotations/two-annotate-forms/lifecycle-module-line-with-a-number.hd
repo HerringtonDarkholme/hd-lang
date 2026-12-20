@@ -1,0 +1,3 @@
+@experimental(2) # diagnostic: decorator-target-kind
+fn draft() -> void:
+    pass

@@ -1,0 +1,35 @@
+@deprecated("module message")
+
+## Module doc.
+
+@deprecated("use start")
+pub fn begin() -> void:
+    pass
+
+pub struct Draft:
+    pub body: string
+    @experimental
+    pub legacy: string
+
+pub enum Mode:
+    Fast
+    @deprecated("slow")
+    Exact(@experimental limit: i32)
+
+@experimental
+pub let LIMIT: i32 = 10
+
+@deprecated("renamed to `Draft`")
+pub type Sketch = Draft
+
+impl Draft:
+    @experimental
+    pub fn words(self) -> i32:
+        0
+
+pub trait Shape:
+    @deprecated
+    fn area(self) -> i32
+
+pub fn main() -> void:
+    begin()

@@ -1,0 +1,5 @@
+@deprecated
+
+## Module.
+
+fn f(): +1

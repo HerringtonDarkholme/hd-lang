@@ -227,7 +227,7 @@ impl Src<'_> {
         if node.kind() != SyntaxKind::LetStmt || !self.is_pub(node) {
             return None;
         }
-        self.name(node.children().next()?)
+        self.name(node.undecorated().next()?)
     }
     fn is_pub(&self, node: NodeRef<'_>) -> bool {
         node.direct_token(self.toks, TokenKind::KwPub).is_some()

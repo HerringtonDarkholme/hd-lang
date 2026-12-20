@@ -1,0 +1,6 @@
+# test: a target has one line of each lifecycle mark
+# Spec lang/14 Lifecycle Marks: annot.lifecycle.duplicate.
+@experimental
+@experimental # diagnostic: duplicate-fact
+fn draft() -> void:
+    pass

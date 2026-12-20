@@ -793,7 +793,7 @@ hd test --seed 42                 # every property test starts from seed 42
 16. r[cli.test.doc.json] With `--format json`, a doc test's test object holds that name in `name`, and its diagnostics give that file and line in `file` and `line`.
 17. r[cli.test.doc.name.root] For a block in `src/lib.hd`, `<module>` is `pkg`, which names the package root module by [`module.path.lib-file`](../lang/10-modules.md#r-module.path.lib-file).
 18. r[cli.test.doc.name.member] For a block on a member, `<item>` is `Type.member`, so the first block on `new` of `Slug` in `src/text.hd` is `doc text.Slug.new[0]`.
-19. r[cli.test.doc.name.module] A block in a module's [module documentation](../lang/01-lexical-structure.md#r-lex.doc.module) has no `<item>` and no dot. The first such block in `src/text.hd` is `doc text[0]`.
+19. r[cli.test.doc.name.module] A block in a module's [module documentation](../lang/01-lexical-structure.md#r-lex.doc.module.v2) has no `<item>` and no dot. The first such block in `src/text.hd` is `doc text[0]`.
 20. r[cli.test.doc.update-prefix] An update run, as `hd test --update` makes, rewrites a failing doc test `snapshot`'s expected text in place, inside its block's `##` lines, keeping each line's `##` prefix and indentation. The `cli.test.snapshot.update.*` rules apply to it as to a call in code.
 21. r[cli.test.snapshot.update] An update run rewrites the `expect` literal of a failing [`snapshot`](../lang/10-modules.md#snapshots) call in place, to the text that the call compared, as [`cli.test.doc.update-prefix`](#r-cli.test.doc.update-prefix) does for a doc test.
 22. r[cli.test.snapshot.update.passing] An update run leaves a passing `snapshot` call as it is, and writes no file that holds no rewritten literal.

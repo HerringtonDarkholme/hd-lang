@@ -1,0 +1,7 @@
+@deprecated("use pkg.text2")
+
+## Text helpers for URLs and titles.
+
+## Turns a title into a URL slug.
+pub fn slugify(title: string) -> string:
+    title

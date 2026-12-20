@@ -1,5 +1,5 @@
 # test: the first documentation block of a file, followed by a blank line, documents the module
-# Spec 01 Documentation Comments: lex.doc.module, lex.doc.module.once.
+# Spec 01 Documentation Comments: lex.doc.module.v2, lex.doc.module.once.
 
 ## Text helpers for URLs and titles.
 ##
