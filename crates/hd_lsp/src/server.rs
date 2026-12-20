@@ -11,12 +11,13 @@ use std::collections::BTreeMap;
 use ls_types::{
     CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
-    InitializeParams, InitializeResult, TextDocumentPositionParams, Uri,
+    InitializeParams, InitializeResult, Location as Place, ReferenceParams,
+    TextDocumentPositionParams, Uri,
 };
 
 use crate::analysis::{self, Found, Location, Projects, Session};
 use crate::capabilities;
-use crate::handlers::{completion, definition, hover};
+use crate::handlers::{completion, definition, hover, references};
 use crate::text::{Encoding, Lines, apply_change};
 
 /// A JSON-RPC error a request answers with.
@@ -166,12 +167,62 @@ impl Server {
         let Some(found) = self.resolve(projects, at)? else {
             return Ok(None);
         };
-        let root = self.docs[&at.text_document.uri]
-            .at
-            .as_ref()
-            .map(|a| a.root.clone());
-        // An open document keeps the URI its client gave it.
-        let uri_of = |file: &str, path: Option<&str>| {
+        let uri_of = self.uri_of(&at.text_document.uri);
+        Ok(definition::definition(&found, self.encoding, &uri_of)
+            .map(GotoDefinitionResponse::Scalar))
+    }
+
+    /// `textDocument/references` (`cli.lsp.references`).
+    pub fn references(
+        &mut self,
+        projects: &dyn Projects,
+        params: &ReferenceParams,
+    ) -> Result<Option<Vec<Place>>, ResponseError> {
+        let at = &params.text_document_position;
+        let Some(doc) = self.docs.get(&at.text_document.uri) else {
+            return Ok(None);
+        };
+        let Some(location) = doc.at.clone() else {
+            return Ok(None);
+        };
+        let offset = Lines::new(&doc.text).offset(at.position, self.encoding);
+        let offset = u32::try_from(offset).unwrap_or(u32::MAX);
+        let open: Vec<(&str, &str)> = self
+            .docs
+            .values()
+            .filter_map(|d| {
+                let a = d.at.as_ref().filter(|a| a.root == location.root)?;
+                Some((a.file.as_str(), d.text.as_str()))
+            })
+            .collect();
+        let session = self.sessions.entry(location.root.clone()).or_default();
+        let mut result = Ok(None);
+        projects.load(&location.root, &mut |project| {
+            result = project
+                .and_then(|p| analysis::references(session, p, &open, &location.file, offset));
+        });
+        let uses = result.map_err(|message| ResponseError {
+            code: ls_types::error_codes::REQUEST_FAILED,
+            message,
+        })?;
+        let Some(uses) = uses else {
+            return Ok(None);
+        };
+        let uri_of = self.uri_of(&at.text_document.uri);
+        Ok(Some(references::references(
+            &uses,
+            params.context.include_declaration,
+            self.encoding,
+            &uri_of,
+        )))
+    }
+
+    /// A file's URI, by its project path and absolute path, in the project
+    /// of open document `uri`: an open document keeps the URI its client
+    /// gave it.
+    fn uri_of(&self, uri: &Uri) -> impl Fn(&str, Option<&str>) -> Option<Uri> + '_ {
+        let root = self.docs[uri].at.as_ref().map(|a| a.root.clone());
+        move |file: &str, path: Option<&str>| {
             self.docs
                 .iter()
                 .find(|(_, d)| {
@@ -180,9 +231,7 @@ impl Server {
                 })
                 .map(|(uri, _)| uri.clone())
                 .or_else(|| Uri::from_file_path(path?))
-        };
-        Ok(definition::definition(&found, self.encoding, &uri_of)
-            .map(GotoDefinitionResponse::Scalar))
+        }
     }
 
     /// `textDocument/completion` (`cli.lsp.completion`).

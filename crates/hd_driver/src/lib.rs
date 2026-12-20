@@ -696,6 +696,11 @@ pub struct Output {
     /// With a completion [`Packages::query`], the names that may be
     /// written there.
     pub completion: Option<Vec<ide::Candidate>>,
+    /// With a uses [`Packages::query`], every place the root package's
+    /// checked modules name what the name there refers to, its
+    /// declaration among them, each as an output file index and a byte
+    /// span, in file and offset order.
+    pub name_uses: Option<Vec<(usize, u32, u32)>>,
     /// Readable TIR of the bodies a `Host::render_tir` named, by item path.
     pub tir_text: std::collections::BTreeMap<String, String>,
     /// The bodies a `Host::render_tir` named that collection read, after
@@ -2129,6 +2134,8 @@ struct Run<'a> {
     /// and the queried module's bindings, from its fresh check.
     probed: OnceLock<Vec<hd_check::comparison::Member>>,
     bindings: OnceLock<Vec<hd_check::comparison::Binding>>,
+    /// For a uses query, the name at its offset ([`Run::uses_name`]).
+    uses_name: OnceLock<Option<String>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -3558,7 +3565,10 @@ fn build_packages_inner(
         (packages.inputs_from, packages.session),
         (
             packages.failed_inputs,
-            packages.query.as_ref().is_some_and(|q| q.completion),
+            packages
+                .query
+                .as_ref()
+                .is_some_and(|q| q.ask == ide::Ask::Complete),
         ),
         &mut text,
     );
@@ -3829,6 +3839,7 @@ fn build_packages_inner(
         query: packages.query.clone(),
         probed: OnceLock::new(),
         bindings: OnceLock::new(),
+        uses_name: OnceLock::new(),
         check_scope: OnceLock::new(),
         language_units: OnceLock::new(),
         language_context: OnceLock::new(),
@@ -4193,6 +4204,7 @@ fn run_output(
         scopes,
         reference: run.reference(),
         completion: run.completion(),
+        name_uses: run.uses(),
         tir_text: std::mem::take(&mut *lock(&run.tir_text)),
         own_text: std::mem::take(&mut *lock(&run.own_text)),
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
@@ -4332,6 +4344,7 @@ fn stored_output(
         scopes: Vec::new(),
         reference: None,
         completion: None,
+        name_uses: None,
         tir_text: std::collections::BTreeMap::new(),
         own_text: std::collections::BTreeMap::new(),
         fixture_notes: Vec::new(),
@@ -8209,7 +8222,7 @@ impl Run<'_> {
             .analyze()
             .then(|| self.rows.get(&self.table, mi, key, source))
             .flatten()
-            .filter(|_| !self.queried(mi));
+            .filter(|_| !self.reads_entry(mi));
         // A module that does not parse is checked every run, its broken
         // declarations left out (`grammar.recovery.item`), and never
         // stored: the key ignores comments and blank lines, which can
