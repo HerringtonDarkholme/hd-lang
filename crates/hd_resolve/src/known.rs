@@ -763,6 +763,21 @@ impl KnownItems {
 }
 
 impl KnownItems {
+    /// The variance the language gives a built-in collection's parameters
+    /// (`types.variance.list`, `types.variance.map`). No marker states it
+    /// and no surface check verifies it: `List.push` takes a `T` through
+    /// `&mut self`, which `types.variance.surface.mut-self` would count.
+    #[must_use]
+    pub fn language_variance(&self, def: DefId) -> Option<&'static [i8]> {
+        if def == self.list {
+            Some(&[1])
+        } else if def == self.map {
+            Some(&[0, 1])
+        } else {
+            None
+        }
+    }
+
     /// Whether `def` is a `Facts` lookup by fact type, `find` or
     /// `find_ref`.
     #[must_use]

@@ -5686,18 +5686,16 @@ impl Lower<'_, '_, '_> {
         }
     }
 
-    /// A declaration's declared parameter variances (types.variance.list,
-    /// types.variance.map for the built-in collections).
+    /// A declaration's declared parameter variances.
     fn variances(&self, def: DefId) -> Vec<i8> {
-        let known = self.names.known;
-        match def {
-            d if d == known.list => vec![1],
-            d if d == known.map => vec![0, 1],
-            _ if self.r.variances.contains_key(&def) => self.r.variances[&def].clone(),
-            _ => self
-                .r
+        if let Some(language) = self.names.known.language_variance(def) {
+            language.to_vec()
+        } else if let Some(declared) = self.r.variances.get(&def) {
+            declared.clone()
+        } else {
+            self.r
                 .item(def)
-                .map_or_default(|i| i.generics.iter().map(|g| g.variance).collect()),
+                .map_or_default(|i| i.generics.iter().map(|g| g.variance).collect())
         }
     }
 
@@ -5774,9 +5772,7 @@ impl Lower<'_, '_, '_> {
         let Some((target, args)) = pool.adt(self_ty) else {
             return;
         };
-        // The built-in collections' variance is the language's, not their
-        // implementations' (types.variance.list, types.variance.map).
-        if target == self.names.known.list || target == self.names.known.map {
+        if self.names.known.language_variance(target).is_some() {
             return;
         }
         let declared = self.variances(target);

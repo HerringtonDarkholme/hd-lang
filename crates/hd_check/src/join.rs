@@ -898,15 +898,10 @@ impl Ck<'_, '_> {
     }
 
     /// The declared variance of each of `def`'s parameters: `1` covariant,
-    /// `-1` contravariant, `0` invariant (`types.variance.markers`,
-    /// `types.variance.list`, `types.variance.map`).
+    /// `-1` contravariant, `0` invariant (`types.variance.markers`).
     pub(crate) fn declared_variances(&self, def: DefId) -> Vec<i8> {
-        let known = self.cx.names.known;
-        if def == known.list {
-            return vec![1];
-        }
-        if def == known.map {
-            return vec![0, 1];
+        if let Some(language) = self.cx.names.known.language_variance(def) {
+            return language.to_vec();
         }
         self.cx
             .lookup
