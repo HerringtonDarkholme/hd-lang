@@ -68,6 +68,34 @@ fn declared_name(line: &str, member: bool) -> Option<String> {
     None
 }
 
+/// The first line at or after `at` that is no attribute line: `@name`,
+/// with its arguments, which may span lines (`@error(` ... `)`). A
+/// parenthesis inside a string literal does not count.
+/// Cost: one scan of the attribute lines a block's item has.
+fn after_attributes(lines: &[&str], mut at: usize) -> usize {
+    let mut depth = 0usize;
+    while let Some(line) = lines.get(at) {
+        if depth == 0 && !line.trim_start().starts_with('@') {
+            return at;
+        }
+        let mut quoted = false;
+        let mut escaped = false;
+        for c in line.chars() {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' if quoted => escaped = true,
+                '"' => quoted = !quoted,
+                '(' | '[' if !quoted => depth += 1,
+                ')' | ']' if !quoted => depth = depth.saturating_sub(1),
+                '#' if !quoted => break,
+                _ => {}
+            }
+        }
+        at += 1;
+    }
+    at
+}
+
 /// The type an `impl`, `struct`, `data`, `enum` or `trait` header line is about.
 fn owner_name(line: &str) -> Option<String> {
     let t = line.trim();
@@ -141,7 +169,9 @@ pub fn doc_tests(file: &str, text: &str) -> Vec<DocTest> {
         let item = if bi == 0 && before_blank && after_blank && b.indent == 0 {
             None
         } else {
-            let Some(target) = lines.get(b.last + 1) else {
+            // `lex.doc.attach`: the item's attributes are part of it, so
+            // its name is on the first line after them.
+            let Some(target) = lines.get(after_attributes(&lines, b.last + 1)) else {
                 continue;
             };
             let member = b.indent > 0;
@@ -473,6 +503,34 @@ mod tests {
         assert_eq!(
             tests[0].shifts,
             [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -4, -4, -4, 0, 4, 4, 4, 4]
+        );
+    }
+
+    /// `module.test.doc.block`, `lex.doc.attach`: an item's attributes,
+    /// one line or several, are part of it, so a block above them is a
+    /// doc test of the item, a member's too.
+    #[test]
+    fn a_block_above_attributes_documents_the_item_below_them() {
+        let text = concat!(
+            "## A point.\n##\n## ```hd\n## assert(true)\n## ```\n",
+            "@derive(Debug, Eq)\n@annotate::[F](.Field) # (\n",
+            "pub struct Point:\n    x: i32\n\n",
+            "## Why a save fails.\n##\n## ```hd\n## assert(true)\n## ```\n",
+            "@error\npub enum SaveError:\n",
+            "    ## The disk is full.\n    ##\n    ## ```hd\n    ## assert(true)\n    ## ```\n",
+            "    @error(\n        \"disk (full)\"\n    )\n    Full\n",
+        );
+        let names: Vec<String> = doc_tests("src/store.hd", text)
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "doc store.Point[0]",
+                "doc store.SaveError[0]",
+                "doc store.SaveError.Full[0]"
+            ]
         );
     }
 
