@@ -964,8 +964,12 @@ fn wasmtime_glue() -> String {
          pub enum Id {\n",
     );
     let mut rows = Vec::new();
+    let mut keys: Vec<&str> = Vec::new();
     for (_, table) in groups() {
         for t in table {
+            if !keys.contains(&t.key) {
+                keys.push(t.key);
+            }
             for m in t.methods {
                 let id = rs_id(t.key, m.name);
                 let _ = writeln!(out, "    {id},");
@@ -975,6 +979,33 @@ fn wasmtime_glue() -> String {
     }
     out.push_str(
         "}\n\n\
+         /// A host trait of the ABI model, by its key: the import module\n\
+         /// `hd:<key>` its own methods and its handles' methods share.\n\
+         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
+         pub enum Trait {\n",
+    );
+    for key in &keys {
+        let _ = writeln!(out, "    {key},");
+    }
+    out.push_str(
+        "}\n\n\
+         impl Trait {\n    \
+             /// The import module of the trait's methods.\n    \
+             #[must_use]\n    \
+             pub const fn module(self) -> &'static str {\n        \
+                 match self {\n",
+    );
+    for key in &keys {
+        let _ = writeln!(
+            out,
+            "            Self::{key} => {},",
+            js(&format!("hd:{key}"))
+        );
+    }
+    out.push_str(
+        "        }\n    \
+             }\n\
+         }\n\n\
          /// A host method (`crates/hd_run_wasmtime/DESIGN.md` §17.2): `wait` is\n\
          /// `Never` for one import or `May` for `.start` and `.finish`;\n\
          /// `resource` names the argument a grant checks; each parameter and the\n\
@@ -983,7 +1014,7 @@ fn wasmtime_glue() -> String {
          #[derive(Debug)]\n\
          pub struct HostMethod {\n    \
              pub id: Id,\n    \
-             pub module: &'static str,\n    \
+             pub trait_: Trait,\n    \
              pub name: &'static str,\n    \
              pub wait: Wait,\n    \
              pub resource: Option<ResourceArg>,\n    \
@@ -993,7 +1024,7 @@ fn wasmtime_glue() -> String {
          impl HostMethod {\n    \
              const fn new(\n        \
                  id: Id,\n        \
-                 module: &'static str,\n        \
+                 trait_: Trait,\n        \
                  name: &'static str,\n        \
                  wait: Wait,\n        \
                  resource: Option<ResourceArg>,\n        \
@@ -1002,7 +1033,7 @@ fn wasmtime_glue() -> String {
              ) -> Self {\n        \
                  Self {\n            \
                      id,\n            \
-                     module,\n            \
+                     trait_,\n            \
                      name,\n            \
                      wait,\n            \
                      resource,\n            \
@@ -1011,7 +1042,7 @@ fn wasmtime_glue() -> String {
                  }\n    \
              }\n\
          }\n\n\
-         /// Each host method by import module and name: its id, module, name,\n\
+         /// Each host method by import module and name: its id, trait, name,\n\
          /// wait, resource, parameters and result.\n\
          #[rustfmt::skip]\n\
          pub static METHODS: &[HostMethod] = &[\n",
@@ -1022,8 +1053,7 @@ fn wasmtime_glue() -> String {
             .map_or("None".to_owned(), |r| format!("Some(ResourceArg::{r:?})"));
         let params: Vec<String> = m.params.iter().map(rs_codec).collect();
         let head = format!(
-            "    HostMethod::new(Id::{id}, {}, {}, Wait::{:?}, {resource},",
-            js(&format!("hd:{key}")),
+            "    HostMethod::new(Id::{id}, Trait::{key}, {}, Wait::{:?}, {resource},",
             js(m.name),
             m.wait
         );

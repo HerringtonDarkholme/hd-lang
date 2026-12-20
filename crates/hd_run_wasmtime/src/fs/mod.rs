@@ -18,7 +18,7 @@
 
 use wasmtime::{Caller, Val};
 
-use crate::abi::{HostMethod, Id};
+use crate::abi::HostMethod;
 use crate::host::offload::{finished, not_completed, pending};
 use crate::host::{Host, Ret, Stop, bytes, usize_arg};
 use crate::runtime::reactor::Done;
@@ -42,25 +42,9 @@ pub(crate) fn call(
     caller: &mut Caller<'_, Host>,
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
-    if matches!(
-        method.id,
-        Id::FsReadFileHostHandle
-            | Id::FsReadFileRead
-            | Id::FsReadFileReadAt
-            | Id::FsReadFileSize
-            | Id::FsReadFileWrite
-            | Id::FsReadFileSeek
-            | Id::FsReadFileMetadata
-            | Id::FsReadFileSetTimes
-            | Id::FsReadFileSetLen
-            | Id::FsReadFileSyncAll
-            | Id::FsReadFileSyncData
-            | Id::FsReadFileFlush
-            | Id::FsReadFileDispose
-            | Id::FsWriteFileWriterWrite
-            | Id::FsWriteFileWriterFlush
-            | Id::FsWriteFileWriterDispose
-    ) {
+    // A `File` or `FileWriter` method: the model names a handle's methods
+    // `Handle.method` (`hd_host_abi::HANDLES`), and its traits' own plainly.
+    if method.name.contains('.') {
         return file::call(method.id, finish, caller, params);
     }
     if finish {
@@ -77,7 +61,8 @@ pub(crate) fn call(
             _ => Err(not_completed()),
         };
     }
-    let key = method.module.strip_prefix("hd:").unwrap_or(method.module);
+    let module = method.trait_.module();
+    let key = module.strip_prefix("hd:").unwrap_or(module);
     let b = bytes(caller, usize_arg(params, 0)?)?;
     let host = caller.data_mut();
     let deadline = host.deadline();

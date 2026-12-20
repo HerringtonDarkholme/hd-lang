@@ -149,7 +149,8 @@ pub fn start_clock() {
 pub(crate) fn misrouted(method: &HostMethod) -> wasmtime::Error {
     Stop::Internal(format!(
         "no provider handles `{}` `{}`",
-        method.module, method.name
+        method.trait_.module(),
+        method.name
     ))
     .into()
 }
