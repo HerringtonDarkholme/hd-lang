@@ -149,6 +149,11 @@ try {
     const ready = page.waitForResponse((response) =>
       response.url().endsWith("/data/search/std.collections.json"),
     );
+    const parameter = page
+      .locator('article[id="List.push"] .signature .tok.generic[data-bind="T"]', { hasText: /^T$/ })
+      .first();
+    await parameter.waitFor();
+    assert.equal(await parameter.getAttribute("data-bind"), "T");
     await filter.fill("List -> usize");
     await ready;
     await page.locator('article[data-name="len"]').waitFor();

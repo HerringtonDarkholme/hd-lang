@@ -20,9 +20,26 @@ pub(super) fn href(cx: &Cx<'_, '_>, module: &str, path: &str) -> Option<String> 
         .map(|(_, h)| h)
 }
 
+pub(super) type Generics<'a> = hd_base::HashSet<&'a str>;
+
+/// Index a head once for all its members.
+pub(super) fn generics(sig: &Signature) -> Generics<'_> {
+    sig.generic_names.iter().map(String::as_str).collect()
+}
+
+pub(super) fn render(sig: &Signature, module: &str, cx: &Cx<'_, '_>, end: usize) -> String {
+    render_in(sig, module, cx, end, &Generics::default())
+}
+
 /// cost: merge three ordered streams (tokens, links and list separators).
 /// No reflow pass clones the signature for a particular viewport.
-pub(super) fn render(sig: &Signature, module: &str, cx: &Cx<'_, '_>, end: usize) -> String {
+pub(super) fn render_in(
+    sig: &Signature,
+    module: &str,
+    cx: &Cx<'_, '_>,
+    end: usize,
+    outer: &Generics<'_>,
+) -> String {
     let text = &sig.text[..end];
     if cx.item.is_some()
         && let Some(f) = cx.facts
@@ -32,7 +49,8 @@ pub(super) fn render(sig: &Signature, module: &str, cx: &Cx<'_, '_>, end: usize)
     let tokens = hd_syntax::lex(text.as_bytes()).tokens;
     let mut extra = Vec::new();
     let mut defaults = Vec::new();
-    let generics: hd_base::HashSet<_> = sig.generic_names.iter().map(String::as_str).collect();
+    let own = generics(sig);
+    let generic = |word: &str| own.contains(word) || outer.contains(word);
     for (i, kind) in tokens.kind.iter().enumerate() {
         let start = tokens.start[i] as usize;
         let end = tokens.end[i] as usize;
@@ -42,7 +60,7 @@ pub(super) fn render(sig: &Signature, module: &str, cx: &Cx<'_, '_>, end: usize)
         }
         let class = match kind {
             hd_syntax::TokenKind::Lifetime => "life",
-            hd_syntax::TokenKind::Ident if generics.contains(word) => "generic",
+            hd_syntax::TokenKind::Ident if generic(word) => "generic",
             _ if word == "fn" && text[end..].starts_with('!') => "async",
             _ if i > 0
                 && (tokens.kind[i - 1] == hd_syntax::TokenKind::KwFn
@@ -80,7 +98,9 @@ pub(super) fn render(sig: &Signature, module: &str, cx: &Cx<'_, '_>, end: usize)
     let mut emit = |out: &mut String, to: usize| {
         while let Some(range) = types.next_if(|r| r.start < to) {
             let path = &text[range.clone()];
-            if let Some(url) = href(cx, module, path) {
+            if !generic(path)
+                && let Some(url) = href(cx, module, path)
+            {
                 plain(out, at, range.start);
                 let _ = write!(
                     out,
