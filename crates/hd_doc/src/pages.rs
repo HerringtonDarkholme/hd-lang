@@ -565,7 +565,8 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
                     "member",
                     id = escape(&anchor),
                     name = escape(name),
-                    signature = signature::render_in(binding, &w.module, cx, binding.text.len(), &outer),
+                    signature =
+                        signature::render_in(binding, &w.module, cx, binding.text.len(), &outer),
                     tag = "",
                     width = signature::width(&binding.text),
                     docs = ""
@@ -780,7 +781,12 @@ pub(super) fn item(
         .iter()
         .find(|(_, k)| *k != items::TraitMember::Type)
         .map_or(sig.text.len(), |(at, _)| *at);
-    let mut decl = signature::render(sig, &cx.module, cx, end);
+    // Each signature is its own code element inside the one block, so each
+    // keeps its page-data key (data/<page>.json) and its facts.
+    let mut decl = format!(
+        "<code>{}</code>",
+        signature::render(sig, &cx.module, cx, end)
+    );
     let mut methods = String::new();
     let mut count = 0;
     if kind == "trait" {
@@ -793,7 +799,7 @@ pub(super) fn item(
             {
                 let _ = write!(
                     lines,
-                    "\n    {}",
+                    "\n    <code>{}</code>",
                     signature::render_in(
                         &m.signature,
                         &cx.module,

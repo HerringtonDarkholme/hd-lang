@@ -3,7 +3,8 @@ const COPY =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h12v12H9zM5 15H3V3h12v2"/></svg>';
 
 function source(pre: HTMLElement, full = true): string {
-  const code = pre.querySelector("code");
+  // A declaration holds one code element per signature; copy them all.
+  const code = pre.classList.contains("decl") ? pre : pre.querySelector("code");
   if (!code) {
     return "";
   }
