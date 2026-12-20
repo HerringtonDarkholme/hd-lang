@@ -50,6 +50,20 @@ export type TokenClass =
   | "operator"
   | "plain";
 
+/** The same classes that hd_doc::markup::highlight emits. */
+const TOKEN_NAMES: Readonly<Record<string, string>> = {
+  keyword: "kw",
+  type: "ty",
+  function: "call",
+  string: "str",
+  number: "num",
+  literal: "self",
+};
+
+export function tokenClass(kind: string): string {
+  return `tok ${TOKEN_NAMES[kind] ?? kind}`;
+}
+
 const COLORS: Readonly<Record<TokenClass, string>> = {
   keyword: "\u001b[35m",
   literal: "\u001b[33m",

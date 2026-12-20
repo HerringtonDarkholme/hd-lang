@@ -5,7 +5,7 @@
 // colors; the small mark keeps the silhouette and a plain gradient. The full
 // logo draws its satellite twice, under the letters and over them, so the
 // hero can send it round the far side of the orbit (site.js). Colors
-// come from the --logo-* tokens in style.css, so each theme tunes them there.
+// come from the --logo-* tokens in theme.css, so each theme tunes them there.
 // assets/logo.svg, mark.svg, and favicon.svg are the same drawing in the dark
 // theme's colors, for use outside the site.
 

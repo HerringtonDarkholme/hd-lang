@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import type { Browser, Locator, Page } from "playwright-core";
 
-import { classify } from "../src/highlight.ts";
+import { classify, tokenClass } from "../src/highlight.ts";
 import { encodeBase64Url } from "./src/share.ts";
 import { assertBackgroundToken } from "./test/theme.ts";
 
@@ -147,7 +147,7 @@ async function editorClassesMatch(open: (source: string) => Promise<Page>): Prom
           }
           return;
         }
-        const own = [...(node as Element).classList].find((name) => name.startsWith("hd-"));
+        const own = (node as Element).matches(".tok") ? (node as Element).className : undefined;
         for (const child of node.childNodes) {
           walk(child, own ?? className);
         }
@@ -161,7 +161,7 @@ async function editorClassesMatch(open: (source: string) => Promise<Page>): Prom
   const expected = source.split("\n").map((line) => {
     const runs: [string, string][] = [];
     for (const { text, kind } of classify(line)) {
-      const className = kind === "plain" ? "" : `hd-${kind}`;
+      const className = kind === "plain" ? "" : tokenClass(kind);
       const last = runs.at(-1);
       if (last && last[1] === className) {
         last[0] += text;

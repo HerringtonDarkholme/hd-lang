@@ -112,3 +112,21 @@ test("impl search respects the resolved trait even when the header uses an alias
   assert.ok(matches(parseQuery("impl pkg.Ord"), item));
   assert.ok(!matches(parseQuery("impl other.Ord"), item));
 });
+
+test("doc layout takes colors, syntax and fonts from the site theme", async () => {
+  const css = (path: string) =>
+    readFile(new URL("../crates/hd_doc/" + path, import.meta.url), "utf8");
+  const layout = (await css("ui/style.css")).replaceAll(/\/\*[\s\S]*?\*\//g, "");
+  const theme = (await css("src/assets/theme.css")) + (await css("src/assets/fonts/fonts.css"));
+  const tokens = new Set(Array.from(theme.matchAll(/(--[\w-]+)\s*:/g), (match) => match[1]));
+  for (const [, name] of layout.matchAll(/(--[\w-]+)\s*:/g)) {
+    assert.ok(name === "--header" || name === "--toolbar", `local doc token ${name}`);
+  }
+  for (const [, name] of layout.matchAll(/var\((--[\w-]+)/g)) {
+    assert.ok(
+      tokens.has(name) || name === "--header" || name === "--toolbar",
+      `missing token ${name}`,
+    );
+  }
+  assert.doesNotMatch(layout, /#[\da-f]{3,8}\b|(?:rgb|hsl|light-dark)\(|@font-face|color-scheme:/i);
+});

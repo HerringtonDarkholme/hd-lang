@@ -14,7 +14,7 @@ import {
 import { keymap, type Command } from "@codemirror/view";
 import { tagHighlighter, tags, type Tag } from "@lezer/highlight";
 
-import { classify, type TokenClass } from "../../src/highlight.ts";
+import { classify, tokenClass, type TokenClass } from "../../src/highlight.ts";
 
 export type StyledClass = Exclude<TokenClass, "plain">;
 
@@ -32,7 +32,7 @@ const TOKEN_TAGS: Readonly<Record<StyledClass, Tag>> = {
 };
 
 /** The CSS class the editor puts on text of each token class. */
-export const cssClass = (kind: StyledClass): string => `hd-${kind}`;
+export const cssClass = tokenClass;
 
 export const hdHighlighter = tagHighlighter(
   Object.entries(TOKEN_TAGS).map(([kind, tag]) => ({ tag, class: cssClass(kind as StyledClass) })),

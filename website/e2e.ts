@@ -369,6 +369,12 @@ try {
     await toggle.click();
     assert.equal(await fold.evaluate((node) => (node as HTMLDetailsElement).open), false);
     assert.equal(await decl.isVisible(), true);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await decl.getByRole("button", { name: "Copy code" }).click();
+    await decl.getByRole("button", { name: "Copied" }).waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(copied, /trait Iterator[\s\S]+fn next\(/);
+    assert.doesNotMatch(copied, /(?:Show|Hide) [0-9]+ methods/);
     await page.context().close();
   });
   await step("std methods filter and page search reveal hidden targets", async () => {
@@ -429,6 +435,20 @@ try {
     await page.waitForURL("**/collections/struct.List.html#List.push");
     await page.context().close();
   });
+  await step("site and std docs share the selected theme in both directions", async () => {
+    const { page } = await openPage("", { colorScheme: "light", width: 1280 });
+    await page.click(".theme-toggle");
+    const dark = await assertBackgroundToken(page.locator("body"), "--bg", "dark");
+    await page.goto(`${origin}${PAGES_BASE}std/path.html`);
+    assert.equal(await assertBackgroundToken(page.locator("body"), "--bg", "dark"), dark);
+    await page.getByRole("button", { name: "Switch to the light theme" }).click();
+    const light = await assertBackgroundToken(page.locator("body"), "--bg", "light");
+    await page.goto(`${origin}${PAGES_BASE}`);
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+    assert.equal(await assertBackgroundToken(page.locator("body"), "--bg", "light"), light);
+    await page.context().close();
+  });
+
   await step("std module pages fit both themes and phones", async () => {
     for (const colorScheme of ["light", "dark"] as const) {
       const { page } = await openPage("std/path.html", { colorScheme, width: 1440 });

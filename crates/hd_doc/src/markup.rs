@@ -299,7 +299,7 @@ pub(crate) fn highlight(code: &str) -> String {
     out
 }
 
-/// A code block; an `hd` block's tokens carry the website's `hl-`
+/// A code block; an `hd` block's tokens carry the website's `tok`
 /// classes (`hd_syntax::highlight`), one line at a time.
 pub(crate) fn code_block(code: &str, lang: Option<&str>, class: &str) -> String {
     let body = if lang == Some("hd") {

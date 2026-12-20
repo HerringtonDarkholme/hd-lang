@@ -1,3 +1,4 @@
+import { THEME_KEY } from "../client/theme.ts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { logoSvg } from "./logo.ts";
@@ -70,13 +71,10 @@ function assetVersion(name: string, base = "../assets/"): string {
 }
 
 const DOC_ASSETS = "../../crates/hd_doc/src/assets/";
-const FONT_VERSION = assetVersion("fonts/fonts.css", DOC_ASSETS);
+const THEME_VERSION = assetVersion("theme.css", DOC_ASSETS);
 const OUTLINE_VERSION = assetVersion("doc.js", DOC_ASSETS);
 const STYLE_VERSION = assetVersion("style.css");
-const SCRIPT_VERSION = assetVersion("site.js");
-
-/** The localStorage key of the theme toggle; site.js writes it. */
-const THEME_KEY = "hd-theme";
+const SCRIPT_VERSION = assetVersion("site.js") + assetVersion("theme.ts", "../client/");
 
 const GITHUB_ICON =
   '<svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>';
@@ -316,7 +314,7 @@ export function renderLayout(input: LayoutInput): string {
 <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f7fafa" media="(prefers-color-scheme: light)">
 <script>try{var t=localStorage.getItem("${THEME_KEY}");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="${base}assets/fonts/fonts.css?v=${FONT_VERSION}">
+<link rel="stylesheet" href="${base}assets/theme.css?v=${THEME_VERSION}">
 <link rel="stylesheet" href="${base}assets/style.css?v=${STYLE_VERSION}">
 <script src="${base}assets/doc.js?v=${OUTLINE_VERSION}" defer></script>
 <link rel="icon" href="${base}assets/favicon.svg" type="image/svg+xml">

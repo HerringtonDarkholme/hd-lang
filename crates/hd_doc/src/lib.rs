@@ -36,7 +36,14 @@ pub use links::BrokenLink;
 
 /// The same prebuilt bundle and fonts work over file: and HTTP.
 pub const ASSETS: &[(&str, &[u8])] = &[
-    ("style.css", include_bytes!("../ui/style.css")),
+    (
+        "style.css",
+        concat!(
+            include_str!("assets/theme.css"),
+            include_str!("../ui/style.css")
+        )
+        .as_bytes(),
+    ),
     ("assets/doc.js", include_bytes!("../ui/assets/doc.js")),
     (
         "fonts/dm-mono-OFL.txt",

@@ -160,7 +160,7 @@ describe("website build", () => {
     }
 
     const types = await readFile(join(outDir, "spec/04-type-system.html"), "utf8");
-    assert.match(types, /<span class="hl-keyword">fn<\/span>/);
+    assert.match(types, /<span class="tok kw">fn<\/span>/);
     assert.match(types, /href="\/hd-lang\/spec\/09-traits\.html#[a-z0-9-]+"/);
     assert.match(types, /href="\/hd-lang\/assets\/style\.css\?v=[0-9a-f]{10}"/);
     assert.match(types, /href="https:\/\/github\.com\/HerringtonDarkholme\/hd-lang"/);
@@ -193,7 +193,7 @@ describe("website build", () => {
     );
     assert.match(
       data,
-      /<span class="line-error">.*<span class="hl-comment hl-error-marker"># error: duplicate-embedded-field<\/span><\/span>/,
+      /<span class="line-error">.*<span class="tok comment error-marker"># error: duplicate-embedded-field<\/span><\/span>/,
     );
     // The style guide's link to a rule anchor resolves on the chapter page.
     const style = await readFile(join(scratch, "pages", "spec/style.html"), "utf8");
@@ -287,13 +287,13 @@ describe("website build", () => {
     // A punchline line is marked, and a diagnostic sits in an error pane.
     assert.match(
       home,
-      /<span class="line-mark"><span class="hl-keyword">fn<\/span> <span class="hl-function">send_due!<\/span>/,
+      /<span class="line-mark"><span class="tok kw">fn<\/span> <span class="tok call">send_due!<\/span>/,
     );
     assert.match(home, /<figure class="claim-output claim-output-error">/);
     // Each derivation item shares a key with its code and output lines.
     assert.match(
       home,
-      /<li data-link="schema" tabindex="0"><p class="showcase-line"><code class="hd"><span class="hl-operator">@<\/span><span class="hl-function">fact<\/span>/,
+      /<li data-link="schema" tabindex="0"><p class="showcase-line"><code class="hd"><span class="tok operator">@<\/span><span class="tok call">fact<\/span>/,
     );
     assert.match(home, /<span class="line-link" data-link="json schema">/);
     assert.match(
@@ -349,7 +349,7 @@ describe("website build", () => {
     assert.match(card, /<p class="claim-blurb">Uses <code>x<\/code>\.<\/p>/);
     assert.match(
       card,
-      /\n<span class="line-mark">    <span class="hl-number">1<\/span><\/span><\/code>/,
+      /\n<span class="line-mark">    <span class="tok num">1<\/span><\/span><\/code>/,
     );
     const long = { title: "T", blurb: "", code: "1\n".repeat(9).trim(), marks: ["1"], href: "#" };
     assert.throws(() => claimCard(long), /at most 8/);
@@ -581,7 +581,7 @@ describe("tour pages", () => {
     // Each listed line carries its hang: its indentation plus one step.
     assert.match(
       offline,
-      /<span class="tour-line" style="--hang: 8ch">    <span class="hl-number">1/,
+      /<span class="tour-line" style="--hang: 8ch">    <span class="tok num">1/,
     );
   });
 });
