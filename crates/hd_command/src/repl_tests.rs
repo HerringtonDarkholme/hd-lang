@@ -56,8 +56,8 @@ struct Script {
     history: Vec<String>,
     /// Called with each line before it is handed out.
     on_line: Option<OnLine>,
-    /// What Tab completes, which the session updates.
-    names: super::complete::Names,
+    /// What Tab completes from, which the session updates.
+    analysis: super::lsp::ReplAnalysis,
 }
 
 impl Script {
@@ -81,8 +81,8 @@ impl Lines for Script {
     fn remember(&mut self, line: &str) {
         self.history.push(line.to_owned());
     }
-    fn names(&self) -> super::complete::Names {
-        self.names.clone()
+    fn analysis(&self) -> super::lsp::ReplAnalysis {
+        self.analysis.clone()
     }
 }
 
@@ -1147,35 +1147,229 @@ fn completeness_follows_the_parser() {
     }
 }
 
-/// Tab offers the names of the inputs that joined the session, the package's
-/// own names after a reload, and not those of an input that panicked.
+/// What Tab offers for each of `asks` (a line, with the cursor at its
+/// end unless a cursor byte is given) after a session in `dir` reads
+/// `inputs`: the word's start and the candidates.
+fn completions(
+    dir: &Path,
+    inputs: &[&str],
+    asks: &[(&str, Option<usize>)],
+) -> Vec<(usize, Vec<String>)> {
+    let mut lines = inputs.to_vec();
+    lines.push(":help");
+    let mut script = Script::of(&lines);
+    let analysis = script.analysis.clone();
+    let asks: Vec<(String, usize)> = asks
+        .iter()
+        .map(|(line, at)| ((*line).to_owned(), at.unwrap_or(line.len())))
+        .collect();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen_in = Arc::clone(&seen);
+    script.on_line = Some(Box::new(move |line| {
+        if line == ":help" {
+            let mut seen = seen_in.lock().expect("lock");
+            for (ask, at) in &asks {
+                seen.push(analysis.complete(ask, *at));
+            }
+        }
+    }));
+    session_in(dir, script, |_| {});
+    seen.lock().expect("lock").clone()
+}
+
+/// The candidates alone, for asks with the cursor at the end.
+fn offered(dir: &Path, inputs: &[&str], asks: &[&str]) -> Vec<Vec<String>> {
+    let asks: Vec<(&str, Option<usize>)> = asks.iter().map(|a| (*a, None)).collect();
+    completions(dir, inputs, &asks)
+        .into_iter()
+        .map(|(_, c)| c)
+        .collect()
+}
+
+/// Tab offers the names of the inputs that joined the session and the
+/// package's, and not those of an input that panicked.
 #[test]
 fn completion_follows_the_session_s_inputs() {
     let dir = package(
         "complete",
         &[("src/lib.hd", "pub fn libname() -> i32: 1\n")],
     );
-    let mut script = Script::of(&[
-        "fn price(n: i32) -> i32: n",
-        "let dropped = panic(\"no\")",
-        ":help",
-    ]);
-    let names = script.names.clone();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let seen_in = Arc::clone(&seen);
-    script.on_line = Some(Box::new(move |line| {
-        if line == ":help" {
-            let mut seen = seen_in.lock().expect("lock");
-            for prefix in ["pri", "dro", "lib"] {
-                seen.push(super::complete::complete(&names, prefix, prefix.len()).1);
-            }
-        }
-    }));
-    session_in(&dir, script, |_| {});
-    let seen = seen.lock().expect("lock").clone();
+    let seen = offered(
+        &dir,
+        &["fn price(n: i32) -> i32: n", "let dropped = panic(\"no\")"],
+        &["pri", "dro", "lib"],
+    );
     assert_eq!(seen[0], ["price", "println"]);
     assert!(seen[1].is_empty(), "{:?}", seen[1]);
     assert_eq!(seen[2], ["libname"]);
+}
+
+/// A declared name, a prelude name, a `use` name and a keyword complete,
+/// each from where the checker finds it.
+#[test]
+fn declared_prelude_use_and_keyword_names_complete() {
+    let dir = package(
+        "complete-names",
+        &[
+            ("src/lib.hd", "pub fn libname() -> i32: 1\n"),
+            (
+                "src/shapes.hd",
+                "pub fn area(side: i64) -> i64: side * side\n",
+            ),
+        ],
+    );
+    let seen = offered(
+        &dir,
+        &[
+            "rate := +3",
+            "fn price(n: i32) -> i32: n * rate",
+            "total := +0",
+            "@derive(Eq)",
+            "struct Point:",
+            "    x: i64",
+            "",
+            "enum Color:",
+            "    Red",
+            "",
+            "use std.collections.{Deque, Set as Bag}",
+            "use pkg.shapes",
+            "trait Named:",
+            "    fn name(self) -> string",
+            "",
+        ],
+        &[
+            "pri",
+            "1 + ra",
+            "to",
+            "Po",
+            "Co",
+            "Ba",
+            "Deq",
+            "sha",
+            "Na",
+            "lib",
+            "na",
+            "ret",
+            "x := if tr",
+            "pub us",
+        ],
+    );
+    assert_eq!(seen[0], ["price", "println"]);
+    assert_eq!(seen[1], ["rate"]);
+    assert_eq!(seen[2], ["total"]);
+    assert_eq!(seen[3], ["Point"]);
+    assert_eq!(seen[4], ["Color", "Console", "ConsoleError", "Copy"]);
+    assert_eq!(seen[5], ["Bag"]);
+    assert_eq!(seen[6], ["Deque"]);
+    assert_eq!(seen[7], ["shapes"]);
+    assert_eq!(seen[8], ["Named"]);
+    assert_eq!(seen[9], ["libname"]);
+    assert!(
+        seen[10].is_empty(),
+        "members are not names in scope: {:?}",
+        seen[10]
+    );
+    assert_eq!(seen[11], ["return"]);
+    assert_eq!(seen[12], ["trait", "true"]);
+    assert_eq!(seen[13], ["use", "usize"]);
+}
+
+/// After `.`, Tab offers the receiver's fields and methods, or a module's
+/// items, as the checker resolves them.
+#[test]
+fn members_complete_after_a_dot() {
+    let dir = package(
+        "complete-members",
+        &[(
+            "src/shapes.hd",
+            "pub fn area(side: i64) -> i64: side * side\n",
+        )],
+    );
+    let seen = offered(
+        &dir,
+        &[
+            "struct Point:",
+            "    x: f64",
+            "",
+            "impl Point:",
+            "    fn norm(self) -> f64: self.x",
+            "",
+            "p := Point { x: 1.0 }",
+            "use pkg.shapes",
+        ],
+        &[
+            "p.",
+            "p.n",
+            "shapes.",
+            "println(p.x + p.",
+            "[p.",
+            "1.0 + p.",
+        ],
+    );
+    assert_eq!(seen[0], ["norm", "x"]);
+    assert_eq!(seen[1], ["norm"]);
+    assert_eq!(seen[2], ["area"]);
+    // A call or a list still open is analyzed as closed.
+    assert_eq!(seen[3], ["norm", "x"]);
+    assert_eq!(seen[4], ["norm", "x"]);
+    assert_eq!(seen[5], ["norm", "x"]);
+}
+
+/// Tab completes the word before the cursor and reports where it starts;
+/// it offers nothing for an empty word, a number, or text in a string or
+/// a comment, and the commands at the start of a `:` line.
+#[test]
+fn the_word_before_the_cursor_completes_outside_strings_and_comments() {
+    let dir = package("complete-words", &[]);
+    let seen = completions(
+        &dir,
+        &["fn price(n: i32) -> i32: n"],
+        &[
+            ("f(pri) + 1", Some(5)),
+            ("", None),
+            ("f(", None),
+            ("12pri", None),
+            ("\"pri", None),
+            ("\"a pri", None),
+            ("x := 1 # pri", None),
+            ("#pri", None),
+            ("'p", None),
+            ("\"a ${pri", None),
+            ("\"a\" + pri", None),
+            (":re", None),
+            (":", None),
+            ("  :he", Some(5)),
+            (":reload pri", None),
+        ],
+    );
+    let both = vec!["price".to_owned(), "println".to_owned()];
+    assert_eq!(seen[0], (2, both.clone()));
+    for (i, (_, c)) in seen.iter().enumerate().take(9).skip(1) {
+        assert!(c.is_empty(), "{i}: {c:?}");
+    }
+    assert_eq!(seen[9].1, both);
+    assert_eq!(seen[10].1, both);
+    assert_eq!(seen[11].1, [":reload"]);
+    assert_eq!(seen[12].1, [":help", ":quit", ":reload"]);
+    assert_eq!(seen[13], (2, vec![":help".to_owned()]));
+    assert!(seen[14].1.is_empty());
+}
+
+/// A later input's declaration of a name already declared is offered
+/// once.
+#[test]
+fn candidates_are_sorted_and_distinct() {
+    let dir = package("complete-distinct", &[]);
+    let seen = offered(
+        &dir,
+        &[
+            "fn price() -> i32: 1",
+            "fn price() -> i32: 2",
+            "fn println() -> i32: 1",
+        ],
+        &["pri"],
+    );
+    assert_eq!(seen[0], ["price", "println"]);
 }
 
 /// The text of input `index` of a long session. Even inputs bind
@@ -1245,7 +1439,7 @@ fn long_session(mix: bool) {
                 session,
                 dir.to_path_buf(),
                 program,
-                super::complete::Names::default(),
+                super::lsp::ReplAnalysis::default(),
             );
             println!("LONG-SESSION-START rss_kib={}", resident_kib());
             let (mut build_sum, mut run_sum) = (0.0f64, 0.0f64);
