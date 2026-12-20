@@ -1,0 +1,8 @@
+# test: only lifecycle lines precede a module's binding
+# grammar.annot.binding-lines: a public or private binding takes them.
+@deprecated
+pub let LIMIT: i32 = 10
+
+@experimental("may change")
+@deprecated
+let count = 0

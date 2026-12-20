@@ -926,7 +926,7 @@ pub fn heads<'t>(names: &Names<'_>, src: &Src<'t>, module: &str, tests: bool) ->
             // A public binding's name is its pattern's, which the parser
             // builds as one name (`module.vis.pub.binding.one-name`).
             let name_node = match kind {
-                HeadKind::Binding => n.children().next().unwrap_or(n),
+                HeadKind::Binding => n.undecorated().next().unwrap_or(n),
                 _ => n,
             };
             let t = name_node.name_part(&src.parse.tokens);
@@ -5885,7 +5885,7 @@ impl Lower<'_, '_, '_> {
                         configured: false,
                         step: self.step_function(f),
                     };
-                    out.push(Item::new(
+                    let mut item = Item::new(
                         def,
                         name,
                         public || self.src.is_pub(f),
@@ -5895,7 +5895,9 @@ impl Lower<'_, '_, '_> {
                             has_body: Src::child(f, SyntaxKind::Block).is_some(),
                             call,
                         },
-                    ));
+                    );
+                    self.lifecycle_marks(f, &mut item.marks, &[]);
+                    out.push(item);
                     methods.push((name, def));
                 }
                 SyntaxKind::AssociatedTypeDecl => {
@@ -7499,7 +7501,54 @@ impl Lower<'_, '_, '_> {
             }
         }
         if let Some(item) = out.iter_mut().rev().find(|item| item.def == h.def) {
-            self.declaration_docs(n, &mut item.docs, &[]);
+            let alias = h.kind == HeadKind::Alias;
+            self.declaration_members(n, &mut Vec::new(), &mut |member, path| {
+                self.declaration_docs(member, &mut item.docs, path);
+                // `alias_item` records an alias's own marks.
+                if !alias {
+                    self.lifecycle_marks(member, &mut item.marks, path);
+                }
+            });
+        }
+    }
+
+    /// Visits a declaration, then each of its fields, payload fields and
+    /// variants, with its names below the declaration.
+    fn declaration_members(
+        &self,
+        node: NodeRef<'_>,
+        path: &mut Vec<String>,
+        visit: &mut dyn FnMut(NodeRef<'_>, &[String]),
+    ) {
+        visit(node, path);
+        for holder in node
+            .children()
+            .filter(|n| matches!(n.kind(), SyntaxKind::Block | SyntaxKind::ParameterList))
+        {
+            for (index, child) in holder.children().enumerate() {
+                if !matches!(
+                    child.kind(),
+                    SyntaxKind::DataField
+                        | SyntaxKind::Parameter
+                        | SyntaxKind::EmbeddedField
+                        | SyntaxKind::EnumVariant
+                ) {
+                    continue;
+                }
+                let name = if child.kind() == SyntaxKind::EmbeddedField {
+                    Src::type_child(child)
+                        .map(|t| self.segments(t))
+                        .and_then(|s| s.last().map(|x| x.0.clone()))
+                        .unwrap_or_default()
+                } else {
+                    child
+                        .name(&self.src.parse.tokens)
+                        .map_or_else(|| index.to_string(), |t| self.src.text(t).to_owned())
+                };
+                path.push(name);
+                self.declaration_members(child, path, visit);
+                path.pop();
+            }
         }
     }
 
@@ -7528,35 +7577,6 @@ impl Lower<'_, '_, '_> {
         let text = parts.join("\n");
         if !text.is_empty() {
             out.push((path.to_vec(), text));
-        }
-        for holder in node
-            .children()
-            .filter(|n| matches!(n.kind(), SyntaxKind::Block | SyntaxKind::ParameterList))
-        {
-            for (index, child) in holder.children().enumerate() {
-                if !matches!(
-                    child.kind(),
-                    SyntaxKind::DataField
-                        | SyntaxKind::Parameter
-                        | SyntaxKind::EmbeddedField
-                        | SyntaxKind::EnumVariant
-                ) {
-                    continue;
-                }
-                let name = if child.kind() == SyntaxKind::EmbeddedField {
-                    Src::type_child(child)
-                        .map(|t| self.segments(t))
-                        .and_then(|s| s.last().map(|x| x.0.clone()))
-                        .unwrap_or_default()
-                } else {
-                    child
-                        .name(&self.src.parse.tokens)
-                        .map_or_else(|| index.to_string(), |t| self.src.text(t).to_owned())
-                };
-                let mut next = path.to_vec();
-                next.push(name);
-                self.declaration_docs(child, out, &next);
-            }
         }
     }
 
@@ -7617,6 +7637,8 @@ impl Lower<'_, '_, '_> {
             ItemData::Alias { body: t, lifetimes },
         );
         it.generics = generics;
+        // The alias pass lowers an alias apart from the other items.
+        self.lifecycle_marks(n, &mut it.marks, &[]);
         out.push(it);
     }
 

@@ -77,8 +77,9 @@ impl Parse {
     /// `text`, the text this was parsed from, and whether it follows
     /// another `use`. After one, it goes at the end of the line of the
     /// file's last top-level `use`. Otherwise it goes at the start of the
-    /// file, or after the module documentation block and the blank line
-    /// that follows it (`lex.doc.module`), which a `use` before it would
+    /// file or after the module's lifecycle line, or after the module
+    /// documentation block and the blank line
+    /// that follows it (`lex.doc.module.v2`), which a `use` before it would
     /// detach. The line takes the file's line ending: the one of the line
     /// it follows, else the file's first. Found on the first call, by one
     /// pass over the top-level items; every later call shares it.
@@ -120,13 +121,19 @@ impl Parse {
                     newline,
                 };
             }
+            // The module's lifecycle line stays the file's first
+            // (`grammar.annot.module-line`).
+            let mark = self.tokens.module_mark(text);
             let top = UseInsertion {
-                at: 0,
+                at: match mark {
+                    0 => 0,
+                    n => to_u32((after_line(self.tokens.end[n - 1] as usize) + 1).min(text.len())),
+                },
                 after_use: false,
                 newline: file_newline,
             };
-            // The module documentation comes before the first token.
-            let first_token = self.tokens.start.first().map_or(u32::MAX, |&s| s);
+            // The module documentation comes before the first token past it.
+            let first_token = self.tokens.start.get(mark).map_or(u32::MAX, |&s| s);
             let before = self.tokens.com_start.partition_point(|&s| s < first_token);
             let Some(doc) = self.tokens.com_kind[..before]
                 .iter()

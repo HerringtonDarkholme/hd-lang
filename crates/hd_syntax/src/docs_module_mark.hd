@@ -1,0 +1,9 @@
+@deprecated("use pkg.text2")
+
+## The module.
+
+## Adds one.
+pub fn f(x: i32) -> i32: x
+
+@deprecated
+fn g() -> i32: 1

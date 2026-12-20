@@ -120,7 +120,7 @@ pub fn engine_file() -> &'static std::path::Path {
     })
 }
 
-/// `text` with its module documentation (`lex.doc.module`: the leading
+/// `text` with its module documentation (`lex.doc.module.v2`: the leading
 /// `##` lines and the blank line after them) made plain `#` comments of
 /// the same length. The case goes before the module, where that block
 /// would document nothing (`doc-comment-without-target`). Every harness or

@@ -1,0 +1,5 @@
+# test: a lifecycle line cannot precede a local binding
+# grammar.annot.binding-lines: only a module's binding takes one.
+fn run() -> void:
+    @deprecated # diagnostic: decorator-not-top-level
+    let count = 0

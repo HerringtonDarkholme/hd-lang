@@ -1,0 +1,9 @@
+# test: a lifecycle line before an implementation is an error
+# Spec lang/14 Lifecycle Marks: annot.lifecycle.targets.
+struct Tool:
+    name: string
+
+@deprecated # diagnostic: decorator-target-kind
+impl Tool:
+    fn label(self) -> string:
+        self.name

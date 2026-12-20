@@ -2,7 +2,7 @@
 ## A second line of the module documentation.
 
 # test: a ## after code is ordinary commentary, so it neither attaches to the next declaration nor counts as an unattached documentation line
-# Spec 01 Documentation Comments: lex.doc.trailing, lex.doc.module, lex.doc.module.once, lex.doc.attach, lex.doc.form.
+# Spec 01 Documentation Comments: lex.doc.trailing, lex.doc.module.v2, lex.doc.module.once, lex.doc.attach, lex.doc.form.
 
 ## Turns a title into a URL slug.
 pub fn slugify(title: string) -> string:

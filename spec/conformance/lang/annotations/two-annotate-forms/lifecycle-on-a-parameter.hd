@@ -1,0 +1,4 @@
+# test: a lifecycle line before a function parameter is an error
+# Spec lang/14 Lifecycle Marks: annot.lifecycle.targets.
+fn label(@experimental name: string) -> string: # diagnostic: decorator-target-kind
+    name

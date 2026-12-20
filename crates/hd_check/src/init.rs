@@ -601,7 +601,7 @@ fn poison_bindings(cx: &BodyCx<'_>, module: &str, stmts: &[NodeRef<'_>]) {
         };
         // A chain `a := b := e` binds each name.
         while let Some(n) = node {
-            let mut kids = n.children();
+            let mut kids = n.undecorated();
             let (pat, rhs) = (kids.next(), kids.last());
             node = rhs.filter(|r| r.kind() == SyntaxKind::BindingExpr);
             for name in pat.map_or_default(|p| pattern_names(cx, p)) {
@@ -869,7 +869,7 @@ impl Ck<'_, '_> {
 
     /// The names a top-level statement binds: those of its pattern.
     fn binding_names(&self, s: NodeRef<'_>) -> Vec<Symbol> {
-        let first = s.children().next();
+        let first = s.undecorated().next();
         let pat = match (s.kind(), first) {
             (SyntaxKind::LetStmt, Some(p)) => Some(p),
             (SyntaxKind::ExprStmt, Some(b)) if b.kind() == SyntaxKind::BindingExpr => {
@@ -887,10 +887,9 @@ impl Ck<'_, '_> {
         if s.kind() != SyntaxKind::LetStmt {
             return;
         }
-        let kids = s.kids();
         let (Some(pat), Some(tn)) = (
-            kids.first().copied(),
-            kids.iter().copied().find(|k| k.kind().is_type()),
+            s.undecorated().next(),
+            s.children().find(|k| k.kind().is_type()),
         ) else {
             return;
         };
@@ -967,6 +966,7 @@ impl Ck<'_, '_> {
         let kids = s.kids();
         let binding = match s.kind() {
             SyntaxKind::LetStmt => {
+                let kids: Vec<_> = s.undecorated().collect();
                 let pat = kids.first().copied();
                 let ty_node = kids.iter().copied().find(|k| k.kind().is_type());
                 let rhs = kids

@@ -303,6 +303,26 @@ impl TokenBuf {
             .is_some_and(|word| word & (1 << (raw % 32)) != 0)
     }
 
+    /// The number of tokens of the module's lifecycle line
+    /// (`grammar.annot.module-line`): the file's first line when it starts
+    /// at column 0 with `@deprecated` or `@experimental`; 0 when the file
+    /// has none.
+    #[must_use]
+    pub fn module_mark(&self, source: &str) -> usize {
+        let word = |i: usize| &source[self.start[i] as usize..self.end[i] as usize];
+        let marked = self.len() > 1
+            && self.kind[0] == TokenKind::At
+            && self.start[0] == 0
+            && self.kind[1] == TokenKind::Ident
+            && self.end[0] == self.start[1]
+            && matches!(word(1), "deprecated" | "experimental");
+        if !marked {
+            return 0;
+        }
+        let second_line = self.line_start.get(1).copied().unwrap_or(u32::MAX);
+        self.start.partition_point(|&start| start < second_line)
+    }
+
     #[must_use]
     pub fn line_of(&self, offset: u32) -> usize {
         self.line_start
@@ -502,16 +522,18 @@ impl<'s> Lexer<'s> {
         }
     }
 
-    /// `lex.doc.module`: the file's first documentation block, before any
-    /// token and followed by a blank line, documents the module.
+    /// `lex.doc.module.v2`: the file's first documentation block, before any
+    /// token but the module's lifecycle line and followed by a blank line,
+    /// documents the module.
     fn module_doc(&mut self) {
-        let first_token = self.tokens.start.first().map_or(u32::MAX, |&start| start);
-        let Some(begin) = self
-            .tokens
-            .com_kind
-            .iter()
-            .position(|kind| *kind == CommentKind::Doc)
-        else {
+        let mark = self.tokens.module_mark(self.source);
+        let first_token = self.tokens.start.get(mark).map_or(u32::MAX, |&start| start);
+        // A `##` after the lifecycle line, on its line, is commentary
+        // (`lex.doc.trailing`).
+        let after_mark = mark.checked_sub(1).map_or(0, |last| self.tokens.end[last]);
+        let Some(begin) = (0..self.tokens.com_kind.len()).find(|&c| {
+            self.tokens.com_kind[c] == CommentKind::Doc && self.tokens.com_start[c] >= after_mark
+        }) else {
             return;
         };
         let mut end = begin;

@@ -16,6 +16,16 @@ pub(crate) enum Place {
     Body,
 }
 
+/// What a run of decorator lines held.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decorated {
+    No,
+    /// Only `@deprecated` and `@experimental` lines
+    /// (`grammar.annot.binding-lines`, `grammar.annot.alias-lines`).
+    Lifecycle,
+    Other,
+}
+
 /// What a function declaration belongs to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Owner {
@@ -48,6 +58,12 @@ pub(crate) enum Params {
 impl Parser<'_> {
     pub(crate) fn source_file(&mut self) {
         let root = self.start();
+        // `grammar.annot.module-line`: the module's own lifecycle line,
+        // never a decorator of the declaration after it.
+        if self.toks.module_mark(self.src) > 0 {
+            self.decorator_line();
+            self.attach_docs();
+        }
         loop {
             match self.layout() {
                 Some(Layout::Newline | Layout::Dedent) => {
@@ -205,9 +221,18 @@ impl Parser<'_> {
                 self.impl_decl(marker);
             }
             Some(TokenKind::KwType) => self.type_decl(marker, decorated),
-            // grammar.annot.item-targets: bindings take no decorator;
-            // use the same declaration recovery as a decorated plain let.
-            Some(TokenKind::KwLet) if public && !decorated => self.pub_let(marker),
+            // grammar.annot.binding-lines: a module's binding takes only
+            // lifecycle lines.
+            Some(TokenKind::KwLet)
+                if place == Place::Top && decorated == Decorated::Lifecycle && !public =>
+            {
+                self.let_rest(marker, Ctx::Stmt);
+            }
+            Some(TokenKind::KwLet)
+                if public && matches!(decorated, Decorated::No | Decorated::Lifecycle) =>
+            {
+                self.pub_let(marker);
+            }
             _ => {
                 self.expected("a declaration");
                 self.recover_line();
@@ -245,11 +270,16 @@ impl Parser<'_> {
         self.let_rest(marker, Ctx::Stmt);
     }
 
-    /// Decorator lines, each `@ closed_expression NEWLINE`. True if any.
-    pub(crate) fn decorators(&mut self, local: bool) -> bool {
-        let mut any = false;
+    /// Decorator lines, each `@ closed_expression NEWLINE`.
+    pub(crate) fn decorators(&mut self, local: bool) -> Decorated {
+        let mut decorated = Decorated::No;
         while self.at(TokenKind::At) {
-            any = true;
+            let lifecycle = self.nth(1) == Some(TokenKind::Ident)
+                && matches!(self.nth_text(1), "deprecated" | "experimental");
+            decorated = match decorated {
+                Decorated::No | Decorated::Lifecycle if lifecycle => Decorated::Lifecycle,
+                _ => Decorated::Other,
+            };
             if local {
                 let at = self.pos();
                 self.error_at(
@@ -258,18 +288,23 @@ impl Parser<'_> {
                     "decorators are only valid on top-level declarations",
                 );
             }
-            let marker = self.start();
-            self.bump();
-            self.expr(Ctx::Closed);
-            self.complete(marker, SyntaxKind::Decorator);
-            if !self.eat_layout(Layout::Newline) {
-                self.expected("a line ending after a decorator");
-                self.recover_line();
-                self.eat_layout(Layout::Newline);
-            }
+            self.decorator_line();
             self.attach_docs();
         }
-        any
+        decorated
+    }
+
+    /// One `@ closed_expression NEWLINE` line, as a `Decorator`.
+    fn decorator_line(&mut self) {
+        let marker = self.start();
+        self.bump();
+        self.expr(Ctx::Closed);
+        self.complete(marker, SyntaxKind::Decorator);
+        if !self.eat_layout(Layout::Newline) {
+            self.expected("a line ending after a decorator");
+            self.recover_line();
+            self.eat_layout(Layout::Newline);
+        }
     }
 
     // ---------------------------------------------------------------- use
@@ -1040,7 +1075,7 @@ impl Parser<'_> {
 
     // --------------------------------------------------------- type, tests
 
-    fn type_decl(&mut self, marker: Marker, decorated: bool) {
+    fn type_decl(&mut self, marker: Marker, decorated: Decorated) {
         self.bump(); // type
         self.expect_name("a type name");
         if self.at(TokenKind::LBracket) {
@@ -1051,13 +1086,13 @@ impl Parser<'_> {
             self.ty();
             self.expect_token(TokenKind::RParen, "')'");
         } else if self.eat(TokenKind::Eq) {
-            if decorated {
-                // grammar.annot.alias-no-decorator
+            if decorated == Decorated::Other {
+                // grammar.annot.alias-lines
                 let at = self.pos() - 1;
                 self.error_at(
                     Code::SyntaxError,
                     at,
-                    "a transparent alias takes no decorator",
+                    "a transparent alias takes only `@deprecated` and `@experimental` lines",
                 );
             }
             if self.at(TokenKind::Dollar) {

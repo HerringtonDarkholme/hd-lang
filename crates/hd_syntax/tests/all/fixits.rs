@@ -49,7 +49,8 @@ fn a_fix_it_case_fixes_every_diagnostic_or_none() {
 
 /// `Parse::use_insertion`: a missing import's `use` goes at the end of
 /// the line of the last top-level `use`, past its comment; else after
-/// the module documentation and its blank line; else at the top. A
+/// the module documentation and its blank line; else at the top, past
+/// the module's lifecycle line. A
 /// nested `use` and a comment above the first item do not count. The
 /// line takes the file's ending: in a `\r\n` file it goes before the
 /// `\r` of the last `use` line, and ends in `\r\n` (#1862).
@@ -89,6 +90,12 @@ fn a_missing_import_goes_after_the_last_use_or_the_module_doc() {
             crlf(14, false),
         ),
         ("fn f(): +1\r\n", crlf(0, false)),
+        // The module's lifecycle line stays first.
+        (
+            include_str!("use_after_module_mark_and_doc.hd"),
+            lf(25, false),
+        ),
+        (include_str!("use_after_module_mark.hd"), lf(19, false)),
     ] {
         let parsed = parse(source.as_bytes());
         assert_eq!(parsed.use_insertion(source), want, "{source:?}");

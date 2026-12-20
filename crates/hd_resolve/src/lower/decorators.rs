@@ -13,7 +13,7 @@ use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_types::{Ty, TyData};
 
 use super::Lower;
-use crate::iface::{Field, HeadKind, ImplKind, Item, ItemData, MustUse, TypeAttrs};
+use crate::iface::{Field, HeadKind, ImplKind, Item, ItemData, Mark, MarkKind, MustUse, TypeAttrs};
 use crate::view::Src;
 use crate::{Binding, BindingKind};
 
@@ -29,6 +29,14 @@ pub(crate) mod kind {
     pub const TRAIT: u16 = 1 << 7;
     pub const IMPL: u16 = 1 << 8;
     pub const METHOD: u16 = 1 << 9;
+    /// A top-level `let` binding, which only a lifecycle line may mark.
+    pub const BINDING: u16 = 1 << 10;
+    /// A transparent alias, which only a lifecycle line may mark.
+    pub const ALIAS: u16 = 1 << 11;
+    /// What `@deprecated` and `@experimental` may mark
+    /// (`annot.lifecycle.targets`).
+    pub const LIFECYCLE: u16 =
+        FN | DATA | ENUM | NEWTYPE | ALIAS | FIELD | VARIANT | TRAIT | METHOD | BINDING;
 }
 
 fn kind_bit(name: &str) -> Option<u16> {
@@ -64,6 +72,8 @@ struct Place {
     members: usize,
     /// The member's resolved type, when it has one.
     ty: Option<Ty>,
+    /// The target is a method of a trait implementation.
+    trait_impl: bool,
 }
 
 impl Lower<'_, '_, '_> {
@@ -386,6 +396,7 @@ impl Lower<'_, '_, '_> {
     ) -> bool {
         let mut cause = false;
         let mut must_use = false;
+        let mut lifecycle = [false; 2];
         for d in n.children().filter(|c| c.kind() == SyntaxKind::Decorator) {
             let span = self.src.span(d);
             let Some(deco) = self.deco(d) else {
@@ -466,7 +477,7 @@ impl Lower<'_, '_, '_> {
                     } else if deco.typed
                         || deco
                             .args
-                            .is_some_and(|args| self.must_use_message(args).is_none())
+                            .is_some_and(|args| self.line_message(args).is_none())
                     {
                         self.target_error(
                             span,
@@ -478,6 +489,23 @@ impl Lower<'_, '_, '_> {
                             span,
                             "a declaration has one `@must_use` line",
                         );
+                    }
+                }
+                "deprecated" | "experimental" => {
+                    if k & kind::LIFECYCLE == 0 {
+                        let msg = format!(
+                            "`@{}` precedes only a module-level function, type, trait or binding, a method, a field or a variant",
+                            deco.name
+                        );
+                        self.target_error(span, &msg);
+                    } else if place.trait_impl {
+                        let msg = format!(
+                            "a method of a trait implementation takes no `@{}`: mark the trait's method",
+                            deco.name
+                        );
+                        self.target_error(span, &msg);
+                    } else {
+                        self.check_lifecycle(d, &deco, &mut lifecycle);
                     }
                 }
                 "derive" => {
@@ -612,6 +640,7 @@ impl Lower<'_, '_, '_> {
                 error_type,
                 members: params.len(),
                 ty: fields.get(i).map(|f| f.ty),
+                trait_impl: false,
             };
             let found = self.check_decorators(*p, place, items);
             self.check_cause(*p, found, &mut causes);
@@ -817,16 +846,69 @@ impl Lower<'_, '_, '_> {
         let message = deco
             .args
             .filter(|_| !deco.typed)
-            .and_then(|args| self.must_use_message(args));
+            .and_then(|args| self.line_message(args));
         Some(MustUse {
             message: message.map(|text| self.sym(&text)),
         })
     }
 
-    /// The message of a `@must_use(...)` line's argument list: its one
-    /// argument when that is a plain string literal
-    /// (`annot.must-use.argument`), and `None` for any other list.
-    fn must_use_message(&self, args: NodeRef<'_>) -> Option<String> {
+    /// A lifecycle line's spelling and count on its target
+    /// (`annot.lifecycle.argument`, `annot.lifecycle.duplicate`); `seen`
+    /// holds whether the target already has a `@deprecated` and an
+    /// `@experimental` line.
+    fn check_lifecycle(&mut self, d: NodeRef<'_>, deco: &Deco<'_>, seen: &mut [bool; 2]) {
+        let span = self.src.span(d);
+        if deco.typed
+            || deco
+                .args
+                .is_some_and(|args| self.line_message(args).is_none())
+        {
+            let msg = format!(
+                "write bare `@{0}`, or `@{0}(\"...\")` with one string literal",
+                deco.name
+            );
+            self.target_error(span, &msg);
+        } else if std::mem::replace(&mut seen[usize::from(deco.name == "experimental")], true) {
+            let msg = format!("a declaration has one `@{}` line", deco.name);
+            self.diags.error(Code::DuplicateFact, span, &msg);
+        }
+    }
+
+    /// The `@deprecated` and `@experimental` lines before `node`, recorded
+    /// under `member`, its names below its item (`annot.lifecycle.interface`).
+    /// Their spelling is checked with the other decorators.
+    pub(super) fn lifecycle_marks(
+        &self,
+        node: NodeRef<'_>,
+        out: &mut Vec<Mark>,
+        member: &[String],
+    ) {
+        for d in node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::Decorator)
+        {
+            let Some(deco) = self.deco(d) else { continue };
+            let kind = match deco.name.as_str() {
+                "deprecated" => MarkKind::Deprecated,
+                "experimental" => MarkKind::Experimental,
+                _ => continue,
+            };
+            out.push(Mark {
+                member: member.iter().map(|name| self.sym(name)).collect(),
+                kind,
+                message: deco
+                    .args
+                    .and_then(|args| self.line_message(args))
+                    .map(|text| self.sym(&text)),
+            });
+        }
+    }
+
+    /// The message of a `@must_use(...)`, `@deprecated(...)` or
+    /// `@experimental(...)` line's argument list: its one argument when
+    /// that is a plain string literal (`annot.must-use.argument`,
+    /// `annot.lifecycle.argument`), and `None` for any other list.
+    fn line_message(&self, args: NodeRef<'_>) -> Option<String> {
         crate::literal::literal_text(&self.src, Self::sole_arg(Some(args))?)
     }
 
@@ -890,7 +972,13 @@ impl Lower<'_, '_, '_> {
         }
     }
 
-    fn check_fn(&mut self, f: NodeRef<'_>, k: u16, items: &HashMap<DefId, &Item>) {
+    fn check_fn(
+        &mut self,
+        f: NodeRef<'_>,
+        k: u16,
+        trait_impl: bool,
+        items: &HashMap<DefId, &Item>,
+    ) {
         self.check_cfg(f, k);
         self.check_inline(f);
         self.check_step(f);
@@ -899,6 +987,7 @@ impl Lower<'_, '_, '_> {
             f,
             Place {
                 kind: k,
+                trait_impl,
                 ..Place::default()
             },
             items,
@@ -1114,9 +1203,21 @@ impl Lower<'_, '_, '_> {
                 ..Place::default()
             };
             match n.kind() {
-                SyntaxKind::FnDecl => self.check_fn(n, kind::FN, items),
+                SyntaxKind::FnDecl => self.check_fn(n, kind::FN, false, items),
+                SyntaxKind::LetStmt => {
+                    self.check_decorators(n, top(kind::BINDING), items);
+                }
+                // `annot.lifecycle.module`: the module's own line, which the
+                // parser takes only as `@deprecated` or `@experimental`.
+                SyntaxKind::Decorator => {
+                    if let Some(deco) = self.deco(n) {
+                        self.check_lifecycle(n, &deco, &mut [false; 2]);
+                    }
+                }
                 SyntaxKind::TypeDecl => {
-                    self.check_decorators(n, top(kind::NEWTYPE), items);
+                    let alias = n.direct_token(&src.parse.tokens, TokenKind::Eq).is_some();
+                    let k = if alias { kind::ALIAS } else { kind::NEWTYPE };
+                    self.check_decorators(n, top(k), items);
                 }
                 SyntaxKind::StructDecl => {
                     let error_type = self.has_error(n, false);
@@ -1151,6 +1252,7 @@ impl Lower<'_, '_, '_> {
                             error_type,
                             members: fields.len(),
                             ty: types.get(i).map(|f| f.ty),
+                            trait_impl: false,
                         };
                         let found = self.check_decorators(*f, place, items);
                         self.check_cause(*f, found, &mut causes);
@@ -1209,7 +1311,7 @@ impl Lower<'_, '_, '_> {
                         .flat_map(NodeRef::children)
                         .filter(|c| c.kind() == SyntaxKind::FnDecl);
                     for f in methods {
-                        self.check_fn(f, kind::METHOD, items);
+                        self.check_fn(f, kind::METHOD, false, items);
                     }
                 }
                 SyntaxKind::ImplDecl => {
@@ -1231,7 +1333,9 @@ impl Lower<'_, '_, '_> {
                         .flat_map(NodeRef::children)
                     {
                         match m.kind() {
-                            SyntaxKind::FnDecl => self.check_fn(m, kind::METHOD, items),
+                            SyntaxKind::FnDecl => {
+                                self.check_fn(m, kind::METHOD, !traitless, items);
+                            }
                             SyntaxKind::Derivation if by => {
                                 self.check_member_line(m, target, traitless, items);
                             }

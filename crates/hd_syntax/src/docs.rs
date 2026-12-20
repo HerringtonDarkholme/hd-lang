@@ -83,7 +83,7 @@ pub fn doc_text(src: &str, toks: &TokenBuf, token: TokenIdx) -> String {
     joined(src, toks, attached_above(src, toks, start, column))
 }
 
-/// The module documentation (`lex.doc.module`): the file's first `##`
+/// The module documentation (`lex.doc.module.v2`): the file's first `##`
 /// block, before every token and followed by a blank line; empty when the
 /// file has none.
 #[must_use]
@@ -98,7 +98,7 @@ pub fn module_doc_text(src: &str, toks: &TokenBuf) -> String {
 #[cfg(test)]
 mod tests {
     use super::{doc_text, module_doc_text};
-    use crate::{Decl, parse};
+    use crate::{Decl, NodeRef, SyntaxKind, parse};
 
     #[test]
     fn documentation_keeps_markdown_hard_break_spaces() -> Result<(), &'static str> {
@@ -154,5 +154,39 @@ mod tests {
             .map(|d| doc_text(src, &p.tokens, d.node().first_token()))
             .collect();
         assert_eq!(docs, ["Adds one.\n\n   indented", ""]);
+    }
+
+    /// `grammar.annot.module-line`: a first-line `@deprecated` is the
+    /// module's, under the root, and the module doc still follows it
+    /// (`lex.doc.module.v2`). Any other first-line decorator is its
+    /// declaration's.
+    #[test]
+    fn a_module_mark_precedes_the_module_doc() {
+        let src = include_str!("docs_module_mark.hd");
+        let p = parse(src.as_bytes());
+        assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics);
+        assert_eq!(module_doc_text(src, &p.tokens), "The module.");
+        let top: Vec<_> = p.tree.root().children().collect();
+        assert_eq!(top[0].kind(), SyntaxKind::Decorator);
+        let decorated = |n: &NodeRef<'_>| n.children().any(|c| c.kind() == SyntaxKind::Decorator);
+        let decls: Vec<_> = top.iter().filter_map(|n| Decl::cast(*n)).collect();
+        assert_eq!(decls.len(), 2);
+        assert!(!decorated(&decls[0].node()) && decorated(&decls[1].node()));
+        assert_eq!(
+            doc_text(src, &p.tokens, decls[0].node().first_token()),
+            "Adds one."
+        );
+
+        let src = include_str!("docs_first_line_decorator.hd");
+        let p = parse(src.as_bytes());
+        assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics);
+        assert_eq!(p.tokens.module_mark(src), 0);
+        let decl = p
+            .tree
+            .root()
+            .children()
+            .find_map(Decl::cast)
+            .map(Decl::node);
+        assert!(decl.is_some_and(|d| decorated(&d)));
     }
 }

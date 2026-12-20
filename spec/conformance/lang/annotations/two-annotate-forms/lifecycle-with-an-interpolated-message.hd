@@ -1,0 +1,7 @@
+# test: a lifecycle message is a string literal without interpolation
+# Spec lang/14 Lifecycle Marks: annot.lifecycle.argument.
+version := "2"
+
+@deprecated("use version $version") # diagnostic: decorator-target-kind
+fn old() -> void:
+    pass

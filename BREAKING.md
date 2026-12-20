@@ -29,6 +29,15 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `@deprecated` and `@experimental` are compiler decorators (#3321).
+  A `@deprecated` or `@experimental` line that called your own function
+  of that name now marks its target instead
+  ([Lifecycle Marks](spec/lang/14-annotations.md#lifecycle-marks)).
+  Such a line is bare or takes one string literal, and an implementation
+  or a function parameter takes none. Rename your function, and its
+  decorator lines with it. A file whose first line is one of them now
+  marks its module, not the declaration after it.
+
 - `hd doc` writes a new static HTML layout (#3319). Publish the complete
   output directory, including `style.css`, `assets/doc.js` and `fonts/`.
   Scripts that select the old `.method` headings should use

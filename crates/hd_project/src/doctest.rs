@@ -68,6 +68,15 @@ fn declared_name(line: &str, member: bool) -> Option<String> {
     None
 }
 
+/// Whether `line` is a module's lifecycle line
+/// (`grammar.annot.module-line`).
+fn lifecycle_line(line: &str) -> bool {
+    ["@deprecated", "@experimental"].iter().any(|mark| {
+        line.strip_prefix(mark)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c == '_' || c.is_alphanumeric()))
+    })
+}
+
 /// The first line at or after `at` that is no attribute line: `@name`,
 /// with its arguments, which may span lines (`@error(` ... `)`). A
 /// parenthesis inside a string literal does not count.
@@ -158,12 +167,14 @@ pub fn doc_tests(file: &str, text: &str) -> Vec<DocTest> {
     let mut counts: Vec<(String, usize)> = Vec::new();
     let mut out = Vec::new();
     for (bi, b) in blocks.iter().enumerate() {
-        // `lex.doc.module`: the first block, with no token before it and a
-        // blank line after it, documents the module.
+        // `lex.doc.module.v2`: the first block, with no token before it but
+        // the module's lifecycle line and a blank line after it, documents
+        // the module.
         let before_blank = bi == 0
-            && lines[..b.first].iter().all(|l| {
+            && lines[..b.first].iter().enumerate().all(|(i, l)| {
                 l.trim().is_empty()
                     || (l.trim_start().starts_with('#') && !l.trim_start().starts_with("##"))
+                    || (i == 0 && lifecycle_line(l))
             });
         let after_blank = lines.get(b.last + 1).is_none_or(|l| l.trim().is_empty());
         let item = if bi == 0 && before_blank && after_blank && b.indent == 0 {
@@ -504,6 +515,17 @@ mod tests {
             tests[0].shifts,
             [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -4, -4, -4, 0, 4, 4, 4, 4]
         );
+    }
+
+    /// `lex.doc.module.v2`: the module's lifecycle line may precede its
+    /// documentation, whose blocks stay the module's.
+    #[test]
+    fn a_module_mark_keeps_the_module_doc() {
+        let names: Vec<String> = doc_tests("src/text.hd", include_str!("doctest_module_mark.hd"))
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, ["doc text[0]", "doc text.slugify[0]"]);
     }
 
     /// `module.test.doc.block`, `lex.doc.attach`: an item's attributes,

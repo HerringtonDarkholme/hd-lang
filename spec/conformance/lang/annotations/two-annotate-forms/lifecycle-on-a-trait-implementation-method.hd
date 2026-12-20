@@ -1,0 +1,12 @@
+# test: a method of a trait implementation takes no lifecycle line
+# Spec lang/14 Lifecycle Marks: annot.lifecycle.trait-impl.
+struct Tool:
+    name: string
+
+trait Named:
+    fn name(self) -> string
+
+impl Named for Tool:
+    @deprecated # diagnostic: decorator-target-kind
+    fn name(self) -> string:
+        self.name

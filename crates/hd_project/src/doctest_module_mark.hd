@@ -1,0 +1,15 @@
+@experimental("may change")
+
+## Text helpers.
+##
+## ```hd
+## use pkg.text.{slugify}
+## ```
+
+## Turns a title into a slug.
+##
+## ```hd
+## use pkg.text.{slugify}
+## ```
+pub fn slugify(title: string) -> string:
+    title

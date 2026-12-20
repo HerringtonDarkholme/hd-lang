@@ -420,12 +420,20 @@ impl<'t> NodeRef<'t> {
             .find(|&token| matches!(tokens.kind(token), TokenKind::Ident | TokenKind::RawIdent))
     }
 
+    /// The children past the leading decorator lines: a decorated
+    /// binding's pattern comes first (`grammar.annot.binding-lines`).
+    pub fn undecorated(self) -> impl Iterator<Item = NodeRef<'t>> + use<'t> {
+        self.children()
+            .skip_while(|c| c.kind() == SyntaxKind::Decorator)
+    }
+
     /// The first `N` children of a node the grammar builds with them, such
-    /// as a spread's operand or an `if`'s condition and suite. Stages past
-    /// the parser see only trees that parsed without a diagnostic.
+    /// as a spread's operand or an `if`'s condition and suite, past its
+    /// decorator lines. Stages past the parser see only trees that parsed
+    /// without a diagnostic.
     #[must_use]
     pub fn parts<const N: usize>(self) -> [NodeRef<'t>; N] {
-        let mut children = self.children();
+        let mut children = self.undecorated();
         std::array::from_fn(|_| {
             children
                 .next()

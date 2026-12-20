@@ -1,0 +1,5 @@
+# test: a decorator other than a lifecycle line cannot precede an alias
+# grammar.annot.alias-lines: only a lifecycle line precedes an alias.
+@deprecated
+@must_use
+type Name = string # diagnostic: syntax-error

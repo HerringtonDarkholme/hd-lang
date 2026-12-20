@@ -1,0 +1,5 @@
+# test: a lifecycle message is a string literal
+# Spec lang/14 Lifecycle Marks: annot.lifecycle.argument.
+@deprecated(404) # diagnostic: decorator-target-kind
+fn old() -> void:
+    pass

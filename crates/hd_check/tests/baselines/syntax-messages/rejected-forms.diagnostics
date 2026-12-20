@@ -57,4 +57,4 @@ error: main.hd:91:14: syntax-error: a requirement key or bound takes no 'mut' pr
   fix (exact): remove `mut`
     edit main.hd:91:14 988..992: ""
 error: main.hd:94:26: syntax-error: bindings follow every positional type argument
-error: main.hd:98:8: syntax-error: a transparent alias takes no decorator
+error: main.hd:98:8: syntax-error: a transparent alias takes only `@deprecated` and `@experimental` lines

@@ -928,6 +928,26 @@ pub struct Item {
     /// expansion leaves no trace of: each distinct set of goals once, at
     /// the first slot that writes it (`trait.bound.unsatisfied`).
     pub alias_uses: Vec<AliasUse>,
+    /// The `@deprecated` and `@experimental` lines of the item and of its
+    /// fields and variants (`annot.lifecycle.interface`).
+    pub marks: Vec<Mark>,
+}
+
+/// A `@deprecated` or `@experimental` line (`annot.lifecycle.targets`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Mark {
+    /// The marked member's names below the item, as `Item::docs` keys
+    /// them: a field, a variant, or a variant and its field. Empty for the
+    /// item itself.
+    pub member: Vec<Symbol>,
+    pub kind: MarkKind,
+    pub message: Option<Symbol>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MarkKind {
+    Deprecated,
+    Experimental,
 }
 
 /// `Alias[args]` written in an item's header, whose alias declares a bound
@@ -1003,6 +1023,7 @@ impl Item {
             docs: Vec::new(),
             data,
             alias_uses: Vec::new(),
+            marks: Vec::new(),
         }
     }
     /// A callable's own attributes: a module-level function's or a
@@ -2355,6 +2376,15 @@ fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<(
             w.u32(t.ty(bound)?);
         }
     }
+    w.len_of(&it.marks);
+    for m in &it.marks {
+        w.len_of(&m.member);
+        for &name in &m.member {
+            w.u32(t.sym(name));
+        }
+        w.u8(u8::from(m.kind == MarkKind::Experimental));
+        w.u32(m.message.map_or(u32::MAX, |s| t.sym(s)));
+    }
     match &it.data {
         ItemData::Fn(s, a) => {
             w.u8(0);
@@ -2518,6 +2548,25 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
+    let marks = (0..r.count())
+        .map(|_| {
+            let member = (0..r.count())
+                .map(|_| t.sym(r.u32()))
+                .collect::<Option<Vec<_>>>()?;
+            let kind = match r.u8() {
+                0 => MarkKind::Deprecated,
+                1 => MarkKind::Experimental,
+                _ => return None,
+            };
+            let i = r.u32();
+            let message = if i == u32::MAX { None } else { Some(t.sym(i)?) };
+            Some(Mark {
+                member,
+                kind,
+                message,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
     let data = match r.u8() {
         0 => {
             let sig = get_sig(r, t)?;
@@ -2659,6 +2708,7 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
         docs: Vec::new(),
         data,
         alias_uses,
+        marks,
     })
 }
 

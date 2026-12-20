@@ -1,0 +1,8 @@
+# test: lifecycle lines may precede a transparent alias
+# grammar.annot.alias-lines: only a lifecycle line precedes an alias.
+pub struct Draft:
+    pub body: string
+
+@deprecated("renamed to `Draft`")
+@experimental
+pub type Sketch = Draft
