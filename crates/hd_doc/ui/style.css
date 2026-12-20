@@ -578,6 +578,171 @@ a.symbol:hover > span, a.symbol:hover > svg { color: var(--accent); }
   .reading pre, .reading .symbol { font-size: 0.9em; }
 }
 
+/* ---- the interactive layer (assets/doc.js, #3317): only what it adds ---------------------------- */
+
+[hidden] { display: none !important; }
+
+button { border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+button:hover { color: var(--accent); }
+
+kbd {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  font: 12px var(--mono);
+}
+
+header .search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(22vw, 270px);
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+header .search kbd { margin-left: auto; }
+header .search ~ .row { margin-left: 0; }
+
+#guide {
+  display: flex;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.tools { display: flex; align-items: center; gap: 9px; margin-left: auto; }
+
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.filter:focus-within { border-color: var(--accent); }
+.filter input { width: 118px; border: 0; outline: none; background: none; color: var(--ink); font: inherit; }
+.filter kbd { line-height: 1.25; }
+.jump .filter, .titlebar .filter { margin-left: auto; }
+.titlebar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.titlebar h2 { margin-bottom: 9px; }
+
+#density {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#density[aria-pressed="true"] { background: var(--mint); color: var(--accent); }
+
+/* I4: signatures only keeps each signature, its labels and anchor. */
+#bodyMethods.compact article > :not(.signature) { display: none; }
+#bodyMethods.compact article { padding: 10px 0; }
+
+.note { margin: 16px 0; padding: 12px 16px; border-left: 3px solid var(--accent); background: var(--panel); font-size: 14px; }
+.note button { color: var(--accent); text-decoration: underline; }
+
+/* I6: the toolbar steps aside on a downward scroll; the impl heading follows. */
+.methods { transition: transform 0.14s ease; }
+.methods.away { transform: translateY(-110%); visibility: hidden; }
+.methods.away ~ #bodyMethods .grouphead { top: calc(var(--header) - 1px); }
+#jumps a.here { color: var(--accent); }
+
+.rail a.current {
+  margin-left: -2px;
+  border-left: 2px solid var(--pink-edge);
+  background: linear-gradient(90deg, var(--rose), transparent);
+  color: var(--ink);
+}
+
+/* I2: the same binding gets a translucent pink background. */
+.sameBind { border-radius: 3px; background: color-mix(in srgb, var(--rose) 85%, transparent); }
+[data-bind][tabindex] { cursor: help; }
+
+/* I1: the one preview panel. */
+#tip {
+  position: fixed;
+  z-index: 99;
+  width: min(410px, 93vw);
+  max-height: 62vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 12px 35px #001c291c, 0 2px 6px #001c290d;
+}
+
+.preview { padding: 15px; color: var(--text); font: 14px/1.55 var(--sans); overflow-wrap: anywhere; }
+.preview .bar { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.preview strong { color: var(--ink); font: 700 14px var(--mono); }
+.preview small { color: var(--muted); }
+.preview pre { margin: 9px 0; padding: 10px; font-size: 13px; background: var(--decl-wash); }
+.preview .summary p { margin-top: 7px; }
+.preview .openDef { display: inline-block; margin-top: 10px; color: var(--accent); font-size: 12px; text-decoration: underline; }
+
+/* I3: search. */
+dialog {
+  width: min(610px, 95vw);
+  margin: 10vh auto;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 16px 70px #09192433;
+}
+
+dialog::backdrop { background: #0a202b55; }
+dialog .bar { display: flex; align-items: center; gap: 10px; }
+dialog .bar input { flex: 1; border: 0; outline: none; background: none; color: var(--ink); font: 16px var(--sans); }
+dialog .bar button { padding: 2px 8px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font-size: 12px; }
+#results { max-height: 57vh; overflow: auto; margin-top: 14px; padding: 3px 5px 8px; }
+#results .hit { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 6px; font: 14px var(--mono); }
+#results .hit[aria-selected="true"] { background: var(--mint); color: var(--accent); }
+#results .hit small { color: var(--muted); font: 12px var(--sans); }
+#results .peek { margin-bottom: 5px; border-bottom: 1px solid var(--line); }
+#results .none { color: var(--muted); }
+dialog footer { padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+#guideBox p { margin-top: 14px; }
+#guideBox label { display: flex; gap: 8px; align-items: center; margin-top: 18px; }
+
+/* I5: copy. */
+.copy { position: absolute; top: 14px; right: 14px; color: var(--muted); }
+.copy[data-state="done"] { color: var(--accent); }
+.copy[data-state="failed"] { color: var(--syntax-async); }
+pre:has(> .copy) { padding-right: 48px; }
+
+@media (max-width: 800px) {
+  header .search { width: auto; padding: 4px; border: 0; background: none; }
+  header .search span, header .search kbd, #guide { display: none; }
+  .tools { width: 100%; margin-left: 0; }
+  .tools .filter { flex: 1; }
+  .tools .filter input { width: 100%; min-width: 0; }
+  .jump .filter, .titlebar .filter { width: 100%; margin-left: 0; }
+}
+
 @media print {
   header, .side, .rail, .methods { display: none; }
   .layout, .split { display: block; }

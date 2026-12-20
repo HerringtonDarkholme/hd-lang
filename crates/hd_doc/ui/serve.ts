@@ -1,8 +1,9 @@
-// Dev server for the hand-built doc pages (#3316): serves crates/hd_doc/ui/
-// and reloads the open page when a file there changes. A stylesheet change
-// swaps the stylesheet in place, with no page reload. The pages themselves
-// carry no script; the reload snippet is added to each HTML response here.
-// The fonts come from ../src/assets/fonts, where the stylesheet points.
+// Dev server for the doc pages: serves crates/hd_doc/ui/ and reloads the
+// open page when a file there changes. A stylesheet change swaps the
+// stylesheet in place, with no page reload. The reload snippet is added to
+// each HTML response here. It also rebuilds assets/doc.js from src/ on every
+// change, and the rebuilt bundle reloads the page like any other file. The
+// fonts come from ../src/assets/fonts, where the stylesheet points.
 //
 //   pnpm doc:dev            # http://localhost:4174/
 //   PORT=5000 pnpm doc:dev
@@ -12,6 +13,8 @@ import { readFile, stat } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { context } from "esbuild";
+import { OPTIONS } from "./build.ts";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const FONTS = join(ROOT, "..", "src", "assets", "fonts");
@@ -20,6 +23,8 @@ const PORT = Number(process.env.PORT ?? "4174");
 const TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".woff2": "font/woff2",
@@ -79,6 +84,9 @@ async function fileFor(urlPath: string): Promise<string | null> {
     return null;
   }
 }
+
+const bundler = await context(OPTIONS);
+await bundler.watch();
 
 createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", "http://localhost");

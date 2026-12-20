@@ -1,0 +1,248 @@
+// Local filtering (HD_DOC.md I3) and method density (I4). A filter goes where
+// the page marks `data-filter`: the method toolbar, a module's kind links or
+// the package's module heading. Method pages use the shared query parser,
+// so name, type and `fn!` queries work there as in search; index pages
+// filter rows by text. Either way the authored documentation stays, empty
+// groups hide, and counts, section links and the rail follow. Clearing
+// restores the full listing in source order.
+
+import { matches, parseQuery, type Candidate } from "./query.ts";
+
+const FILTER_ICON =
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M6 12h12M9 18h6"/></svg>';
+
+const icon = (path: string): string =>
+  `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const LIST_ICON = icon("M3 5h18M3 12h18M3 19h18");
+const CODE_ICON = icon("M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18");
+
+let input: HTMLInputElement | undefined;
+let returnFocus: HTMLElement | null = null;
+
+/** Focuses the page's filter, remembering where focus was. */
+export function focusFilter(from: Element | null): boolean {
+  if (!input) {
+    return false;
+  }
+  returnFocus = from instanceof HTMLElement ? from : null;
+  input.focus();
+  input.select();
+  return true;
+}
+
+/** Shows `count`, or the authored total again when `count` is null. */
+function setCount(el: Element | null | undefined, count: number | null): void {
+  if (!el) {
+    return;
+  }
+  const box = el as HTMLElement;
+  box.dataset.total ??= box.textContent ?? "";
+  box.textContent = count === null ? box.dataset.total : String(count);
+}
+
+/** Every link to section or group `id`, with its count, kept in step. */
+function syncLinks(id: string, count: number | null, visible: boolean): void {
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(`a[href="#${CSS.escape(id)}"]`)) {
+    if (link.closest("#jumps, .jump")) {
+      link.hidden = !visible;
+      setCount(link.querySelector("small"), count);
+    } else if (link.closest(".rail")) {
+      link.hidden = !visible;
+    }
+  }
+}
+
+function railLink(id: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`.rail a[href="#${CSS.escape(id)}"]`);
+}
+
+/** Matching rows per rail group, so each group shows its own count. */
+class GroupCounts {
+  readonly #counts = new Map<HTMLDetailsElement, number>();
+
+  add(link: HTMLElement | null, keep: boolean): void {
+    if (link) {
+      link.hidden = !keep;
+      const group = link.closest("details");
+      if (group) {
+        this.#counts.set(group, (this.#counts.get(group) ?? 0) + Number(keep));
+      }
+    }
+  }
+
+  apply(active: boolean): void {
+    for (const [group, count] of this.#counts) {
+      group.hidden = active && count === 0;
+      setCount(group.querySelector("summary small"), active ? count : null);
+      if (active && count > 0) {
+        group.open = true;
+      }
+    }
+  }
+}
+
+function methodCandidate(article: HTMLElement, owner: string, self: string): Candidate {
+  const name = article.dataset.name ?? "";
+  return {
+    name,
+    qualified: `${owner}.${name}`,
+    sig: article.querySelector(".signature code")?.textContent ?? "",
+    self,
+    impl: article.closest(".implBlock")?.querySelector(".grouphead code")?.textContent ?? "",
+  };
+}
+
+function filterMethods(body: HTMLElement, text: string): number {
+  const query = parseQuery(text);
+  const active = query.kind !== "empty";
+  const owner = body.dataset.owner ?? "";
+  const self = body.dataset.self ?? owner;
+  const groups = new GroupCounts();
+  let total = 0;
+  for (const section of body.querySelectorAll<HTMLElement>(".methodgroup")) {
+    let shown = 0;
+    for (const article of section.querySelectorAll<HTMLElement>("article[data-name]")) {
+      const keep = matches(query, methodCandidate(article, owner, self));
+      article.hidden = !keep;
+      shown += Number(keep);
+      groups.add(railLink(article.id), keep);
+    }
+    for (const block of section.querySelectorAll<HTMLElement>(".implBlock")) {
+      block.hidden = active && !block.querySelector("article[data-name]:not([hidden])");
+    }
+    section.hidden = active && shown === 0;
+    setCount(section.querySelector(":scope > h2 > small"), active ? shown : null);
+    syncLinks(section.id, active ? shown : null, !section.hidden);
+    total += shown;
+  }
+  groups.apply(active);
+  return total;
+}
+
+function filterIndex(root: HTMLElement, text: string): number {
+  const needle = text.trim().toLowerCase();
+  const active = needle !== "";
+  const groups = new GroupCounts();
+  let total = 0;
+  for (const section of root.querySelectorAll<HTMLElement>(".directory")) {
+    let shown = 0;
+    for (const row of section.querySelectorAll<HTMLElement>(".symbol[data-name]")) {
+      const keep = !active || (row.textContent ?? "").toLowerCase().includes(needle);
+      row.hidden = !keep;
+      shown += Number(keep);
+      groups.add(railLink(row.id), keep);
+    }
+    // The section that holds the filter stays, so the filter does too.
+    section.hidden = active && shown === 0 && !section.contains(input ?? null);
+    setCount(section.querySelector("h2 > small"), active ? shown : null);
+    syncLinks(section.id, active ? shown : null, !section.hidden);
+    total += shown;
+  }
+  groups.apply(active);
+  return total;
+}
+
+function densityButton(body: HTMLElement): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "density";
+  button.title = "Show method descriptions, or signatures only";
+  const render = (): void => {
+    const compact = body.classList.contains("compact");
+    button.setAttribute("aria-pressed", String(compact));
+    button.innerHTML = compact ? CODE_ICON : LIST_ICON;
+    button.append(compact ? "Signatures only" : "Full");
+  };
+  button.addEventListener("click", () => {
+    // Keep the method being read at the same place on screen.
+    const line = document.querySelector("#toolbar")?.getBoundingClientRect().bottom ?? 0;
+    const anchor = [...body.querySelectorAll<HTMLElement>("article:not([hidden])")].find(
+      (article) => article.getBoundingClientRect().bottom > line,
+    );
+    const before = anchor?.getBoundingClientRect().top;
+    body.classList.toggle("compact");
+    render();
+    if (anchor && before !== undefined) {
+      scrollBy(0, anchor.getBoundingClientRect().top - before);
+    }
+  });
+  render();
+  return button;
+}
+
+export function initFilter(): void {
+  const slot = document.querySelector<HTMLElement>("[data-filter]");
+  if (!slot) {
+    return;
+  }
+  const what = slot.dataset.filter ?? "entries";
+  const body = document.querySelector<HTMLElement>("#bodyMethods");
+  const reading = slot.closest<HTMLElement>(".reading");
+  if (!reading) {
+    return;
+  }
+  const field = document.createElement("label");
+  field.className = "filter";
+  field.innerHTML = FILTER_ICON;
+  input = document.createElement("input");
+  input.type = "search";
+  input.placeholder = `Filter ${what}`;
+  input.setAttribute("aria-label", `Filter ${what}`);
+  input.setAttribute("aria-keyshortcuts", ".");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const hint = document.createElement("kbd");
+  hint.textContent = ".";
+  field.append(input, hint);
+
+  const empty = document.createElement("p");
+  empty.className = "note";
+  empty.hidden = true;
+  empty.setAttribute("role", "status");
+  const message = document.createElement("span");
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.textContent = "Clear the filter";
+  empty.append(message, " ", clear);
+
+  const run = (): void => {
+    const text = input?.value ?? "";
+    const shown = body ? filterMethods(body, text) : filterIndex(reading, text);
+    empty.hidden = !text.trim() || shown > 0;
+    message.textContent = `No ${what} match “${text.trim()}”.`;
+  };
+  const reset = (): void => {
+    if (input) {
+      input.value = "";
+    }
+    run();
+  };
+  input.addEventListener("input", run);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.isComposing) {
+      event.preventDefault();
+      event.stopPropagation();
+      reset();
+      const back = returnFocus;
+      returnFocus = null;
+      if (back && back.isConnected) {
+        back.focus();
+      } else {
+        input?.blur();
+      }
+    }
+  });
+  clear.addEventListener("click", () => {
+    reset();
+    input?.focus();
+  });
+
+  const tools = document.createElement("div");
+  tools.className = "tools";
+  if (body && what === "methods") {
+    tools.append(densityButton(body));
+  }
+  tools.append(field);
+  slot.append(tools);
+  slot.after(empty);
+}
