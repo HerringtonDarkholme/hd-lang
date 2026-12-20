@@ -2140,6 +2140,10 @@ struct Run<'a> {
     bindings: OnceLock<Vec<hd_check::comparison::Binding>>,
     /// For a uses query, the name at its offset ([`Run::uses_name`]).
     uses_name: OnceLock<Option<String>>,
+    /// For a uses query, per module that may name it
+    /// ([`Run::records_uses`]): each target its fresh check and lowering
+    /// resolved at a written name so spelled.
+    written: Vec<OnceLock<Vec<hd_resolve::facts::WrittenUse>>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -3880,6 +3884,7 @@ fn build_packages_inner(
         probed: OnceLock::new(),
         bindings: OnceLock::new(),
         uses_name: OnceLock::new(),
+        written: (0..n).map(|_| OnceLock::new()).collect(),
         check_scope: OnceLock::new(),
         language_units: OnceLock::new(),
         language_context: OnceLock::new(),
@@ -6565,6 +6570,7 @@ impl Run<'_> {
             tests: false,
             session: self.session_scope(m),
             uses: false,
+            imports: false,
         }
     }
 
@@ -7017,7 +7023,8 @@ impl Run<'_> {
         // In the test role, its `tests:` block's items are its items too.
         let mods = [hd_resolve::ModIn {
             tests: self.role(m) == "test",
-            uses: self.lint_reads_uses(m),
+            uses: self.lint_reads_uses(m) || self.records_uses(m),
+            imports: self.records_uses(m),
             ..self.mod_in(m)
         }];
         let out = hd_resolve::lower::build_unit(&cx, &mods, Some(own), diags);
@@ -8282,9 +8289,11 @@ impl Run<'_> {
         };
         let analysis_missing = cached_analysis.is_none() && self.lint_runs(mi);
         // Only a fresh check makes a rendered body's text.
-        // A completion checks the queried module again, its facts kept.
+        // A completion checks the queried module again, its facts kept,
+        // and a references query each module that may name its target.
+        let fresh_facts = self.probing(mi) || self.records_uses(mi);
         let (cached, _owed) =
-            if !parses || analysis_missing || self.renders_module(mi) || self.probing(mi) {
+            if !parses || analysis_missing || self.renders_module(mi) || fresh_facts {
                 (None, None)
             } else if let Some(sections) = row {
                 (Some((sections, CheckInput::Row)), None)
@@ -8694,10 +8703,17 @@ impl Run<'_> {
             )),
             results: std::cell::RefCell::default(),
             dbg_refs: std::cell::RefCell::default(),
-            source_facts: (self.collect_checked_facts(m) || self.probing(m)).then(|| {
+            source_facts: (self.collect_checked_facts(m)
+                || self.probing(m)
+                || self.records_uses(m))
+            .then(|| {
                 std::cell::RefCell::new(hd_check::comparison::SourceFacts {
                     probe: self.probe_node(m),
-                    with_errors: self.probing(m),
+                    with_errors: self.probing(m) || self.records_uses(m),
+                    named: self
+                        .records_uses(m)
+                        .then(|| self.uses_name().map(std::sync::Arc::from))
+                        .flatten(),
                     ..Default::default()
                 })
             }),
@@ -9294,6 +9310,11 @@ impl Run<'_> {
         }
         if !diags.has_errors() {
             self.lint_module(m, &cx, &lowered.blocks, &lowered.uses);
+        }
+        if self.records_uses(m)
+            && let Some(facts) = &cx.source_facts
+        {
+            self.keep_written(m, &mut facts.borrow_mut().uses, lowered);
         }
         note_bodies(&derived.bodies);
         bodies.extend(derived.bodies);

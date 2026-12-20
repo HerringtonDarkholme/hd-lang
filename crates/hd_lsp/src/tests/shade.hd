@@ -1,0 +1,4 @@
+pub enum Shade:
+    Light
+    Dark
+    Rgb(r: i32, g: i32)

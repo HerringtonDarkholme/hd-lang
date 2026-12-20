@@ -779,3 +779,83 @@ fn a_resolved_completion_item_shows_its_hover() {
     // The earlier list's keys are stale once another completion ran.
     assert_eq!(resolved(&server, &members, "twice"), None);
 }
+
+/// A variant's references: its declaration, a qualified use
+/// (`Color.Green(n)`, `Color.Green(2)`) and a contextual one (`.Red` in a
+/// pattern and as a value), asked from each of them.
+#[test]
+fn references_find_a_variants_uses() {
+    let text = include_str!("tests/variants.hd");
+    let disk = Memory::new(&[("src/lib.hd", text)]);
+    let mut server = opened(&disk, text);
+    let at = |places: &[(u32, u32)]| -> Vec<(String, u32, u32)> {
+        places
+            .iter()
+            .map(|&(l, c)| ("src/lib.hd".to_owned(), l, c))
+            .collect()
+    };
+    let red = at(&[(1, 4), (6, 9), (10, 5)]);
+    for from in [(1, 4), (6, 9), (10, 5)] {
+        assert_eq!(
+            references(&mut server, &disk, from, true),
+            red,
+            "Red from {from:?}"
+        );
+    }
+    let green = at(&[(2, 4), (7, 14), (13, 10)]);
+    for from in [(2, 4), (7, 14), (13, 10)] {
+        assert_eq!(
+            references(&mut server, &disk, from, true),
+            green,
+            "Green from {from:?}"
+        );
+    }
+}
+
+/// A variant of another module's enum: written qualified through its
+/// module (`shade.Shade.Light`), through the imported enum
+/// (`Shade.Dark`) and in context (`.Light`), each found with its
+/// declaration. A payload field's label (`r = 1`) is a use of the field,
+/// not of its variant. `Option`'s `.Some`, from std, is found at each
+/// use.
+#[test]
+fn references_find_variants_of_another_module_and_of_std() {
+    let user = include_str!("tests/shade_user.hd");
+    let disk = Memory::new(&[
+        ("src/lib.hd", user),
+        ("src/shade.hd", include_str!("tests/shade.hd")),
+    ]);
+    let mut server = opened(&disk, user);
+    let lib = |l, c| ("src/lib.hd".to_owned(), l, c);
+    let shade = |l, c| ("src/shade.hd".to_owned(), l, c);
+    let light = [lib(4, 16), lib(8, 9), shade(1, 4)];
+    for from in [(4, 16), (8, 9)] {
+        assert_eq!(
+            references(&mut server, &disk, from, true),
+            light,
+            "{from:?}"
+        );
+    }
+    assert_eq!(
+        references(&mut server, &disk, (9, 14), true),
+        [lib(9, 14), shade(2, 4)]
+    );
+    let rgb = [lib(10, 9), lib(13, 10), shade(3, 4)];
+    for from in [(10, 9), (13, 10)] {
+        assert_eq!(references(&mut server, &disk, from, true), rgb, "{from:?}");
+    }
+    assert_eq!(
+        references(&mut server, &disk, (13, 14), true),
+        [lib(13, 14), shade(3, 8)]
+    );
+    let some = [lib(17, 9), lib(17, 21), lib(18, 18)];
+    for from in [(17, 9), (17, 21), (18, 18)] {
+        assert_eq!(
+            references(&mut server, &disk, from, false),
+            some,
+            "{from:?}"
+        );
+    }
+    // `Option` is built in (`types.option.decl`): no source declares it.
+    assert_eq!(references(&mut server, &disk, (17, 9), true), some);
+}

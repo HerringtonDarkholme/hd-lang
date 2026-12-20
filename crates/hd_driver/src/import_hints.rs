@@ -82,6 +82,7 @@ pub(crate) fn build(std: &dyn SourceSet) -> ImportIndex {
             tests: false,
             session: None,
             uses: false,
+            imports: false,
         })
         .collect();
     let mut exports = hd_resolve::lower::public_exports(

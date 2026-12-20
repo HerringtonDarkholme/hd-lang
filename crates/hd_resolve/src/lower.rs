@@ -1383,8 +1383,12 @@ pub struct ModIn<'t> {
     /// input is then exported, so later inputs see it whatever its `pub`.
     pub session: Option<Arc<SessionScope>>,
     /// Whether to record the declarations and modules its headers name
-    /// ([`ModOut::uses`]), which only the `deprecated` lint reads.
+    /// ([`ModOut::uses`]), which the `deprecated` lint and a references
+    /// query read.
     pub uses: bool,
+    /// Whether to record the declarations its `use` lines import
+    /// ([`ModOut::imports`]), which a references query reads.
+    pub imports: bool,
 }
 
 /// The names a REPL input sees besides its own: `src/lib.hd`'s scope, its
@@ -1425,6 +1429,9 @@ pub struct ModOut {
     /// Each declaration a written type or trait in its headers names, at
     /// that name: what the `deprecated` lint reads of headers.
     pub uses: Vec<crate::facts::WrittenUse>,
+    /// Each declaration a `use` line imports, at its written name; empty
+    /// unless [`ModIn::imports`].
+    pub imports: Vec<crate::facts::WrittenUse>,
 }
 
 pub struct UnitOut {
@@ -1506,6 +1513,10 @@ struct Resolver<'a, 'b> {
     /// last name, and each module a qualified one goes through
     /// ([`ModOut::uses`]); `None` when no module asked ([`ModIn::uses`]).
     written_uses: Option<RefCell<Vec<crate::facts::WrittenUse>>>,
+    /// Each declaration a `use` line imports, at its written name
+    /// ([`ModOut::imports`]); `None` when no module asked
+    /// ([`ModIn::imports`]).
+    written_imports: Option<RefCell<Vec<crate::facts::WrittenUse>>>,
     /// The item and written slot whose types are being lowered, and the
     /// slot its next field takes ([`crate::anchor`] slots).
     use_at: Cell<(DefId, u32, u32)>,
@@ -2033,6 +2044,26 @@ pub fn use_root_diagnostic<S: AsRef<str>>(error: UseRootError, path: &[S]) -> (C
 
 /// Binds the names of `uses` in `scope`, and reports each use that names
 /// nothing, whose names stay quiet (poisoned).
+/// The byte length of a written name.
+fn name_len(name: &str) -> u32 {
+    u32::try_from(name.len()).unwrap_or(u32::MAX)
+}
+
+impl Resolver<'_, '_> {
+    /// Records that a `use` line imports `def`, written at `span`
+    /// ([`ModOut::imports`]), when a module asked.
+    fn imported(&self, def: DefId, span: Span) {
+        if let Some(imports) = &self.written_imports {
+            imports.borrow_mut().push(crate::facts::WrittenUse {
+                owner: DefId::NONE,
+                def,
+                member: Vec::new(),
+                span,
+            });
+        }
+    }
+}
+
 fn bind_uses(
     r: &Resolver<'_, '_>,
     importer: &str,
@@ -2109,6 +2140,14 @@ fn bind_uses(
                             }
                             bind_item(scope, local, d, origin, row);
                             kinds.insert(d, k);
+                            let at = g.span.lo;
+                            r.imported(
+                                d,
+                                Span {
+                                    hi: at + name_len(&g.name),
+                                    ..g.span
+                                },
+                            );
                         }
                         Err(Code::ReExportLoop) => {
                             r.report_loop(diags, g.span, &module, sym);
@@ -2202,6 +2241,14 @@ fn bind_uses(
                     }
                     bind_item(scope, local, d, Origin::Use, row);
                     kinds.insert(d, k);
+                    let hi = u.path_span.hi;
+                    r.imported(
+                        d,
+                        Span {
+                            lo: hi - name_len(last),
+                            ..u.path_span
+                        },
+                    );
                 } else if parent.is_empty() || !r.module_exists(&parent) {
                     // A one-segment path (`use pkg as root`) names a
                     // module alone; a longer one, a module or a
@@ -9180,6 +9227,10 @@ fn resolver<'a, 'b>(
             .iter()
             .any(|m| m.uses)
             .then(|| RefCell::new(Vec::new())),
+        written_imports: mods
+            .iter()
+            .any(|m| m.imports)
+            .then(|| RefCell::new(Vec::new())),
         use_at: Cell::new((DefId::NONE, 0, 1)),
         seeds: HashMap::default(),
         own_traits: RefCell::new(HashMap::default()),
@@ -9668,6 +9719,7 @@ pub fn build_unit(
             anchors,
             blocks,
             uses: Vec::new(),
+            imports: Vec::new(),
         });
     }
     let index = UnitItems::new(&out.modules);
@@ -9813,6 +9865,17 @@ pub fn build_unit(
             && let Some(o) = out.modules.get_mut(i)
         {
             o.uses.push(written);
+        }
+    }
+    for written in r
+        .written_imports
+        .take()
+        .map_or_else(Vec::new, RefCell::into_inner)
+    {
+        if let Some(&i) = module_of.get(&written.span.file)
+            && let Some(o) = out.modules.get_mut(i)
+        {
+            o.imports.push(written);
         }
     }
     out
@@ -10318,6 +10381,7 @@ mod prelude_tests {
                 tests: false,
                 session: None,
                 uses: false,
+                imports: false,
             })
             .collect();
         let mut diags = DiagBuf::default();

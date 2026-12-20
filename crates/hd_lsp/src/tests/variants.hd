@@ -1,0 +1,14 @@
+pub enum Color:
+    Red
+    Green(i32)
+
+pub fn pick(c: Color) -> i32:
+    match c:
+        .Red => 1
+        Color.Green(n) => n
+
+pub fn make() -> Color:
+    .Red
+
+pub fn other() -> Color:
+    Color.Green(2)

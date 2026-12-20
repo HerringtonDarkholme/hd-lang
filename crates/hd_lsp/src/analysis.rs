@@ -180,8 +180,9 @@ pub fn complete(
 ///
 /// Cost: one driver run over the whole package, not narrowed to the open
 /// files: a use may be in any module. On a warm store each unchanged
-/// module is a cache hit; one whose text holds the name reads its whole
-/// `check` entry and is searched ([`hd_driver::ide::Ask::Uses`]).
+/// module is a cache hit; one whose text holds the name is checked again,
+/// recording what each name so spelled resolves to
+/// ([`hd_driver::ide::Ask::Uses`]).
 pub fn references(
     session: &Session,
     project: Project<'_>,
