@@ -127,8 +127,12 @@ pub struct SourceFacts {
     /// step's own body (`cli.lint.nested-step`).
     pub nested_steps: Vec<NodeIdx>,
     /// The written names of items and members that carry a lifecycle
-    /// mark (`cli.lint.deprecated`).
+    /// mark (`cli.lint.deprecated`), and of any target spelled
+    /// [`Self::named`].
     pub uses: Vec<hd_resolve::facts::WrittenUse>,
+    /// For a references query, the name it asks about: every written name
+    /// so spelled is recorded in [`Self::uses`], marked or not.
+    pub named: Option<std::sync::Arc<str>>,
 }
 
 /// The lengths of each fact column at a trial's start.
@@ -213,20 +217,25 @@ impl SourceFacts {
 impl crate::body::Ck<'_, '_> {
     /// Records the written name at `span` of `def`, or of its member
     /// `member`, when a tool asked for facts and that target carries a
-    /// lifecycle mark (`cli.lint.deprecated`). A derive instance's names
-    /// are its template's, which the template's own body records.
-    /// cost: one item lookup and a scan of its few marks per written name,
-    /// only while facts are collected.
+    /// lifecycle mark (`cli.lint.deprecated`), or the name is spelled as a
+    /// references query's ([`SourceFacts::named`]). A derive instance's
+    /// names are its template's, which the template's own body records.
+    /// cost: one text comparison, or one item lookup and a scan of its few
+    /// marks, per written name, only while facts are collected.
     pub(crate) fn note_use_at(&mut self, def: DefId, member: &[&str], span: hd_base::Span) {
         if self.cx.source_facts.is_none()
             || self.b.body().kind == hd_tir::ir::BodyKind::DeriveInstance
         {
             return;
         }
+        let spelled = self.cx.source_facts.as_ref().is_some_and(|f| {
+            f.borrow().named.as_deref().is_some_and(|name| {
+                self.cx.src.text.get(span.lo as usize..span.hi as usize) == Some(name)
+            })
+        });
         let syms = &self.cx.names.syms;
         let member: Vec<_> = member.iter().map(|m| syms.intern(m)).collect();
-        let marked = self.cx.lookup.marks_of(def).any(|m| m.member == member);
-        if marked {
+        if spelled || self.cx.lookup.marks_of(def).any(|m| m.member == member) {
             let owner = self.b.body().item;
             self.tool_facts.uses.push(hd_resolve::facts::WrittenUse {
                 owner,

@@ -74,6 +74,7 @@ fn const_declarations_and_arguments_resolve_with_kind_errors() {
         tests: false,
         session: None,
         uses: false,
+        imports: false,
     };
     let mut diags = DiagBuf::default();
     let out = build_unit(&cx, &[input], None, &mut diags);
@@ -140,6 +141,7 @@ fn resolve_with(
         tests: false,
         session: None,
         uses: false,
+        imports: false,
     };
     let mut diags = DiagBuf::default();
     let out = build_unit(&cx, &[input], None, &mut diags);
@@ -242,6 +244,7 @@ fn header_const_arguments_classify_bad_names() {
         tests: false,
         session: None,
         uses: false,
+        imports: false,
     };
     let mut diags = DiagBuf::default();
     build_unit(&cx, &[input], None, &mut diags);
@@ -404,6 +407,7 @@ fn a_named_constant_chain_evaluates_at_any_length_and_a_cycle_names_its_binding(
         tests: false,
         session: None,
         uses: false,
+        imports: false,
     };
     let mut diags = DiagBuf::default();
     let out = build_unit(&cx, &[input], None, &mut diags);

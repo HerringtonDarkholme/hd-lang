@@ -1,0 +1,19 @@
+use pkg.shade
+use pkg.shade.{Shade}
+
+pub fn light() -> shade.Shade:
+    shade.Shade.Light
+
+pub fn mix(s: Shade) -> i32:
+    match s:
+        .Light => 0
+        Shade.Dark => 1
+        .Rgb(r, g) => r + g
+
+pub fn red() -> Shade:
+    Shade.Rgb(r = 1, g = 2)
+
+pub fn some(n: i32?) -> i32?:
+    match n:
+        .Some(v) => .Some(v + 1)
+        .None => .Some(0)

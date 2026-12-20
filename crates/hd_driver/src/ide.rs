@@ -3,15 +3,18 @@
 //! (`hd_lsp`, issue #3265). The run answers it while it
 //! still holds its interners ([`Packages::query`]): the queried module's
 //! checked bodies name the local, item, method or field each expression
-//! reads, and its scope names what a type or `use` path does. Nothing is
-//! checked again; the queried module reads its whole `check` entry instead
-//! of the compact row a warm check takes.
+//! reads, and its scope names what a type or `use` path does. A hover
+//! checks nothing again; the queried module reads its whole `check` entry
+//! instead of the compact row a warm check takes. A references query
+//! checks again each root module that may name the target, recording what
+//! each name so spelled resolves to.
 //!
 //! [`Packages::query`]: crate::Packages::query
 
 use hd_base::SliceSort as _;
 use hd_base::{DefId, NodeIdx};
 use hd_intern::PathKind;
+use hd_resolve::facts::WrittenUse;
 use hd_resolve::show_ty_full;
 use hd_syntax::TokenKind;
 use hd_tir::ir::{Callee, PlaceRoot, Proj};
@@ -38,7 +41,8 @@ pub enum Ask {
     Complete,
     /// What the name there refers to, and every place the root package
     /// names it ([`crate::Output::name_uses`]). Each root module whose
-    /// text holds the name as a word reads its whole `check` entry.
+    /// text holds the name as a word is checked again, recording what
+    /// each name so spelled resolves to (`Run::records_uses`).
     Uses,
 }
 
@@ -185,13 +189,11 @@ impl Run<'_> {
     /// Whether module `m`, when its entry has errors, is checked again for
     /// a hover or references query and keeps its bodies for the run: an
     /// entry with errors leaves its bodies out, and the query reads them.
-    /// Those are the queried module's, and for references each module
-    /// whose text holds the name ([`Self::reads_entry`]). Cost: one check
-    /// of each such module with errors, as an edit makes.
+    /// Those are the queried module's, where a local's binding and reads
+    /// are. Cost: one check of the module with errors, as an edit makes.
     pub(crate) fn rechecks_queried(&self, m: usize) -> bool {
         match self.query.as_ref().map(|q| q.ask) {
-            Some(Ask::Refers) => self.queried(m),
-            Some(Ask::Uses) => self.reads_entry(m),
+            Some(Ask::Refers | Ask::Uses) => self.queried(m),
             _ => false,
         }
     }
@@ -199,6 +201,9 @@ impl Run<'_> {
     /// The receiver node the checker probes in module `m`, for a
     /// completion after `.`.
     pub(crate) fn probe_node(&self, m: usize) -> Option<NodeIdx> {
+        if !self.probing(m) {
+            return None;
+        }
         match self.context(m)? {
             Context::Member { receiver } => Some(receiver),
             _ => None,
@@ -550,19 +555,73 @@ impl Run<'_> {
         let q = self.query.as_ref().filter(|q| q.ask != Ask::Complete)?;
         let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
         let (name, (lo, hi)) = self.name_at(m, q.offset)?;
-        let hit = self
-            .hits_in_bodies(m, &[(lo, hi)], &name)
-            .pop()
-            .flatten()
-            .or_else(|| {
-                // A declaration's own name, for a uses query: what it
-                // declares.
-                (q.ask == Ask::Uses)
-                    .then(|| self.declared_here(m, (lo, hi), &name))
-                    .flatten()
-            })
-            .or_else(|| self.reference_in_scope(m, &name))?;
+        let hit = if q.ask == Ask::Uses {
+            // What the module's fresh check or lowering resolved there,
+            // else a declaration's own name, else a local, which no record
+            // names, else what the scope binds, as a module's name.
+            self.written_at(m, (lo, hi))
+                .or_else(|| self.declared_here(m, (lo, hi), &name))
+                .or_else(|| {
+                    self.hits_in_bodies(m, &[(lo, hi)], &name)
+                        .pop()
+                        .flatten()
+                        .filter(|h| h.kind == Kind::Local)
+                })
+        } else {
+            self.hits_in_bodies(m, &[(lo, hi)], &name).pop().flatten()
+        }
+        .or_else(|| self.reference_in_scope(m, &name))?;
         Some((m, name, (lo, hi), hit))
+    }
+
+    /// The target module `m`'s records name at `(lo, hi)`
+    /// ([`Self::keep_written`]); a module answers `None`, as it has no
+    /// declaration to find uses of.
+    fn written_at(&self, m: usize, (lo, hi): (u32, u32)) -> Option<Hit> {
+        let (def, kind) = self.written[m]
+            .get()?
+            .iter()
+            .filter(|u| (u.span.lo, u.span.hi) == (lo, hi))
+            .find_map(|u| self.written_def(u))?;
+        Some(Hit {
+            kind,
+            ty: None,
+            def: Some(def),
+            declaration: None,
+        })
+    }
+
+    /// The declaration a record names, and its kind: its `def`, or the
+    /// field, variant or variant's field below it. A field's path is made
+    /// when first named, as [`Self::hits_in_bodies`] names it; a
+    /// variant's lowering made. `None` for a module. Cost: up to two path
+    /// lookups.
+    fn written_def(&self, u: &WrittenUse) -> Option<(DefId, Kind)> {
+        let paths = &self.paths;
+        let id = |d: DefId| hd_base::PathId::from_raw(d.raw());
+        let def = |p: hd_base::PathId| DefId::from_raw(p.raw());
+        let text = |s: hd_base::Symbol| self.syms.resolve(s);
+        match u.member.as_slice() {
+            [] => match paths.kind(id(u.def)) {
+                PathKind::Module | PathKind::Package => None,
+                PathKind::Member => Some((u.def, Kind::Method)),
+                _ => Some((u.def, Kind::Item)),
+            },
+            [n] => {
+                let n = text(*n);
+                if let Some(v) = paths.find(id(u.def), PathKind::Variant, n) {
+                    return Some((def(v), Kind::Item));
+                }
+                let f = paths.intern(id(u.def), PathKind::Member, n);
+                Some((def(f), Kind::Field))
+            }
+            [v, f] => {
+                let v = paths.find(id(u.def), PathKind::Variant, text(*v))?;
+                let f = paths.intern(v, PathKind::Member, text(*f));
+                Some((def(f), Kind::Field))
+            }
+            _ => None,
+        }
     }
 
     /// The item, member or field whose declared name is at `(lo, hi)` of
@@ -599,8 +658,26 @@ impl Run<'_> {
                 continue;
             }
             let field = names.member(def, PathKind::Member, name);
-            let candidates = [(def, false), (field, true)];
-            for (d, is_field) in candidates.into_iter().filter(|&(_, f)| !f || labelled) {
+            let owner = hd_base::PathId::from_raw(def.raw());
+            let as_def = |p: hd_base::PathId| DefId::from_raw(p.raw());
+            // A variant, and a variant's labelled field: `r` of `Rgb(r: i32)`.
+            let variant = self.paths.find(owner, PathKind::Variant, name).map(as_def);
+            let payload = labelled
+                .then(|| self.variant_around(m, lo))
+                .flatten()
+                .and_then(|v| self.paths.find(owner, PathKind::Variant, &v))
+                .map(|v| as_def(self.paths.intern(v, PathKind::Member, name)));
+            let candidates = [
+                (Some(def), false),
+                (Some(field), true),
+                (variant, false),
+                (payload, true),
+            ];
+            for (d, is_field) in candidates
+                .into_iter()
+                .filter_map(|(d, f)| Some((d?, f)))
+                .filter(|&(_, f)| !f || labelled)
+            {
                 if is_named(d) && self.declared_at(d) == Some((file, lo, hi)) {
                     return Some(Hit {
                         kind: if is_field {
@@ -618,6 +695,21 @@ impl Run<'_> {
             }
         }
         None
+    }
+
+    /// The name of the enum variant whose declaration in module `m` holds
+    /// byte `at`. Cost: one walk of the top-level declaration there.
+    fn variant_around(&self, m: usize, at: u32) -> Option<String> {
+        let src = self.src(m);
+        let top = src.root().children().find(|n| {
+            let s = src.span(*n);
+            s.lo <= at && at < s.hi
+        })?;
+        let v = top.descendants().find(|n| {
+            let s = src.span(*n);
+            n.kind() == hd_syntax::SyntaxKind::EnumVariant && s.lo <= at && at < s.hi
+        })?;
+        Some(src.text(v.name(&src.parse.tokens)?).to_owned())
     }
 
     /// The identifier of module `m` that `offset` is in, or just after, and
@@ -638,7 +730,7 @@ impl Run<'_> {
 
     /// For a uses query, the name at its offset. Cost: one search of the
     /// queried module, once per run.
-    fn uses_name(&self) -> Option<&str> {
+    pub(crate) fn uses_name(&self) -> Option<&str> {
         self.uses_name
             .get_or_init(|| {
                 let q = self.query.as_ref().filter(|q| q.ask == Ask::Uses)?;
@@ -646,6 +738,46 @@ impl Run<'_> {
                 Some(self.name_at(m, q.offset)?.0)
             })
             .as_deref()
+    }
+
+    /// Whether module `m` is checked and lowered again for a uses query,
+    /// recording each target resolved at a written name spelled as the
+    /// query's ([`hd_check::comparison::SourceFacts::named`],
+    /// [`hd_resolve::ModIn::uses`], [`hd_resolve::ModIn::imports`]): each
+    /// module that may name it ([`Self::reads_entry`]). Cost: one check of
+    /// each such module, and one text comparison per resolved name.
+    pub(crate) fn records_uses(&self, m: usize) -> bool {
+        self.uses_name().is_some() && self.reads_entry(m)
+    }
+
+    /// Keeps module `m`'s records for the uses query: its checked bodies'
+    /// `uses`, its headers' and its imports, each at a name spelled as
+    /// the query's.
+    pub(crate) fn keep_written(
+        &self,
+        m: usize,
+        uses: &mut Vec<WrittenUse>,
+        lowered: &hd_resolve::lower::ModOut,
+    ) {
+        let Some(name) = self.uses_name() else {
+            return;
+        };
+        let text = &self.texts[m];
+        let spelled =
+            |u: &&WrittenUse| text.get(u.span.lo as usize..u.span.hi as usize) == Some(name);
+        let mut all: Vec<WrittenUse> = std::mem::take(uses)
+            .into_iter()
+            .filter(|u| spelled(&u))
+            .collect();
+        all.extend(
+            lowered
+                .uses
+                .iter()
+                .chain(&lowered.imports)
+                .filter(spelled)
+                .cloned(),
+        );
+        let _ = self.written[m].set(all);
     }
 
     /// Whether module `m` reads its whole `check` entry, not the compact
@@ -662,26 +794,21 @@ impl Run<'_> {
 
     /// Every place the root package names what the query's name refers
     /// to, its declaration among them: an output file index and a byte
-    /// span each, in file and offset order. A local's uses are in its
-    /// module; an item's, method's or field's in each root module whose
-    /// text holds the name as a word.
+    /// span each, in file and offset order. An item's, method's, field's
+    /// or variant's are the records of each root module whose text holds
+    /// the name as a word ([`Self::records_uses`]): the exact name the
+    /// checker or lowering resolved to it. A local's are in its module,
+    /// read from its body's bindings and reads, which name no declaration.
     ///
-    /// Cost: per such module, one pass over its identifiers to find the
-    /// name's, one decode of its bodies and a pass over their
-    /// instructions, each binary-searching the name's spans it covers.
+    /// Cost: one path lookup or two per kept record; for a local, one
+    /// pass over the module's identifiers, one decode of its bodies and a
+    /// pass over their instructions.
     pub(crate) fn uses(&self) -> Option<Vec<(usize, u32, u32)>> {
         self.query.as_ref().filter(|q| q.ask == Ask::Uses)?;
         let (m, name, _, target) = self.target()?;
         let mut out = Vec::new();
-        let modules: Vec<usize> = if target.kind == Kind::Local {
-            vec![m]
-        } else {
-            (0..self.table.modules.len())
-                .filter(|&mi| mi == m || self.reads_entry(mi))
-                .collect()
-        };
-        for mi in modules {
-            let src = self.src(mi);
+        if target.kind == Kind::Local {
+            let src = self.src(m);
             let tokens = &src.parse.tokens;
             let spans: Vec<(u32, u32)> = (0..tokens.kind.len())
                 .filter(|&t| {
@@ -693,39 +820,31 @@ impl Run<'_> {
                 })
                 .map(|t| (tokens.start[t], tokens.end[t]))
                 .collect();
-            if spans.is_empty() {
-                continue;
-            }
-            let file = self.table.modules[mi].file.idx();
-            let hits = self.hits_in_bodies(mi, &spans, &name);
-            // A name no body reads, as in a type or a `use` path, is what
-            // the module's scope binds it to.
-            let mut scope = None;
-            for (span, hit) in spans.iter().zip(hits) {
-                let same = match hit {
-                    Some(hit) if target.kind == Kind::Local => {
-                        hit.kind == Kind::Local && hit.declaration == target.declaration
-                    }
-                    Some(hit) => hit.def.is_some() && hit.def == target.def,
-                    None if target.kind == Kind::Local => false,
-                    None => scope
-                        .get_or_insert_with(|| self.reference_in_scope(mi, &name))
-                        .as_ref()
-                        .is_some_and(|h: &Hit| h.def.is_some() && h.def == target.def),
-                };
-                if same {
+            let file = self.table.modules[m].file.idx();
+            for (span, hit) in spans.iter().zip(self.hits_in_bodies(m, &spans, &name)) {
+                if hit.is_some_and(|h| h.kind == Kind::Local && h.declaration == target.declaration)
+                {
                     out.push((file, span.0, span.1));
+                }
+            }
+        } else if target.def.is_some() {
+            for (mi, written) in self.written.iter().enumerate() {
+                let file = self.table.modules[mi].file.idx();
+                for u in written.get().into_iter().flatten() {
+                    if self.written_def(u).map(|(d, _)| d) == target.def {
+                        out.push((file, u.span.lo, u.span.hi));
+                    }
                 }
             }
         }
         let declaration = target.declaration.or_else(|| self.declared_at(target.def?));
         if let Some(d) = declaration
             && d.2 > d.1
-            && !out.contains(&d)
         {
             out.push(d);
         }
         out.sort_stable();
+        out.dedup();
         Some(out)
     }
 
@@ -995,14 +1114,24 @@ impl Run<'_> {
     /// Cost: one hash lookup, or one lowering of the declaring module for a
     /// private item, then a pass over the header's tokens.
     fn declared_at(&self, d: DefId) -> Option<(usize, u32, u32)> {
-        // A field has no place of its own: it is in its type's source.
+        // A field or a variant has no place of its own: it is in its
+        // type's source, a variant's field below its variant.
+        let mut below = Vec::new();
         let (m, lo, hi) = if let Some(found) = self.declaration_span(d) {
             found
         } else {
-            let owner = self.paths.parent(hd_base::PathId::from_raw(d.raw()));
-            if owner.get().is_none() || self.paths.kind(owner) != PathKind::Item {
-                return None;
-            }
+            let mut at = hd_base::PathId::from_raw(d.raw());
+            let owner = loop {
+                let parent = self.paths.parent(at);
+                parent.get()?;
+                below.push(self.paths.segment(at).to_owned());
+                match self.paths.kind(parent) {
+                    PathKind::Item => break parent,
+                    PathKind::Variant => at = parent,
+                    _ => return None,
+                }
+            };
+            below.reverse();
             let (m, lo, _) = self.declaration_span(DefId::from_raw(owner.raw()))?;
             let src = self.src(m);
             let whole = src
@@ -1018,17 +1147,25 @@ impl Run<'_> {
         // The declared name within the header, else the whole header.
         let src = self.src(m);
         let tokens = &src.parse.tokens;
-        let name = self.names().display_name(d).to_owned();
-        let first = tokens.start.partition_point(|&s| s < lo);
-        let named = (first..tokens.start.len())
-            .take_while(|&t| tokens.start[t] < hi)
-            .find(|&t| {
-                tokens.kind[t] == TokenKind::Ident
-                    && src
-                        .text
-                        .get(tokens.start[t] as usize..tokens.end[t] as usize)
-                        == Some(name.as_str())
-            });
+        if below.is_empty() {
+            below.push(self.names().display_name(d).to_owned());
+        }
+        // Each name below the type in turn: a variant, then its field.
+        let mut first = tokens.start.partition_point(|&s| s < lo);
+        let mut named = None;
+        for name in &below {
+            named = (first..tokens.start.len())
+                .take_while(|&t| tokens.start[t] < hi)
+                .find(|&t| {
+                    tokens.kind[t] == TokenKind::Ident
+                        && src
+                            .text
+                            .get(tokens.start[t] as usize..tokens.end[t] as usize)
+                            == Some(name.as_str())
+                });
+            let Some(t) = named else { break };
+            first = t + 1;
+        }
         Some(match named {
             Some(t) => (file, tokens.start[t], tokens.end[t]),
             None => (file, lo, hi),
