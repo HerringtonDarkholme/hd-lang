@@ -211,8 +211,11 @@ try {
   await step("std methods filter independently and search reveals hidden targets", async () => {
     const { page } = await openPage("std/collections.html", { width: 1440 });
     const list = page.locator(".item").filter({ has: page.locator("h2#List") });
-    const rows = list.locator("[data-method]");
+    // The outline lists the type's own methods; the heading also counts
+    // the methods its trait implementations list.
+    const rows = list.locator("[data-method]:not(.impl-method)");
     const count = await rows.count();
+    const listed = await list.locator("[data-method]").count();
     assert.ok(count > 5);
     const loaded = await page.evaluate(async () => {
       await document.fonts.ready;
@@ -226,7 +229,7 @@ try {
     });
     assert.ok(loaded.includes("Inter") && loaded.includes("DM Mono"));
     assert.ok(await list.locator(".sig + .code-actions .copy-button").isVisible());
-    assert.equal(await list.locator(".method-tools span").innerText(), String(count));
+    assert.equal(await list.locator(".method-tools span").innerText(), String(listed));
     const outline = page.locator(".outline-type").first();
     assert.equal(await outline.locator(":scope > a:visible").count(), 5);
     await outline.getByText(`All ${count} methods`).click();
@@ -253,7 +256,7 @@ try {
     await list.locator('[data-method="push"]').waitFor();
     assert.equal(await filter.inputValue(), "");
     assert.equal(await page.locator("dialog.module-dialog").isVisible(), false);
-    assert.equal(await list.locator(".method-tools span").textContent(), String(count));
+    assert.equal(await list.locator(".method-tools span").textContent(), String(listed));
     await page.locator(".module-search").click();
     await search.fill("Map.len");
     await search.press("Enter");
