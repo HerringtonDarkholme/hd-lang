@@ -79,7 +79,9 @@ async function checkStdPages() {
   }
   const tar = await readFile(join(dir, "std/archive/tar.html"), "utf8");
   assert.ok(tar.includes('<details open><summary><a href="../archive.html">archive</a>'));
-  assert.ok(tar.includes('<a href="../archive/tar.html" class="current" aria-current="page">tar</a>'));
+  assert.ok(
+    tar.includes('<a href="../archive/tar.html" class="current" aria-current="page">tar</a>'),
+  );
   assert.ok(tar.includes('<a href="../collections.html">collections</a>'));
   assert.doesNotMatch(tar, /_internal\.html/);
   const collections = await readFile(join(dir, "std/collections.html"), "utf8");

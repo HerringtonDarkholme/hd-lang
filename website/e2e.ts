@@ -277,7 +277,7 @@ try {
     });
     const page = await context.newPage();
     await page.goto(`${origin}${PAGES_BASE}std/collections.html`);
-    await page.locator('.entries > li#List > a').click();
+    await page.locator(".entries > li#List > a").click();
     await page.waitForURL("**/collections/struct.List.html");
     await page.locator('.std-outline a[href="#List.push"]').click();
     await page.locator(".member :target").waitFor();
