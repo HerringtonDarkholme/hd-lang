@@ -103,7 +103,7 @@ Know what the change touches, and test that first.
    all four conformance modes. Locally it is only the last step of a truly
    cross-cutting change (the ownership passes, reference counting, the
    type pool), after the focused tests pass, and rare; say why.
-4. Keep the machine usable: cargo `-j 2`, `RUST_TEST_THREADS=2`, one heavy
+4. Keep the machine usable: cargo `-j 6`, `RUST_TEST_THREADS=2`, one heavy
    command at a time, and delete build output you made outside `target/`.
 5. Every command an agent runs has a timeout: a script, a test run, a
    benchmark, a loop over processes, or a wait. Use the tool's own timeout,
