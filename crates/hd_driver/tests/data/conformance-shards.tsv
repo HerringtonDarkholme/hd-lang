@@ -1980,7 +1980,6 @@ lang/functions/function-types-and-values/generic-function-values/module-qualifie
 lang/functions/function-types-and-values/generic-function-values/type-default-function-value.hd	54998	0
 lang/functions/function-types-and-values/lifetimes-in-function-types/a-call-through-a-function-value-passes-what-outlives-the-written-lifetime.hd	68582	0
 lang/functions/function-types-and-values/lifetimes-in-function-types/a-closure-parameter-with-a-written-lifetime-runs-on-arguments-that-live-that-long.hd	381808	1
-lang/functions/function-types-and-values/lifetimes-in-function-types/a-closure-parameter-with-a-written-lifetime-takes-arguments-that-live-that-long.hd	63263	0
 lang/functions/function-types-and-values/lifetimes-in-function-types/a-dependent-function-result-fits-a-type-parameter-result.hd	59660	0
 lang/functions/function-types-and-values/lifetimes-in-function-types/a-function-input-fits-a-type-whose-input-lives-as-long.hd	58314	0
 lang/functions/function-types-and-values/lifetimes-in-function-types/a-function-value-a-generic-call-returns-runs-at-its-written-lifetime.hd	415224	0
