@@ -31,12 +31,12 @@ there are no code actions.
 | `hd_lsp/src/handlers/definition.rs` | definition: the reference's declaration | done |
 | `hd_lsp/src/handlers/completion.rs` | completion: candidates to items | done |
 | `hd_lsp/src/handlers/references.rs` | references: the uses to locations, `includeDeclaration` applied | done |
-| `hd_lsp/src/dispatch.rs` | JSON-RPC text to `Server` calls, for transports without tower-lsp-server | 3 |
 | `hd_lsp/src/handlers/formatting.rs` | formatting through `hd_fmt::format` | 4 |
 | `hd_lsp/src/handlers/diagnostics.rs` | `publishDiagnostics`, optional | 5 |
 | `hd_command/src/lsp_cmd.rs` | `hd lsp`: the tower-lsp-server transport and `DiskProjects` | done |
 | `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's Tab completion | done |
-| `hd_web/src/lsp.rs` | `Worker`: the playground's transport and `WebProjects` | 3 |
+| `hd_web/src/lsp.rs` | `Worker`: the playground editor's hover and completion over `WebProjects`, asked through the wire's goals 8 and 9 | done |
+| `website/playground/src/lsp-host.ts` | the compiler worker's hover and completion requests, for the editor | done |
 | `hd_driver/src/ide.rs` | the driver's query: `Query`, `Ask`, `Reference`, `Run::reference`, `Candidate`, `Run::completion`, `Run::uses` | done |
 | `hd_doc/src/entry.rs` | `hd_doc::entry_at`: the signature and doc of the declaration at an offset | done |
 
@@ -131,9 +131,15 @@ there are no code actions.
   2. the project's `Reuse`, kept in its `Session` while it has an open
      document, so a run decodes no unit interface whose key holds.
   A project whose last document closes drops its session.
-- **Playground.** `hd_web`'s `Worker` keeps the core, a `MemorySources`
-  of the page's files and the session's `MemoryStore`; the page calls
-  `message` per message.
+- **Playground.** `hd_web`'s `Session` keeps a `Worker`: a `Server`
+  and the page's files under `/`, analyzed with the session's std and
+  `MemoryStore`, so a hover after Run reads Run's checked modules. The
+  editor's tooltip asks the compiler worker, which sends the files and
+  the position as one wire request (goal 8); the hovered file is the one
+  open document, with the request's text. The `Server` is called with
+  typed params, not JSON-RPC text: the protocol's JSON would add 113 KB
+  to the compiler's 3 MB gzip cap. A hover waits behind a compile
+  instead of stopping one. Completion is goal 9, over the same `Worker`.
 - **REPL.** `ReplAnalysis` keeps one `Session`, the package's sources,
   the kept inputs' texts and a copy of the REPL's `hd_driver::Session`
   without its linking ABI. Tab analyzes the line being edited as the
@@ -147,11 +153,11 @@ there are no code actions.
 
 - `ls-types =0.0.6`, the protocol types tower-lsp-server 0.23.0
   re-exports as `tower_lsp_server::ls_types`, is the core's protocol
-  dependency, with `serde_json` for `dispatch`. Both build for
-  `wasm32-unknown-unknown` (`cargo check -p hd_lsp --target
-  wasm32-unknown-unknown`). This is the language server's exception to
-  "no serde in the compiler" (`docs/compiler/design-overview.md` §2.2
-  rule 4): the compiler crates still use none.
+  dependency. It builds for `wasm32-unknown-unknown` (`cargo check -p
+  hd_lsp --target wasm32-unknown-unknown`). Its types derive serde's
+  traits, which only `hd lsp` (tower-lsp-server) calls: the core and the
+  playground pass them as Rust values, so the compiler Wasm links no
+  serde code (`docs/compiler/design-overview.md` §2.2 rule 4).
 - `hd_doc` gives hover its entries; part 4 adds `hd_fmt`. Each must keep
   the Wasm check passing.
 - `tower-lsp-server =0.23.0`, the latest release (0.24.0-rc.1 is a
@@ -165,7 +171,8 @@ there are no code actions.
 
 Done: lifecycle, document sync, `analysis::resolve`, the driver's
 reference query, hover, definition, completion and references in
-`hd lsp`, the REPL's Tab completion (part 2), with
+`hd lsp`, the REPL's Tab completion (part 2), the playground's hover
+and completion (part 3), with
 `cli.lsp.*` and its sessions (`spec/conformance/cli/lsp-*`). Each part
 below is one branch with its own done check; a part that needs a new
 driver answer adds a query kind to `hd_driver::ide` beside `Reference`.
@@ -173,7 +180,6 @@ driver answer adds a query kind to `hd_driver::ide` beside `Reference`.
 | Part | Files | Interface | Done check |
 | --- | --- | --- | --- |
 | 1. Hover gaps | `hd_driver/src/ide.rs` | `Run::reference` | a field through more than one projection, a variant, and a method's doc resolve; sessions pin each |
-| 3. Playground worker | `dispatch.rs`, `hd_web/src/lsp.rs`, the worker's export | `dispatch::handle`, `Worker` | the web compiler's gzip size stays under its cap; a browser test hovers a name |
 | 6. References | `hd_driver/src/ide.rs`, `analysis.rs`, `handlers/references.rs` | `Ask::Uses`, `Run::uses`, `analysis::references` | done: `lsp-references`; 36-48 ms warm after an edit on the 50k package |
 | 4. Formatting | `handlers/formatting.rs` | `format` | a session formats a document as `hd fmt` does |
 | 5. Diagnostics (optional) | `handlers/diagnostics.rs` | `publishDiagnostics` after a request's run | a session publishes what `hd check FILE` prints for the open files |

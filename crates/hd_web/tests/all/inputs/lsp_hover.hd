@@ -1,0 +1,6 @@
+## The area of a square.
+fn area(side: i64) -> i64:
+    side * side
+
+pub fn main() -> void:
+    println(area(3).to_string())

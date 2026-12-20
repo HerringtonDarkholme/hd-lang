@@ -4,6 +4,8 @@
 // the worker doing it and starts a fresh one: a program's run ends in the
 // run worker, so the compiler worker keeps its warm store (#254).
 
+import type { WireCompletion } from "./compiler-wire.ts";
+import type { PositionMessage, PositionRequest } from "./lsp-host.ts";
 import type { Project } from "./project.ts";
 import type { RunMessage, RunRequest } from "./run-worker.ts";
 import type { RunMode, RunResult, WatResult } from "./runner.ts";
@@ -46,6 +48,11 @@ export class CompilerClient {
   /** A WAT request in progress; a run waits for it instead of stopping it. */
   private watRequest: Promise<unknown> | undefined;
   private runs = 0;
+  /**
+   * Hovers and completions in progress, by id; they wait behind a compile,
+   * never stop one.
+   */
+  private readonly asked = new Map<number, (answer: PositionMessage | null) => void>();
 
   constructor(options: CompilerClientOptions = {}) {
     this.options = options;
@@ -81,6 +88,9 @@ export class CompilerClient {
         if (data.kind === "ready") {
           resolve();
           this.options.onReady?.();
+        } else if (data.kind === "hover" || data.kind === "complete") {
+          this.asked.get(data.id)?.(data);
+          this.asked.delete(data.id);
         } else {
           this.deliver(data);
         }
@@ -227,6 +237,50 @@ export class CompilerClient {
     }
   }
 
+  /**
+   * What the name at a 0-based line and UTF-16 character of `file` refers
+   * to, as Markdown (`textDocument/hover`); null at no name, or while a
+   * program runs or the compiler is not loaded.
+   */
+  async hover(
+    project: Project,
+    file: string,
+    line: number,
+    character: number,
+  ): Promise<string | null> {
+    const got = await this.ask({ kind: "hover", id: 0, project, file, line, character });
+    return got?.kind === "hover" ? got.markdown : null;
+  }
+
+  /**
+   * The names that may be written at a 0-based line and UTF-16 character
+   * of `file` (`textDocument/completion`); none while a program runs or the
+   * compiler is not loaded.
+   */
+  async complete(
+    project: Project,
+    file: string,
+    line: number,
+    character: number,
+  ): Promise<readonly WireCompletion[]> {
+    const got = await this.ask({ kind: "complete", id: 0, project, file, line, character });
+    return got?.kind === "complete" ? got.items : [];
+  }
+
+  /** Sends a hover or completion request under a fresh id. */
+  private async ask(request: PositionRequest): Promise<PositionMessage | null> {
+    if (!this.worker || this.runs > 0) {
+      return null;
+    }
+    await this.ready;
+    const worker = this.worker;
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      this.asked.set(id, resolve);
+      worker.postMessage({ ...request, id });
+    });
+  }
+
   stop(): void {
     this.restart("stopped");
   }
@@ -245,6 +299,10 @@ export class CompilerClient {
     }
     this.worker?.terminate();
     this.worker = undefined;
+    for (const resolve of this.asked.values()) {
+      resolve(null);
+    }
+    this.asked.clear();
     this.settle(reason);
     this.start();
   }

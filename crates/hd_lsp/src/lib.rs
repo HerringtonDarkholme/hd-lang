@@ -12,12 +12,9 @@
 //! - [`overlay::Overlay`]: unsaved text over a source set.
 //! - [`handlers`]: one module per request, pure over what an analysis
 //!   found.
-//! - [`dispatch`]: JSON-RPC text in, text out, for a transport without
-//!   tower-lsp-server.
 
 pub mod analysis;
 pub mod capabilities;
-pub mod dispatch;
 pub mod handlers;
 pub mod overlay;
 pub mod server;

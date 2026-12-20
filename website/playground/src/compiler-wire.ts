@@ -4,7 +4,8 @@
 // the goal's own fields; counts, numbers and lengths are unsigned LEB128 and
 // strings UTF-8 (crates/hd_web/src/wire.rs). The response is JSON text plus
 // the program's bytes. WAT uses those same Run bytes with the optional
-// hd_wat printer module. The REPL goals build one module
+// hd_wat printer module. The hover and completion goals answer as the
+// language server does (encodePosition). The REPL goals build one module
 // of a REPL session per request (encodeReplStart, encodeReplInput,
 // encodeReplOutcome). The playground's Rust runner and the Node smoke test
 // (website/test/web-compiler-smoke.ts) share this module.
@@ -22,6 +23,8 @@ export const GOAL = {
   replInput: 5,
   replOutcome: 6,
   replRebuildInput: 7,
+  hover: 8,
+  complete: 9,
 } as const;
 /**
  * The outcome byte of a `replOutcome` request: the module ended with status
@@ -100,7 +103,18 @@ export interface WireResponse {
   readonly input?: number;
   /** How the input the outcome reported ended. */
   readonly outcome?: "joined" | "dropped" | "failed";
+  /** A hover's Markdown, null at no name (`textDocument/hover`). */
+  readonly hover?: string | null;
+  /** The names a completion offers, sorted by label (`textDocument/completion`). */
+  readonly completion?: readonly WireCompletion[];
   readonly error?: string;
+}
+
+/** One name a completion offers; `detail` is a field's type. */
+export interface WireCompletion {
+  readonly label: string;
+  readonly kind: "local" | "item" | "method" | "field" | "module";
+  readonly detail: string | null;
 }
 
 export interface Compiled {
@@ -156,6 +170,23 @@ export function encodeRequest(
   goal: number,
 ): Uint8Array {
   return Uint8Array.from(header(files, entry, goal));
+}
+
+/**
+ * A language server request at a 0-based line and UTF-16 character of
+ * `file`, over the project's files: `GOAL.hover` asks what the name there
+ * refers to, `GOAL.complete` what names may be written there.
+ */
+export function encodePosition(
+  goal: typeof GOAL.hover | typeof GOAL.complete,
+  files: Readonly<Record<string, string>>,
+  file: string,
+  { line, character }: { readonly line: number; readonly character: number },
+): Uint8Array {
+  const out = header(files, file, goal);
+  leb(out, line);
+  leb(out, character);
+  return Uint8Array.from(out);
 }
 
 /** Starts a REPL session whose package is `files` (`src/lib.hd` when present). */
