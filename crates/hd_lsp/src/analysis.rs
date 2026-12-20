@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use hd_driver::diagnostics::Diag;
-use hd_driver::ide::{Query, Reference};
+use hd_driver::ide::{Candidate, Query, Reference};
 use hd_driver::{CheckOutput, Counters, Goal, Host, Packages, Reuse};
 
 use crate::overlay::Overlay;
@@ -107,12 +107,96 @@ pub fn resolve(
     file: &str,
     offset: u32,
 ) -> Result<Option<Found>, String> {
+    let path_of = project.path_of;
+    let out = run(session, project, open, file, offset, false)?;
+    let Some(reference) = out.reference.clone() else {
+        return Ok(None);
+    };
+    let declared_in = reference.declaration.and_then(|(i, _, _)| {
+        let file = out.files.get(i)?.clone();
+        Some(File {
+            path: path_of(&file),
+            text: Arc::clone(out.texts.get(i)?),
+            file,
+        })
+    });
+    Ok(Some(Found {
+        reference,
+        declared_in,
+        counters: out.counters.clone(),
+    }))
+}
+
+/// The names that may be written at byte `offset` of `file`: after `.`,
+/// the receiver's fields and methods or a module's items; in a `use`
+/// path, the modules; elsewhere, the names in scope. `open`'s texts stand
+/// in for their files, as in [`resolve`].
+///
+/// Where no name is being written, a placeholder name is analyzed at the
+/// offset, so `p.` and `let x = ` parse as the text will once a name is
+/// there.
+///
+/// Cost: one driver run, as [`resolve`]'s, in which the queried module is
+/// checked again with its facts kept instead of read from the cache.
+pub fn complete(
+    session: &Session,
+    project: Project<'_>,
+    open: &[(String, String)],
+    file: &str,
+    offset: u32,
+) -> Result<Completion, String> {
+    let at = offset as usize;
+    let open: Vec<(&str, std::borrow::Cow<'_, str>)> = open
+        .iter()
+        .map(|(f, text)| {
+            let writing = text
+                .get(..at)
+                .and_then(|t| t.chars().next_back())
+                .is_some_and(|c| c.is_alphanumeric() || c == '_');
+            let text = if f == file && !writing && text.is_char_boundary(at) {
+                let mut with = text.clone();
+                with.insert_str(at, PLACEHOLDER);
+                std::borrow::Cow::Owned(with)
+            } else {
+                std::borrow::Cow::Borrowed(text.as_str())
+            };
+            (f.as_str(), text)
+        })
+        .collect();
+    let open: Vec<(&str, &str)> = open.iter().map(|(f, t)| (*f, t.as_ref())).collect();
+    let out = run(session, project, &open, file, offset, true)?;
+    Ok(Completion {
+        candidates: out.completion.clone().unwrap_or_default(),
+        counters: out.counters.clone(),
+    })
+}
+
+/// The name a completion analyzes where none is written yet.
+const PLACEHOLDER: &str = "hd_completion_placeholder";
+
+/// What a completion offers, with the run's counters.
+#[derive(Clone, Debug)]
+pub struct Completion {
+    pub candidates: Vec<Candidate>,
+    pub counters: Counters,
+}
+
+/// One driver run over a project with `open`'s texts, with a query at
+/// `offset` of `file`.
+fn run(
+    session: &Session,
+    project: Project<'_>,
+    open: &[(&str, &str)],
+    file: &str,
+    offset: u32,
+    completion: bool,
+) -> Result<hd_driver::Output, String> {
     let Project {
         host,
         package,
         packages,
         problems,
-        path_of,
+        path_of: _,
     } = project;
     if let Some(d) = problems.iter().find(|d| d.is_error()) {
         return Err(match &d.file {
@@ -144,22 +228,12 @@ pub fn resolve(
     packages.query = Some(Query {
         file: file.to_owned(),
         offset,
+        completion,
     });
-    let out = hd_driver::build_packages(&host, package, &packages, &Goal::CheckTests);
-    let Some(reference) = out.reference.clone() else {
-        return Ok(None);
-    };
-    let declared_in = reference.declaration.and_then(|(i, _, _)| {
-        let file = out.files.get(i)?.clone();
-        Some(File {
-            path: path_of(&file),
-            text: Arc::clone(out.texts.get(i)?),
-            file,
-        })
-    });
-    Ok(Some(Found {
-        reference,
-        declared_in,
-        counters: out.counters.clone(),
-    }))
+    Ok(hd_driver::build_packages(
+        &host,
+        package,
+        &packages,
+        &Goal::CheckTests,
+    ))
 }

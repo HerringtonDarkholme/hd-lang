@@ -7709,8 +7709,8 @@ impl Ck<'_, '_> {
             .b
             .finish_tolerating(root, &modes, tolerated)
             .map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))?;
-        if !self.diags.has_errors()
-            && let Some(sink) = &self.cx.source_facts
+        if let Some(sink) = &self.cx.source_facts
+            && (!self.diags.has_errors() || sink.borrow().with_errors)
         {
             sink.borrow_mut().extend(self.tool_facts);
         }

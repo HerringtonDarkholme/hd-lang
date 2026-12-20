@@ -17,9 +17,9 @@ use std::time::Instant;
 use hd_cache::{DeferredStore, Recent};
 use hd_driver::Host;
 use hd_lsp::types::{
-    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InitializeParams,
-    InitializeResult, InitializedParams,
+    CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
+    InitializeParams, InitializeResult, InitializedParams,
 };
 use hd_lsp::{Location, Project, Projects, ResponseError, Server};
 use tower_lsp_server::jsonrpc::{Error, ErrorCode, Result};
@@ -133,6 +133,11 @@ impl LanguageServer for Backend {
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         self.analyze(move |core, projects| core.hover(projects, &params))
+            .await
+    }
+
+    async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
+        self.analyze(move |core, projects| core.completion(projects, &params))
             .await
     }
 

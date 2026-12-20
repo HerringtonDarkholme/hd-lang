@@ -8,7 +8,8 @@ use hd_driver::ide::Kind;
 use hd_driver::{Host, Packages};
 use hd_project::MemorySources;
 use ls_types::{
-    GotoDefinitionParams, GotoDefinitionResponse, HoverContents, HoverParams, Position,
+    CompletionItemKind, CompletionParams, CompletionResponse, GotoDefinitionParams,
+    GotoDefinitionResponse, HoverContents, HoverParams, Position,
 };
 use serde_json::json;
 
@@ -272,4 +273,152 @@ fn a_method_and_a_field_show_their_declarations() {
     assert_eq!(parts(&shown), ("x: i64", "Across."));
     let (_, start) = definition(&mut server, &disk, 11, 14).expect("definition");
     assert_eq!(start, Position::new(2, 4));
+}
+
+const COMPLETE: &str = include_str!("tests/complete.hd");
+const COMPLETE_DERIVED: &str = include_str!("tests/complete_derived.hd");
+
+/// The labels and kinds a completion at `(line, character)` of `text`,
+/// open as `src/lib.hd`, offers.
+fn complete(text: &str, line: u32, character: u32) -> Vec<(String, Option<CompletionItemKind>)> {
+    let disk = Memory::new(&[("src/lib.hd", text), ("src/shapes.hd", SHAPES)]);
+    let mut server = opened(&disk, text);
+    let params: CompletionParams = serde_json::from_value(at(line, character)).unwrap();
+    match server.completion(&disk, &params).unwrap() {
+        Some(CompletionResponse::Array(items)) => {
+            items.into_iter().map(|i| (i.label, i.kind)).collect()
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+fn has(
+    items: &[(String, Option<CompletionItemKind>)],
+    label: &str,
+    kind: CompletionItemKind,
+) -> bool {
+    items.iter().any(|(l, k)| l == label && *k == Some(kind))
+}
+
+#[test]
+fn completion_after_a_dot_offers_the_fields_and_methods_of_the_receivers_type() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.)");
+    let items = complete(&text, 13, 14);
+    assert!(has(&items, "x", CompletionItemKind::FIELD), "{items:?}");
+    assert!(
+        has(&items, "twice", CompletionItemKind::METHOD),
+        "{items:?}"
+    );
+    // A name being written after the dot gets the same list.
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.tw)");
+    let items = complete(&text, 13, 16);
+    assert!(
+        has(&items, "twice", CompletionItemKind::METHOD),
+        "{items:?}"
+    );
+}
+
+/// Only the methods a call on the receiver resolves are offered: `p.` on
+/// a plain struct offers its own members, not the built-in types' or the
+/// blanket impls', and a derive adds exactly the derived trait's methods.
+#[test]
+fn completion_after_a_dot_offers_only_the_methods_the_receiver_has() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.)");
+    assert_eq!(
+        complete(&text, 13, 14),
+        [
+            ("twice".to_owned(), Some(CompletionItemKind::METHOD)),
+            ("x".to_owned(), Some(CompletionItemKind::FIELD)),
+        ]
+    );
+    // `@derive(Eq)` adds exactly `eq`; a field and a method may share a
+    // name, and both are offered.
+    let text = COMPLETE_DERIVED.replace("println(p.twice().to_string())", "println(p.)");
+    assert_eq!(
+        complete(&text, 15, 14),
+        [
+            ("eq".to_owned(), Some(CompletionItemKind::METHOD)),
+            ("twice".to_owned(), Some(CompletionItemKind::METHOD)),
+            ("x".to_owned(), Some(CompletionItemKind::FIELD)),
+            ("x".to_owned(), Some(CompletionItemKind::METHOD)),
+        ]
+    );
+}
+
+#[test]
+fn completion_after_a_module_name_offers_its_public_items() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "shapes.");
+    let items = complete(&text, 13, 11);
+    assert_eq!(
+        items,
+        [("area".to_owned(), Some(CompletionItemKind::VALUE))]
+    );
+}
+
+#[test]
+fn completion_elsewhere_offers_the_names_in_scope() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(co)");
+    let items = complete(&text, 13, 14);
+    for (label, kind) in [
+        ("count", CompletionItemKind::VARIABLE),
+        ("p", CompletionItemKind::VARIABLE),
+        ("P", CompletionItemKind::VALUE),
+        ("main", CompletionItemKind::VALUE),
+        ("println", CompletionItemKind::VALUE),
+        ("shapes", CompletionItemKind::MODULE),
+    ] {
+        assert!(has(&items, label, kind), "{label}: {items:?}");
+    }
+    // A local of another function is not in scope.
+    assert!(!items.iter().any(|(l, _)| l == "side"), "{items:?}");
+}
+
+#[test]
+fn completion_in_a_use_path_offers_modules() {
+    let text = COMPLETE.replace("use pkg.shapes", "use pkg.");
+    let items = complete(&text, 0, 8);
+    assert!(
+        has(&items, "shapes", CompletionItemKind::MODULE),
+        "{items:?}"
+    );
+    let text = COMPLETE.replace("use pkg.shapes", "use std.coll");
+    let items = complete(&text, 0, 12);
+    assert!(
+        has(&items, "collections", CompletionItemKind::MODULE),
+        "{items:?}"
+    );
+}
+
+#[test]
+fn a_completion_checks_the_queried_module_again_and_reads_the_rest() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.)");
+    let disk = Memory::new(&[("src/lib.hd", &text), ("src/shapes.hd", SHAPES)]);
+    let session = Session::default();
+    let run = || {
+        let mut found = None;
+        disk.load("app", &mut |p| {
+            found = Some(
+                analysis::complete(
+                    &session,
+                    p.expect("project"),
+                    &[("src/lib.hd".to_owned(), text.clone())],
+                    "src/lib.hd",
+                    174,
+                )
+                .expect("loads"),
+            );
+        });
+        found.expect("a completion")
+    };
+    let cold = run();
+    assert!(cold.candidates.iter().any(|c| c.name == "twice"));
+    // Warm: only the queried module is checked, its facts kept.
+    let warm = run();
+    assert_eq!(warm.counters.modules_checked, ["app"]);
+    assert!(
+        warm.counters.ifaces_built.is_empty(),
+        "{:?}",
+        warm.counters.ifaces_built
+    );
+    assert_eq!(warm.candidates, cold.candidates);
 }

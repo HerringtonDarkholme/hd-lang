@@ -3,6 +3,7 @@
 //! text; the [`Server`](crate::server::Server) runs the analysis and finds
 //! the document.
 
+pub mod completion;
 pub mod definition;
 pub mod formatting;
 pub mod hover;

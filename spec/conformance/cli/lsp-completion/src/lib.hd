@@ -1,0 +1,12 @@
+use pkg.shapes
+
+struct P:
+    x: i64
+
+impl P:
+    fn twice(self) -> i64:
+        self.x * 2
+
+pub fn total(n: i64) -> i64:
+    let p = P { x: n }
+    shapes.area(p.twice())

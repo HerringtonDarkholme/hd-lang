@@ -9,14 +9,14 @@
 use std::collections::BTreeMap;
 
 use ls_types::{
-    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InitializeParams,
-    InitializeResult, TextDocumentPositionParams, Uri,
+    CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
+    InitializeParams, InitializeResult, TextDocumentPositionParams, Uri,
 };
 
 use crate::analysis::{self, Found, Location, Projects, Session};
 use crate::capabilities;
-use crate::handlers::{definition, hover};
+use crate::handlers::{completion, definition, hover};
 use crate::text::{Encoding, Lines, apply_change};
 
 /// A JSON-RPC error a request answers with.
@@ -183,6 +183,48 @@ impl Server {
         };
         Ok(definition::definition(&found, self.encoding, &uri_of)
             .map(GotoDefinitionResponse::Scalar))
+    }
+
+    /// `textDocument/completion` (`cli.lsp.completion`).
+    pub fn completion(
+        &mut self,
+        projects: &dyn Projects,
+        params: &CompletionParams,
+    ) -> Result<Option<CompletionResponse>, ResponseError> {
+        let at = &params.text_document_position;
+        let Some(doc) = self.docs.get(&at.text_document.uri) else {
+            return Ok(None);
+        };
+        let Some(location) = doc.at.clone() else {
+            return Ok(None);
+        };
+        let offset = Lines::new(&doc.text).offset(at.position, self.encoding);
+        let offset = u32::try_from(offset).unwrap_or(u32::MAX);
+        let open = self.open_in(&location.root);
+        let session = self.sessions.entry(location.root.clone()).or_default();
+        let mut result = Err(String::new());
+        projects.load(&location.root, &mut |project| {
+            result =
+                project.and_then(|p| analysis::complete(session, p, &open, &location.file, offset));
+        });
+        let found = result.map_err(|message| ResponseError {
+            code: ls_types::error_codes::REQUEST_FAILED,
+            message,
+        })?;
+        Ok(Some(CompletionResponse::Array(completion::items(
+            &found.candidates,
+        ))))
+    }
+
+    /// The open documents of project `root`, by file, with their texts.
+    fn open_in(&self, root: &str) -> Vec<(String, String)> {
+        self.docs
+            .values()
+            .filter_map(|d| {
+                let a = d.at.as_ref().filter(|a| a.root == root)?;
+                Some((a.file.clone(), d.text.clone()))
+            })
+            .collect()
     }
 
     /// Runs the analysis for a position of an open document: `Ok(None)`
