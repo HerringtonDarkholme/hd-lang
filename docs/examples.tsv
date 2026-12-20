@@ -1999,6 +1999,7 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/testing.md	24	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/testing.md	25	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/testing.md	26	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/testing.md	27	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/text.md	1	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/text.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/text.md	3	fragment	std doc example; run by the std doc tests

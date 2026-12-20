@@ -1,0 +1,16 @@
+# test: a doc test of statements only is its case's body, and a closure there sees the case's locals
+# Spec 10 Doc Tests: module.test.doc.body.
+# fixture-package-tree: doc-tests/src/counter.hd
+
+## Adds one.
+##
+## ```hd
+## use pkg.counter.{bump}
+## use std.testing.assert_equal
+##
+## start := 4
+## from_start := fn(steps: i32) -> i32: bump(start + steps)
+## assert_equal(from_start(1), 6, reason="the closure reads the local")
+## ```
+pub fn bump(value: i32) -> i32:
+    value + 1

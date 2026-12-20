@@ -17,8 +17,6 @@ use std::time::Instant;
 use hd_check::tests::PANIC_CATEGORIES;
 use hd_driver::{Executor, Goal, Host, TestCase};
 
-use hd_project::BODY_INDENT;
-
 use crate::snapshot_update::Site;
 
 use hd_project::SourceSet as _;
@@ -294,9 +292,10 @@ struct Built {
 pub(crate) struct Frames {
     positions: std::sync::Arc<hd_driver::Positions>,
     table: std::sync::OnceLock<Option<hd_run::frames::LineTable>>,
-    /// A doc test's program: its path, its source file, and the source
-    /// line of each of its lines (`cli.test.doc.source`).
-    doc: Option<(String, Vec<crate::doc_include::Origin>)>,
+    /// A doc test's program: its path, and the source line of each of its
+    /// lines (`cli.test.doc.source`) and how far right of it the line sits
+    /// (`cli.test.doc.update-prefix`).
+    doc: Option<(String, Vec<crate::doc_include::Origin>, Vec<i32>)>,
     /// A workspace member's directory, which its files start with.
     member: Option<String>,
 }
@@ -347,7 +346,7 @@ impl Frames {
             .filter_map(|a| {
                 let (file, line) = self.positions.line(&a.item, a.inst)?;
                 let (file, line) = match &self.doc {
-                    Some((path, lines)) if path == file => {
+                    Some((path, lines, _)) if path == file => {
                         let origin = line.checked_sub(1).and_then(|i| lines.get(i as usize))?;
                         (src.display(&origin.file), origin.line)
                     }
@@ -384,19 +383,20 @@ impl Frames {
     /// to its block's `##` lines (`cli.test.doc.update-prefix`), whose
     /// prefix the update then skips; any other site as it is.
     fn snapshot_site(&self, mut site: Site) -> Option<Site> {
-        if let Some((path, lines)) = &self.doc
+        if let Some((path, lines, shifts)) = &self.doc
             && *path == site.file
         {
             let back = |(line, column): (u32, u32)| {
-                let origin = lines.get(line.checked_sub(1)? as usize)?;
-                Some((origin, column.checked_sub(BODY_INDENT)?))
+                let at = line.checked_sub(1)? as usize;
+                let column = i64::from(column) - i64::from(*shifts.get(at)?);
+                Some((lines.get(at)?, u32::try_from(column).ok()?))
             };
             let (start, column) = back(site.start)?;
             let (end, end_column) = back(site.end)?;
             if start.file != end.file || start.comment != end.comment {
                 return None;
             }
-            site.line = back((site.line, BODY_INDENT))?.0.line;
+            site.line = lines.get(site.line.checked_sub(1)? as usize)?.line;
             site.start = (start.line, column);
             site.end = (end.line, end_column);
             site.file = start.file.to_string();
@@ -1482,7 +1482,7 @@ fn prepare(
             let frames = Frames {
                 positions: std::sync::Arc::clone(&positions),
                 table: std::sync::OnceLock::new(),
-                doc: doc.map(|d| (d.path.clone(), d.origins.clone())),
+                doc: doc.map(|d| (d.path.clone(), d.origins.clone(), d.test.shifts.clone())),
                 member: member.map(str::to_owned),
             };
             // Only a property case reads the classes, once per program.
