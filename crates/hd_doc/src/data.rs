@@ -18,6 +18,7 @@ use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use serde_json::{Map, Value, json};
 
 use crate::DocFile;
+use crate::items::Item;
 use crate::links::Links;
 
 /// A code block's key: FNV-1a over its text's UTF-16 units, as 8 hex
@@ -35,6 +36,29 @@ pub(crate) fn block_key(text: &str) -> String {
 #[derive(Default)]
 pub(crate) struct Shown {
     pages: Vec<ShownPage>,
+    /// The search index's symbols, as the pages show them.
+    symbols: Vec<Symbol>,
+}
+
+/// One symbol of the search index: a module, an item or a member.
+struct Symbol {
+    /// The module whose shard holds it: the module page that shows it.
+    shard: String,
+    id: String,
+    kind: &'static str,
+    qualified: String,
+    /// The declaration as the page writes it, with the generics in scope.
+    decl: Option<(String, Vec<String>)>,
+    /// The first paragraph of its documentation, as Markdown.
+    summary: String,
+    /// The module its names resolve in.
+    source: String,
+    /// Its page and anchor, relative to the documentation root.
+    url: String,
+    /// The type `self` stands for, for a member.
+    owner: Option<String>,
+    /// The implementation head a member is declared under.
+    block: Option<String>,
 }
 
 struct ShownPage {
@@ -45,6 +69,9 @@ struct ShownPage {
     self_ty: Option<String>,
     /// Each block's text, its module and the generics in scope.
     blocks: Vec<(String, String, Vec<String>)>,
+    /// The generics in scope of each member's declaration, by its text:
+    /// its impl block's or its item's, which its own list does not hold.
+    outer: HashMap<String, Vec<String>>,
 }
 
 impl Shown {
@@ -55,6 +82,7 @@ impl Shown {
             id: id.to_owned(),
             self_ty,
             blocks: Vec::new(),
+            outer: HashMap::default(),
         });
     }
 
@@ -64,6 +92,114 @@ impl Shown {
             page.blocks
                 .push((text.to_owned(), module.to_owned(), generics.to_vec()));
         }
+    }
+
+    /// A module's symbol: its page and its documentation's summary.
+    pub(crate) fn module(&mut self, full: &str, stem: &str, summary: String) {
+        self.symbols.push(Symbol {
+            shard: full.to_owned(),
+            id: full.to_owned(),
+            kind: "module",
+            qualified: full.to_owned(),
+            decl: None,
+            summary,
+            source: full.to_owned(),
+            url: format!("{stem}.html"),
+            owner: None,
+            block: None,
+        });
+    }
+
+    /// An item's symbol and its members', on the module page of `full`
+    /// and the item's own page at `item_stem`, declared in `source`.
+    pub(crate) fn item(
+        &mut self,
+        full: &str,
+        source: &str,
+        item_stem: &str,
+        kind: &str,
+        it: &Item,
+    ) {
+        let s = &it.section;
+        let id = format!("{full}.{}", s.anchor);
+        let url = format!("{item_stem}.html");
+        self.symbols.push(Symbol {
+            shard: full.to_owned(),
+            id: id.clone(),
+            kind: kind_word(kind),
+            qualified: id.clone(),
+            decl: Some((s.signature.text.clone(), s.signature.generic_names.clone())),
+            summary: crate::summary(&s.doc),
+            source: source.to_owned(),
+            url: url.clone(),
+            owner: None,
+            block: None,
+        });
+        let owner = self_type(kind, &s.anchor, &s.signature.text);
+        let own: Vec<String> = declared_generics(&s.signature.text)
+            .into_iter()
+            .map(|g| g.0)
+            .collect();
+        for m in &it.members {
+            // A method sees its impl block's parameters; a field, variant
+            // or trait member the item's own.
+            let mut generics: Vec<String> = m.block.and_then(|b| it.blocks.get(b)).map_or_else(
+                || own.clone(),
+                |h| {
+                    declared_generics(&h.text)
+                        .into_iter()
+                        .map(|g| g.0)
+                        .collect()
+                },
+            );
+            generics.extend(m.signature.generic_names.iter().cloned());
+            if let Some(page) = self.pages.last_mut() {
+                page.outer
+                    .insert(m.signature.text.clone(), generics.clone());
+            }
+            let name = m
+                .anchor
+                .rsplit_once('.')
+                .map_or(m.anchor.as_str(), |(_, n)| n);
+            let member_kind = if m.method {
+                "method"
+            } else if m.signature.text.trim_start().starts_with("type ") {
+                "associated type"
+            } else if kind == "enum" {
+                "variant"
+            } else {
+                "field"
+            };
+            self.symbols.push(Symbol {
+                shard: full.to_owned(),
+                id: format!("{full}.{}", m.anchor),
+                kind: member_kind,
+                qualified: format!("{}.{name}", s.anchor),
+                decl: Some((m.signature.text.clone(), generics)),
+                summary: crate::summary(&m.doc),
+                source: source.to_owned(),
+                url: format!("{url}#{}", m.anchor),
+                owner: owner.clone(),
+                block: m
+                    .block
+                    .and_then(|b| it.blocks.get(b))
+                    .map(|h| h.text.clone()),
+            });
+        }
+    }
+}
+
+/// The kind of an item as previews name it.
+fn kind_word(kind: &str) -> &'static str {
+    match kind {
+        "struct" => "struct",
+        "enum" => "enum",
+        "trait" => "trait",
+        "type" => "type alias",
+        "fn" => "function",
+        "let" => "constant",
+        "builtin" => "built-in type",
+        _ => "item",
     }
 }
 
@@ -266,10 +402,197 @@ pub(crate) fn self_type(kind: &str, name: &str, signature: &str) -> Option<Strin
     }
 }
 
-/// The data file of each page the renderer recorded: `data/<page>.json`.
+/// The data file of each page the renderer recorded, `data/<page>.json`,
+/// and the search index: `data/search/<module>.json`, one shard of
+/// symbols per module, and `data/search/index.json`, which lists the
+/// shards and the public implementations.
 pub(crate) fn files(shown: Shown, links: &Links<'_>) -> Vec<DocFile> {
-    shown
-        .pages
+    let mut out = page_files(shown.pages, links);
+    let mut shards = BTreeMap::<String, Map<String, Value>>::new();
+    for s in shown.symbols {
+        let sym = symbol(&s, links);
+        shards.entry(s.shard).or_default().insert(s.id, sym);
+    }
+    let index = json!({
+        "v": 1,
+        "shards": shards.keys().collect::<Vec<_>>(),
+        "impls": implementors(links),
+    });
+    out.push(DocFile {
+        path: "data/search/index.json".to_owned(),
+        text: index.to_string(),
+    });
+    for (module, symbols) in shards {
+        out.push(DocFile {
+            path: format!("data/search/{module}.json"),
+            text: Value::Object(symbols).to_string(),
+        });
+    }
+    out
+}
+
+/// A symbol as the search shard holds it (`Sym` in `ui/src/data.ts`):
+/// kind, qualified name, declaration text and its highlight runs, summary
+/// HTML, URL, and for a callable whether it suspends, its input types and
+/// its result type, `Self` written as the owner.
+fn symbol(s: &Symbol, links: &Links<'_>) -> Value {
+    let mut o = Map::new();
+    o.insert("k".to_owned(), json!(s.kind));
+    o.insert("q".to_owned(), json!(s.qualified));
+    if let Some((decl, generics)) = &s.decl {
+        let block = signature_block(decl, &s.source, generics, links);
+        o.insert("d".to_owned(), json!(decl));
+        o.insert("h".to_owned(), Value::Array(highlight(decl, &block)));
+        if let Some((suspends, inputs, result)) =
+            callable(decl, s.owner.as_deref().unwrap_or("Self"))
+        {
+            if suspends {
+                o.insert("x".to_owned(), json!(1));
+            }
+            o.insert("i".to_owned(), json!(inputs));
+            o.insert("r".to_owned(), json!(result));
+        }
+    }
+    if !s.summary.is_empty() {
+        let resolved = crate::from_root(links, &s.summary, &s.source, "html");
+        o.insert(
+            "s".to_owned(),
+            json!(crate::markup::summary_html(&resolved)),
+        );
+    }
+    o.insert("u".to_owned(), json!(s.url));
+    if let Some(owner) = &s.owner {
+        o.insert("o".to_owned(), json!(owner));
+    }
+    if let Some(b) = &s.block {
+        o.insert("b".to_owned(), json!(b));
+    }
+    Value::Object(o)
+}
+
+/// The public implementor index, as the trait pages list it: `[trait id,
+/// head as written, type id or null, 1 when derived]`, by trait, then
+/// type.
+fn implementors(links: &Links<'_>) -> Vec<Value> {
+    let index = &links.implementations;
+    let mut traits: Vec<_> = index.implementors.iter().collect();
+    traits.sort_stable_by_key(|(t, _)| *t);
+    let mut out = Vec::new();
+    for ((trait_module, trait_name), entries) in traits {
+        let trait_id = links
+            .symbol(trait_module, trait_name)
+            .unwrap_or_else(|| format!("{trait_module}.{trait_name}"));
+        for ((module, ty), h) in entries {
+            let head = index.written(h).map_or_else(
+                || format!("impl {}{} for {}", h.trait_name, h.args, h.self_ty),
+                |w| w.head.text.clone(),
+            );
+            let mut row = vec![
+                json!(trait_id),
+                json!(head),
+                json!(links.symbol(module, ty)),
+            ];
+            if h.derived {
+                row.push(json!(1));
+            }
+            out.push(Value::Array(row));
+        }
+    }
+    out
+}
+
+/// A callable's search facts from its signature's syntax: whether it
+/// suspends, by the `!` after its name (`fn sleep!(…)`), its input types,
+/// receiver first with `self` typed as `self_ty`, and its result type.
+fn callable(signature: &str, self_ty: &str) -> Option<(bool, Vec<String>, String)> {
+    let parse = hd_syntax::parse(signature.as_bytes());
+    let toks = &parse.tokens;
+    let decl = parse
+        .tree
+        .root()
+        .children()
+        .find(|n| n.kind() == SyntaxKind::FnDecl)?;
+    let suspends = decl
+        .direct_tokens()
+        .any(|t| toks.kind(t) == TokenKind::Bang);
+    let params = decl
+        .children()
+        .find(|c| c.kind() == SyntaxKind::ParameterList)?;
+    let inputs = params
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::Parameter)
+        .map(|p| {
+            if let Some(ty) = p.children().find(|c| c.kind().is_type()) {
+                node_text(signature, toks, ty).to_owned()
+            } else {
+                // A receiver: `self`, `&self`, `&'a mut self`.
+                let written = node_text(signature, toks, p);
+                format!("{}{self_ty}", written.trim_end_matches("self"))
+            }
+        })
+        .collect();
+    let result = decl
+        .children()
+        .filter(|c| c.kind().is_type() && c.kind() != SyntaxKind::RequirementRow)
+        .last()
+        .map_or_else(
+            || "void".to_owned(),
+            |t| node_text(signature, toks, t).to_owned(),
+        );
+    Some((suspends, inputs, result))
+}
+
+/// A declaration's highlight runs, `[lo, hi, class]` in UTF-16 units, in
+/// the pages' `tok` classes: the lexer's classes, each generic and
+/// lifetime the block binds, and the `!` of a suspending function.
+fn highlight(text: &str, block: &Block) -> Vec<Value> {
+    use hd_syntax::highlight::{Class, spans};
+    let units = Units::new(text);
+    let mut runs = BTreeMap::<u32, (u32, &str)>::new();
+    let mut at = 0;
+    for line in text.split('\n') {
+        for (lo, hi, class) in spans(line) {
+            let name = match class {
+                Class::Literal if &line[lo..hi] == "self" => "self",
+                Class::Keyword | Class::Literal => "kw",
+                Class::Type => "ty",
+                Class::Function => "call",
+                Class::Number => "num",
+                Class::Str | Class::Interpolation => "str",
+                Class::Comment => "comment",
+            };
+            runs.insert(units.of(at + lo), (units.of(at + hi), name));
+        }
+        at += line.len() + 1;
+    }
+    for (lo, hi, what) in &block.tokens {
+        let binding = what
+            .as_u64()
+            .and_then(|i| block.bindings.get(usize::try_from(i).ok()?));
+        if let Some(b) = binding {
+            runs.insert(*lo, (*hi, if b.lifetime { "life" } else { "generic" }));
+        }
+    }
+    // `fn sleep!(…)`: the marker after the name.
+    let lexed = hd_syntax::lex(text.as_bytes());
+    let (kind, start) = (&lexed.tokens.kind, &lexed.tokens.start);
+    for i in 2..kind.len() {
+        if kind[i] == TokenKind::Bang
+            && kind[i - 1] == TokenKind::Ident
+            && kind[i - 2] == TokenKind::KwFn
+        {
+            let lo = units.of(start[i] as usize);
+            runs.insert(lo, (lo + 1, "async"));
+        }
+    }
+    runs.into_iter()
+        .map(|(lo, (hi, c))| json!([lo, hi, c]))
+        .collect()
+}
+
+/// The data file of each page the renderer recorded.
+fn page_files(pages: Vec<ShownPage>, links: &Links<'_>) -> Vec<DocFile> {
+    pages
         .into_iter()
         .map(|page| {
             let mut code = BTreeMap::new();
@@ -278,6 +601,7 @@ pub(crate) fn files(shown: Shown, links: &Links<'_>) -> Vec<DocFile> {
                 if code.contains_key(&key) {
                     continue;
                 }
+                let generics = page.outer.get(text).unwrap_or(generics);
                 let block = signature_block(text, module, generics, links);
                 if !block.tokens.is_empty() {
                     code.insert(key, block.json());
@@ -307,6 +631,15 @@ mod tests {
         // `blockKey("")` and `blockKey("a")` in ui/src/data.ts.
         assert_eq!(block_key(""), "811c9dc5");
         assert_eq!(block_key("a"), "e40c292c");
+    }
+
+    #[test]
+    fn a_callable_reads_its_inputs_and_result_from_its_syntax() {
+        let (suspends, inputs, result) =
+            callable(include_str!("data_callable.hd").trim_end(), "List[T]").expect("a callable");
+        assert!(suspends);
+        assert_eq!(inputs, ["&'a List[T]", "i32"]);
+        assert_eq!(result, "(&'a T)?");
     }
 
     #[test]

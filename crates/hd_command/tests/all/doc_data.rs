@@ -126,13 +126,41 @@ fn by_block(data: &Value) -> String {
     out
 }
 
+/// The bytes of every file below `dir`.
+fn bytes_below(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .expect("read dir")
+        .map(|entry| {
+            let entry = entry.expect("entry");
+            if entry.file_type().expect("type").is_dir() {
+                bytes_below(&entry.path())
+            } else {
+                entry.metadata().expect("metadata").len()
+            }
+        })
+        .sum()
+}
+
+/// std's page data and search index together stay under the first bound,
+/// and the search index alone under the second. Measured when set (#3318):
+/// 2.0 MB in all, 1.07 MB of it the index (509 KB and 206 KB gzipped),
+/// for 2425 symbols and 903 implementations.
+const STD_DATA_BUDGET: (u64, u64) = (2_500_000, 1_300_000);
+
 #[test]
-fn std_page_data_matches_the_approved_pages() {
+fn std_page_data_matches_the_approved_pages_and_stays_small() {
     let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "hd-doc-data-std");
     let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "hd-doc-data-std-cache");
     let out = hd_cached(&root, &cache, &["doc", "--std", "--out", "site"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     expect(&root.join("site"), "std", STD_PAGES);
+    let data = root.join("site/data");
+    let (all, search) = (bytes_below(&data), bytes_below(&data.join("search")));
+    assert!(all < STD_DATA_BUDGET.0, "std data is {all} bytes");
+    assert!(
+        search < STD_DATA_BUDGET.1,
+        "std search index is {search} bytes"
+    );
 }
 
 #[test]

@@ -551,7 +551,9 @@ fn module_page(
         facts,
     };
     if let Some(f) = facts {
-        f.borrow_mut().page(&stem, &full, None);
+        let mut f = f.borrow_mut();
+        f.page(&stem, &full, None);
+        f.module(&full, &stem, summary(&module_doc));
     }
     let mut page = Page::default();
     let _ = writeln!(page.md, "# Module `{name}`\n");
@@ -605,7 +607,9 @@ fn module_page(
         if let Some(f) = facts {
             let id = format!("{full}.{}", it.section.anchor);
             let self_ty = data::self_type(kind, &it.section.anchor, &it.section.signature.text);
-            f.borrow_mut().page(&item_stem, &id, self_ty);
+            let mut f = f.borrow_mut();
+            f.page(&item_stem, &id, self_ty);
+            f.item(&full, source, &item_stem, kind, it);
         }
         cx.item = Some((links::item_dir(&stem).to_owned(), item_stem));
         let start = page.section(2, &it.section, &cx);

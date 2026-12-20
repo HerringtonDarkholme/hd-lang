@@ -294,7 +294,11 @@ fn the_page_set() {
             "data/pkg/type.Price.json",
             "data/pkg/fn.total.json",
             "data/text.json",
-            "data/text/fn.slugify.json"
+            "data/text/fn.slugify.json",
+            // The search index and its shard per module.
+            "data/search/index.json",
+            "data/search/shop.json",
+            "data/search/shop.text.json"
         ]
     );
     // `Line`'s page names `Line` in `new` and `Show` in its trait head.
@@ -302,6 +306,20 @@ fn the_page_set() {
     assert!(line.contains("\"page\":\"shop.Line\""), "{line}");
     assert!(line.contains("\"shop.Line\"]"), "{line}");
     assert!(line.contains("\"shop.Show\"]"), "{line}");
+    // The shard holds `Line.new` with its declaration, runs and types; the
+    // index lists `impl Show for Line`.
+    let shard = file(&files, "data/search/shop.json");
+    assert!(shard.contains("\"shop.Line.new\":{"), "{shard}");
+    assert!(
+        shard.contains("\"d\":\"pub fn new(name: string) -> Line\""),
+        "{shard}"
+    );
+    assert!(shard.contains("\"r\":\"Line\""), "{shard}");
+    let index = file(&files, "data/search/index.json");
+    assert!(
+        index.contains("[\"shop.Show\",\"impl Show for Line\",\"shop.Line\"]"),
+        "{index}"
+    );
     assert_eq!(
         file(&files, "llms.txt"),
         "# shop\n\n> Tools for the shop.\n\n## Modules\n- [pkg](pkg.md): Tools for the shop.\n- [text](text.md): Text helpers.\n"
