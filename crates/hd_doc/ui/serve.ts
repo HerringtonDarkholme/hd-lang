@@ -2,6 +2,7 @@
 // and reloads the open page when a file there changes. A stylesheet change
 // swaps the stylesheet in place, with no page reload. The pages themselves
 // carry no script; the reload snippet is added to each HTML response here.
+// The fonts come from ../src/assets/fonts, where the stylesheet points.
 //
 //   pnpm doc:dev            # http://localhost:4174/
 //   PORT=5000 pnpm doc:dev
@@ -13,6 +14,7 @@ import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
+const FONTS = join(ROOT, "..", "src", "assets", "fonts");
 const PORT = Number(process.env.PORT ?? "4174");
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -20,6 +22,7 @@ const TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".woff2": "font/woff2",
 };
 
 const RELOAD = `<script>
@@ -61,8 +64,9 @@ watch(ROOT, { recursive: true }, (_kind, file) => {
 
 async function fileFor(urlPath: string): Promise<string | null> {
   const relative = normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
-  let path = join(ROOT, relative);
-  if (!path.startsWith(ROOT)) {
+  const fonts = relative.match(/^[/\\]src[/\\]assets[/\\]fonts[/\\]([\w.-]+)$/);
+  let path = fonts ? join(FONTS, fonts[1]) : join(ROOT, relative);
+  if (!fonts && !path.startsWith(ROOT)) {
     return null;
   }
   try {
