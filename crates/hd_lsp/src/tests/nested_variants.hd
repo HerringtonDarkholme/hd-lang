@@ -1,0 +1,16 @@
+pub enum Color:
+    Red
+    Green(i32)
+
+pub fn nested(c: Color?) -> i32:
+    match c:
+        .Some(.Red) => 0
+        .Some(Color.Green(0)) => 1
+        .Some(.Green(n)) => n
+        .None => 2
+
+pub fn pair(a: Color, b: Color) -> i32:
+    match (a, b):
+        (.Red, .Red) => 0
+        (_, .Green(n)) => n
+        _ => 1
