@@ -1151,3 +1151,94 @@ fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> 
     assert!(file(&files, "a.html").contains("href=\"a/b.html\""));
     Ok(())
 }
+
+/// `cli.doc.lifecycle`: each mark is a label beside its name on the
+/// page title, the member entry and the index row, and its message sits
+/// under the summary. The search shard and the page data carry it.
+#[test]
+fn lifecycle_marks_show_beside_names_and_in_the_data() {
+    const LIB: &str = include_str!("../tests/fixtures/lifecycle/lib.hd");
+    const OLD: &str = include_str!("../tests/fixtures/lifecycle/old.hd");
+    let (ifaces, scopes, pages) = built(&[("src/lib.hd", LIB), ("src/old.hd", OLD)]);
+    let modules = [
+        Module {
+            path: "",
+            text: LIB,
+        },
+        Module {
+            path: "old",
+            text: OLD,
+        },
+    ];
+    let files = render(
+        &Package {
+            name: "shop",
+            root: "shop",
+            modules: &modules,
+            ifaces: &ifaces,
+            private: false,
+            doc_pages: &pages,
+            scopes: &scopes,
+            deps: &[],
+            std: &[],
+            documentation: None,
+            std_documentation: None,
+            examples: None,
+        },
+        None,
+    )
+    .files;
+    let deprecated = "<small class=\"tag deprecated\">deprecated</small>";
+    let concat = file(&files, "pkg/fn.concat.html");
+    assert!(
+        concat.contains(&format!("concat{deprecated}</h1>")),
+        "{concat}"
+    );
+    assert!(
+        concat.contains(
+            "<p>Joins two titles.</p><p class=\"notice deprecated\"><b>Deprecated:</b> call <a href=\"fn.join.html\"><code>join</code></a> instead</p>"
+        ),
+        "{concat}"
+    );
+    let index = file(&files, "pkg.html");
+    assert!(
+        index.contains(&format!("<s>concat</s>{deprecated}")),
+        "{index}"
+    );
+    assert!(index.contains("Draft<small class=\"tag experimental\">experimental</small>"));
+    assert!(
+        index.contains(&format!("<s>old</s>{deprecated}")),
+        "{index}"
+    );
+    assert!(!index.contains("<s>join</s>") && !index.contains("<s>Draft</s>"));
+    let draft = file(&files, "pkg/struct.Draft.html");
+    assert!(draft.contains("Draft<small class=\"tag experimental\">experimental</small></h1>"));
+    // A bare mark has a label and no message.
+    assert!(!draft.contains("notice experimental"), "{draft}");
+    assert_eq!(draft.matches(deprecated).count(), 2, "{draft}");
+    assert!(
+        draft.contains(
+            "<p class=\"notice deprecated\"><b>Deprecated:</b> read <code>body</code></p>"
+        )
+    );
+    assert_eq!(draft.matches("notice deprecated").count(), 1, "{draft}");
+    let old = file(&files, "old.html");
+    assert!(old.contains(&format!("old{deprecated}</h1>")), "{old}");
+    assert!(old.contains(
+        "<p>The first shapes.</p><p class=\"notice deprecated\"><b>Deprecated:</b> use the root module</p>"
+    ));
+    let shard = file(&files, "data/search/shop.json");
+    assert!(
+        shard.contains("\"dep\":\"call <code>join</code> instead\""),
+        "{shard}"
+    );
+    assert!(shard.contains("\"exp\":\"\""), "{shard}");
+    assert_eq!(shard.matches("\"dep\"").count(), 3, "{shard}");
+    assert!(file(&files, "data/search/shop.old.json").contains("\"dep\":\"use the root module\""));
+    let data = file(&files, "data/pkg/struct.Draft.json");
+    assert!(
+        data.contains("\"marks\":{\"shop.Draft\":{\"exp\":\"\"},\"shop.Draft.legacy\":{\"dep\":\"read <code>body</code>\"},\"shop.Draft.size\":{\"dep\":\"\"}}"),
+        "{data}"
+    );
+    assert!(!file(&files, "data/pkg/fn.join.json").contains("\"marks\""));
+}

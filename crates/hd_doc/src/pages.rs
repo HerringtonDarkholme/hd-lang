@@ -5,6 +5,9 @@ use markup::{escape, prose};
 pub(crate) struct Shell<'a> {
     pub kind: Option<&'a str>,
     pub intro: &'a str,
+    /// The labels of the page's lifecycle marks, beside its title
+    /// (`cli.doc.lifecycle`).
+    pub marks: &'a str,
     pub title: &'a str,
     pub package: &'a str,
     /// Each module's shown name and page stem.
@@ -182,14 +185,25 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
             "enum" => "Enum",
             _ => "Built-in type",
         };
-        view!("item", icon = icon(kind), kind = label, id = leaf, ns = ns)
+        view!(
+            "item",
+            icon = icon(kind),
+            kind = label,
+            id = leaf,
+            ns = ns,
+            marks = shell.marks
+        )
     } else {
         let title = if ns.is_empty() {
             leaf
         } else {
             format!("<span class=\"ns\">{ns}</span>{leaf}")
         };
-        view!("intro", title = title, docs = shell.intro)
+        view!(
+            "intro",
+            title = format!("{title}{}", shell.marks),
+            docs = shell.intro
+        )
     };
     let body = format!("{header}{body}");
     let reading = view!("reading", crumb = crumb, body = body);
@@ -249,6 +263,16 @@ pub(super) fn directory(page: &mut Page, groups: &mut HashMap<&str, Vec<Entry>>,
         let mut links = String::new();
         for entry in entries {
             let name = escape(&entry.code);
+            // A deprecated name is struck through and keeps its link.
+            let deprecated = entry
+                .marks
+                .iter()
+                .any(|m| m.kind == hd_resolve::MarkKind::Deprecated);
+            let shown = if deprecated {
+                format!("<s>{name}</s>{}", marks::labels(&entry.marks))
+            } else {
+                format!("{name}{}", marks::labels(&entry.marks))
+            };
             let url = escape(&entry.html_href);
             let (tag, href, arrow) = if url.is_empty() {
                 ("div", String::new(), String::new())
@@ -269,6 +293,7 @@ pub(super) fn directory(page: &mut Page, groups: &mut HashMap<&str, Vec<Entry>>,
                 anchor = anchor,
                 href = href,
                 name = name,
+                shown = shown,
                 icon = icon,
                 summary = summary,
                 arrow = arrow
@@ -434,11 +459,11 @@ fn member(
             escape(url)
         );
     }
-    let tag = if provided {
-        "<small class=\"tag\">provided</small>"
-    } else {
-        ""
-    };
+    let mut tag = marks::labels(&s.marks);
+    if provided {
+        tag.push_str("<small class=\"tag\">provided</small>");
+    }
+    let docs = marks::under_summary(&docs, &marks::notices(&s.marks, module, cx));
     view!(
         "member",
         id = escape(id),
@@ -652,6 +677,57 @@ fn identity(text: &str) -> String {
     id
 }
 
+/// The lifecycle marks on a page (`cli.doc.lifecycle`): a label beside
+/// the marked name, and each message under the summary.
+pub(super) mod marks {
+    use super::{Cx, escape, markup};
+    use crate::items::Lifecycle;
+    use std::fmt::Write as _;
+
+    /// The labels beside a marked name.
+    pub(crate) fn labels(marks: &[Lifecycle]) -> String {
+        let mut out = String::new();
+        for m in marks {
+            let _ = write!(out, "<small class=\"tag {0}\">{0}</small>", m.label());
+        }
+        out
+    }
+
+    /// One paragraph for each mark with a message, its links resolved in
+    /// `module`.
+    pub(crate) fn notices(marks: &[Lifecycle], module: &str, cx: &Cx<'_, '_>) -> String {
+        let mut out = String::new();
+        for m in marks {
+            if let Some(message) = &m.message {
+                let _ = write!(
+                    out,
+                    "<p class=\"notice {}\"><b>{}:</b> {}</p>",
+                    m.label(),
+                    escape(m.title()),
+                    markup::inline(&cx.in_module(message, module).1)
+                );
+            }
+        }
+        out
+    }
+
+    /// The end of the opening paragraph of rendered documentation, which
+    /// holds its summary; 0 when it opens with something else.
+    pub(crate) fn opening(docs: &str) -> usize {
+        if docs.starts_with("<p>") {
+            docs.find("</p>").map_or(0, |i| i + 4)
+        } else {
+            0
+        }
+    }
+
+    /// `docs` with `notices` after its opening paragraph.
+    pub(crate) fn under_summary(docs: &str, notices: &str) -> String {
+        let (summary, rest) = docs.split_at(opening(docs));
+        format!("{summary}{notices}{rest}")
+    }
+}
+
 /// cost: a fixed number of passes over the members, then one visit to
 /// each displayed trait method and each indexed public implementor.
 pub(super) fn item(
@@ -677,12 +753,8 @@ pub(super) fn item(
     if !rail.contains("href=\"#doc-") && it.members.is_empty() && heads.is_empty() {
         rail.clear();
     }
-    let split = if docs.starts_with("<p>") {
-        docs.find("</p>").map_or(0, |i| i + 4)
-    } else {
-        0
-    };
-    let (intro, docs) = docs.split_at(split);
+    let (intro, docs) = docs.split_at(marks::opening(&docs));
+    let notices = marks::notices(&it.section.marks, &cx.module, cx);
     let mut out = Members::default();
     let method_names: hd_base::HashSet<_> = it
         .members
@@ -845,7 +917,7 @@ pub(super) fn item(
         String::new()
     };
     let html = format!(
-        "{intro}{}",
+        "{intro}{notices}{}",
         view!(
             "declaration",
             width = width,
@@ -859,6 +931,7 @@ pub(super) fn item(
         kind,
         html,
         outline: rail,
+        marks: marks::labels(&it.section.marks),
     }
 }
 

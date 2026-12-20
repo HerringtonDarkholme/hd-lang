@@ -252,6 +252,8 @@ struct Entry {
     /// The row's anchor on a module page's HTML index: an item of the
     /// module keeps its old `#Name` there (`cli.doc.item-page.anchor`).
     anchor: Option<String>,
+    /// The lifecycle marks of the item or module the row names.
+    marks: Vec<items::Lifecycle>,
 }
 
 /// One item's HTML page (`cli.doc.item-page`): its name, kind group, the
@@ -261,6 +263,8 @@ struct ItemPage {
     kind: &'static str,
     html: String,
     outline: String,
+    /// The labels of its lifecycle marks, beside its title.
+    marks: String,
 }
 
 /// The two forms of one page, built together.
@@ -272,6 +276,8 @@ struct Page {
     /// type's range after its methods and each method's before impls.
     sections: Vec<(String, std::ops::Range<usize>)>,
     intro: String,
+    /// The module's lifecycle marks.
+    marks: Vec<items::Lifecycle>,
     outline: String,
     /// The level of the heading the next documentation text sits under;
     /// 0 before any, for the module's own documentation under its title.
@@ -363,8 +369,24 @@ impl Page {
         } else {
             let _ = writeln!(self.md, "```hd\n{}\n```\n", sig.text);
         }
+        self.mark_lines(&s.marks, cx);
         self.text(&cx.both(&with_examples(&s.doc)).0);
         start
+    }
+    /// One line for each lifecycle mark, with its message
+    /// (`cli.doc.lifecycle`).
+    fn mark_lines(&mut self, marks: &[items::Lifecycle], cx: &Cx<'_, '_>) {
+        for m in marks {
+            match &m.message {
+                Some(message) => {
+                    let message = cx.both(message).0;
+                    let _ = writeln!(self.md, "**{}:** {message}\n", m.title());
+                }
+                None => {
+                    let _ = writeln!(self.md, "**{}.**\n", m.title());
+                }
+            }
+        }
     }
     /// The module's index of items by kind (`cli.doc.page.index`). The
     /// Markdown page lists the re-exports `re`, whose declarations are on
@@ -495,6 +517,7 @@ fn module_page(
 ) -> (Page, String) {
     let parse = hd_syntax::parse(m.text.as_bytes());
     let mut module_doc = hd_syntax::module_doc_text(m.text, &parse.tokens);
+    let module_marks = items::lifecycle_marks(m.text, &parse, parse.tree.root());
     let collect = if links.is_some() {
         items::linked_items
     } else {
@@ -568,18 +591,23 @@ fn module_page(
     if let Some(f) = facts {
         let mut f = f.borrow_mut();
         f.page(&stem, &full, None);
-        f.module(&full, &stem, summary(&module_doc));
+        f.module(&full, &stem, summary(&module_doc), &module_marks);
     }
     let mut page = Page::default();
     let _ = writeln!(page.md, "# Module `{name}`\n");
+    page.mark_lines(&module_marks, &cx);
     let (md, html) = cx.both(&with_examples(&module_doc));
     page.text(&md);
-    page.intro = markup::prose(
-        &markup::nest_headings(&html, 1),
-        "",
-        &mut page.outline,
-        cx.facts,
+    page.intro = pages::marks::under_summary(
+        &markup::prose(
+            &markup::nest_headings(&html, 1),
+            "",
+            &mut page.outline,
+            cx.facts,
+        ),
+        &pages::marks::notices(&module_marks, &full, &cx),
     );
+    page.marks = module_marks;
     // cost: bucket each declaration once in source order. The same
     // fixed list of kinds orders both page formats and the outline.
     let mut groups = HashMap::<_, Vec<_>>::default();
@@ -622,6 +650,7 @@ fn module_page(
                 md: String::new(),
                 html: summary,
                 anchor: Some(it.section.anchor.clone()),
+                marks: it.section.marks.clone(),
             },
         ));
         if let Some(f) = facts {
@@ -693,7 +722,7 @@ fn reexports(
 ) -> Vec<(&'static str, Entry)> {
     let below = format!("{}.", p.root);
     let mut out = Vec::new();
-    for (code, path, summary) in ex.modules(full) {
+    for (code, path, summary, marks) in ex.modules(full) {
         if !ex.published(&path) {
             continue;
         }
@@ -711,6 +740,7 @@ fn reexports(
                 md_href: links::href(&stem, None, None, &cx.site("md")),
                 html_href: links::href(&stem, None, None, &cx.site("html")),
                 anchor: None,
+                marks,
             },
         ));
     }
@@ -738,6 +768,7 @@ fn reexports(
             let link = link.unwrap_or_default();
             (link.clone(), link)
         };
+        let marks = ex.marks(&module, &name);
         let (kind, md, html) = if let Some((kind, summary)) = summary {
             let (md, html) = cx.in_module(&summary, &module);
             (kind, md, html)
@@ -754,6 +785,7 @@ fn reexports(
                 md,
                 html,
                 anchor: None,
+                marks,
             },
         ));
     }
@@ -871,6 +903,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
                 md: sum_md,
                 html: sum_html,
                 anchor: None,
+                marks: page.marks.clone(),
             });
         }
         if !full.is_empty() {
@@ -898,6 +931,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
                     path: &stem,
                     outline: &page.outline,
                     intro: &page.intro,
+                    marks: &pages::marks::labels(&page.marks),
                     kind: None,
                     site_nav,
                 },
@@ -916,6 +950,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
                         path: &path,
                         outline: &item.outline,
                         intro: "",
+                        marks: &item.marks,
                         kind: Some(item.kind),
                         site_nav,
                     },
@@ -965,6 +1000,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
                 path: "index",
                 outline: "",
                 intro: &index.intro,
+                marks: "",
                 kind: None,
                 site_nav,
             },

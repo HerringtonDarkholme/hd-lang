@@ -1,0 +1,6 @@
+@deprecated("use the root module")
+## The first shapes.
+
+## A square.
+pub struct Square:
+    pub side: i32

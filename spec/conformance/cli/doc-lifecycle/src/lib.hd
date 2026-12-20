@@ -1,0 +1,25 @@
+## Shapes, some going away.
+
+## Joins two titles.
+@deprecated("call [`join`] instead")
+pub fn concat(a: string, b: string) -> string:
+    a
+
+## Joins two titles.
+pub fn join(a: string, b: string) -> string:
+    b
+
+## A shape still being designed.
+@experimental
+pub struct Draft:
+    pub body: string
+    @deprecated("read `body`")
+    pub legacy: string
+
+impl Draft:
+    ## The length of the body.
+    @deprecated
+    pub fn size(self) -> i32:
+        0
+
+pub use pkg.{old}

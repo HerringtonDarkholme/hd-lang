@@ -1354,6 +1354,11 @@ build/doc/llms.txt        # the index for agents
 14. r[cli.doc.outline.modules] The HTML sidebar has an outline under **On this page**. On a module page it links to each item's page, grouped in the order Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`), Built-in Types and Modules, skipping empty groups. On an item page it links to the item's fields or variants, its methods and its trait implementations.
 15. r[cli.doc.impl.anchor] On an item page, each implementation block has a distinct anchor based on the symbols it implements or declares, even when two blocks have identical headings. Moving one block past another preserves both anchors.
 16. r[cli.doc.signature.wrap] The HTML presentation can break a signature between parameters and, when the prefix alone is too wide, between generic parameters, preserving the links and text of the signature.
+17. r[cli.doc.lifecycle] A [lifecycle mark](../lang/14-annotations.md#r-annot.lifecycle.targets) shows wherever its target is documented. In HTML, a `deprecated` or `experimental` label follows the marked name in its page title, member entry and index row.
+18. r[cli.doc.lifecycle.index] An index row strikes through a deprecated name and keeps its link.
+19. r[cli.doc.lifecycle.message] In HTML, a mark's message follows the opening paragraph, which holds the summary. A bare mark shows only its label.
+20. r[cli.doc.lifecycle.markdown] In Markdown, a line `**Deprecated:** MESSAGE` or `**Experimental:** MESSAGE` follows the signature, or a module's title, and a bare mark writes `**Deprecated.**` or `**Experimental.**`.
+21. r[cli.doc.lifecycle.member] A marked member has an entry of its own, even without documentation.
 
 Here `Cart` comes from a dependency.
 

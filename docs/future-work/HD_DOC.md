@@ -191,6 +191,8 @@ Allow a bare `@experimental`. Support modules, declarations, methods, fields and
 | Detail and hover | Show the author's warning and replacement guidance if supplied | Show a restrained stability notice and any supplied message |
 | Search | Retain and downrank | Retain normal ranking |
 
+**Static rendering.** A `deprecated` or `experimental` label follows the marked name in the page title, the member entry and the index row, and an index row strikes through a deprecated name. The message follows the opening paragraph, which holds the summary. A marked member gets an entry even without documentation. The search shard and the page data carry each mark as `dep` or `exp`, with its message as inline HTML (`cli.doc.lifecycle`).
+
 **Open language decisions.** Confirm exact decorator grammar, permitted targets, message requirements for deprecation, propagation from parent declarations and diagnostic suppression rules. Do not invent a replacement, version or stability promise.
 
 ## S8. Navigation and source · S-I1, I2, I4–I7
