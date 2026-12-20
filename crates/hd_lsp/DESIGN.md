@@ -34,8 +34,8 @@ there are no code actions.
 | `hd_lsp/src/handlers/diagnostics.rs` | `publishDiagnostics`, optional | 5 |
 | `hd_command/src/lsp_cmd.rs` | `hd lsp`: the tower-lsp-server transport and `DiskProjects` | done |
 | `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's Tab completion | done |
-| `hd_web/src/lsp.rs` | `Worker`: the playground editor's hover over `WebProjects`, asked through the wire's hover goal | done |
-| `website/playground/src/lsp-host.ts` | the compiler worker's hover request, for the editor's tooltip | done |
+| `hd_web/src/lsp.rs` | `Worker`: the playground editor's hover and completion over `WebProjects`, asked through the wire's goals 8 and 9 | done |
+| `website/playground/src/lsp-host.ts` | the compiler worker's hover and completion requests, for the editor | done |
 | `hd_driver/src/ide.rs` | the driver's query: `Query`, `Reference`, `Run::reference`, `Candidate`, `Run::completion` | done |
 | `hd_doc/src/entry.rs` | `hd_doc::entry_at`: the signature and doc of the declaration at an offset | done |
 
@@ -122,7 +122,7 @@ there are no code actions.
   open document, with the request's text. The `Server` is called with
   typed params, not JSON-RPC text: the protocol's JSON would add 113 KB
   to the compiler's 3 MB gzip cap. A hover waits behind a compile
-  instead of stopping one.
+  instead of stopping one. Completion is goal 9, over the same `Worker`.
 - **REPL.** `ReplAnalysis` keeps one `Session`, the package's sources,
   the kept inputs' texts and a copy of the REPL's `hd_driver::Session`
   without its linking ABI. Tab analyzes the line being edited as the
@@ -154,7 +154,8 @@ there are no code actions.
 
 Done: lifecycle, document sync, `analysis::resolve`, the driver's
 reference query, hover, definition and completion in `hd lsp`, the
-REPL's Tab completion (part 2), the playground's hover (part 3), with
+REPL's Tab completion (part 2), the playground's hover and completion
+(part 3), with
 `cli.lsp.*` and its sessions (`spec/conformance/cli/lsp-*`). Each part
 below is one branch with its own done check; a part that needs a new
 driver answer adds a query kind to `hd_driver::ide` beside `Reference`.

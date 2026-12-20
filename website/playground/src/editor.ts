@@ -7,6 +7,7 @@ import { setDiagnostics, type Diagnostic as LintDiagnostic } from "@codemirror/l
 import { EditorState, Prec, type Extension, type Text } from "@codemirror/state";
 import { EditorView, hoverTooltip, keymap } from "@codemirror/view";
 
+import type { WireCompletion } from "./compiler-wire.ts";
 import { hd } from "./hd-language.ts";
 import type { RunDiagnostic } from "./runner.ts";
 
@@ -19,7 +20,40 @@ interface EditorCallbacks {
    * language server's Markdown (`textDocument/hover`), or null.
    */
   readonly hover?: (line: number, character: number) => Promise<string | null>;
+  /**
+   * The names that may be written at a 0-based line and UTF-16 character,
+   * as the language server offers them (`textDocument/completion`).
+   */
+  readonly complete?: (line: number, character: number) => Promise<readonly WireCompletion[]>;
 }
+
+/**
+ * The parts of @codemirror/autocomplete's context and result a completion
+ * source uses; basicSetup's autocompletion calls the source through the
+ * language data's `autocomplete`.
+ */
+interface CompletionContext {
+  readonly state: EditorState;
+  readonly pos: number;
+  readonly explicit: boolean;
+  matchBefore(expr: RegExp): { from: number; to: number; text: string } | null;
+}
+
+interface CompletionResult {
+  readonly from: number;
+  readonly options: readonly { label: string; type?: string; detail?: string }[];
+  readonly validFor: RegExp;
+}
+
+/** A completion's kind as CodeMirror's icon type; an item has none of its own. */
+const COMPLETION_TYPES: Partial<Record<WireCompletion["kind"], string>> = {
+  local: "variable",
+  method: "method",
+  field: "property",
+  module: "namespace",
+};
+
+const WORD = /[\p{ID_Continue}_]*$/u;
 
 const theme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "var(--editor-bg)", color: "var(--fg)" },
@@ -64,6 +98,33 @@ export function editorExtensions(callbacks: EditorCallbacks): Extension {
     keymap.of([indentWithTab]),
     theme,
     EditorView.contentAttributes.of({ "aria-label": "hd source" }),
+    EditorState.languageData.of(() => [
+      {
+        autocomplete: async (context: CompletionContext): Promise<CompletionResult | null> => {
+          const word = context.matchBefore(WORD);
+          const from = word?.from ?? context.pos;
+          // After a `.`, or once a name is begun, or on request (Ctrl+Space).
+          const dot = context.state.sliceDoc(from - 1, from) === ".";
+          if (!callbacks.complete || (!context.explicit && !dot && from === context.pos)) {
+            return null;
+          }
+          const line = context.state.doc.lineAt(context.pos);
+          const items = await callbacks.complete(line.number - 1, context.pos - line.from);
+          if (items.length === 0) {
+            return null;
+          }
+          return {
+            from,
+            options: items.map((item) => ({
+              label: item.label,
+              type: COMPLETION_TYPES[item.kind],
+              detail: item.detail ?? undefined,
+            })),
+            validFor: /^[\p{ID_Continue}_]*$/u,
+          };
+        },
+      },
+    ]),
     hoverTooltip(async (view, pos) => {
       const line = view.state.doc.lineAt(pos);
       const markdown = await callbacks.hover?.(line.number - 1, pos - line.from);

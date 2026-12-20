@@ -161,7 +161,7 @@ pub struct Session {
     store: MemoryStore,
     /// The REPL session, once one started.
     repl: Option<Repl>,
-    /// The editor's hover (`hd_lsp`).
+    /// The editor's hover and completion (`hd_lsp`).
     lsp: lsp::Worker,
 }
 
@@ -196,6 +196,20 @@ impl Session {
         at: (u32, u32),
     ) -> Result<Option<String>, String> {
         let answer = self.lsp.hover(&self.std, &self.store, files, file, at);
+        self.tidy_store();
+        answer
+    }
+
+    /// The names that may be written at a 0-based `line` and UTF-16
+    /// `character` of `file`, as `hd lsp`'s completion offers them, over
+    /// `files` ([`lsp::Worker::complete`]).
+    pub fn complete(
+        &mut self,
+        files: &[(String, String)],
+        file: &str,
+        at: (u32, u32),
+    ) -> Result<Vec<hd_lsp::types::CompletionItem>, String> {
+        let answer = self.lsp.complete(&self.std, &self.store, files, file, at);
         self.tidy_store();
         answer
     }

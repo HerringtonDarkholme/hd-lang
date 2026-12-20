@@ -16,6 +16,7 @@
 //! | 6 | repl outcome | none; entry empty | the module's number, then one outcome byte |
 //! | 7 | repl rebuild input | none; entry empty | the input's text, then its number; builds a whole linked base |
 //! | 8 | hover | the playground's files; the hovered file | its 0-based line, then its UTF-16 character |
+//! | 9 | completion | the playground's files; the edited file | its 0-based line, then its UTF-16 character |
 //!
 //! WAT requests compile as Run. The worker prints those bytes with the
 //! separate `hd_wat` module, loaded only when the WAT view requests it.
@@ -29,7 +30,11 @@
 //!
 //! A hover answers `{"hover":M}`: M is what the name at the position
 //! refers to, as `hd lsp`'s `textDocument/hover` Markdown, or `null` at no
-//! name ([`crate::lsp`]). It builds nothing and has no bytes.
+//! name ([`crate::lsp`]). A completion answers
+//! `{"completion":[{"label":L,"kind":K,"detail":D},...]}`, sorted by
+//! label: K is `local`, `item`, `method`, `field` or `module`, and D, a
+//! field's type, is `null` for the others. Neither builds anything or has
+//! bytes.
 //!
 //! **REPL goals** drive the session's REPL session
 //! ([`Session::repl_start`]), one input per request:
@@ -101,6 +106,9 @@ pub enum Action {
     /// Goal byte 8: what the name at a 0-based line and UTF-16 character
     /// of the entry refers to.
     Hover { line: u32, character: u32 },
+    /// Goal byte 9: the names that may be written at a 0-based line and
+    /// UTF-16 character of the entry.
+    Complete { line: u32, character: u32 },
 }
 
 /// Why a request did not decode.
@@ -146,6 +154,16 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
                 Err(reason) => refused(&reason),
             }
         }
+        Action::Complete { line, character } => {
+            match session.complete(&req.files, &req.entry, (line, character)) {
+                Ok(items) => Response {
+                    status: STATUS_OK,
+                    json: encode_completion(&items),
+                    wasm: Vec::new(),
+                },
+                Err(reason) => refused(&reason),
+            }
+        }
         Action::ReplOutcome { input, outcome } => match session.repl_outcome(input, outcome) {
             Ok(()) => Response {
                 status: STATUS_OK,
@@ -165,6 +183,33 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
 }
 
 /// A request that did not decode or does not fit the session's state.
+/// A completion's items as JSON (the goal 9 answer).
+fn encode_completion(items: &[hd_lsp::types::CompletionItem]) -> String {
+    use hd_lsp::types::CompletionItemKind as K;
+    let mut json = String::from("{\"completion\":[");
+    for (i, item) in items.iter().enumerate() {
+        let kind = match item.kind {
+            Some(K::VARIABLE) => "local",
+            Some(K::METHOD) => "method",
+            Some(K::FIELD) => "field",
+            Some(K::MODULE) => "module",
+            _ => "item",
+        };
+        let detail = item
+            .detail
+            .as_deref()
+            .map_or_else(|| "null".to_owned(), quote);
+        let _ = write!(
+            json,
+            "{}{{\"label\":{},\"kind\":\"{kind}\",\"detail\":{detail}}}",
+            if i == 0 { "" } else { "," },
+            quote(&item.label)
+        );
+    }
+    json.push_str("]}");
+    json
+}
+
 fn refused(reason: &str) -> Response {
     Response {
         status: STATUS_MALFORMED,
@@ -256,6 +301,13 @@ pub fn decode_request(bytes: &[u8]) -> Result<Request, WireError> {
             let character =
                 u32::try_from(r.leb()?).map_err(|_| WireError("number does not fit 32 bits"))?;
             Action::Hover { line, character }
+        }
+        9 => {
+            let line =
+                u32::try_from(r.leb()?).map_err(|_| WireError("number does not fit 32 bits"))?;
+            let character =
+                u32::try_from(r.leb()?).map_err(|_| WireError("number does not fit 32 bits"))?;
+            Action::Complete { line, character }
         }
         6 => {
             let input =
@@ -527,6 +579,26 @@ mod tests {
         let mut cut = at(5, 12);
         cut.pop();
         assert_eq!(respond(&mut session, &cut).status, STATUS_MALFORMED);
+    }
+
+    #[test]
+    fn a_completion_answers_its_items() {
+        let main = include_str!("../tests/all/inputs/lsp_hover.hd");
+        let mut session = Session::new(crate::std_fixture::std().clone());
+        // `area` in `println(area(3)...)`, its first two letters written.
+        let mut bytes = request(&[("src/main.hd", main)], "src/main.hd", 9);
+        leb(&mut bytes, 5);
+        leb(&mut bytes, 14);
+        let r = respond(&mut session, &bytes);
+        assert_eq!(r.status, STATUS_OK);
+        assert!(r.json.starts_with("{\"completion\":["), "{}", r.json);
+        assert!(
+            r.json
+                .contains("{\"label\":\"area\",\"kind\":\"item\",\"detail\":null}"),
+            "{}",
+            r.json
+        );
+        assert!(r.wasm.is_empty());
     }
 
     #[test]

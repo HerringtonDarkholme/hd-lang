@@ -56,3 +56,18 @@ fn a_hover_reads_the_other_files_as_given_not_as_last_hovered() {
         .expect("a hover");
     assert!(shown.contains("Side times side."), "{shown}");
 }
+
+const MEMBER: &str = include_str!("inputs/lsp_member.hd");
+
+#[test]
+fn completion_in_the_playground_offers_a_receivers_members() {
+    let mut s = Session::new(crate::std_fixture::std().clone());
+    let files = vec![("src/main.hd".to_owned(), MEMBER.to_owned())];
+    // After `p.` in `println(p.)`.
+    let items = s.complete(&files, "src/main.hd", (10, 14)).expect("loads");
+    let shown: Vec<(&str, Option<&str>)> = items
+        .iter()
+        .map(|i| (i.label.as_str(), i.detail.as_deref()))
+        .collect();
+    assert_eq!(shown, [("twice", None), ("x", Some("i64"))]);
+}

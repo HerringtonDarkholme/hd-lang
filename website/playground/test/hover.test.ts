@@ -1,6 +1,6 @@
-// The editor's hover through the compiler wasm's hover goal (lsp-host.ts):
-// what a name refers to, as `hd lsp` answers it, from the files the
-// request carries.
+// The editor's hover and completion through the compiler wasm's goals
+// (lsp-host.ts): what a name refers to and what may be written, as
+// `hd lsp` answers them, from the files the request carries.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { COMPILER_WASM } from "../../../host/web-build.ts";
 import { readCompilerStd } from "../../src/std-assets.ts";
 import { instantiateCompiler } from "../src/compiler-host.ts";
 import type { CompilerExports } from "../src/compiler-wire.ts";
-import { hover } from "../src/lsp-host.ts";
+import { answer } from "../src/lsp-host.ts";
 
 let compiler: Promise<CompilerExports>;
 
@@ -40,15 +40,25 @@ const MAIN = [
   "",
 ].join("\n");
 
-const at = (files: Record<string, string>, line: number, character: number) =>
-  hover(compiler, {
-    kind: "hover",
+const ask = async (
+  kind: "hover" | "complete",
+  files: Record<string, string>,
+  line: number,
+  character: number,
+) =>
+  answer(compiler, {
+    kind,
     id: 1,
     project: { files, main: "src/main.hd" },
     file: "src/main.hd",
     line,
     character,
   });
+
+const at = async (files: Record<string, string>, line: number, character: number) => {
+  const got = await ask("hover", files, line, character);
+  return got.kind === "hover" ? got.markdown : undefined;
+};
 
 test("a hover answers a function's signature and doc, and null at no name", async () => {
   assert.equal(
@@ -61,4 +71,15 @@ test("a hover answers a function's signature and doc, and null at no name", asyn
 test("a hover reads the request's text, so an edit is never out of date", async () => {
   const edited = { "src/main.hd": MAIN.replaceAll("area", "surface") };
   assert.match((await at(edited, 5, 12)) ?? "", /fn surface\(side: i64\) -> i64/);
+});
+
+test("a completion answers the names in scope, a declared function among them", async () => {
+  // `area` in `println(area(3)...)`, its first two letters written.
+  const got = await ask("complete", { "src/main.hd": MAIN }, 5, 14);
+  assert.equal(got.kind, "complete");
+  const items = got.kind === "complete" ? got.items : [];
+  assert.deepEqual(
+    items.find((item) => item.label === "area"),
+    { label: "area", kind: "item", detail: null },
+  );
 });

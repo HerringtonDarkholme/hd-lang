@@ -1,8 +1,9 @@
-//! The playground editor's hover (`hd_lsp`, issue #3265): the server
-//! `hd lsp` runs, over the playground's files in memory and the session's
-//! std and store, inside the compiler Wasm the page already loads. The
-//! worker asks through the wire's hover goal ([`crate::wire`]), and the
-//! answer is `textDocument/hover`'s Markdown.
+//! The playground editor's hover and completion (`hd_lsp`, issue #3265):
+//! the server `hd lsp` runs, over the playground's files in memory and the
+//! session's std and store, inside the compiler Wasm the page already
+//! loads. The worker asks through the wire's hover and completion goals
+//! ([`crate::wire`]), which answer what `textDocument/hover` and
+//! `textDocument/completion` do.
 //!
 //! The server is called with typed params, not JSON-RPC text: the wire
 //! already carries the files and the position, and parsing and printing
@@ -19,10 +20,12 @@ use std::str::FromStr as _;
 use hd_cache::MemoryStore;
 use hd_driver::{Host, Packages, StandardLibrary};
 use hd_lsp::types::{
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, HoverContents, HoverParams, Position,
+    CompletionItem, CompletionParams, CompletionResponse, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, HoverContents, HoverParams, PartialResultParams, Position,
     TextDocumentIdentifier, TextDocumentItem, TextDocumentPositionParams, Uri,
+    WorkDoneProgressParams,
 };
-use hd_lsp::{Location, Project, Projects, Server};
+use hd_lsp::{Location, Project, Projects, ResponseError, Server};
 use hd_project::{MemorySources, Root, SourceSet as _};
 
 use crate::{PACKAGE, PIPELINE};
@@ -38,7 +41,7 @@ pub struct Worker {
     /// One file outside the `src` layout, which builds as a single-file
     /// program, as Check builds it.
     single_file: bool,
-    /// The one open document: the last file hovered.
+    /// The one open document: the last file asked about.
     open: Option<Uri>,
 }
 
@@ -59,17 +62,82 @@ impl Worker {
     /// playground's files: `Ok(None)` at no name, `Err` when the project
     /// cannot load.
     ///
-    /// Cost: one analysis, as one `hd lsp` hover's. The hovered file is the
-    /// one open document, with its text from `files`, so no edit is ever
-    /// out of date.
+    /// Cost: one analysis, as one `hd lsp` hover's.
     pub fn hover(
         &mut self,
         std: &StandardLibrary,
         store: &MemoryStore,
         files: &[(String, String)],
         file: &str,
-        (line, character): (u32, u32),
+        at: (u32, u32),
     ) -> Result<Option<String>, String> {
+        let hover = self.ask(std, store, files, file, at, |server, projects, at| {
+            server.hover(
+                projects,
+                &HoverParams {
+                    text_document_position_params: at,
+                    work_done_progress_params: WorkDoneProgressParams::default(),
+                },
+            )
+        })?;
+        Ok(hover.flatten().and_then(|h| match h.contents {
+            HoverContents::Markup(m) => Some(m.value),
+            _ => None,
+        }))
+    }
+
+    /// The names that may be written at a 0-based `line` and UTF-16
+    /// `character` of `file` (`cli.lsp.completion`), sorted by label, with
+    /// `files` as the playground's files; `Err` when the project cannot
+    /// load.
+    ///
+    /// Cost: one analysis, as one `hd lsp` completion's.
+    pub fn complete(
+        &mut self,
+        std: &StandardLibrary,
+        store: &MemoryStore,
+        files: &[(String, String)],
+        file: &str,
+        at: (u32, u32),
+    ) -> Result<Vec<CompletionItem>, String> {
+        let items = self.ask(std, store, files, file, at, |server, projects, at| {
+            server.completion(
+                projects,
+                &CompletionParams {
+                    text_document_position: at,
+                    work_done_progress_params: WorkDoneProgressParams::default(),
+                    partial_result_params: PartialResultParams::default(),
+                    context: None,
+                },
+            )
+        })?;
+        Ok(match items.flatten() {
+            Some(CompletionResponse::Array(items)) => items,
+            Some(CompletionResponse::List(list)) => list.items,
+            None => Vec::new(),
+        })
+    }
+
+    /// Runs `request` at a position of `file`, with `files` as the
+    /// playground's files: `Ok(None)` when `file` is not among them.
+    ///
+    /// The file is the one open document, with its text from `files`, so
+    /// no edit is ever out of date. Opening it again replaces its text; the
+    /// file asked about before closes after, so the project keeps its
+    /// analysis session and what the last analysis decoded.
+    fn ask<R>(
+        &mut self,
+        std: &StandardLibrary,
+        store: &MemoryStore,
+        files: &[(String, String)],
+        file: &str,
+        (line, character): (u32, u32),
+        request: impl FnOnce(
+            &mut Server,
+            &WebProjects<'_>,
+            TextDocumentPositionParams,
+        ) -> Result<R, ResponseError>,
+    ) -> Result<Option<R>, String> {
         self.files = MemorySources::default();
         for (path, text) in files {
             self.files.insert(path, text);
@@ -85,9 +153,6 @@ impl Worker {
             sources: &self.files,
             single_file: self.single_file,
         };
-        // Opening a document again replaces its text. The last file hovered
-        // closes after, so the project keeps its session and what the last
-        // analysis decoded.
         self.server.did_open(
             &projects,
             DidOpenTextDocumentParams {
@@ -104,21 +169,13 @@ impl Worker {
                 text_document: TextDocumentIdentifier { uri: last },
             });
         }
-        let params = HoverParams {
-            text_document_position_params: TextDocumentPositionParams {
-                text_document: TextDocumentIdentifier { uri },
-                position: Position { line, character },
-            },
-            work_done_progress_params: hd_lsp::types::WorkDoneProgressParams::default(),
+        let at = TextDocumentPositionParams {
+            text_document: TextDocumentIdentifier { uri },
+            position: Position { line, character },
         };
-        let hover = self
-            .server
-            .hover(&projects, &params)
-            .map_err(|e| e.message)?;
-        Ok(hover.and_then(|h| match h.contents {
-            HoverContents::Markup(m) => Some(m.value),
-            _ => None,
-        }))
+        request(&mut self.server, &projects, at)
+            .map(Some)
+            .map_err(|e| e.message)
     }
 }
 
