@@ -2,21 +2,21 @@
 
 Status: standard library specification draft.
 
-This chapter defines `std.num.complex`, complex numbers implemented in
-ordinary hd over `std.num.Float`.
+This chapter defines complex numbers in `std.num`. They are implemented
+in ordinary hd over `std.num.Float`.
 
 ## Complex Values
 
 A complex value has a real component and an imaginary component:
 
 ```hd
-use std.num.complex.{Complex, i}
+use std.num.{Complex, i}
 
 fn quarter_turn(value: Complex[f64]) -> Complex[f64]:
     value * 1i
 ```
 
-1. r[std-complex.type] `std.num.complex` declares `pub struct Complex[T < Float]` with public fields `real: T` and `imag: T`.
+1. r[std-complex.type] `std.num` declares `pub struct Complex[T < Float]` with public fields `real: T` and `imag: T`.
 2. r[std-complex.widths] `Complex[f32]` and `Complex[f64]` keep both components at their stated width.
 3. r[std-complex.derive] The derived `Debug` and `Eq` implementations operate componentwise, with the component float's IEEE equality, including NaN inequality.
 
@@ -52,7 +52,7 @@ and `(c, d)` those of the right operand.
 10. r[std-complex.no-conversion] Arithmetic performs no implicit conversion between component widths or from an integer operand. Error: `type-mismatch`.
 
 ```text
-use std.num.complex.Complex
+use std.num.Complex
 
 fn integer_operand(z: Complex[f64]) -> void:
     let _ = 1i32 + z  # error: type-mismatch
@@ -99,13 +99,13 @@ The ratio form makes `(1e200 + 1e200i) / (1e200 + 1e200i)` equal to
 
 ## Imaginary Suffix
 
-1. r[std-complex.suffix] The explicitly imported `std.num.complex.i` is a numeric suffix function `i[N < Num](value: N) -> Complex[f64]` returning `(0.0, f64(value))`.
+1. r[std-complex.suffix] The explicitly imported `std.num.i` is a numeric suffix function `i[N < Num](value: N) -> Complex[f64]` returning `(0.0, f64(value))`.
 2. r[std-complex.suffix.fixed-width] Every imaginary suffix literal has type `Complex[f64]`, regardless of the expected result type.
 3. r[std-complex.suffix.expected-width] Assigning an imaginary suffix literal to `Complex[f32]` is an error. Error: `type-mismatch`.
 4. r[std-complex.suffix.explicit] The suffix is not in the prelude and must be imported to use a literal such as `2i`. Error: `unknown-name`.
 
 ```text
-use std.num.complex.{Complex, i}
+use std.num.{Complex, i}
 
 fn mismatched_suffix() -> void:
     let z: Complex[f32] = 2i  # error: type-mismatch

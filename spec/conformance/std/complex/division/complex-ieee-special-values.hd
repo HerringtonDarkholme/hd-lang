@@ -1,7 +1,7 @@
 # test: zero division and Annex G infinity and NaN recovery at both widths
 use std.num.Float
 use std.format.Debug
-use std.num.complex.Complex
+use std.num.Complex
 use std.testing.{assert, assert_equal}
 
 fn check[T < Float & Debug]() -> void:

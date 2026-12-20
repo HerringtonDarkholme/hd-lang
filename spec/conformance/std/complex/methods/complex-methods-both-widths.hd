@@ -1,7 +1,7 @@
 # test: public components and all complex methods at both widths
 use std.num.Float
 use std.format.Debug
-use std.num.complex.Complex
+use std.num.Complex
 use std.testing.{assert, assert_equal}
 
 fn check[T < Float & Debug]() -> void:

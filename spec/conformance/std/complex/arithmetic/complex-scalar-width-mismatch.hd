@@ -1,5 +1,5 @@
 # test: scalar operands must have the same width as the complex components
-use std.num.complex.Complex
+use std.num.Complex
 
 fn mismatched_width(z: Complex[f32]) -> void:
     let _ = z + 1.0f64 # diagnostic: type-mismatch

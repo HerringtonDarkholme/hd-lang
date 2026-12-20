@@ -1,7 +1,7 @@
 # test: complex and same-Float scalar arithmetic in both operand orders
 use std.num.Float
 use std.format.Debug
-use std.num.complex.Complex
+use std.num.Complex
 use std.testing.assert_equal
 
 fn check[T < Float & Debug]() -> void:
