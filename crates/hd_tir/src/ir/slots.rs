@@ -251,16 +251,19 @@ pub(super) fn place_words(b: &Body, at: u32, mut f: impl FnMut(u32, Loc)) {
 
 /// How many slots of instructions `rows` name each instruction's value,
 /// counting the slots `counts` keeps ([`Word::uses_value`] for every
-/// use). Constants and `NONE` are not counted.
+/// use). Constants and `NONE` are not counted. `visit` sees each slot
+/// walked, so a pass charges its work per slot.
 /// cost: one walk of the rows' slots.
 pub fn use_counts(
     b: &Body,
     rows: impl IntoIterator<Item = usize>,
     counts: impl Fn(Word) -> bool,
+    mut visit: impl FnMut(Word),
 ) -> Vec<u32> {
     let mut uses = vec![0u32; b.len()];
     for i in rows {
         slots(b, i, |_, value, word| {
+            visit(word);
             if counts(word)
                 && let Some(v) = Ref(value).as_inst()
                 && let Some(u) = uses.get_mut(v.0 as usize)

@@ -3352,7 +3352,7 @@ impl dyn InlineEnv + '_ {
         let mut last = [0usize; 64];
         let mut unknown = 0u64;
         let uses = if forwarder {
-            hd_tir::ir::use_counts(copy, 0..n, Word::uses_value)
+            hd_tir::ir::use_counts(copy, 0..n, Word::uses_value, |_| {})
         } else {
             vec![0u32; n]
         };
@@ -3845,7 +3845,7 @@ fn drop_dead_reads(body: &mut Body, words: &[u32]) {
     let n = body.len();
     #[cfg(test)]
     DEAD_WORK.with(|w| w.set(w.get() + n));
-    let mut uses = hd_tir::ir::use_counts(body, 0..n, Word::uses_value);
+    let mut uses = hd_tir::ir::use_counts(body, 0..n, Word::uses_value, |_| {});
     let words: HashSet<u32> = words.iter().copied().collect();
     let pure = |b: &Body, i: usize| match b.tags[i] {
         Tag::Read => {
@@ -4127,12 +4127,15 @@ fn writer_uses(body: &Body) -> Vec<u32> {
 }
 
 fn writer_uses_counted(body: &Body, mut visit: impl FnMut()) -> Vec<u32> {
-    let rows = (0..body.len()).filter(|&i| {
-        visit();
-        !matches!(body.tags[i], Tag::Drop | Tag::LoanEnd)
-    });
+    // One visit per row, and one per slot counted.
+    (0..body.len()).for_each(|_| visit());
+    let rows = (0..body.len()).filter(|&i| !matches!(body.tags[i], Tag::Drop | Tag::LoanEnd));
     let counted = |w| matches!(w, hd_tir::ir::Word::Value(_) | hd_tir::ir::Word::Provider);
-    hd_tir::ir::use_counts(body, rows, counted)
+    hd_tir::ir::use_counts(body, rows, counted, |w| {
+        if counted(w) {
+            visit();
+        }
+    })
 }
 
 /// Only the call reads this evaluated shared address. Replacing it by a
@@ -4929,7 +4932,7 @@ mod tests {
                         .all(|&private| private == Some(super::WriterOrigin::Local(0)))
                 );
             }
-            assert_eq!(visits, super::MAX_ROUNDS * (width * 4 + depth));
+            assert_eq!(visits, super::MAX_ROUNDS * (width * 5 + depth));
         }
     }
 

@@ -128,7 +128,7 @@ pub fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, temp: Symbol) -> Result<bo
         return Ok(turned);
     }
     let topo = Topology::new(b);
-    let uses = use_counts(b, 0..n, Word::uses_value);
+    let uses = use_counts(b, 0..n, Word::uses_value, |_| charge(1));
     // The `Break`s to each block.
     let (from, breaks) = buckets(n, |i| match b.tags[i] {
         Tag::Break => b.label_inst[b.data[i][0] as usize],

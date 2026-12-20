@@ -18,7 +18,7 @@ pub(super) fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, no_drop: &dyn Fn(Ty
     let n = b.len();
     charge(n);
     let topo = Topology::new(b);
-    let uses = use_counts(b, 0..n, Word::uses_value);
+    let uses = use_counts(b, 0..n, Word::uses_value, |_| charge(1));
     let (from, breaks) = buckets(n, |i| {
         charge(1);
         if b.tags[i] == Tag::Break {

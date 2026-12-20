@@ -1557,8 +1557,9 @@ pub fn place_params(
     }
     // A whole read nothing uses passes the reference nowhere: the argument
     // of a call the copy itself copied with this reference in place.
-    work!(copy.len());
-    let uses = crate::ir::use_counts(copy, 0..copy.len(), Word::uses_value);
+    let uses = crate::ir::use_counts(copy, 0..copy.len(), Word::uses_value, |_| {
+        work!(1);
+    });
     for i in 0..copy.len() {
         work!(1);
         let (a, b) = copy.tags[i].operands();

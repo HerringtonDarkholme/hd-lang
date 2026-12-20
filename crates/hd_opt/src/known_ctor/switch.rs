@@ -59,8 +59,7 @@ pub(super) fn to_match(
         return Ok(false);
     }
     let topo = Topology::new(b);
-    charge(n);
-    let uses = hd_tir::ir::use_counts(b, 0..n, hd_tir::ir::Word::uses_value);
+    let uses = hd_tir::ir::use_counts(b, 0..n, hd_tir::ir::Word::uses_value, |_| charge(1));
     // A match's own decision switch is not a `?`.
     let mut decision = vec![false; n];
     for m in (0..n).filter(|&m| b.tags[m] == Tag::Match) {

@@ -998,7 +998,7 @@ fn specialize_swept(
     // A pure condition only its folded decision used goes too, as
     // dead-code elimination would remove it: an inlined trait method's
     // constant body leaves no empty block behind.
-    let uses = use_counts(body, 0..body.len(), counted);
+    let uses = use_counts(body, 0..body.len(), counted, |_| {});
     let mut out = body.clone();
     let empty = index(out.extra.len());
     out.extra.push(0);
@@ -1449,7 +1449,7 @@ fn counted(word: Word) -> bool {
 /// read: one backward sweep, as TIR is topological (operands first), so
 /// a value's last reader is gone before it is reached. O(n + r).
 fn dead_values(out: &mut Body, values: &Values, live: &mut [bool], empty: u32) {
-    let mut uses = use_counts(out, (0..out.len()).filter(|&i| live[i]), counted);
+    let mut uses = use_counts(out, (0..out.len()).filter(|&i| live[i]), counted, |_| {});
     for i in (0..out.len()).rev() {
         let known = values.val[i].is_some_and(|v| matches!(v, Value::Scalar(_)))
             || values.vector(index(i)).is_some();

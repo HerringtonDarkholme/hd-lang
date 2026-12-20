@@ -132,9 +132,8 @@ struct ListIndex {
 
 impl ListIndex {
     fn new(body: &Body, push: DefId) -> Self {
-        let uses = hd_tir::ir::use_counts(body, 0..body.len(), |w| {
-            matches!(w, hd_tir::ir::Word::Value(_))
-        });
+        let values = |w| matches!(w, hd_tir::ir::Word::Value(_));
+        let uses = hd_tir::ir::use_counts(body, 0..body.len(), values, |_| {});
         let mut places = vec![Vec::new(); body.local_ty.len()];
         let mut pushes = hd_base::HashMap::default();
         for x in 0..body.len() {
