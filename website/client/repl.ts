@@ -75,7 +75,11 @@ class DockedRepl {
     panel.append(header);
     this.repl = new ReplPanel(panel, {
       workerUrl,
-      storageKey: "site",
+      // An example runs in isolation. It must not overwrite a saved session.
+      storageKey:
+        new URLSearchParams(location.search).has("example") && isShareHash(location.hash)
+          ? undefined
+          : "site",
       tokenClass,
       reloadHelp: "rebuild the session from its record",
       onBusy: (busy) => {

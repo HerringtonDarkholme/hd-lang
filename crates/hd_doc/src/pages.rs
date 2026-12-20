@@ -450,6 +450,7 @@ fn member(
         &markup::nest_headings(&cx.in_module(&text, module).1, 3),
         &format!("{id}."),
         &mut String::new(),
+        cx.facts,
     );
     if let Some(url) = contract {
         let _ = write!(
@@ -474,7 +475,14 @@ fn member(
     )
 }
 
-fn impl_block(id: &str, head: &str, doc: &str, derived: bool, rows: &str) -> String {
+fn impl_block(
+    id: &str,
+    head: &str,
+    doc: &str,
+    derived: bool,
+    rows: &str,
+    facts: Option<&std::cell::RefCell<crate::data::Shown>>,
+) -> String {
     let docs = if doc.is_empty() {
         String::new()
     } else {
@@ -483,7 +491,8 @@ fn impl_block(id: &str, head: &str, doc: &str, derived: bool, rows: &str) -> Str
             prose(
                 &markup::nest_headings(doc, 2),
                 &format!("{id}."),
-                &mut String::new()
+                &mut String::new(),
+                facts,
             )
         )
     };
@@ -547,6 +556,7 @@ fn inherent(it: &Item, cx: &Cx<'_, '_>, out: &mut Members) {
             &docs,
             false,
             &body,
+            cx.facts,
         ));
         count += block.len();
     }
@@ -644,7 +654,7 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
                 )
             },
         );
-        rows.push_str(&impl_block(&id, &head, &doc, h.derived, &body));
+        rows.push_str(&impl_block(&id, &head, &doc, h.derived, &body, cx.facts));
         count += bindings + methods.len();
     }
     if !rows.is_empty() {
@@ -739,7 +749,7 @@ pub(super) fn item(
         with_examples(&it.section.doc)
     };
     let doc = cx.both(&text).1;
-    let docs = prose(&markup::nest_headings(&doc, 1), "", &mut rail);
+    let docs = prose(&markup::nest_headings(&doc, 1), "", &mut rail, cx.facts);
     if !rail.contains("href=\"#doc-") && it.members.is_empty() && heads.is_empty() {
         rail.clear();
     }

@@ -1734,6 +1734,23 @@ impl<'a> Lookup<'a> {
         self.interface_item(d)
     }
 
+    /// The lifecycle marks of `d`: an item's own and its members', or a
+    /// module's line when `d` is a module's path. Cost: an item lookup;
+    /// a module scans each interface's few module marks.
+    pub fn marks_of(&self, d: DefId) -> impl Iterator<Item = &'a Mark> + '_ {
+        let item = self.item(d).map_or(&[][..], |i| i.marks.as_slice());
+        let modules = item.is_empty().then(|| {
+            self.ifaces.iter().flat_map(move |f| {
+                f.items
+                    .module_marks()
+                    .iter()
+                    .filter(move |(m, _)| *m == d)
+                    .map(|(_, mark)| mark)
+            })
+        });
+        item.iter().chain(modules.into_iter().flatten())
+    }
+
     /// An interface item only, preserving first-interface recovery order.
     #[must_use]
     pub fn interface_item(&self, d: DefId) -> Option<&'a Item> {
@@ -2841,8 +2858,9 @@ pub fn encode_items<'a>(
     names: &Names<'_>,
     items: impl IntoIterator<Item = &'a Item>,
     exports: &[Export],
+    module_marks: &[(DefId, Mark)],
 ) -> StageResult<Vec<u8>> {
-    encode_records(names, items, exports.iter().collect())
+    encode_records(names, items, exports.iter().collect(), module_marks)
 }
 
 // Like rustc_metadata's encoder, write records from borrowed declarations.
@@ -2852,6 +2870,7 @@ fn encode_records<'a>(
     names: &Names<'_>,
     items: impl IntoIterator<Item = &'a Item>,
     mut ex: Vec<&Export>,
+    module_marks: &[(DefId, Mark)],
 ) -> StageResult<Vec<u8>> {
     let mut t = TableWriter::new(names.pool, names.paths, names.syms);
     // The records, each at an offset the index names, so one decodes alone.
@@ -2882,6 +2901,12 @@ fn encode_records<'a>(
         w.u32(t.sym(e.name));
         w.u32(t.def(e.def));
         w.u8(e.kind as u8);
+    }
+    w.len_of(module_marks);
+    for (module, mark) in module_marks {
+        w.u32(t.def(*module));
+        w.u8(u8::from(mark.kind == MarkKind::Experimental));
+        w.u32(mark.message.map_or(u32::MAX, |s| t.sym(s)));
     }
     let mut out = Writer::default();
     t.write(&mut out);
@@ -3051,6 +3076,23 @@ pub fn decode_lazy_in(
             kind,
         });
     }
+    let mut module_marks = Vec::new();
+    for _ in 0..r.count() {
+        let module = t.def(r.u32())?;
+        let kind = match r.u8() {
+            0 => MarkKind::Deprecated,
+            1 => MarkKind::Experimental,
+            _ => return None,
+        };
+        let i = r.u32();
+        let message = if i == u32::MAX { None } else { Some(t.sym(i)?) };
+        let mark = Mark {
+            member: Vec::new(),
+            kind,
+            message,
+        };
+        module_marks.push((module, mark));
+    }
     if !r.ok() {
         return None;
     }
@@ -3064,6 +3106,7 @@ pub fn decode_lazy_in(
     let mut items = Items::with_source(defs, tags, source);
     items.configured = configured;
     items.literal_defaults = literal_defaults;
+    items.module_marks = module_marks;
     Some((items, exports))
 }
 
@@ -3090,6 +3133,9 @@ pub struct Items {
     configured: Vec<u32>,
     /// The positions of the `@literal_default` implementations, likewise.
     literal_defaults: Vec<u32>,
+    /// The lifecycle lines of the unit's modules, by module path
+    /// (`annot.lifecycle.module`).
+    module_marks: Vec<(DefId, Mark)>,
     slots: Vec<std::sync::OnceLock<Option<Item>>>,
     source: Option<Source>,
     decoded: std::sync::atomic::AtomicUsize,
@@ -3119,6 +3165,7 @@ impl Items {
             tags,
             configured,
             literal_defaults,
+            module_marks: Vec::new(),
             slots,
             source: None,
             decoded: std::sync::atomic::AtomicUsize::new(0),
@@ -3132,6 +3179,7 @@ impl Items {
             tags,
             configured: Vec::new(),
             literal_defaults: Vec::new(),
+            module_marks: Vec::new(),
             slots,
             source,
             decoded: std::sync::atomic::AtomicUsize::new(0),
@@ -3141,6 +3189,18 @@ impl Items {
     #[must_use]
     pub fn len(&self) -> usize {
         self.defs.len()
+    }
+
+    /// The lifecycle lines of the unit's modules, each under its module's
+    /// path as a `DefId`.
+    #[must_use]
+    pub fn module_marks(&self) -> &[(DefId, Mark)] {
+        &self.module_marks
+    }
+
+    /// Sets [`Self::module_marks`] of items built in this run.
+    pub fn set_module_marks(&mut self, marks: Vec<(DefId, Mark)>) {
+        self.module_marks = marks;
     }
 
     /// Out of line, so its coverage counters are this crate's: a copy
@@ -3324,7 +3384,7 @@ pub fn transitive_hash<'a>(
     }
     let reexports = exports.iter().filter(|e| !own.contains(&e.def)).collect();
     let mut k = StableHasher::new("iface-transitive");
-    k.bytes(&encode_records(names, reached, reexports)?);
+    k.bytes(&encode_records(names, reached, reexports, &[])?);
     k.bytes(&encode_module_uses(module_uses));
     Ok(k.finish())
 }
@@ -4596,7 +4656,7 @@ mod tests {
                 )
             })
             .collect();
-        let blob = encode_items(&names, &items, &[]).unwrap();
+        let blob = encode_items(&names, &items, &[], &[]).unwrap();
         let (lazy, _) = decode_lazy(&names, std::sync::Arc::from(blob)).unwrap();
         let iface = indexed_unit("app", lazy);
         let index = super::IfaceIndex::default();
@@ -4642,12 +4702,12 @@ mod tests {
             true,
             ItemData::Struct(vec![], TypeAttrs::default()),
         );
-        let plain = encode_items(&names, &[item.clone()], &[]).expect("semantic blob");
+        let plain = encode_items(&names, &[item.clone()], &[], &[]).expect("semantic blob");
         item.docs = vec![
             (vec![], "Type docs.".into()),
             (vec!["field".into()], "Field docs.".into()),
         ];
-        let blob = encode_items(&names, &[item.clone()], &[]).expect("semantic blob");
+        let blob = encode_items(&names, &[item.clone()], &[], &[]).expect("semantic blob");
         assert_eq!(blob, plain, "docs never alter API or coherence hashes");
         let docs = super::encode_docs(&[item.clone()]);
         let (mut lazy, _) = decode_lazy(&names, std::sync::Arc::from(blob)).expect("decode");
@@ -4701,7 +4761,7 @@ mod tests {
                 false,
                 data,
             );
-            let blob = encode_items(&names, std::slice::from_ref(&item), &[])
+            let blob = encode_items(&names, std::slice::from_ref(&item), &[], &[])
                 .expect("encode implementation");
             if let Some(previous) = encoded_len {
                 assert_eq!(blob.len(), previous);
@@ -4764,7 +4824,16 @@ mod tests {
             def: f,
             kind: HeadKind::Fn,
         }];
-        let blob = encode_items(&n, &items, &exports).expect("encode");
+        let geo = super::DefId::from_raw(n.module("app.geo").raw());
+        let marks = [(
+            geo,
+            super::Mark {
+                member: Vec::new(),
+                kind: super::MarkKind::Deprecated,
+                message: Some(syms.intern("use app.map")),
+            },
+        )];
+        let blob = encode_items(&n, &items, &exports, &marks).expect("encode");
         let (pool2, paths2, syms2) = (
             InternPool::new(),
             PathTable::new(),
@@ -4799,7 +4868,16 @@ mod tests {
         );
         assert_eq!(back[0].intrinsic().map(|k| n2.text(k)), Some("first"));
         assert!(sig.generics[0].anonymous);
-        assert_eq!(encode_items(&n2, &back, &ex).expect("again"), blob);
+        // A module's lifecycle line comes back under the module's path.
+        let (lazy, _) = decode_lazy(&n2, std::sync::Arc::from(blob.as_slice())).expect("lazy");
+        let [(module, mark)] = lazy.module_marks() else {
+            panic!("one module mark");
+        };
+        assert_eq!(module.raw(), n2.module("app.geo").raw());
+        assert_eq!(mark.kind, super::MarkKind::Deprecated);
+        assert_eq!(mark.message.map(|m| n2.text(m)), Some("use app.map"));
+        let marks = lazy.module_marks().to_vec();
+        assert_eq!(encode_items(&n2, &back, &ex, &marks).expect("again"), blob);
         // The parameter names come with the index, before any record.
         assert_eq!(n2.param_name(back[0].def, 0), "T");
     }
@@ -4829,7 +4907,7 @@ mod tests {
                 lifetimes: vec![1],
             },
         );
-        let blob = encode_items(&names, &[item], &[]).expect("encode");
+        let blob = encode_items(&names, &[item], &[], &[]).expect("encode");
 
         let (pool, paths, syms) = (
             InternPool::new(),
@@ -4885,7 +4963,7 @@ mod tests {
                 )
             })
             .collect();
-        let blob = encode_items(&n, &items, &[]).expect("encode");
+        let blob = encode_items(&n, &items, &[], &[]).expect("encode");
         let (items2, _) = decode_lazy(&n, std::sync::Arc::from(blob.as_slice())).expect("decode");
         assert_eq!(items2.len(), 10);
         assert_eq!(items2.decoded(), 0, "the index reads no record");

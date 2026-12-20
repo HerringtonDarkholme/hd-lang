@@ -10,6 +10,7 @@
 mod data;
 mod entry;
 mod exports;
+mod facts;
 #[macro_use]
 mod template;
 mod impls;
@@ -31,6 +32,7 @@ use impls::ImplHead;
 use items::{Item, Section};
 use links::{Links, Site};
 
+pub use facts::{ExampleFacts, Examples, Fact, Spot};
 pub use hd_resolve::Named;
 pub use links::BrokenLink;
 
@@ -103,6 +105,9 @@ pub struct Package<'a> {
     /// The same view of std's modules, whose includes are std's own
     /// (`cli.doc.include.std`).
     pub std_documentation: Option<&'a dyn Fn(&str) -> String>,
+    /// What checking the examples established, for the data files
+    /// (#3318); `None` leaves the examples without facts.
+    pub examples: Option<&'a Examples>,
 }
 
 /// One output file, by its path below the output directory.
@@ -594,7 +599,12 @@ fn module_page(
     let (md, html) = cx.both(&with_examples(&module_doc));
     page.text(&md);
     page.intro = pages::marks::under_summary(
-        &markup::prose(&markup::nest_headings(&html, 1), "", &mut page.outline),
+        &markup::prose(
+            &markup::nest_headings(&html, 1),
+            "",
+            &mut page.outline,
+            cx.facts,
+        ),
         &pages::marks::notices(&module_marks, &full, &cx),
     );
     page.marks = module_marks;
@@ -968,6 +978,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
             &markup::nest_headings(&with_examples(&doc), 1),
             "",
             &mut String::new(),
+            None,
         );
     }
     index.links_md(&entries);
@@ -1022,7 +1033,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
         })
         .collect();
     if let Some(l) = links {
-        files.extend(data::files(shown.into_inner(), l));
+        files.extend(data::files(shown.into_inner(), l, p.examples));
     }
     Rendered {
         files,

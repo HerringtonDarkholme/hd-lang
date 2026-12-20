@@ -138,7 +138,7 @@ fn lazy_index_and_configured_iteration_decode_only_requested_records() -> Result
     let run = Run::new();
     let names = run.names();
     let wanted = run.items();
-    let bytes = encode_items(&names, &wanted, &[]).map_err(|_| "encode")?;
+    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
     let (items, exports) = decode_lazy(&names, Arc::from(bytes)).ok_or("lazy index")?;
     assert!(!is_empty(&items));
     assert_eq!(items.len(), 2);
@@ -164,7 +164,7 @@ fn empty_interface_and_eager_items_have_consistent_empty_indexes() -> Result<(),
     let is_empty = std::hint::black_box(Items::is_empty as fn(&Items) -> bool);
     let run = Run::new();
     let names = run.names();
-    let bytes = encode_items(&names, &[], &[]).map_err(|_| "encode")?;
+    let bytes = encode_items(&names, &[], &[], &[]).map_err(|_| "encode")?;
     let (items, exports) = decode_lazy(&names, Arc::from(bytes)).ok_or("empty interface")?;
     assert!(is_empty(&items));
     assert_eq!(items.len(), 0);
@@ -183,7 +183,7 @@ fn docs_refresh_updates_already_decoded_and_still_lazy_records() -> Result<(), &
     let run = Run::new();
     let names = run.names();
     let mut wanted = run.items();
-    let bytes = encode_items(&names, &wanted, &[]).map_err(|_| "encode")?;
+    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
     let (mut items, _) = decode_lazy(&names, Arc::from(bytes.clone())).ok_or("decode")?;
     assert_eq!(items.get(0), Some(&wanted[0]));
     assert_eq!(items.decoded(), 1);
@@ -203,7 +203,7 @@ fn docs_refresh_updates_already_decoded_and_still_lazy_records() -> Result<(), &
     assert_eq!(items.get(1), Some(&wanted[1]));
     assert_eq!(items.decoded(), 2);
     assert_eq!(
-        encode_items(&names, &wanted, &[]).map_err(|_| "encode docs")?,
+        encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode docs")?,
         bytes
     );
     Ok(())
@@ -217,7 +217,7 @@ fn rejected_docs_leave_all_existing_docs_unchanged() -> Result<(), &'static str>
     for item in &mut wanted {
         item.docs = vec![(Vec::new(), "original".into())];
     }
-    let bytes = encode_items(&names, &wanted, &[]).map_err(|_| "encode")?;
+    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
     let (mut items, _) = decode_lazy(&names, Arc::from(bytes)).ok_or("decode")?;
     let docs = encode_docs(&wanted);
     items.attach_docs(&docs).ok_or("original docs")?;
@@ -239,7 +239,7 @@ fn interface_range_owns_the_blob_without_reading_surrounding_bytes() -> Result<(
     let run = Run::new();
     let names = run.names();
     let wanted = run.items();
-    let bytes = encode_items(&names, &wanted, &[]).map_err(|_| "encode")?;
+    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
     let mut packed = vec![0xff; 17];
     packed.extend_from_slice(&bytes);
     packed.extend_from_slice(&[0xff; 13]);
@@ -258,7 +258,7 @@ fn every_truncated_item_blob_is_a_cache_miss() -> Result<(), &'static str> {
     let run = Run::new();
     let names = run.names();
     let wanted = run.items();
-    let bytes = encode_items(&names, &wanted, &[]).map_err(|_| "encode")?;
+    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
     assert_eq!(decode_items(&names, &bytes), Some((wanted, Vec::new())));
     for end in 0..bytes.len() {
         assert!(
@@ -285,7 +285,7 @@ fn builtin_records_round_trip_and_unknown_item_tags_are_memoized_cache_misses() 
     assert!(builtin.type_attrs().is_none());
     assert!(builtin.must_use().is_none());
     assert_eq!(builtin.type_decl(), hd_types::sealed::TypeDecl::Builtin);
-    let mut bytes = encode_items(&names, &[builtin.clone()], &[]).expect("encode builtin");
+    let mut bytes = encode_items(&names, &[builtin.clone()], &[], &[]).expect("encode builtin");
     assert_eq!(
         decode_items(&names, &bytes),
         Some((vec![builtin.clone()], vec![]))
@@ -294,11 +294,11 @@ fn builtin_records_round_trip_and_unknown_item_tags_are_memoized_cache_misses() 
     assert_eq!(good.get(0), Some(&builtin));
 
     // put_item's builtin discriminator is followed only by its empty
-    // attribute flags and the empty export count. Check that boundary
-    // explicitly before corrupting its kind byte.
-    let tag = bytes.len() - size_of::<u32>() - 2;
+    // attribute flags, the empty export count and the empty module-mark
+    // count. Check that boundary explicitly before corrupting its kind byte.
+    let tag = bytes.len() - 2 * size_of::<u32>() - 2;
     assert_eq!(bytes[tag], 9);
-    assert_eq!(&bytes[tag + 1..], &[0; 1 + size_of::<u32>()]);
+    assert_eq!(&bytes[tag + 1..], &[0; 1 + 2 * size_of::<u32>()]);
     bytes[tag] = u8::MAX;
     assert!(decode_items(&names, &bytes).is_none());
     let (bad, _) =
@@ -324,7 +324,8 @@ fn must_use_builtin_round_trips() {
         suspend.must_use(),
         Some(hd_resolve::MustUse { message: None })
     );
-    let bytes = encode_items(&names, std::slice::from_ref(&suspend), &[]).expect("encode builtin");
+    let bytes =
+        encode_items(&names, std::slice::from_ref(&suspend), &[], &[]).expect("encode builtin");
     assert_eq!(decode_items(&names, &bytes), Some((vec![suspend], vec![])));
 }
 
@@ -339,7 +340,7 @@ fn damaged_exports_are_cache_misses() -> Result<(), &'static str> {
         def: wanted[0].def,
         kind: hd_resolve::iface::HeadKind::Struct,
     }];
-    let bytes = encode_items(&names, &wanted, &exports).map_err(|_| "encode")?;
+    let bytes = encode_items(&names, &wanted, &exports, &[]).map_err(|_| "encode")?;
     assert_eq!(
         decode_items(&names, &bytes),
         Some((wanted, exports.to_vec()))
@@ -366,7 +367,7 @@ fn result_paths_survive_eager_and_lazy_interfaces_in_a_fresh_session() {
     let source = include_str!("inputs/result_paths.hd");
     let writer = Run::new();
     let (items, exports) = super::const_generics::resolve_in(writer.names(), source);
-    let bytes = encode_items(&writer.names(), &items, &exports).expect("encode result paths");
+    let bytes = encode_items(&writer.names(), &items, &exports, &[]).expect("encode result paths");
 
     let reader = Run::new();
     reader.paths.item("other", "before", "Earlier");
@@ -422,7 +423,7 @@ fn generic_and_impl_metadata_survive_interface_roundtrip() -> Result<(), &'stati
     let names = run.names();
     let text = include_str!("inputs/generic_item_metadata.hd");
     let (items, exports) = super::const_generics::resolve_in(names, text);
-    let bytes = encode_items(&names, &items, &exports).map_err(|_| "encode resolved items")?;
+    let bytes = encode_items(&names, &items, &exports, &[]).map_err(|_| "encode resolved items")?;
     let (decoded, decoded_exports) = decode_items(&names, &bytes).ok_or("decode resolved items")?;
     assert_eq!(decoded_exports, exports);
     for view in [&items, &decoded] {
@@ -514,7 +515,7 @@ fn builtin_operations_survive_eager_and_lazy_interfaces() -> Result<(), &'static
             assert_eq!(items[1].builtin_reads(&run.pool), None);
             items[1].call_mut().ok_or("function attributes")?.builtin = Some(op);
             let bytes =
-                encode_items(&names, &items, &[]).map_err(|_| "encode intrinsic operation")?;
+                encode_items(&names, &items, &[], &[]).map_err(|_| "encode intrinsic operation")?;
             let (decoded, _) = decode_items(&fresh.names(), &bytes).ok_or("decode operation")?;
             let (lazy, _) =
                 decode_lazy(&fresh.names(), Arc::from(bytes)).ok_or("lazy operation")?;

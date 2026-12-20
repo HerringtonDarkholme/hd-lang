@@ -47,7 +47,8 @@ impl<'a> Ck<'a, '_> {
     /// A use of the own field `name` of `t`: an error when the field is
     /// not visible here (`names.field-lookup.private`,
     /// `data.vis.private-fields`). An embedded field is always public
-    /// (`data.vis.embedded-public`).
+    /// (`data.vis.embedded-public`). It records the use for the
+    /// `deprecated` lint (`cli.lint.deprecated`).
     pub(crate) fn check_field_visible(&mut self, t: Ty, name: &str, n: NodeRef<'_>) {
         let Some((def, fields)) = self.data_decl(t) else {
             return;
@@ -57,6 +58,7 @@ impl<'a> Ck<'a, '_> {
             return;
         };
         let f = &fields[i as usize];
+        self.note_member_use(t, &[name], n);
         if self.member_visible(def, f.public || f.embedded) {
             return;
         }

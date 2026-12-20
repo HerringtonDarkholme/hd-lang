@@ -335,6 +335,34 @@ inputs live. A file without `main` runs as a script, as `hd FILE` does
 ([`module.init.script`](../../spec/lang/10-modules.md#r-module.init.script)).
 The JS host's session keeps one module per input.
 
+### Documentation examples and browser capabilities
+
+`hd doc` records the unmarked source in the page data, including hidden
+imports and supporting declarations. A checked doc test also supplies its
+inferred host requirements and a REPL input. The input imports the test
+assertions and gives the body a local scope, so its borrows stay local.
+`Copy code` takes the visible lines. `Copy with imports` takes the complete
+example, even when the imports are hidden.
+
+The site offers Run in REPL only with its own compiler and standard
+library. Before showing the action, a separate compiler worker builds
+the input in a fresh, package-free browser session without running it.
+This checks target restrictions and dependencies. Both the checked row
+and the linked module's host imports must fit the following grant.
+
+| Requirement | Browser REPL contract |
+| --- | --- |
+| No host capabilities | Eligible when the input links |
+| `Console`, `Clock`, `Random`, `Args` | Output, timers, randomness, and empty arguments with an empty program name |
+| `Http` | The browser host restricts requests to the site's origin. Imports alone cannot prove the destination, so the action stays hidden |
+| File access, processes, sockets, input, worker services, test services and other capabilities | Outside the example grant |
+| Unknown requirements, failed checks or missing metadata | Copy only |
+
+The runtime imports `hd:rt` and `hd:prim` are compiler support. Every other
+import must name an allowed host capability. The action uses the site's
+input-only share link and an isolated session, leaving the reader's saved
+session intact. The browser host still enforces its own grants.
+
 ## 9. Performance
 
 A one-line input in a warm CLI session targets 30 ms or less: checking

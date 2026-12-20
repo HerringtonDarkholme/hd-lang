@@ -230,7 +230,7 @@ fn blobs_decode_to_equal_interfaces() {
             let (items, exports) = decode_items(n, blob).expect("decode");
             let (items2, exports2) = decode_items(n, blob).expect("decode twice");
             assert_eq!((&items, &exports), (&items2, &exports2), "{unit}");
-            encode_items(n, &items, &exports).expect("encode")
+            encode_items(n, &items, &exports, &[]).expect("encode")
         });
         assert_eq!(
             &again[..],
@@ -239,7 +239,7 @@ fn blobs_decode_to_equal_interfaces() {
         );
         let third = fresh(|n| {
             let (items, exports) = decode_items(n, &again).expect("decode");
-            encode_items(n, &items, &exports).expect("encode")
+            encode_items(n, &items, &exports, &[]).expect("encode")
         });
         assert_eq!(third, again, "{unit}");
     }

@@ -83,6 +83,16 @@ impl Cache {
         self.documentation(text)
     }
 
+    /// [`Self::expand`] below the cache's own root: std's sources, whose
+    /// doc tests read their includes at the source level. `None` when
+    /// the cache has no root or an include does not read.
+    pub(crate) fn expand_at_root(&mut self, file: &str, text: &str) -> Option<Arc<Expanded>> {
+        let Some(Ok(root)) = self.root.clone() else {
+            return None;
+        };
+        self.expand(&root, file, text).ok()
+    }
+
     pub(crate) fn original(&self, file: &str) -> Option<Arc<str>> {
         self.files
             .get(Path::new(file))?

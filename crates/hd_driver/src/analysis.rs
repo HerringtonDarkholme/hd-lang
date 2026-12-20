@@ -11,7 +11,7 @@ use hd_check::comparison::SourceFacts;
 use hd_diag::{Code, DiagBuf};
 use hd_project::MainSite;
 use hd_resolve::Src;
-use hd_resolve::facts::DeclView;
+use hd_resolve::facts::{DeclView, WrittenUse};
 
 use crate::{Lines, Reader, Run, Writer, diag_rows, u32_of};
 
@@ -62,6 +62,9 @@ pub struct Module<'v> {
     /// names and decorators the derivation lints read, when the consumer
     /// asked for them.
     pub decls: Option<DeclView<'v>>,
+    /// The declarations and members the module's headers name, with
+    /// [`Self::decls`]; its bodies' are in [`Self::facts`].
+    pub uses: &'v [WrittenUse],
     pub main_site: Option<MainSite>,
 }
 
@@ -128,6 +131,13 @@ impl Run<'_> {
         self.lint_on(m, Requests::CHECKED).is_some()
     }
 
+    /// Whether root module `m`'s lowering records the names its headers
+    /// write, for the lint that reads them with the module's declarations.
+    pub(crate) fn lint_reads_uses(&self, m: usize) -> bool {
+        self.lint_on(m, Requests::DERIVATIONS.union(Requests::CHECKED))
+            .is_some()
+    }
+
     /// Whether the module hook runs on root module `m`.
     pub(crate) fn lint_runs(&self, m: usize) -> bool {
         self.lint_on(m, Requests::NONE)
@@ -159,7 +169,13 @@ impl Run<'_> {
     }
 
     /// Runs the module hook on root module `m`, checked without errors.
-    pub(crate) fn lint_module(&self, m: usize, cx: &BodyCx<'_>, blocks: &[NodeIdx]) {
+    pub(crate) fn lint_module(
+        &self,
+        m: usize,
+        cx: &BodyCx<'_>,
+        blocks: &[NodeIdx],
+        uses: &[WrittenUse],
+    ) {
         let Some(lint) = self.lint.as_ref().filter(|_| self.lint_runs(m)) else {
             return;
         };
@@ -175,6 +191,7 @@ impl Run<'_> {
                     let unit = self.table.modules[m].unit;
                     DeclView::new(cx.names, unit, cx.scope, cx.lookup, blocks)
                 }),
+                uses: if derives { uses } else { &[] },
                 main_site: self.main_site(m),
             },
             &mut findings,

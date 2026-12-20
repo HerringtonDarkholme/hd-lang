@@ -9,7 +9,7 @@ use hd_base::{HashMap, HashSet};
 use hd_types::ANON_SUM;
 use hd_types::AdtId;
 
-use hd_base::{DefId, InferVar, StageResult, Symbol};
+use hd_base::{DefId, InferVar, StageResult, Symbol, TokenIdx};
 use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_resolve::{FnSig, HeadKind, Item, ItemData, Src};
@@ -978,6 +978,7 @@ impl Ck<'_, '_> {
         want: Option<Ty>,
         n: NodeRef<'_>,
     ) -> StageResult<(Ref, Ty)> {
+        self.note_use(def, &[], n);
         if let Some(item) = self.cx.lookup.item(def) {
             if let ItemData::Fn(sig, _) = &item.data {
                 let sig = sig.clone();
@@ -1049,6 +1050,7 @@ impl Ck<'_, '_> {
             }
             return Ok((v, t));
         };
+        self.note_use(def, &[], inner);
         if let Some(ItemData::Fn(sig, _)) = self.cx.lookup.item(def).map(|i| &i.data) {
             let sig = sig.clone();
             return self.item_value(def, &sig, &explicit, want, n);
@@ -1579,6 +1581,7 @@ impl Ck<'_, '_> {
                 if let Some(Named::Item(def)) = self.scope_name(&text)
                     && let Some(item) = self.cx.lookup.item(def)
                 {
+                    self.note_use(def, &[], callee);
                     return self.call_item(item, &[], args, n, bang, want);
                 }
                 if self.is_poison_name(&text) {
@@ -1658,6 +1661,7 @@ impl Ck<'_, '_> {
                                 | ItemData::Alias { .. }
                         ) =>
                     {
+                        self.note_use(item.def, &[], inner);
                         self.call_item(item, &explicit, args, n, bang, want)
                     }
                     _ if matches!(inner.kind(), SyntaxKind::FieldExpr | SyntaxKind::PathExpr) => {
@@ -4488,6 +4492,17 @@ impl Ck<'_, '_> {
         // A call of a known item reaches its body: a method call, inherent
         // or associated, reads what that body reads
         // (`names.init.transitive`, `names.exec.methods`).
+        // A call written by its callee's name uses the callee; an
+        // operator's or a desugared call names none.
+        if matches!(
+            n.kind(),
+            SyntaxKind::CallExpr | SyntaxKind::TrailingCallExpr
+        ) {
+            match c {
+                Callee::Item { def, .. } => self.note_use(*def, &[], n),
+                Callee::TraitMethod { method, .. } => self.note_use(*method, &[], n),
+            }
+        }
         if let Callee::Item { def, .. } = c {
             self.note_call(*def);
             if self.step_depth > 0 && self.cx.source_facts.is_some() && self.starts_step(*def) {
@@ -4885,6 +4900,7 @@ impl Ck<'_, '_> {
                 self.declaration_value(def, name, want, n).map(Some)
             }
             Some(Named::Item(def)) if self.is_enum_head(def) => {
+                self.note_use(def, &[], base);
                 let t = self.ctor(def, &[], n);
                 // An alias of an enum names its variants as the enum does,
                 // an unknown one included; an alias of any other type has
@@ -4916,6 +4932,9 @@ impl Ck<'_, '_> {
     ) -> Option<(Ref, Ty)> {
         let pool = self.pool();
         let (index, fields) = self.variant_fields(t, name)?;
+        if !fields.is_empty() {
+            self.note_member_use(t, &[name], n);
+        }
         match fields.len() {
             0 => return None,
             1 => {}
@@ -4990,6 +5009,7 @@ impl Ck<'_, '_> {
             }
             return Ok((Ref(NONE), Ty::POISON));
         };
+        self.note_member_use(t, &[name], n);
         let names = self.variant_field_names(t, name);
         let params: Vec<_> = names
             .iter()
@@ -5006,6 +5026,19 @@ impl Ck<'_, '_> {
         )?;
         if refs.len() != fields.len() {
             return Ok((Ref(NONE), Ty::POISON));
+        }
+        // A payload field written by its label, `label: value`.
+        for (label, value) in &args.named {
+            let src = &self.cx.src;
+            let token = src
+                .first(*value)
+                .raw()
+                .checked_sub(2)
+                .map(TokenIdx::from_raw);
+            if let Some(token) = token.filter(|&t| src.text(t) == label) {
+                let span = src.token_span(token);
+                self.note_member_at(t, &[name, label], span);
+            }
         }
         self.check_construct_bounds(t, n)?;
         let rec = self.b.refs_record(&refs);
@@ -5093,6 +5126,9 @@ impl Ck<'_, '_> {
                 }
                 self.scope_name(&text)
             };
+            if let Some(Named::Item(def)) = named {
+                self.note_use(def, &[], bnode);
+            }
             match named {
                 Some(Named::Poison) => return Ok(self.poison_value(n)),
                 Some(Named::Missing) => return Ok((Ref(NONE), Ty::POISON)),
@@ -5104,6 +5140,7 @@ impl Ck<'_, '_> {
                         self.missing_export(m, &name, callee);
                         return Ok((Ref(NONE), Ty::POISON));
                     };
+                    self.note_use(item.def, &[], callee);
                     return self.call_item(item, &explicit, args, n, bang, want);
                 }
                 Some(Named::Item(def)) => match self.kind_of_item(def) {

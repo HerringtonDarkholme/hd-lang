@@ -13,6 +13,7 @@
 // modules in this worker too. A hover or completion goes to lsp-host.ts,
 // the language server in the same compiler wasm.
 
+import { compileRequest, encodeReplStart, encodeReplInput, STATUS } from "./compiler-wire.ts";
 import type { Project } from "./project.ts";
 import type { RunMode, RunResult, WatResult } from "./runner.ts";
 import {
@@ -26,6 +27,7 @@ import { createReplHost, type ReplMessage, type ReplRequest } from "./repl-host.
 import { createRustRunner, type CompiledRun } from "./rust-runner.ts";
 
 export type WorkerRequest =
+  | { readonly kind: "example"; readonly id: number; readonly input: string }
   | {
       readonly kind: "project";
       readonly id: number;
@@ -39,6 +41,7 @@ export type WorkerRequest =
   | ReplRequest;
 
 export type WorkerMessage =
+  | { readonly kind: "example"; readonly id: number; readonly capabilities?: string[] }
   | { readonly kind: "ready" }
   | {
       readonly kind: "stdout";
@@ -81,7 +84,31 @@ const repl = createReplHost(rust.compiler, (message, transfer) =>
 );
 
 scope.onmessage = async ({ data: request }) => {
-  if (request.kind.startsWith("repl-")) {
+  if (request.kind === "example") {
+    // The docs own a separate worker. Never instantiate or execute user code.
+    const { id, input } = request;
+    try {
+      const compiler = await rust.compiler;
+      const start = compileRequest(compiler, encodeReplStart({}));
+      if (start.status === STATUS.ok) {
+        const built = compileRequest(compiler, encodeReplInput(input));
+        if (built.status === STATUS.ok && built.wasm.length) {
+          const imports = WebAssembly.Module.imports(
+            new WebAssembly.Module(built.wasm as Uint8Array<ArrayBuffer>),
+          );
+          const capabilities = imports
+            .map((item) => item.module)
+            .filter((name) => name !== "hd:rt" && name !== "hd:prim")
+            .map((name) => (name.startsWith("hd:") ? name.slice(3) : ""));
+          scope.postMessage({ kind: "example", id, capabilities });
+          return;
+        }
+      }
+    } catch {
+      // A failed compile or unreadable import list leaves Copy available.
+    }
+    scope.postMessage({ kind: "example", id });
+  } else if (request.kind.startsWith("repl-")) {
     await repl.handle(request as ReplRequest);
   } else if (request.kind === "project") {
     const { id, mode, project } = request;

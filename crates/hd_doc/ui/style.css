@@ -294,6 +294,7 @@ pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 /* Show all code (S7): only supplemental source hides behind it. */
 .example:not(:has(> .allcode input:checked)) .omitted { display: none; }
 .allcode, .copy-full { display: inline-flex; gap: 5px; align-items: center; color: var(--accent); font: 13px var(--font-body); cursor: pointer; margin: 0 14px 12px 0; }
+.run-example { display: block; width: fit-content; margin: -6px 0 12px auto; color: var(--accent); font-size: 13px; }
 .allcode input { margin: 0; accent-color: var(--accent); }
 
 /* ---- section row and method groups (S6) ------------------------------------------ */
@@ -791,5 +792,6 @@ pre:has(> .copy) { padding-right: 48px; }
   summary::before, summary svg { transition: transform 0.18s ease; }
   a, button, summary { transition: color 0.15s ease, background-color 0.2s ease; }
   .side a::after { transition: opacity 0.3s ease; }
-  @view-transition { navigation: auto; }
+  /* nav.ts animates soft navigation. Full loads must stay interactive
+     even when scripting is disabled and Chromium cannot finish a transition. */
 }

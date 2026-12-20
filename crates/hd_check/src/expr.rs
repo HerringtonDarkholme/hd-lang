@@ -3679,6 +3679,9 @@ impl Ck<'_, '_> {
             return Ok((Ref(NONE), Ty::POISON));
         };
         self.check_literal_visible(def, n);
+        if segs != ["Self"] {
+            self.note_use(def, &[], path_node);
+        }
         // A local type's parameters from around it come first
         // (`names.local-type.refs`); none is written.
         let span = self.cx.src.span(name_node);
@@ -3776,6 +3779,9 @@ impl Ck<'_, '_> {
                 failed = true;
                 continue;
             };
+            let label = self.cx.src.token_span(self.cx.src.first(*a));
+            let name = self.cx.names.text(fname);
+            self.note_use_at(def, &[name], label);
             // `data.literal.duplicate`: a field is given once.
             if seen[i] {
                 let msg = format!("the field `{}` is given twice", self.cx.names.text(fname));
