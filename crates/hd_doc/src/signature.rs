@@ -24,6 +24,11 @@ pub(super) fn href(cx: &Cx<'_, '_>, module: &str, path: &str) -> Option<String> 
 /// No reflow pass clones the signature for a particular viewport.
 pub(super) fn render(sig: &Signature, module: &str, cx: &Cx<'_, '_>, end: usize) -> String {
     let text = &sig.text[..end];
+    if cx.item.is_some()
+        && let Some(f) = cx.facts
+    {
+        f.borrow_mut().block(text, module, &sig.generic_names);
+    }
     let tokens = hd_syntax::lex(text.as_bytes()).tokens;
     let mut extra = Vec::new();
     let mut defaults = Vec::new();

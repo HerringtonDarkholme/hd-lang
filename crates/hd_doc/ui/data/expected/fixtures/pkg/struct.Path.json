@@ -1,0 +1,10 @@
+{
+  "page": "shapes.Path",
+  "self": "Path",
+  "v": 1,
+  "code": {
+    "21cf2b06": {"t":[[5,9,"shapes.Path"]]},
+    "258ce245": {"t":[[11,15,"shapes.Path"],[33,37,"std.collections.list.List"]]},
+    "bee88213": {"t":[[16,20,"shapes.Path"]]}
+  }
+}

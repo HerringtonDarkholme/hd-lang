@@ -1,0 +1,13 @@
+{
+  "page": "std.cmp.Ordering",
+  "self": "Ordering",
+  "v": 1,
+  "code": {
+    "099c2081": {"t":[[5,10,"std.format.Debug"],[15,23,"std.cmp.Ordering"]]},
+    "513e6331": {"t":[[5,13,"std.cmp.Ordering"]]},
+    "8f325778": {"t":[[26,37,"std.format.DebugWriter"]]},
+    "a1458c00": {"t":[[9,17,"std.cmp.Ordering"]]},
+    "a177dc5c": {"t":[[5,7,"std.core.Eq"],[12,20,"std.cmp.Ordering"]]},
+    "ec45bfc5": {"t":[[25,33,"std.cmp.Ordering"],[38,46,"std.cmp.Ordering"]]}
+  }
+}

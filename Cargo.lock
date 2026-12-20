@@ -860,6 +860,7 @@ dependencies = [
  "hd_testkit",
  "hd_types",
  "pulldown-cmark",
+ "serde_json",
 ]
 
 [[package]]

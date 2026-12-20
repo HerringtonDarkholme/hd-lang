@@ -1,0 +1,17 @@
+{
+  "page": "std.cmp.Ord",
+  "self": "Self",
+  "v": 1,
+  "code": {
+    "536f7c4e": {"t":[[5,8,"std.cmp.Ord"]]},
+    "7fb5bbe4": {"b":[{"d":[5,6],"k":"generic","n":"T","w":"Ord"}],"t":[[5,6,0],[9,12,"std.cmp.Ord"],[14,17,"std.cmp.Ord"],[22,26,"std.collections.List"],[27,28,0]]},
+    "89cbf70b": {"t":[[5,8,"std.cmp.Ord"],[13,22,"std.time.Timestamp"]]},
+    "9edee0f8": {"t":[[5,8,"std.cmp.Ord"],[13,21,"std.time.DateTime"]]},
+    "b82f2ab1": {"t":[[10,13,"std.cmp.Ord"],[16,26,"std.cmp.PartialOrd"]]},
+    "d623dee1": {"t":[[5,8,"std.cmp.Ord"]]},
+    "dc9635a1": {"t":[[31,39,"std.cmp.Ordering"]]},
+    "dd1002da": {"b":[{"d":[5,6],"k":"generic","n":"T","w":"Ord"}],"t":[[5,6,0],[9,12,"std.cmp.Ord"],[14,17,"std.cmp.Ord"],[22,29,"std.cmp.Reverse"],[30,31,0]]},
+    "f89ca47a": {"t":[[5,8,"std.cmp.Ord"],[13,20,"std.time.Instant"]]},
+    "fc256b45": {"t":[[5,8,"std.cmp.Ord"],[13,21,"std.time.Duration"]]}
+  }
+}
