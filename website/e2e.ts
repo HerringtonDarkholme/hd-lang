@@ -156,6 +156,51 @@ try {
     assert.deepEqual(await requests(), ["index.json", "std.collections.json"]);
     await page.context().close();
   });
+  await step("plain example text keeps local types and exact borrow ranges", async () => {
+    const page = await browser.newPage();
+    try {
+      // The highlighter leaves both locals in text nodes. The emoji takes
+      // two UTF-16 units and the method has its own syntax highlighting.
+      const source = "# 🍎\nfirst := xs.first_ref()\nfirst";
+      const code = source.replace("first_ref", '<span class="tok call">first_ref</span>');
+      await page.route("**/std/ranges.html", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<meta charset="utf-8"><script defer src="assets/doc.js"></script><pre><code>${code}</code></pre>`,
+        }),
+      );
+      await page.route("**/std/data/ranges.json", (route) =>
+        route.fulfill({
+          json: {
+            v: 1,
+            page: "std.ranges",
+            code: {
+              c7d7bc8f: {
+                t: [
+                  [5, 10, 0],
+                  [29, 34, 0],
+                ],
+                b: [{ k: "local", n: "first", d: [5, 10], t: "&i32", f: [14, 16] }],
+              },
+            },
+          },
+        }),
+      );
+      await page.goto(origin + PAGES_BASE + "std/ranges.html");
+      const block = page.locator("body > pre code");
+      await block.locator("[data-bind][tabindex]").focus();
+      await page.locator("#tip pre code", { hasText: "&i32" }).waitFor();
+      assert.deepEqual(await block.locator(".sameBind").allTextContents(), ["first", "first"]);
+      assert.deepEqual(await block.locator(".borrowSource").allTextContents(), ["xs"]);
+      assert.equal(await block.textContent(), source);
+      assert.equal(await block.locator(".tok.call").textContent(), "first_ref");
+      await page.keyboard.press("Escape");
+      assert.equal(await block.locator(".borrowSource").count(), 0);
+    } finally {
+      await page.close();
+    }
+  });
+
   await step("hd doc renders a standalone nested library with local assets", async () => {
     const scratch = await mkdtemp(join(tmpdir(), "hd-doc-browser-"));
     const root = join(scratch, "shop");

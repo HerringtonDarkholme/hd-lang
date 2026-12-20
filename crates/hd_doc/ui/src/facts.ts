@@ -3,25 +3,9 @@
 // and lists the block's token spans. A span that names a symbol gets
 // `data-sym`, a generic, lifetime or local gets `data-bind`, and a local's
 // type and borrow source go on its tokens, for the preview and the
-// correlated highlighting to read. A block whose text has no entry, or a
-// span that does not land on one token, stays as it is.
+// correlated highlighting to read. Blocks with no facts stay as written.
 
-import { blockKey, pageData, type BlockFacts, type Binding } from "./data.ts";
-
-/** Each element of `code` that wraps text directly, by its text's start offset. */
-function tokensOf(code: Element): Map<number, HTMLElement> {
-  const out = new Map<number, HTMLElement>();
-  const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
-  let at = 0;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const parent = node.parentElement;
-    if (parent && parent !== code && !out.has(at) && parent.firstChild === node) {
-      out.set(at, parent);
-    }
-    at += node.textContent?.length ?? 0;
-  }
-  return out;
-}
+import { blockKey, pageData, type BlockFacts, type Binding, type TokenFact } from "./data.ts";
 
 /** A binding's key: a generic by its name, so an implementation's bounds apply; a local by its index. */
 function bindKey(binding: Binding, index: number): string {
@@ -62,32 +46,112 @@ export function highlightSource(token: HTMLElement, scope: Element): string {
   if (lo < 0 || hi <= lo || hi > text.length) {
     return "";
   }
-  for (const [start, part] of tokensOf(scope)) {
-    if (start >= lo && start + (part.textContent?.length ?? 0) <= hi) {
+  for (const part of scope.querySelectorAll<HTMLElement>("[data-source-start]")) {
+    const start = Number(part.dataset.sourceStart);
+    if (start >= lo && start < hi) {
       part.classList.add("borrowSource");
     }
   }
   return text.slice(lo, hi);
 }
 
+/**
+ * The highlighter leaves locals and punctuation in ordinary text nodes.
+ * Walk the text once, cutting only at compiler boundaries. Source ranges
+ * can overlap, so count active ranges and keep both ends as cuts.
+ * Cost is linear in UTF-16 units, DOM nodes and facts.
+ */
+function boundaries(facts: BlockFacts) {
+  const cuts = new Map<number, number>();
+  function edge(at: number, delta: number): void {
+    cuts.set(at, (cuts.get(at) ?? 0) + delta);
+  }
+  const byStart = new Map<number, TokenFact>();
+  for (const fact of facts.t) {
+    byStart.set(fact[0], fact);
+    edge(fact[0], 0);
+    edge(fact[1], 0);
+  }
+  for (const binding of facts.b ?? []) {
+    if (binding.f) {
+      edge(binding.f[0], 1);
+      edge(binding.f[1], -1);
+    }
+  }
+
+  return { cuts, byStart };
+}
+
 function apply(code: Element, facts: BlockFacts): void {
-  const tokens = tokensOf(code);
-  for (const [start, end, what] of facts.t) {
-    const token = tokens.get(start);
-    if (!token || (token.textContent?.length ?? 0) !== end - start) {
-      continue;
-    }
-    if (typeof what === "string") {
-      token.dataset.sym = what;
-      if (!token.closest("a")) {
-        token.tabIndex = 0;
+  const { cuts, byStart } = boundaries(facts);
+  const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  let offset = 0;
+  let depth = 0;
+  let fact: TokenFact | undefined;
+  while (node) {
+    const next = walker.nextNode();
+    const text = node.textContent ?? "";
+    const end = offset + text.length;
+    const parent = node.parentElement;
+    let replacement: DocumentFragment | undefined;
+    let copied = 0;
+    function tokenFor(start: number, stop: number): HTMLElement {
+      if (
+        parent &&
+        parent !== code &&
+        parent.childNodes.length === 1 &&
+        start === offset &&
+        stop === end
+      ) {
+        return parent;
       }
-      continue;
+      replacement ??= document.createDocumentFragment();
+      const token = document.createElement("span");
+      token.textContent = text.slice(start - offset, stop - offset);
+      replacement.append(text.slice(copied, start - offset), token);
+      copied = stop - offset;
+      return token;
     }
-    const binding = facts.b?.[what];
-    if (binding) {
-      markBinding(token, binding, what, start);
+    function mark(start: number, stop: number): void {
+      const token = tokenFor(start, stop);
+      if (depth > 0) {
+        token.dataset.sourceStart = String(start);
+      }
+      const what = fact?.[2];
+      if (typeof what === "string") {
+        token.dataset.sym = what;
+        if (start === fact?.[0] && !parent?.closest("a")) {
+          token.tabIndex = 0;
+        }
+      } else if (what !== undefined) {
+        const binding = facts.b?.[what];
+        if (binding) {
+          markBinding(token, binding, what, start);
+        }
+      }
     }
+
+    for (let start = offset; start < end;) {
+      depth += cuts.get(start) ?? 0;
+      if (!fact || start >= fact[1]) {
+        fact = byStart.get(start);
+      }
+      let stop = start + 1;
+      while (stop < end && !cuts.has(stop)) {
+        stop++;
+      }
+      if (fact || depth > 0) {
+        mark(start, stop);
+      }
+      start = stop;
+    }
+    if (replacement) {
+      replacement.append(text.slice(copied));
+      node.parentNode?.replaceChild(replacement, node);
+    }
+    offset = end;
+    node = next;
   }
 }
 
