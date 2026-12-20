@@ -679,6 +679,7 @@ header .search ~ .row { margin-left: 0; }
 }
 
 /* I2: the same binding gets a translucent pink background. */
+.borrowSource { text-decoration: underline dashed var(--accent) 2px; text-underline-offset: 3px; }
 .sameBind { border-radius: 3px; background: color-mix(in srgb, var(--rose) 85%, transparent); }
 [data-bind][tabindex] { cursor: help; }
 

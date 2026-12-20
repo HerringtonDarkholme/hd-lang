@@ -85,3 +85,30 @@ test("impl queries match the implemented trait", () => {
   assert.equal(found("impl Iterator"), 1);
   assert.equal(found("impl Iterator[T]"), 1);
 });
+
+test("resolved callable facts take precedence over display syntax", () => {
+  const fn = {
+    name: "read",
+    qualified: "pkg.read",
+    sig: "fn read(x: Alias) -> Alias",
+    inputs: ["string"],
+    output: "bool",
+    suspending: true,
+  };
+  assert.ok(matches(parseQuery("string -> bool"), fn));
+  assert.ok(!matches(parseQuery("Alias -> Alias"), fn));
+  assert.ok(matches(parseQuery("fn! read"), fn));
+  assert.ok(!matches(parseQuery("fn! read"), { ...fn, sig: "fn! read()", suspending: false }));
+});
+
+test("impl search respects the resolved trait even when the header uses an alias", () => {
+  const item = {
+    name: "Item",
+    qualified: "pkg.Item",
+    impl: "impl Alias for Item",
+    trait: "pkg.Ord",
+  };
+  assert.ok(matches(parseQuery("impl Ord"), item));
+  assert.ok(matches(parseQuery("impl pkg.Ord"), item));
+  assert.ok(!matches(parseQuery("impl other.Ord"), item));
+});

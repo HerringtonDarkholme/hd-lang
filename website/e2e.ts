@@ -107,6 +107,55 @@ try {
   await step("generated std matches the approved static pages at five widths", () =>
     docGolden(browser, origin + PAGES_BASE + "std/"),
   );
+  await step("std previews use the current page and load search shards on demand", async () => {
+    const { page } = await openPage("std/cmp/fn.min.html");
+    const declaration = page.locator("pre.decl").first();
+    const generic = declaration.locator('[data-bind="T"][tabindex]').first();
+    await generic.focus();
+    await page.locator("#tip code", { hasText: "T < Ord" }).waitFor();
+    assert.equal(await declaration.locator(".sameBind").count(), 4);
+    const requests = () =>
+      page.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .map((entry) => new URL(entry.name).pathname)
+          .filter((path) => path.includes("/std/data/search/"))
+          .map((path) => path.split("/").at(-1)),
+      );
+    assert.deepEqual(await requests(), []);
+    await declaration.locator('[data-sym="std.cmp.Ord"]').first().focus();
+    await page.locator("#tip strong", { hasText: "std.cmp.Ord" }).waitFor();
+    assert.deepEqual(await requests(), ["index.json", "std.cmp.json"]);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("/");
+    await page.getByPlaceholder("Search declarations and methods").fill("List.len");
+    await page.locator("#results a.hit", { hasText: "std.collections.List.len" }).first().waitFor();
+    const search = page.getByPlaceholder("Search declarations and methods");
+    await search.fill("impl Display");
+    await page
+      .locator("#results a.hit", { hasText: "impl Display for ConsoleStream" })
+      .first()
+      .waitFor();
+    await search.fill("fn! Archive.next");
+    await page
+      .locator("#results a.hit", { hasText: "std.archive.tar.Archive.next" })
+      .first()
+      .waitFor();
+    const fetched = await requests();
+    assert.ok(fetched.includes("std.collections.json"));
+    assert.equal(fetched.length, new Set(fetched).size);
+    await page.goto(origin + PAGES_BASE + "std/collections/struct.List.html");
+    const filter = page.getByPlaceholder("Filter methods");
+    const ready = page.waitForResponse((response) =>
+      response.url().endsWith("/data/search/std.collections.json"),
+    );
+    await filter.fill("List -> usize");
+    await ready;
+    await page.locator('article[data-name="len"]').waitFor();
+    assert.ok(!(await page.locator('article[data-name="push"]').isVisible()));
+    assert.deepEqual(await requests(), ["index.json", "std.collections.json"]);
+    await page.context().close();
+  });
   await step("hd doc renders a standalone nested library with local assets", async () => {
     const scratch = await mkdtemp(join(tmpdir(), "hd-doc-browser-"));
     const root = join(scratch, "shop");

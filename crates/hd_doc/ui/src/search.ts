@@ -12,14 +12,18 @@ const LIMIT = 60;
 let dialog: HTMLDialogElement | undefined;
 let returnFocus: Element | null = null;
 
-function candidate(key: string, sym: Sym): Candidate {
+function candidate(sym: Sym): Candidate {
   const name = sym.q.split(".").at(-1) ?? sym.q;
   return {
     name,
-    qualified: key.startsWith("impl#") ? sym.q : sym.q,
-    sig: sym.t,
+    qualified: sym.q,
+    sig: sym.k === "function" || sym.k === "method" ? sym.d : undefined,
     self: sym.o,
-    impl: sym.b,
+    trait: sym.trait,
+    impl: sym.k === "implementation" ? sym.b : undefined,
+    ...(sym.i ? { suspending: sym.x === 1 } : {}),
+    ...(sym.i ? { inputs: sym.i } : {}),
+    ...(sym.r ? { output: sym.r } : {}),
   };
 }
 
@@ -112,9 +116,12 @@ function build(): HTMLDialogElement {
       return;
     }
     const lower = text.toLowerCase();
-    shown = Object.entries(table)
-      .filter(([key, sym]) => matches(query, candidate(key, sym)))
-      .map(([, sym]) => sym)
+    shown = Object.values(table)
+      .filter(
+        (sym) =>
+          (query.kind === "impl") === (sym.k === "implementation") &&
+          matches(query, candidate(sym)),
+      )
       .sort((left, right) => (query.kind === "name" ? rank(lower, left) - rank(lower, right) : 0))
       .slice(0, LIMIT);
     if (!shown.length) {

@@ -4,9 +4,11 @@
 // bound in `data-bound`, so the preview can show the constraints that apply,
 // including those of the enclosing implementation.
 //
-// Borrow sources (the dashed mint underline) need facts from the compiler.
-// The pages do not carry them yet, so no source is ever guessed.
+// The page data gives each local its type and borrow range. Its preview names the
+// type and the source, which gets a dashed mint underline. Without the
+// compiler's facts nothing is shown, and no source is ever guessed.
 
+import { highlightSource } from "./facts.ts";
 import type { Sym } from "./data.ts";
 
 const SCOPE = "pre, code";
@@ -30,9 +32,28 @@ export function lightUp(token: HTMLElement): void {
 }
 
 export function clearLights(): void {
-  for (const lit of document.querySelectorAll(".sameBind")) {
-    lit.classList.remove("sameBind");
+  for (const lit of document.querySelectorAll(".sameBind, .borrowSource")) {
+    lit.classList.remove("sameBind", "borrowSource");
   }
+}
+
+const escape = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+
+/** The preview of a local: its type, and the place it borrows from, underlined. */
+export function describeLocal(token: HTMLElement): Sym | undefined {
+  const key = token.dataset.bind;
+  const type = token.dataset.type;
+  const scope = scopeOf(token);
+  if (!key || !type || !scope) {
+    return undefined;
+  }
+  const from = highlightSource(token, scope);
+  return {
+    k: "local",
+    q: token.dataset.name ?? token.textContent ?? key,
+    d: type,
+    ...(from ? { s: `<p>↳ Borrows from <code>${escape(from)}</code></p>` } : {}),
+  };
 }
 
 /**
@@ -60,10 +81,10 @@ export function describeGeneric(token: HTMLElement): Sym | undefined {
   if (!bounds.length) {
     return undefined;
   }
-  const escape = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
   return {
     k: "type parameter",
     q: key,
-    d: `${escape(key)} &lt; ${bounds.map(escape).join(" &amp; ")}`,
+    d: `${key} < ${bounds.join(" & ")}`,
+    h: [[0, key.length, "generic"]],
   };
 }
