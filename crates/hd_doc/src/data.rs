@@ -18,7 +18,7 @@ use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use serde_json::{Map, Value, json};
 
 use crate::DocFile;
-use crate::items::Item;
+use crate::items::{Item, Lifecycle};
 use crate::links::Links;
 
 /// A code block's key: FNV-1a over its text's UTF-16 units, as 8 hex
@@ -59,6 +59,8 @@ struct Symbol {
     owner: Option<String>,
     /// The implementation head a member is declared under.
     block: Option<String>,
+    /// Its lifecycle marks.
+    marks: Vec<Lifecycle>,
 }
 
 struct ShownPage {
@@ -72,6 +74,8 @@ struct ShownPage {
     /// The generics in scope of each member's declaration, by its text:
     /// its impl block's or its item's, which its own list does not hold.
     outer: HashMap<String, Vec<String>>,
+    /// The marked symbols the page shows: id, module and marks.
+    marks: Vec<(String, String, Vec<Lifecycle>)>,
 }
 
 impl Shown {
@@ -83,7 +87,22 @@ impl Shown {
             self_ty,
             blocks: Vec::new(),
             outer: HashMap::default(),
+            marks: Vec::new(),
         });
+    }
+
+    /// A symbol of the search index, shown on the page last started.
+    fn symbol(&mut self, symbol: Symbol) {
+        if !symbol.marks.is_empty()
+            && let Some(page) = self.pages.last_mut()
+        {
+            page.marks.push((
+                symbol.id.clone(),
+                symbol.source.clone(),
+                symbol.marks.clone(),
+            ));
+        }
+        self.symbols.push(symbol);
     }
 
     /// A block shown on the page last started.
@@ -94,9 +113,10 @@ impl Shown {
         }
     }
 
-    /// A module's symbol: its page and its documentation's summary.
-    pub(crate) fn module(&mut self, full: &str, stem: &str, summary: String) {
-        self.symbols.push(Symbol {
+    /// A module's symbol: its page, its documentation's summary and its
+    /// lifecycle marks.
+    pub(crate) fn module(&mut self, full: &str, stem: &str, summary: String, marks: &[Lifecycle]) {
+        self.symbol(Symbol {
             shard: full.to_owned(),
             id: full.to_owned(),
             kind: "module",
@@ -107,6 +127,7 @@ impl Shown {
             url: format!("{stem}.html"),
             owner: None,
             block: None,
+            marks: marks.to_vec(),
         });
     }
 
@@ -123,7 +144,7 @@ impl Shown {
         let s = &it.section;
         let id = format!("{full}.{}", s.anchor);
         let url = format!("{item_stem}.html");
-        self.symbols.push(Symbol {
+        self.symbol(Symbol {
             shard: full.to_owned(),
             id: id.clone(),
             kind: kind_word(kind),
@@ -134,6 +155,7 @@ impl Shown {
             url: url.clone(),
             owner: None,
             block: None,
+            marks: s.marks.clone(),
         });
         let owner = self_type(kind, &s.anchor, &s.signature.text);
         let own: Vec<String> = declared_generics(&s.signature.text)
@@ -161,7 +183,7 @@ impl Shown {
                 .anchor
                 .rsplit_once('.')
                 .map_or(m.anchor.as_str(), |(_, n)| n);
-            self.symbols.push(Symbol {
+            self.symbol(Symbol {
                 shard: full.to_owned(),
                 id: format!("{full}.{}", m.anchor),
                 kind: member_kind(m.method, &m.signature.text, kind),
@@ -175,6 +197,7 @@ impl Shown {
                     .block
                     .and_then(|b| it.blocks.get(b))
                     .map(|h| h.text.clone()),
+                marks: m.marks.clone(),
             });
         }
         // Undocumented fields, variants and associated types have no row:
@@ -190,7 +213,7 @@ impl Shown {
                 .map(|l| l.strip_prefix("    ").unwrap_or(l))
                 .collect();
             let decl = decl.join("\n");
-            self.symbols.push(Symbol {
+            self.symbol(Symbol {
                 shard: full.to_owned(),
                 id: format!("{full}.{}.{name}", s.anchor),
                 kind: member_kind(false, &decl, kind),
@@ -201,6 +224,7 @@ impl Shown {
                 url: format!("{url}#{}.{name}", s.anchor),
                 owner: owner.clone(),
                 block: None,
+                marks: Vec::new(),
             });
         }
     }
@@ -497,7 +521,27 @@ fn symbol(s: &Symbol, links: &Links<'_>) -> Value {
     if let Some(b) = &s.block {
         o.insert("b".to_owned(), json!(b));
     }
+    o.extend(marks(&s.marks, &s.source, links));
     Value::Object(o)
+}
+
+/// A symbol's lifecycle marks (`cli.doc.lifecycle`): `dep` when it is
+/// deprecated and `exp` when it is experimental, each its message as
+/// inline HTML, empty for a bare mark.
+fn marks(marks: &[Lifecycle], module: &str, links: &Links<'_>) -> Map<String, Value> {
+    marks
+        .iter()
+        .map(|m| {
+            let key = match m.kind {
+                hd_resolve::MarkKind::Deprecated => "dep",
+                hd_resolve::MarkKind::Experimental => "exp",
+            };
+            let message = m.message.as_deref().map_or_else(String::new, |text| {
+                crate::markup::summary_html(&crate::from_root(links, text, module, "html"))
+            });
+            (key.to_owned(), json!(message))
+        })
+        .collect()
 }
 
 /// The public implementor index, as the trait pages list it: `[trait id,
@@ -642,6 +686,14 @@ fn page_files(pages: Vec<ShownPage>, links: &Links<'_>) -> Vec<DocFile> {
             o.insert("page".to_owned(), json!(page.id));
             if let Some(s) = page.self_ty {
                 o.insert("self".to_owned(), json!(s));
+            }
+            if !page.marks.is_empty() {
+                let all: Map<String, Value> = page
+                    .marks
+                    .iter()
+                    .map(|(id, module, m)| (id.clone(), Value::Object(marks(m, module, links))))
+                    .collect();
+                o.insert("marks".to_owned(), Value::Object(all));
             }
             o.insert("code".to_owned(), Value::Object(code.into_iter().collect()));
             DocFile {

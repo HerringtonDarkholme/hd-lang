@@ -18,7 +18,11 @@ use crate::{Package, items, module_path, stdref};
 #[derive(Default)]
 struct Descriptions {
     module: String,
+    /// The module's lifecycle marks.
+    module_marks: Vec<items::Lifecycle>,
     summaries: HashMap<String, (&'static str, String)>,
+    /// The lifecycle marks of the marked items, by name.
+    marks: HashMap<String, Vec<items::Lifecycle>>,
     references: stdref::References,
 }
 
@@ -180,6 +184,7 @@ impl<'a> Exports<'a> {
         };
         let mut d = Descriptions {
             module: summary(hd_syntax::module_doc_text(text, &parse.tokens)),
+            module_marks: items::lifecycle_marks(text, &parse, parse.tree.root()),
             ..Default::default()
         };
         if std {
@@ -187,6 +192,9 @@ impl<'a> Exports<'a> {
         }
         for it in items {
             let s = it.section;
+            if !s.marks.is_empty() {
+                d.marks.insert(s.anchor.clone(), s.marks);
+            }
             d.summaries.insert(
                 s.anchor,
                 (crate::kind_of(&s.signature.text).1, summary(s.doc)),
@@ -199,6 +207,12 @@ impl<'a> Exports<'a> {
 
     pub(crate) fn summary(&self, module: &str, name: &str) -> Option<(&'static str, String)> {
         self.describe(module, |d| d.summaries.get(name).cloned())
+    }
+
+    /// The lifecycle marks of item `name` of `module`.
+    pub(crate) fn marks(&self, module: &str, name: &str) -> Vec<items::Lifecycle> {
+        self.describe(module, |d| d.marks.get(name).cloned())
+            .unwrap_or_default()
     }
 
     /// The published std page and anchor of `name`, as named through
@@ -357,7 +371,10 @@ impl<'a> Exports<'a> {
     }
 
     /// A module exposed by its parent has its own page, no item anchor.
-    pub(crate) fn modules(&self, module: &str) -> Vec<(String, String, String)> {
+    pub(crate) fn modules(
+        &self,
+        module: &str,
+    ) -> Vec<(String, String, String, Vec<items::Lifecycle>)> {
         let Some(facts) = self.facts(module) else {
             return Vec::new();
         };
@@ -367,8 +384,10 @@ impl<'a> Exports<'a> {
                 continue;
             }
             let path = format!("{parent}.{name}");
-            if let Some(summary) = self.describe(&path, |d| Some(d.module.clone())) {
-                modules.push((public.clone(), path, summary));
+            if let Some((summary, marks)) =
+                self.describe(&path, |d| Some((d.module.clone(), d.module_marks.clone())))
+            {
+                modules.push((public.clone(), path, summary, marks));
             }
         }
         modules

@@ -6,7 +6,7 @@ use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::AdtId;
 
 use crate::view::Src;
-use crate::{Binding, BindingKind, ImplKind, Item, ItemData, Lookup, ModuleScope, Names};
+use crate::{Binding, BindingKind, ImplKind, Item, ItemData, Lookup, MarkKind, ModuleScope, Names};
 use hd_types::TyData;
 
 /// The decorators that are not facts: each is read by the compiler.
@@ -54,6 +54,39 @@ pub(crate) struct DecoParts<'t> {
     pub typed: bool,
     /// The line calls nothing: `@name`.
     pub bare: bool,
+}
+
+/// The kind and message of a `@deprecated` or `@experimental` line, read
+/// from syntax as lowering records it (`annot.lifecycle.interface`), for
+/// the readers of source such as `hd doc`. `None` for any other line.
+#[must_use]
+pub fn lifecycle_line(src: &Src<'_>, d: NodeRef<'_>) -> Option<(MarkKind, Option<String>)> {
+    let parts = decorator_parts(d)?;
+    let kind = match src.text(src.first_ident(parts.callee)?) {
+        "deprecated" => MarkKind::Deprecated,
+        "experimental" => MarkKind::Experimental,
+        _ => return None,
+    };
+    let message = parts
+        .args
+        .and_then(|args| crate::literal::literal_text(src, sole_arg(args)?));
+    Some((kind, message))
+}
+
+/// The value of an argument list's one positional argument.
+pub(crate) fn sole_arg(args: NodeRef<'_>) -> Option<NodeRef<'_>> {
+    let mut all = args.children();
+    let (Some(one), None) = (all.next(), all.next()) else {
+        return None;
+    };
+    if one.kind() != SyntaxKind::Argument {
+        return None;
+    }
+    let mut inner = one.children();
+    let (Some(value), None) = (inner.next(), inner.next()) else {
+        return None;
+    };
+    Some(value)
 }
 
 pub(crate) fn decorator_parts(d: NodeRef<'_>) -> Option<DecoParts<'_>> {

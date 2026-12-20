@@ -352,6 +352,10 @@ pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 .implDocs h3 { margin: 14px 0 4px; font-size: 1.05em; }
 
 .tag { color: var(--text-soft); font: 400 12px var(--font-mono); }
+/* Lifecycle marks (S7): a label beside the name, the message under the summary. */
+h1 .tag, .symbol .tag { margin-left: 8px; color: var(--text-soft); letter-spacing: 0; vertical-align: middle; }
+.notice { color: var(--text-soft); }
+.notice b { color: var(--heading); font-weight: 600; }
 
 .ref {
   flex: none;

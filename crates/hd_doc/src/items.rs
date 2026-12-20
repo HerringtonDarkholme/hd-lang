@@ -3,7 +3,8 @@
 //! signature sliced from the source as written (`cli.doc.signature.format`), with
 //! no body (`cli.doc.concise`) and the members the items table lists.
 
-use hd_base::{HashMap, TokenIdx};
+use hd_base::{FileId, HashMap, TokenIdx};
+use hd_resolve::MarkKind;
 use hd_syntax::{Decl, NodeRef, Parse, SyntaxKind, TokenBuf, TokenKind, doc_text};
 use std::ops::Range;
 
@@ -20,6 +21,49 @@ pub(crate) struct Section {
     pub method: bool,
     /// For a method, the index of its `impl` block in `Item::blocks`.
     pub block: Option<usize>,
+    /// Its `@deprecated` and `@experimental` lines, in source order.
+    pub marks: Vec<Lifecycle>,
+}
+
+/// A lifecycle mark as written (`annot.lifecycle.targets`): its kind
+/// and its message, if it has one.
+#[derive(Clone)]
+pub(crate) struct Lifecycle {
+    pub kind: MarkKind,
+    pub message: Option<String>,
+}
+
+impl Lifecycle {
+    /// The label a page shows beside the marked name.
+    pub(crate) fn label(&self) -> &'static str {
+        match self.kind {
+            MarkKind::Deprecated => "deprecated",
+            MarkKind::Experimental => "experimental",
+        }
+    }
+    /// The word that leads its message.
+    pub(crate) fn title(&self) -> &'static str {
+        match self.kind {
+            MarkKind::Deprecated => "Deprecated",
+            MarkKind::Experimental => "Experimental",
+        }
+    }
+}
+
+/// The lifecycle lines among a node's decorators: an item's or a
+/// member's, or for the root, the module's (`annot.lifecycle.module`).
+/// Lowering reads the same lines through the same reader.
+pub(crate) fn lifecycle_marks(text: &str, parse: &Parse, node: NodeRef<'_>) -> Vec<Lifecycle> {
+    let src = hd_resolve::Src {
+        parse,
+        text,
+        file: FileId::from_raw(0),
+    };
+    node.children()
+        .filter(|c| c.kind() == SyntaxKind::Decorator)
+        .filter_map(|d| hd_resolve::facts::lifecycle_line(&src, d))
+        .map(|(kind, message)| Lifecycle { kind, message })
+        .collect()
 }
 
 /// An item with its member sections.
@@ -122,11 +166,15 @@ fn type_ranges(text: &str, parse: &Parse) -> Vec<Range<usize>> {
 
 struct Src<'a> {
     text: &'a str,
+    parse: &'a Parse,
     toks: &'a TokenBuf,
     types: Vec<Range<usize>>,
 }
 
 impl Src<'_> {
+    fn marks(&self, node: NodeRef<'_>) -> Vec<Lifecycle> {
+        lifecycle_marks(self.text, self.parse, node)
+    }
     fn start(&self, t: TokenIdx) -> usize {
         self.toks.start[t.idx()] as usize
     }
@@ -265,6 +313,7 @@ fn collect(
 ) -> Vec<Item> {
     let s = Src {
         text,
+        parse,
         toks: &parse.tokens,
         types,
     };
@@ -307,6 +356,7 @@ fn collect(
                         impls: Vec::new(),
                         block: None,
                         method: false,
+                        marks: Vec::new(),
                     },
                     type_name: Some(owner),
                     members: Vec::new(),
@@ -382,9 +432,11 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
         let start = sig.text.len();
         sig.member(&text);
         let doc = s.doc(m);
+        let marks = s.marks(m);
         // A trait lists every member, documented or not: each one is
         // required or provided, and its implementations show them all.
-        let listed = !doc.is_empty() || node.kind() == SyntaxKind::TraitDecl;
+        // A marked member has a row for its mark.
+        let listed = !doc.is_empty() || !marks.is_empty() || node.kind() == SyntaxKind::TraitDecl;
         let Some(member) = s.name(m) else { continue };
         if listed {
             member_sections.push(Section {
@@ -394,6 +446,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
                 impls: Vec::new(),
                 block: None,
                 method: m.kind() == SyntaxKind::FnDecl,
+                marks,
             });
         } else {
             sig.inline.push((start..sig.text.len(), member));
@@ -428,6 +481,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             impls: Vec::new(),
             block: None,
             method: false,
+            marks: s.marks(node),
         },
         type_name: is_type.then_some(name),
         members: member_sections,
@@ -460,6 +514,7 @@ fn inherent_methods(
                 impls: Vec::new(),
                 method: true,
                 block: None,
+                marks: s.marks(m),
             })
         })
         .collect();
@@ -486,6 +541,7 @@ pub(crate) struct Declared {
 pub(crate) fn declared_at(text: &str, parse: &Parse, offset: usize) -> Option<(String, String)> {
     let s = Src {
         text,
+        parse,
         toks: &parse.tokens,
         types: Vec::new(),
     };
@@ -513,6 +569,7 @@ pub(crate) fn declared_at(text: &str, parse: &Parse, offset: usize) -> Option<(S
 pub(crate) fn declared(text: &str, parse: &Parse) -> Vec<Declared> {
     let s = Src {
         text,
+        parse,
         toks: &parse.tokens,
         types: Vec::new(),
     };
@@ -585,6 +642,7 @@ pub(super) fn written(text: &str, parse: &Parse, module: &str) -> Vec<(String, S
         };
         let s = src.get_or_insert_with(|| Src {
             text,
+            parse,
             toks: &parse.tokens,
             types: type_ranges(text, parse),
         });

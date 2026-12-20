@@ -13,7 +13,7 @@ use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_types::{Ty, TyData};
 
 use super::Lower;
-use crate::iface::{Field, HeadKind, ImplKind, Item, ItemData, Mark, MarkKind, MustUse, TypeAttrs};
+use crate::iface::{Field, HeadKind, ImplKind, Item, ItemData, Mark, MustUse, TypeAttrs};
 use crate::view::Src;
 use crate::{Binding, BindingKind};
 
@@ -346,18 +346,7 @@ impl Lower<'_, '_, '_> {
     /// The one value in a decorator's argument list, such as `@error(...)`'s
     /// or `@must_use(...)`'s, when it has one.
     fn sole_arg(args: Option<NodeRef<'_>>) -> Option<NodeRef<'_>> {
-        let mut all = args?.children();
-        let (Some(one), None) = (all.next(), all.next()) else {
-            return None;
-        };
-        if one.kind() != SyntaxKind::Argument {
-            return None;
-        }
-        let mut inner = one.children();
-        let (Some(value), None) = (inner.next(), inner.next()) else {
-            return None;
-        };
-        Some(value)
+        crate::facts::sole_arg(args?)
     }
 
     /// Whether an `@error` line's arguments are one message or
@@ -887,19 +876,13 @@ impl Lower<'_, '_, '_> {
             .children()
             .filter(|c| c.kind() == SyntaxKind::Decorator)
         {
-            let Some(deco) = self.deco(d) else { continue };
-            let kind = match deco.name.as_str() {
-                "deprecated" => MarkKind::Deprecated,
-                "experimental" => MarkKind::Experimental,
-                _ => continue,
+            let Some((kind, message)) = crate::facts::lifecycle_line(&self.src, d) else {
+                continue;
             };
             out.push(Mark {
                 member: member.iter().map(|name| self.sym(name)).collect(),
                 kind,
-                message: deco
-                    .args
-                    .and_then(|args| self.line_message(args))
-                    .map(|text| self.sym(&text)),
+                message: message.map(|text| self.sym(&text)),
             });
         }
     }
