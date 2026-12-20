@@ -6254,6 +6254,30 @@ impl Ck<'_, '_> {
         None
     }
 
+    /// A method call on an open literal class settles it at the call, to
+    /// its default type, before any lookup: no inherent method chooses
+    /// its width (`types.literal.local.method`). That type; `None` for a
+    /// receiver `t` that is no open literal class.
+    pub(crate) fn settle_literal_receiver(&mut self, t: Ty) -> Option<Ty> {
+        let pool = self.pool();
+        if !matches!(pool.get(t), TyData::Infer(_)) {
+            return None;
+        }
+        let k @ (VarKind::IntLit | VarKind::SignedIntLit | VarKind::FloatLit) =
+            self.infer.kind_of(pool, t)?
+        else {
+            return None;
+        };
+        let d = match k {
+            VarKind::SignedIntLit => Ty::I32,
+            VarKind::IntLit => Ty::prim(Prim::Usize),
+            _ => Ty::prim(Prim::F64),
+        };
+        self.note_fallback(t, k);
+        let _ = self.infer.unify(pool, t, d);
+        Some(d)
+    }
+
     pub(crate) fn resolve_method(&mut self, rt: Ty, name: &str) -> StageResult<Option<Hit>> {
         let pool = self.pool();
         let t = self.infer.resolve(pool, rt);
@@ -6268,20 +6292,7 @@ impl Ck<'_, '_> {
         {
             return Ok(Some(Hit::UnknownReceiver(vec![v])));
         }
-        // A method call on an open literal class settles it at the call,
-        // to its default type, before any lookup: no inherent method
-        // chooses its width (`types.literal.local.method`).
-        if matches!(pool.get(t), TyData::Infer(_))
-            && let Some(k @ (VarKind::IntLit | VarKind::SignedIntLit | VarKind::FloatLit)) =
-                self.infer.kind_of(pool, t)
-        {
-            let d = match k {
-                VarKind::SignedIntLit => Ty::I32,
-                VarKind::IntLit => Ty::prim(Prim::Usize),
-                _ => Ty::prim(Prim::F64),
-            };
-            self.note_fallback(t, k);
-            let _ = self.infer.unify(pool, t, d);
+        if let Some(d) = self.settle_literal_receiver(t) {
             return self.resolve_method(d, name);
         }
         if let Some((method, impl_def, impl_args)) = self.find_inherent(t, name) {

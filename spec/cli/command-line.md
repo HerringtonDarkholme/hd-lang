@@ -2200,7 +2200,7 @@ hd lsp --stdio   # the same; editor clients pass the transport's name
 | At the position | The items | Their `kind` |
 | --- | --- | --- |
 | after `.` that follows a module's name | the module's public items | 12, value |
-| after any other `.` | the fields of the receiver's type that the module sees, through references, and the methods a call on that receiver resolves to here | 5, field; 2, method |
+| after any other `.` | the fields of the receiver's type that the module sees, through references, and the methods a call on that receiver resolves to here; an open literal's type is the default a method call settles it to (`types.literal.local.method`) | 5, field; 2, method |
 | in a `use` path | the next segment of each module path that the written path begins, the root package's written as `pkg` | 9, module |
 | anywhere else | the module's items, the names its `use`s and the prelude bind, and the locals bound before the position in a block or function that holds it | 12, value; 9, module; 6, variable |
 
