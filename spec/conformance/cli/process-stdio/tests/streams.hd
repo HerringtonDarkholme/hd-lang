@@ -1,5 +1,5 @@
 # std-process.stdio.append-live: named child output is visible before completion.
-use std.fs.{FsRead, FsWrite, read_text, temp_dir}
+use std.fs.{FsRead, FsWrite, read_text, temp_dir, write_text}
 use std.path.Path
 use std.process.{Command, Process}
 use std.task.join
@@ -9,26 +9,39 @@ use std.time.{Clock, ms, sleep}
 struct State:
     finished: bool = false
 
-fn execute!(state: *mut State, log: Path) -> void $ Process:
-    output := hd_run!(Command { program: "child", stdout: .Some(.Append(log)), stderr: .Some(.Append(log)) })
+fn execute!(state: *mut State, log: Path, go: Path) -> void $ Process:
+    output := hd_run!(
+        Command {
+            program: "child",
+            args: [string(go)],
+            stdout: .Some(.Append(log)),
+            stderr: .Some(.Append(log)),
+        },
+    )
     assert_equal(output.stdout, "")
     assert_equal(output.stderr, "")
     assert_equal(output.status, +7)
     state.finished = true
 
-fn observe!(state: *State, log: Path) -> bool $ FsRead + Clock:
+# The child waits for `go` after writing "A", so the log holds exactly
+# "A" until this check has read it and made `go`.
+fn observe!(state: *State, log: Path, go: Path) -> bool $ FsRead + FsWrite + Clock:
     let observed = false
     while !state.finished:
-        match read_text!(log):
-            .Ok(text) if text == "A" => observed = true
-            _ => pass
+        if !observed:
+            match read_text!(log):
+                .Ok(text) if text == "A" =>
+                    observed = true
+                    write_text!(go, "").expect("the go file")
+                _ => pass
         sleep!(ms(5))
     observed
 
 it("named children write combined logs before exiting"):
     using! directory = temp_dir!("stdio-").expect("temporary directory")
     log := directory.path.join("child.log")
+    go := directory.path.join("go")
     state := box(State {})
-    result := join!(execute(state, log), observe(state, log))
+    result := join!(execute(state, log, go), observe(state, log, go))
     assert(result._1, reason="the log is visible while the child waits")
     assert_equal(read_text!(log).expect("combined log"), "ABC")

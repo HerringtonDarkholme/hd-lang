@@ -1,10 +1,18 @@
+use std.cli.{Args, args}
 use std.console.print
+use std.fs.{FsRead, stat}
+use std.path.Path
 use std.process.ExitCode
 use std.time.{Clock, ms, sleep}
 
-pub fn main!() -> ExitCode $ Console + Clock:
+# Writes "A", then waits until the test has seen it in the log and made
+# the file its argument names, so the check reads the log while this
+# child runs whatever the machine's load: no fixed delay to outlast.
+pub fn main!() -> ExitCode $ Args + Console + Clock + FsRead:
+    go := Path(args().get(0).expect("the go file"))
     print("A")
-    sleep!(ms(100))
+    while stat!(go).expect("stat the go file").is_none():
+        sleep!(ms(5))
     $.use(Console).write_error_sync("B").expect("stderr")
     print("C")
     ExitCode(7)
