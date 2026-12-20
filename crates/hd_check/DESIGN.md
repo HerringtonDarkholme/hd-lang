@@ -871,7 +871,7 @@ Collection never re-derives one.
 | `Identity` | `T` → `T` | none: a least-common-type slot whose value needed no conversion (section 4.3), or a conversion accepted while a type in it was open whose types met where the body settled |
 | `RefToTraitValue` | `&S` → `Tr`, inside the `get` of a trait value reference (`dynref.rs`) | box the reference itself; the vtable reads through it or passes it per slot |
 
-Variance markers are declared, not inferred (`hd_resolve/src/variance.rs`).
+Variance markers are declared, not inferred (`hd_resolve/src/variance.rs`). List and Map take theirs from the language rule, through `KnownItems::language_variance`.
 
 The error conversion of `?` is not a coercion: it is a `Call` of the
 resolved `From` method on the failing path (section 4.4). Literal widths

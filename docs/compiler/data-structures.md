@@ -97,7 +97,7 @@ Iteration is allowed; determinism tests vary the seed through
 | Interner | Holds | Concurrency | Lifetime |
 | --- | --- | --- | --- |
 | strings (`Symbol`) | identifiers, module and package names | `ShardedInterner`: 16 locked dedup shards, one append lock | run |
-| stable paths (`PathId`) | the trie of §3.2 | the same scheme | run |
+| stable paths (`PathId`) | the trie of §3.2; segment spellings are `Symbol`s of the run's one string interner | the same scheme | run |
 | InternPool (`Ty`) | types with no inference variables, rows, lists | one set of columns, one append lock, 64 dedup shards, a per-thread read-through table | run |
 | body-local pool | types holding `InferVar`s | hash-consed through a body-local table; one pool per body | body |
 

@@ -912,7 +912,7 @@ shims of the parts that have their own. A heap object's release glue
 ### 23.17 Lists And Maps
 
 `List` and `Map` are ordinary std types (§23.7), so no emitter or
-runtime code knows them; what used to be list and map kernels is hd in
+runtime code knows them; their operations are hd in
 `lib/std/collections` over `std.rt.memory`.
 
 - **Building.** The checker writes every literal, comprehension, tuple
