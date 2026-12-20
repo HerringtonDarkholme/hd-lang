@@ -1,0 +1,9 @@
+use std.task.channel
+
+pub fn main!() -> void $ Console:
+    let (tx, rx) = channel::[i32](1)
+    println("waiting")
+    match rx.recv!():
+        .Some(value) => println("got ${value}")
+        .None => println("closed")
+    tx.close()

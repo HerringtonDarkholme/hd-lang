@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd FILE` and `hd run` report a program that can never resume as
+  `panic: suspension-deadlock: ...`, the category `req.entry.deadlock`
+  names, on both engines (#3295). Before, they printed
+  `panic: deadlock: ...`. Match `suspension-deadlock` in anything that
+  reads a run's standard error; `hd test` already reported that name.
+
 - An `Http`, `Net` or `HttpServer` entry whose port is not decimal digits
   from 0 to 65535 now covers nothing (#3270). Before, `db:99999` covered
   every port of `db`, and `db:+80` covered port 80. Write the port as

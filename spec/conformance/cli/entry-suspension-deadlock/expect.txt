@@ -1,0 +1,11 @@
+# req.entry.deadlock: the entry waits on a channel nobody sends on, and no
+# host operation, timer or wake can resume it, so each engine reports the
+# spec's `suspension-deadlock` panic.
+run: hd --engine node main.hd
+exit: 3
+stdout: waiting
+stderr: panic: suspension-deadlock: the program waits, but no host operation is pending
+run: hd --engine wasmtime main.hd
+exit: 3
+stdout: waiting
+stderr: panic: suspension-deadlock: the program waits, but no host operation is pending

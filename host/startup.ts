@@ -113,8 +113,11 @@ function createStartupOnlyHost(sink: Sink, deadline: number | null): StartupHost
         throw new HostContract("root poll returned an invalid status");
       }
       if (status === -1) {
-        sink.err("panic: deadlock: the program waits, but no host operation is pending\n");
-        panic = "deadlock: the program waits, but no host operation is pending\n";
+        // req.entry.deadlock: the spec's category, as every host reports it.
+        sink.err(
+          "panic: suspension-deadlock: the program waits, but no host operation is pending\n",
+        );
+        panic = "suspension-deadlock: the program waits, but no host operation is pending\n";
         status = 3;
         trapped = true;
       } else if (status === -2 || status === -3) {
