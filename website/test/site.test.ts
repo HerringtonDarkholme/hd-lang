@@ -60,6 +60,7 @@ async function checkStdPages() {
   assert.match(index, /<nav class="site-nav" aria-label="Site">/);
   assert.ok(index.includes('href="/hd-lang/guide/learn-in-10-minutes.html">Learn</a>'));
   assert.ok(index.includes('href="style.css"'));
+  assert.doesNotMatch(index, /data-example-repl/);
   const archive = await readFile(join(dir, "std/archive.html"), "utf8");
   assert.match(archive, /href="#modules">[^]*?Modules <small>/);
   for (const child of ["tar", "zip"]) {
@@ -417,6 +418,10 @@ describe("website build", () => {
     const outDir = join(scratch, "with-playground");
     const result = await buildSite({ base: "/", outDir, playgroundDist });
     assert.equal(result.playground, true);
+    assert.match(
+      await readFile(join(outDir, "std/index.html"), "utf8"),
+      /data-example-repl="\/\?example"/,
+    );
     assert.ok(existsSync(join(outDir, "playground/index.html")));
     assert.ok(existsSync(join(outDir, "playground/assets/app.js")));
     const page = await readFile(join(outDir, PLAYGROUND_PAGE), "utf8");

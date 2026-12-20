@@ -59,6 +59,7 @@ export interface BlockFacts {
 }
 
 export interface PageData {
+  examples?: import("./examples.ts").Example[];
   v: 1;
   /** The symbol id of the page's item or module; the package name on the entry page. */
   page: string;

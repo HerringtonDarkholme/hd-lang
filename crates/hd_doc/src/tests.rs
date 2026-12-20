@@ -149,6 +149,7 @@ fn std_pages_match_external_imports() {
             std: &[],
             documentation: None,
             std_documentation: None,
+            examples: None,
         },
         None,
     );
@@ -225,6 +226,7 @@ fn site(private: bool) -> Vec<DocFile> {
             std: &std,
             documentation: None,
             std_documentation: None,
+            examples: None,
         },
         None,
     )
@@ -438,6 +440,7 @@ fn name(private: bool, name: &str) -> Result<String, Vec<String>> {
             std: &std,
             documentation: None,
             std_documentation: None,
+            examples: None,
         },
         name,
     )
@@ -616,6 +619,7 @@ fn link_files(private: bool) -> super::Rendered {
             std: &std,
             documentation: None,
             std_documentation: None,
+            examples: None,
         },
         None,
     )
@@ -776,6 +780,7 @@ fn reexport_index(modules: &[Module<'_>], check: impl FnOnce(&crate::exports::Ex
         std: &std,
         documentation: None,
         std_documentation: None,
+        examples: None,
     };
     check(&crate::exports::Exports::new(&p));
 }
@@ -955,6 +960,7 @@ fn links_and_pages_follow_reexports() {
             std: &std,
             documentation: None,
             std_documentation: None,
+            examples: None,
         },
         None,
     );
@@ -1120,6 +1126,7 @@ fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> 
             std: &[],
             documentation: None,
             std_documentation: None,
+            examples: None,
         },
         None,
     )

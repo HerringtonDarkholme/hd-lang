@@ -226,7 +226,7 @@ Iterates over references to the values, in insertion order.
 let mut m: Map[string, i32] = {}
 m["a"] = 1
 m["b"] = 2
-total := m.values().map(fn(value): *value).sum()
+let total: i32 = m.values().map(fn(value): *value).sum()
 assert_equal(total, 3)
 ```
 
