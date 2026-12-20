@@ -17,9 +17,9 @@ use std::time::Instant;
 use hd_cache::{DeferredStore, Recent};
 use hd_driver::Host;
 use hd_lsp::types::{
-    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InitializeParams,
-    InitializeResult, InitializedParams,
+    CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
+    InitializeParams, InitializeResult, InitializedParams, Location as Place, ReferenceParams,
 };
 use hd_lsp::{Location, Project, Projects, ResponseError, Server};
 use tower_lsp_server::jsonrpc::{Error, ErrorCode, Result};
@@ -136,11 +136,21 @@ impl LanguageServer for Backend {
             .await
     }
 
+    async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
+        self.analyze(move |core, projects| core.completion(projects, &params))
+            .await
+    }
+
     async fn goto_definition(
         &self,
         params: GotoDefinitionParams,
     ) -> Result<Option<GotoDefinitionResponse>> {
         self.analyze(move |core, projects| core.goto_definition(projects, &params))
+            .await
+    }
+
+    async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Place>>> {
+        self.analyze(move |core, projects| core.references(projects, &params))
             .await
     }
 }

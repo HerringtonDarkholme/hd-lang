@@ -13,31 +13,31 @@ process.
 
 What it serves, in order (owner): hover and go-to-definition,
 then completion, in `hd lsp`, the REPL and the playground worker; then
-formatting and code actions. Diagnostics come last and stay optional:
-`hd check` reports them, and the server publishes none. There is no
-document outline.
+find-references; then formatting. Diagnostics come last and stay optional: `hd check` reports
+them, and the server publishes none. There is no document outline and
+there are no code actions.
 
 ## 1. Module Map
 
 | Path | Holds | Part |
 | --- | --- | --- |
 | `hd_lsp/src/lib.rs` | re-exports, `types` (= `ls_types`) | done |
-| `hd_lsp/src/analysis.rs` | the analysis API: `Projects`, `Project`, `Location`, `Session`, `resolve`, `Found` | done |
+| `hd_lsp/src/analysis.rs` | the analysis API: `Projects`, `Project`, `Location`, `Session`, `resolve`, `Found`, `complete`, `references` | done |
 | `hd_lsp/src/overlay.rs` | `Overlay`: open texts over a `SourceSet` | done |
 | `hd_lsp/src/text.rs` | position encodings, protocol positions to and from offsets, `apply_change` | done |
 | `hd_lsp/src/server.rs` | `Server`: documents, sessions, one typed method per message | done, grows per part |
 | `hd_lsp/src/capabilities.rs` | the `initialize` result and position encoding choice | done, grows per part |
 | `hd_lsp/src/handlers/hover.rs` | hover: the reference, then `hd_doc::entry_at` at its declaration | done |
 | `hd_lsp/src/handlers/definition.rs` | definition: the reference's declaration | done |
-| `hd_lsp/src/handlers/completion.rs` | completion | 2 |
+| `hd_lsp/src/handlers/completion.rs` | completion: candidates to items | done |
+| `hd_lsp/src/handlers/references.rs` | references: the uses to locations, `includeDeclaration` applied | done |
 | `hd_lsp/src/dispatch.rs` | JSON-RPC text to `Server` calls, for transports without tower-lsp-server | 3 |
 | `hd_lsp/src/handlers/formatting.rs` | formatting through `hd_fmt::format` | 4 |
-| `hd_lsp/src/handlers/code_action.rs` | quick fixes from the checker's fix-its | 4 |
 | `hd_lsp/src/handlers/diagnostics.rs` | `publishDiagnostics`, optional | 5 |
 | `hd_command/src/lsp_cmd.rs` | `hd lsp`: the tower-lsp-server transport and `DiskProjects` | done |
-| `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's hover and completion | 2 |
+| `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's Tab completion | done |
 | `hd_web/src/lsp.rs` | `Worker`: the playground's transport and `WebProjects` | 3 |
-| `hd_driver/src/ide.rs` | the driver's query: `Query`, `Reference`, `Run::reference` | done, grows in part 2 |
+| `hd_driver/src/ide.rs` | the driver's query: `Query`, `Ask`, `Reference`, `Run::reference`, `Candidate`, `Run::completion`, `Run::uses` | done |
 | `hd_doc/src/entry.rs` | `hd_doc::entry_at`: the signature and doc of the declaration at an offset | done |
 
 ## 2. Data Flow
@@ -46,7 +46,7 @@ document outline.
  editor ─► transport ─► Server::did_open / did_change / did_close ─► document texts
                          (nothing is analyzed on an edit)
 
- editor ─► transport ─► Server::hover / goto_definition (file, position)
+ editor ─► transport ─► Server::hover / goto_definition / completion (file, position)
                                   │ position → byte offset (text::Lines)
             Projects::load(root) ─► Project { host, packages, problems, path_of }
                                   │
@@ -66,6 +66,17 @@ document outline.
   with a content stamp, as `DiskSources::set_text` lists a text that
   `hd check --fix` tries (gopls overlays). The base set's identity and its
   last-run record are kept, so every other file is a stamp hit.
+- **References.** `Ask::Uses` resolves the name at the position as a
+  hover does, or, at a declared name, the item, member or field declared
+  there. Then every root module whose text holds the name as a word reads
+  its whole `check` entry, and each of the name's identifiers in it is
+  read as `Run::reference` reads one: through the checked bodies, else
+  the module's scope. A use is an identifier that resolves to the same
+  definition, or for a local, the same binding. The run is not narrowed
+  to the open files, since a use may be in any module; unchanged modules
+  are still cache hits. Struct literal labels count as field uses, while
+  a module's name answers `null`, as gopls' and rust-analyzer's
+  references do from their resolved names, not a text search.
 - **Driver analysis, on request.** One `build_packages` run with
   `Goal::CheckTests` and the open files as check roots: what
   `hd check FILE...` checks. Its query names the request's file and
@@ -77,6 +88,20 @@ document outline.
   path, a declaration's name) resolves in the module's scope. The answer
   carries the declaration's file and span, a value's type as diagnostics
   print it, and an item's `hd doc` name.
+- **Completion.** The same run, with `Query::completion` set. When no
+  name is being written at the offset, `analysis::complete` inserts a
+  placeholder name there, so `p.` parses as a field access and `foo(`
+  as a call, as tsserver and rust-analyzer complete on a recovered tree.
+  The run checks the queried module again (its cached entry holds no
+  types of expressions) with a probe on the receiver: the checker
+  records the receiver's visible fields and methods when it types that
+  node, and keeps binding facts even when the body has errors. A method
+  name is kept only when the method lookup, tried and rolled back as the
+  "did you mean" hint tries it, resolves it on that receiver. The
+  answer depends on where the offset is: after `.` on a module name,
+  that module's public items; after `.` on a value, the probe's members;
+  in a `use` path, the module paths of the packages and std; elsewhere,
+  the module's scope and the bindings whose block holds the offset.
 - **Handler.** A pure function over what the run found and the texts.
 - **Response.** Protocol types from `ls_types`, which a transport
   serializes.
@@ -104,8 +129,14 @@ document outline.
 - **Playground.** `hd_web`'s `Worker` keeps the core, a `MemorySources`
   of the page's files and the session's `MemoryStore`; the page calls
   `message` per message.
-- **REPL.** `ReplAnalysis` keeps one `Session`, with the line being
-  edited as one more open document after the session's inputs.
+- **REPL.** `ReplAnalysis` keeps one `Session`, the package's sources,
+  the kept inputs' texts and a copy of the REPL's `hd_driver::Session`
+  without its linking ABI. Tab analyzes the line being edited as the
+  next input, `repl#N`, with the inputs as open documents: a `repl#N`
+  file runs `Goal::ReplInput`, which a query stops after its checks, so
+  only the line is checked. Its scope adds every name an earlier input
+  brought into the session and `src/lib.hd`'s, which the input's build
+  sees only once its text names them.
 
 ## 4. Crates
 
@@ -128,7 +159,8 @@ document outline.
 ## 5. Parts
 
 Done: lifecycle, document sync, `analysis::resolve`, the driver's
-reference query, hover and definition in `hd lsp`, with
+reference query, hover, definition, completion and references in
+`hd lsp`, the REPL's Tab completion (part 2), with
 `cli.lsp.*` and its sessions (`spec/conformance/cli/lsp-*`). Each part
 below is one branch with its own done check; a part that needs a new
 driver answer adds a query kind to `hd_driver::ide` beside `Reference`.
@@ -136,9 +168,9 @@ driver answer adds a query kind to `hd_driver::ide` beside `Reference`.
 | Part | Files | Interface | Done check |
 | --- | --- | --- | --- |
 | 1. Hover gaps | `hd_driver/src/ide.rs` | `Run::reference` | a field through more than one projection, a variant, and a method's doc resolve; sessions pin each |
-| 2. Completion, and the REPL | `handlers/completion.rs`, `ide.rs` (a members query and a names query), `repl/lsp.rs`; deletes `repl/complete.rs` | `Server::completion`, `ReplAnalysis::{complete, hover}` | members after `.`, names in scope, module paths after `use`; the REPL's completion tests pass through it |
 | 3. Playground worker | `dispatch.rs`, `hd_web/src/lsp.rs`, the worker's export | `dispatch::handle`, `Worker` | the web compiler's gzip size stays under its cap; a browser test hovers a name |
-| 4. Formatting and code actions | `handlers/formatting.rs`, `handlers/code_action.rs` | `format`, `code_actions` | a session formats a document as `hd fmt` does, and applies an exact fix-it as `hd check --fix` does |
+| 6. References | `hd_driver/src/ide.rs`, `analysis.rs`, `handlers/references.rs` | `Ask::Uses`, `Run::uses`, `analysis::references` | done: `lsp-references`; 36-48 ms warm after an edit on the 50k package |
+| 4. Formatting | `handlers/formatting.rs` | `format` | a session formats a document as `hd fmt` does |
 | 5. Diagnostics (optional) | `handlers/diagnostics.rs` | `publishDiagnostics` after a request's run | a session publishes what `hd check FILE` prints for the open files |
 
 Every part keeps a warm request after an edit in the 50k-line package at

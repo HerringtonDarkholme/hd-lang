@@ -1,0 +1,25 @@
+use std.encoding.json
+
+@derive(Serialize, Deserialize)
+struct User:
+    name: string
+impl User:
+    fn hello(self) -> string:
+        "hi ${self.name}"
+fn twice(
+    x: i32,
+) -> i32: x * 2
+use std.testing.assert
+it("twice"):
+    assert(twice(1) == 2)
+it("doc pkg.f[0]"):
+
+    # a statement
+    user := User { name: "a" }
+    snapshot(user.hello(), expect="hi a")
+it("doc pkg.g[0]"):
+    # note
+    x := 1
+fn h() -> i32: 2
+it("doc pkg.k[0]"):
+    pass

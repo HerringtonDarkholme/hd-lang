@@ -522,6 +522,7 @@ doc-include-unreadable	cli.doc.include.read
 doc-include-update	cli.doc.include.update,cli.test.doc.source
 doc-include-change	cli.doc.include.readers,cli.test.doc.source
 doc-include-metadata	cli.doc.include.metadata,cli.doc.name.dependency,cli.doc.include.path,cli.doc.include.readers
+doc-std-include	cli.doc.include.std,cli.doc.include,cli.doc.include.readers,cli.doc.name.std
 test-property-draw-overruns	cli.test.report.overruns,cli.test.report.overruns-pass,cli.json.test.message-overruns,cli.exit.test-failure
 lint-unused-expression	cli.lint.unused-expression,cli.lint.unused-expression.hint,cli.lint.default,cli.lint.ordinary-errors
 lint-unused-expression-forms	cli.lint.unused-expression
@@ -539,3 +540,5 @@ lsp-single-file	cli.lsp.project,cli.lsp.position,cli.lsp.documents,cli.lsp.hover
 lsp-project-error	cli.lsp.project.error
 lsp-call-package	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
 lsp-call-single-file	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
+lsp-completion	cli.lsp.completion,cli.lsp.documents,cli.lsp.lifecycle.capabilities
+lsp-references	cli.lsp.references,cli.lsp.documents,cli.lsp.lifecycle.capabilities

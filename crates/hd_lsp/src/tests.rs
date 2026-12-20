@@ -8,7 +8,8 @@ use hd_driver::ide::Kind;
 use hd_driver::{Host, Packages};
 use hd_project::MemorySources;
 use ls_types::{
-    GotoDefinitionParams, GotoDefinitionResponse, HoverContents, HoverParams, Position,
+    CompletionItemKind, CompletionParams, CompletionResponse, GotoDefinitionParams,
+    GotoDefinitionResponse, HoverContents, HoverParams, Position,
 };
 use serde_json::json;
 
@@ -272,4 +273,253 @@ fn a_method_and_a_field_show_their_declarations() {
     assert_eq!(parts(&shown), ("x: i64", "Across."));
     let (_, start) = definition(&mut server, &disk, 11, 14).expect("definition");
     assert_eq!(start, Position::new(2, 4));
+}
+
+const COMPLETE: &str = include_str!("tests/complete.hd");
+const COMPLETE_DERIVED: &str = include_str!("tests/complete_derived.hd");
+
+/// The labels and kinds a completion at `(line, character)` of `text`,
+/// open as `src/lib.hd`, offers.
+fn complete(text: &str, line: u32, character: u32) -> Vec<(String, Option<CompletionItemKind>)> {
+    let disk = Memory::new(&[("src/lib.hd", text), ("src/shapes.hd", SHAPES)]);
+    let mut server = opened(&disk, text);
+    let params: CompletionParams = serde_json::from_value(at(line, character)).unwrap();
+    match server.completion(&disk, &params).unwrap() {
+        Some(CompletionResponse::Array(items)) => {
+            items.into_iter().map(|i| (i.label, i.kind)).collect()
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+fn has(
+    items: &[(String, Option<CompletionItemKind>)],
+    label: &str,
+    kind: CompletionItemKind,
+) -> bool {
+    items.iter().any(|(l, k)| l == label && *k == Some(kind))
+}
+
+#[test]
+fn completion_after_a_dot_offers_the_fields_and_methods_of_the_receivers_type() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.)");
+    let items = complete(&text, 13, 14);
+    assert!(has(&items, "x", CompletionItemKind::FIELD), "{items:?}");
+    assert!(
+        has(&items, "twice", CompletionItemKind::METHOD),
+        "{items:?}"
+    );
+    // A name being written after the dot gets the same list.
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.tw)");
+    let items = complete(&text, 13, 16);
+    assert!(
+        has(&items, "twice", CompletionItemKind::METHOD),
+        "{items:?}"
+    );
+}
+
+/// Only the methods a call on the receiver resolves are offered: `p.` on
+/// a plain struct offers its own members, not the built-in types' or the
+/// blanket impls', and a derive adds exactly the derived trait's methods.
+#[test]
+fn completion_after_a_dot_offers_only_the_methods_the_receiver_has() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.)");
+    assert_eq!(
+        complete(&text, 13, 14),
+        [
+            ("twice".to_owned(), Some(CompletionItemKind::METHOD)),
+            ("x".to_owned(), Some(CompletionItemKind::FIELD)),
+        ]
+    );
+    // `@derive(Eq)` adds exactly `eq`; a field and a method may share a
+    // name, and both are offered.
+    let text = COMPLETE_DERIVED.replace("println(p.twice().to_string())", "println(p.)");
+    assert_eq!(
+        complete(&text, 15, 14),
+        [
+            ("eq".to_owned(), Some(CompletionItemKind::METHOD)),
+            ("twice".to_owned(), Some(CompletionItemKind::METHOD)),
+            ("x".to_owned(), Some(CompletionItemKind::FIELD)),
+            ("x".to_owned(), Some(CompletionItemKind::METHOD)),
+        ]
+    );
+}
+
+#[test]
+fn completion_after_a_module_name_offers_its_public_items() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "shapes.");
+    let items = complete(&text, 13, 11);
+    assert_eq!(
+        items,
+        [("area".to_owned(), Some(CompletionItemKind::VALUE))]
+    );
+}
+
+#[test]
+fn completion_elsewhere_offers_the_names_in_scope() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(co)");
+    let items = complete(&text, 13, 14);
+    for (label, kind) in [
+        ("count", CompletionItemKind::VARIABLE),
+        ("p", CompletionItemKind::VARIABLE),
+        ("P", CompletionItemKind::VALUE),
+        ("main", CompletionItemKind::VALUE),
+        ("println", CompletionItemKind::VALUE),
+        ("shapes", CompletionItemKind::MODULE),
+    ] {
+        assert!(has(&items, label, kind), "{label}: {items:?}");
+    }
+    // A local of another function is not in scope.
+    assert!(!items.iter().any(|(l, _)| l == "side"), "{items:?}");
+}
+
+#[test]
+fn completion_in_a_use_path_offers_modules() {
+    let text = COMPLETE.replace("use pkg.shapes", "use pkg.");
+    let items = complete(&text, 0, 8);
+    assert!(
+        has(&items, "shapes", CompletionItemKind::MODULE),
+        "{items:?}"
+    );
+    let text = COMPLETE.replace("use pkg.shapes", "use std.coll");
+    let items = complete(&text, 0, 12);
+    assert!(
+        has(&items, "collections", CompletionItemKind::MODULE),
+        "{items:?}"
+    );
+}
+
+#[test]
+fn a_completion_checks_the_queried_module_again_and_reads_the_rest() {
+    let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.)");
+    let disk = Memory::new(&[("src/lib.hd", &text), ("src/shapes.hd", SHAPES)]);
+    let session = Session::default();
+    let run = || {
+        let mut found = None;
+        disk.load("app", &mut |p| {
+            found = Some(
+                analysis::complete(
+                    &session,
+                    p.expect("project"),
+                    &[("src/lib.hd".to_owned(), text.clone())],
+                    "src/lib.hd",
+                    174,
+                )
+                .expect("loads"),
+            );
+        });
+        found.expect("a completion")
+    };
+    let cold = run();
+    assert!(cold.candidates.iter().any(|c| c.name == "twice"));
+    // Warm: only the queried module is checked, its facts kept.
+    let warm = run();
+    assert_eq!(warm.counters.modules_checked, ["app"]);
+    assert!(
+        warm.counters.ifaces_built.is_empty(),
+        "{:?}",
+        warm.counters.ifaces_built
+    );
+    assert_eq!(warm.candidates, cold.candidates);
+}
+
+const AREA_USER: &str = include_str!("tests/area_user.hd");
+
+/// `textDocument/references` at a position of `src/lib.hd`: each place
+/// as its file and `line:character` start.
+fn references(
+    server: &mut Server,
+    disk: &Memory,
+    (line, character): (u32, u32),
+    include_declaration: bool,
+) -> Vec<(String, u32, u32)> {
+    let mut params = at(line, character);
+    params["context"] = json!({"includeDeclaration": include_declaration});
+    let params: ls_types::ReferenceParams = serde_json::from_value(params).unwrap();
+    server
+        .references(disk, &params)
+        .unwrap()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|l| {
+            let file = l.uri.as_str().trim_start_matches("file:///p/").to_owned();
+            (file, l.range.start.line, l.range.start.character)
+        })
+        .collect()
+}
+
+#[test]
+fn references_find_an_items_uses_across_the_package() {
+    let disk = Memory::new(&[
+        ("src/lib.hd", LIB),
+        ("src/shapes.hd", SHAPES),
+        ("src/area_user.hd", AREA_USER),
+    ]);
+    let mut server = opened(&disk, LIB);
+    // `area` in `shapes.area(twice)`: its call there, the `use` and both
+    // calls in `area_user.hd`, and with the declaration, its name in
+    // `shapes.hd`.
+    let uses = [
+        ("src/area_user.hd".to_owned(), 0, 16),
+        ("src/area_user.hd".to_owned(), 3, 4),
+        ("src/area_user.hd".to_owned(), 3, 14),
+        ("src/lib.hd".to_owned(), 4, 11),
+    ];
+    assert_eq!(references(&mut server, &disk, (4, 12), false), uses);
+    let mut with = uses.to_vec();
+    with.push(("src/shapes.hd".to_owned(), 1, 7));
+    assert_eq!(references(&mut server, &disk, (4, 12), true), with);
+}
+
+#[test]
+fn references_find_a_locals_uses_in_its_function() {
+    let disk = Memory::new(&[("src/lib.hd", LIB), ("src/shapes.hd", SHAPES)]);
+    let mut server = opened(&disk, LIB);
+    // `twice` after `+`: its binding, and its two reads.
+    assert_eq!(
+        references(&mut server, &disk, (4, 26), true),
+        [
+            ("src/lib.hd".to_owned(), 3, 8),
+            ("src/lib.hd".to_owned(), 4, 16),
+            ("src/lib.hd".to_owned(), 4, 25),
+        ]
+    );
+    assert_eq!(
+        references(&mut server, &disk, (4, 26), false),
+        [
+            ("src/lib.hd".to_owned(), 4, 16),
+            ("src/lib.hd".to_owned(), 4, 25),
+        ]
+    );
+    // No name there: `null`, shown as no places.
+    assert_eq!(references(&mut server, &disk, (0, 0), true), []);
+}
+
+/// References from a use and from the declaration agree: a field's
+/// include its label in a struct literal, a method's its call, a type's
+/// its `impl` and its literal; a module's name answers none.
+#[test]
+fn references_find_members_and_types_from_a_use_or_the_declaration() {
+    let disk = Memory::new(&[("src/lib.hd", COMPLETE), ("src/shapes.hd", SHAPES)]);
+    let mut server = opened(&disk, COMPLETE);
+    let at = |places: &[(u32, u32)]| -> Vec<(String, u32, u32)> {
+        places
+            .iter()
+            .map(|&(l, c)| ("src/lib.hd".to_owned(), l, c))
+            .collect()
+    };
+    // `x`: `self.x`, then its declaration `x: i64`.
+    let x = at(&[(4, 4), (8, 13), (11, 16)]);
+    assert_eq!(references(&mut server, &disk, (8, 13), true), x);
+    assert_eq!(references(&mut server, &disk, (4, 4), true), x);
+    // `twice`: the call, then `fn twice`.
+    let twice = at(&[(7, 7), (13, 14)]);
+    assert_eq!(references(&mut server, &disk, (13, 15), true), twice);
+    assert_eq!(references(&mut server, &disk, (7, 8), true), twice);
+    // `P`: `struct P`, then `P { x: 1 }`.
+    let p = at(&[(2, 7), (6, 5), (11, 12)]);
+    assert_eq!(references(&mut server, &disk, (2, 7), true), p);
+    assert_eq!(references(&mut server, &disk, (11, 12), true), p);
+    // `shapes` in `use pkg.shapes`.
+    assert_eq!(references(&mut server, &disk, (0, 8), true), []);
 }

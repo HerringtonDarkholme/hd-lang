@@ -1254,22 +1254,24 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 3. r[cli.doc.local.workspace] In workspace mode, `hd doc` without `--std` needs `-p NAME`, by [Selecting Members](#selecting-members), to select one member. Without it, `hd doc` is an error.
 4. r[cli.doc.check] `hd doc` checks the package as `hd check` does. When that reports an error, `hd doc` writes and prints no documentation.
 5. r[cli.doc.markdown] The text of a documentation comment is Markdown, as CommonMark defines it.
-6. r[cli.doc.include] A package or dependency documentation-comment line whose whole text is `@include("PATH")` is replaced by the contents of the file at PATH.
-7. r[cli.doc.include.readers] Package and dependency documentation rendering, named lookup, agent indexes, summaries, links and doc-test collection use the expanded text.
-8. r[cli.doc.include.path] PATH is relative to the package root and must remain inside it, including through symbolic links. Error: `doc-include`.
+6. r[cli.doc.include] A documentation-comment line of a package, a dependency or the standard library whose whole text is `@include("PATH")` is replaced by the contents of the file at PATH.
+7. r[cli.doc.include.readers] Documentation rendering, named lookup, agent indexes, summaries, links and doc-test collection use the expanded text, for a package, a dependency and the standard library alike.
+8. r[cli.doc.include.path] PATH is relative to the package root, or in the standard library to its root, and must remain inside it, including through symbolic links. Error: `doc-include`.
 9. r[cli.doc.include.read] A missing or unreadable included file is an error of `hd doc` and `hd test`. Error: `doc-include`.
 10. r[cli.doc.include.span] An include error names the source file and span of the originating documentation-comment line.
 11. r[cli.doc.include.nested] An included file's own `@include` lines remain text and are not expanded.
 12. r[cli.doc.include.metadata] The `doc` string of `Member` or `VariantInfo` keeps each include line as written, by [Documentation Comments](../lang/01-lexical-structure.md#r-lex.doc.field).
 13. r[cli.doc.include.update] `hd test --update` rewrites included snapshots at their Markdown lines and indentation, leaving the include directive unchanged.
-14. r[cli.doc.public-modules] A package's public pages cover the library root and the modules visible outside the package under [module visibility](../lang/10-modules.md#r-module.vis.parent). Each parent must publicly re-export the next child on the path. The pages document each `pub` item and its `pub` members as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
-15. r[cli.doc.private-modules] `--private` also documents the package's hidden modules, private items and private members. It applies to the package only, and to `hd doc NAME` as to the pages.
-16. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
-17. r[cli.doc.reexport.link] A module lists each re-export whose declaration has a page under the item's kind, with its public name, a link and the declaration's [summary](#r-cli.doc.summary). A target without source appears under Re-exports as code with its path.
-18. r[cli.doc.reexport.inline] An item re-exported from a module of the package without a page has one full entry under its public name on the re-exporting page. It has the declaration's signature, documentation, members and implementations. Links to the item and its members use that page's anchors. When several public paths reach the same [declaration](../lang/10-modules.md#r-module.pub-use.identity), the first re-export in breadth-first order from the root, in source order at each module, holds the entry. The others link to it.
+14. r[cli.doc.include.std] The standard library ships each file its documentation includes, listed in its manifest beside its sources. Building `hd` fails when a standard library include does not resolve. An installed included file that does not match the manifest is an installation error.
+15. r[cli.doc.public-modules] A package's public pages cover the library root and the modules visible outside the package under [module visibility](../lang/10-modules.md#r-module.vis.parent). Each parent must publicly re-export the next child on the path. The pages document each `pub` item and its `pub` members as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
+16. r[cli.doc.private-modules] `--private` also documents the package's hidden modules, private items and private members. It applies to the package only, and to `hd doc NAME` as to the pages.
+17. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
+18. r[cli.doc.reexport.link] A module lists each re-export whose declaration has a page under the item's kind, with its public name, a link and the declaration's [summary](#r-cli.doc.summary). A target without source appears under Re-exports as code with its path.
+19. r[cli.doc.reexport.inline] An item re-exported from a module of the package without a page has one full entry under its public name on the re-exporting page. It has the declaration's signature, documentation, members and implementations. Links to the item and its members use that page's anchors. When several public paths reach the same [declaration](../lang/10-modules.md#r-module.pub-use.identity), the first re-export in breadth-first order from the root, in source order at each module, holds the entry. The others link to it.
 
 For example, `## @include("docs/cart-guide.md")` includes a package's cart guide.
 `## @include("../outside.md")` is invalid. Error: `doc-include`.
+In the standard library, `## @include("option.md")` in `option.hd` includes `option.md` beside it.
 
 > **Why:** A shared Markdown file can document an API and supply its runnable examples without copying the text into source comments.
 
@@ -2174,7 +2176,7 @@ hd lsp --stdio   # the same; editor clients pass the transport's name
 2. r[cli.lsp.transport.framing] Each message, in either direction, is a header and then a JSON-RPC 2.0 body in UTF-8. The header is `Name: value` lines, each ended by CR LF, then an empty line. It must hold `Content-Length`, the body's size in bytes.
 3. r[cli.lsp.transport.error] A body that is not JSON is answered with error code -32700 and id `null`, and the server ends with status 1.
 4. r[cli.lsp.lifecycle.initialize] The first request must be `initialize`. Any other request before it is answered with error code -32002, and a notification before it is ignored. A second `initialize` is answered with -32600.
-5. r[cli.lsp.lifecycle.capabilities] The `initialize` result names the `positionEncoding` the session uses, `textDocumentSync` with `openClose` true and `change` 2, incremental, and `hoverProvider` and `definitionProvider` true. Its `serverInfo` has the name `hd` and the version `hd --version` prints.
+5. r[cli.lsp.lifecycle.capabilities] The `initialize` result names the `positionEncoding` the session uses, `textDocumentSync` with `openClose` true and `change` 2, incremental, `hoverProvider`, `definitionProvider` and `referencesProvider` true, and `completionProvider` with the trigger character `.`. Its `serverInfo` has the name `hd` and the version `hd --version` prints.
 6. r[cli.lsp.lifecycle.shutdown] `shutdown` is answered with the result `null`. Every request after it is answered with error code -32600.
 7. r[cli.lsp.lifecycle.exit] The `exit` notification ends the server, with status 0 after a `shutdown` and status 1 before one. The end of standard input ends it the same way.
 8. r[cli.lsp.unknown] A request for a method the server does not support is answered with error code -32601, and a request whose `params` do not fit its method with -32602. A notification it does not support is ignored.
@@ -2182,8 +2184,10 @@ hd lsp --stdio   # the same; editor clients pass the transport's name
 10. r[cli.lsp.documents] `textDocument/didOpen`, `didChange` and `didClose` keep each open document's text. Analysis reads an open document's text in place of its file's, saved or not, and an open document with no file adds one.
 11. r[cli.lsp.project] A document's project is what `hd check FILE` checks for it: its package, or the document alone as a single-file program. A request analyzes the project as `hd check` does with each of its open documents as FILE, when the request comes; an edit alone analyzes nothing.
 12. r[cli.lsp.project.error] A request for a document whose project cannot load, such as one with a manifest error, is answered with error code -32803 and the load's first error as its message.
-13. r[cli.lsp.hover] `textDocument/hover` at a name answers what the name refers to, as Markdown, as the table below shows. The `range` is the name's. A position at no name, or at a name that refers to nothing, is answered with `null`.
+13. r[cli.lsp.hover] `textDocument/hover` at a name answers what the name refers to, as Markdown, as the first table below shows. The `range` is the name's. A position at no name, or at a name that refers to nothing, is answered with `null`.
 14. r[cli.lsp.definition] `textDocument/definition` at a name answers one location: the declared name of the item, member or local it refers to, private ones and std's included, or the start of a module's file. A name with no declaration in a file, such as a built-in type, is answered with `null`, as is a position at no name.
+15. r[cli.lsp.completion] `textDocument/completion` answers an array of completion items, each with the name it offers as its `label`, as the second table below shows. The text is analyzed as if a name were written at the position. A field's item has the field's type as its `detail`. The items are sorted by label, one per name, except that a field and a method sharing a name are both offered, and a local shadows an item of its name. The client filters the items by what is written.
+16. r[cli.lsp.references] `textDocument/references` at a name answers an array of locations, sorted by file and position: each place in the package's modules, open or not, that names the item, member, field or local the name refers to, read as `cli.lsp.definition` reads a name. A local's are in its function. The declaration's name is among them only when the request's `includeDeclaration` is true. The position may be at a use or at the declared name. A position at no name, or at a module's name, is answered with `null`.
 
 | A name that refers to | Its hover |
 | --- | --- |
@@ -2192,6 +2196,13 @@ hd lsp --stdio   # the same; editor clients pass the transport's name
 | a parameter or local binding | `let NAME: TYPE` in an `hd` code block |
 | an item or member whose source the run did not read | its name, after its module path for an item, then `: TYPE` when it has a value, in an `hd` code block |
 | a module | `use PATH` in an `hd` code block |
+
+| At the position | The items | Their `kind` |
+| --- | --- | --- |
+| after `.` that follows a module's name | the module's public items | 12, value |
+| after any other `.` | the fields of the receiver's type that the module sees, through references, and the methods a call on that receiver resolves to here | 5, field; 2, method |
+| in a `use` path | the next segment of each module path that the written path begins, the root package's written as `pkg` | 9, module |
+| anywhere else | the module's items, the names its `use`s and the prelude bind, and the locals bound before the position in a block or function that holds it | 12, value; 9, module; 6, variable |
 
 > **Note.** The server publishes no diagnostics; `hd check` reports them.
 > A session is tested as a

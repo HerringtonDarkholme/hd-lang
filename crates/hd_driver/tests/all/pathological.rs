@@ -6167,6 +6167,51 @@ fn a_repl_input_builds_only_itself_however_many_inputs_came_before() {
     });
 }
 
+// Driver (#3265): a run with a query (`hd lsp`, the REPL's Tab) answers it
+// from the checks and stops before Collect, so it emits, links and adds to
+// the session nothing; the same input built without a query still does.
+#[test]
+fn a_repl_input_built_for_a_query_emits_nothing() {
+    on_test_stack(|| {
+        let mut src = MemorySources::named("repl-query");
+        let store = crate::warm_store();
+        let mut session = hd_driver::Session::linked();
+        src.insert(&hd_project::repl_file(1), "w1 := +1\n");
+        src.insert(&hd_project::repl_file(2), "w1 + 1\n");
+        let host = hd_testkit::serial_host(&src, &store);
+        let run = |session: &hd_driver::Session, n: u32, query: Option<hd_driver::ide::Query>| {
+            let packages = Packages {
+                session: Some(session),
+                inputs_from: Some(n),
+                query,
+                ..Packages::default()
+            };
+            let out = build_packages(&host, "app", &packages, &Goal::ReplInput { input: n });
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            out
+        };
+        let mut first = run(&session, 1, None);
+        session.add(first.session_added.take().expect("a linked input"));
+        let query = hd_driver::ide::Query {
+            file: hd_project::repl_file(2),
+            offset: 1,
+            ask: hd_driver::ide::Ask::Complete,
+        };
+        let asked = run(&session, 2, Some(query));
+        assert!(asked.completion.is_some(), "the query is answered");
+        assert!(asked.wasm.is_none(), "a query run links no program");
+        assert!(
+            asked.counters.units_emitted.is_empty(),
+            "{:?}",
+            asked.counters.units_emitted
+        );
+        assert!(asked.session_added.is_none(), "a query run adds no input");
+        let built = run(&session, 2, None);
+        assert!(built.wasm.is_some(), "the input still builds");
+        assert!(built.session_added.is_some(), "and joins the session");
+    });
+}
+
 // Checker: #2097, each global collection mutation must probe the existing
 // name index instead of scanning every top-level binding.
 #[test]

@@ -26,6 +26,51 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(),
     Ok(())
 }
 
+/// The files std's documentation includes (`cli.doc.include.std`), each
+/// read once, by its path below `root`. A source's include that leaves the
+/// std root, also through a symbolic link, or names no readable UTF-8
+/// file stops the build, so every installed std resolves its includes.
+/// An included `.hd` source is already in the manifest.
+/// cost: one lexing of each source that holds `@include(`, and one read
+/// per distinct included file.
+fn included_documents(root: &Path, sources: &[(&str, String)]) -> Vec<(String, String)> {
+    let mut found = std::collections::BTreeMap::new();
+    for (rel, text) in sources {
+        if !text.contains("@include(") {
+            continue;
+        }
+        let lexed = hd_syntax::lex(text.as_bytes());
+        for include in hd_project::doc_includes(text, &lexed) {
+            let at = (*rel, include.line + 1, include.path);
+            let clean = hd_project::doc_include_relative(include.path, "std")
+                .unwrap_or_else(|error| refuse(at, &error));
+            let path = clean.to_string_lossy().replace('\\', "/");
+            if sources.iter().any(|(source, _)| *source == path) || found.contains_key(&path) {
+                continue;
+            }
+            let real = root
+                .join(&clean)
+                .canonicalize()
+                .unwrap_or_else(|error| refuse(at, &error.to_string()));
+            if !real.starts_with(root) {
+                refuse(
+                    at,
+                    "the include path leaves the std root through a symbolic link",
+                );
+            }
+            let text = std::fs::read_to_string(&real)
+                .unwrap_or_else(|error| refuse(at, &error.to_string()));
+            found.insert(path, text);
+        }
+    }
+    found.into_iter().collect()
+}
+
+fn refuse((rel, line, path): (&str, usize, &str), error: &str) -> ! {
+    eprintln!("lib/std/{rel}:{line}: cannot include `{path}`: {error}");
+    std::process::exit(1);
+}
+
 fn main() {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     // A published package cannot read outside its own directory, so
@@ -75,7 +120,17 @@ fn main() {
         }
         native_files.push((rel.as_str(), text));
     }
-    let native_refs: Vec<_> = native_files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+    let documents = included_documents(&root, &native_files);
+    let mut native_refs: Vec<_> = native_files
+        .iter()
+        .map(|(p, t)| (*p, t.as_str(), std_bundle::Kind::Source))
+        .chain(
+            documents
+                .iter()
+                .map(|(p, t)| (p.as_str(), t.as_str(), std_bundle::Kind::Document)),
+        )
+        .collect();
+    native_refs.sort_stable_by(|a, b| a.0.cmp(b.0));
     let browser_refs: Vec<_> = browser_files
         .iter()
         .map(|(p, t)| (*p, t.as_str()))
@@ -99,6 +154,9 @@ fn main() {
     // A compiler decodes a skim only when a check needs it, so the build
     // decodes every one before the manifest can be distributed.
     for file in &native.files {
+        if std_bundle::kind_of(&file.metadata) == std_bundle::Kind::Document {
+            continue;
+        }
         if let Err(error) = std_bundle::decode_skim(&native_manifest[file.metadata.clone()]) {
             eprintln!(
                 "cannot read native std manifest skim of {}: {error}",

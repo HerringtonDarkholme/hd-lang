@@ -1714,18 +1714,19 @@ pub fn skip(reason: string) -> never $ TestRunner:
 ##
 ## # Examples
 ##
-## ```text
+## ```hd
 ## use std.testing.{Choices, assert_equal, commands, it_prop_with}
 ##
 ## fn increments(c: &mut Choices) -> List[usize]:
 ##     commands(c, 8, 0usize, fn(_c: &mut Choices, _model: &usize) -> usize?: .Some(1), fn(model: &usize, _command: &usize) -> usize: *model + 1)
 ##
-## it_prop_with("counter follows its model", gen=increments, prop=fn!(history: List[usize]):
-##     let system: usize = 0
-##     for _ in &history:
-##         system += 1
-##     assert_equal(system, history.len())
-## )
+## tests:
+##     it_prop_with("counter follows its model", gen=increments, prop=fn!(history: List[usize]):
+##         let system: usize = 0
+##         for _ in &history:
+##             system += 1
+##         assert_equal(system, history.len())
+##     )
 ## ```
 pub fn commands[M, C < Copy](
     c: &mut Choices,

@@ -27,7 +27,7 @@ pub mod text;
 /// transport speaks the same types to the core.
 pub use ls_types as types;
 
-pub use analysis::{Found, Location, Project, Projects, Session};
+pub use analysis::{Completion, Found, Location, Project, Projects, Session};
 pub use server::{ResponseError, Server};
 
 #[cfg(test)]

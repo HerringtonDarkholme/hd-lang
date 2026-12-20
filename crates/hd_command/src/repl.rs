@@ -40,14 +40,11 @@ use std::time::Instant;
 
 use crate::engine::{EngineKind, HostIo, Ran, ReplSession, SessionStopper};
 use hd_driver::{EngineTarget, Goal, Host, OptLevel};
-use hd_project::SourceSet;
 use hd_run::Outcome;
 use hd_run::journal::End;
 
 use crate::{HD_FAILURE, Wall, disk, report};
 
-#[cfg(feature = "wasmtime")]
-mod complete;
 #[cfg(feature = "wasmtime")]
 mod highlight;
 #[cfg(feature = "wasmtime")]
@@ -55,17 +52,27 @@ mod lsp;
 
 // Scripted sessions do not offer completion in a build without an editor.
 #[cfg(not(feature = "wasmtime"))]
-mod complete {
+mod lsp {
     #[derive(Clone, Default)]
-    pub(crate) struct Names {
+    pub(crate) struct ReplAnalysis {
         _private: (),
     }
     // Match the optional editor interface; scripts have no completion state.
     #[allow(clippy::unused_self)]
-    impl Names {
-        pub(crate) fn set_package(&self, _text: Option<&str>) {}
-        pub(crate) fn add_input(&self, _number: u32, _text: &str) {}
+    impl ReplAnalysis {
+        pub(crate) fn start(&self, _cwd: std::path::PathBuf, _target: hd_driver::EngineTarget) {}
+        pub(crate) fn add_input(
+            &self,
+            _number: u32,
+            _text: &str,
+            _joined: bool,
+            _added: Option<&hd_driver::Session>,
+        ) {
+        }
+        pub(crate) fn read_input(&self, _number: u32) {}
         pub(crate) fn drop_input(&self, _number: u32) {}
+        pub(crate) fn rebuilt(&self, _metadata: &hd_driver::Session) {}
+        pub(crate) fn reload(&self) {}
     }
 }
 
@@ -140,9 +147,9 @@ pub(crate) trait Lines {
     fn read(&mut self, prompt: &str, initial: &str) -> Line;
     /// Remembers a line for the session's history (no history file).
     fn remember(&mut self, line: &str);
-    /// The names that Tab completes, which the session keeps up to date.
-    fn names(&self) -> complete::Names {
-        complete::Names::default()
+    /// The analysis Tab completes from, which the session keeps up to date.
+    fn analysis(&self) -> lsp::ReplAnalysis {
+        lsp::ReplAnalysis::default()
     }
 }
 
@@ -165,8 +172,8 @@ impl Lines for Editor {
         let _ = self.0.add_history_entry(line);
     }
 
-    fn names(&self) -> complete::Names {
-        self.0.helper().map_or_default(highlight::Helper::names)
+    fn analysis(&self) -> lsp::ReplAnalysis {
+        self.0.helper().map_or_default(highlight::Helper::analysis)
     }
 }
 
@@ -337,7 +344,7 @@ fn run_on(
     bounds: Bounds,
     on_start: impl FnOnce(SessionStopper),
 ) -> Result<(), String> {
-    let names = lines.names();
+    let analysis = lines.analysis();
     let cwd = cwd.to_path_buf();
     let (send_input, inputs) = mpsc::channel::<Request>();
     let (send_done, done) = mpsc::channel::<()>();
@@ -352,7 +359,7 @@ fn run_on(
                 program,
                 bounds,
                 streams,
-                names,
+                analysis,
                 &send_start,
                 &inputs,
                 &send_done,
@@ -507,7 +514,7 @@ fn serve(
     program: disk::Program,
     bounds: Bounds,
     streams: Streams,
-    names: complete::Names,
+    analysis: lsp::ReplAnalysis,
     started: &mpsc::Sender<Result<SessionStopper, String>>,
     inputs: &mpsc::Receiver<Request>,
     done: &mpsc::Sender<()>,
@@ -528,7 +535,7 @@ fn serve(
             return;
         }
     };
-    let mut repl = Repl::new(session, cwd, program, names);
+    let mut repl = Repl::new(session, cwd, program, analysis);
     for request in inputs {
         match request {
             Request::Input(text) => repl.input(&text, &mut *diags),
@@ -571,8 +578,8 @@ struct Repl {
     /// The inputs the session keeps, by number; each one's file is among
     /// `program`'s sources.
     inputs: BTreeMap<u32, Kept>,
-    /// The names Tab completes: `src/lib.hd`'s and the joined inputs'.
-    names: complete::Names,
+    /// What Tab completes from: the kept inputs and the session's entries.
+    analysis: lsp::ReplAnalysis,
 }
 
 /// The pipeline of every module a session builds (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5): the
@@ -654,7 +661,7 @@ impl Repl {
         session: impl Into<ReplSession>,
         cwd: PathBuf,
         program: disk::Program,
-        names: complete::Names,
+        analysis: lsp::ReplAnalysis,
     ) -> Repl {
         let repl = Repl {
             session: session.into(),
@@ -664,21 +671,11 @@ impl Repl {
             metadata: hd_driver::Session::linked(),
             next: 0,
             inputs: BTreeMap::new(),
-            names,
+            analysis,
         };
-        repl.publish_package_names();
+        let target = repl.session.kind().target();
+        repl.analysis.start(repl.cwd.clone(), target);
         repl
-    }
-
-    /// Reads `src/lib.hd`'s top-level names for Tab, when a package is open.
-    fn publish_package_names(&self) {
-        let lib = self
-            .program
-            .package_dir
-            .as_ref()
-            .and_then(|_| self.program.sources.read("src/lib.hd"));
-        let text = lib.as_deref().map(String::from_utf8_lossy);
-        self.names.set_package(text.as_deref());
     }
 
     /// The kept inputs that did not end with status 0.
@@ -690,10 +687,10 @@ impl Repl {
             .collect()
     }
 
-    /// Forgets input `n`: its text, its file and its names.
+    /// Forgets input `n`: its text, its file and what Tab sees of it.
     fn forget(&mut self, n: u32) {
         self.inputs.remove(&n);
-        self.names.drop_input(n);
+        self.analysis.drop_input(n);
         self.program
             .sources
             .remove_synthetic(&hd_project::repl_file(n));
@@ -705,6 +702,7 @@ impl Repl {
     fn input(&mut self, text: &str, diags: &mut dyn Write) {
         self.next += 1;
         let number = self.next;
+        self.analysis.read_input(number);
         let file = hd_project::repl_file(number);
         if !self.session.recording() {
             let _ = writeln!(diags, "{NO_JOURNAL}");
@@ -774,12 +772,11 @@ impl Repl {
                 self.program.sources.remove_synthetic(&file);
             }
             end => {
+                let joined = end == End::Exit(0);
+                self.analysis
+                    .add_input(number, text, joined, added.as_ref());
                 if let Some(added) = added {
                     self.metadata.add(added);
-                }
-                let joined = end == End::Exit(0);
-                if joined {
-                    self.names.add_input(number, text);
                 }
                 let text = text.to_owned();
                 self.inputs.insert(number, Kept { text, joined });
@@ -856,7 +853,7 @@ impl Repl {
         }
         self.program = program;
         self.compiler.reuse = hd_driver::Reuse::default();
-        self.publish_package_names();
+        self.analysis.reload();
         self.rebuild(diags);
     }
 
@@ -962,6 +959,7 @@ impl Repl {
         if let Some(added) = added {
             self.metadata.add(added);
         }
+        self.analysis.rebuilt(&self.metadata);
         let kept = ran.kept.len();
         let _ = writeln!(
             diags,

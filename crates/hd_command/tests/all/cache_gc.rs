@@ -666,6 +666,17 @@ fn cache_shape_skips_only_the_stores_folded_directories() {
 #[test]
 fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     let pkg = package("contend");
+    // Keep all three files inside disk::SETTLE for both waves, even on
+    // a loaded host. Crossing it adds a metadata stamp table in a new
+    // pack on the warm check, even when a single process runs both checks.
+    let future = SystemTime::now() + Duration::from_hours(1);
+    for name in ["main.hd", "cart.hd", "tax.hd"] {
+        std::fs::File::options()
+            .write(true)
+            .open(pkg.join("src").join(name))
+            .and_then(|file| file.set_modified(future))
+            .expect("keep source stamps unsettled");
+    }
     let alone = pkg.join("alone");
     let r = hd(&pkg, &alone, None, &["check"]);
     assert_eq!(r.code, Some(0), "{}", r.err);

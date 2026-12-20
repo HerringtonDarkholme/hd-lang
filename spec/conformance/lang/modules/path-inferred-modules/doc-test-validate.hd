@@ -1,0 +1,24 @@
+# test: a type declared at a doc test's top level is Inspectable, as an integration test module's types are, so it implements Validate
+# Spec 10 Doc Tests: module.test.doc.declarations, module.test.doc.view.
+# fixture-package-tree: doc-tests/src/ages.hd
+
+## Checks an age.
+##
+## ```hd
+## use pkg.ages.{adult}
+## use std.testing.assert
+## use std.validate.{Validate, ValidationContext}
+##
+## struct Signup:
+##     age: i32
+##
+## impl Validate for Signup:
+##     fn collect(&self, context: &mut ValidationContext) -> void:
+##         if !adult(self.age):
+##             context.reject("age", "too young")
+##
+## assert(Signup { age: 12 }.validated().is_err(), reason="twelve is too young")
+## assert(Signup { age: 30 }.validated().is_ok(), reason="thirty is an adult")
+## ```
+pub fn adult(age: i32) -> bool:
+    age >= 18

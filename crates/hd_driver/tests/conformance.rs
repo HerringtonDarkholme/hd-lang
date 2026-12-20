@@ -2042,10 +2042,25 @@ fn tree_tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize)
             return verdict;
         }
     }
-    for (index, doc) in hd_project::doc_tests(&fixture.primary, &fixture.text)
-        .into_iter()
-        .enumerate()
-    {
+    let docs = hd_project::doc_tests(&fixture.primary, &fixture.text);
+    if let Err(verdict) = run_doc_tests(case, fixture, docs, store, serial, &mut run) {
+        return verdict;
+    }
+    judge_tests(case, &run)
+}
+
+/// Builds each of `docs` as an integration-view module at
+/// `tests/$docN.hd` beside the fixture's sources, and runs it, or for a
+/// compile-fail one checks its code; `Err` is the case's verdict.
+fn run_doc_tests(
+    case: &Case,
+    fixture: &Fixture,
+    docs: Vec<hd_project::DocTest>,
+    store: &Store,
+    serial: usize,
+    run: &mut TestRun,
+) -> Result<(), Verdict> {
+    for (index, doc) in docs.into_iter().enumerate() {
         let path = format!("tests/$doc{index}.hd");
         let mut sources = fixture.sources.clone();
         sources.insert(&path, &doc.program);
@@ -2056,17 +2071,15 @@ fn tree_tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize)
         if let Some(code) = &doc.compile_fail {
             let built = build_sources(fixture, &sources, store, &goal);
             if !built.diags.code.iter().any(|found| found.as_str() == code) {
-                return build_error(&built)
-                    .unwrap_or_else(|| Verdict::Fail("no-diagnostic".to_owned()));
+                return Err(build_error(&built)
+                    .unwrap_or_else(|| Verdict::Fail("no-diagnostic".to_owned())));
             }
             continue;
         }
         let built = build_runnable(fixture, &sources, store, &goal);
-        if let Err(verdict) = run_tests(case, &built, &format!("doc{index}"), serial, &mut run) {
-            return verdict;
-        }
+        run_tests(case, &built, &format!("doc{index}"), serial, run)?;
     }
-    judge_tests(case, &run)
+    Ok(())
 }
 
 fn runtime_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize) -> Verdict {
@@ -2549,6 +2562,107 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
         );
     }
     assert!(selected > 0, "no std runtime cases matched the selection");
+}
+
+/// Every fenced `hd` block of std's documentation runs as a doc test,
+/// with std's includes expanded from its manifest (`cli.doc.include.std`).
+/// This is the one way std's doc tests run; one module's run is
+/// `HD_CONFORMANCE_ONLY=std-doc/time.hd`, or `std-doc/` for all.
+#[test]
+fn std_documentation_examples_pass_as_doc_tests() {
+    use hd_project::SourceSet as _;
+
+    let store = new_store();
+    let std = hd_testkit::std_library();
+    let only = std::env::var("HD_CONFORMANCE_ONLY").ok();
+    let parts = only.as_ref().map(|only| {
+        only.split(',')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+    });
+    let modules: Vec<_> = std
+        .list()
+        .into_iter()
+        .map(|e| e.path)
+        .filter(|path| path != hd_driver::ENTRY_PATH)
+        .collect();
+    if parts.is_none() {
+        local_selection_guard(None, modules.len());
+    }
+    let mut selected = 0;
+    let mut ran = 0;
+    for (serial, path) in modules.iter().enumerate() {
+        let case = Case {
+            path: format!("std-doc/{path}"),
+            phase: Phase::Runtime,
+            expectation: "accept".to_owned(),
+            specification: "cli/command-line.md#r-cli.doc.include.std".to_owned(),
+        };
+        if parts.as_ref().is_some_and(|parts| {
+            !parts
+                .iter()
+                .any(|part| case.path.contains(part) || case.specification.contains(part))
+        }) {
+            continue;
+        }
+        selected += 1;
+        // cost: a skim lookup per module; only one with a fence or an
+        // include line is lexed and expanded.
+        let skim = std.precomputed_skim(path).expect("std skim");
+        if !(skim.fences || skim.doc_includes) {
+            continue;
+        }
+        let text = std.text(path).expect("std source");
+        let expanded = hd_project::expand_doc_includes(path, &text, |include| {
+            let relative = hd_project::doc_include_relative(include, "std")?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let read = std
+                .text(&relative)
+                .ok_or_else(|| format!("{relative} is no file of the std manifest"))?;
+            Ok::<_, String>((Arc::from(relative.as_str()), read))
+        })
+        .unwrap_or_else(|(at, error)| {
+            panic!(
+                "{path}:{}: cannot include `{}`: {error}",
+                at.line + 1,
+                at.path
+            )
+        });
+        // Doc tests are named by the module below `src/` (`cli.test.doc.name`).
+        let docs = hd_project::doc_tests(&format!("src/{path}"), &expanded.text);
+        if docs.is_empty() {
+            continue;
+        }
+        let names: Vec<_> = docs.iter().map(|d| d.name.clone()).collect();
+        let fixture = Fixture {
+            sources: MemorySources::default(),
+            primary: format!("src/{path}"),
+            text: expanded.text,
+            tree: true,
+            deps: Vec::new(),
+            checked: checked_runtime(),
+            package: "fixture",
+            reuse: Reuse::default(),
+        };
+        let mut run = TestRun::default();
+        let verdict = run_doc_tests(&case, &fixture, docs, &store, (1 << 42) + serial, &mut run)
+            .map_or_else(|verdict| verdict, |()| judge_tests(&case, &run));
+        assert_eq!(
+            verdict,
+            Verdict::Pass,
+            "{path}: {names:?}\n{:#?}",
+            run.panicked
+        );
+        ran += names.len();
+        println!(
+            "std doc tests on {}: {path}, {} pass",
+            engine_mode().name(),
+            names.len()
+        );
+    }
+    assert!(selected > 0, "no std module matched the selection");
+    println!("std doc tests: {ran} pass");
 }
 
 /// A single-file fixture with source `text`, for the runner's own tests.

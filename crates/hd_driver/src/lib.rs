@@ -693,6 +693,14 @@ pub struct Output {
     pub scopes: Vec<(String, Vec<(String, hd_resolve::Named)>)>,
     /// With [`Packages::query`], what the name there refers to.
     pub reference: Option<ide::Reference>,
+    /// With a completion [`Packages::query`], the names that may be
+    /// written there.
+    pub completion: Option<Vec<ide::Candidate>>,
+    /// With a uses [`Packages::query`], every place the root package's
+    /// checked modules name what the name there refers to, its
+    /// declaration among them, each as an output file index and a byte
+    /// span, in file and offset order.
+    pub name_uses: Option<Vec<(usize, u32, u32)>>,
     /// Readable TIR of the bodies a `Host::render_tir` named, by item path.
     pub tir_text: std::collections::BTreeMap<String, String>,
     /// The bodies a `Host::render_tir` named that collection read, after
@@ -1622,13 +1630,15 @@ impl ReplInputs {
     /// The REPL inputs among `table`'s modules, for a run of `goal`. An
     /// input's session holds `src/lib.hd` when an earlier input's does, or
     /// when one of the input's identifiers is a name the library declares
-    /// ([`lib_names`]). `text` reads a module's text; only the library's
+    /// ([`lib_names`]), or, for a completion (`completing`), when it is
+    /// the goal's input: the word being written may name any of the
+    /// library's names. `text` reads a module's text; only the library's
     /// and the inputs' are read, and only while no input holds the library.
     fn new(
         table: &ModuleTable,
         goal: &Goal,
         (from, session): (Option<u32>, Option<&Session>),
-        failed: &[u32],
+        (failed, completing): (&[u32], bool),
         text: &mut dyn FnMut(usize) -> Arc<str>,
     ) -> Self {
         let n = table.modules.len();
@@ -1679,7 +1689,7 @@ impl ReplInputs {
             let mut joined = false;
             for &(number, k) in sorted.iter().take_while(|(number, _)| *number <= built) {
                 let own = kept(number).unwrap_or_else(|| {
-                    joined || before(number) || {
+                    joined || before(number) || (completing && number == built) || {
                         let names = names.get_or_insert_with(|| lib_names(&text(lib)));
                         names_any(&text(k), names)
                     }
@@ -2120,6 +2130,12 @@ struct Run<'a> {
     check_output: CheckOutput,
     /// [`Packages::query`].
     query: Option<ide::Query>,
+    /// For a completion query, the members of the probed receiver's type
+    /// and the queried module's bindings, from its fresh check.
+    probed: OnceLock<Vec<hd_check::comparison::Member>>,
+    bindings: OnceLock<Vec<hd_check::comparison::Binding>>,
+    /// For a uses query, the name at its offset ([`Run::uses_name`]).
+    uses_name: OnceLock<Option<String>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -2951,6 +2967,10 @@ struct InputEntries {
     deps: Vec<u32>,
     /// Whether its session holds `src/lib.hd` (`cli.repl.package.lib`).
     lib: bool,
+    /// The names it binds in the session's scope: what it declares and
+    /// brings in with `use` (`hd_syntax::top_level_names`), which a
+    /// completion offers ([`ide`]).
+    scope: Vec<String>,
     iface: Option<Vec<Vec<u8>>>,
     /// The other units its interface names, with their deep hashes,
     /// which are fixed for the session too.
@@ -2966,6 +2986,19 @@ impl Session {
         Session {
             linked: Some(hd_wasm::Session::default()),
             ..Session::default()
+        }
+    }
+
+    /// The session's entries without its linking ABI: what a build that
+    /// checks the next input and links nothing reads, such as the REPL's
+    /// completion ([`Packages::query`]).
+    #[must_use]
+    pub fn unlinked(&self) -> Session {
+        Session {
+            inputs: self.inputs.clone(),
+            names: self.names.clone(),
+            impls: self.impls.clone(),
+            linked: None,
         }
     }
 
@@ -3530,7 +3563,13 @@ fn build_packages_inner(
         &table,
         goal,
         (packages.inputs_from, packages.session),
-        packages.failed_inputs,
+        (
+            packages.failed_inputs,
+            packages
+                .query
+                .as_ref()
+                .is_some_and(|q| q.ask == ide::Ask::Complete),
+        ),
         &mut text,
     );
     // A REPL input reads only the modules it reaches; every other run reads
@@ -3798,6 +3837,9 @@ fn build_packages_inner(
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
         query: packages.query.clone(),
+        probed: OnceLock::new(),
+        bindings: OnceLock::new(),
+        uses_name: OnceLock::new(),
         check_scope: OnceLock::new(),
         language_units: OnceLock::new(),
         language_context: OnceLock::new(),
@@ -4161,6 +4203,8 @@ fn run_output(
         },
         scopes,
         reference: run.reference(),
+        completion: run.completion(),
+        name_uses: run.uses(),
         tir_text: std::mem::take(&mut *lock(&run.tir_text)),
         own_text: std::mem::take(&mut *lock(&run.own_text)),
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
@@ -4299,6 +4343,8 @@ fn stored_output(
         doc_pages: Vec::new(),
         scopes: Vec::new(),
         reference: None,
+        completion: None,
+        name_uses: None,
         tir_text: std::collections::BTreeMap::new(),
         own_text: std::collections::BTreeMap::new(),
         fixture_notes: Vec::new(),
@@ -6709,6 +6755,7 @@ impl Run<'_> {
             deps.remove(&number);
             entries.deps = deps.into_iter().collect();
             entries.lib = repl.with_lib[k];
+            entries.scope = hd_syntax::top_level_names(&self.texts[k]);
             if iface.items.impls().next().is_some() {
                 impls.insert(number);
             }
@@ -8175,7 +8222,7 @@ impl Run<'_> {
             .analyze()
             .then(|| self.rows.get(&self.table, mi, key, source))
             .flatten()
-            .filter(|_| !self.queried(mi));
+            .filter(|_| !self.reads_entry(mi));
         // A module that does not parse is checked every run, its broken
         // declarations left out (`grammar.recovery.item`), and never
         // stored: the key ignores comments and blank lines, which can
@@ -8195,16 +8242,18 @@ impl Run<'_> {
         };
         let analysis_missing = cached_analysis.is_none() && self.lint_runs(mi);
         // Only a fresh check makes a rendered body's text.
-        let (cached, _owed) = if !parses || analysis_missing || self.renders_module(mi) {
-            (None, None)
-        } else if let Some(sections) = row {
-            (Some((sections, CheckInput::Row)), None)
-        } else {
-            match self.lookup_owed(EntryKind::Check, key) {
-                Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
-                Err(owed) => (None, Some(owed)),
-            }
-        };
+        // A completion checks the queried module again, its facts kept.
+        let (cached, _owed) =
+            if !parses || analysis_missing || self.renders_module(mi) || self.probing(mi) {
+                (None, None)
+            } else if let Some(sections) = row {
+                (Some((sections, CheckInput::Row)), None)
+            } else {
+                match self.lookup_owed(EntryKind::Check, key) {
+                    Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
+                    Err(owed) => (None, Some(owed)),
+                }
+            };
         if let Some((sections, entry)) = cached {
             if let Some(findings) = cached_analysis {
                 self.lint_keep(mi, findings);
@@ -8598,9 +8647,13 @@ impl Run<'_> {
             )),
             results: std::cell::RefCell::default(),
             dbg_refs: std::cell::RefCell::default(),
-            source_facts: self
-                .collect_checked_facts(m)
-                .then(std::cell::RefCell::default),
+            source_facts: (self.collect_checked_facts(m) || self.probing(m)).then(|| {
+                std::cell::RefCell::new(hd_check::comparison::SourceFacts {
+                    probe: self.probe_node(m),
+                    with_errors: self.probing(m),
+                    ..Default::default()
+                })
+            }),
             locals: &locals,
             enclosing: std::cell::OnceCell::new(),
             instantiations: std::cell::RefCell::default(),
@@ -9177,6 +9230,13 @@ impl Run<'_> {
         }
         if failed.is_none() {
             derived = self.opt_ins(m, &cx, &heads, &impls, &mut diags);
+        }
+        if self.probing(m)
+            && let Some(facts) = &cx.source_facts
+        {
+            let mut facts = facts.borrow_mut();
+            let _ = self.probed.set(std::mem::take(&mut facts.members));
+            let _ = self.bindings.set(std::mem::take(&mut facts.bindings));
         }
         if let Some(e) = failed {
             // The module's other reports stand beside the stop.
@@ -11106,7 +11166,9 @@ impl Run<'_> {
             | Goal::Scenario { .. }
             | Goal::Fixture { .. }
             | Goal::Engine => {
-                if !lock(&self.diags).has_errors() {
+                // A run with a query (`hd lsp`, the REPL's completion)
+                // answers it from the checks and builds no program.
+                if !lock(&self.diags).has_errors() && self.query.is_none() {
                     sp.add(TaskKind::Ext(ExtTask::Collect), &orders);
                 }
             }

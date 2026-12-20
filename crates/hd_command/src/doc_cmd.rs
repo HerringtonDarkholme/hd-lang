@@ -263,11 +263,17 @@ fn render_std(rep: &mut Reporter, site_nav: Option<&str>) -> Result<hd_doc::Rend
             deps: &[],
             std: &[],
             documentation: None,
+            std_documentation: Some(&crate::stdlib::documentation),
         },
         site_nav,
     );
     if !pages.export_errors.is_empty() {
         return Err(rep.fail(&pages.export_errors.join("\n")));
+    }
+    // An include std could not read stays as written on its page, and the
+    // run reports the installation error: never keep those pages.
+    if !crate::stdlib::inputs_valid() {
+        return Err(rep.finish(crate::HD_FAILURE));
     }
     Ok(pages)
 }
@@ -319,6 +325,7 @@ fn std_name(
         deps: &[],
         std: &std,
         documentation: None,
+        std_documentation: Some(&crate::stdlib::documentation),
     };
     match hd_doc::lookup(&p, name) {
         Ok(text) => {
@@ -359,6 +366,7 @@ fn with_package<R>(
         deps: &deps,
         std: &std,
         documentation: Some(&documentation),
+        std_documentation: Some(&crate::stdlib::documentation),
     }))
 }
 
@@ -533,6 +541,7 @@ fn print_name(
                 deps: &[],
                 std: package.std,
                 documentation: Some(&documentation),
+                std_documentation: package.std_documentation,
             };
             let prefix = format!("dep.{key}.");
             if item.is_empty() {

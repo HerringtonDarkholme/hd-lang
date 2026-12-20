@@ -6,22 +6,7 @@
 //! whose lines map back to the `##` lines they came from
 //! (`cli.test.doc.source`).
 
-use std::fmt::Write as _;
-
-/// The literal path of a whole documentation-comment include line. This
-/// recognizes the CLI form only; loading and expansion belong to the CLI.
-#[must_use]
-pub fn doc_include_path(comment: &str) -> Option<&str> {
-    let text = comment.strip_prefix("##")?;
-    doc_include_text_path(text.strip_prefix(' ').unwrap_or(text))
-}
-
-/// The same include form after documentation markers have been removed.
-#[must_use]
-pub fn doc_include_text_path(text: &str) -> Option<&str> {
-    let text = text.trim_end_matches('\r');
-    text.strip_prefix("@include(\"")?.strip_suffix("\")")
-}
+use hd_syntax::SyntaxKind;
 
 /// One doc test.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,12 +14,18 @@ pub struct DocTest {
     /// `doc <module>.<item>[i]`, or `doc <module>[i]` for module
     /// documentation (`cli.test.doc.name`).
     pub name: String,
-    /// The program: the block's `use` lines, then `it(NAME):` with the
-    /// rest of the block as its trailing body (`module.test.doc.uses`,
-    /// `module.test.doc.body`).
+    /// The program: the block's `use` lines, its top-level declarations
+    /// and the contents of its top-level `tests:` blocks, then `it(NAME):`
+    /// with the rest of the block as its trailing body
+    /// (`module.test.doc.uses`, `module.test.doc.declarations`,
+    /// `module.test.doc.tests-block`, `module.test.doc.body`).
     pub program: String,
     /// The 1-based source line of each program line.
     pub lines: Vec<u32>,
+    /// How many columns each program line's text sits right of where it
+    /// sits in the block (`cli.test.doc.update-prefix`): [`BODY_INDENT`]
+    /// in the test case's body, 0 or less for a line moved out of it.
+    pub shifts: Vec<i32>,
     /// `CODE` of a `# error: CODE` line: a compile-fail doc test
     /// (`module.test.doc.compile-fail`).
     pub compile_fail: Option<String>,
@@ -259,39 +250,153 @@ pub fn example_lines(code: &str) -> Vec<(bool, &str)> {
         .collect()
 }
 
-/// The synthetic program of one doc test: its leading `use` lines, then
-/// the rest as the trailing body of `it(NAME)`, indented by [`BODY_INDENT`].
-/// Hidden lines are compiled without their marker (`module.test.doc.hidden`).
-fn program(name: &str, body: &[(String, u32)]) -> DocTest {
-    let body: Vec<(&str, u32)> = body
-        .iter()
-        .map(|(l, at)| (hidden_line(l).unwrap_or(l), *at))
-        .collect();
-    let split = header_len(body.iter().map(|l| l.0));
-    let mut text = String::new();
-    let mut lines = Vec::new();
-    for (l, at) in &body[..split] {
-        text.push_str(l);
-        text.push('\n');
-        lines.push(*at);
-    }
-    let it_line = body
-        .get(split)
-        .map_or_else(|| body.last().map_or(1, |b| b.1), |b| b.1);
-    let _ = writeln!(text, "it(\"{name}\"):");
-    lines.push(it_line);
-    let rest = &body[split..];
-    if rest.iter().all(|(l, _)| l.trim().is_empty()) {
-        text.push_str("    pass\n");
-        lines.push(it_line);
-    }
-    for (l, at) in rest {
-        for _ in 0..BODY_INDENT {
-            text.push(' ');
+/// Where a line of a doc test's block goes in its program.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// The test case's body, indented by [`BODY_INDENT`].
+    Body,
+    /// The program's top level, with this many columns of indentation
+    /// removed: a declaration, or a line inside a `tests:` block.
+    Top(usize),
+    /// A `tests:` block's own header line, which the program drops.
+    Dropped,
+}
+
+/// A doc test's program as it is written: its text, and each line's source
+/// line and shift.
+#[derive(Default)]
+struct Program {
+    text: String,
+    lines: Vec<u32>,
+    shifts: Vec<i32>,
+}
+
+impl Program {
+    fn push(&mut self, pad: u32, line: &str, at: u32, shift: i32) {
+        if !line.trim().is_empty() {
+            for _ in 0..pad {
+                self.text.push(' ');
+            }
         }
-        text.push_str(l);
-        text.push('\n');
-        lines.push(*at);
+        self.text.push_str(line);
+        self.text.push('\n');
+        self.lines.push(at);
+        self.shifts.push(shift);
+    }
+}
+
+/// The role of each line of a doc test's block after its `use` lines
+/// (`module.test.doc.declarations`, `module.test.doc.tests-block`). The
+/// lines parse once as a module, so a declaration is what the parser
+/// reads as one at top level, decorated or not, whatever lines it spans.
+fn roles(rest: &[(String, u32)]) -> Vec<Role> {
+    let blank = |l: &str| l.trim().is_empty();
+    let base = rest
+        .iter()
+        .filter(|(l, _)| !blank(l))
+        .map(|(l, _)| indent_of(l))
+        .min()
+        .unwrap_or(0);
+    let mut source = String::new();
+    for (l, _) in rest {
+        source.push_str(l.get(base..).unwrap_or_default());
+        source.push('\n');
+    }
+    let mut roles = vec![Role::Body; rest.len()];
+    let parse = hd_syntax::parse(source.as_bytes());
+    let toks = &parse.tokens;
+    let line = |t: hd_base::TokenIdx| toks.line_of(toks.start[t.idx()]);
+    let last = rest.len().saturating_sub(1);
+    for node in parse.tree.root().children() {
+        let kind = node.kind();
+        let decorated = toks.kind[node.first_token().idx()] == hd_syntax::TokenKind::At;
+        let moved = decorated
+            || matches!(
+                kind,
+                SyntaxKind::FnDecl
+                    | SyntaxKind::StructDecl
+                    | SyntaxKind::EnumDecl
+                    | SyntaxKind::TraitDecl
+                    | SyntaxKind::ImplDecl
+                    | SyntaxKind::TypeDecl
+                    | SyntaxKind::TestsBlock
+            );
+        if !moved {
+            continue;
+        }
+        let (lo, hi) = (line(node.first_token()), line(node.last_token()).min(last));
+        if kind == SyntaxKind::TestsBlock && lo < hi {
+            // Its contents go to the top level, at the indentation of the
+            // block's own top level.
+            let inner = (lo + 1..=hi)
+                .filter(|&i| !blank(&rest[i].0))
+                .map(|i| indent_of(&rest[i].0))
+                .min()
+                .unwrap_or(base);
+            roles[lo] = Role::Dropped;
+            roles[lo + 1..=hi].fill(Role::Top(inner));
+        } else if lo <= hi {
+            roles[lo..=hi].fill(Role::Top(base));
+        }
+    }
+    roles
+}
+
+/// The synthetic program of one doc test: its leading `use` lines, its
+/// top-level declarations and the contents of its top-level `tests:`
+/// blocks, then the rest as the trailing body of `it(NAME)`, indented by
+/// [`BODY_INDENT`]. Hidden lines are compiled without their marker
+/// (`module.test.doc.hidden`), so a hidden declaration moves too.
+fn program(name: &str, body: &[(String, u32)]) -> DocTest {
+    // cost: one pass to drop the markers, one to find the `use` header.
+    // A hidden line's text moves left by its marker's width.
+    let mut marks = Vec::with_capacity(body.len());
+    let body: Vec<(String, u32)> = body
+        .iter()
+        .map(|(l, at)| {
+            let code = hidden_line(l).unwrap_or(l);
+            marks.push(i32::try_from(l.len() - code.len()).unwrap_or(0));
+            (code.to_owned(), *at)
+        })
+        .collect();
+    let split = header_len(body.iter().map(|l| l.0.as_str()));
+    let mut out = Program::default();
+    for ((l, at), mark) in body[..split].iter().zip(&marks) {
+        out.push(0, l, *at, -mark);
+    }
+    let rest = &body[split..];
+    let marks = &marks[split..];
+    let roles = roles(rest);
+    // cost: one parse of the block, then one pass per role.
+    for (((l, at), role), mark) in rest.iter().zip(&roles).zip(marks) {
+        if let Role::Top(by) = *role {
+            let shift = i32::try_from(by).map_or(i32::MIN, |by| -by);
+            out.push(0, l.get(by..).unwrap_or_default(), *at, shift - mark);
+        }
+    }
+    let code = |(l, _): &&(String, u32)| {
+        let t = l.trim();
+        !t.is_empty() && !t.starts_with('#')
+    };
+    let case = rest
+        .iter()
+        .zip(&roles)
+        .zip(marks)
+        .filter(|((_, role), _)| **role == Role::Body)
+        .map(|((line, _), mark)| (line, *mark));
+    let it_line = case
+        .clone()
+        .map(|(line, _)| line)
+        .find(|(l, _)| !l.trim().is_empty())
+        .or_else(|| rest.first())
+        .map_or_else(|| body.last().map_or(1, |b| b.1), |b| b.1);
+    out.push(0, &format!("it(\"{name}\"):"), it_line, 0);
+    if !case.clone().any(|(line, _)| code(&line)) {
+        out.push(BODY_INDENT, "pass", it_line, 0);
+    }
+    let shift = i32::try_from(BODY_INDENT).unwrap_or(i32::MAX);
+    for ((l, at), mark) in case {
+        out.push(BODY_INDENT, l, *at, shift - mark);
     }
     let compile_fail = body.iter().find_map(|(l, _)| {
         l.split_once("# error:").map(|(_, code)| {
@@ -303,8 +408,9 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
     });
     DocTest {
         name: name.to_owned(),
-        program: text,
-        lines,
+        program: out.text,
+        lines: out.lines,
+        shifts: out.shifts,
         compile_fail,
     }
 }
@@ -332,6 +438,7 @@ mod tests {
             "use pkg.text.{slugify}\nuse std.testing.assert_equal\n\nit(\"doc text.slugify[0]\"):\n    assert_equal(slugify(\"A B\"), \"A-B\", reason=\"r\")\n"
         );
         assert_eq!(tests[1].lines, [12, 13, 14, 15, 15]);
+        assert_eq!(tests[1].shifts, [0, 0, 0, 0, 4]);
         assert_eq!(tests[2].compile_fail.as_deref(), Some("type-mismatch"));
         assert!(
             tests[3]
@@ -350,13 +457,42 @@ mod tests {
     }
 
     #[test]
+    fn declarations_and_tests_blocks_go_to_the_top_level() {
+        let tests = doc_tests("src/lib.hd", include_str!("doctest_declarations.hd"));
+        assert_eq!(
+            tests.iter().map(|t| t.program.as_str()).collect::<String>(),
+            include_str!("doctest_declarations.programs.hd")
+        );
+        // Each program line keeps its source line; the `tests:` header goes.
+        assert_eq!(
+            tests[0].lines,
+            [
+                4, 5, 6, 7, 8, 10, 11, 12, 15, 16, 17, 19, 20, 21, 13, 9, 13, 14, 22
+            ]
+        );
+        assert_eq!(
+            tests[0].shifts,
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -4, -4, -4, 0, 4, 4, 4, 4]
+        );
+    }
+
+    #[test]
     fn hidden_lines_compile_without_their_marker() {
         let tests = doc_tests("src/lib.hd", include_str!("doctest_hidden.hd"));
-        // The empty marked line ends the program with an indented blank line.
+        // The empty marked line ends the program with a blank line.
         assert_eq!(
             tests[0].program,
-            format!("{}    \n", include_str!("doctest_hidden_program.hd"))
+            format!("{}\n", include_str!("doctest_hidden_program.hd"))
         );
+        // A hidden declaration goes to the top level like a shown one.
+        let tests = doc_tests("src/lib.hd", include_str!("doctest_hidden_declaration.hd"));
+        assert_eq!(
+            tests[0].program,
+            include_str!("doctest_hidden_declaration_program.hd")
+        );
+        assert_eq!(tests[0].lines, [2, 3, 4, 5, 6, 6]);
+        // The marked lines sit left of their block text by the marker, two columns.
+        assert_eq!(tests[0].shifts, [0, 0, -2, -2, 0, 4]);
         let source = include_str!("doctest_example_lines.hd");
         let shown = super::example_lines(source.strip_suffix('\n').unwrap_or(source));
         assert_eq!(

@@ -1,0 +1,4 @@
+## @include("guides/time.md")
+
+pub fn now() -> i64:
+    0

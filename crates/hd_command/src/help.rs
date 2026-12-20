@@ -427,7 +427,8 @@ const COMMANDS: &[Command] = &[
         usage: "hd lsp [--stdio]",
         about: &[
             "Serve the Language Server Protocol over standard input and output, for",
-            "an editor: hover and go-to-definition over the open documents, saved or not.",
+            "an editor: hover, go-to-definition, completion and find-references over",
+            "the open documents, saved or not.",
         ],
         flags: &[(
             "--stdio",

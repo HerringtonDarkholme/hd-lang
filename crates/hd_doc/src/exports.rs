@@ -37,6 +37,7 @@ pub(crate) struct Exports<'a> {
     texts: HashMap<String, &'a str>,
     descriptions: RefCell<HashMap<String, Descriptions>>,
     expand: Option<&'a dyn Fn(&str) -> String>,
+    std_expand: Option<&'a dyn Fn(&str) -> String>,
     root: &'a str,
     deps: &'a [(String, String)],
     resolved: RefCell<HashMap<Target, Option<Target>>>,
@@ -63,6 +64,7 @@ impl<'a> Exports<'a> {
             texts: package.chain(std).collect(),
             root: p.root,
             expand: p.documentation,
+            std_expand: p.std_documentation,
             descriptions: RefCell::default(),
             deps: p.deps,
             read: RefCell::default(),
@@ -171,9 +173,10 @@ impl<'a> Exports<'a> {
         let std = module.split('.').next() == Some("std");
         let parse = hd_syntax::parse(text.as_bytes());
         let items = items::items(text, &parse, false, std);
-        let summary = |doc: String| match self.expand {
-            Some(expand) if !std => crate::summary(&expand(&doc)),
-            _ => crate::summary(&doc),
+        let expand = if std { self.std_expand } else { self.expand };
+        let summary = |doc: String| match expand {
+            Some(expand) => crate::summary(&expand(&doc)),
+            None => crate::summary(&doc),
         };
         let mut d = Descriptions {
             module: summary(hd_syntax::module_doc_text(text, &parse.tokens)),

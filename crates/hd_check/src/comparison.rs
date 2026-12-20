@@ -89,9 +89,28 @@ pub struct DiscardedExpression {
     pub standard_dbg: bool,
 }
 
+/// A member a completion offers after `.` (`hd lsp`): a field the
+/// receiver's type declares and the checking module sees, or a method a
+/// receiver of that type may call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member {
+    pub name: String,
+    pub method: bool,
+    /// A field's type, as diagnostics print it; empty for a method.
+    pub detail: String,
+}
+
 /// Ephemeral observations requested by tooling, never cached with checked bodies.
 #[derive(Clone, Debug, Default)]
 pub struct SourceFacts {
+    /// A completion's receiver: the expression before the `.` whose
+    /// [`Self::members`] the checker records when it types it.
+    pub probe: Option<NodeIdx>,
+    /// The members of the probed receiver's type.
+    pub members: Vec<Member>,
+    /// Keep the facts of a body with errors too, as a completion reads
+    /// code being written; a lint reads only bodies without errors.
+    pub with_errors: bool,
     pub comparisons: Vec<Comparison>,
     pub bindings: Vec<Binding>,
     pub patterns: Vec<VariantPattern>,
@@ -170,6 +189,7 @@ impl SourceFacts {
     }
 
     pub fn extend(&mut self, other: Self) {
+        self.members.extend(other.members);
         self.comparisons.extend(other.comparisons);
         self.bindings.extend(other.bindings);
         self.patterns.extend(other.patterns);

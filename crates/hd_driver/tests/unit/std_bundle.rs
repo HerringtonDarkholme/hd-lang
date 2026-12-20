@@ -1,7 +1,7 @@
 use hd_base::StableHasher;
 use hd_project::SourceSet;
 use hd_project::std_bundle::{
-    decode, decode_manifest, decode_skim, encode, encode_manifest, manifest_identity,
+    Kind, decode, decode_manifest, decode_skim, encode, encode_manifest, kind_of, manifest_identity,
 };
 
 #[test]
@@ -119,20 +119,35 @@ fn build_emits_native_manifest_without_source_payload() -> Result<(), String> {
     assert_eq!(manifest.hash, hd_driver::NATIVE_STD_HASH);
     let mut docs = 0;
     let mut source_bytes = 0;
+    let mut documents = Vec::new();
     for file in manifest.files {
         let raw = std::fs::read(std::path::Path::new(hd_driver::DEV_STD_ROOT).join(file.path))
             .map_err(|error| error.to_string())?;
         assert_eq!(file.size, raw.len() as u64);
         source_bytes += raw.len();
+        assert_eq!(file.stamp, hd_project::content_stamp(&raw));
+        if kind_of(&file.metadata) == Kind::Document {
+            documents.push(file.path);
+            continue;
+        }
         assert_eq!(
             decode_skim(&bytes[file.metadata.clone()])?,
             hd_project::file_skim::FileSkim::of(
                 std::str::from_utf8(&raw).map_err(|error| error.to_string())?
             )
         );
-        assert_eq!(file.stamp, hd_project::content_stamp(&raw));
         docs += raw.windows(2).filter(|window| *window == b"##").count();
     }
+    // Exactly the files std's documentation includes ship as documents
+    // (`cli.doc.include.std`); `option.md` is the first.
+    assert!(documents.contains(&"option.md"), "{documents:?}");
+    let listed = hd_testkit::std_library().list();
+    assert!(
+        documents
+            .iter()
+            .all(|path| listed.iter().all(|e| e.path != *path)),
+        "a document is no std module"
+    );
     assert!(docs > 1000);
     assert!(
         bytes.len() < source_bytes,
@@ -143,7 +158,14 @@ fn build_emits_native_manifest_without_source_payload() -> Result<(), String> {
 
 #[test]
 fn manifest_rejects_truncations_extra_bytes_and_bundle_data() -> Result<(), &'static str> {
-    let bytes = encode_manifest(&[("a.hd", "some source"), ("b.hd", "é")], "1.2.3")?;
+    let bytes = encode_manifest(
+        &[
+            ("a.hd", "some source", Kind::Source),
+            ("b.hd", "é", Kind::Source),
+            ("c.md", "A guide.", Kind::Document),
+        ],
+        "1.2.3",
+    )?;
     for end in 0..bytes.len() {
         assert!(decode_manifest(&bytes[..end]).is_err());
     }
@@ -155,11 +177,30 @@ fn manifest_rejects_truncations_extra_bytes_and_bundle_data() -> Result<(), &'st
     Ok(())
 }
 
+/// An included document has an empty metadata range and no skim, and
+/// changes the manifest's identity as a source does.
+#[test]
+fn manifest_documents_carry_no_skim_and_count_in_its_identity() -> Result<(), &'static str> {
+    let source = ("a.hd", "## @include(\"a.md\")\n", Kind::Source);
+    let bytes = encode_manifest(&[source, ("a.md", "Guide.", Kind::Document)], "1.2.3")?;
+    let manifest = decode_manifest(&bytes)?;
+    let kinds: Vec<_> = manifest
+        .files
+        .iter()
+        .map(|f| (f.path, kind_of(&f.metadata)))
+        .collect();
+    assert_eq!(kinds, [("a.hd", Kind::Source), ("a.md", Kind::Document)]);
+    assert!(decode_skim(&bytes[manifest.files[0].metadata.clone()])?.doc_includes);
+    let edited = encode_manifest(&[source, ("a.md", "Guide!", Kind::Document)], "1.2.3")?;
+    assert_ne!(decode_manifest(&edited)?.hash, manifest.hash);
+    Ok(())
+}
+
 /// A manifest names the `hd` version that built it, read from its header
 /// alone; the first format, with no version, still gives its identity.
 #[test]
 fn manifest_identity_names_the_building_version() -> Result<(), &'static str> {
-    let bytes = encode_manifest(&[("a.hd", "some source")], "1.2.3")?;
+    let bytes = encode_manifest(&[("a.hd", "some source", Kind::Source)], "1.2.3")?;
     let hash = decode_manifest(&bytes)?.hash;
     assert_eq!(manifest_identity(&bytes), Some((hash, Some("1.2.3"))));
     // The first format: its own magic, and the directory right after the identity.

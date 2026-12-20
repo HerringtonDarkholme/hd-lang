@@ -1,8 +1,11 @@
 //! One-level documentation includes, shared by rendering and doc-test collection.
 //! Like rustc's `include_str!`, load UTF-8 at the directive's source span;
-//! unlike it, paths are package-relative and cannot escape the package.
+//! unlike it, paths are root-relative and cannot escape the root: a
+//! package's directory, or std's, whose included files are manifest
+//! entries (`cli.doc.include.std`). Recognition and expansion are
+//! `hd_project`'s; this cache reads each file once.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hd_base::HashMap;
@@ -10,19 +13,7 @@ use hd_project::SourceSet as _;
 
 use crate::report::Diag;
 
-pub(crate) struct Expanded {
-    pub(crate) text: String,
-    /// Expanded source line -> original file and 1-based line.
-    pub(crate) lines: Vec<Origin>,
-    includes: Vec<String>,
-}
-
-#[derive(Clone)]
-pub(crate) struct Origin {
-    pub(crate) file: Arc<str>,
-    pub(crate) line: u32,
-    pub(crate) comment: bool,
-}
+pub(crate) use hd_project::{DocExpansion as Expanded, DocLine as Origin};
 
 #[derive(Clone)]
 struct Included {
@@ -33,6 +24,9 @@ struct Included {
 #[derive(Default)]
 pub(crate) struct Cache {
     root: Option<Result<PathBuf, String>>,
+    /// The installed std when this cache reads std's includes: each is a
+    /// manifest entry, read and verified by it, never from the disk tree.
+    std: Option<hd_deps::stdlib::StdSources>,
     files: HashMap<PathBuf, Result<Included, String>>,
     paths: HashMap<PathBuf, Result<PathBuf, String>>,
     expanded: HashMap<String, Result<Arc<Expanded>, Arc<Diag>>>,
@@ -41,6 +35,15 @@ pub(crate) struct Cache {
 }
 
 impl Cache {
+    /// The cache of std's includes, below `root`, read through `sources`.
+    pub(crate) fn std(root: &Path, sources: hd_deps::stdlib::StdSources) -> Self {
+        Self {
+            root: Some(Ok(root.to_owned())),
+            std: Some(sources),
+            ..Self::default()
+        }
+    }
+
     /// cost: output bytes plus one indexed lookup per include line.
     pub(crate) fn documentation(&self, text: &str) -> String {
         let root = self.root.as_ref().and_then(|r| r.as_ref().ok());
@@ -58,6 +61,26 @@ impl Cache {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// [`Self::documentation`] that reads each include on its first use,
+    /// for std, whose pages are rendered from texts no command expanded.
+    /// A file that does not read stays a written include line; std's
+    /// reader keeps its error for the command's report.
+    /// cost: one line scan; one verified read per distinct included file.
+    pub(crate) fn documentation_reading(&mut self, text: &str) -> String {
+        if !text.contains("@include(") {
+            return text.to_owned();
+        }
+        let Some(Ok(root)) = self.root.clone() else {
+            return text.to_owned();
+        };
+        for line in text.lines() {
+            if let Some(path) = hd_project::doc_include_text_path(line) {
+                let _ = self.read(&root, path);
+            }
+        }
+        self.documentation(text)
     }
 
     pub(crate) fn original(&self, file: &str) -> Option<Arc<str>> {
@@ -98,25 +121,22 @@ impl Cache {
 
     // cost: one path-component pass; canonicalization is cached by spelling.
     fn resolve(&mut self, root: &Path, path: &str) -> Result<PathBuf, String> {
-        let relative = Path::new(path);
-        if relative.is_absolute() {
-            return Err("the include path must be relative to the package root".to_owned());
-        }
-        let mut clean = PathBuf::new();
-        for part in relative.components() {
-            match part {
-                Component::Normal(p) => clean.push(p),
-                Component::CurDir => {}
-                Component::ParentDir if clean.pop() => {}
-                _ => return Err("the include path leaves the package root".to_owned()),
-            }
-        }
+        let name = if self.std.is_some() { "std" } else { "package" };
+        let clean = hd_project::doc_include_relative(path, name)?;
         let root = self
             .root
             .get_or_insert_with(|| root.canonicalize().map_err(|e| e.to_string()))
             .as_ref()
             .map_err(Clone::clone)?;
-        let joined = root.join(relative);
+        let joined = root.join(path);
+        if self.std.is_some() {
+            // The manifest holds only files inside the std root, which the
+            // std build checked through symbolic links. `documentation`
+            // finds a file by its spelling, as written.
+            let real = root.join(clean);
+            self.paths.insert(joined, Ok(real.clone()));
+            return Ok(real);
+        }
         self.paths
             .entry(joined.clone())
             .or_insert_with(|| {
@@ -142,13 +162,31 @@ impl Cache {
         {
             self.reads += 1;
         }
-        let found = crate::disk::read_regular(&real)
-            .ok_or_else(|| "cannot read a regular file".to_owned())
-            .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()))
-            .map(|text| Included {
-                text: Arc::from(text),
-                file: Arc::from(real.to_string_lossy().as_ref()),
-            });
+        let found = match &self.std {
+            Some(std) => {
+                let relative = real
+                    .strip_prefix(root)
+                    .map_err(|e| e.to_string())?
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                std.text(&relative)
+                    .ok_or_else(|| {
+                        "no file of the installed std manifest, or one that does not match it"
+                            .to_owned()
+                    })
+                    .map(|text| Included {
+                        text,
+                        file: Arc::from(real.to_string_lossy().as_ref()),
+                    })
+            }
+            None => crate::disk::read_regular(&real)
+                .ok_or_else(|| "cannot read a regular file".to_owned())
+                .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()))
+                .map(|text| Included {
+                    text: Arc::from(text),
+                    file: Arc::from(real.to_string_lossy().as_ref()),
+                }),
+        };
         self.files.insert(real, found.clone());
         found
     }
@@ -170,87 +208,29 @@ impl Cache {
         Some((real, stamp, content))
     }
 
+    // cost: one lexer/comment census per source per command. Included files
+    // are read once by resolved path; repeated uses only copy output bytes.
     fn expand_source(
         &mut self,
         root: &Path,
         file: &str,
         text: &str,
     ) -> Result<Expanded, Arc<Diag>> {
-        let lexed = hd_syntax::lex(text.as_bytes());
-        let toks = &lexed.tokens;
-        let mut replacements = HashMap::default();
-        let mut includes = Vec::new();
-        // cost: one lexer/comment census per source per command. Included files
-        // are read once by canonical path; repeated uses only copy output bytes.
-        for (i, kind) in toks.com_kind.iter().enumerate() {
-            if !matches!(
-                kind,
-                hd_syntax::CommentKind::Doc | hd_syntax::CommentKind::ModuleDoc
-            ) {
-                continue;
-            }
-            let lo = toks.com_start[i] as usize;
-            let hi = toks.com_end[i] as usize;
-            let Some(path) = hd_project::doc_include_path(&text[lo..hi]) else {
-                continue;
-            };
-            let line = toks.line_of(toks.com_start[i]);
-            let start = toks.line_start[line] as usize;
-            if !text[start..lo].chars().all(char::is_whitespace) {
-                continue;
-            }
-            let content = self.read(root, path).map_err(|error| {
-                let mut d = Diag::error(
-                    Some(hd_diag::Code::DocInclude),
-                    &format!("cannot include `{path}`: {error}"),
-                )
-                .at(file, Some(line + 1));
-                d.column = Some(text[start..lo].chars().count() + 1);
-                d.end_line = Some(line + 1);
-                d.end_column = Some(text[start..hi].chars().count() + 1);
-                Arc::new(d)
-            })?;
-            includes.push(path.to_owned());
-            replacements.insert(line, (text[start..lo].to_owned(), content));
-        }
-        let mut expanded = Expanded {
-            text: String::new(),
-            lines: Vec::new(),
-            includes,
-        };
-        let source: Arc<str> = Arc::from(file);
-        for (line, original) in text.lines().enumerate() {
-            let at = u32::try_from(line + 1).unwrap_or(u32::MAX);
-            if let Some((indent, content)) = replacements.get(&line) {
-                // Only original source comments are visited: included directives
-                // stay literal, and no input-controlled expansion recursion exists.
-                for (index, included) in content
-                    .text
-                    .lines()
-                    .chain(content.text.is_empty().then_some(""))
-                    .enumerate()
-                {
-                    expanded.text.push_str(indent);
-                    expanded.text.push_str("## ");
-                    expanded.text.push_str(included);
-                    expanded.text.push('\n');
-                    expanded.lines.push(Origin {
-                        file: Arc::clone(&content.file),
-                        line: u32::try_from(index + 1).unwrap_or(u32::MAX),
-                        comment: false,
-                    });
-                }
-            } else {
-                expanded.text.push_str(original);
-                expanded.text.push('\n');
-                expanded.lines.push(Origin {
-                    file: Arc::clone(&source),
-                    line: at,
-                    comment: true,
-                });
-            }
-        }
-        Ok(expanded)
+        hd_project::expand_doc_includes(file, text, |path| {
+            self.read(root, path).map(|f| (f.file, f.text))
+        })
+        .map_err(|(at, error)| {
+            let line = at.line + 1;
+            let mut d = Diag::error(
+                Some(hd_diag::Code::DocInclude),
+                &format!("cannot include `{}`: {error}", at.path),
+            )
+            .at(file, Some(line));
+            d.column = Some(text[at.start..at.lo].chars().count() + 1);
+            d.end_line = Some(line);
+            d.end_column = Some(text[at.start..at.hi].chars().count() + 1);
+            Arc::new(d)
+        })
     }
 }
 
@@ -342,35 +322,89 @@ pub(crate) fn fingerprint(
 mod tests {
     use super::Cache;
 
+    /// An installed std, a tree with its manifest and no checkout, serves
+    /// an include from its manifest: read once and verified, expanded for
+    /// pages and doc tests alike, and never outside the std root.
     #[test]
-    fn std_documentation_has_no_unshipped_include_directives()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn a_std_include_resolves_in_an_installed_std() -> Result<(), Box<dyn std::error::Error>> {
         use hd_project::SourceSet as _;
+        use hd_project::std_bundle::{Kind, decode_manifest, encode_manifest};
 
-        let sources = hd_deps::stdlib::StdSources::open(
-            std::path::Path::new(hd_driver::DEV_STD_ROOT),
-            std::path::Path::new(hd_driver::DEV_STD_MANIFEST),
-            hd_driver::NATIVE_STD_HASH,
-            env!("CARGO_PKG_VERSION"),
-            "rebuild the checkout's standard library",
+        let root = hd_testkit::Scratch::new(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
+            "doc-includes-std",
+        );
+        let source = include_str!("doc_include_std_time.hd");
+        let guide = include_str!("doc_include_std_time.md");
+        let manifest = encode_manifest(
+            &[
+                ("guides/time.md", guide, Kind::Document),
+                ("time.hd", source, Kind::Source),
+            ],
+            "0.0.0",
         )?;
-        // cost: one manifest walk and each std source read once, reusing its verified skim.
-        for entry in sources.list() {
-            // Attest the actual checkout bytes before trusting their cached skim.
-            drop(
-                sources
-                    .text(&entry.path)
-                    .ok_or_else(|| format!("cannot read matching std source: {}", entry.path))?,
-            );
-            let skim = sources
-                .precomputed_skim(&entry.path)
-                .ok_or_else(|| format!("missing std skim: {}", entry.path))?;
-            assert!(
-                !skim.doc_includes,
-                "{}: std documentation includes need an approved sidecar/staging change",
-                entry.path
-            );
+        let hash = decode_manifest(&manifest)?.hash;
+        std::fs::create_dir_all(root.join("guides"))?;
+        std::fs::write(root.join("guides/time.md"), guide)?;
+        std::fs::write(root.join("time.hd"), source)?;
+        std::fs::write(root.join("outside.md"), "Not shipped.")?;
+        std::fs::write(root.join(hd_deps::stdlib::MANIFEST), &manifest)?;
+        let open = || {
+            hd_deps::stdlib::StdSources::open(
+                &root,
+                &root.join(hd_deps::stdlib::MANIFEST),
+                hash,
+                "0.0.0",
+                "reinstall",
+            )
+        };
+        let sources = open()?;
+        assert_eq!(
+            sources
+                .list()
+                .iter()
+                .map(|e| e.path.as_str())
+                .collect::<Vec<_>>(),
+            ["time.hd"],
+            "an included document is no module"
+        );
+        let mut cache = Cache::std(&root, sources.clone());
+        let page = "Intro.\n@include(\"guides/time.md\")\n@include(\"./guides/../guides/time.md\")";
+        assert_eq!(
+            cache.documentation_reading(page),
+            format!("Intro.\n{guide}{}", guide.trim_end())
+        );
+        assert_eq!(cache.reads, 1, "one read per included file");
+        let expanded = cache
+            .expand(&root, "time.hd", source)
+            .map_err(|e| e.text())?;
+        assert_eq!(
+            hd_project::doc_tests("src/time.hd", &expanded.text)
+                .iter()
+                .map(|t| t.name.as_str())
+                .collect::<Vec<_>>(),
+            ["doc time[0]"]
+        );
+        assert_eq!(cache.reads, 1);
+        // Files outside the manifest, or outside the root, are no includes.
+        for path in ["outside.md", "../outside.md", "/abs.md"] {
+            let line = format!("@include(\"{path}\")");
+            assert_eq!(cache.documentation_reading(&line), line, "{path}");
         }
+        assert!(
+            sources.errors().is_empty(),
+            "an unlisted file reads nothing"
+        );
+        // A changed document does not match its manifest: an installation error.
+        std::fs::write(root.join("guides/time.md"), "Edited guide.")?;
+        let changed = open()?;
+        let mut cache = Cache::std(&root, changed.clone());
+        assert!(
+            cache
+                .expand(&root, "time.hd", source)
+                .is_err_and(|e| e.text().contains("guides/time.md"))
+        );
+        assert!(changed.has_read_errors());
         Ok(())
     }
 
