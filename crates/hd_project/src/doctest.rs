@@ -511,15 +511,7 @@ mod tests {
     /// doc test of the item, a member's too.
     #[test]
     fn a_block_above_attributes_documents_the_item_below_them() {
-        let text = concat!(
-            "## A point.\n##\n## ```hd\n## assert(true)\n## ```\n",
-            "@derive(Debug, Eq)\n@annotate::[F](.Field) # (\n",
-            "pub struct Point:\n    x: i32\n\n",
-            "## Why a save fails.\n##\n## ```hd\n## assert(true)\n## ```\n",
-            "@error\npub enum SaveError:\n",
-            "    ## The disk is full.\n    ##\n    ## ```hd\n    ## assert(true)\n    ## ```\n",
-            "    @error(\n        \"disk (full)\"\n    )\n    Full\n",
-        );
+        let text = include_str!("doctest_attributed_items.hd");
         let names: Vec<String> = doc_tests("src/store.hd", text)
             .into_iter()
             .map(|t| t.name)
