@@ -1,0 +1,4 @@
+use pkg.boxes
+
+pub fn total(b: boxes.Box) -> i64:
+    b.grow()
