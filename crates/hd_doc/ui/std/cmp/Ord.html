@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Ord in std.cmp</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body class="page-type" id="top">
+<header class="topbar">
+<a class="menu" href="#tree">Modules</a>
+<a class="brand" href="../../index.html">hd</a>
+<span class="topbar-pkg"><a href="../index.html">std</a></span>
+</header>
+<div class="layout">
+<nav id="tree" class="tree" aria-label="Modules"><a class="tree-close" href="#top">Close</a><p class="tree-pkg"><a href="../index.html">std</a></p><ul><li><span class="unbuilt">archive</span></li><li><span class="unbuilt">arena</span></li><li><span class="unbuilt">cli</span></li><li class="open"><details open><summary><a href="index.html">cmp</a></summary><ul><li><span class="unbuilt">Reverse</span></li><li><span class="unbuilt">Id</span></li><li><span class="unbuilt">DeepVisits</span></li><li><a href="Ordering.html">Ordering</a></li><li><span class="unbuilt">PartialOrd</span></li><li><a href="Ord.html" aria-current="page">Ord</a></li><li><span class="unbuilt">DeepEq</span></li><li><a href="min.html">min</a></li><li><span class="unbuilt">max</span></li><li><span class="unbuilt">clamp</span></li><li><span class="unbuilt">deep_equal</span></li></ul></details></li><li><a href="../collections/index.html">collections</a></li><li><span class="unbuilt">compress</span></li><li><span class="unbuilt">console</span></li><li><span class="unbuilt">contract</span></li><li><span class="unbuilt">convert</span></li><li><span class="unbuilt">core</span></li><li><span class="unbuilt">crypto</span></li><li><span class="unbuilt">durable</span></li><li><span class="unbuilt">encoding</span></li><li><span class="unbuilt">error</span></li><li><span class="unbuilt">format</span></li><li><span class="unbuilt">fs</span></li><li><span class="unbuilt">hash</span></li><li><span class="unbuilt">host</span></li><li><span class="unbuilt">http</span></li><li><span class="unbuilt">io</span></li><li><a href="../iter/index.html">iter</a></li><li><span class="unbuilt">mem</span></li><li><a href="../meta/index.html">meta</a></li><li><span class="unbuilt">net</span></li><li><span class="unbuilt">num</span></li><li><span class="unbuilt">ops</span></li><li><span class="unbuilt">option</span></li><li><span class="unbuilt">path</span></li><li><span class="unbuilt">prelude</span></li><li><span class="unbuilt">process</span></li><li><span class="unbuilt">random</span></li><li><span class="unbuilt">regex</span></li><li><span class="unbuilt">remote</span></li><li><span class="unbuilt">result</span></li><li><span class="unbuilt">simd</span></li><li><span class="unbuilt">sync</span></li><li><span class="unbuilt">task</span></li><li><span class="unbuilt">testing</span></li><li><span class="unbuilt">text</span></li><li><span class="unbuilt">thread</span></li><li><span class="unbuilt">time</span></li><li><span class="unbuilt">url</span></li><li><span class="unbuilt">validate</span></li></ul></nav>
+<div class="reading-slot">
+<main class="reading">
+<div class="crumbs"><nav aria-label="Breadcrumb"><a href="../index.html">std</a><span class=sep>.</span><a href="index.html">cmp</a></nav><span class="kind">Trait</span></div><h1 class="qname"><a class="ns" href="../index.html">std</a><span class="ns-dot">.</span><a class="ns" href="index.html">cmp</a><span class="ns-dot">.</span><span class="last">Ord</span></h1><div class="summary"><p>A total order: <a href="#Ord.cmp"><code>Ord.cmp</code></a> always returns an <a href="Ordering.html"><code>Ordering</code></a>, and agrees with <code>PartialOrd.partial_cmp</code>.</p></div><div class="decl"><pre class="sig decl-sig"><code><span class="k">pub</span> <span class="k">trait</span> <span class="t">Ord</span> &lt; <span class="t">PartialOrd</span></code></pre></div><div class="docs"><p>Sorting, <a href="min.html"><code>min</code></a>, <code>max</code>, <code>clamp</code> and ordered collections need it. Derive it with <code>@derive(Eq, PartialOrd, Ord)</code>, or write <code>cmp</code> by hand to order by chosen keys.</p>
+<h2 id="examples" class="doc-h">Examples<a class="permalink" href="#examples" aria-label="Link to this section">#</a></h2>
+<div class="example"><pre class="code"><code><span class="k">struct</span> <span class="t">Version</span>:
+    major: <span class="t">i32</span>
+    minor: <span class="t">i32</span>
+
+<span class="k">impl</span> <span class="t">Eq</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">eq</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <span class="t">bool</span>:
+        <span class="k">self</span>.major == other.major &amp;&amp; <span class="k">self</span>.minor == other.minor
+
+<span class="k">impl</span> <span class="t">PartialOrd</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">partial_cmp</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <a class="t" href="Ordering.html">Ordering</a>?:
+        .<span class="v">Some</span>(<span class="k">self</span>.major.<span class="f">cmp</span>(&amp;other.major).<span class="f">then</span>(<span class="k">self</span>.minor.<span class="f">cmp</span>(&amp;other.minor)))
+
+<span class="k">impl</span> <span class="t">Ord</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">cmp</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <a class="t" href="Ordering.html">Ordering</a>:
+        <span class="k">self</span>.major.<span class="f">cmp</span>(&amp;other.major).<span class="f">then</span>(<span class="k">self</span>.minor.<span class="f">cmp</span>(&amp;other.minor))
+
+<span class="k">let</span> <span class="k">mut</span> versions = [<span class="t">Version</span> { major: <span class="n">2</span>, minor: <span class="n">0</span> }, <span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">5</span> }]
+versions.<span class="f">sort</span>()
+<span class="f">assert_equal</span>(versions[<span class="n">0</span>].major, <span class="n">1</span>)</code></pre><details class="all-code"><summary>Show all code</summary><pre class="code"><code><span class="k">use</span> std.cmp.{<span class="t">Ord</span>, <a class="t" href="Ordering.html">Ordering</a>, <span class="t">PartialOrd</span>}
+
+<span class="k">struct</span> <span class="t">Version</span>:
+    major: <span class="t">i32</span>
+    minor: <span class="t">i32</span>
+
+<span class="k">impl</span> <span class="t">Eq</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">eq</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <span class="t">bool</span>:
+        <span class="k">self</span>.major == other.major &amp;&amp; <span class="k">self</span>.minor == other.minor
+
+<span class="k">impl</span> <span class="t">PartialOrd</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">partial_cmp</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <a class="t" href="Ordering.html">Ordering</a>?:
+        .<span class="v">Some</span>(<span class="k">self</span>.major.<span class="f">cmp</span>(&amp;other.major).<span class="f">then</span>(<span class="k">self</span>.minor.<span class="f">cmp</span>(&amp;other.minor)))
+
+<span class="k">impl</span> <span class="t">Ord</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">cmp</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <a class="t" href="Ordering.html">Ordering</a>:
+        <span class="k">self</span>.major.<span class="f">cmp</span>(&amp;other.major).<span class="f">then</span>(<span class="k">self</span>.minor.<span class="f">cmp</span>(&amp;other.minor))
+
+<span class="k">let</span> <span class="k">mut</span> versions = [<span class="t">Version</span> { major: <span class="n">2</span>, minor: <span class="n">0</span> }, <span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">5</span> }]
+versions.<span class="f">sort</span>()
+<span class="f">assert_equal</span>(versions[<span class="n">0</span>].major, <span class="n">1</span>)</code></pre></details></div>
+<p>Derived, the fields compare in their declared order:</p>
+<div class="example"><pre class="code"><code>@<span class="f">derive</span>(<span class="t">Eq</span>, <span class="t">PartialOrd</span>, <span class="t">Ord</span>, <span class="t">Debug</span>)
+<span class="k">struct</span> <span class="t">Version</span>:
+    major: <span class="t">i32</span>
+    minor: <span class="t">i32</span>
+
+<span class="c"># Derived, the fields compare in order: `major` first, then `minor`.</span>
+<span class="f">assert</span>(<span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">9</span> } &lt; <span class="t">Version</span> { major: <span class="n">2</span>, minor: <span class="n">0</span> })
+<span class="f">assert_equal</span>(<span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">2</span> }.<span class="f">cmp</span>(&amp;<span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">3</span> }), <a class="t" href="Ordering.html">Ordering</a>.<span class="v">Less</span>)
+<span class="f">assert_equal</span>(<span class="f">max</span>(<span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">0</span> }, <span class="t">Version</span> { major: <span class="n">0</span>, minor: <span class="n">7</span> }), <span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">0</span> })</code></pre><details class="all-code"><summary>Show all code</summary><pre class="code"><code><span class="k">use</span> std.cmp.{<span class="t">Ord</span>, <a class="t" href="Ordering.html">Ordering</a>, <span class="t">PartialOrd</span>, max}
+
+@<span class="f">derive</span>(<span class="t">Eq</span>, <span class="t">PartialOrd</span>, <span class="t">Ord</span>, <span class="t">Debug</span>)
+<span class="k">struct</span> <span class="t">Version</span>:
+    major: <span class="t">i32</span>
+    minor: <span class="t">i32</span>
+
+<span class="c"># Derived, the fields compare in order: `major` first, then `minor`.</span>
+<span class="f">assert</span>(<span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">9</span> } &lt; <span class="t">Version</span> { major: <span class="n">2</span>, minor: <span class="n">0</span> })
+<span class="f">assert_equal</span>(<span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">2</span> }.<span class="f">cmp</span>(&amp;<span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">3</span> }), <a class="t" href="Ordering.html">Ordering</a>.<span class="v">Less</span>)
+<span class="f">assert_equal</span>(<span class="f">max</span>(<span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">0</span> }, <span class="t">Version</span> { major: <span class="n">0</span>, minor: <span class="n">7</span> }), <span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">0</span> })</code></pre></details></div></div><nav class="jumps" aria-label="Sections"><ul><li><a href="#examples">Examples</a></li><li><a href="#required-methods">Required methods <span class="count">1</span></a></li><li><a href="#implementors">Implementors <span class="count">13</span></a></li></ul></nav><section class="methods" id="required-methods"><h2>Required methods <span class="count">1</span><a class="permalink" href="#required-methods" aria-label="Link to Required methods">#</a></h2><section class="member" id="Ord.cmp"><div class="member-head"><h3 class="sig w40"><code><span class="k">fn</span> <span class="f name">cmp</span>(<span class="params"><span class="param">&amp;<span class="k">self</span>,</span><span class="sp"> </span><span class="param">other: &amp;<span class="k">Self</span></span></span>) -&gt; <a class="t" href="Ordering.html">Ordering</a></code></h3><a class="permalink" href="#Ord.cmp" aria-label="Link to Ord.cmp">#</a></div></section></section><section class="methods" id="implementors"><h2>Implementors <span class="count">13</span><a class="permalink" href="#implementors" aria-label="Link to Implementors">#</a></h2><p class="scope-note">Public implementations in this package.</p><ul class="implementors"><li><div class="sig impl-sig w35"><code><span class="k">impl</span>[<span class="g">T</span> &lt; <span class="t">Ord</span>] <span class="t">Ord</span> <span class="k">for</span> <span class="t">Reverse</span>[<span class="g">T</span>]</code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span>[<span class="g">N</span> &lt; <span class="t">Integer</span>] <span class="t">Ord</span> <span class="k">for</span> <span class="g">N</span></code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span> <span class="t">Ord</span> <span class="k">for</span> <span class="t">char</span></code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span> <span class="t">Ord</span> <span class="k">for</span> <span class="t">string</span></code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span>[<span class="g">T</span> &lt; <span class="t">Ord</span>] <span class="t">Ord</span> <span class="k">for</span> <a class="t" href="../collections/List.html">List</a>[<span class="g">T</span>]</code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span>[<span class="g">T</span> &lt; <span class="t">Ord</span>] <span class="t">Ord</span> <span class="k">for</span> <span class="g">T</span>?</code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span>[<span class="g">T</span>] <span class="t">Ord</span> <span class="k">for</span> <span class="g">T</span> by <span class="t">Structure</span></code></div></li><li><div class="sig impl-sig w40"><code><span class="k">impl</span>[<span class="g">T</span> &lt; <span class="t">Tuple</span>] <span class="t">Ord</span> <span class="k">for</span> <span class="g">T</span> by <span class="t">Structure</span></code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span> <span class="t">Ord</span> <span class="k">for</span> <span class="t">Duration</span></code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span> <span class="t">Ord</span> <span class="k">for</span> <span class="t">Timestamp</span></code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span> <span class="t">Ord</span> <span class="k">for</span> <span class="t">Date</span></code></div> <span class="prov">derived</span></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span> <span class="t">Ord</span> <span class="k">for</span> <span class="t">DateTime</span></code></div></li><li><div class="sig impl-sig w30"><code><span class="k">impl</span> <span class="t">Ord</span> <span class="k">for</span> <span class="t">Instant</span></code></div></li></ul></section>
+</main>
+</div>
+<aside class="outline" aria-label="On this page"><p class="outline-title">On this page</p><ol><li><a href="#examples">Examples</a></li><li><details open><summary><a href="#required-methods">Required methods <span class="count">1</span></a></summary><ol><li><a href="#Ord.cmp">cmp</a></li></ol></details></li><li><a href="#implementors">Implementors <span class="count">13</span></a></li></ol></aside>
+</div>
+</body>
+</html>

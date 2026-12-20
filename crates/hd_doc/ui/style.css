@@ -1,0 +1,905 @@
+/* hd doc: the one stylesheet of the static reference (docs/future-work/HD_DOC.md S1-S8). */
+
+/* ---- tokens --------------------------------------------------------------- */
+
+:root {
+  color-scheme: light dark;
+  --font-text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --topbar: 3rem;
+
+  --bg: #ffffff;
+  --bg-soft: #f6f8f9;
+  --code-bg: #f7f9fa;
+  --text: #1b2025;
+  --muted: #5b646d;
+  --faint: #8b949c;
+  --line: #e3e7ea;
+  --mint: #0b7f61;
+  --mint-line: rgb(11 127 97 / 0.35);
+  --mint-wash: rgb(46 196 150 / 0.09);
+  --pink: #cf3f78;
+  --pink-soft: rgb(207 63 120 / 0.1);
+  --pink-wash: rgb(232 98 150 / 0.08);
+
+  --syn-keyword: #7446b8;
+  --syn-callable: #2a5fc4;
+  --syn-type: #0b7480;
+  --syn-variant: #1d6f9e;
+  --syn-generic: #946200;
+  --syn-lifetime: #8a7a68;
+  --syn-string: #3a7a1f;
+  --syn-number: #b25510;
+  --syn-comment: #737d86;
+  --syn-suspend: #a0388f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121517;
+    --bg-soft: #181c1f;
+    --code-bg: #171b1e;
+    --text: #e6e9ec;
+    --muted: #9ba5ae;
+    --faint: #6f7881;
+    --line: #262c31;
+    --mint: #52d1a6;
+    --mint-line: rgb(82 209 166 / 0.4);
+    --mint-wash: rgb(82 209 166 / 0.08);
+    --pink: #ff7eab;
+    --pink-soft: rgb(255 126 171 / 0.13);
+    --pink-wash: rgb(255 126 171 / 0.07);
+
+    --syn-keyword: #b99af0;
+    --syn-callable: #84aef5;
+    --syn-type: #5cc6cf;
+    --syn-variant: #7cc0e6;
+    --syn-generic: #e0b45a;
+    --syn-lifetime: #a99c8c;
+    --syn-string: #9fd27d;
+    --syn-number: #f0a06a;
+    --syn-comment: #808a93;
+    --syn-suspend: #e48ad4;
+  }
+}
+
+/* ---- base ----------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-text);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+a {
+  color: var(--mint);
+  text-decoration-line: underline;
+  text-decoration-color: var(--mint-line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+::selection {
+  background: var(--pink-soft);
+}
+
+code,
+pre {
+  font-family: var(--font-code);
+  font-size: 0.9em;
+}
+
+[id] {
+  scroll-margin-top: calc(var(--topbar) + 4rem);
+}
+
+/* ---- S1 layout: top bar, module tree, reading column, outline ---------------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: var(--topbar);
+  padding-inline: 1.25rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+  letter-spacing: 0.01em;
+}
+
+.topbar-pkg a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.topbar-pkg a:hover {
+  color: var(--mint);
+}
+
+.menu {
+  display: none;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr) 15rem;
+}
+
+.no-outline .layout {
+  grid-template-columns: 15rem minmax(0, 1fr);
+}
+
+.tree,
+.outline {
+  position: sticky;
+  top: var(--topbar);
+  align-self: start;
+  max-height: calc(100vh - var(--topbar));
+  overflow-y: auto;
+  padding: 1.5rem 1rem 2rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.tree {
+  border-right: 1px solid var(--line);
+}
+
+.outline {
+  border-left: 1px solid var(--line);
+}
+
+.reading-slot {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 2rem clamp(1rem, 4vw, 3rem) 5rem;
+}
+
+.reading {
+  max-inline-size: 90ch;
+  margin-inline: auto;
+  font-size: clamp(0.9375rem, 0.6875rem + 0.65cqi, 1.0625rem);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+/* Narrower: the outline goes first, then the tree moves behind the Modules link. */
+@media (width < 75rem) {
+  .layout,
+  .no-outline .layout {
+    grid-template-columns: 15rem minmax(0, 1fr);
+  }
+  .outline {
+    display: none;
+  }
+}
+
+@media (width < 54rem) {
+  .layout,
+  .no-outline .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .menu {
+    display: inline;
+    order: 3;
+    margin-left: auto;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.875rem;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .tree {
+    display: none;
+  }
+  .tree:target {
+    display: block;
+    position: fixed;
+    inset: var(--topbar) 0 0 0;
+    z-index: 30;
+    max-height: none;
+    background: var(--bg);
+    border: 0;
+    font-size: 1rem;
+    padding: 1rem 1.5rem 3rem;
+  }
+  .reading-slot {
+    padding-top: 1.25rem;
+  }
+}
+
+/* ---- the module tree and the outline -------------------------------------------- */
+
+.tree ul,
+.outline ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree li > a,
+.tree li > span,
+.tree summary {
+  display: block;
+  padding: 0.12rem 0.5rem;
+  border-radius: 4px;
+}
+
+.tree a,
+.outline a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.tree a:hover,
+.outline a:hover {
+  color: var(--text);
+}
+
+.tree a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 600;
+  background: linear-gradient(90deg, var(--mint-wash), transparent);
+  box-shadow: inset 2px 0 0 var(--mint);
+}
+
+.tree details ul {
+  margin: 0.15rem 0 0.4rem 0.75rem;
+  border-left: 1px solid var(--line);
+}
+
+.tree summary {
+  cursor: pointer;
+}
+
+.tree-pkg {
+  margin: 0 0 0.6rem;
+  padding-inline: 0.5rem;
+  font-weight: 700;
+}
+
+.tree-pkg a {
+  color: var(--text);
+}
+
+.tree-close {
+  display: none;
+}
+
+.tree:target .tree-close {
+  display: inline-block;
+  float: right;
+  color: var(--muted);
+}
+
+.unbuilt {
+  color: var(--faint);
+}
+
+.outline-title {
+  margin: 0 0 0.5rem;
+  color: var(--faint);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.outline li {
+  margin: 0.1rem 0;
+}
+
+.outline ol ol {
+  margin: 0.15rem 0 0.35rem 0.6rem;
+  padding-left: 0.6rem;
+  border-left: 1px solid var(--line);
+}
+
+.outline summary {
+  cursor: pointer;
+  list-style-position: outside;
+}
+
+.outline summary::marker {
+  color: var(--faint);
+}
+
+.outline code,
+.outline .sig-text {
+  font-size: 0.85em;
+}
+
+.count {
+  color: var(--faint);
+  font-weight: 400;
+  font-size: 0.85em;
+}
+
+/* ---- S2 page heads ---------------------------------------------------------------- */
+
+.crumbs {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.crumbs a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.crumbs a:hover {
+  color: var(--mint);
+}
+
+.crumbs .sep {
+  padding-inline: 0.1em;
+  color: var(--faint);
+}
+
+.kind {
+  color: var(--faint);
+}
+
+.fixture-note {
+  margin-left: 0.5rem;
+  color: var(--pink);
+}
+
+h1 {
+  margin: 0.25rem 0 1rem;
+  font-size: 1.85em;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.qname .ns {
+  color: var(--muted);
+  font-weight: 400;
+  text-decoration: none;
+}
+
+.qname a.ns:hover {
+  color: var(--mint);
+  text-decoration: underline;
+}
+
+.qname .ns-dot {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.qname .last {
+  font-weight: 700;
+}
+
+.summary > p:first-child {
+  margin-top: 0;
+}
+
+.decl {
+  margin: 1.25rem 0 1.5rem;
+}
+
+.decl .sig {
+  margin: 0;
+  padding: 0.9rem 1.1rem;
+  border-radius: 8px;
+  background: linear-gradient(120deg, var(--mint-wash), var(--pink-wash));
+}
+
+.attr {
+  color: var(--muted);
+}
+
+/* ---- prose ---------------------------------------------------------------------- */
+
+.docs p,
+.member-docs p,
+.impl-docs p {
+  margin: 0.7em 0;
+}
+
+.docs ul,
+.member-docs ul,
+.impl-docs ul {
+  padding-left: 1.4em;
+}
+
+h2 {
+  margin: 2.5rem 0 0.75rem;
+  font-size: 1.35em;
+  line-height: 1.3;
+}
+
+.docs h2 {
+  font-size: 1.2em;
+  margin-top: 2rem;
+}
+
+h3,
+h4,
+h5,
+h6 {
+  line-height: 1.35;
+}
+
+.doc-h {
+  margin: 1.4em 0 0.5em;
+}
+
+h5.doc-h,
+h6.doc-h {
+  font-size: 0.95em;
+  color: var(--muted);
+}
+
+:not(pre) > code {
+  padding: 0.08em 0.3em;
+  border-radius: 4px;
+  background: var(--bg-soft);
+  font-size: 0.86em;
+}
+
+a > code {
+  color: var(--mint);
+}
+
+.permalink {
+  margin-left: 0.4em;
+  color: var(--faint);
+  font-family: var(--font-text);
+  font-weight: 400;
+  font-size: 0.85rem;
+  text-decoration: none;
+  opacity: 0;
+}
+
+:is(h1, h2, h3, h4, h5, h6, .member-head, summary):hover > .permalink,
+.permalink:focus-visible {
+  opacity: 1;
+}
+
+.permalink:hover {
+  color: var(--mint);
+}
+
+/* ---- S3 syntax --------------------------------------------------------------------- */
+
+.k {
+  color: var(--syn-keyword);
+}
+
+.f {
+  color: var(--syn-callable);
+}
+
+.t {
+  color: var(--syn-type);
+}
+
+.v {
+  color: var(--syn-variant);
+}
+
+.g {
+  color: var(--syn-generic);
+}
+
+.l {
+  color: var(--syn-lifetime);
+  font-style: italic;
+}
+
+.s {
+  color: var(--syn-string);
+}
+
+.n {
+  color: var(--syn-number);
+}
+
+.c {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+
+.k.susp {
+  color: var(--syn-suspend);
+}
+
+.dflt {
+  opacity: 0.8;
+}
+
+.sig a,
+.code a {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.sig a {
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+
+.code a {
+  text-decoration-color: transparent;
+}
+
+.sig a:is(:hover, :focus-visible),
+.code a:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+
+/* ---- S4 signatures: one line when it fits, one parameter a line when not ------------ */
+
+.sig {
+  container-type: inline-size;
+  margin: 0;
+  font-family: var(--font-code);
+  font-size: 0.9em;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.sig code {
+  padding: 0;
+  background: none;
+  font-size: 1em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sig .param {
+  display: inline;
+}
+
+@container (width < 30ch) { .w30 .param { display: block; padding-inline-start: 4ch; } .w30 .sp { display: none; } }
+@container (width < 35ch) { .w35 .param { display: block; padding-inline-start: 4ch; } .w35 .sp { display: none; } }
+@container (width < 40ch) { .w40 .param { display: block; padding-inline-start: 4ch; } .w40 .sp { display: none; } }
+@container (width < 45ch) { .w45 .param { display: block; padding-inline-start: 4ch; } .w45 .sp { display: none; } }
+@container (width < 50ch) { .w50 .param { display: block; padding-inline-start: 4ch; } .w50 .sp { display: none; } }
+@container (width < 55ch) { .w55 .param { display: block; padding-inline-start: 4ch; } .w55 .sp { display: none; } }
+@container (width < 60ch) { .w60 .param { display: block; padding-inline-start: 4ch; } .w60 .sp { display: none; } }
+@container (width < 65ch) { .w65 .param { display: block; padding-inline-start: 4ch; } .w65 .sp { display: none; } }
+@container (width < 70ch) { .w70 .param { display: block; padding-inline-start: 4ch; } .w70 .sp { display: none; } }
+@container (width < 75ch) { .w75 .param { display: block; padding-inline-start: 4ch; } .w75 .sp { display: none; } }
+@container (width < 80ch) { .w80 .param { display: block; padding-inline-start: 4ch; } .w80 .sp { display: none; } }
+@container (width < 85ch) { .w85 .param { display: block; padding-inline-start: 4ch; } .w85 .sp { display: none; } }
+@container (width < 90ch) { .w90 .param { display: block; padding-inline-start: 4ch; } .w90 .sp { display: none; } }
+@container (width < 95ch) { .w95 .param { display: block; padding-inline-start: 4ch; } .w95 .sp { display: none; } }
+@container (width < 100ch) { .w100 .param { display: block; padding-inline-start: 4ch; } .w100 .sp { display: none; } }
+@container (width < 105ch) { .w105 .param { display: block; padding-inline-start: 4ch; } .w105 .sp { display: none; } }
+@container (width < 110ch) { .w110 .param { display: block; padding-inline-start: 4ch; } .w110 .sp { display: none; } }
+@container (width < 115ch) { .w115 .param { display: block; padding-inline-start: 4ch; } .w115 .sp { display: none; } }
+@container (width < 120ch) { .w120 .param { display: block; padding-inline-start: 4ch; } .w120 .sp { display: none; } }
+@container (width < 125ch) { .w125 .param { display: block; padding-inline-start: 4ch; } .w125 .sp { display: none; } }
+@container (width < 130ch) { .w130 .param { display: block; padding-inline-start: 4ch; } .w130 .sp { display: none; } }
+@container (width < 135ch) { .w135 .param { display: block; padding-inline-start: 4ch; } .w135 .sp { display: none; } }
+@container (width < 140ch) { .w140 .param { display: block; padding-inline-start: 4ch; } .w140 .sp { display: none; } }
+@container (width < 145ch) { .w145 .param { display: block; padding-inline-start: 4ch; } .w145 .sp { display: none; } }
+@container (width < 150ch) { .w150 .param { display: block; padding-inline-start: 4ch; } .w150 .sp { display: none; } }
+@container (width < 155ch) { .w155 .param { display: block; padding-inline-start: 4ch; } .w155 .sp { display: none; } }
+@container (width < 160ch) { .w160 .param { display: block; padding-inline-start: 4ch; } .w160 .sp { display: none; } }
+
+/* ---- S7 examples ------------------------------------------------------------------- */
+
+.example {
+  margin: 0.9em 0 1.1em;
+}
+
+.code {
+  margin: 0;
+  padding: 0.8rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--code-bg);
+  font-size: 0.86em;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+.code code {
+  font-size: 1em;
+}
+
+.all-code {
+  margin-top: 0.35rem;
+  font-size: 0.85em;
+}
+
+.all-code > summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.all-code > summary:hover {
+  color: var(--mint);
+}
+
+.all-code[open] > summary {
+  margin-bottom: 0.35rem;
+}
+
+/* ---- S5 module indexes ------------------------------------------------------------- */
+
+.jumps {
+  margin: 1.75rem 0 0;
+  padding-block: 0.55rem;
+  border-block: 1px solid var(--line);
+  font-size: 0.9em;
+}
+
+.jumps ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jumps a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.jumps a:hover {
+  color: var(--mint);
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entries li {
+  display: grid;
+  grid-template-columns: minmax(9rem, 30%) minmax(0, 1fr);
+  gap: 0.25rem 1.5rem;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.entries li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.entry-name {
+  font-family: var(--font-code);
+  font-size: 0.9em;
+}
+
+.entry-name a {
+  text-decoration: none;
+}
+
+.entry-name a:hover {
+  text-decoration: underline;
+}
+
+.gparams {
+  color: var(--muted);
+}
+
+.entry-summary {
+  color: var(--muted);
+}
+
+.entry-summary p {
+  margin: 0;
+}
+
+@container (width < 34rem) {
+  .entries li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- S6 method lists and implementation blocks --------------------------------------- */
+
+.methods > h2 {
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.impl {
+  margin: 1.5rem 0 2.25rem;
+}
+
+.impl > details > summary {
+  position: sticky;
+  top: var(--topbar);
+  z-index: 5;
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  padding: 0.45rem 0 0.45rem 0.75rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  list-style: none;
+}
+
+.impl > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.impl > details > summary::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-left: -0.75rem;
+  margin-right: 0.3rem;
+  border-right: 1.5px solid var(--faint);
+  border-bottom: 1.5px solid var(--faint);
+  transform: rotate(45deg) translate(-0.1rem, -0.1rem);
+}
+
+.impl > details:not([open]) > summary::before {
+  transform: rotate(-45deg);
+}
+
+.impl-sig {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.95em;
+}
+
+.impl-docs {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.member {
+  margin: 1.1rem 0 1.4rem;
+}
+
+.member-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  padding: 0.15rem 0 0.15rem 0.6rem;
+  margin-left: -0.6rem;
+  border-left: 2px solid transparent;
+}
+
+.member-head > .sig {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.member .name {
+  font-weight: 700;
+}
+
+.member-docs {
+  margin-left: 0;
+}
+
+.member-docs > :first-child,
+.member-docs > :first-child > :first-child {
+  margin-top: 0.3em;
+}
+
+.prov {
+  flex: none;
+  margin-left: 0.5rem;
+  color: var(--faint);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.scope-note {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.implementors {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.implementors li {
+  display: flex;
+  align-items: baseline;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.implementors .sig {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ---- S8 targets: the signature only, a thin pink edge and a fading tint --------------- */
+
+.member:target > .member-head {
+  border-left-color: var(--pink);
+  animation: target-tint 2.4s ease-out both;
+}
+
+.impl:target > details > summary {
+  box-shadow: inset 2px 0 0 var(--pink);
+  animation: target-tint-sticky 2.4s ease-out both;
+}
+
+@keyframes target-tint {
+  from {
+    background-color: var(--pink-soft);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+/* A sticky heading keeps its opaque background; the tint is an inner shadow. */
+@keyframes target-tint-sticky {
+  from {
+    box-shadow: inset 2px 0 0 var(--pink), inset 0 0 0 100vmax var(--pink-soft);
+  }
+  to {
+    box-shadow: inset 2px 0 0 var(--pink), inset 0 0 0 100vmax transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .member:target > .member-head,
+  .impl:target > details > summary {
+    animation: none;
+  }
+  .member:target > .member-head {
+    background-color: var(--pink-soft);
+  }
+}
+
+@media print {
+  .topbar,
+  .tree,
+  .outline {
+    display: none;
+  }
+  .layout {
+    display: block;
+  }
+}

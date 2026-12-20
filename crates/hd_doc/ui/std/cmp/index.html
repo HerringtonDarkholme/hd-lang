@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>std.cmp</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body class="page-module" id="top">
+<header class="topbar">
+<a class="menu" href="#tree">Modules</a>
+<a class="brand" href="../../index.html">hd</a>
+<span class="topbar-pkg"><a href="../index.html">std</a></span>
+</header>
+<div class="layout">
+<nav id="tree" class="tree" aria-label="Modules"><a class="tree-close" href="#top">Close</a><p class="tree-pkg"><a href="../index.html">std</a></p><ul><li><span class="unbuilt">archive</span></li><li><span class="unbuilt">arena</span></li><li><span class="unbuilt">cli</span></li><li class="open"><details open><summary><a aria-current="page" href="index.html">cmp</a></summary><ul><li><span class="unbuilt">Reverse</span></li><li><span class="unbuilt">Id</span></li><li><span class="unbuilt">DeepVisits</span></li><li><a href="Ordering.html">Ordering</a></li><li><span class="unbuilt">PartialOrd</span></li><li><a href="Ord.html">Ord</a></li><li><span class="unbuilt">DeepEq</span></li><li><a href="min.html">min</a></li><li><span class="unbuilt">max</span></li><li><span class="unbuilt">clamp</span></li><li><span class="unbuilt">deep_equal</span></li></ul></details></li><li><a href="../collections/index.html">collections</a></li><li><span class="unbuilt">compress</span></li><li><span class="unbuilt">console</span></li><li><span class="unbuilt">contract</span></li><li><span class="unbuilt">convert</span></li><li><span class="unbuilt">core</span></li><li><span class="unbuilt">crypto</span></li><li><span class="unbuilt">durable</span></li><li><span class="unbuilt">encoding</span></li><li><span class="unbuilt">error</span></li><li><span class="unbuilt">format</span></li><li><span class="unbuilt">fs</span></li><li><span class="unbuilt">hash</span></li><li><span class="unbuilt">host</span></li><li><span class="unbuilt">http</span></li><li><span class="unbuilt">io</span></li><li><a href="../iter/index.html">iter</a></li><li><span class="unbuilt">mem</span></li><li><a href="../meta/index.html">meta</a></li><li><span class="unbuilt">net</span></li><li><span class="unbuilt">num</span></li><li><span class="unbuilt">ops</span></li><li><span class="unbuilt">option</span></li><li><span class="unbuilt">path</span></li><li><span class="unbuilt">prelude</span></li><li><span class="unbuilt">process</span></li><li><span class="unbuilt">random</span></li><li><span class="unbuilt">regex</span></li><li><span class="unbuilt">remote</span></li><li><span class="unbuilt">result</span></li><li><span class="unbuilt">simd</span></li><li><span class="unbuilt">sync</span></li><li><span class="unbuilt">task</span></li><li><span class="unbuilt">testing</span></li><li><span class="unbuilt">text</span></li><li><span class="unbuilt">thread</span></li><li><span class="unbuilt">time</span></li><li><span class="unbuilt">url</span></li><li><span class="unbuilt">validate</span></li></ul></nav>
+<div class="reading-slot">
+<main class="reading">
+<div class="crumbs"><nav aria-label="Breadcrumb"><a href="../index.html">std</a></nav><span class="kind">Module</span></div><h1 class="qname"><a class="ns" href="../index.html">std</a><span class="ns-dot">.</span><span class="last">cmp</span></h1><div class="docs module-docs"><p>Comparing and ordering values: <code>Eq</code>, <code>PartialOrd</code>, <a href="Ord.html"><code>Ord</code></a> and <a href="Ordering.html"><code>Ordering</code></a>.</p>
+<p><code>Eq</code> is the <code>==</code> operator. <code>Ord</code> says a type has a total order: <code>a.cmp(&amp;b)</code> returns an <code>Ordering</code>, <code>Less</code>, <code>Equal</code> or <code>Greater</code>, and sorting, <a href="min.html"><code>min</code></a>, <code>max</code> and ordered collections use it. <code>PartialOrd</code> is the weaker form for types where some pairs do not compare, such as floats with NaN: <code>PartialOrd.partial_cmp</code> returns <code>.None</code> for those. Derive all of them with <code>@derive(Eq, PartialOrd, Ord)</code>; the order is field by field, in declaration order. Chain keys by hand with <a href="Ordering.html#Ordering.then"><code>Ordering.then</code></a>. Wrap a value in <code>Reverse</code> to sort the other way.</p>
+<p>Most programs need only <code>@derive(Eq, Ord)</code> and <code>Ordering.then</code>.</p>
+<h2 id="examples" class="doc-h">Examples<a class="permalink" href="#examples" aria-label="Link to this section">#</a></h2>
+<div class="example"><pre class="code"><code><span class="k">struct</span> <span class="t">Version</span>:
+    major: <span class="t">i32</span>
+    minor: <span class="t">i32</span>
+
+<span class="k">impl</span> <span class="t">Eq</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">eq</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <span class="t">bool</span>:
+        <span class="k">self</span>.major == other.major &amp;&amp; <span class="k">self</span>.minor == other.minor
+
+<span class="k">impl</span> <span class="t">PartialOrd</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">partial_cmp</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <a class="t" href="Ordering.html">Ordering</a>?:
+        .<span class="v">Some</span>(<span class="k">self</span>.major.<span class="f">cmp</span>(&amp;other.major).<span class="f">then</span>(<span class="k">self</span>.minor.<span class="f">cmp</span>(&amp;other.minor)))
+
+<span class="k">impl</span> <a class="t" href="Ord.html">Ord</a> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">cmp</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <a class="t" href="Ordering.html">Ordering</a>:
+        <span class="k">self</span>.major.<span class="f">cmp</span>(&amp;other.major).<span class="f">then</span>(<span class="k">self</span>.minor.<span class="f">cmp</span>(&amp;other.minor))
+
+a := <span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">9</span> }
+b := <span class="t">Version</span> { major: <span class="n">2</span>, minor: <span class="n">0</span> }
+<span class="f">assert_equal</span>(a.<span class="f">cmp</span>(&amp;b), <a class="t" href="Ordering.html">Ordering</a>.<span class="v">Less</span>)
+<span class="f">assert</span>(a &lt; b)
+<span class="f">assert_equal</span>(<span class="f">max</span>(a, b).major, <span class="n">2</span>)</code></pre><details class="all-code"><summary>Show all code</summary><pre class="code"><code><span class="k">use</span> std.cmp.{<a class="t" href="Ord.html">Ord</a>, <a class="t" href="Ordering.html">Ordering</a>, <span class="t">PartialOrd</span>, max}
+
+<span class="k">struct</span> <span class="t">Version</span>:
+    major: <span class="t">i32</span>
+    minor: <span class="t">i32</span>
+
+<span class="k">impl</span> <span class="t">Eq</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">eq</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <span class="t">bool</span>:
+        <span class="k">self</span>.major == other.major &amp;&amp; <span class="k">self</span>.minor == other.minor
+
+<span class="k">impl</span> <span class="t">PartialOrd</span> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">partial_cmp</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <a class="t" href="Ordering.html">Ordering</a>?:
+        .<span class="v">Some</span>(<span class="k">self</span>.major.<span class="f">cmp</span>(&amp;other.major).<span class="f">then</span>(<span class="k">self</span>.minor.<span class="f">cmp</span>(&amp;other.minor)))
+
+<span class="k">impl</span> <a class="t" href="Ord.html">Ord</a> <span class="k">for</span> <span class="t">Version</span>:
+    <span class="k">fn</span> <span class="f">cmp</span>(&amp;<span class="k">self</span>, other: &amp;<span class="t">Version</span>) -&gt; <a class="t" href="Ordering.html">Ordering</a>:
+        <span class="k">self</span>.major.<span class="f">cmp</span>(&amp;other.major).<span class="f">then</span>(<span class="k">self</span>.minor.<span class="f">cmp</span>(&amp;other.minor))
+
+a := <span class="t">Version</span> { major: <span class="n">1</span>, minor: <span class="n">9</span> }
+b := <span class="t">Version</span> { major: <span class="n">2</span>, minor: <span class="n">0</span> }
+<span class="f">assert_equal</span>(a.<span class="f">cmp</span>(&amp;b), <a class="t" href="Ordering.html">Ordering</a>.<span class="v">Less</span>)
+<span class="f">assert</span>(a &lt; b)
+<span class="f">assert_equal</span>(<span class="f">max</span>(a, b).major, <span class="n">2</span>)</code></pre></details></div></div><nav class="jumps" aria-label="Sections"><ul><li><a href="#structs">Structs <span class="count">3</span></a></li><li><a href="#enums">Enums <span class="count">1</span></a></li><li><a href="#traits">Traits <span class="count">3</span></a></li><li><a href="#functions">Functions <span class="count">4</span></a></li></ul></nav><section class="index" id="structs"><h2>Structs <span class="count">3</span><a class="permalink" href="#structs" aria-label="Link to Structs">#</a></h2><ul class="entries"><li id="Reverse"><span class="entry-name"><span class="unbuilt">Reverse<span class="gparams">[T]</span></span></span><span class="entry-summary">A wrapper that orders its value backwards.</span></li><li id="Id"><span class="entry-name"><span class="unbuilt">Id<span class="gparams">[T]</span></span></span><span class="entry-summary">A reference that compares and hashes by where it points, not by the value there.</span></li><li id="DeepVisits"><span class="entry-name"><span class="unbuilt">DeepVisits</span></span><span class="entry-summary">The pairs of references a <code>deep_equal</code> call is comparing; derived <code>DeepEq</code> uses it to stop at cycles.</span></li></ul></section><section class="index" id="enums"><h2>Enums <span class="count">1</span><a class="permalink" href="#enums" aria-label="Link to Enums">#</a></h2><ul class="entries"><li id="Ordering"><span class="entry-name"><a href="Ordering.html">Ordering</a></span><span class="entry-summary">How two values compare: <code>Less</code>, <code>Equal</code> or <code>Greater</code>.</span></li></ul></section><section class="index" id="traits"><h2>Traits <span class="count">3</span><a class="permalink" href="#traits" aria-label="Link to Traits">#</a></h2><ul class="entries"><li id="PartialOrd"><span class="entry-name"><span class="unbuilt">PartialOrd</span></span><span class="entry-summary">A partial order: <code>PartialOrd.partial_cmp</code> returns <code>.None</code> for values that cannot be compared.</span></li><li id="Ord"><span class="entry-name"><a href="Ord.html">Ord</a></span><span class="entry-summary">A total order: <a href="Ord.html#Ord.cmp"><code>Ord.cmp</code></a> always returns an <a href="Ordering.html"><code>Ordering</code></a>, and agrees with <code>PartialOrd.partial_cmp</code>.</span></li><li id="DeepEq"><span class="entry-name"><span class="unbuilt">DeepEq</span></span><span class="entry-summary">Types that <code>deep_equal</code> can compare through references, member by member.</span></li></ul></section><section class="index" id="functions"><h2>Functions <span class="count">4</span><a class="permalink" href="#functions" aria-label="Link to Functions">#</a></h2><ul class="entries"><li id="min"><span class="entry-name"><a href="min.html">min</a></span><span class="entry-summary">Returns the smaller of two values; the first when they are equal.</span></li><li id="max"><span class="entry-name"><span class="unbuilt">max</span></span><span class="entry-summary">Returns the larger of two values; the second when they are equal.</span></li><li id="clamp"><span class="entry-name"><span class="unbuilt">clamp</span></span><span class="entry-summary">Returns <code>value</code>, or <code>low</code> if it is below, or <code>high</code> if it is above.</span></li><li id="deep_equal"><span class="entry-name"><span class="unbuilt">deep_equal</span></span><span class="entry-summary">Tells whether two values are equal member by member, following references.</span></li></ul></section>
+</main>
+</div>
+<aside class="outline" aria-label="On this page"><p class="outline-title">On this page</p><ol><li><a href="#examples">Examples</a></li><li><a href="#structs">Structs <span class="count">3</span></a></li><li><a href="#enums">Enums <span class="count">1</span></a></li><li><a href="#traits">Traits <span class="count">3</span></a></li><li><a href="#functions">Functions <span class="count">4</span></a></li></ol></aside>
+</div>
+</body>
+</html>

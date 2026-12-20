@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>min in std.cmp</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body class="page-type" id="top">
+<header class="topbar">
+<a class="menu" href="#tree">Modules</a>
+<a class="brand" href="../../index.html">hd</a>
+<span class="topbar-pkg"><a href="../index.html">std</a></span>
+</header>
+<div class="layout">
+<nav id="tree" class="tree" aria-label="Modules"><a class="tree-close" href="#top">Close</a><p class="tree-pkg"><a href="../index.html">std</a></p><ul><li><span class="unbuilt">archive</span></li><li><span class="unbuilt">arena</span></li><li><span class="unbuilt">cli</span></li><li class="open"><details open><summary><a href="index.html">cmp</a></summary><ul><li><span class="unbuilt">Reverse</span></li><li><span class="unbuilt">Id</span></li><li><span class="unbuilt">DeepVisits</span></li><li><a href="Ordering.html">Ordering</a></li><li><span class="unbuilt">PartialOrd</span></li><li><a href="Ord.html">Ord</a></li><li><span class="unbuilt">DeepEq</span></li><li><a href="min.html" aria-current="page">min</a></li><li><span class="unbuilt">max</span></li><li><span class="unbuilt">clamp</span></li><li><span class="unbuilt">deep_equal</span></li></ul></details></li><li><a href="../collections/index.html">collections</a></li><li><span class="unbuilt">compress</span></li><li><span class="unbuilt">console</span></li><li><span class="unbuilt">contract</span></li><li><span class="unbuilt">convert</span></li><li><span class="unbuilt">core</span></li><li><span class="unbuilt">crypto</span></li><li><span class="unbuilt">durable</span></li><li><span class="unbuilt">encoding</span></li><li><span class="unbuilt">error</span></li><li><span class="unbuilt">format</span></li><li><span class="unbuilt">fs</span></li><li><span class="unbuilt">hash</span></li><li><span class="unbuilt">host</span></li><li><span class="unbuilt">http</span></li><li><span class="unbuilt">io</span></li><li><a href="../iter/index.html">iter</a></li><li><span class="unbuilt">mem</span></li><li><a href="../meta/index.html">meta</a></li><li><span class="unbuilt">net</span></li><li><span class="unbuilt">num</span></li><li><span class="unbuilt">ops</span></li><li><span class="unbuilt">option</span></li><li><span class="unbuilt">path</span></li><li><span class="unbuilt">prelude</span></li><li><span class="unbuilt">process</span></li><li><span class="unbuilt">random</span></li><li><span class="unbuilt">regex</span></li><li><span class="unbuilt">remote</span></li><li><span class="unbuilt">result</span></li><li><span class="unbuilt">simd</span></li><li><span class="unbuilt">sync</span></li><li><span class="unbuilt">task</span></li><li><span class="unbuilt">testing</span></li><li><span class="unbuilt">text</span></li><li><span class="unbuilt">thread</span></li><li><span class="unbuilt">time</span></li><li><span class="unbuilt">url</span></li><li><span class="unbuilt">validate</span></li></ul></nav>
+<div class="reading-slot">
+<main class="reading">
+<div class="crumbs"><nav aria-label="Breadcrumb"><a href="../index.html">std</a><span class=sep>.</span><a href="index.html">cmp</a></nav><span class="kind">Function</span></div><h1 class="qname"><a class="ns" href="../index.html">std</a><span class="ns-dot">.</span><a class="ns" href="index.html">cmp</a><span class="ns-dot">.</span><span class="last">min</span></h1><div class="summary"><p>Returns the smaller of two values; the first when they are equal.</p></div><div class="decl"><div class="sig decl-sig w40"><code><span class="k">pub</span> <span class="k">fn</span> <span class="f name">min</span>[<span class="g">T</span> &lt; <a class="t" href="Ord.html">Ord</a>](<span class="params"><span class="param">a: <span class="g">T</span>,</span><span class="sp"> </span><span class="param">b: <span class="g">T</span></span></span>) -&gt; <span class="g">T</span></code></div></div><div class="docs"><h2 id="examples" class="doc-h">Examples<a class="permalink" href="#examples" aria-label="Link to this section">#</a></h2>
+<div class="example"><pre class="code"><code><span class="f">assert_equal</span>(<span class="f">min</span>(<span class="n">3</span>, <span class="n">5</span>), <span class="n">3</span>)
+<span class="f">assert_equal</span>(<span class="f">min</span>(<span class="s">&quot;b&quot;</span>, <span class="s">&quot;a&quot;</span>), <span class="s">&quot;a&quot;</span>)</code></pre><details class="all-code"><summary>Show all code</summary><pre class="code"><code><span class="k">use</span> std.cmp.min
+
+<span class="f">assert_equal</span>(<span class="f">min</span>(<span class="n">3</span>, <span class="n">5</span>), <span class="n">3</span>)
+<span class="f">assert_equal</span>(<span class="f">min</span>(<span class="s">&quot;b&quot;</span>, <span class="s">&quot;a&quot;</span>), <span class="s">&quot;a&quot;</span>)</code></pre></details></div></div>
+</main>
+</div>
+<aside class="outline" aria-label="On this page"><p class="outline-title">On this page</p><ol><li><a href="#examples">Examples</a></li></ol></aside>
+</div>
+</body>
+</html>
