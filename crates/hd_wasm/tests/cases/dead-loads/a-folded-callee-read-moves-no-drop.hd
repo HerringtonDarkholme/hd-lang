@@ -1,0 +1,31 @@
+# @dump: wat
+# @build: release checked
+# A call through a closure field of a `:=` binding runs the closure's
+# code in place, and its callee read goes (#3279). Each Weak below lives
+# past that call, so the read was not its last use. Through `&T`, the
+# deleted read's root is a local reference, which ends no life. Through
+# a `&Table` parameter or a boxed `*Table`, the call stays a call.
+use std.sync.Arc
+
+pub struct Table:
+    f: fn(usize) -> usize
+    keep: Arc[i32]
+
+T := Table { f: fn(x: usize) -> usize: x + 1, keep: Arc::new(7) }
+
+pub fn through_local() -> usize:
+    r := &T
+    w := Arc::downgrade(&T.keep)
+    n := (r.f)(1)
+    _ := w
+    n + Arc::weak_count(&T.keep)
+
+pub fn through_ref(t: &Table) -> usize:
+    w := Arc::downgrade(&t.keep)
+    n := (t.f)(1)
+    _ := w
+    n + Arc::weak_count(&t.keep)
+
+pub fn through_box(p: *Table) -> usize:
+    n := (p.f)(2)
+    n + Arc::strong_count(&p.keep)
