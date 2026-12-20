@@ -104,8 +104,8 @@ fn bodies(mut out: &[u8]) -> Vec<String> {
 }
 
 /// The `file` URI of a canonical directory, as the README spells it.
-/// On Windows the path has no `\\?\` prefix: an editor never sends one,
-/// and the server's own paths go through the same `canonicalize`.
+/// On Windows the path has no `\\?\` prefix, and the drive's `:` is
+/// `%3A`, as VS Code sends it and as the server writes a file it names.
 fn root_uri(dir: &Path) -> Result<String, String> {
     let real = hd_base::path::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let path = real.to_string_lossy().replace('\\', "/");
@@ -116,8 +116,6 @@ fn root_uri(dir: &Path) -> Result<String, String> {
     for &b in path.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
             uri.push(char::from(b));
-        } else if b == b':' && uri.len() == "file:///".len() + 1 {
-            uri.push(':');
         } else {
             let _ = write!(uri, "%{b:02X}");
         }

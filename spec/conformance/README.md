@@ -1062,7 +1062,8 @@ cli/lsp-hover/
   writes every message to standard input, then closes it.
 - The URI is `file://` and the directory's canonical absolute path, each
   byte other than ASCII letters, digits, `-`, `.`, `_`, `~` and `/` written
-  `%XX` in upper-case hex, and a Windows drive's `:` kept.
+  `%XX` in upper-case hex. A Windows path starts with `/` and its drive,
+  as `file:///C%3A/Users`, the form VS Code sends.
 - The runner splits standard output into the messages' bodies, by the same
   framing, and writes each as one line, with each occurrence of the URI
   replaced by `${ROOT}`. `stdout-json:` judges those lines. Output that is
