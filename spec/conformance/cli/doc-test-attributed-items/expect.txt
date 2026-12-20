@@ -1,0 +1,5 @@
+# A block above an item's attributes is that item's doc test, so the
+# struct's, the enum's and the variant's doc tests all run and pass.
+run: hd test --filter doc
+exit: 0
+stdout: test result: ok. 3 passed; 0 failed; 0 ignored

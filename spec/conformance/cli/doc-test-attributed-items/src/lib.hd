@@ -1,0 +1,38 @@
+## A point.
+##
+## ```hd
+## use pkg.Point
+## use std.testing.assert_equal
+##
+## assert_equal(Point { x: 1 }, Point { x: 1 })
+## ```
+@derive(Debug, Eq)
+pub struct Point:
+    pub x: i32
+
+## Why a save fails.
+##
+## ```hd
+## use pkg.SaveError
+## use std.testing.assert_equal
+##
+## assert_equal(SaveError.Full.to_string(), "disk full")
+## ```
+@error
+pub enum SaveError:
+    ## The disk has no room.
+    ##
+    ## ```hd
+    ## use pkg.SaveError
+    ## use std.testing.assert_equal
+    ##
+    ## assert_equal("${SaveError.Full}", "disk full")
+    ## ```
+    @error(
+        "disk full"
+    )
+    Full
+
+# Spec 10 Doc Tests: module.test.doc.block. A block above an item's
+# attributes, one line or several, is a doc test of that item, so all
+# three run.
