@@ -6,7 +6,7 @@ use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::AdtId;
 
 use crate::view::Src;
-use crate::{Binding, BindingKind, ImplKind, Item, ItemData, Lookup, MarkKind, ModuleScope, Names};
+use crate::{Binding, BindingKind, ImplKind, Item, ItemData, Lookup, ModuleScope, Names};
 use hd_types::TyData;
 
 /// The decorators that are not facts: each is read by the compiler.
@@ -60,11 +60,11 @@ pub(crate) struct DecoParts<'t> {
 /// from syntax as lowering records it (`annot.lifecycle.interface`), for
 /// the readers of source such as `hd doc`. `None` for any other line.
 #[must_use]
-pub fn lifecycle_line(src: &Src<'_>, d: NodeRef<'_>) -> Option<(MarkKind, Option<String>)> {
+pub fn lifecycle_line(src: &Src<'_>, d: NodeRef<'_>) -> Option<(crate::MarkKind, Option<String>)> {
     let parts = decorator_parts(d)?;
     let kind = match src.text(src.first_ident(parts.callee)?) {
-        "deprecated" => MarkKind::Deprecated,
-        "experimental" => MarkKind::Experimental,
+        "deprecated" => crate::MarkKind::Deprecated,
+        "experimental" => crate::MarkKind::Experimental,
         _ => return None,
     };
     let message = parts
