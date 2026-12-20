@@ -104,8 +104,10 @@ fn bodies(mut out: &[u8]) -> Vec<String> {
 }
 
 /// The `file` URI of a canonical directory, as the README spells it.
+/// On Windows the path has no `\\?\` prefix: an editor never sends one,
+/// and the server's own paths go through the same `canonicalize`.
 fn root_uri(dir: &Path) -> Result<String, String> {
-    let real = std::fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let real = hd_base::path::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let path = real.to_string_lossy().replace('\\', "/");
     let mut uri = String::from("file://");
     if !path.starts_with('/') {
