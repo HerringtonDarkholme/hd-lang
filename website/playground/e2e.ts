@@ -205,6 +205,24 @@ const RUNTIME_PANIC_SOURCE = [
 ].join("\n");
 
 /** Drives the built playground at `origin + base` through every check. */
+/**
+ * The editor's language steps: hover, completion with its docs panel, and
+ * the token classes, each on a program `open` loads in a new page.
+ */
+async function editorLanguageSteps(
+  step: PlaygroundE2e["step"],
+  open: (source: string) => Promise<Page>,
+): Promise<void> {
+  await step(
+    "hover shows a signature and doc; `.` completes a receiver's members with their docs",
+    async () => {
+      await hoverShowsSignature(open);
+      await completionOffersMembers(open);
+    },
+  );
+  await step("editor token classes match classify", () => editorClassesMatch(open));
+}
+
 export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
   const { browser, origin, base, step, screenshots } = options;
 
@@ -234,13 +252,7 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     await page.context().close();
   });
 
-  await step(
-    "hover shows a signature and doc; `.` completes a receiver's members with their docs",
-    async () => {
-      await hoverShowsSignature((source) => openPage(code(source)));
-      await completionOffersMembers((source) => openPage(code(source)));
-    },
-  );
+  await editorLanguageSteps(step, (source) => openPage(code(source)));
 
   await step("Http fetches the playground's own origin, and refuses another", () =>
     sameOriginHttp((source) => openPage(code(source)), `${origin}${base}`),
@@ -492,10 +504,6 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     }
     await page.context().close();
   });
-
-  await step("editor token classes match classify", () =>
-    editorClassesMatch((source) => openPage(code(source))),
-  );
 
   await step("dark mode and a phone-width layout", async () => {
     const page = await openPage("", "dark");
