@@ -1,0 +1,22 @@
+fn call():
+    println(p.x
+# ---
+fn list():
+    items := [p.x
+# ---
+fn literal():
+    point := P { x: p.x
+# ---
+fn nested():
+    f(g(p.x
+# ---
+f(p.x
+# ---
+fn first():
+    f(p.x
+
+fn second():
+    1
+# ---
+fn junk():
+    f(p.x 2

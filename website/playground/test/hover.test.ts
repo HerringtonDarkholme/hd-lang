@@ -83,3 +83,30 @@ test("a completion answers the names in scope, a declared function among them", 
     { label: "area", kind: "item", detail: null },
   );
 });
+
+test("`.` inside a delimiter left open at the end completes its receiver's members", async () => {
+  const head = [
+    "struct P:",
+    "    x: i64",
+    "",
+    "fn area(side: i64) -> i64:",
+    "    side * side",
+    "",
+    "pub fn main() -> void:",
+    "    let p = P { x: 1 }",
+  ];
+  for (const last of [
+    "    println(p.",
+    "    let l = [p.",
+    "    let q = P { x: p.",
+    "    println(area(p.",
+  ]) {
+    const source = [...head, last].join("\n");
+    const got = await ask("complete", { "src/main.hd": source }, head.length, last.length);
+    assert.deepEqual(
+      got.kind === "complete" ? got.items : [],
+      [{ label: "x", kind: "field", detail: "i64" }],
+      last,
+    );
+  }
+});

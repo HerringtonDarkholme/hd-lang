@@ -1,7 +1,8 @@
 # Completion after an unsaved edit: `p.` offers the struct's field and its
 # own method only, `shapes.` the module's public items, and a `use` path
-# the package's modules.
+# the package's modules. `p.` in a call left open at the end of the file
+# completes as if it were closed.
 run: hd lsp
 lsp-session: session.jsonl
 exit: 0
-stdout-json: [{"result":{"capabilities":{"completionProvider":{"triggerCharacters":["."]},"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","referencesProvider":true,"textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"result":[{"kind":2,"label":"twice"},{"detail":"i64","kind":5,"label":"x"}],"id":2},{"result":[{"kind":12,"label":"area"}],"id":3},{"result":[{"kind":9,"label":"shapes"}],"id":4},{"result":null,"id":5}]
+stdout-json: [{"result":{"capabilities":{"completionProvider":{"triggerCharacters":["."]},"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","referencesProvider":true,"textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"result":[{"kind":2,"label":"twice"},{"detail":"i64","kind":5,"label":"x"}],"id":2},{"result":[{"kind":12,"label":"area"}],"id":3},{"result":[{"kind":9,"label":"shapes"}],"id":4},{"result":[{"kind":2,"label":"twice"},{"detail":"i64","kind":5,"label":"x"}],"id":6},{"result":null,"id":5}]

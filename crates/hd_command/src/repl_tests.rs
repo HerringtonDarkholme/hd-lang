@@ -1304,15 +1304,18 @@ fn members_complete_after_a_dot() {
             "println(p.x + p.",
             "[p.",
             "1.0 + p.",
+            "Point { x: p.",
+            "println(shapes.area(p.",
         ],
     );
     assert_eq!(seen[0], ["norm", "x"]);
     assert_eq!(seen[1], ["norm"]);
     assert_eq!(seen[2], ["area"]);
-    // A call or a list still open is analyzed as closed.
-    assert_eq!(seen[3], ["norm", "x"]);
-    assert_eq!(seen[4], ["norm", "x"]);
-    assert_eq!(seen[5], ["norm", "x"]);
+    // A call, a list, a struct literal or nested calls still open close
+    // where the input ends (`grammar.recovery.unclosed`).
+    for open in &seen[3..] {
+        assert_eq!(open, &["norm", "x"]);
+    }
 }
 
 /// Tab completes the word before the cursor and reports where it starts;

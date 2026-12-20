@@ -364,3 +364,40 @@ fn a_format_spec_error_and_an_inline_if_spec() {
     let fixed = "fn f(ok: bool) -> string: \"a ${(if ok: \"y\" else: \"n\"):>3} b\"\n";
     assert_eq!(codes(fixed), []);
 }
+
+/// `grammar.recovery.unclosed`: a delimiter still open where its scope
+/// ends, at the end of the input or at the next item, closes there. Its
+/// item stays broken for a check, with the lexer's diagnostic alone, yet
+/// its tree is whole: an analysis that reports nothing may read it
+/// (`Parse::unclosed`). An item with an error of its own inside the
+/// delimiter is not whole.
+#[test]
+fn a_delimiter_open_at_its_scope_end_leaves_a_whole_item() {
+    let cases: Vec<&str> = include_str!("unclosed_items.hd").split("# ---\n").collect();
+    let unclosed = |source: &str| {
+        let parsed = parse(source.as_bytes());
+        let codes = parsed.diagnostic_codes();
+        let kinds: Vec<SyntaxKind> = parsed
+            .unclosed
+            .iter()
+            .map(|&n| parsed.tree.node(n).kind())
+            .collect();
+        (codes, kinds, parsed.broken.len())
+    };
+    let open = |n: usize| vec![hd_diag::Code::UnclosedDelimiter; n];
+    for (source, opened) in cases[..3].iter().zip([1, 1, 1]) {
+        assert_eq!(
+            unclosed(source),
+            (open(opened), vec![SyntaxKind::FnDecl], 1),
+            "{source}"
+        );
+    }
+    assert_eq!(unclosed(cases[3]), (open(2), vec![SyntaxKind::FnDecl], 1));
+    // A REPL input: a statement at the top level.
+    let (codes, kinds, broken) = unclosed(cases[4]);
+    assert_eq!((codes, kinds.len(), broken), (open(1), 1, 1));
+    // Closed at the next item, which is whole and not broken.
+    assert_eq!(unclosed(cases[5]), (open(1), vec![SyntaxKind::FnDecl], 1));
+    // `2` is an error of the item's own, which the lexer's hides.
+    assert_eq!(unclosed(cases[6]), (open(1), vec![], 1));
+}

@@ -207,7 +207,7 @@ impl ReplAnalysis {
             .iter()
             .map(|(n, (text, _))| (hd_project::repl_file(*n), text.clone()))
             .collect();
-        open.push((file.clone(), closed(line)));
+        open.push((file.clone(), line.to_owned()));
         let failed: Vec<u32> = state
             .inputs
             .iter()
@@ -243,29 +243,6 @@ impl ReplAnalysis {
             |completion| completion.candidates.into_iter().map(|c| c.name).collect(),
         )
     }
-}
-
-/// `line` with its open brackets closed at its end, as the input will be
-/// once the line is done: a call or a list still being written parses, so
-/// its arguments are checked.
-fn closed(line: &str) -> String {
-    let lexed = hd_syntax::lex(line.as_bytes());
-    let tokens = &lexed.tokens;
-    let mut open = Vec::new();
-    for &kind in &tokens.kind {
-        match kind {
-            T::LParen => open.push(')'),
-            T::LBracket => open.push(']'),
-            T::LBrace => open.push('}'),
-            T::RParen | T::RBracket | T::RBrace => {
-                open.pop();
-            }
-            _ => {}
-        }
-    }
-    let mut out = line.to_owned();
-    out.extend(open.into_iter().rev());
-    out
 }
 
 /// Whether byte `at` of `line` is inside a string, a character literal or
