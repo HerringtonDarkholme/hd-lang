@@ -50,7 +50,7 @@ For a body or an edge case, read the std source
 | [`std.crypto.sha256`](crypto.sha256.md) | The SHA-256 hash, 32 bytes, from FIPS 180-4. |
 | [`std.crypto.sha512`](crypto.sha512.md) | The SHA-512 hash, 64 bytes, from FIPS 180-4. |
 | [`std.crypto.words_internal`](crypto.words_internal.md) | Word helpers that the hash functions share. |
-| [`std.durable`](durable.md) | Durable steps. |
+| [`std.durable`](durable.md) | Durable steps: functions whose results a run keeps, so a resumed run does not repeat them. |
 | [`std.encoding`](encoding.md) | Data formats: JSON, hex, base64, and the serialization traits they build on. |
 | [`std.encoding.base64`](encoding.base64.md) | Bytes as base64 text, and back. |
 | [`std.encoding.codec`](encoding.codec.md) | The parts that the hex and base64 decoders share. |
@@ -87,7 +87,7 @@ For a body or an edge case, read the std source
 | [`std.random`](random.md) | Random numbers: a seeded generator for simulations and tests, and random bytes from the system. |
 | [`std.regex`](regex.md) | Regular expressions that match in linear time. |
 | [`std.regex.unicode`](regex.unicode.md) | The Unicode property and case-folding tables behind `\p{...}` classes and `(?i)` matching in `std.regex`. |
-| [`std.remote`](remote.md) | Execution boundaries: homes, served functions, workers, and the HTTP adapters. |
+| [`std.remote`](remote.md) | Calls across a boundary: remote objects served by a home, workers, and the HTTP adapters that carry them. |
 | [`std.result`](result.md) | Methods for `Result[T, E]`: a success value, or an error. |
 | [`std.simd`](simd.md) | SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together. |
 | [`std.sync`](sync.md) | Sharing data between threads: [`Arc`], atomics, locks, condition variables and one-time cells. |
