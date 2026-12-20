@@ -1043,7 +1043,8 @@ pub fn check_decl_facts(cx: &BodyCx<'_>, owner: DefId, node: NodeRef<'_>, diags:
     // trait, newtype or function (whose own are in its facts body), and
     // those of methods and parameters.
     let mut held = Vec::new();
-    for (_, sources) in lines.slots() {
+    let slots = lines.slots();
+    for &(_, sources) in &slots {
         for source in sources {
             if let FactSource::Value(e) = *source {
                 held.push(e.index());
@@ -1059,8 +1060,9 @@ pub fn check_decl_facts(cx: &BodyCx<'_>, owner: DefId, node: NodeRef<'_>, diags:
         .filter(|e| !held.contains(&e.index()))
         .map(FactSource::Value)
         .collect();
-    let def = cx.names.member(owner, PathKind::Hidden, "facts");
-    let slots = lines.slots();
+    // Most declarations have no fact sources. Intern the hidden body
+    // only for the first group that needs it, and share it across groups.
+    let def = std::cell::LazyCell::new(|| cx.names.member(owner, PathKind::Hidden, "facts"));
     let groups = slots
         .iter()
         .map(|(slot, sources)| (lines.target(*slot), *sources))
@@ -1069,6 +1071,7 @@ pub fn check_decl_facts(cx: &BodyCx<'_>, owner: DefId, node: NodeRef<'_>, diags:
         if sources.is_empty() {
             continue;
         }
+        let def = *def;
         // A fact the checker cannot type yet leaves its list unchecked.
         // The declaration is one item: its first list that runs out of
         // fuel reports it, and the rest are not checked.
