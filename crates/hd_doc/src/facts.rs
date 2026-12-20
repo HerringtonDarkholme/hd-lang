@@ -38,5 +38,12 @@ pub enum Fact {
 /// Two examples with the same code check alike, so they share facts.
 #[derive(Default, Debug)]
 pub struct Examples {
-    pub blocks: HashMap<String, Vec<(Spot, Fact)>>,
+    pub blocks: HashMap<String, ExampleFacts>,
+}
+
+#[derive(Default, Debug)]
+pub struct ExampleFacts {
+    pub tokens: Vec<(Spot, Fact)>,
+    /// Complete browser input and inferred host row. None means unknown.
+    pub repl: Option<(String, Vec<String>)>,
 }

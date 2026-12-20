@@ -700,14 +700,21 @@ fn page_files(
                     code.insert(key, block.json());
                 }
             }
+            let mut inputs = Vec::with_capacity(page.examples.len());
             for example in &page.examples {
-                let Some(facts) = examples.and_then(|e| e.blocks.get(example)) else {
-                    continue;
-                };
-                let (text, block) = example_block(example, facts, links);
+                let facts = examples.and_then(|e| e.blocks.get(example));
+                let (source, block) =
+                    example_block(example, facts.map_or(&[], |f| f.tokens.as_slice()), links);
                 if !block.tokens.is_empty() {
-                    code.entry(block_key(&text)).or_insert_with(|| block.json());
+                    code.entry(block_key(&source))
+                        .or_insert_with(|| block.json());
                 }
+                let mut entry = json!({"source":source});
+                if let Some((input, capabilities)) = facts.and_then(|f| f.repl.as_ref()) {
+                    entry["repl"] =
+                        json!({"input":compact_input(&source, input), "capabilities":capabilities});
+                }
+                inputs.push(entry);
             }
             let mut o = Map::new();
             o.insert("v".to_owned(), json!(1));
@@ -716,12 +723,48 @@ fn page_files(
                 o.insert("self".to_owned(), json!(s));
             }
             o.insert("code".to_owned(), Value::Object(code.into_iter().collect()));
+            if !inputs.is_empty() {
+                o.insert("examples".to_owned(), Value::Array(inputs));
+            }
             DocFile {
                 path: format!("data/{}.json", page.stem),
                 text: Value::Object(o).to_string(),
             }
         })
         .collect()
+}
+
+/// Store a line split instead of repeating the source when the input
+/// preserves line order. Hoisted declarations and synthetic bodies keep
+/// the exact compiler input. See `exampleInput` in ui/src/examples.ts.
+/// cost: compare each line once.
+fn compact_input(source: &str, input: &str) -> Value {
+    let Some(program) = input.strip_prefix("use std.testing.{assert, assert_equal}\n") else {
+        return json!(input);
+    };
+    let mut original = source.split('\n');
+    let mut split = None;
+    for (index, line) in program.lines().enumerate() {
+        if split.is_none() && line == "if true:" {
+            split = Some(index);
+            continue;
+        }
+        let Some(raw) = original.next() else {
+            return json!(input);
+        };
+        let same = if split.is_some() && !raw.trim().is_empty() {
+            line.strip_prefix("    ") == Some(raw)
+        } else {
+            line == raw
+        };
+        if !same {
+            return json!(input);
+        }
+    }
+    match split {
+        Some(at) if original.next().is_none() => json!(at),
+        _ => json!(input),
+    }
 }
 
 /// A line of an example with its index in the example.

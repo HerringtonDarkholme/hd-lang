@@ -51,6 +51,9 @@ pub enum Ask {
 /// identifiers refer to, in offset order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Annotated {
+    /// Inferred host requirements of this test module. A missing or
+    /// incomplete test has no row. A pure test has a known empty row.
+    pub test_requirements: Option<Vec<String>>,
     pub file: String,
     pub tokens: Vec<TokenFact>,
 }
@@ -645,11 +648,53 @@ impl Run<'_> {
             }
             facts.sort_stable_by_key(|f| f.span);
             out.push(Annotated {
+                test_requirements: self.test_requirements(m),
                 file: self.table.files[self.table.modules[m].file.idx()].clone(),
                 tokens: facts,
             });
         }
         Some(out)
+    }
+
+    /// Collect the checked rows of every registration in one annotated
+    /// module, including test-only traits absent from manifest selectors.
+    /// cost: one item decode, one pass over registrations and items, O(K log K) for K keys.
+    fn test_requirements(&self, m: usize) -> Option<Vec<String>> {
+        let checked = self.check[m].get()?.as_ref()?;
+        let regs = self.regs[m].get()?;
+        if checked.has_errors || regs.is_empty() {
+            return None;
+        }
+        let names = self.names();
+        let mut bodies = hd_base::HashSet::default();
+        for reg in regs {
+            bodies.insert(names.item(&self.table.modules[m].path, reg.body.as_deref()?));
+        }
+        let sections = crate::split_sections(checked.entry.as_deref()?)?;
+        let items = hd_resolve::decode_items(&names, sections.get(2)?)?;
+        let mut caps = Vec::new();
+        for item in &items.0 {
+            if !bodies.remove(&item.def) {
+                continue;
+            }
+            let hd_resolve::ItemData::Fn(sig, _) = &item.data else {
+                return None;
+            };
+            for key in self.pool.row_data(sig.row).keys {
+                let hd_types::TyData::TraitValue { def, .. } = self.pool.get(key) else {
+                    return None;
+                };
+                let path = names.path(def).replace('/', ".");
+                let capability = hd_host_abi::TABLE
+                    .iter()
+                    .find(|host| hd_host_abi::public_provider_path(host) == path)
+                    .map_or(path.as_str(), |host| host.key);
+                caps.push(capability.to_owned());
+            }
+        }
+        caps.sort_stable();
+        caps.dedup();
+        bodies.is_empty().then_some(caps)
     }
 
     /// Each local of module `m` whose borrow source the checker

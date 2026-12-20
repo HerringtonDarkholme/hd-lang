@@ -32,7 +32,7 @@ use impls::ImplHead;
 use items::{Item, Section};
 use links::{Links, Site};
 
-pub use facts::{Examples, Fact, Spot};
+pub use facts::{ExampleFacts, Examples, Fact, Spot};
 pub use hd_resolve::Named;
 pub use links::BrokenLink;
 

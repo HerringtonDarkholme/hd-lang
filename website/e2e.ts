@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright-core";
 
 import { PAGES_BASE as DEFAULT_BASE } from "./build.ts";
+import { siteNav } from "./src/layout.ts";
 import { docGolden } from "./doc-golden.ts";
 import { compilerCommand } from "./src/learn-check.ts";
 import { playgroundSteps } from "./playground/e2e.ts";
@@ -107,6 +108,24 @@ try {
   await step("generated std matches the approved static pages at five widths", () =>
     docGolden(browser, origin + PAGES_BASE + "std/"),
   );
+  await step("std examples copy their imports and open the browser REPL", async () => {
+    const { page } = await openPage("std/cmp/fn.min.html");
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const example = page.locator(".reading .example").first();
+    const full = await example.locator(":scope > pre code").textContent();
+    assert.match(full ?? "", /^use std\.cmp\.min/);
+    await example.getByRole("button", { name: "Copy with imports" }).press("Enter");
+    await example.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), full);
+    await example.getByRole("link", { name: "Run in REPL" }).press("Enter");
+    await page.locator("#repl-panel .repl-echo").waitFor();
+    await page.locator("#repl-panel .repl-status", { hasText: "REPL ready" }).waitFor();
+    const echo = await page.locator("#repl-panel .repl-echo").innerText();
+    assert.match(echo, /use std\.cmp\.min/);
+    assert.match(echo, /assert_equal\(min\(3, 5\), 3\)/);
+    assert.equal(await page.locator("#repl-panel .repl-error").count(), 0);
+    await page.context().close();
+  });
   await step("std previews use the current page and load search shards on demand", async () => {
     const { page } = await openPage("std/cmp/fn.min.html");
     const declaration = page.locator("pre.decl").first();
@@ -302,6 +321,43 @@ try {
       await page.waitForURL("**/a/b/struct.Counter.html#Counter.get");
       await page.locator('article[data-name="get"]').waitFor();
       assert.ok(await page.locator('article[data-name="get"]').isVisible());
+      // Serve the package page with the same site navigation and compiler
+      // as std. Only the middle example needs neither the package nor FsWrite.
+      const facts = JSON.parse(await readFile(join(root, "site/data/a/b.json"), "utf8"));
+      assert.deepEqual(
+        facts.examples.map(
+          (example: { repl: { capabilities: string[] } }) => example.repl.capabilities,
+        ),
+        [[], [], ["FsWrite"]],
+      );
+      assert.match(facts.examples[1].source, /use std\.cmp\.min\n\nn := 42/);
+      const html = await readFile(join(root, "site/a/b.html"), "utf8");
+      await page.route("**/std/a/b.html", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: html.replace("<header>", "<header>" + siteNav(PAGES_BASE, true)),
+        }),
+      );
+      await page.route("**/std/data/a/b.json", (route) => route.fulfill({ json: facts }));
+      await page.goto(origin + PAGES_BASE + "std/a/b.html");
+      const examples = page.locator(".reading .example");
+      const pure = examples.nth(1);
+      await pure.getByRole("link", { name: "Run in REPL" }).waitFor();
+      const local = pure.locator('code [data-name="n"][data-bind]');
+      assert.equal(await local.count(), 2);
+      assert.equal(await local.first().isVisible(), false);
+      assert.ok(await local.last().isVisible());
+      await pure.getByRole("checkbox").check();
+      assert.ok(await local.first().isVisible());
+      assert.equal(
+        await local.first().getAttribute("data-bind"),
+        await local.last().getAttribute("data-bind"),
+      );
+      assert.equal(await pure.locator("pre code").textContent(), facts.examples[1].source);
+      assert.equal(await examples.first().locator(".run-example").count(), 0);
+      assert.ok(await examples.first().getByRole("button", { name: "Copy code" }).isVisible());
+      assert.equal(await examples.last().locator(".run-example").count(), 0);
+      assert.ok(await examples.last().getByRole("button", { name: "Copy code" }).isVisible());
     } finally {
       await page.close();
       await rm(scratch, { recursive: true, force: true });

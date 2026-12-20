@@ -20,6 +20,8 @@ pub struct DocTest {
     /// (`module.test.doc.uses`, `module.test.doc.declarations`,
     /// `module.test.doc.tests-block`, `module.test.doc.body`).
     pub program: String,
+    /// Byte range of the generated registration, excluding the original body.
+    registration: std::ops::Range<usize>,
     /// The 1-based source line of each program line.
     pub lines: Vec<u32>,
     /// How many columns each program line's text sits right of where it
@@ -456,7 +458,9 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
         .find(|(l, _)| !l.trim().is_empty())
         .or_else(|| rest.first())
         .map_or_else(|| body.last().map_or(1, |b| b.1), |b| b.1);
+    let start = out.text.len();
     out.push(0, &format!("it(\"{name}\"):"), it_line, 0);
+    let registration = start..out.text.len();
     if !case.clone().any(|(line, _)| code(&line)) {
         out.push(BODY_INDENT, "pass", it_line, 0);
     }
@@ -475,9 +479,22 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
     DocTest {
         name: name.to_owned(),
         program: out.text,
+        registration,
         lines: out.lines,
         shifts: out.shifts,
         compile_fail,
+    }
+}
+
+impl DocTest {
+    /// Keep the doc test's declarations and local scope in one REPL input.
+    /// The REPL has no test prelude and top-level bindings outlive an input.
+    /// cost: copy each byte outside the synthetic registration once.
+    #[must_use]
+    pub fn repl_input(&self) -> String {
+        let head = &self.program[..self.registration.start];
+        let body = &self.program[self.registration.end..];
+        format!("use std.testing.{{assert, assert_equal}}\n{head}if true:\n{body}")
     }
 }
 
@@ -596,6 +613,10 @@ mod tests {
         assert_eq!(
             tests[0].program,
             include_str!("doctest_hidden_declaration_program.hd")
+        );
+        assert_eq!(
+            tests[0].repl_input(),
+            include_str!("doctest_hidden_declaration_repl.hd")
         );
         assert_eq!(tests[0].lines, [2, 3, 4, 5, 6, 6]);
         // The marked lines sit left of their block text by the marker, two columns.

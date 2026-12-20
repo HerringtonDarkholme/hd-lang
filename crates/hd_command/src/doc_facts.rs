@@ -165,14 +165,18 @@ fn gather(checked: &[Checked<'_>], annotated: Vec<Annotated>) -> Examples {
         let Some(block) = Block::of(c) else {
             continue;
         };
-        let facts: Vec<(Spot, Fact)> = a
+        let facts = out.blocks.entry(block.code()).or_default();
+        if facts.repl.is_none() {
+            facts.repl = a.test_requirements.map(|caps| (c.test.repl_input(), caps));
+        }
+        if !facts.tokens.is_empty() {
+            continue;
+        }
+        facts.tokens = a
             .tokens
             .iter()
             .filter_map(|t| Some((block.spot(t.span)?, block.fact(t)?)))
             .collect();
-        if !facts.is_empty() {
-            out.blocks.entry(block.code()).or_insert(facts);
-        }
     }
     out
 }

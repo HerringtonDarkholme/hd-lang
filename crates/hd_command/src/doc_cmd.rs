@@ -215,8 +215,8 @@ fn standard(
     let cache = crate::cache_root();
     let parent = cache.join("doc").join(env!("CARGO_PKG_VERSION"));
     // Older cached pages lack the shared static assets.
-    // Pages with their data files and their examples' facts are v8.
-    let dir = parent.join(format!("v8-{:032x}", hd_driver::NATIVE_STD_HASH.0));
+    // Pages with complete example inputs and their host requirements are v9.
+    let dir = parent.join(format!("v9-{:032x}", hd_driver::NATIVE_STD_HASH.0));
     let index = dir.join("index.html");
     if !index.is_file() {
         let scratch = hd_deps::Cache::new(cache)
