@@ -3,6 +3,8 @@
 Filetype detection and syntax highlighting for hd in Neovim 0.10 or later.
 It uses only Neovim's built-in features: `vim.filetype.add` and a regex
 syntax file. It needs no tree-sitter, no plugin library, and no `hd` CLI.
+For hover, definitions, references and completion, also start `hd lsp`
+([Language Server](#language-server)).
 
 ## Files
 
@@ -44,6 +46,28 @@ Or copy it into your config:
 ```sh
 cp -r /path/to/hd-lang/editors/hd_nvim/ftdetect /path/to/hd-lang/editors/hd_nvim/syntax ~/.config/nvim/
 ```
+
+## Language Server
+
+`hd lsp` answers hover (`K`), go-to-definition, references (`grr`) and
+completion, with each item's doc, on unsaved text. In Neovim 0.11 or later,
+with the filetype above:
+
+```lua
+vim.lsp.config("hd", {
+  cmd = { "hd", "lsp", "--stdio" },
+  filetypes = { "hd" },
+  root_markers = { "hd.toml", ".git" },
+  -- on_attach = on_attach,  -- your own keymaps
+})
+vim.lsp.enable("hd")
+```
+
+Neovim shows completion through a plugin such as nvim-cmp or blink.cmp,
+or its own: call `vim.lsp.completion.enable(true, client.id, bufnr,
+{ autotrigger = true })` in an `LspAttach` autocmd. A GUI Neovim may not
+have `~/.cargo/bin` on its `PATH`; give `cmd` the full path to `hd`.
+`:checkhealth vim.lsp` shows whether the server attached.
 
 ## What It Highlights
 
