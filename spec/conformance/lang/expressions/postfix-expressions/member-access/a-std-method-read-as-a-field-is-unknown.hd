@@ -1,0 +1,5 @@
+# test: a std type's method read without a call is an unknown field whose message says to call it
+# Spec 05 Member Access: expr.member.field-read.method.
+fn demo() -> void:
+    a := "slkf"
+    let found = a.contains # diagnostic: unknown-field

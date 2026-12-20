@@ -2018,6 +2018,10 @@ lang/expressions/postfix-expressions/member-access/stored-function-called-as-met
 lang/expressions/postfix-expressions/member-access/operator-trait-method-not-imported.hd	type	reject:unknown-method	lang/05-expressions.md#r-expr.member.trait-available
 lang/expressions/postfix-expressions/member-access/operator-trait-method-imported.hd	type	accept	lang/05-expressions.md#r-expr.member.trait-available
 lang/expressions/postfix-expressions/member-access/bare-method-is-field-read.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.member.method-not-value
+lang/expressions/postfix-expressions/member-access/a-struct-method-read-as-a-field-is-unknown.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.member.field-read.method
+lang/expressions/postfix-expressions/member-access/an-enum-method-read-as-a-field-is-unknown.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.member.field-read.method
+lang/expressions/postfix-expressions/member-access/a-std-method-read-as-a-field-is-unknown.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.member.field-read.method
+lang/expressions/postfix-expressions/member-access/a-bound-method-read-as-a-field-is-unknown.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.member.field-read.method
 lang/expressions/postfix-expressions/member-access/method-reference-as-value.hd	runtime	accept	lang/05-expressions.md#r-expr.member.method-references
 lang/expressions/postfix-expressions/member-access/closure-adapts-method-call.hd	runtime	accept	lang/05-expressions.md#r-expr.member.closure-adapt
 lang/names/member-resolution/embedded-field-not-called.hd	type	reject:unknown-method	lang/03-names-and-scopes.md#member-resolution
