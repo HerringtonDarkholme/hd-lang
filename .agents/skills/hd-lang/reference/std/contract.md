@@ -109,35 +109,4 @@ fn average(total: i64, count: i64) -> i64:
 assert_equal(average(10, 2), 5)
 ```
 
-<a id="require"></a>
-## `require`
-
-```hd
-pub fn require[F < Fn() -> bool](message: string = "requirement failed", condition: F) -> void
-```
-
-Panics with `message` unless `condition` returns true.
-
-Put it at the top of a function to state what the caller must provide. The
-condition is a trailing block, so it can read the arguments. It is checked
-in debug builds, and compiled out of release builds, so keep side effects
-out of it.
-
-### Panics
-
-Panics with `message` when the condition is false.
-
-### Examples
-
-```hd
-use std.contract.require
-
-fn average(total: i64, count: i64) -> i64:
-    require("count must be positive"):
-        count > 0
-    total / count
-
-assert_equal(average(10, 2), 5)
-```
-
 Reference: [std.contract](https://herringtondarkholme.github.io/hd-lang/std/contract.html)

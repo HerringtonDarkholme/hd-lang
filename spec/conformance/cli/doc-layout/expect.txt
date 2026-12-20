@@ -1,5 +1,10 @@
 # Each inherent block has its own head. Named lookup stops before trait impls.
 run: hd doc --out site
+file: site/style.css
+file: site/assets/doc.js
+file: site/fonts/inter-latin.woff2
+file: site/fonts/dm-mono-latin.woff2
+same-text: site/pkg/trait.Six.html want/trait.Six.html.txt
 same-text: site/pkg.md want/pkg.md.txt
 same-text: site/pkg.html want/pkg.html.txt
 # The module page indexes the items; each item has its page (cli.doc.item-page).

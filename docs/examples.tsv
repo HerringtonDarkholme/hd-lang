@@ -504,14 +504,12 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/console.md	39	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/console.md	40	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/console.md	41	fragment	std doc example; run by the std doc tests
-.agents/skills/hd-lang/reference/std/contract.md	1	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/contract.md	1	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/contract.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/contract.md	3	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/contract.md	4	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/contract.md	5	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/contract.md	6	fragment	std doc example; run by the std doc tests
-.agents/skills/hd-lang/reference/std/contract.md	7	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/contract.md	8	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/convert.md	1	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/convert.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/convert.md	3	fragment	generated API signature; declaration fragment

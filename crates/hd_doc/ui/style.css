@@ -1,17 +1,17 @@
-/* hd doc: the one stylesheet for the hand-built target pages (#3316).
+/* hd doc: the one stylesheet for the generated pages.
    The look follows the owner's prototype (reference/hd-api-prototype.html);
    the rules follow docs/future-work/HD_DOC.md. Pages work with scripts off. */
 
 @font-face {
   font-family: "Inter";
-  src: url("../src/assets/fonts/inter-latin.woff2") format("woff2");
+  src: url("fonts/inter-latin.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
 
 @font-face {
   font-family: "DM Mono";
-  src: url("../src/assets/fonts/dm-mono-latin.woff2") format("woff2");
+  src: url("fonts/dm-mono-latin.woff2") format("woff2");
   font-display: swap;
 }
 
@@ -133,6 +133,7 @@ header {
   white-space: nowrap;
 }
 
+.site-nav { display: flex; gap: 1em; }
 #topnav {
   display: flex;
   align-self: stretch;
@@ -207,7 +208,7 @@ main { min-width: 0; padding: 0 4.2% 100px; }
   font-size: 13px;
 }
 
-.side > a, .side > span {
+.side a, .side > span {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -215,7 +216,7 @@ main { min-width: 0; padding: 0 4.2% 100px; }
   border-radius: 6px;
 }
 
-.side > a:hover { background: var(--mint); }
+.side a:hover { background: var(--mint); }
 
 .side .cap { margin: 24px 13px 11px; }
 
@@ -535,7 +536,7 @@ a.symbol:hover > span, a.symbol:hover > svg { color: var(--accent); }
 }
 
 @media (max-width: 1100px) {
-  #topnav { display: none; }
+  #topnav, .site-nav { display: none; }
   .brand { padding-right: 0; border: 0; }
 }
 
@@ -752,30 +753,46 @@ pre:has(> .copy) { padding-right: 48px; }
 /* ---- signature breaks (S4): one line when it fits, else one parameter a
    line. A row's width class is its one-line length; the code element is
    the container, so ch is the code font's advance. ----------------------- */
-@container (width < 30ch) { .w30 .param { display: block; padding-inline-start: 4ch; } .w30 .sp { display: none; } }
-@container (width < 35ch) { .w35 .param { display: block; padding-inline-start: 4ch; } .w35 .sp { display: none; } }
-@container (width < 40ch) { .w40 .param { display: block; padding-inline-start: 4ch; } .w40 .sp { display: none; } }
-@container (width < 45ch) { .w45 .param { display: block; padding-inline-start: 4ch; } .w45 .sp { display: none; } }
-@container (width < 50ch) { .w50 .param { display: block; padding-inline-start: 4ch; } .w50 .sp { display: none; } }
-@container (width < 55ch) { .w55 .param { display: block; padding-inline-start: 4ch; } .w55 .sp { display: none; } }
-@container (width < 60ch) { .w60 .param { display: block; padding-inline-start: 4ch; } .w60 .sp { display: none; } }
-@container (width < 65ch) { .w65 .param { display: block; padding-inline-start: 4ch; } .w65 .sp { display: none; } }
-@container (width < 70ch) { .w70 .param { display: block; padding-inline-start: 4ch; } .w70 .sp { display: none; } }
-@container (width < 75ch) { .w75 .param { display: block; padding-inline-start: 4ch; } .w75 .sp { display: none; } }
-@container (width < 80ch) { .w80 .param { display: block; padding-inline-start: 4ch; } .w80 .sp { display: none; } }
-@container (width < 85ch) { .w85 .param { display: block; padding-inline-start: 4ch; } .w85 .sp { display: none; } }
-@container (width < 90ch) { .w90 .param { display: block; padding-inline-start: 4ch; } .w90 .sp { display: none; } }
-@container (width < 95ch) { .w95 .param { display: block; padding-inline-start: 4ch; } .w95 .sp { display: none; } }
-@container (width < 100ch) { .w100 .param { display: block; padding-inline-start: 4ch; } .w100 .sp { display: none; } }
-@container (width < 105ch) { .w105 .param { display: block; padding-inline-start: 4ch; } .w105 .sp { display: none; } }
-@container (width < 110ch) { .w110 .param { display: block; padding-inline-start: 4ch; } .w110 .sp { display: none; } }
-@container (width < 115ch) { .w115 .param { display: block; padding-inline-start: 4ch; } .w115 .sp { display: none; } }
-@container (width < 120ch) { .w120 .param { display: block; padding-inline-start: 4ch; } .w120 .sp { display: none; } }
-@container (width < 125ch) { .w125 .param { display: block; padding-inline-start: 4ch; } .w125 .sp { display: none; } }
-@container (width < 130ch) { .w130 .param { display: block; padding-inline-start: 4ch; } .w130 .sp { display: none; } }
-@container (width < 135ch) { .w135 .param { display: block; padding-inline-start: 4ch; } .w135 .sp { display: none; } }
-@container (width < 140ch) { .w140 .param { display: block; padding-inline-start: 4ch; } .w140 .sp { display: none; } }
-@container (width < 145ch) { .w145 .param { display: block; padding-inline-start: 4ch; } .w145 .sp { display: none; } }
-@container (width < 150ch) { .w150 .param { display: block; padding-inline-start: 4ch; } .w150 .sp { display: none; } }
-@container (width < 155ch) { .w155 .param { display: block; padding-inline-start: 4ch; } .w155 .sp { display: none; } }
-@container (width < 160ch) { .w160 .param { display: block; padding-inline-start: 4ch; } .w160 .sp { display: none; } }
+@container (width < 30ch) { :is(.w30 > code > .params, .generics.w30) > .param { display: block; padding-inline-start: 4ch; } :is(.w30 > code > .params, .generics.w30) > .sp { display: none; } }
+@container (width < 35ch) { :is(.w35 > code > .params, .generics.w35) > .param { display: block; padding-inline-start: 4ch; } :is(.w35 > code > .params, .generics.w35) > .sp { display: none; } }
+@container (width < 40ch) { :is(.w40 > code > .params, .generics.w40) > .param { display: block; padding-inline-start: 4ch; } :is(.w40 > code > .params, .generics.w40) > .sp { display: none; } }
+@container (width < 45ch) { :is(.w45 > code > .params, .generics.w45) > .param { display: block; padding-inline-start: 4ch; } :is(.w45 > code > .params, .generics.w45) > .sp { display: none; } }
+@container (width < 50ch) { :is(.w50 > code > .params, .generics.w50) > .param { display: block; padding-inline-start: 4ch; } :is(.w50 > code > .params, .generics.w50) > .sp { display: none; } }
+@container (width < 55ch) { :is(.w55 > code > .params, .generics.w55) > .param { display: block; padding-inline-start: 4ch; } :is(.w55 > code > .params, .generics.w55) > .sp { display: none; } }
+@container (width < 60ch) { :is(.w60 > code > .params, .generics.w60) > .param { display: block; padding-inline-start: 4ch; } :is(.w60 > code > .params, .generics.w60) > .sp { display: none; } }
+@container (width < 65ch) { :is(.w65 > code > .params, .generics.w65) > .param { display: block; padding-inline-start: 4ch; } :is(.w65 > code > .params, .generics.w65) > .sp { display: none; } }
+@container (width < 70ch) { :is(.w70 > code > .params, .generics.w70) > .param { display: block; padding-inline-start: 4ch; } :is(.w70 > code > .params, .generics.w70) > .sp { display: none; } }
+@container (width < 75ch) { :is(.w75 > code > .params, .generics.w75) > .param { display: block; padding-inline-start: 4ch; } :is(.w75 > code > .params, .generics.w75) > .sp { display: none; } }
+@container (width < 80ch) { :is(.w80 > code > .params, .generics.w80) > .param { display: block; padding-inline-start: 4ch; } :is(.w80 > code > .params, .generics.w80) > .sp { display: none; } }
+@container (width < 85ch) { :is(.w85 > code > .params, .generics.w85) > .param { display: block; padding-inline-start: 4ch; } :is(.w85 > code > .params, .generics.w85) > .sp { display: none; } }
+@container (width < 90ch) { :is(.w90 > code > .params, .generics.w90) > .param { display: block; padding-inline-start: 4ch; } :is(.w90 > code > .params, .generics.w90) > .sp { display: none; } }
+@container (width < 95ch) { :is(.w95 > code > .params, .generics.w95) > .param { display: block; padding-inline-start: 4ch; } :is(.w95 > code > .params, .generics.w95) > .sp { display: none; } }
+@container (width < 100ch) { :is(.w100 > code > .params, .generics.w100) > .param { display: block; padding-inline-start: 4ch; } :is(.w100 > code > .params, .generics.w100) > .sp { display: none; } }
+@container (width < 105ch) { :is(.w105 > code > .params, .generics.w105) > .param { display: block; padding-inline-start: 4ch; } :is(.w105 > code > .params, .generics.w105) > .sp { display: none; } }
+@container (width < 110ch) { :is(.w110 > code > .params, .generics.w110) > .param { display: block; padding-inline-start: 4ch; } :is(.w110 > code > .params, .generics.w110) > .sp { display: none; } }
+@container (width < 115ch) { :is(.w115 > code > .params, .generics.w115) > .param { display: block; padding-inline-start: 4ch; } :is(.w115 > code > .params, .generics.w115) > .sp { display: none; } }
+@container (width < 120ch) { :is(.w120 > code > .params, .generics.w120) > .param { display: block; padding-inline-start: 4ch; } :is(.w120 > code > .params, .generics.w120) > .sp { display: none; } }
+@container (width < 125ch) { :is(.w125 > code > .params, .generics.w125) > .param { display: block; padding-inline-start: 4ch; } :is(.w125 > code > .params, .generics.w125) > .sp { display: none; } }
+@container (width < 130ch) { :is(.w130 > code > .params, .generics.w130) > .param { display: block; padding-inline-start: 4ch; } :is(.w130 > code > .params, .generics.w130) > .sp { display: none; } }
+@container (width < 135ch) { :is(.w135 > code > .params, .generics.w135) > .param { display: block; padding-inline-start: 4ch; } :is(.w135 > code > .params, .generics.w135) > .sp { display: none; } }
+@container (width < 140ch) { :is(.w140 > code > .params, .generics.w140) > .param { display: block; padding-inline-start: 4ch; } :is(.w140 > code > .params, .generics.w140) > .sp { display: none; } }
+@container (width < 145ch) { :is(.w145 > code > .params, .generics.w145) > .param { display: block; padding-inline-start: 4ch; } :is(.w145 > code > .params, .generics.w145) > .sp { display: none; } }
+@container (width < 150ch) { :is(.w150 > code > .params, .generics.w150) > .param { display: block; padding-inline-start: 4ch; } :is(.w150 > code > .params, .generics.w150) > .sp { display: none; } }
+@container (width < 155ch) { :is(.w155 > code > .params, .generics.w155) > .param { display: block; padding-inline-start: 4ch; } :is(.w155 > code > .params, .generics.w155) > .sp { display: none; } }
+@container (width < 160ch) { :is(.w160 > code > .params, .generics.w160) > .param { display: block; padding-inline-start: 4ch; } :is(.w160 > code > .params, .generics.w160) > .sp { display: none; } }
+
+.grouphead code, .reading, .symbol > div { overflow-wrap: anywhere; min-width: 0; }
+.side details { padding-inline-start: 10px; }
+.side summary { display: flex; align-items: center; gap: 4px; }
+.side summary::before { content: "›"; }
+.side details[open] > summary::before { transform: rotate(90deg); }
+.trait-sig { margin-block: 0.7rem; }
+.trait-sig summary { color: var(--accent); font-size: 13px; }
+.trait-sig[open] .show, .trait-sig:not([open]) .hide { display: none; }
+.rail summary span a { display: inline; padding: 0; }
+
+.site-nav { align-items: center; }
+.site-nav .site-brand { display: flex; align-items: center; gap: 8px; }
+@media (width > 1100px) {
+  header:has(.site-nav) .brand, header:has(.site-nav) [aria-label="GitHub"] { display: none; }
+}

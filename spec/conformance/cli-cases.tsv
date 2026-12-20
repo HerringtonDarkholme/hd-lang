@@ -46,15 +46,15 @@ new-template-no-manifest	cli.new.template.no-manifest,cli.new.template.check-fir
 new-template-no-package	cli.new.template.package,cli.new.template.check-first,cli.exit.hd-failure
 new-template-existing	cli.new.template.rules,cli.new.existing,cli.exit.hd-failure
 new-no-kind	cli.new.app,cli.new.kind.no-terminal,cli.exit.hd-failure
-doc-out	cli.doc.command,cli.doc.local.package,cli.doc.local.dir,cli.doc.files,cli.doc.root-page,cli.doc.llms,cli.doc.llms-full,cli.doc.markdown,cli.doc.relative,cli.doc.html.content,cli.doc.page.exports,cli.doc.summary,cli.doc.item.headings,cli.doc.anchor,cli.doc.signature.format,cli.doc.impls.order,cli.doc.concise,cli.doc.example,cli.doc.example.compile-fail
+doc-out	cli.doc.command,cli.doc.local.package,cli.doc.local.dir,cli.doc.files,cli.doc.root-page,cli.doc.llms,cli.doc.llms-full,cli.doc.markdown,cli.doc.relative,cli.doc.html.static,cli.doc.page.exports,cli.doc.summary,cli.doc.item.headings,cli.doc.anchor,cli.doc.signature.format,cli.doc.impls.blocks,cli.doc.concise,cli.doc.example,cli.doc.example.compile-fail
 doc-std	cli.doc.std,cli.doc.std.visible,cli.doc.std.cache,cli.doc.std.options,cli.doc.std.json,cli.exit.hd-failure
 doc-outside-package	cli.doc.local.package,cli.exit.hd-failure
 doc-check-error	cli.doc.check,cli.exit.hd-failure
 doc-name	cli.doc.name,cli.doc.name.form,cli.doc.name.module,cli.doc.name.std,cli.doc.name.std.output,cli.doc.name.missing,cli.exit.hd-failure,cli.doc.item.headings,cli.doc.anchor,cli.doc.signature.format,cli.doc.concise
 doc-private	cli.doc.private-modules,cli.doc.public-modules,cli.exit.hd-failure
 doc-pub-let	cli.doc.public-modules,cli.doc.item.headings,cli.doc.signature.format,cli.doc.summary,cli.doc.name,cli.doc.name.missing,cli.exit.hd-failure
-doc-layout	cli.doc.item-page,cli.doc.item-page.anchor,cli.doc.item-page.content,cli.doc.page.index,cli.doc.trait.methods,cli.doc.page.exports,cli.doc.item.headings,cli.doc.signature.format,cli.doc.impls.order,cli.doc.outline.modules,cli.doc.html.content,cli.doc.anchor,cli.doc.name
-doc-signature	cli.doc.signature.format,cli.doc.outline.modules,cli.doc.link.scope,cli.doc.link.resolved,cli.doc.link.external,cli.doc.html.content
+doc-layout	cli.doc.impl.anchor,cli.doc.signature.wrap,cli.doc.item-page,cli.doc.item-page.anchor,cli.doc.item-page.order,cli.doc.page.index,cli.doc.trait.sections,cli.doc.page.exports,cli.doc.item.headings,cli.doc.signature.format,cli.doc.impls.blocks,cli.doc.outline.modules,cli.doc.html.static,cli.doc.anchor,cli.doc.name
+doc-signature	cli.doc.signature.format,cli.doc.outline.modules,cli.doc.link.scope,cli.doc.link.resolved,cli.doc.link.external,cli.doc.html.static
 doc-reexport	cli.doc.public-modules,cli.doc.reexport.inline,cli.doc.reexport.link,cli.doc.outline.modules,cli.doc.page.exports,cli.doc.relative,cli.doc.name,cli.doc.name.form,cli.doc.name.std,cli.doc.name.std.output,cli.doc.name.missing,cli.exit.hd-failure
 doc-reexport-loop	cli.doc.check,cli.exit.hd-failure
 new-pages	cli.new.pages,cli.new.pages.workflow
@@ -517,7 +517,7 @@ durable-run-finished	cli.durable.start,cli.durable.id.json,cli.durable.store,cli
 durable-unsupported	cli.durable.unsupported,cli.resume.list.detail
 durable-resume-refused	cli.resume.none,cli.resume.refused,cli.resume.cancel.refused,cli.resume.cap,cli.durable.engine
 fmt-closure-arguments	cli.fmt.meaning,cli.fmt.idempotent,cli.fmt.width.unbreakable,cli.fmt.suite.value,cli.fmt.width.comma-groups
-doc-include	cli.doc.include,cli.doc.include.readers,cli.doc.include.nested,cli.doc.summary,cli.doc.html.content,cli.doc.name,cli.doc.llms-full,cli.test.doc.default
+doc-include	cli.doc.include,cli.doc.include.readers,cli.doc.include.nested,cli.doc.summary,cli.doc.html.static,cli.doc.name,cli.doc.llms-full,cli.test.doc.default
 doc-include-missing	cli.doc.include.read,cli.doc.include.span
 doc-include-parent-path	cli.doc.include.path,cli.doc.include.span
 doc-include-absolute-path	cli.doc.include.path

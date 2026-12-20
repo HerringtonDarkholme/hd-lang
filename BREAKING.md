@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd doc` writes a new static HTML layout (#3319). Publish the complete
+  output directory, including `style.css`, `assets/doc.js` and `fonts/`.
+  Scripts that select the old `.method` headings should use
+  `article[data-name] .signature`. Item URLs and fragments such as
+  `#List.push` still work.
+
 - `hd FILE` and `hd run` report a program that can never resume as
   `panic: suspension-deadlock: ...`, the category `req.entry.deadlock`
   names, on both engines (#3295). Before, they printed

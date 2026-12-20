@@ -3,81 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
 <title>Eight in pkg - shop</title>
-<link rel="stylesheet" href="../fonts/fonts.css">
-<link rel="stylesheet" href="../static/doc.css">
+<link rel="stylesheet" href="../style.css">
+<script defer src="../assets/doc.js"></script>
 </head>
-<body class="doc-page">
-<header class="top"><a class="brand" href="../index.html">shop</a><span class="top-note">API reference</span><input hidden type="search" placeholder="Search this page   /" aria-label="Search this page"><div hidden class="doc-results"></div><button class="theme-toggle" type="button" hidden aria-label="Toggle dark theme" title="Toggle dark theme"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="icon-sun" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"/><path class="icon-moon" fill="currentColor" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></header>
+<body id="top">
+<header><a class="menu" href="#side" aria-label="Modules"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></a><a class="brand" href="../index.html"><svg width="43" height="35" viewBox="0 0 46 36" fill="none" aria-hidden="true"><ellipse cx="23" cy="18" rx="24" ry="7" transform="rotate(-31 23 18)" stroke="#ed94a8"/><path d="M5 31L13 6M9 20Q22 8 18 23L16 30M41 5L35 25Q30 35 24 28C19 21 30 10 37 19" stroke="#00a48f" stroke-width="4.5" stroke-linecap="round"/><circle cx="42" cy="5" r="2.5" fill="#ed94a8"/></svg><span>hd-lang</span></a><nav id="topnav" aria-label="Site"><a href="../index.html" aria-current="true">API reference</a><a href="https://herringtondarkholme.github.io/hd-lang/spec/">Spec</a><a href="https://herringtondarkholme.github.io/hd-lang/guide/learn-in-10-minutes.html">Learn</a><a href="https://herringtondarkholme.github.io/hd-lang/tour/">Tour</a><a href="https://herringtondarkholme.github.io/hd-lang/playground.html">Playground</a></nav><div id="up"><a href="../pkg.html">← <span>Back to</span> shop</a></div><div class="row" data-tools><a href="https://github.com/HerringtonDarkholme/hd-lang" aria-label="GitHub"><svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.34.73-4-1.4-4-1.4-.55-1.4-1.34-1.76-1.34-1.76-1.1-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.84 2.8 1.3 3.48 1 .1-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.3.46-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.25 2.87.12 3.17.78.84 1.24 1.92 1.24 3.22 0 4.61-2.8 5.62-5.48 5.92.43.38.82 1.1.82 2.22v3.13c0 .34.2.72.82.6A12 12 0 0 0 12 0"/></svg></a></div></header>
 <div class="layout">
-<nav class="side" aria-label="Modules">
-<div class="side-title">Modules</div>
-<ul class="side-list">
-<li><a href="../pkg.html" class="current" aria-current="page">pkg</a></li>
-</ul>
-</nav>
-<main class="doc std-doc">
-<header class="module-heading item-heading"><div class="module-label">Trait</div>
-<h1 id="Eight"><a class="module-path" href="../pkg.html">shop.</a>Eight</h1></header>
-<section class="item">
-<div class="trait-sig"><pre><code class="language-hd"><span class="hl-keyword">pub</span> <span class="hl-keyword">trait</span> <span class="hl-type">Eight</span>:</code></pre>
-<details><summary><span class="show">Show</span><span class="hide">Hide</span> 8 methods</summary>
-<pre><code class="language-hd"><span class="hl-comment">    # Required methods</span>
-    <span class="hl-keyword">fn</span> <span class="hl-function">a</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
-    <span class="hl-keyword">fn</span> <span class="hl-function">b</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
-    <span class="hl-keyword">fn</span> <span class="hl-function">c</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
-    <span class="hl-keyword">fn</span> <span class="hl-function">d</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
-    <span class="hl-keyword">fn</span> <span class="hl-function">e</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
-    <span class="hl-keyword">fn</span> <span class="hl-function">f</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
-    <span class="hl-keyword">fn</span> <span class="hl-function">g</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span>
-    <span class="hl-keyword">fn</span> <span class="hl-function">h</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code></pre>
-</details></div>
-<p>Eight methods start hidden behind their toggle.</p>
-<div class="method-tools"><h3>Implementations <span>8</span></h3>
-<input hidden type="search" placeholder="Filter methods" aria-label="Filter methods of Eight"></div>
-<p class="no-methods" role="status" hidden>No matching methods</p>
-<div class="member" data-method="a">
-<h3 id="Eight.a" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">a</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code> <a class="anchor" href="#Eight.a" aria-label="Link to Eight.a">§</a></h3>
+<aside id="side" class="side" aria-label="Modules"><a class="close" href="#main">Close</a>
+<a href="../index.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>shop</a>
+<div class="cap">Modules</div><a class="module active" href="../pkg.html" aria-current="page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 2l10 5v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10"/></svg>pkg</a></aside>
+<main id="main"><div class="split"><div class="detail"><div class="reading-slot"><div class="reading"><nav class="crumb" aria-label="Breadcrumb"><a href="../index.html">API reference</a><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><a href="../pkg.html">shop</a><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><b aria-current="page">Eight</b></nav><div class="label"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 3l9 5v9l-9 5-9-5V8zM8 12l3 3 5-6"/></svg>Trait</div><h1 id="Eight"><span class="ns"><a href="../pkg.html">shop</a>.</span>Eight</h1><p>Eight methods start hidden behind their toggle.</p><pre class="decl"><code><span class="tok kw">pub</span> <span class="tok kw">trait</span> <span class="tok ty">Eight</span>:</code></pre><details class="trait-sig"><summary><span class="show">Show</span><span class="hide">Hide</span> 8 methods</summary><pre><code><span class="tok comment"># Required methods</span>
+    <span class="tok kw">fn</span> <span class="tok call">a</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span>
+    <span class="tok kw">fn</span> <span class="tok call">b</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span>
+    <span class="tok kw">fn</span> <span class="tok call">c</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span>
+    <span class="tok kw">fn</span> <span class="tok call">d</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span>
+    <span class="tok kw">fn</span> <span class="tok call">e</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span>
+    <span class="tok kw">fn</span> <span class="tok call">f</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span>
+    <span class="tok kw">fn</span> <span class="tok call">g</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span>
+    <span class="tok kw">fn</span> <span class="tok call">h</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span></code></pre></details>
+<div class="methods bar" id="toolbar" data-filter="methods"><nav id="jumps" aria-label="Sections"><a href="#required">Required methods <small>8</small> ↓</a></nav></div>
+<div id="bodyMethods" data-owner="Eight" data-self="Self"><section class="methodgroup" id="required"><h2>Required methods <small>8</small><a class="ref" href="#required" aria-label="Link to Required methods">#</a></h2><article id="Eight.a" data-name="a"><div class="bar signature w30"><code><span class="tok kw">fn</span> <span class="tok call">a</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span></code><a class="ref" href="#Eight.a" aria-label="Link to a">#</a></div></article><article id="Eight.b" data-name="b"><div class="bar signature w30"><code><span class="tok kw">fn</span> <span class="tok call">b</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span></code><a class="ref" href="#Eight.b" aria-label="Link to b">#</a></div></article><article id="Eight.c" data-name="c"><div class="bar signature w30"><code><span class="tok kw">fn</span> <span class="tok call">c</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span></code><a class="ref" href="#Eight.c" aria-label="Link to c">#</a></div></article><article id="Eight.d" data-name="d"><div class="bar signature w30"><code><span class="tok kw">fn</span> <span class="tok call">d</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span></code><a class="ref" href="#Eight.d" aria-label="Link to d">#</a></div></article><article id="Eight.e" data-name="e"><div class="bar signature w30"><code><span class="tok kw">fn</span> <span class="tok call">e</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span></code><a class="ref" href="#Eight.e" aria-label="Link to e">#</a></div></article><article id="Eight.f" data-name="f"><div class="bar signature w30"><code><span class="tok kw">fn</span> <span class="tok call">f</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span></code><a class="ref" href="#Eight.f" aria-label="Link to f">#</a></div></article><article id="Eight.g" data-name="g"><div class="bar signature w30"><code><span class="tok kw">fn</span> <span class="tok call">g</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span></code><a class="ref" href="#Eight.g" aria-label="Link to g">#</a></div></article><article id="Eight.h" data-name="h"><div class="bar signature w30"><code><span class="tok kw">fn</span> <span class="tok call">h</span>(<span class="params"><span class="param">&amp;<span class="tok self">self</span></span></span>) -&gt; <span class="tok ty">i32</span></code><a class="ref" href="#Eight.h" aria-label="Link to h">#</a></div></article></section></div></div></div></div><aside class="rail" id="rail" aria-label="On this page"><a class="totop" href="#top">↑ Eight overview</a><details open><summary><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><span>Required methods</span><small>8</small></summary><a href="#Eight.a">a</a><a href="#Eight.b">b</a><a href="#Eight.c">c</a><a href="#Eight.d">d</a><a href="#Eight.e">e</a><a href="#Eight.f">f</a><a href="#Eight.g">g</a><a href="#Eight.h">h</a></details></aside></div></main>
 </div>
-<div class="member" data-method="b">
-<h3 id="Eight.b" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">b</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code> <a class="anchor" href="#Eight.b" aria-label="Link to Eight.b">§</a></h3>
-</div>
-<div class="member" data-method="c">
-<h3 id="Eight.c" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">c</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code> <a class="anchor" href="#Eight.c" aria-label="Link to Eight.c">§</a></h3>
-</div>
-<div class="member" data-method="d">
-<h3 id="Eight.d" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">d</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code> <a class="anchor" href="#Eight.d" aria-label="Link to Eight.d">§</a></h3>
-</div>
-<div class="member" data-method="e">
-<h3 id="Eight.e" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">e</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code> <a class="anchor" href="#Eight.e" aria-label="Link to Eight.e">§</a></h3>
-</div>
-<div class="member" data-method="f">
-<h3 id="Eight.f" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">f</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code> <a class="anchor" href="#Eight.f" aria-label="Link to Eight.f">§</a></h3>
-</div>
-<div class="member" data-method="g">
-<h3 id="Eight.g" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">g</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code> <a class="anchor" href="#Eight.g" aria-label="Link to Eight.g">§</a></h3>
-</div>
-<div class="member" data-method="h">
-<h3 id="Eight.h" class="method"><code><span class="hl-keyword">fn</span> <span class="hl-function">h</span>(&amp;<span class="hl-literal">self</span>) -&gt; <span class="hl-type">i32</span></code> <a class="anchor" href="#Eight.h" aria-label="Link to Eight.h">§</a></h3>
-</div>
-</section>
-</main>
-<aside class="outline toc std-outline" aria-label="On this page">
-<div class="outline-title">On this page</div>
-<div class="outline-group">Methods</div>
-<ul class="outline-list">
-<li><a href="#Eight.a">a</a></li>
-<li><a href="#Eight.b">b</a></li>
-<li><a href="#Eight.c">c</a></li>
-<li><a href="#Eight.d">d</a></li>
-<li><a href="#Eight.e">e</a></li>
-<li><a href="#Eight.f">f</a></li>
-<li><a href="#Eight.g">g</a></li>
-<li><a href="#Eight.h">h</a></li>
-</ul>
-</aside>
-</div>
-<script src="../static/doc.js"></script>
 </body>
 </html>

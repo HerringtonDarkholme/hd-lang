@@ -329,41 +329,41 @@ fn items_signatures_members_impls_and_examples() {
     let index = file(&files, "pkg.html");
     assert!(
         index.contains(
-            "<h2 id=\"struct-list\">Structs</h2>\n<ul class=\"entries\">\n<li id=\"Line\"><a href=\"pkg/struct.Line.html\"><code>Line</code></a><span class=\"summary\">A cart's line.</span></li>"
-        ),
+            "class=\"symbol struct\" id=\"Line\" data-item href=\"pkg/struct.Line.html\""
+        ) && index.contains("<div>A cart's line.</div>"),
         "{index}"
     );
     assert!(!index.contains("Makes a line."), "{index}");
     let html = file(&files, "pkg/struct.Line.html");
     assert!(
         html.contains(
-            "<div class=\"module-label\">Struct</div>\n<h1 id=\"Line\"><a class=\"module-path\" href=\"../pkg.html\">shop.</a>Line</h1>"
+            "<h1 id=\"Line\"><span class=\"ns\"><a href=\"../pkg.html\">shop</a>.</span>Line</h1>"
         ),
         "{html}"
     );
     assert!(
-        html.contains("<h3 id=\"Line.new\" class=\"method\"><code>"),
+        html.contains("<article id=\"Line.new\" data-name=\"new\"><div class=\"bar signature"),
         "{html}"
     );
     assert!(!html.contains("doc pkg.Line.new[0]"), "{html}");
     // The example's `use` header is hidden behind Show all code
     // (`cli.doc.example.hidden`).
     assert!(
-        html.contains(
-            "<div class=\"example\">\n<pre class=\"code\"><code class=\"language-hd\">l := "
-        ),
+        html.contains("<div class=\"example\"><pre><code>l := "),
         "{html}"
     );
     assert!(
-        html.contains("<pre class=\"code all-code\" hidden><code class=\"language-hd\"><span class=\"hl-keyword\">use</span> pkg.{<span class=\"hl-type\">Line</span>}"),
+        html.contains("<details class=\"allcode\"><summary>Show all code</summary><pre><code><span class=\"tok kw\">use</span> pkg.{<span class=\"tok ty\">Line</span>}"),
         "{html}"
     );
     // The item page's outline lists its members.
     assert!(
-        html.contains("<div class=\"outline-group\">Fields</div>\n<ul class=\"outline-list\">\n<li><a href=\"#Line.name\">name</a></li>"),
+        html.contains(
+            "<span>Fields</span><small>1</small></summary><a href=\"#Line.name\">name</a>"
+        ),
         "{html}"
     );
-    assert!(html.contains("href=\"../static/doc.css\""), "{html}");
+    assert!(html.contains("href=\"../style.css\""), "{html}");
 }
 
 #[test]
@@ -663,7 +663,7 @@ fn links_from_a_nested_module_page_climb_out() {
     // An item page sits one directory below its module's page.
     let keep = file(&out.files, "shop/deep/fn.keep.html");
     assert!(
-        keep.contains("<a href=\"../../cart/struct.Cart.html\"><span"),
+        keep.contains("class=\"tok ty symbol-link\" href=\"../../cart/struct.Cart.html\">"),
         "{keep}"
     );
     // `llms-full.txt` is read from the output directory.
@@ -948,26 +948,28 @@ fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
     let pkg = file(&files, "pkg.html");
     // The module sidebar marks the page's own module.
     assert!(
-        pkg.contains("<a href=\"pkg.html\" class=\"current\" aria-current=\"page\">pkg</a>"),
+        pkg.contains("<a class=\"module active\" href=\"pkg.html\" aria-current=\"page\">"),
         "{pkg}"
     );
-    assert!(pkg.contains("<a href=\"text.html\">text</a>"), "{pkg}");
+    assert!(
+        pkg.contains("<a class=\"module\" href=\"text.html\">"),
+        "{pkg}"
+    );
     // The outline groups the module's items by kind, each linked to its
     // page (`cli.doc.outline.modules`).
     assert!(
         pkg.contains(
-            "<div class=\"outline-group\">Traits</div>\n<ul class=\"outline-list\">\n\
-<li><a href=\"pkg/trait.Show.html\">Show</a></li>"
+            "<span>Traits</span><small>1</small></summary><a href=\"pkg/trait.Show.html\">Show</a>"
         ),
         "{pkg}"
     );
     assert!(
-        pkg.contains("<li><a href=\"pkg/fn.total.html\">total</a></li>"),
+        pkg.contains("<a href=\"pkg/fn.total.html\">total</a>"),
         "{pkg}"
     );
     assert!(
-        pkg.contains("src=\"static/doc.js\"")
-            && pkg.contains("href=\"static/doc.css\"")
+        pkg.contains("src=\"assets/doc.js\"")
+            && pkg.contains("href=\"style.css\"")
             && !pkg.contains("<style>")
             && !pkg.contains("<script>"),
         "{pkg}"
@@ -975,12 +977,11 @@ fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
     // Signatures are highlighted with the website's token classes.
     let total = file(&files, "pkg/fn.total.html");
     assert!(
-        total
-            .contains("<span class=\"hl-keyword\">pub</span> <span class=\"hl-keyword\">fn</span>"),
+        total.contains("<span class=\"tok kw\">pub</span> <span class=\"tok kw\">fn</span>"),
         "{total}"
     );
     // A page with no items has no outline.
-    assert!(!file(&files, "index.html").contains("<aside"));
+    assert!(!file(&files, "index.html").contains("<aside class=\"rail\""));
 }
 
 #[test]
@@ -1007,17 +1008,17 @@ fn methods_are_single_headings_and_impls_follow_members() {
     let index = file(&files, "pkg.html");
     let mut rest = index;
     for part in [
-        "id=\"module-list\">Modules<",
-        "id=\"struct-list\">Structs<",
-        "id=\"trait-list\">Traits<",
-        "id=\"type-list\">Type Aliases<",
-        "id=\"fn-list\">Functions<",
+        "id=\"structs\"><h2>Structs",
+        "id=\"traits\"><h2>Traits",
+        "id=\"type-aliases\"><h2>Type Aliases",
+        "id=\"functions\"><h2>Functions",
+        "id=\"modules\"><h2>Modules",
         "On this page",
         ">Structs<",
         ">Traits<",
         ">Type Aliases<",
         ">Functions<",
-        "href=\"#module-list\">Modules</a>",
+        ">Modules<",
     ] {
         assert!(rest.contains(part), "missing {part} in {index}");
         rest = rest.split_once(part).map_or("", |(_, tail)| tail);
@@ -1027,22 +1028,22 @@ fn methods_are_single_headings_and_impls_follow_members() {
     assert_eq!(html.matches("id=\"Line.new\"").count(), 1);
     let mut rest = html;
     for part in [
-        ">Fields<",
-        ">Implementations <span>",
-        "<details class=\"impl\" open><summary><h4 class=\"impl-head\"><code><span class=\"hl-keyword\">impl</span> <a href=\"#Line\">",
-        "<h3 id=\"Line.new\"",
+        ">Fields <small>",
+        ">Inherent methods <small>",
+        "<details class=\"implBlock\" id=\"impl-Line.new",
+        "<article id=\"Line.new\"",
         "Makes a line.",
-        ">Trait implementations<",
-        "<details class=\"impl\" open><summary><h4 id=\"Line.impl-Show\" class=\"impl-head\"",
-        "<a href=\"trait.Show.html\">",
-        "<a href=\"#Line\">",
-        "The text. <a class=\"read-more\" href=\"trait.Show.html#Show.show\">Read more</a>",
-        "id=\"Line.impl-Eq\"",
-        "class=\"derived\">derived<",
+        "id=\"traits\"><h2>Trait methods",
+        "<details class=\"implBlock\" id=\"Line.impl-",
+        "href=\"trait.Show.html\"",
+        "href=\"#Line\"",
+        "The text.</p>",
+        "class=\"read-more\" href=\"trait.Show.html#Show.show\"",
+        "class=\"tag\">derived<",
         "On this page",
         ">Fields<",
-        ">Methods<",
-        ">Trait implementations<",
+        ">Inherent methods<",
+        ">Trait methods<",
     ] {
         assert!(rest.contains(part), "missing {part} in {html}");
         rest = rest.split_once(part).map_or("", |(_, tail)| tail);
@@ -1106,9 +1107,9 @@ fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> 
     assert!(!main.contains("href=\"a/b.html\""));
     assert!(file(&files, "llms.txt").contains("[a.b](a/b.md)"));
     let nested = file(&files, "a/b.html");
-    assert!(nested.contains("href=\"../static/doc.css\""));
-    assert!(nested.contains("src=\"../static/doc.js\""));
-    assert!(nested.contains("<body class=\"doc-page\">"));
+    assert!(nested.contains("href=\"../style.css\""));
+    assert!(nested.contains("src=\"../assets/doc.js\""));
+    assert!(nested.contains("<body id=\"top\">"));
     assert!(file(&files, "a.html").contains("href=\"a/b.html\""));
     Ok(())
 }
