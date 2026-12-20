@@ -125,7 +125,7 @@ impl Cache {
         let clean = hd_project::doc_include_relative(path, name)?;
         let root = self
             .root
-            .get_or_insert_with(|| root.canonicalize().map_err(|e| e.to_string()))
+            .get_or_insert_with(|| hd_run::canonicalize(root).map_err(|e| e.to_string()))
             .as_ref()
             .map_err(Clone::clone)?;
         let joined = root.join(path);
@@ -140,7 +140,7 @@ impl Cache {
         self.paths
             .entry(joined.clone())
             .or_insert_with(|| {
-                let real = joined.canonicalize().map_err(|e| e.to_string())?;
+                let real = hd_run::canonicalize(&joined).map_err(|e| e.to_string())?;
                 if real.starts_with(root) {
                     Ok(real)
                 } else {

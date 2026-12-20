@@ -33,6 +33,10 @@ pub fn plain_path(path: PathBuf) -> PathBuf {
 ///
 /// # Errors
 /// The error of `std::fs::canonicalize`.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the one std call the lint routes here"
+)]
 pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     std::fs::canonicalize(path).map(plain_path)
 }
@@ -59,6 +63,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::disallowed_methods, reason = "compares with the std call")]
     fn canonicalize_matches_the_std_result_without_a_prefix() {
         let dir = std::env::temp_dir();
         let plain = canonicalize(&dir).expect("temp dir");

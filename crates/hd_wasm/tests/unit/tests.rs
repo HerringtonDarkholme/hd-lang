@@ -1352,10 +1352,10 @@ fn session_host_restores_checkpoint_and_active_tail_without_effects() {
         .finish_extension(base_manifest.as_ref().unwrap())
         .expect("cancelled extension");
     validate(&cancelled.wasm);
-    let host = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../host/core.ts")
-        .canonicalize()
-        .unwrap();
+    let host = hd_base::path::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
+    )
+    .unwrap();
     let script = format!(
         r"
 import assert from 'node:assert/strict';

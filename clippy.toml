@@ -24,4 +24,8 @@ disallowed-methods = [
   { path = "std::fs::File::lock_shared", reason = "use hd_cache's LockFile, which unlocks on drop" },
   { path = "std::fs::File::try_lock", reason = "use hd_cache's LockFile, which unlocks on drop" },
   { path = "std::fs::File::try_lock_shared", reason = "use hd_cache's LockFile, which unlocks on drop" },
+  # Windows' canonicalize adds a `\\?\` prefix that no user, editor, Node or
+  # grant entry writes, so two paths for one place would compare unequal.
+  { path = "std::fs::canonicalize", reason = "use hd_base::path::canonicalize" },
+  { path = "std::path::Path::canonicalize", reason = "use hd_base::path::canonicalize" },
 ]

@@ -99,7 +99,7 @@ pub fn run(
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).into());
     }
-    let dylib = std::fs::canonicalize(dylib).map_err(|e| e.to_string())?;
+    let dylib = hd_base::path::canonicalize(dylib).map_err(|e| e.to_string())?;
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let repetitions = if std::env::var_os("CI").is_some() {
         50
@@ -113,7 +113,7 @@ pub fn run(
             .args(["--exact", case, "--nocapture"])
             .env(
                 GAP,
-                std::fs::canonicalize(&*scratch)
+                hd_base::path::canonicalize(&*scratch)
                     .map_err(|e| e.to_string())?
                     .join(format!("gap-{iteration}")),
             )

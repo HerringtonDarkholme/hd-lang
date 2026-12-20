@@ -220,7 +220,7 @@ fn child_cwd_is_instance_local_and_arguments_are_not_shell_syntax() {
     let (out, err, status, _) = in_cwd(&shell("pwd"));
     assert_eq!(
         String::from_utf8(out).unwrap().trim(),
-        cwd.canonicalize().unwrap().to_str().unwrap()
+        hd_base::path::canonicalize(&cwd).unwrap().to_str().unwrap()
     );
     assert!(err.is_empty());
     assert_eq!(status, 0);

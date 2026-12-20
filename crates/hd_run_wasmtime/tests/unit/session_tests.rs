@@ -2322,10 +2322,10 @@ fn a_historical_rebuild_adopts_a_linked_base_on_both_hosts() {
         assert!(restarted.kept.is_empty());
         assert_eq!(restarted.live, Some((Outcome::Exit(0), End::Exit(0))));
 
-        let host = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../host/core.ts")
-            .canonicalize()
-            .unwrap();
+        let host = hd_base::path::canonicalize(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
+        )
+        .unwrap();
         let pairs = sources
             .iter()
             .map(|(n, s)| format!("[{n},{s:?}]"))
@@ -2464,10 +2464,10 @@ fn linked_cycles_and_captured_references_survive_checkpoint_restore() {
             assert_eq!(session.host_calls(), 0);
             assert_eq!(text(&io.out), "");
             assert_eq!(text(&io.err), "");
-            let host = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../host/core.ts")
-                .canonicalize()
-                .unwrap();
+            let host = hd_base::path::canonicalize(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
+            )
+            .unwrap();
             let pairs = sources
                 .iter()
                 .map(|(n, s)| format!("[{n},{s:?}]"))

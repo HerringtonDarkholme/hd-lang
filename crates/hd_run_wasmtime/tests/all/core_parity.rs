@@ -343,7 +343,7 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() -> std::io::R
         one(&good),
         Enc::default()
             .leb(0)
-            .str(path(&fs::canonicalize(&file).unwrap()))
+            .str(path(&hd_base::path::canonicalize(&file).unwrap()))
             .0,
     );
     p.call(

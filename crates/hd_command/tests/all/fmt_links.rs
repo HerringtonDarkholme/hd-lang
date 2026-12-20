@@ -40,8 +40,8 @@ fn format_through_a_file_or_directory_link_outside_the_package() -> std::io::Res
         String::from_utf8_lossy(&check.stdout),
         format!(
             "{}\n{}\n",
-            target.canonicalize()?.display(),
-            nested.canonicalize()?.display()
+            hd_run::canonicalize(&target)?.display(),
+            hd_run::canonicalize(&nested)?.display()
         )
     );
     assert_eq!(fs::read_to_string(&target)?, INPUT);

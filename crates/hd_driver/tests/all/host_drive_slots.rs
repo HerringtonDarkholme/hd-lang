@@ -180,9 +180,9 @@ fn package_host_routes_with_provider(
     jspi: bool,
     provider: Option<&str>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()?;
+    let root = hd_base::path::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+    )?;
     let fixture = root.join("spec/conformance/cli/host-supertrait-drive");
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
@@ -370,9 +370,9 @@ fn std_drop_host_arguments_cleanup_pending_ready_and_cancelled()
         include_str!("cold_drop_host_argument.hd"),
     );
     let store = crate::warm_store();
-    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../host/core.ts")
-        .canonicalize()?;
+    let core = hd_base::path::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
+    )?;
     let wire = core.with_file_name("wire.ts");
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "host-drop-arguments");
     let wasm_path = scratch.join("main.wasm");

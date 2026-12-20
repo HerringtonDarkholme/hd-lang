@@ -342,7 +342,7 @@ fn walk(
     now: std::time::SystemTime,
     out: &mut Vec<SourceEntry>,
 ) -> Result<(), String> {
-    let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let real = hd_run::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     walk_below(listing, root, dir, now, out, &mut vec![real])
 }
 
@@ -386,7 +386,7 @@ fn walk_below(
             Err(_) => continue,
         };
         if kind == Kind::Dir {
-            let Ok(real) = std::fs::canonicalize(&p) else {
+            let Ok(real) = hd_run::canonicalize(&p) else {
                 continue;
             };
             if open.iter().any(|d| d.starts_with(&real)) {
@@ -1189,7 +1189,7 @@ fn sources_listed(root: &Path, listing: Listing) -> Result<(DiskSources, String)
     } else {
         walk(listing, root, root, now, &mut files)?;
     }
-    let identity = std::fs::canonicalize(root).ok().map(|real| {
+    let identity = hd_run::canonicalize(root).ok().map(|real| {
         let mut h = hd_base::StableHasher::new("disk-sources");
         h.str(&real.to_string_lossy());
         h.str(&src);
@@ -1266,7 +1266,7 @@ pub fn load_file(target: &Path) -> Result<Program, String> {
     }];
     // The set's name across runs is the file's real path, in a domain of
     // its own: a package whose directory holds the file is another set.
-    let identity = std::fs::canonicalize(target).ok().map(|real| {
+    let identity = hd_run::canonicalize(target).ok().map(|real| {
         let mut h = hd_base::StableHasher::new("disk-file");
         h.str(&real.to_string_lossy());
         h.finish()

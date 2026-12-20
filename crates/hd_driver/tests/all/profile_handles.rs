@@ -289,9 +289,9 @@ fn profile_supertraits_keep_async_and_blocking_drive_slots()
 -> Result<(), Box<dyn std::error::Error>> {
     let source = include_str!("programs/profile_handles/supertraits.hd");
     let store = crate::warm_store();
-    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../host/core.ts")
-        .canonicalize()?;
+    let core = hd_base::path::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
+    )?;
     for (profile, level) in [
         (BuildProfile::Checked, OptLevel::Dev),
         (BuildProfile::Checked, OptLevel::Optimized),

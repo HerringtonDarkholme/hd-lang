@@ -48,9 +48,7 @@ fn included_documents(root: &Path, sources: &[(&str, String)]) -> Vec<(String, S
             if sources.iter().any(|(source, _)| *source == path) || found.contains_key(&path) {
                 continue;
             }
-            let real = root
-                .join(&clean)
-                .canonicalize()
+            let real = hd_base::path::canonicalize(root.join(&clean))
                 .unwrap_or_else(|error| refuse(at, &error.to_string()));
             if !real.starts_with(root) {
                 refuse(
@@ -84,7 +82,7 @@ fn main() {
     } else {
         Path::new(&manifest).join("../../lib/std")
     };
-    let root = root.canonicalize().unwrap_or(root);
+    let root = hd_base::path::canonicalize(&root).unwrap_or(root);
     println!("cargo::rerun-if-changed={}", root.display());
     let mut files = Vec::new();
     walk(&root, &root, &mut files).unwrap_or_else(|error| {
@@ -241,7 +239,7 @@ const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
 /// compiler build never decodes under another that may write other bytes.
 fn build_id(manifest: &str) -> u64 {
     let crates = Path::new(manifest).join("..");
-    let crates = crates.canonicalize().unwrap_or(crates);
+    let crates = hd_base::path::canonicalize(&crates).unwrap_or(crates);
     println!("cargo::rerun-if-changed={}", crates.display());
     let mut h = FNV_START;
     let workspace = crates.join("..");
