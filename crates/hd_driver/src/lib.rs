@@ -3614,11 +3614,12 @@ fn build_packages_inner(
         )
     } else {
         let paths = PathTable::new();
+        let syms = paths.symbols();
         let known = hd_resolve::KnownItems::new(&paths);
         (
             Arc::new(InternPool::new()),
             Arc::new(paths),
-            Arc::new(ShardedInterner::default()),
+            syms,
             Arc::new(known),
         )
     };
