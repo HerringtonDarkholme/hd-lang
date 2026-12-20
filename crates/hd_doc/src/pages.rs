@@ -1,5 +1,6 @@
 //! Static pages. All URLs are relative to the actual output file.
 use super::*;
+use crate::items::Signature;
 use markup::{escape, prose};
 pub(crate) struct Shell<'a> {
     pub kind: Option<&'a str>,
@@ -324,6 +325,83 @@ impl Members {
     }
 }
 
+/// The keys of a function's requirement row (`fn f() -> T $ A, B[X = Y]`),
+/// without their bindings, skipping the function's own row parameters.
+/// cost: one pass over the signature text.
+fn requirement_keys(sig: &Signature) -> Vec<&str> {
+    let text = &sig.text;
+    let mut depth = 0i32;
+    let mut row = None;
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '$' if depth == 0 && text[..i].ends_with(' ') => row = Some(i + 1),
+            _ => {}
+        }
+    }
+    let Some(row) = row else { return Vec::new() };
+    let mut keys = Vec::new();
+    let mut depth = 0i32;
+    let mut start = row;
+    for (i, c) in text[row..].char_indices().map(|(i, c)| (i + row, c)) {
+        match c {
+            '[' | '(' => depth += 1,
+            ']' | ')' => depth -= 1,
+            _ => {}
+        }
+        if (c == ',' && depth == 0) || i + c.len_utf8() == text.len() {
+            let end = if c == ',' { i } else { text.len() };
+            let key = text[start..end].trim();
+            let name = key.split(['[', ' ', '\n']).next().unwrap_or_default();
+            if !name.is_empty() && !sig.generic_names.iter().any(|g| g == name) {
+                keys.push(name);
+            }
+            start = i + 1;
+        }
+    }
+    keys
+}
+
+/// A function's documentation with a generated `Requirements` section
+/// before its first authored section: each key of its requirement row,
+/// linked, with the trait's summary (owner, 2026-12-20).
+fn with_requirements(doc: &str, sig: &Signature, module: &str, cx: &Cx<'_, '_>) -> String {
+    // A key that resolves to no declaration is a row parameter of the
+    // function or its trait, not a requirement to provide.
+    let Some(links) = cx.links else {
+        return doc.to_owned();
+    };
+    let mut section = String::new();
+    for key in requirement_keys(sig) {
+        let Some(id) = links.symbol(module, key) else {
+            continue;
+        };
+        let summary = id
+            .rsplit_once('.')
+            .and_then(|(home, name)| links.exports().summary(home, name))
+            .map(|(_, s)| s)
+            .filter(|s| !s.is_empty());
+        let _ = match summary {
+            Some(s) => writeln!(section, "- [`{key}`]: {s}"),
+            None => writeln!(section, "- [`{key}`]"),
+        };
+    }
+    if section.is_empty() {
+        return doc.to_owned();
+    }
+    let section = format!("# Requirements\n\n{section}");
+    let at = doc
+        .match_indices("\n# ")
+        .next()
+        .map_or(doc.len(), |(i, _)| i + 1);
+    let (before, after) = doc.split_at(at);
+    let before = before.trim_end();
+    let gap = if before.is_empty() { "" } else { "\n\n" };
+    let tail = if after.is_empty() { "" } else { "\n" };
+    format!("{before}{gap}{section}{tail}{after}")
+}
+
 fn member(
     s: &Section,
     id: &str,
@@ -338,6 +416,8 @@ fn member(
     let signature = signature::render_in(sig, module, cx, sig.text.len(), outer);
     let text = if contract.is_some() {
         summary(&s.doc)
+    } else if s.method {
+        with_requirements(&with_examples(&s.doc), sig, module, cx)
     } else {
         with_examples(&s.doc)
     };
@@ -467,11 +547,31 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
         );
         let mut body = String::new();
         let mut links = String::new();
+        // An associated type is a member like a method: a signature row
+        // with its anchor, listed in the outline (owner, 2026-12-20).
         let outer = source.map_or_default(|w| signature::generics(&w.head));
+        let mut bindings = 0;
         if let Some(w) = source {
             for binding in &w.bindings {
-                let code = signature::render_in(binding, &w.module, cx, binding.text.len(), &outer);
-                let _ = write!(body, "<pre><code>{code}</code></pre>");
+                let name = binding
+                    .text
+                    .trim_start()
+                    .trim_start_matches("type ")
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .next()
+                    .unwrap_or_default();
+                let anchor = format!("{id}.{name}");
+                body.push_str(&view!(
+                    "member",
+                    id = escape(&anchor),
+                    name = escape(name),
+                    signature = signature::render_in(binding, &w.module, cx, binding.text.len(), &outer),
+                    tag = "",
+                    width = signature::width(&binding.text),
+                    docs = ""
+                ));
+                links.push_str(&link(&format!("#{anchor}"), name));
+                bindings += 1;
             }
         }
         for m in methods {
@@ -491,7 +591,7 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
             links.push_str(&link(&format!("#{anchor}"), name));
         }
         let title = link(&format!("#{id}"), &label);
-        rail.push_str(&outline(&title, methods.len(), &links, false));
+        rail.push_str(&outline(&title, bindings + methods.len(), &links, false));
         let name = href.map_or_else(
             || markup::highlight(&h.trait_name),
             |url| link(&url, &h.trait_name),
@@ -556,7 +656,12 @@ pub(super) fn item(
         "<a class=\"totop\" href=\"#top\">↑ {} overview</a>",
         escape(name)
     );
-    let doc = cx.both(&with_examples(&it.section.doc)).1;
+    let text = if kind == "fn" {
+        with_requirements(&with_examples(&it.section.doc), sig, &cx.module, cx)
+    } else {
+        with_examples(&it.section.doc)
+    };
+    let doc = cx.both(&text).1;
     let docs = prose(&markup::nest_headings(&doc, 1), "", &mut rail);
     if !rail.contains("href=\"#doc-") && it.members.is_empty() && heads.is_empty() {
         rail.clear();
@@ -577,7 +682,8 @@ pub(super) fn item(
     let fields = match kind {
         "struct" => "Fields",
         "enum" => "Variants",
-        _ => "Associated types",
+        // A trait's associated type has no default (`grammar.trait.associated-type`).
+        _ => "Required associated types",
     };
     for (id, title, method, provided) in [
         ("fields", fields, false, false),
@@ -666,13 +772,16 @@ pub(super) fn item(
             groups = out.groups
         )
     };
+    // A trait's declaration is one block, as rustdoc shows it: the header and
+    // associated types, then the required and provided method signatures
+    // under a comment each (owner, 2026-12-20).
     let end = sig
         .members
         .iter()
         .find(|(_, k)| *k != items::TraitMember::Type)
         .map_or(sig.text.len(), |(at, _)| *at);
-    let decl = signature::render(sig, &cx.module, cx, end);
-    let mut sections = String::new();
+    let mut decl = signature::render(sig, &cx.module, cx, end);
+    let mut methods = String::new();
     let mut count = 0;
     if kind == "trait" {
         for (provided, title) in [(false, "Required methods"), (true, "Provided methods")] {
@@ -697,22 +806,23 @@ pub(super) fn item(
             }
             if !lines.is_empty() {
                 let _ = write!(
-                    sections,
-                    "<pre><code><span class=\"tok comment\"># {title}</span>{lines}</code></pre>"
+                    methods,
+                    "\n\n    <span class=\"tok comment\"># {title}</span>{lines}"
                 );
             }
         }
     }
-    let disclosure = if count > 0 {
-        view!(
-            "disclosure",
-            open = if sig.members.len() > 5 { "" } else { " open" },
-            count = count.to_string(),
-            sections = sections
-        )
+    // A long trait folds its methods behind a toggle inside the block, as
+    // rustdoc does; it works without JavaScript.
+    if sig.members.len() > 5 {
+        let _ = write!(
+            decl,
+            "\n<details class=\"fold\"><summary><span class=\"show\">Show</span><span class=\"hide\">Hide</span> {count} methods</summary>{}</details>",
+            methods.trim_start_matches('\n')
+        );
     } else {
-        String::new()
-    };
+        decl.push_str(&methods);
+    }
     let width = if kind == "fn" {
         format!(" signature {}", signature::width(&sig.text))
     } else {
@@ -724,7 +834,6 @@ pub(super) fn item(
             "declaration",
             width = width,
             decl = decl,
-            disclosure = disclosure,
             docs = docs,
             members = members
         )

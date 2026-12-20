@@ -168,7 +168,10 @@ function densityButton(body: HTMLElement): HTMLButtonElement {
     body.classList.toggle("compact");
     render();
     if (anchor && before !== undefined) {
-      scrollBy(0, anchor.getBoundingClientRect().top - before);
+      scrollBy({
+        top: anchor.getBoundingClientRect().top - before,
+        behavior: "instant",
+      });
     }
   });
   render();

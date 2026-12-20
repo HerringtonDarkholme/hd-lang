@@ -60,6 +60,8 @@ pub trait Five:
     fn fourth(&self) -> i32
 ```
 
+<h3 id="Five.Item"><code>type Item</code></h3>
+
 <h3 id="Five.first"><code>fn first(&amp;self) -&gt; i32</code></h3>
 
 <h3 id="Five.second"><code>fn second(&amp;self) -&gt; i32</code></h3>
@@ -80,6 +82,8 @@ pub trait Six:
     fn four(&self) -> i32
     fn five(&self) -> i32
 ```
+
+<h3 id="Six.Item"><code>type Item</code></h3>
 
 <h3 id="Six.one"><code>fn one(&amp;self) -&gt; i32</code></h3>
 

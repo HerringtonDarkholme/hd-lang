@@ -308,7 +308,10 @@ impl Page {
         }
     }
     fn section(&mut self, level: usize, s: &Section, cx: &Cx<'_, '_>) -> usize {
-        let start = if s.method {
+        // A member with no text of its own (a trait's undocumented associated
+        // type) is one heading line, as a method is.
+        let compact = s.method || (level > 2 && s.doc.is_empty());
+        let start = if compact {
             self.level = level;
             self.md.len()
         } else {
@@ -334,7 +337,7 @@ impl Page {
             }
         }
         md.push_str(&markup::escape(&sig.text[at..]));
-        if s.method {
+        if compact {
             let _ = writeln!(
                 self.md,
                 "<h3 id=\"{}\"><code>{md}</code></h3>\n",

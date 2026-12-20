@@ -62,6 +62,10 @@
 * { box-sizing: border-box; }
 
 html { scroll-padding-top: calc(var(--header) + 1rem); }
+/* Jumps within a page glide, unless the reader asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
 
 body {
   margin: 0;
@@ -216,19 +220,28 @@ main { min-width: 0; padding: 0 4.2% 100px; }
   border-radius: 6px;
 }
 
-.side a:hover { background: var(--mint); }
+.side a:hover { background-color: var(--mint); }
 
 .side .cap { margin: 24px 13px 11px; }
 
 .side .module { gap: 12px; font: 13px/1.6 var(--mono); }
 .side .module svg { color: var(--muted); }
 
-.side .active {
-  border-left: 2px solid var(--pink-edge);
-  border-radius: 0;
+/* The current page's pink wash fades in over the hover's mint, so a click
+   reads as one motion (owner, 2026-12-20). A gradient does not interpolate,
+   so the wash is a layer whose opacity does. */
+.side a { position: relative; isolation: isolate; }
+.side a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: linear-gradient(90deg, var(--rose), transparent);
-  color: var(--ink);
+  box-shadow: inset 2px 0 var(--pink-edge);
+  opacity: 0;
 }
+.side a.active { border-radius: 0; background-color: transparent; color: var(--ink); }
+.side a.active::after { opacity: 1; }
 
 .side .active svg { color: var(--accent); }
 
@@ -288,6 +301,10 @@ h1 .ns a:hover { color: var(--accent); }
 .reading pre code { font-size: inherit; }
 
 pre.decl { background: var(--decl-wash); }
+pre.decl .fold > summary { padding-left: 4ch; color: var(--muted); font-family: var(--sans); font-size: 13px; cursor: pointer; list-style: none; }
+pre.decl .fold > summary::before { content: "›"; display: inline-block; width: 2ch; transition: transform 0.15s; }
+pre.decl .fold[open] > summary::before { transform: rotate(90deg); }
+pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 
 .docIntro h1 {
   margin: 2px 0 0;
@@ -299,8 +316,32 @@ pre.decl { background: var(--decl-wash); }
 .docIntro h1 + p { margin-top: 10px; color: var(--ink); }
 .docIntro p { margin: 14px 0 0; }
 
+/* Module and item docs read as sections: a heading, short paragraphs,
+   lists and tables, so a reader can skim the hierarchy. */
+.docIntro h2 {
+  margin: 34px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+}
+.docIntro h3 { margin: 24px 0 0; color: var(--ink); font-size: 1.05em; }
+.docIntro h2 + p, .docIntro h3 + p, .docIntro h2 + ul, .docIntro h3 + ul,
+.docIntro h2 + table, .docIntro h3 + table { margin-top: 10px; }
+.reading ul, .reading ol { margin: 12px 0 0; padding-left: 1.3em; }
+.reading li { margin: 5px 0 0; padding-left: 2px; }
+.reading li::marker { color: var(--muted); }
+.reading table { margin: 14px 0 0; border-collapse: collapse; font-size: 0.95em; }
+.reading th, .reading td {
+  padding: 8px 18px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.reading th { color: var(--ink); font-weight: 600; }
+.reading tr:last-child td { border-bottom: 0; }
+
 /* A documented name in prose reads as a name: accent, underlined when linked. */
-.reading p a code, .reading li a code, .reading .inlineType { color: var(--accent); }
+.reading p a code, .reading li a code, .reading td a code, .reading .inlineType { color: var(--accent); }
 .reading p a code { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 42%, transparent); }
 
 /* Show all code (S7): only supplemental source hides behind it. */
@@ -787,13 +828,27 @@ pre:has(> .copy) { padding-right: 48px; }
 .side summary { display: flex; align-items: center; gap: 4px; }
 .side summary::before { content: "›"; }
 .side details[open] > summary::before { transform: rotate(90deg); }
-.trait-sig { margin-block: 0.7rem; }
-.trait-sig summary { color: var(--accent); font-size: 13px; }
-.trait-sig[open] .show, .trait-sig:not([open]) .hide { display: none; }
 .rail summary span a { display: inline; padding: 0; }
 
 .site-nav { align-items: center; }
 .site-nav .site-brand { display: flex; align-items: center; gap: 8px; }
 @media (width > 1100px) {
   header:has(.site-nav) .brand, header:has(.site-nav) [aria-label="GitHub"] { display: none; }
+}
+
+/* Motion (owner, 2026-12-20): every disclosure opens and closes by
+   animating its height, and state changes ease instead of snapping. A
+   browser without ::details-content or size interpolation toggles at once. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { interpolate-size: allow-keywords; }
+  details::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition: block-size 0.22s ease, content-visibility 0.22s allow-discrete;
+  }
+  details[open]::details-content { block-size: auto; }
+  summary::before, summary svg { transition: transform 0.18s ease; }
+  a, button, summary { transition: color 0.15s ease, background-color 0.2s ease; }
+  .side a::after { transition: opacity 0.3s ease; }
+  @view-transition { navigation: auto; }
 }
