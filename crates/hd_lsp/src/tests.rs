@@ -630,3 +630,31 @@ fn a_half_typed_line_leaves_its_function_to_every_request() {
         );
     }
 }
+
+/// A literal's members are those of the type a method call on it sees
+/// (`types.literal.local.method`): the default an open literal takes
+/// (`usize`, `i32` for a signed one, `f64`), or the type a use before the
+/// `.` decided, each offered exactly as the same type written out.
+#[test]
+fn a_literals_members_are_those_of_the_type_it_settles_on() {
+    let text = include_str!("tests/literal_probe.hd");
+    let labels = |value: &str, before: &str| -> Vec<String> {
+        let source = text.replace("VALUE", value).replace("BEFORE", before);
+        complete(&source, 3, 14)
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect()
+    };
+    for (bare, typed, before) in [
+        ("3", "usize(3)", "let w = 0"),
+        ("+3", "i32(+3)", "let w = 0"),
+        ("1.5", "f64(1.5)", "let w = 0"),
+        ("3", "u8(3)", "let w: u8 = v"),
+    ] {
+        let got = labels(bare, before);
+        assert!(got.iter().any(|l| l == "to_string"), "{bare}: {got:?}");
+        assert_eq!(got, labels(typed, before), "{bare} after {before}");
+    }
+    assert!(!labels("3", "let w = 0").iter().any(|l| l == "abs"));
+    assert!(labels("+3", "let w = 0").iter().any(|l| l == "abs"));
+}

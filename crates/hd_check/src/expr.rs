@@ -280,6 +280,13 @@ impl Ck<'_, '_> {
         while let Some((inner, _)) = self.ref_of(t) {
             t = self.infer.resolve(pool, inner);
         }
+        // What a method call on it would see: the type a waiting goal
+        // fixes, else an open literal class's default, which the call
+        // settles (`types.literal.local.method`).
+        if matches!(pool.get(t), TyData::Infer(_)) && self.learn_waiting(t).unwrap_or(false) {
+            t = self.infer.resolve(pool, t);
+        }
+        let t = self.settle_literal_receiver(t).unwrap_or(t);
         let mut members = Vec::new();
         if let Some((def, _)) = pool.adt(t)
             && let Some(item) = self.cx.lookup.item(def)

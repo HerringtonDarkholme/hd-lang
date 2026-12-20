@@ -103,6 +103,9 @@ there are no code actions.
   node, and keeps binding facts even when the body has errors. A method
   name is kept only when the method lookup, tried and rolled back as the
   "did you mean" hint tries it, resolves it on that receiver. The
+  receiver's type is what a method call there sees: a waiting goal may
+  fix it, and an open literal takes its default
+  (`Checker::settle_literal_receiver`, shared with `resolve_method`). The
   answer depends on where the offset is: after `.` on a module name,
   that module's public items; after `.` on a value, the probe's members;
   in a `use` path, the module paths of the packages and std; elsewhere,
