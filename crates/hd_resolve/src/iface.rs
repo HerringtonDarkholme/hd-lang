@@ -48,36 +48,31 @@ pub struct Names<'a> {
 }
 
 impl Names<'_> {
-    /// Most names already exist; only declaration or generated-name misses insert.
-    fn path_node(&self, parent: PathId, kind: PathKind, segment: &str) -> PathId {
-        self.paths
-            .find(parent, kind, segment)
-            .unwrap_or_else(|| self.paths.intern(parent, kind, segment))
-    }
-
     /// The trie node of a dotted module path (`app.geo.shapes`): the first
     /// segment is the package.
     #[must_use]
     pub fn module(&self, module: &str) -> PathId {
         let mut segs = module.split('.');
         let package = segs.next().unwrap_or("");
-        let mut p = self.path_node(PathId::NONE, PathKind::Package, package);
+        let mut p = self.paths.intern(PathId::NONE, PathKind::Package, package);
         for s in segs {
-            p = self.path_node(p, PathKind::Module, s);
+            p = self.paths.intern(p, PathKind::Module, s);
         }
         p
     }
     #[must_use]
     pub fn item(&self, module: &str, name: &str) -> DefId {
         DefId::from_raw(
-            self.path_node(self.module(module), PathKind::Item, name)
+            self.paths
+                .intern(self.module(module), PathKind::Item, name)
                 .raw(),
         )
     }
     #[must_use]
     pub fn member(&self, owner: DefId, kind: PathKind, name: &str) -> DefId {
         DefId::from_raw(
-            self.path_node(PathId::from_raw(owner.raw()), kind, name)
+            self.paths
+                .intern(PathId::from_raw(owner.raw()), kind, name)
                 .raw(),
         )
     }
