@@ -2,29 +2,21 @@
 //! results a release link's backend consumes: [`mutation_targets`], the
 //! concrete types whose existing heap objects the program can write
 //! (`crates/hd_wasm/DESIGN.md` §23.28). The scan reads the
-//! backend's layout through [`ObjectLayout`].
+//! backend's layout through [`OptEnv`].
 
 use hd_base::{DefId, HashSet, InstId};
 use hd_mono::{InstanceTable, ProgramEnv, Sub, subst};
 use hd_tir::ir::{Body, PlaceRoot, Tag, ref_word};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
-/// What the scan reads of the backend's type layout.
-pub trait ObjectLayout {
-    /// `t` with newtypes erased: what its layout reads.
-    fn strip(&self, t: Ty) -> Ty;
-    /// The stripped target of a mutable reference type of either kind, or
-    /// none.
-    fn mutable_counted_ref_target(&self, t: Ty) -> Option<Ty>;
-}
+use crate::inline::OptEnv;
 
 /// The concrete types whose existing heap objects the program can write.
 /// `None` means an instance body was unavailable, so every reference edge
 /// must remain cycle-capable.
 pub fn mutation_targets(
     pool: &InternPool,
-    env: &dyn ProgramEnv,
-    layout: &dyn ObjectLayout,
+    env: &dyn OptEnv,
     instances: &Instances<'_>,
 ) -> Option<HashSet<Ty>> {
     let table = instances.table;
@@ -46,7 +38,6 @@ pub fn mutation_targets(
         let scan = Scan {
             pool,
             env,
-            layout,
             item,
             args,
             b,
@@ -66,8 +57,7 @@ pub struct Instances<'a> {
 
 struct Scan<'a> {
     pool: &'a InternPool,
-    env: &'a dyn ProgramEnv,
-    layout: &'a dyn ObjectLayout,
+    env: &'a dyn OptEnv,
     item: DefId,
     args: TyList,
     b: &'a Body,
@@ -98,7 +88,7 @@ impl Scan<'_> {
             if tag != Tag::Ref
                 || word & ref_word::LOCAL != 0
                 || self
-                    .layout
+                    .env
                     .mutable_counted_ref_target(self.sub(b.ty[i]))
                     .is_some()
             {
@@ -113,7 +103,7 @@ impl Scan<'_> {
             let reassignable = flags & hd_tir::ir::local_flags::PARAM == 0
                 && (flags & hd_tir::ir::local_flags::MUTATED != 0 || writes[local.idx()] > 1);
             if reassignable {
-                out.insert(self.layout.strip(ty));
+                out.insert(self.env.strip(ty));
             }
         }
     }
@@ -141,7 +131,7 @@ impl Scan<'_> {
         if !seen.insert(t) {
             return;
         }
-        if let Some(target) = self.layout.mutable_counted_ref_target(t) {
+        if let Some(target) = self.env.mutable_counted_ref_target(t) {
             out.insert(target);
         }
         let mut children = Vec::new();

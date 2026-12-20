@@ -16,7 +16,7 @@
 //! the copies a non-SSA local makes, as its `mem2reg` would first have
 //! removed them. A handle factory whose record runs no facts body is
 //! such a call: it builds one static record per instance and only
-//! returns it (`StructureEnv::inert_handle`). One with a facts body runs
+//! returns it (`OptEnv::inert_handle`). One with a facts body runs
 //! the declaration's fact expressions the first time, which a caller may
 //! see, so it stays. A loan of that record cannot conflict with a write,
 //! so its begin and close go with the read it lent.

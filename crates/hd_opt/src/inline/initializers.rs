@@ -10,7 +10,7 @@
 //! initializers, their direct edges, reads and the ordinary inliner work.
 //! Concurrent misses may race, as in the callee memo. No lock spans a query.
 
-use super::{CopyReads, InlineEnv, inline_raw, lock};
+use super::{CopyReads, OptEnv, inline_raw, lock};
 use crate::static_data::{Source, Statics, stored_globals};
 use hd_base::{
     DefId, Hash128, HashMap, StableHasher,
@@ -51,7 +51,7 @@ pub(super) struct Cache(Mutex<HashMap<Key, Arc<Answer>>>);
 
 type Originals = HashMap<DefId, (Arc<Body>, Hash128)>;
 
-fn operation(env: &dyn InlineEnv, def: DefId) -> crate::static_data::Operation {
+fn operation(env: &dyn OptEnv, def: DefId) -> crate::static_data::Operation {
     use crate::static_data::Operation;
     match env.intrinsic(def).as_deref() {
         Some("ptr_offset") => Operation::Offset,
@@ -65,7 +65,7 @@ fn operation(env: &dyn InlineEnv, def: DefId) -> crate::static_data::Operation {
 // Reuse the same projection and forwarding rules as the eventual lookup.
 // The callbacks see only references actually reached by a read. Module
 // constants share one initializer even when their binding names differ.
-fn inputs(env: &dyn InlineEnv, body: &Body, originals: &mut Originals) -> Vec<Use> {
+fn inputs(env: &dyn OptEnv, body: &Body, originals: &mut Originals) -> Vec<Use> {
     let mut loads = (0..body.len())
         .filter(|&i| body.tags[i] == Tag::Read && body.data[i][0] & place::BARE_LOCAL == 0)
         .peekable();
@@ -125,7 +125,7 @@ fn populate(statics: &mut Statics<'_>, edges: &[Use], cache: &Cache) {
 }
 
 fn apply(
-    env: &dyn InlineEnv,
+    env: &dyn OptEnv,
     body: &mut Body,
     hash: Hash128,
     edges: &[Use],
@@ -140,7 +140,7 @@ fn apply(
     finish(env, body, hash, statics)
 }
 
-fn finish(env: &dyn InlineEnv, body: &mut Body, hash: Hash128, statics: Statics<'_>) -> Hash128 {
+fn finish(env: &dyn OptEnv, body: &mut Body, hash: Hash128, statics: Statics<'_>) -> Hash128 {
     let used = env.fold_from(body, statics);
     if used.is_empty() {
         return hash;
@@ -158,7 +158,7 @@ fn finish(env: &dyn InlineEnv, body: &mut Body, hash: Hash128, statics: Statics<
 // One ordinary inline pass precedes this walk. Each remaining round may
 // spend one input body's volume on small definitions, across all sites;
 // no new budget is issued for rows added by a previous round.
-fn expand(env: &dyn InlineEnv, body: &mut Body, hash: Hash128) -> Option<Hash128> {
+fn expand(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Option<Hash128> {
     let mut digest = StableHasher::new("initializer-definitions-v1");
     digest.hash(hash);
     let mut changed = false;
@@ -269,7 +269,7 @@ struct Pending {
 }
 
 /// Recheck immutable loads when a bounded expansion exposes new literal indices.
-pub fn fold(env: &dyn InlineEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+pub fn fold(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     let Some(memo) = env.memo().filter(|_| env.const_fold()) else {
         return hash;
     };

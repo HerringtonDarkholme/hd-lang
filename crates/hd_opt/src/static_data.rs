@@ -46,11 +46,11 @@ use hd_types::{InternPool, Ty, TyData, TyList};
 use crate::inline::value_sets;
 
 /// The built-once body of an item at its type arguments, with its hash
-/// (`crate::inline::InlineEnv::once_body`).
+/// (`crate::inline::OptEnv::once_body`).
 pub type OnceBodies<'e> = &'e dyn Fn(DefId, TyList) -> Option<(Arc<Body>, Hash128)>;
 
 /// The init body that stores a constant binding, by the binding
-/// (`crate::inline::InlineEnv::constant_global`).
+/// (`crate::inline::OptEnv::constant_global`).
 pub type ConstantGlobals<'e> = &'e dyn Fn(DefId) -> Option<Constant>;
 
 /// A constant binding's source: its module's init body at its instance,

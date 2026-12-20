@@ -29,9 +29,8 @@ use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_mono::ProgramEnv;
 use hd_mono::layout::LayoutEnv as _;
-use hd_opt::fact_specialize::FactEnv;
-use hd_opt::inline::{InlineEnv, InlineHint};
-use hd_opt::structure_specialize::{GeneratedHandle, StructureEnv};
+use hd_opt::inline::{InlineHint, OptEnv};
+use hd_opt::structure_specialize::GeneratedHandle;
 use hd_resolve::AllocKind;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, Tag};
@@ -1973,7 +1972,7 @@ impl Env<'_> {
         {
             if hd_mono::dispatches_through_table(&self.run.pool, self, *self_ty, *trait_) {
                 *choice = (ChoiceKind::TraitValue, 0);
-            } else if let Some(d) = InlineEnv::select_impl(self, *trait_, *self_ty, *targs) {
+            } else if let Some(d) = OptEnv::select_impl(self, *trait_, *self_ty, *targs) {
                 *choice = (ChoiceKind::Impl, d.raw());
             }
         }
@@ -1989,7 +1988,7 @@ impl Env<'_> {
         {
             let base = hd_mono::layout::strip_newtype(&self.run.pool, self, *self_ty);
             let Some(d) = (base != *self_ty)
-                .then(|| InlineEnv::select_impl(self, *trait_, base, *targs))
+                .then(|| OptEnv::select_impl(self, *trait_, base, *targs))
                 .flatten()
             else {
                 break;
@@ -2652,9 +2651,7 @@ impl Env<'_> {
         // `hd_mono::instantiate`, so a trait call it chose through a bound,
         // as a list literal's builder calls, is chosen at its closed
         // receiver here, as `fold_and_inline` chooses a plain body's.
-        hd_tir::inline::rechoose(&mut body, &|t, s, a| {
-            InlineEnv::select_choice(self, t, s, a)
-        });
+        hd_tir::inline::rechoose(&mut body, &|t, s, a| OptEnv::select_choice(self, t, s, a));
         Self::root(&mut body, None);
         let body = self.own_passes(body, false)?.0;
         lock(&self.run.counters).uncached_owned += 1;
@@ -2684,7 +2681,7 @@ enum Cleanup {
     ///   `structure/a-derived-*-equality` stage cases);
     /// - scalar replacement replaces references to the caller's storage,
     ///   which a copy's parameters become only at the site
-    ///   (`InlineEnv::clean_copy` runs it there for a derived copy). Run
+    ///   (`OptEnv::clean_copy` runs it there for a derived copy). Run
     ///   on the copy, it binds `&other` to a local (`w.other`), and the
     ///   site then bound the caller's list for writing: `derive Ord for
     ///   Point.cmp`'s copy made the list unique at every call
@@ -2758,7 +2755,7 @@ impl hd_tir::inline::RowCost for Env<'_> {
     }
 }
 
-impl InlineEnv for Env<'_> {
+impl OptEnv for Env<'_> {
     fn logical_variants(&self, ty: Ty) -> Option<usize> {
         match self.run.pool.get(ty) {
             TyData::Adt(AdtId::Sum, args) => Some(self.run.pool.list_items(args).len()),
@@ -2815,7 +2812,7 @@ impl InlineEnv for Env<'_> {
         args: TyList,
         [sub, first, own, context]: [u32; 4],
     ) -> Option<TyList> {
-        let (generic, _) = InlineEnv::checked_body(self, def)?;
+        let (generic, _) = OptEnv::checked_body(self, def)?;
         let around = self.lifting(def, generic).scope(sub as usize);
         let own = self.run.pool.list_items(TyList(own));
         hd_mono::lifted_args(
@@ -2829,11 +2826,11 @@ impl InlineEnv for Env<'_> {
     }
 
     fn lifted_body(&self, def: DefId, at: TyList) -> Option<(Body, Hash128)> {
-        let (generic, hash) = InlineEnv::checked_body(self, def)?;
+        let (generic, hash) = OptEnv::checked_body(self, def)?;
         let template = self.lifted_template(def, at, generic)?;
         // The function, not the sub-bodies of its parameters' defaults.
         let sub = (self.lifted_subs(def, at).into_iter()).find(|&k| generic.sub_is_generic(k))?;
-        let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
+        let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
         // One build per lifted instance: the inliner asks once per callee
         // key (`hd_opt::inline::Memo`), as collection builds an instance.
         lock(&self.run.counters).instances_built += 1;
@@ -2858,11 +2855,11 @@ impl InlineEnv for Env<'_> {
             return (body.kind == hd_tir::BodyKind::Handle)
                 .then(|| (std::sync::Arc::new(body.clone()), family.hash));
         }
-        let (checked, hash) = InlineEnv::checked_body(self, def)?;
+        let (checked, hash) = OptEnv::checked_body(self, def)?;
         if checked.kind != hd_tir::BodyKind::Handle {
             return None;
         }
-        let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
+        let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
         let body = hd_mono::instantiate(
             &self.run.pool,
             self,
@@ -2894,8 +2891,8 @@ impl InlineEnv for Env<'_> {
         }
         note_reads(&[init]);
         let made = run.init_sources[m].get_or_init(|| {
-            let (checked, hash) = InlineEnv::checked_body(self, init)?;
-            let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
+            let (checked, hash) = OptEnv::checked_body(self, init)?;
+            let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
             let body = hd_mono::instantiate(
                 &run.pool,
                 self,
@@ -2919,7 +2916,7 @@ impl InlineEnv for Env<'_> {
         let TyData::Closure { item, sub, .. } = self.run.pool.get(closure) else {
             return false;
         };
-        let Some((checked, _)) = InlineEnv::checked_body(self, item) else {
+        let Some((checked, _)) = OptEnv::checked_body(self, item) else {
             return false;
         };
         (0..checked.len())
@@ -2951,7 +2948,7 @@ impl InlineEnv for Env<'_> {
         if args != TyList::EMPTY {
             return None;
         }
-        let (checked, hash) = InlineEnv::checked_body(self, item)?;
+        let (checked, hash) = OptEnv::checked_body(self, item)?;
         // The literal that makes the closure: its captures, by value and
         // in the order of the type's, are the copy's first locals.
         let made = (0..checked.len()).find(|&i| {
@@ -2966,7 +2963,7 @@ impl InlineEnv for Env<'_> {
             return None;
         }
         let shared = modes.iter().map(|m| m.shares()).collect();
-        let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
+        let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
         let body = hd_mono::instantiate(
             &self.run.pool,
             self,
@@ -3013,7 +3010,7 @@ impl InlineEnv for Env<'_> {
 
     fn simplify(&self, copy: &mut Body, inlined: bool, hash: Hash128) -> Option<Hash128> {
         // No `decided`: only a derived copy takes the structure and facts
-        // folds (`InlineEnv::prepare_copy`), and only in a pipeline with
+        // folds (`OptEnv::prepare_copy`), and only in a pipeline with
         // `const_fold`, whose fold runs whether or not they decided.
         self.simplify_inlined(copy, Cleanup::Copy { inlined }, hash)
             .ok()
@@ -3379,48 +3376,11 @@ impl InlineEnv for Env<'_> {
         }
         self.solve(trait_, self_ty, targs)
     }
-}
 
-impl Env<'_> {
-    /// What the solver selects for `trait_` at a closed receiver and trait
-    /// arguments: an impl item, or a compiler-supplied implementation by
-    /// the checker's word for it (`hd_check` `choice_of`); `None` for an
-    /// open type or no selection.
-    fn solve(&self, trait_: DefId, self_ty: Ty, targs: TyList) -> Option<Chosen> {
-        let types = self.run.pool.types();
-        let items = types.list_items(targs);
-        let args = &items[..self.trait_arity(trait_).min(items.len())];
-        if std::iter::once(&self_ty)
-            .chain(args)
-            .any(|&t| self.is_open(t))
-        {
-            return None;
-        }
-        let tref = TraitRef {
-            trait_,
-            self_ty,
-            args: types.list(args),
-        };
-        let (universe, global) = self.solving();
-        let mut cx = SolveCx {
-            pool: types,
-            env: &ParamEnv::default(),
-            universe,
-            impls: self.impls,
-            decls: self,
-            body_memo: &mut BodyMemo::default(),
-            global,
-        };
-        match TableSolver.select(&mut cx, ConcreteTraitRef(tref)).ok()? {
-            Selection::Impl { impl_row, .. } => Some(Chosen::Impl(
-                self.impls.table(impl_row.module)?.def[impl_row.row as usize],
-            )),
-            Selection::Builtin(b) => Some(Chosen::Builtin(1 + b as u32)),
-        }
+    fn sole_caller(&self, def: DefId) -> Option<DefId> {
+        self.noted_sole_caller(def)
     }
-}
 
-impl StructureEnv for Env<'_> {
     fn supplied_traversal(
         &self,
         origin: DefId,
@@ -3669,6 +3629,98 @@ impl StructureEnv for Env<'_> {
         key.u8(u8::from(runs));
         Some((!runs, key.finish()))
     }
+
+    fn reads_fact(&self, def: DefId) -> bool {
+        def == self.run.known.fact_find
+    }
+
+    /// `List.is_empty`, by what it is rather than by its impl's header
+    /// text, which a bound edit changes: the method `is_empty` of an
+    /// inherent implementation for `List`. Cost: two item lookups and a
+    /// scan of that implementation's method rows.
+    fn list_is_empty(&self, def: DefId) -> bool {
+        let item = |d: DefId| self.p.items.get(d).map(|i| &i.data);
+        let Some(hd_resolve::ItemData::Method { owner, .. }) = item(def) else {
+            return false;
+        };
+        let Some(hd_resolve::ItemData::Impl {
+            trait_,
+            self_ty,
+            methods,
+            ..
+        }) = item(*owner)
+        else {
+            return false;
+        };
+        let names = self.run.names();
+        *trait_ == DefId::NONE
+            && self
+                .run
+                .pool
+                .sole_arg(*self_ty, self.run.known.list)
+                .is_some()
+            && methods
+                .iter()
+                .any(|&(name, m)| m == def && names.text(name) == "is_empty")
+    }
+
+    fn strip(&self, t: Ty) -> Ty {
+        hd_layout::strip_newtype(&self.run.pool, self, t)
+    }
+    fn mutable_counted_ref_target(&self, t: Ty) -> Option<Ty> {
+        let TyData::Ref {
+            inner,
+            mutable: true,
+            ..
+        } = self.run.pool.get(t)
+        else {
+            return None;
+        };
+        Some(hd_layout::strip_newtype(
+            &self.run.pool,
+            self,
+            self.low(inner),
+        ))
+    }
+}
+
+impl Env<'_> {
+    /// What the solver selects for `trait_` at a closed receiver and trait
+    /// arguments: an impl item, or a compiler-supplied implementation by
+    /// the checker's word for it (`hd_check` `choice_of`); `None` for an
+    /// open type or no selection.
+    fn solve(&self, trait_: DefId, self_ty: Ty, targs: TyList) -> Option<Chosen> {
+        let types = self.run.pool.types();
+        let items = types.list_items(targs);
+        let args = &items[..self.trait_arity(trait_).min(items.len())];
+        if std::iter::once(&self_ty)
+            .chain(args)
+            .any(|&t| self.is_open(t))
+        {
+            return None;
+        }
+        let tref = TraitRef {
+            trait_,
+            self_ty,
+            args: types.list(args),
+        };
+        let (universe, global) = self.solving();
+        let mut cx = SolveCx {
+            pool: types,
+            env: &ParamEnv::default(),
+            universe,
+            impls: self.impls,
+            decls: self,
+            body_memo: &mut BodyMemo::default(),
+            global,
+        };
+        match TableSolver.select(&mut cx, ConcreteTraitRef(tref)).ok()? {
+            Selection::Impl { impl_row, .. } => Some(Chosen::Impl(
+                self.impls.table(impl_row.module)?.def[impl_row.row as usize],
+            )),
+            Selection::Builtin(b) => Some(Chosen::Builtin(1 + b as u32)),
+        }
+    }
 }
 
 impl Env<'_> {
@@ -3744,42 +3796,6 @@ impl Env<'_> {
     }
 }
 
-impl FactEnv for Env<'_> {
-    fn reads_fact(&self, def: DefId) -> bool {
-        def == self.run.known.fact_find
-    }
-
-    /// `List.is_empty`, by what it is rather than by its impl's header
-    /// text, which a bound edit changes: the method `is_empty` of an
-    /// inherent implementation for `List`. Cost: two item lookups and a
-    /// scan of that implementation's method rows.
-    fn list_is_empty(&self, def: DefId) -> bool {
-        let item = |d: DefId| self.p.items.get(d).map(|i| &i.data);
-        let Some(hd_resolve::ItemData::Method { owner, .. }) = item(def) else {
-            return false;
-        };
-        let Some(hd_resolve::ItemData::Impl {
-            trait_,
-            self_ty,
-            methods,
-            ..
-        }) = item(*owner)
-        else {
-            return false;
-        };
-        let names = self.run.names();
-        *trait_ == DefId::NONE
-            && self
-                .run
-                .pool
-                .sole_arg(*self_ty, self.run.known.list)
-                .is_some()
-            && methods
-                .iter()
-                .any(|&(name, m)| m == def && names.text(name) == "is_empty")
-    }
-}
-
 impl hd_mono::facts::SourceEnv for Env<'_> {
     fn fact_pool(&self) -> &InternPool {
         &self.run.pool
@@ -3830,7 +3846,7 @@ impl hd_mono::facts::SourceEnv for Env<'_> {
                     return out.into();
                 };
                 let from_list = self.run.known.boundary.from_list;
-                let Some(chosen) = InlineEnv::select_choice(self, from_list, items, elems) else {
+                let Some(chosen) = OptEnv::select_choice(self, from_list, items, elems) else {
                     return out.into();
                 };
                 let start = Callee::TraitMethod {
@@ -3840,7 +3856,7 @@ impl hd_mono::facts::SourceEnv for Env<'_> {
                     targs: elems,
                     choice: chosen.choice(),
                 };
-                let mut node = hd_opt::inline::InlineEnv::impl_target(self, &start);
+                let mut node = hd_opt::inline::OptEnv::impl_target(self, &start);
                 out.extend(node);
                 while let Some(at) = node
                     && let Some(body) = self.checked_instance(at)
@@ -3885,7 +3901,7 @@ impl Env<'_> {
             def,
             args,
             Cow::Borrowed(raw),
-            &|t, s, a| InlineEnv::select_choice(self, t, s, a),
+            &|t, s, a| OptEnv::select_choice(self, t, s, a),
         ))
     }
 
@@ -3930,7 +3946,7 @@ impl Env<'_> {
             return Ok(None);
         };
         let pool = &self.run.pool;
-        let pick = |t, s, a| InlineEnv::select_choice(self, t, s, a);
+        let pick = |t, s, a| OptEnv::select_choice(self, t, s, a);
         let raw = hd_mono::instantiate(pool, self, def, args, Cow::Borrowed(raw), &pick);
         let Some(receiver_ty) = hd_tir::own::params(&raw)
             .first()
@@ -4411,7 +4427,7 @@ impl Env<'_> {
     /// one decides and the fold, the dead code those leave, the capture
     /// facts of what is left, and a copied walk's unread handle records.
     /// The inliner gives a prepared callee copy the rest of the cleanup
-    /// ([`InlineEnv::simplify`], [`Cleanup::Copy`]), so a caller prices
+    /// ([`OptEnv::simplify`], [`Cleanup::Copy`]), so a caller prices
     /// and copies the callee as its own instance simplifies. Returns the
     /// hash, changed only by `drop_unread_records`.
     ///
@@ -4843,7 +4859,7 @@ impl Env<'_> {
             def,
             args,
             Cow::Borrowed(generic),
-            &|t, s, a| InlineEnv::select_choice(self, t, s, a),
+            &|t, s, a| OptEnv::select_choice(self, t, s, a),
         ))
     }
 
@@ -4902,7 +4918,7 @@ impl Env<'_> {
                 if walk == Some(t) {
                     return Some(Chosen::Builtin(0));
                 }
-                InlineEnv::select_choice(self, t, s, a)
+                OptEnv::select_choice(self, t, s, a)
             })
         };
         if supplied.is_some() && !walk {
@@ -4910,7 +4926,7 @@ impl Env<'_> {
             // checker roots its own (`Env::owned_generated`).
             Self::root(&mut body, None);
         }
-        let hash = if walk || StructureEnv::generated_structure_walk(self, def) {
+        let hash = if walk || OptEnv::generated_structure_walk(self, def) {
             hd_opt::structure_specialize::specialize_shared_walk(self, &mut body, hash)
         } else if supplied.as_ref().is_some_and(|(_, at)| {
             *at == 0
@@ -4920,7 +4936,7 @@ impl Env<'_> {
                     .paths
                     .segment(hd_base::PathId::from_raw(def.raw()))
                     == "build"
-        }) || StructureEnv::generated_structure_build(self, def)
+        }) || OptEnv::generated_structure_build(self, def)
         {
             hd_opt::structure_specialize::specialize_shared_build(self, &mut body, hash)
         } else {
@@ -5063,7 +5079,7 @@ impl Env<'_> {
         // again at its opened receiver, as an instance's calls are
         // (`hd_mono::instantiate`).
         if hd_mono::close_body(&self.run.pool, self, body) {
-            hd_tir::inline::rechoose(body, &|t, s, a| InlineEnv::select_choice(self, t, s, a));
+            hd_tir::inline::rechoose(body, &|t, s, a| OptEnv::select_choice(self, t, s, a));
         }
         // A body with generic local functions keeps its own part, each
         // function being an instance of its own (`hd_tir::ir::lift`,

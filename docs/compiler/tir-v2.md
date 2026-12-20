@@ -813,7 +813,7 @@ parameters, so a generic caller stays generic. A trait-method call
 inlines only when its choice is an impl (`ChoiceKind::Impl`); a bound
 or a trait value is resolved per instance and stays a call. A callee
 that suspends, calls itself or is an intrinsic stays a call
-(`InlineEnv::inline_callee`). The inliner names each callee by one
+(`OptEnv::inline_callee`). The inliner names each callee by one
 `Key`, as rustc's `Instance`: an item at its type arguments, or a lifted
 generic local function's instance. The ownership passes then run on the
 combined body, so a `ListIter.next` inlined into a loop borrows its list
