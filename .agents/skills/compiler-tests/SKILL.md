@@ -153,7 +153,7 @@ special-casing the pattern in the emitter; fix the cause.
 Tiered checks only, for the paths the change touches. **Never run the
 full suite locally**: CI runs it after the merge, and the orchestrator
 fixes forward. Grep each whole log for `FAILED|panicked`; the count must
-be 0. Use `nice` and `-j 6`, with the dev profile: at `-j 2` a build can pass the 10-minute command limit and start again.
+be 0. Use `nice` and `-j 2`, with the dev profile.
 
 - `cargo fmt --check`, and `cargo clippy -p <touched crate> --all-targets
   -- -D warnings`.
@@ -170,8 +170,8 @@ be 0. Use `nice` and `-j 6`, with the dev profile: at `-j 2` a build can pass th
 - `bash scripts/hd-tools.sh check-spec` only when spec files change; `cargo test -p
   hd_check --test stages` only when stage baselines can change.
 - Diagnostic, fix-it, or diagnostic JSON changes also run both affected
-  snapshot targets before push: `cargo test -j 6 -p hd_driver --test stages`
-  and `cargo test -j 6 -p hd_command --test cli_conformance`. Review every diff;
+  snapshot targets before push: `cargo test -j 2 -p hd_driver --test stages`
+  and `cargo test -j 2 -p hd_command --test cli_conformance`. Review every diff;
   keep `RUST_TEST_THREADS=2`, `HD_TEST_JOBS=2`, and a scratch `HD_CACHE`.
 - Bench byte-identity only when codegen could change.
 - No workspace-wide `cargo test`, no `--all-features`, no unfocused
