@@ -1,10 +1,10 @@
 use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
 
-use super::case::{Recorded, TestCase};
 use super::engine::PropertyEngine;
 use crate::abi::{BatchResult, CaseRecord, CaseRequest, EngineInput, EngineStep, PropertySpec};
 use crate::testing::files::{Files, read_regression};
+use hd_run::case::{Recorded, TestCase};
 
 #[derive(Clone, Default)]
 pub(crate) struct BodyState {
@@ -220,7 +220,14 @@ impl State {
         let request = if let Some(property) = state.property.as_mut() {
             property.next()
         } else {
-            let saved = read_regression(state.case.regression.as_deref(), state.files.deadline)?;
+            let saved = read_regression(
+                state
+                    .case
+                    .regression()
+                    .as_ref()
+                    .map(|(file, _)| file.as_path()),
+                state.files.deadline,
+            )?;
             state.property = Some(Property {
                 pending: None,
                 batch: None,

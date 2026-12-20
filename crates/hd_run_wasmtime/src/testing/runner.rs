@@ -1,11 +1,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::case::{BodyResult, CaseRun, TestCase};
+use super::case::{BodyResult, case_run};
 use super::engine::PropertyEngine;
 use super::state::{BodyState, State};
 use crate::abi::{CaseRecord, EngineStep, PropertyReport};
 use crate::testing::files::save_regression;
+use hd_run::case::{CaseRun, TestCase};
 
 /// Native adapters retain the store only when `reuse` is true and its
 /// previous body succeeded. Fresh bodies run their module init export.
@@ -107,12 +108,12 @@ fn execute_case_inner(
             });
             return Ok(());
         }
-        let mut result = CaseRun::from_body(case.test, first.result);
+        let mut result = case_run(case.test, first.result);
         result.row = Some((0, rows));
         emit(result);
         for row in 1..rows {
             let next = body(&state, runner, row, u64::from(row), false)?;
-            let mut result = CaseRun::from_body(case.test, next.result);
+            let mut result = case_run(case.test, next.result);
             result.row = Some((row, rows));
             emit(result);
         }
@@ -121,7 +122,7 @@ fn execute_case_inner(
     if state.lock().property.is_some() {
         execute_property(case, &state, runner, first, emit)
     } else {
-        let mut result = CaseRun::from_body(case.test, first.result);
+        let mut result = case_run(case.test, first.result);
         result.snapshots = first.draws.snapshots;
         emit(result);
         Ok(())
@@ -194,13 +195,13 @@ fn emit_report(
             let run = kept
                 .get(at)
                 .ok_or("the property engine reported a run never kept")?;
-            CaseRun::from_body(case.test, run.result.clone())
+            case_run(case.test, run.result.clone())
         }
         None if report.failed => CaseRun {
             test: case.test,
             ..CaseRun::default()
         },
-        None => CaseRun::from_body(case.test, first),
+        None => case_run(case.test, first),
     };
     if !report.panicked {
         result.status = i64::from(report.failed);
@@ -216,8 +217,8 @@ fn emit_report(
     result.notice = report.notice;
     result.overruns = report.overruns;
     result.shrink = report.shrink;
-    if let (Some(text), Some(path)) = (&report.regression, &case.regression) {
-        save_regression(path, text)?;
+    if let (Some(text), Some((path, _))) = (&report.regression, case.regression()) {
+        save_regression(&path, text)?;
     }
     emit(result);
     Ok(())

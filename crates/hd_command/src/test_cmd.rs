@@ -24,7 +24,7 @@ use hd_run::tests_model::{Case, CaseKey, CaseResult, ProgramKey, ReleaseCursor, 
 
 use crate::affected;
 use crate::caps::CapFlag;
-use crate::engine::{CaseRun, HostCase, Panic, Snapshot, TestEnv, TestPrograms, TestSession};
+use crate::engine::{CaseRun, HostCase, PanicInfo, Snapshot, TestEnv, TestPrograms, TestSession};
 use crate::report::{self, Reporter};
 use crate::{Flag, Flags, HD_FAILURE, Wall, disk, fail};
 
@@ -1805,20 +1805,22 @@ fn run(
         cases_to_run
             .iter()
             .map(|&(i, (test, init))| HostCase {
-                test,
-                init,
-                kind: cases[i].kind.clone(),
-                expect_panic: cases[i].expect_panic.clone(),
-                frames: std::sync::Arc::clone(&prog.classes),
-                temp_dir: temps[program].case(i),
-                seed: seeds[i],
-                shrink_fresh: options.shrink_fresh,
-                snapshot: Snapshot {
-                    folder: format!("__snapshots__/{}", selected[i].snapshots),
-                    regressions: format!("__regressions__/{}", selected[i].snapshots),
-                    root: env.root.to_path_buf(),
-                    slug: slug(&cases[i].name),
-                    update: env.update,
+                case: hd_run::case::TestCase {
+                    test,
+                    init,
+                    kind: cases[i].kind.clone(),
+                    expect_panic: cases[i].expect_panic.clone(),
+                    frames: std::sync::Arc::clone(&prog.classes),
+                    temp_dir: Some(temps[program].case(i)),
+                    seed: seeds[i],
+                    shrink_fresh: options.shrink_fresh,
+                    snapshot: Some(Snapshot {
+                        folder: format!("__snapshots__/{}", selected[i].snapshots),
+                        regressions: format!("__regressions__/{}", selected[i].snapshots),
+                        root: env.root.to_path_buf(),
+                        slug: slug(&cases[i].name),
+                        update: env.update,
+                    }),
                 },
                 program: selected[i].integration.clone().unwrap_or_default(),
                 grants: if selected[i].integration.is_some() {
@@ -2185,7 +2187,7 @@ fn judge(case: &TestCase, run: &CaseRun, frames: Vec<String>) -> CaseResult {
 
 /// The `dbg` lines of a trapped case's standard error: what precedes the
 /// panic report `panic`, which ends it (`cli.dbg.test`).
-fn debug_lines(stderr: &str, panic: &Panic) -> String {
+fn debug_lines(stderr: &str, panic: &PanicInfo) -> String {
     let (category, message) = (&panic.category, &panic.message);
     let before = [
         format!("panic: {category}: {message}\n"),
@@ -2596,7 +2598,7 @@ mod tests {
         let run = super::CaseRun {
             status: 3,
             trapped: true,
-            panic: Some(super::Panic {
+            panic: Some(super::PanicInfo {
                 category: "explicit-panic".into(),
                 message: "guest".into(),
             }),

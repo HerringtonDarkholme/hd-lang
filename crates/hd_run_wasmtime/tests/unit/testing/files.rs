@@ -26,10 +26,10 @@ mod tests {
         let mut owner = Files::new(&TestCase::default());
         let root = PathBuf::from(owner.temp_dir().expect("root"));
         let snapshot = Snapshot {
-            dir: root.join("snapshots"),
-            shown: Some("__snapshots__/pkg".into()),
+            root: root.clone(),
+            folder: "__snapshots__/pkg".into(),
             slug: "a-test".into(),
-            update: false,
+            ..Snapshot::default()
         };
         let mut files = Files::new(&TestCase {
             snapshot: Some(snapshot.clone()),
@@ -48,7 +48,7 @@ mod tests {
         files.begin(0, Some(2));
         assert_eq!(files.snapshot_check("hi\n").expect("record"), "");
         assert_eq!(
-            std::fs::read(root.join("snapshots/a-test.2-1.snap")).expect("saved"),
+            std::fs::read(root.join("__snapshots__/pkg/a-test.2-1.snap")).expect("saved"),
             b"hi\n"
         );
         let mut files = Files::new(&TestCase {
@@ -62,7 +62,8 @@ mod tests {
             files.snapshot_check("other").expect("mismatch"),
             "the text differs from the snapshot file __snapshots__/pkg/a-test.2-1.snap: expected \"hi\\n\", actual \"other\"; run `hd test --update` to record it"
         );
-        std::fs::write(root.join("snapshots/a-test.2-1.snap"), [0xff]).expect("malformed UTF-8");
+        std::fs::write(root.join("__snapshots__/pkg/a-test.2-1.snap"), [0xff])
+            .expect("malformed UTF-8");
         files.begin(2, Some(2));
         assert_eq!(files.snapshot_check("\u{fffd}").expect("lossy UTF-8"), "");
         let mut missing = Files::new(&TestCase::default());

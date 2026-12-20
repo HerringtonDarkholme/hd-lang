@@ -167,7 +167,7 @@ impl Session {
         cases: &[HostCase],
         next: &dyn Fn() -> Option<usize>,
         limits: ProgramLimits,
-        done: &mut dyn FnMut(CaseRun),
+        mut done: &mut dyn FnMut(CaseRun),
     ) -> Result<(), String> {
         let cwd = match env.cwd {
             Some(cwd) => cwd.to_path_buf(),
@@ -183,7 +183,7 @@ impl Session {
         let mut property = None;
         while let Some(k) = next() {
             let case = &cases[k];
-            if case.seed.is_some() && property.is_none() {
+            if case.case.seed.is_some() && property.is_none() {
                 let prepared = self
                     .property
                     .as_ref()
@@ -192,29 +192,6 @@ impl Session {
                     hd_run_wasmtime::testing::PropertyEngine::new(prepared)?,
                 )));
             }
-            let snapshot = &case.snapshot;
-            let test_case = hd_run_wasmtime::testing::TestCase {
-                test: case.test,
-                init: case.init,
-                kind: case.kind.clone(),
-                expect_panic: case.expect_panic.clone(),
-                frames: std::sync::Arc::clone(&case.frames),
-                temp_dir: Some(case.temp_dir.clone()),
-                seed: case.seed,
-                snapshot: Some(hd_run_wasmtime::testing::Snapshot {
-                    dir: snapshot.root.join(&snapshot.folder),
-                    shown: Some(snapshot.folder.clone()),
-                    slug: snapshot.slug.clone(),
-                    update: snapshot.update,
-                }),
-                regression: case.seed.map(|_| {
-                    snapshot
-                        .root
-                        .join(&snapshot.regressions)
-                        .join(&snapshot.slug)
-                }),
-                shrink_fresh: case.shrink_fresh,
-            };
             let setup = HostSetup {
                 grants: case.grants.clone(),
                 limits: limits.into(),
@@ -228,48 +205,17 @@ impl Session {
             };
             let mut runner = hd_run_wasmtime::NativeBodyRunner::new(
                 prepared.clone(),
-                test_case.clone(),
+                case.case.clone(),
                 environment,
                 setup,
             );
             if env.durable {
                 runner = runner.isolating_steps();
             }
-            let engine = property.clone().filter(|_| case.seed.is_some());
-            hd_run_wasmtime::testing::execute_case(&test_case, &mut runner, engine, &mut |case| {
-                done(case_run(case));
-            })?;
+            let engine = property.clone().filter(|_| case.case.seed.is_some());
+            hd_run_wasmtime::testing::execute_case(&case.case, &mut runner, engine, &mut done)?;
         }
         Ok(())
-    }
-}
-
-/// The result the test command judges, with the panic the host recorded.
-fn case_run(case: hd_run_wasmtime::testing::CaseRun) -> CaseRun {
-    CaseRun {
-        panic: case.panic.map(|p| super::Panic {
-            category: p.category,
-            message: p.message,
-        }),
-        test: case.test,
-        status: case.status,
-        trapped: case.trapped,
-        skipped: case.skipped,
-        stdout: case.stdout,
-        stderr: case.stderr,
-        us: case.us,
-        row: case.row,
-        input: case.input,
-        shrink: case.shrink,
-        failure: case.failure,
-        notice: case.notice,
-        overruns: case.overruns,
-        frames: case.frames,
-        snapshots: case
-            .snapshots
-            .into_iter()
-            .map(|r| crate::node::Recorded { text: r.text })
-            .collect(),
     }
 }
 
