@@ -726,6 +726,28 @@ assert_equal(name, "")
 assert(items.is_empty())
 ```
 
+Derived, a field's default is its declared value, and an enum's is its `@default` variant:
+
+```hd
+use std.ops.{Default, default}
+
+@derive(Default, Debug, Eq)
+struct Config:
+    host: string
+    port: u16 = 8080
+    verbose: bool
+
+@derive(Default, Debug, Eq)
+enum Level:
+    Quiet
+    @default
+    Normal
+    Loud
+
+assert_equal(Config::default(), Config { host: "", port: 8080, verbose: false })
+assert_equal(Level::default(), Level.Normal)
+```
+
 <h3 id="Default.default"><code>fn default() -&gt; Self</code></h3>
 
 <a id="Tuple"></a>
@@ -880,6 +902,21 @@ pub fn default() -> DefaultVariant
 ```
 
 The marker function of `@default`: it attaches a [`DefaultVariant`] fact to the variant.
+
+### Examples
+
+```hd
+use std.ops.{Default, default}
+
+@derive(Default, Debug, Eq)
+enum Level:
+    Quiet
+    @default
+    Normal
+    Loud
+
+assert_equal(Level::default(), Level.Normal)
+```
 
 ## Traits
 

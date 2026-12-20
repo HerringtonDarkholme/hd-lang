@@ -18,9 +18,9 @@ Most programs need [`Validate`], [`Validate.validated`], and the rule functions 
 
 ## Examples
 
-```text
+```hd
 use std.meta.Structure
-use std.testing.{assert, assert_equal, it}
+use std.testing.{assert, assert_equal}
 use std.validate.{Validate, length, range}
 
 struct Signup:
@@ -31,11 +31,10 @@ impl Validate for Signup by Structure:
     name = [length(2, 20)]
     age = [range(13, 120)]
 
-it("example"):
-    assert(Signup { name: "Ada", age: 36 }.validated().is_ok())
-    error := Signup { name: "A", age: 5 }.validated().err().unwrap()
-    codes := [for issue in error.issues() => issue.problem.code]
-    assert_equal(&codes, &["length", "range"])
+assert(Signup { name: "Ada", age: 36 }.validated().is_ok())
+error := Signup { name: "A", age: 5 }.validated().err().unwrap()
+codes := [for issue in error.issues() => issue.problem.code]
+assert_equal(&codes, &["length", "range"])
 ```
 
 <a id="Problem"></a>
@@ -313,9 +312,9 @@ already implement it, so a field of those types needs no rules. Override
 
 ### Examples
 
-```text
+```hd
 use std.meta.Structure
-use std.testing.{assert, assert_equal, it}
+use std.testing.{assert, assert_equal}
 use std.validate.{Validate, ValidationContext}
 
 struct Span:
@@ -327,10 +326,9 @@ impl Validate for Span by Structure:
         if self.start > self.end:
             context.reject("order", "start must not exceed end")
 
-it("example"):
-    assert(Span { start: 1, end: 2 }.validated().is_ok())
-    error := Span { start: 3, end: 2 }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "order")
+assert(Span { start: 1, end: 2 }.validated().is_ok())
+error := Span { start: 3, end: 2 }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "order")
 ```
 
 <h3 id="Validate.collect"><code>fn collect(&amp;self, context: &amp;mut ValidationContext) -&gt; void</code></h3>
@@ -358,9 +356,9 @@ when a rule cannot apply to its field or `max_errors` is zero.
 
 #### Examples
 
-```text
+```hd
 use std.meta.Structure
-use std.testing.{assert, assert_equal, it}
+use std.testing.{assert, assert_equal}
 use std.validate.{Validate, range}
 
 struct Level:
@@ -369,10 +367,9 @@ struct Level:
 impl Validate for Level by Structure:
     n = [range(1, 5)]
 
-it("example"):
-    assert(Level { n: 3 }.validated().is_ok())
-    error := Level { n: 9 }.validated().err().unwrap()
-    assert_equal(error.issues().len(), 1)
+assert(Level { n: 3 }.validated().is_ok())
+error := Level { n: 9 }.validated().err().unwrap()
+assert_equal(error.issues().len(), 1)
 ```
 
 <h3 id="Validate.length_of"><code>fn length_of(&amp;self) -&gt; usize?</code></h3>
@@ -430,8 +427,8 @@ The code of a violation is `range`. A `message` replaces the default text.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, range}
 
@@ -441,10 +438,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [range(1, 10)]
 
-it("example"):
-    assert(Form { value: 5 }.validated().is_ok())
-    error := Form { value: 11 }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "range")
+assert(Form { value: 5 }.validated().is_ok())
+error := Form { value: 11 }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "range")
 ```
 
 <a id="at_least"></a>
@@ -460,8 +456,8 @@ The code of a violation is `min`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, at_least}
 
@@ -471,10 +467,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [at_least(3)]
 
-it("example"):
-    assert(Form { value: 3 }.validated().is_ok())
-    error := Form { value: 2 }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "min")
+assert(Form { value: 3 }.validated().is_ok())
+error := Form { value: 2 }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "min")
 ```
 
 <a id="max"></a>
@@ -490,8 +485,8 @@ The code of a violation is `max`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, max}
 
@@ -501,10 +496,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [max(7)]
 
-it("example"):
-    assert(Form { value: 7 }.validated().is_ok())
-    error := Form { value: 8 }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "max")
+assert(Form { value: 7 }.validated().is_ok())
+error := Form { value: 8 }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "max")
 ```
 
 <a id="length"></a>
@@ -521,8 +515,8 @@ The code of a violation is `length`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, length}
 
@@ -532,10 +526,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [length(2, 4)]
 
-it("example"):
-    assert(Form { value: "abc" }.validated().is_ok())
-    error := Form { value: "a" }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "length")
+assert(Form { value: "abc" }.validated().is_ok())
+error := Form { value: "a" }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "length")
 ```
 
 <a id="min_length"></a>
@@ -551,8 +544,8 @@ The code of a violation is `min-length`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, min_length}
 
@@ -562,10 +555,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [min_length(2)]
 
-it("example"):
-    assert(Form { value: "ab" }.validated().is_ok())
-    error := Form { value: "a" }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "min-length")
+assert(Form { value: "ab" }.validated().is_ok())
+error := Form { value: "a" }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "min-length")
 ```
 
 <a id="max_length"></a>
@@ -581,8 +573,8 @@ The code of a violation is `max-length`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, max_length}
 
@@ -592,10 +584,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [max_length(2)]
 
-it("example"):
-    assert(Form { value: [1, 2] }.validated().is_ok())
-    error := Form { value: [1, 2, 3] }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "max-length")
+assert(Form { value: [1, 2] }.validated().is_ok())
+error := Form { value: [1, 2, 3] }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "max-length")
 ```
 
 <a id="byte_length"></a>
@@ -612,8 +603,8 @@ Use it where a limit is in bytes, such as a database column. The code is
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, byte_length}
 
@@ -623,10 +614,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [byte_length(1, 3)]
 
-it("example"):
-    assert(Form { value: "abc" }.validated().is_ok())
-    error := Form { value: "abcd" }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "byte-length")
+assert(Form { value: "abc" }.validated().is_ok())
+error := Form { value: "abcd" }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "byte-length")
 ```
 
 <a id="pattern"></a>
@@ -644,8 +634,8 @@ from [`Validate.validated`].
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, pattern}
 
@@ -655,10 +645,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [pattern("^[a-z]+$")]
 
-it("example"):
-    assert(Form { value: "abc" }.validated().is_ok())
-    error := Form { value: "ABC" }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "pattern")
+assert(Form { value: "abc" }.validated().is_ok())
+error := Form { value: "ABC" }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "pattern")
 ```
 
 <a id="email"></a>
@@ -674,8 +663,8 @@ It checks the form only, not that the address exists. The code is `email`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, email}
 
@@ -685,10 +674,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [email()]
 
-it("example"):
-    assert(Form { value: "ada@example.com" }.validated().is_ok())
-    error := Form { value: "nope" }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "email")
+assert(Form { value: "ada@example.com" }.validated().is_ok())
+error := Form { value: "nope" }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "email")
 ```
 
 <a id="url"></a>
@@ -704,8 +692,8 @@ The code is `url`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, url}
 
@@ -715,10 +703,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [url()]
 
-it("example"):
-    assert(Form { value: "https://example.com/a" }.validated().is_ok())
-    error := Form { value: "example" }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "url")
+assert(Form { value: "https://example.com/a" }.validated().is_ok())
+error := Form { value: "example" }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "url")
 ```
 
 <a id="uuid"></a>
@@ -734,8 +721,8 @@ The code is `uuid`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, uuid}
 
@@ -745,10 +732,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [uuid()]
 
-it("example"):
-    assert(Form { value: "123e4567-e89b-12d3-a456-426614174000" }.validated().is_ok())
-    error := Form { value: "123" }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "uuid")
+assert(Form { value: "123e4567-e89b-12d3-a456-426614174000" }.validated().is_ok())
+error := Form { value: "123" }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "uuid")
 ```
 
 <a id="one_of"></a>
@@ -764,8 +750,8 @@ The code is `one-of`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, one_of}
 
@@ -775,10 +761,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [one_of([1, 2, 3])]
 
-it("example"):
-    assert(Form { value: 2 }.validated().is_ok())
-    error := Form { value: 9 }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "one-of")
+assert(Form { value: 2 }.validated().is_ok())
+error := Form { value: 9 }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "one-of")
 ```
 
 <a id="unique"></a>
@@ -794,8 +779,8 @@ The code is `unique`.
 
 ### Examples
 
-```text
-use std.testing.{assert, assert_equal, it}
+```hd
+use std.testing.{assert, assert_equal}
 use std.meta.Structure
 use std.validate.{Validate, unique}
 
@@ -805,10 +790,9 @@ struct Form:
 impl Validate for Form by Structure:
     value = [unique()]
 
-it("example"):
-    assert(Form { value: [1, 2, 3] }.validated().is_ok())
-    error := Form { value: [1, 1] }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "unique")
+assert(Form { value: [1, 2, 3] }.validated().is_ok())
+error := Form { value: [1, 1] }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "unique")
 ```
 
 <a id="check"></a>
@@ -829,9 +813,9 @@ and message. The function must not capture variables.
 
 ### Examples
 
-```text
+```hd
 use std.meta.Structure
-use std.testing.{assert, assert_equal, it}
+use std.testing.{assert, assert_equal}
 use std.validate.{Problem, Validate, check}
 
 fn not_reserved(name: &string) -> Result[void, Problem]:
@@ -846,10 +830,9 @@ struct User:
 impl Validate for User by Structure:
     name = [check(not_reserved)]
 
-it("example"):
-    assert(User { name: "ada" }.validated().is_ok())
-    error := User { name: "root" }.validated().err().unwrap()
-    assert_equal(error.issues()[0].problem.code, "reserved")
+assert(User { name: "ada" }.validated().is_ok())
+error := User { name: "root" }.validated().err().unwrap()
+assert_equal(error.issues()[0].problem.code, "reserved")
 ```
 
 Reference: [std.validate](https://herringtondarkholme.github.io/hd-lang/std/validate.html)

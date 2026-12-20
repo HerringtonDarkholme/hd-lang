@@ -229,6 +229,22 @@ versions.sort()
 assert_equal(versions[0].major, 1)
 ```
 
+Derived, the fields compare in their declared order:
+
+```hd
+use std.cmp.{Ord, Ordering, PartialOrd, max}
+
+@derive(Eq, PartialOrd, Ord, Debug)
+struct Version:
+    major: i32
+    minor: i32
+
+# Derived, the fields compare in order: `major` first, then `minor`.
+assert(Version { major: 1, minor: 9 } < Version { major: 2, minor: 0 })
+assert_equal(Version { major: 1, minor: 2 }.cmp(&Version { major: 1, minor: 3 }), Ordering.Less)
+assert_equal(max(Version { major: 1, minor: 0 }, Version { major: 0, minor: 7 }), Version { major: 1, minor: 0 })
+```
+
 <h3 id="Ord.cmp"><code>fn cmp(&amp;self, other: &amp;Self) -&gt; Ordering</code></h3>
 
 <a id="DeepEq"></a>
@@ -244,6 +260,22 @@ Types that [`deep_equal`] can compare through references, member by member.
 Derive it with `@derive(DeepEq)`. A cycle of references ends the walk as equal
 instead of looping.
 
+### Examples
+
+```hd
+use std.cmp.{DeepEq, deep_equal}
+
+@derive(DeepEq)
+struct Node:
+    value: i32
+    next: (*Node)?
+
+a := Node { value: 1, next: .Some(box(Node { value: 2, next: .None })) }
+b := Node { value: 1, next: .Some(box(Node { value: 2, next: .None })) }
+c := Node { value: 1, next: .None }
+assert(deep_equal(&a, &b))
+assert(!deep_equal(&a, &c))
+```
 
 <h3 id="DeepEq.deep_eq"><code>fn deep_eq(&amp;self, other: &amp;Self, visits: &amp;mut DeepVisits) -&gt; bool</code></h3>
 

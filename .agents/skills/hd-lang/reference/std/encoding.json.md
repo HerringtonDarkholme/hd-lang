@@ -18,16 +18,22 @@ write it. Use [`parse`] and [`Json`] when the shape is not known in advance.
 ## Examples
 
 ```hd
+use std.encoding.{Deserialize, Serialize}
 use std.encoding.json.{JsonError, decode, encode, parse}
 
-# Typed: the shape you expect becomes a type.
-settings := decode::[Map[string, i32]]("{\"retries\": 3, \"timeout\": 250}").unwrap()
-assert_equal(settings[&"retries"], 3)
-assert_equal(encode(settings), .Ok("{\"retries\":3,\"timeout\":250}"))
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Server:
+    host: string
+    port: u16 = 8080
 
-# A wrong type is an error that says where.
-bad := decode::[Map[string, i32]]("{\"retries\": \"x\"}")
-assert_equal(bad, .Err(JsonError.WrongType("$.retries", "i32")))
+# Typed: the shape you expect becomes a type; a field with a default may be missing.
+server := decode::[Server]("{\"host\": \"example.com\"}").unwrap()
+assert_equal(server, Server { host: "example.com", port: 8080 })
+assert_equal(encode(&server), .Ok("{\"host\":\"example.com\",\"port\":8080}"))
+
+# A missing field or a wrong type is an error that says where.
+assert_equal(decode::[Server]("{\"port\": 1}"), .Err(JsonError.MissingField("$.host")))
+assert_equal(decode::[Server]("{\"host\": 1}"), .Err(JsonError.WrongType("$.host", "string")))
 
 # Unknown shape: look inside the untyped value.
 doc := parse("{\"items\": [{\"id\": 7}]}").unwrap()
@@ -263,13 +269,25 @@ gives compact JSON text.
 ### Examples
 
 ```hd
-use std.encoding.json.parse
+use std.encoding.Deserialize
+use std.encoding.json.{decode, parse}
 
-value := parse("{\"name\": \"Ada\", \"tags\": [\"a\", \"b\"], \"age\": 36}").unwrap()
+text := "{\"name\": \"Ada\", \"tags\": [\"a\", \"b\"], \"age\": 36}"
+
+# Untyped: look inside without declaring a type.
+value := parse(text).unwrap()
 assert_equal(value.get("name").and_then(fn(name): name.as_text()), .Some("Ada"))
 assert_equal(value.get("age").and_then(fn(age): age.as_i64()), .Some(36))
 assert_equal(value.get("tags").and_then(fn(tags): tags.at(1)).and_then(fn(tag): tag.as_text()), .Some("b"))
 assert_equal(value.get("missing"), .None)
+
+# Typed: the same text into a struct, when the shape is known.
+@derive(Deserialize)
+struct Person:
+    name: string
+    age: i32
+
+assert_equal(decode::[Person](text).unwrap().age, 36)
 ```
 
 `impl Json`
@@ -536,8 +554,15 @@ changed with `@rename` and `@rename_all`. For text people will read, use
 ### Examples
 
 ```hd
+use std.encoding.Serialize
 use std.encoding.json.encode
 
+@derive(Serialize)
+struct Point:
+    x: i32
+    y: i32
+
+assert_equal(encode(Point { x: 1, y: 2 }), .Ok("{\"x\":1,\"y\":2}"))
 assert_equal(encode((1, "a")), .Ok("[1,\"a\"]"))
 assert_equal(encode(["a", "b"]), .Ok("[\"a\",\"b\"]"))
 ```
@@ -581,8 +606,16 @@ its type is a `WrongType` error. Name the type: `decode::[Server](text)`.
 ### Examples
 
 ```hd
+use std.encoding.Deserialize
 use std.encoding.json.{JsonError, decode}
 
+@derive(Deserialize, Debug, Eq)
+struct Point:
+    x: i32
+    y: i32
+
+assert_equal(decode::[Point]("{\"x\": 1, \"y\": 2, \"z\": 3}"), .Ok(Point { x: 1, y: 2 }))
+assert_equal(decode::[Point]("{\"x\": 1}"), .Err(JsonError.MissingField("$.y")))
 assert_equal(decode::[Map[string, i32]]("{\"a\": 1}"), .Ok({"a": 1}))
 assert_equal(decode::[(i32, string)]("[1]").is_err(), true)
 assert_equal(decode::[List[i32]]("[1, 2]"), .Ok([1, 2]))

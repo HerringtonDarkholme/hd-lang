@@ -93,10 +93,26 @@ impl dyn Error:
     ## # Examples
     ##
     ## ```hd
-    ## use std.error.{Error, message}
+    ## use std.error.Error
     ##
-    ## error := message("x")
-    ## assert(error.downcast_ref::[string]().is_none())
+    ## @derive(Debug, Eq)
+    ## @error("disk full")
+    ## struct DiskFull:
+    ##     free: i64
+    ##
+    ## @error
+    ## enum SaveError:
+    ##     @error("cannot save $path")
+    ##     Write(path: string, @source cause: DiskFull)
+    ##
+    ## @error
+    ## enum SyncError:
+    ##     @error("sync failed")
+    ##     Save(@from cause: SaveError)
+    ##
+    ## let error: *dyn Error = box(DiskFull { free: 3 })
+    ## assert_equal(error.downcast_ref::[DiskFull]().map(fn(disk): disk.free), .Some(3))
+    ## assert(error.downcast_ref::[SaveError]().is_none())
     ## ```
     @intrinsic("downcast_ref")
     pub fn downcast_ref[T < Inspectable](&self) -> (&T)?:
@@ -118,10 +134,26 @@ impl dyn Error:
     ## # Examples
     ##
     ## ```hd
-    ## use std.error.{Error, message}
+    ## use std.error.Error
     ##
-    ## error := message("top")
-    ## assert_equal(error.chain().len(), 1)
+    ## @derive(Debug, Eq)
+    ## @error("disk full")
+    ## struct DiskFull:
+    ##     free: i64
+    ##
+    ## @error
+    ## enum SaveError:
+    ##     @error("cannot save $path")
+    ##     Write(path: string, @source cause: DiskFull)
+    ##
+    ## @error
+    ## enum SyncError:
+    ##     @error("sync failed")
+    ##     Save(@from cause: SaveError)
+    ##
+    ## let error: *dyn Error = box(SyncError.Save(SaveError.Write("notes.txt", DiskFull { free: 0 })))
+    ## messages := error.chain().map(fn(e): (*e).to_string())
+    ## assert_equal(messages, ["sync failed", "cannot save notes.txt", "disk full"])
     ## ```
     pub fn chain(&self) -> List[&dyn Error]:
         let mut errors: List[&dyn Error] = [self]
@@ -141,10 +173,25 @@ impl dyn Error:
     ## # Examples
     ##
     ## ```hd
-    ## use std.error.{Error, message}
+    ## use std.error.Error
     ##
-    ## error := message("only")
-    ## assert_equal(error.root_cause().to_string(), "only")
+    ## @derive(Debug, Eq)
+    ## @error("disk full")
+    ## struct DiskFull:
+    ##     free: i64
+    ##
+    ## @error
+    ## enum SaveError:
+    ##     @error("cannot save $path")
+    ##     Write(path: string, @source cause: DiskFull)
+    ##
+    ## @error
+    ## enum SyncError:
+    ##     @error("sync failed")
+    ##     Save(@from cause: SaveError)
+    ##
+    ## let error: *dyn Error = box(SyncError.Save(SaveError.Write("notes.txt", DiskFull { free: 0 })))
+    ## assert_equal(error.root_cause().to_string(), "disk full")
     ## ```
     pub fn root_cause(&self) -> &dyn Error:
         errors := self.chain()
@@ -159,11 +206,25 @@ impl dyn Error:
     ## # Examples
     ##
     ## ```hd
-    ## use std.error.{Error, message}
-    ## use std.task.TimedOut
+    ## use std.error.Error
     ##
-    ## error := message("slow")
-    ## assert_equal(error.find::[TimedOut](), .None)
+    ## @derive(Debug, Eq)
+    ## @error("disk full")
+    ## struct DiskFull:
+    ##     free: i64
+    ##
+    ## @error
+    ## enum SaveError:
+    ##     @error("cannot save $path")
+    ##     Write(path: string, @source cause: DiskFull)
+    ##
+    ## @error
+    ## enum SyncError:
+    ##     @error("sync failed")
+    ##     Save(@from cause: SaveError)
+    ##
+    ## let error: *dyn Error = box(SyncError.Save(SaveError.Write("notes.txt", DiskFull { free: 0 })))
+    ## assert_equal(error.find::[DiskFull](), .Some(DiskFull { free: 0 }))
     ## ```
     pub fn find[T < Copy & Error](&self) -> T?:
         for error in self.chain():
@@ -214,11 +275,27 @@ impl Display for ErrorReport:
 ## # Examples
 ##
 ## ```hd
-## use std.error.{message, report_of}
+## use std.error.report_of
 ##
-## report := report_of(message("boom"))
-## assert_equal(report.message, "boom")
-## assert_equal(report.sources.len(), 0)
+## @derive(Debug, Eq)
+## @error("disk full")
+## struct DiskFull:
+##     free: i64
+##
+## @error
+## enum SaveError:
+##     @error("cannot save $path")
+##     Write(path: string, @source cause: DiskFull)
+##
+## @error
+## enum SyncError:
+##     @error("sync failed")
+##     Save(@from cause: SaveError)
+##
+## report := report_of(&SyncError.Save(SaveError.Write("notes.txt", DiskFull { free: 0 })))
+## assert_equal(report.to_string(), "sync failed\nsource: cannot save notes.txt\nsource: disk full")
+## assert_equal(report.message, "sync failed")
+## assert_equal(report.sources, ["cannot save notes.txt", "disk full"])
 ## ```
 pub fn report_of(error: &dyn Error) -> ErrorReport:
     let mut sources: List[string] = []

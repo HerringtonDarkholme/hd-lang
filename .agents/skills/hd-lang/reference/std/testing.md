@@ -112,15 +112,16 @@ a long input, draw a seed and expand it with a deterministic generator.
 
 ### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn pair(c: &mut Choices) -> (i32, string):
     (c.int(0..100), c.string(5))
 
-it_prop_with("pairs are in range", gen=pair, prop=fn!(value: (i32, string)):
-    assert(value._0 < 100)
-)
+tests:
+    it_prop_with("pairs are in range", gen=pair, prop=fn!(value: (i32, string)):
+        assert(value._0 < 100)
+    )
 ```
 
 `impl Choices`
@@ -137,15 +138,16 @@ An empty range panics.
 
 #### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn digit(c: &mut Choices) -> i32:
     c.int(0..=9)
 
-it_prop_with("a digit", gen=digit, prop=fn!(n: i32):
-    assert(n >= 0 && n <= 9)
-)
+tests:
+    it_prop_with("a digit", gen=digit, prop=fn!(n: i32):
+        assert(n >= 0 && n <= 9)
+    )
 ```
 
 <h3 id="Choices.float"><code>pub fn float[F &lt; Float](&amp;mut self, range: Range[F]) -&gt; F</code></h3>
@@ -156,15 +158,16 @@ Never returns NaN or an infinity; use `draw::[f64]()` when those matter.
 
 #### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn unit(c: &mut Choices) -> f64:
     c.float(0.0..1.0)
 
-it_prop_with("a unit float", gen=unit, prop=fn!(x: f64):
-    assert(x >= 0.0 && x < 1.0)
-)
+tests:
+    it_prop_with("a unit float", gen=unit, prop=fn!(x: f64):
+        assert(x >= 0.0 && x < 1.0)
+    )
 ```
 
 <h3 id="Choices.bool"><code>pub fn bool(&amp;mut self) -&gt; bool</code></h3>
@@ -174,15 +177,16 @@ toward.
 
 #### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn flag(c: &mut Choices) -> bool:
     c.bool()
 
-it_prop_with("a flag", gen=flag, prop=fn!(on: bool):
-    assert(on || !on)
-)
+tests:
+    it_prop_with("a flag", gen=flag, prop=fn!(on: bool):
+        assert(on || !on)
+    )
 ```
 
 <h3 id="Choices.choose"><code>pub fn choose[T](&amp;mut self, mut items: List[T]) -&gt; T</code></h3>
@@ -196,15 +200,16 @@ Panics when `items` is empty.
 
 #### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn color(c: &mut Choices) -> string:
     c.choose(["red", "green", "blue"])
 
-it_prop_with("a color", gen=color, prop=fn!(name: string):
-    assert(name.len() >= 3)
-)
+tests:
+    it_prop_with("a color", gen=color, prop=fn!(name: string):
+        assert(name.len() >= 3)
+    )
 ```
 
 <h3 id="Choices.list"><code>pub fn list[T](&amp;mut self, max: usize, item: fn(&amp;mut Choices) -&gt; T) -&gt; List[T]</code></h3>
@@ -215,15 +220,16 @@ Shrinking removes items and simplifies the rest.
 
 #### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn numbers(c: &mut Choices) -> List[i32]:
     c.list(5, fn(inner: &mut Choices) -> i32: inner.int(0..10))
 
-it_prop_with("short lists", gen=numbers, prop=fn!(xs: List[i32]):
-    assert(xs.len() <= 5)
-)
+tests:
+    it_prop_with("short lists", gen=numbers, prop=fn!(xs: List[i32]):
+        assert(xs.len() <= 5)
+    )
 ```
 
 <h3 id="Choices.map"><code>pub fn map[K &lt; Copy &amp; Eq &amp; Hash, V](
@@ -241,15 +247,16 @@ Draws a string of at most `max_chars` chars.
 
 #### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn word(c: &mut Choices) -> string:
     c.string(8)
 
-it_prop_with("short words", gen=word, prop=fn!(text: string):
-    assert(text.chars().count() <= 8)
-)
+tests:
+    it_prop_with("short words", gen=word, prop=fn!(text: string):
+        assert(text.chars().count() <= 8)
+    )
 ```
 
 <h3 id="Choices.assume"><code>pub fn assume(&amp;mut self, ok: bool) -&gt; bool</code></h3>
@@ -261,7 +268,7 @@ cases fails the test, so prefer generating valid inputs.
 
 #### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn nonzero(c: &mut Choices) -> i32:
@@ -269,9 +276,10 @@ fn nonzero(c: &mut Choices) -> i32:
     c.assume(n != 0)
     n
 
-it_prop_with("nonzero", gen=nonzero, prop=fn!(n: i32):
-    assert(n != 0)
-)
+tests:
+    it_prop_with("nonzero", gen=nonzero, prop=fn!(n: i32):
+        assert(n != 0)
+    )
 ```
 
 <h3 id="Choices.draw"><code>pub fn draw[T &lt; Arbitrary](&amp;mut self) -&gt; T</code></h3>
@@ -280,15 +288,16 @@ Draws a `T` with the type's own [`Arbitrary`] generator.
 
 #### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn small(c: &mut Choices) -> (u8, bool):
     (c.draw::[u8](), c.draw::[bool]())
 
-it_prop_with("drawn pair", gen=small, prop=fn!(value: (u8, bool)):
-    assert(value._0 <= 255)
-)
+tests:
+    it_prop_with("drawn pair", gen=small, prop=fn!(value: (u8, bool)):
+        assert(value._0 <= 255)
+    )
 ```
 
 <a id="TestRunner"></a>
@@ -356,7 +365,7 @@ fields are drawn in order. Pick another generator for one field with
 
 ### Examples
 
-```text
+```hd
 use std.testing.{Arbitrary, assert, it_prop}
 
 @derive(Arbitrary, Clone, Debug)
@@ -364,9 +373,10 @@ struct Point:
     x: i16
     y: i16
 
-it_prop("points", prop=fn!(point: Point):
-    assert(i32(point.x) + i32(point.y) == i32(point.y) + i32(point.x))
-)
+tests:
+    it_prop("points", prop=fn!(point: Point):
+        assert(i32(point.x) + i32(point.y) == i32(point.y) + i32(point.x))
+    )
 ```
 
 <h3 id="Arbitrary.arbitrary"><code>fn arbitrary(c: &amp;mut Choices) -&gt; Self</code></h3>
@@ -399,15 +409,16 @@ require a panic, and `timeout` to bound each one.
 
 ### Examples
 
-```text
+```hd
 use std.testing.{it_each, assert_equal}
 
 fn double(n: i32) -> i32:
     n * 2
 
-it_each("doubles", rows=[(1, 2), (2, 4)], body=fn!(row: (i32, i32)):
-    assert_equal(double(row._0), row._1)
-)
+tests:
+    it_each("doubles", rows=[(1, 2), (2, 4)], body=fn!(row: (i32, i32)):
+        assert_equal(double(row._0), row._1)
+    )
 ```
 
 <a id="it_prop"></a>
@@ -438,15 +449,16 @@ registers cases at the top level of a test module only.
 
 ### Examples
 
-```text
+```hd
 use std.testing.{it_prop, assert_equal}
 
-it_prop("reversing twice is the identity", examples=[[1, 2, 3]], prop=fn!(xs: List[i32]):
-    let mut copy = xs.clone()
-    copy.reverse()
-    copy.reverse()
-    assert_equal(&copy, &xs)
-)
+tests:
+    it_prop("reversing twice is the identity", examples=[[1, 2, 3]], prop=fn!(xs: List[i32]):
+        let mut copy = xs.clone()
+        copy.reverse()
+        copy.reverse()
+        assert_equal(&copy, &xs)
+    )
 ```
 
 <a id="it_prop_with"></a>
@@ -477,15 +489,16 @@ top level of a test module only.
 
 ### Examples
 
-```text
+```hd
 use std.testing.{Choices, assert, it_prop_with}
 
 fn ports(c: &mut Choices) -> u16:
     c.int(1024..=65535)
 
-it_prop_with("ports are unprivileged", gen=ports, prop=fn!(port: u16):
-    assert(port >= 1024)
-)
+tests:
+    it_prop_with("ports are unprivileged", gen=ports, prop=fn!(port: u16):
+        assert(port >= 1024)
+    )
 ```
 
 <a id="assert"></a>
@@ -616,11 +629,12 @@ return.
 
 ### Examples
 
-```text
+```hd
 use std.testing.{it, skip}
 
-it("needs a network"):
-    skip("no network in this environment")
+tests:
+    it("needs a network"):
+        skip("no network in this environment")
 ```
 
 <a id="commands"></a>

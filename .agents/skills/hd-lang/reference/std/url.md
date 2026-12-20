@@ -157,6 +157,21 @@ name.
 
 Returns a [`FormError`] when a pair is missing or does not fit its field.
 
+#### Examples
+
+```hd
+use std.encoding.Deserialize
+use std.url.Url
+
+@derive(Deserialize, Debug, Eq)
+struct Search:
+    q: string
+    page: u32 = 1
+
+url := Url::parse("https://example.com/search?q=tea&page=3").unwrap()
+assert_equal(url.query_as::[Search](), .Ok(Search { q: "tea", page: 3 }))
+assert(Url::parse("https://example.com/search?page=3").unwrap().query_as::[Search]().is_err())
+```
 
 <h3 id="Url.set_query_as"><code>pub fn set_query_as[T &lt; Serialize](&amp;mut self, value: T) -&gt; void</code></h3>
 
@@ -164,6 +179,21 @@ Replaces the query with the pairs of `value`.
 
 Use a struct that derives [`Serialize`]; its fields become the pairs.
 
+#### Examples
+
+```hd
+use std.encoding.Serialize
+use std.url.Url
+
+@derive(Serialize)
+struct Search:
+    q: string
+    page: u32
+
+let mut url = Url::parse("https://example.com/search?old=1").unwrap()
+url.set_query_as(Search { q: "green tea", page: 1 })
+assert_equal(url.to_string(), "https://example.com/search?q=green%20tea&page=1")
+```
 
 <h3 id="Url.param"><code>pub fn param(&amp;self, name: string) -&gt; string?</code></h3>
 

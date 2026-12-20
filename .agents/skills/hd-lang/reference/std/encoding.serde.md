@@ -199,6 +199,36 @@ assert_equal(encode(Option::[string].Some("x")), .Ok("\"x\""))
 assert_equal(encode((1, true)), .Ok("[1,true]"))
 ```
 
+A hand-written implementation, for a type with its own shape on the wire:
+
+```hd
+use std.encoding.{Deserialize, Deserializer, Serialize, Serializer}
+use std.encoding.json.{decode, encode}
+
+# A version written as one string, "1.2", instead of an object.
+@derive(Debug, Eq)
+struct Version:
+    major: i32
+    minor: i32
+
+impl Serialize for Version:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.text("${self.major}.${self.minor}")
+
+impl Deserialize for Version:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]:
+        text := input.text("a version such as 1.2")?
+        match text.split_once("."):
+            .Some((major, minor)) => match (major.parse::[i32](), minor.parse::[i32]()):
+                (.Ok(major), .Ok(minor)) => .Ok(Version { major, minor })
+                _ => .Err(input.invalid("a version such as 1.2"))
+            .None => .Err(input.invalid("a version such as 1.2"))
+
+assert_equal(encode(Version { major: 1, minor: 2 }), .Ok("\"1.2\""))
+assert_equal(decode::[Version]("\"3.4\""), .Ok(Version { major: 3, minor: 4 }))
+assert(decode::[Version]("\"3\"").is_err())
+```
+
 <h3 id="Serialize.serialize"><code>fn serialize[W &lt; Serializer](&amp;self, out: &amp;mut W) -&gt; Result[void, W::Error]</code></h3>
 
 <h3 id="Serialize.serialize_field"><code>fn serialize_field[W &lt; Serializer](&amp;self, out: &amp;mut W, facts: Facts) -&gt; Result[void, W::Error]</code></h3>
@@ -544,9 +574,16 @@ Use it when the wire name differs from the hd name. For a whole type, use
 ### Examples
 
 ```hd
-use std.encoding.rename
+use std.encoding.{Deserialize, Serialize, rename}
+use std.encoding.json.{decode, encode}
 
-assert_equal(rename("totalCents").name, "totalCents")
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Price:
+    @rename("totalCents")
+    total_cents: i64
+
+assert_equal(encode(Price { total_cents: 250 }), .Ok("{\"totalCents\":250}"))
+assert_equal(decode::[Price]("{\"totalCents\": 99}"), .Ok(Price { total_cents: 99 }))
 ```
 
 <a id="skip_none"></a>
@@ -561,6 +598,23 @@ Leaves an optional field out of the written form when it is `.None`: write `@ski
 Without it, `.None` is written as [`Serializer.null`]. Reading is unchanged: a missing
 optional field reads as `.None` either way.
 
+### Examples
+
+```hd
+use std.encoding.{Deserialize, Serialize, skip_none}
+use std.encoding.json.{decode, encode}
+
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Contact:
+    name: string
+    @skip_none()
+    email: string?
+
+assert_equal(encode(Contact { name: "Ada", email: .None }), .Ok("{\"name\":\"Ada\"}"))
+assert_equal(encode(Contact { name: "Ada", email: .Some("a@x.io") }), .Ok("{\"name\":\"Ada\",\"email\":\"a@x.io\"}"))
+assert_equal(decode::[Contact]("{\"name\": \"Ada\"}"), .Ok(Contact { name: "Ada", email: .None }))
+```
+
 <a id="skip"></a>
 ## `skip`
 
@@ -572,6 +626,22 @@ Leaves a field out of the written form, and gives it its default value when read
 
 Use it for caches and runtime state that must not be saved. The field needs a
 default value.
+
+### Examples
+
+```hd
+use std.encoding.{Deserialize, Serialize, skip}
+use std.encoding.json.{decode, encode}
+
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Session:
+    user: string
+    @skip()
+    visits: i32 = 0
+
+assert_equal(encode(Session { user: "ada", visits: 3 }), .Ok("{\"user\":\"ada\"}"))
+assert_equal(decode::[Session]("{\"user\": \"ada\"}"), .Ok(Session { user: "ada", visits: 0 }))
+```
 
 <a id="flatten"></a>
 ## `flatten`
@@ -585,6 +655,29 @@ Writes the entries of a nested struct or map directly inside the containing obje
 Use it to share a group of fields between several types. Only structs and
 maps can be flattened.
 
+### Examples
+
+```hd
+use std.encoding.{Deserialize, Serialize, flatten}
+use std.encoding.json.{decode, encode}
+
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Audit:
+    created_by: string
+    version: i32
+
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Document:
+    title: string
+    @flatten()
+    audit: Audit
+
+doc := Document { title: "Plan", audit: Audit { created_by: "ada", version: 2 } }
+text := "{\"title\":\"Plan\",\"created_by\":\"ada\",\"version\":2}"
+assert_equal(encode(&doc), .Ok(text))
+assert_equal(decode::[Document](text), .Ok(doc))
+```
+
 <a id="rest"></a>
 ## `rest`
 
@@ -596,6 +689,24 @@ Marks a map field that receives every key the other fields do not name, and writ
 
 Use it to keep unknown keys when reading and rewriting a document.
 
+### Examples
+
+```hd
+use std.encoding.{Deserialize, Serialize, rest}
+use std.encoding.json.{Json, decode, encode}
+
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Settings:
+    theme: string
+    @rest()
+    other: Map[string, Json]
+
+text := "{\"theme\":\"dark\",\"font\":12}"
+settings := decode::[Settings](text).unwrap()
+assert_equal(settings.other.get(&"font").and_then(fn(font): font.as_i64()), .Some(12))
+assert_equal(encode(&settings), .Ok(text))
+```
+
 <a id="unix_seconds"></a>
 ## `unix_seconds`
 
@@ -604,6 +715,24 @@ pub fn unix_seconds() -> UnixSeconds
 ```
 
 Writes a [`Timestamp`] field as signed whole Unix seconds, instead of as a date string: write `@unix_seconds()` above the field.
+
+### Examples
+
+```hd
+use std.encoding.{Deserialize, Serialize, unix_seconds}
+use std.encoding.json.{decode, encode}
+use std.time.Timestamp
+
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Login:
+    user: string
+    @unix_seconds()
+    at: Timestamp
+
+login := Login { user: "ada", at: Timestamp::from_unix_milliseconds(1_700_000_000_000) }
+assert_equal(encode(&login), .Ok("{\"user\":\"ada\",\"at\":1700000000}"))
+assert_equal(decode::[Login]("{\"user\":\"ada\",\"at\":1700000000}"), .Ok(login))
+```
 
 <a id="rename_all"></a>
 ## `rename_all`
@@ -615,6 +744,22 @@ pub fn rename_all(style: RenameCase) -> RenameAll
 Sets the naming style of every field of a struct, or every variant of an enum, in the written form: write `@rename_all(.CamelCase)` above the type.
 
 An explicit `@rename` on one field still wins over it.
+
+### Examples
+
+```hd
+use std.encoding.{Serialize, rename, rename_all}
+use std.encoding.json.encode
+
+@derive(Serialize)
+@rename_all(.CamelCase)
+struct Order:
+    order_id: i32
+    @rename("note")
+    customer_note: string
+
+assert_equal(encode(Order { order_id: 7, customer_note: "fast" }), .Ok("{\"orderId\":7,\"note\":\"fast\"}"))
+```
 
 <a id="tag"></a>
 ## `tag`
@@ -628,6 +773,29 @@ Writes the variant name under the key `tag`, together with the payload fields: w
 With a `content` key, as in `@tag("type", "data")`, the payload goes under
 that key beside the tag instead. Use it to match APIs that carry a type field.
 
+### Examples
+
+```hd
+use std.encoding.{Deserialize, Serialize, tag}
+use std.encoding.json.{decode, encode}
+
+@derive(Serialize, Deserialize, Debug, Eq)
+@tag("type")
+enum Shape:
+    Circle(radius: i32)
+    Square(side: i32)
+
+@derive(Serialize)
+@tag("kind", "data")
+enum Message:
+    Text(body: string)
+    Ping
+
+assert_equal(encode(Shape.Circle(radius=2)), .Ok("{\"type\":\"Circle\",\"radius\":2}"))
+assert_equal(decode::[Shape]("{\"type\": \"Square\", \"side\": 3}"), .Ok(Shape.Square(side=3)))
+assert_equal(encode(Message.Text(body="hi")), .Ok("{\"kind\":\"Text\",\"data\":{\"body\":\"hi\"}}"))
+```
+
 <a id="untagged"></a>
 ## `untagged`
 
@@ -639,6 +807,23 @@ Writes only the payload with no variant name: write `@untagged()` above the enum
 
 When reading, the variants are tried in the order they are declared and the
 first that fits wins, so put the most specific first.
+
+### Examples
+
+```hd
+use std.encoding.{Deserialize, Serialize, untagged}
+use std.encoding.json.{decode, encode}
+
+@derive(Serialize, Deserialize, Debug, Eq)
+@untagged
+enum Id:
+    Number(i64)
+    Name(string)
+
+assert_equal(encode(Id.Number(7)), .Ok("7"))
+assert_equal(decode::[Id]("42"), .Ok(Id.Number(42)))
+assert_equal(decode::[Id]("\"abc\""), .Ok(Id.Name("abc")))
+```
 
 <a id="member_name"></a>
 ## `member_name`

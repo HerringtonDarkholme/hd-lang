@@ -114,11 +114,27 @@ Use it to log an error or to send it somewhere as plain text.
 ### Examples
 
 ```hd
-use std.error.{message, report_of}
+use std.error.report_of
 
-report := report_of(message("boom"))
-assert_equal(report.message, "boom")
-assert_equal(report.sources.len(), 0)
+@derive(Debug, Eq)
+@error("disk full")
+struct DiskFull:
+    free: i64
+
+@error
+enum SaveError:
+    @error("cannot save $path")
+    Write(path: string, @source cause: DiskFull)
+
+@error
+enum SyncError:
+    @error("sync failed")
+    Save(@from cause: SaveError)
+
+report := report_of(&SyncError.Save(SaveError.Write("notes.txt", DiskFull { free: 0 })))
+assert_equal(report.to_string(), "sync failed\nsource: cannot save notes.txt\nsource: disk full")
+assert_equal(report.message, "sync failed")
+assert_equal(report.sources, ["cannot save notes.txt", "disk full"])
 ```
 
 <a id="message"></a>
