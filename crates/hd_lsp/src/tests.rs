@@ -422,3 +422,104 @@ fn a_completion_checks_the_queried_module_again_and_reads_the_rest() {
     );
     assert_eq!(warm.candidates, cold.candidates);
 }
+
+const AREA_USER: &str = include_str!("tests/area_user.hd");
+
+/// `textDocument/references` at a position of `src/lib.hd`: each place
+/// as its file and `line:character` start.
+fn references(
+    server: &mut Server,
+    disk: &Memory,
+    (line, character): (u32, u32),
+    include_declaration: bool,
+) -> Vec<(String, u32, u32)> {
+    let mut params = at(line, character);
+    params["context"] = json!({"includeDeclaration": include_declaration});
+    let params: ls_types::ReferenceParams = serde_json::from_value(params).unwrap();
+    server
+        .references(disk, &params)
+        .unwrap()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|l| {
+            let file = l.uri.as_str().trim_start_matches("file:///p/").to_owned();
+            (file, l.range.start.line, l.range.start.character)
+        })
+        .collect()
+}
+
+#[test]
+fn references_find_an_items_uses_across_the_package() {
+    let disk = Memory::new(&[
+        ("src/lib.hd", LIB),
+        ("src/shapes.hd", SHAPES),
+        ("src/area_user.hd", AREA_USER),
+    ]);
+    let mut server = opened(&disk, LIB);
+    // `area` in `shapes.area(twice)`: its call there, the `use` and both
+    // calls in `area_user.hd`, and with the declaration, its name in
+    // `shapes.hd`.
+    let uses = [
+        ("src/area_user.hd".to_owned(), 0, 16),
+        ("src/area_user.hd".to_owned(), 3, 4),
+        ("src/area_user.hd".to_owned(), 3, 14),
+        ("src/lib.hd".to_owned(), 4, 11),
+    ];
+    assert_eq!(references(&mut server, &disk, (4, 12), false), uses);
+    let mut with = uses.to_vec();
+    with.push(("src/shapes.hd".to_owned(), 1, 7));
+    assert_eq!(references(&mut server, &disk, (4, 12), true), with);
+}
+
+#[test]
+fn references_find_a_locals_uses_in_its_function() {
+    let disk = Memory::new(&[("src/lib.hd", LIB), ("src/shapes.hd", SHAPES)]);
+    let mut server = opened(&disk, LIB);
+    // `twice` after `+`: its binding, and its two reads.
+    assert_eq!(
+        references(&mut server, &disk, (4, 26), true),
+        [
+            ("src/lib.hd".to_owned(), 3, 8),
+            ("src/lib.hd".to_owned(), 4, 16),
+            ("src/lib.hd".to_owned(), 4, 25),
+        ]
+    );
+    assert_eq!(
+        references(&mut server, &disk, (4, 26), false),
+        [
+            ("src/lib.hd".to_owned(), 4, 16),
+            ("src/lib.hd".to_owned(), 4, 25),
+        ]
+    );
+    // No name there: `null`, shown as no places.
+    assert_eq!(references(&mut server, &disk, (0, 0), true), []);
+}
+
+/// References from a use and from the declaration agree: a field's
+/// include its label in a struct literal, a method's its call, a type's
+/// its `impl` and its literal; a module's name answers none.
+#[test]
+fn references_find_members_and_types_from_a_use_or_the_declaration() {
+    let disk = Memory::new(&[("src/lib.hd", COMPLETE), ("src/shapes.hd", SHAPES)]);
+    let mut server = opened(&disk, COMPLETE);
+    let at = |places: &[(u32, u32)]| -> Vec<(String, u32, u32)> {
+        places
+            .iter()
+            .map(|&(l, c)| ("src/lib.hd".to_owned(), l, c))
+            .collect()
+    };
+    // `x`: `self.x`, then its declaration `x: i64`.
+    let x = at(&[(4, 4), (8, 13), (11, 16)]);
+    assert_eq!(references(&mut server, &disk, (8, 13), true), x);
+    assert_eq!(references(&mut server, &disk, (4, 4), true), x);
+    // `twice`: the call, then `fn twice`.
+    let twice = at(&[(7, 7), (13, 14)]);
+    assert_eq!(references(&mut server, &disk, (13, 15), true), twice);
+    assert_eq!(references(&mut server, &disk, (7, 8), true), twice);
+    // `P`: `struct P`, then `P { x: 1 }`.
+    let p = at(&[(2, 7), (6, 5), (11, 12)]);
+    assert_eq!(references(&mut server, &disk, (2, 7), true), p);
+    assert_eq!(references(&mut server, &disk, (11, 12), true), p);
+    // `shapes` in `use pkg.shapes`.
+    assert_eq!(references(&mut server, &disk, (0, 8), true), []);
+}

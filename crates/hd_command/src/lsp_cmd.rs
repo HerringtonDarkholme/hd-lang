@@ -19,7 +19,7 @@ use hd_driver::Host;
 use hd_lsp::types::{
     CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
-    InitializeParams, InitializeResult, InitializedParams,
+    InitializeParams, InitializeResult, InitializedParams, Location as Place, ReferenceParams,
 };
 use hd_lsp::{Location, Project, Projects, ResponseError, Server};
 use tower_lsp_server::jsonrpc::{Error, ErrorCode, Result};
@@ -146,6 +146,11 @@ impl LanguageServer for Backend {
         params: GotoDefinitionParams,
     ) -> Result<Option<GotoDefinitionResponse>> {
         self.analyze(move |core, projects| core.goto_definition(projects, &params))
+            .await
+    }
+
+    async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Place>>> {
+        self.analyze(move |core, projects| core.references(projects, &params))
             .await
     }
 }

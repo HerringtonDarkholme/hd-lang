@@ -6195,7 +6195,7 @@ fn a_repl_input_built_for_a_query_emits_nothing() {
         let query = hd_driver::ide::Query {
             file: hd_project::repl_file(2),
             offset: 1,
-            completion: true,
+            ask: hd_driver::ide::Ask::Complete,
         };
         let asked = run(&session, 2, Some(query));
         assert!(asked.completion.is_some(), "the query is answered");

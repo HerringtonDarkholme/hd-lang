@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use hd_driver::diagnostics::Diag;
-use hd_driver::ide::{Candidate, Query, Reference};
+use hd_driver::ide::{Ask, Candidate, Query, Reference};
 use hd_driver::{CheckOutput, Counters, Goal, Host, Packages, Reuse};
 
 use crate::overlay::Overlay;
@@ -108,7 +108,7 @@ pub fn resolve(
     offset: u32,
 ) -> Result<Option<Found>, String> {
     let path_of = project.path_of;
-    let out = run(session, project, open, file, offset, false)?;
+    let out = run(session, project, open, file, offset, Ask::Refers)?;
     let Some(reference) = out.reference.clone() else {
         return Ok(None);
     };
@@ -164,11 +164,86 @@ pub fn complete(
         })
         .collect();
     let open: Vec<(&str, &str)> = open.iter().map(|(f, t)| (*f, t.as_ref())).collect();
-    let out = run(session, project, &open, file, offset, true)?;
+    let out = run(session, project, &open, file, offset, Ask::Complete)?;
     Ok(Completion {
         candidates: out.completion.clone().unwrap_or_default(),
         counters: out.counters.clone(),
     })
+}
+
+/// Every place the project's package names what the name at byte
+/// `offset` of `file` refers to, its declaration among them, in file and
+/// offset order. `open`'s texts stand in for their files, as in
+/// [`resolve`]. `Ok(None)` when no name there resolves, or it names a
+/// module.
+///
+/// Cost: one driver run over the whole package, not narrowed to the open
+/// files: a use may be in any module. On a warm store each unchanged
+/// module is a cache hit; one whose text holds the name reads its whole
+/// `check` entry and is searched ([`hd_driver::ide::Ask::Uses`]).
+pub fn references(
+    session: &Session,
+    project: Project<'_>,
+    open: &[(&str, &str)],
+    file: &str,
+    offset: u32,
+) -> Result<Option<Uses>, String> {
+    let path_of = project.path_of;
+    let out = run(session, project, open, file, offset, Ask::Uses)?;
+    // A module's uses are not tracked: its name answers none.
+    let Some(reference) = out
+        .reference
+        .clone()
+        .filter(|r| r.kind != hd_driver::ide::Kind::Module)
+    else {
+        return Ok(None);
+    };
+    let file_of = |i: usize| {
+        let file = out.files.get(i)?.clone();
+        Some(File {
+            path: path_of(&file),
+            text: Arc::clone(out.texts.get(i)?),
+            file,
+        })
+    };
+    let mut places = Vec::new();
+    let mut last: Option<(usize, File)> = None;
+    for &(i, lo, hi) in out.name_uses.iter().flatten() {
+        let f = match &last {
+            Some((j, f)) if *j == i => f.clone(),
+            _ => {
+                let Some(f) = file_of(i) else { continue };
+                last = Some((i, f.clone()));
+                f
+            }
+        };
+        places.push(Place {
+            file: f,
+            span: (lo, hi),
+            declaration: reference.declaration == Some((i, lo, hi)),
+        });
+    }
+    Ok(Some(Uses {
+        places,
+        counters: out.counters.clone(),
+    }))
+}
+
+/// Where a name is used, with the run's counters.
+#[derive(Clone, Debug)]
+pub struct Uses {
+    pub places: Vec<Place>,
+    pub counters: Counters,
+}
+
+/// One place a name is used, or declared.
+#[derive(Clone, Debug)]
+pub struct Place {
+    pub file: File,
+    /// The name's byte span in the file.
+    pub span: (u32, u32),
+    /// Whether it is the declaration's name.
+    pub declaration: bool,
 }
 
 /// The name a completion analyzes where none is written yet.
@@ -189,7 +264,7 @@ fn run(
     open: &[(&str, &str)],
     file: &str,
     offset: u32,
-    completion: bool,
+    ask: Ask,
 ) -> Result<hd_driver::Output, String> {
     let Project {
         host,
@@ -219,7 +294,10 @@ fn run(
         ..host
     };
     packages.reuse = Some(&session.reuse);
-    packages.check_roots = Some(open.iter().map(|(f, _)| (*f).to_owned()).collect());
+    // A use may be in any module; the rest narrow the check to the open
+    // files.
+    packages.check_roots =
+        (ask != Ask::Uses).then(|| open.iter().map(|(f, _)| (*f).to_owned()).collect());
     // The queried module keeps its whole entry; the rest need none.
     packages.check_output = CheckOutput::Diagnostics;
     // Entry rows serve the manifest's diagnostics, which a request shows
@@ -228,7 +306,7 @@ fn run(
     packages.query = Some(Query {
         file: file.to_owned(),
         offset,
-        completion,
+        ask,
     });
     // A REPL input is analyzed as the REPL builds it, which gives it the
     // session's earlier inputs' names; the query stops the run at its

@@ -1,5 +1,6 @@
 //! What a name at a source offset refers to, for an editor's hover and
-//! go-to-definition (`hd_lsp`, issue #3265). The run answers it while it
+//! go-to-definition, and where else it is named, for find-references
+//! (`hd_lsp`, issue #3265). The run answers it while it
 //! still holds its interners ([`Packages::query`]): the queried module's
 //! checked bodies name the local, item, method or field each expression
 //! reads, and its scope names what a type or `use` path does. Nothing is
@@ -23,11 +24,22 @@ use crate::{Run, body_index};
 pub struct Query {
     pub file: String,
     pub offset: u32,
-    /// Ask for the names that may be written at the offset
-    /// ([`crate::Output::completion`]) instead of what the name there
-    /// refers to. The queried module is checked again, with the
-    /// receiver of a `.` before the offset probed.
-    pub completion: bool,
+    pub ask: Ask,
+}
+
+/// What a [`Query`] asks about its offset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// What the name there refers to ([`crate::Output::reference`]).
+    Refers,
+    /// The names that may be written there ([`crate::Output::completion`]).
+    /// The queried module is checked again, with the receiver of a `.`
+    /// before the offset probed.
+    Complete,
+    /// What the name there refers to, and every place the root package
+    /// names it ([`crate::Output::name_uses`]). Each root module whose
+    /// text holds the name as a word reads its whole `check` entry.
+    Uses,
 }
 
 /// A name a completion offers.
@@ -82,7 +94,17 @@ pub struct Reference {
     pub declaration: Option<(usize, u32, u32)>,
 }
 
+/// Whether `text` holds `name` as a whole word, not inside a longer
+/// identifier. Cost: one substring search of the text.
+fn holds_word(text: &str, name: &str) -> bool {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    text.match_indices(name).any(|(at, _)| {
+        !word(text[..at].chars().next_back()) && !word(text[at + name.len()..].chars().next())
+    })
+}
+
 /// What one place in the queried module names, before it is shown.
+#[derive(Clone)]
 struct Hit {
     kind: Kind,
     ty: Option<Ty>,
@@ -96,7 +118,7 @@ impl Run<'_> {
     /// Whether module `m` is checked again for a completion query, with
     /// its facts kept: the queried module, when the query is one.
     pub(crate) fn probing(&self, m: usize) -> bool {
-        self.query.as_ref().is_some_and(|q| q.completion) && self.queried(m)
+        self.query.as_ref().is_some_and(|q| q.ask == Ask::Complete) && self.queried(m)
     }
 
     /// The receiver node the checker probes in module `m`, for a
@@ -159,7 +181,7 @@ impl Run<'_> {
     /// offset. Cost: the queried module's check with its facts kept, as
     /// the driver runs it on a miss, then one pass over the candidates.
     pub(crate) fn completion(&self) -> Option<Vec<Candidate>> {
-        let q = self.query.as_ref().filter(|q| q.completion)?;
+        let q = self.query.as_ref().filter(|q| q.ask == Ask::Complete)?;
         let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
         let names = self.names();
         let mut out: Vec<Candidate> = match self.context(m)? {
@@ -410,23 +432,7 @@ impl Run<'_> {
     /// or one resolution of its scope when no body reads the name; nothing
     /// for a run with no query.
     pub(crate) fn reference(&self) -> Option<Reference> {
-        let q = self.query.as_ref().filter(|q| !q.completion)?;
-        let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
-        let src = self.src(m);
-        let tokens = &src.parse.tokens;
-        // The identifier the offset is in, or just after.
-        let t = tokens
-            .start
-            .partition_point(|&s| s <= q.offset)
-            .checked_sub(1)?;
-        let t = [t, t.wrapping_sub(1)].into_iter().find(|&t| {
-            tokens.kind.get(t) == Some(&TokenKind::Ident) && q.offset <= tokens.end[t]
-        })?;
-        let (lo, hi) = (tokens.start[t], tokens.end[t]);
-        let name = src.text.get(lo as usize..hi as usize)?.to_owned();
-        let hit = self
-            .reference_in_bodies(m, (lo, hi), &name)
-            .or_else(|| self.reference_in_scope(m, &name))?;
+        let (_, name, (lo, hi), hit) = self.target()?;
         let names = self.names();
         let item = hit
             .def
@@ -442,11 +448,204 @@ impl Run<'_> {
         })
     }
 
-    /// The name at `(lo, hi)` as module `m`'s checked bodies read it: the
-    /// innermost instruction over it that names a local, item, method or
-    /// field, or the binding that declares a local there.
-    fn reference_in_bodies(&self, m: usize, (lo, hi): (u32, u32), name: &str) -> Option<Hit> {
-        let entry = self.check[m].get()?.as_ref()?.entry.clone()?;
+    /// The queried module, the identifier at the query's offset (the one
+    /// it is in, or just after) with its span, and what it refers to.
+    fn target(&self) -> Option<(usize, String, (u32, u32), Hit)> {
+        let q = self.query.as_ref().filter(|q| q.ask != Ask::Complete)?;
+        let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
+        let (name, (lo, hi)) = self.name_at(m, q.offset)?;
+        let hit = self
+            .hits_in_bodies(m, &[(lo, hi)], &name)
+            .pop()
+            .flatten()
+            .or_else(|| {
+                // A declaration's own name, for a uses query: what it
+                // declares.
+                (q.ask == Ask::Uses)
+                    .then(|| self.declared_here(m, (lo, hi), &name))
+                    .flatten()
+            })
+            .or_else(|| self.reference_in_scope(m, &name))?;
+        Some((m, name, (lo, hi), hit))
+    }
+
+    /// The item, member or field whose declared name is at `(lo, hi)` of
+    /// module `m`. Cost: one lowering of the module (its scope's), then
+    /// one [`Self::declared_at`] per item anchored in the top-level
+    /// declaration that holds the span, and per field of it so named.
+    fn declared_here(&self, m: usize, (lo, hi): (u32, u32), name: &str) -> Option<Hit> {
+        let lowered = self.lower_module(m, &mut hd_diag::DiagBuf::default())?;
+        let src = self.src(m);
+        let top = src
+            .parse
+            .tree
+            .root()
+            .children()
+            .map(|n| src.span(n))
+            .find(|s| s.lo <= lo && hi <= s.hi)?;
+        let file = self.table.modules[m].file.idx();
+        let names = self.names();
+        let is_named =
+            |d: DefId| d != DefId::NONE && names.display_name(d).rsplit('.').next() == Some(name);
+        // A field's declared name is followed by its `:`.
+        let tokens = &src.parse.tokens;
+        let t = tokens.start.partition_point(|&s| s < lo);
+        let labelled = tokens.kind.get(t + 1) == Some(&TokenKind::Colon);
+        let mut tried = hd_base::HashSet::default();
+        for &(def, slot, anchor) in &lowered.anchors {
+            if slot != 0 || !tried.insert(def) {
+                continue;
+            }
+            let Some(at) = hd_resolve::anchor::resolve(&src, &anchor) else {
+                continue;
+            };
+            if at.lo < top.lo || at.lo >= top.hi {
+                continue;
+            }
+            let field = names.member(def, PathKind::Member, name);
+            let candidates = [(def, false), (field, true)];
+            for (d, is_field) in candidates.into_iter().filter(|&(_, f)| !f || labelled) {
+                if is_named(d) && self.declared_at(d) == Some((file, lo, hi)) {
+                    return Some(Hit {
+                        kind: if is_field {
+                            Kind::Field
+                        } else if self.is_member(d) {
+                            Kind::Method
+                        } else {
+                            Kind::Item
+                        },
+                        ty: None,
+                        def: Some(d),
+                        declaration: Some((file, lo, hi)),
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    /// The identifier of module `m` that `offset` is in, or just after, and
+    /// its span.
+    fn name_at(&self, m: usize, offset: u32) -> Option<(String, (u32, u32))> {
+        let src = self.src(m);
+        let tokens = &src.parse.tokens;
+        let t = tokens
+            .start
+            .partition_point(|&s| s <= offset)
+            .checked_sub(1)?;
+        let t = [t, t.wrapping_sub(1)]
+            .into_iter()
+            .find(|&t| tokens.kind.get(t) == Some(&TokenKind::Ident) && offset <= tokens.end[t])?;
+        let (lo, hi) = (tokens.start[t], tokens.end[t]);
+        Some((src.text.get(lo as usize..hi as usize)?.to_owned(), (lo, hi)))
+    }
+
+    /// For a uses query, the name at its offset. Cost: one search of the
+    /// queried module, once per run.
+    fn uses_name(&self) -> Option<&str> {
+        self.uses_name
+            .get_or_init(|| {
+                let q = self.query.as_ref().filter(|q| q.ask == Ask::Uses)?;
+                let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
+                Some(self.name_at(m, q.offset)?.0)
+            })
+            .as_deref()
+    }
+
+    /// Whether module `m` reads its whole `check` entry, not the compact
+    /// row a warm check takes: the queried module, and for a uses query
+    /// each root module whose text holds the name as a word, which may
+    /// name it.
+    pub(crate) fn reads_entry(&self, m: usize) -> bool {
+        self.queried(m)
+            || (self.table.modules[m].package == 0
+                && self
+                    .uses_name()
+                    .is_some_and(|name| holds_word(&self.texts[m], name)))
+    }
+
+    /// Every place the root package names what the query's name refers
+    /// to, its declaration among them: an output file index and a byte
+    /// span each, in file and offset order. A local's uses are in its
+    /// module; an item's, method's or field's in each root module whose
+    /// text holds the name as a word.
+    ///
+    /// Cost: per such module, one pass over its identifiers to find the
+    /// name's, one decode of its bodies and a pass over their
+    /// instructions, each binary-searching the name's spans it covers.
+    pub(crate) fn uses(&self) -> Option<Vec<(usize, u32, u32)>> {
+        self.query.as_ref().filter(|q| q.ask == Ask::Uses)?;
+        let (m, name, _, target) = self.target()?;
+        let mut out = Vec::new();
+        let modules: Vec<usize> = if target.kind == Kind::Local {
+            vec![m]
+        } else {
+            (0..self.table.modules.len())
+                .filter(|&mi| mi == m || self.reads_entry(mi))
+                .collect()
+        };
+        for mi in modules {
+            let src = self.src(mi);
+            let tokens = &src.parse.tokens;
+            let spans: Vec<(u32, u32)> = (0..tokens.kind.len())
+                .filter(|&t| {
+                    tokens.kind[t] == TokenKind::Ident
+                        && src
+                            .text
+                            .get(tokens.start[t] as usize..tokens.end[t] as usize)
+                            == Some(name.as_str())
+                })
+                .map(|t| (tokens.start[t], tokens.end[t]))
+                .collect();
+            if spans.is_empty() {
+                continue;
+            }
+            let file = self.table.modules[mi].file.idx();
+            let hits = self.hits_in_bodies(mi, &spans, &name);
+            // A name no body reads, as in a type or a `use` path, is what
+            // the module's scope binds it to.
+            let mut scope = None;
+            for (span, hit) in spans.iter().zip(hits) {
+                let same = match hit {
+                    Some(hit) if target.kind == Kind::Local => {
+                        hit.kind == Kind::Local && hit.declaration == target.declaration
+                    }
+                    Some(hit) => hit.def.is_some() && hit.def == target.def,
+                    None if target.kind == Kind::Local => false,
+                    None => scope
+                        .get_or_insert_with(|| self.reference_in_scope(mi, &name))
+                        .as_ref()
+                        .is_some_and(|h: &Hit| h.def.is_some() && h.def == target.def),
+                };
+                if same {
+                    out.push((file, span.0, span.1));
+                }
+            }
+        }
+        let declaration = target.declaration.or_else(|| self.declared_at(target.def?));
+        if let Some(d) = declaration
+            && d.2 > d.1
+            && !out.contains(&d)
+        {
+            out.push(d);
+        }
+        out.sort_stable();
+        Some(out)
+    }
+
+    /// Each of the name's `spans` in module `m` (sorted, disjoint) as the
+    /// module's checked bodies read it: the innermost instruction over it
+    /// that names a local, item, method or field, or the binding that
+    /// declares a local there; `None` where no body reads it.
+    fn hits_in_bodies(&self, m: usize, spans: &[(u32, u32)], name: &str) -> Vec<Option<Hit>> {
+        let mut best: Vec<Option<(u32, Hit)>> = vec![None; spans.len()];
+        let Some(entry) = self.check[m]
+            .get()
+            .and_then(|c| c.as_ref())
+            .and_then(|c| c.entry.clone())
+        else {
+            return vec![None; spans.len()];
+        };
         let src = self.src(m);
         let names = self.names();
         let span_of = |node: NodeIdx| {
@@ -455,16 +654,24 @@ impl Run<'_> {
                 (s.lo, s.hi)
             })
         };
-        let covers = |(a, b): (u32, u32)| a <= lo && hi <= b;
-        // The innermost: the narrowest node over the name.
-        let mut best: Option<(u32, Hit)> = None;
-        let mut offer = |width: u32, hit: Hit| {
-            if best.as_ref().is_none_or(|(w, _)| width < *w) {
-                best = Some((width, hit));
+        // The spans a node `(a, b)` covers, by index.
+        let covered = |(a, b): (u32, u32)| {
+            let first = spans.partition_point(|&(lo, _)| lo < a);
+            (first..spans.len())
+                .take_while(move |&i| spans[i].0 < b)
+                .filter(move |&i| spans[i].1 <= b)
+        };
+        // The innermost: the narrowest node over each span.
+        let mut offer = |i: usize, width: u32, hit: &Hit| {
+            if best[i].as_ref().is_none_or(|(w, _)| width < *w) {
+                best[i] = Some((width, hit.clone()));
             }
         };
         let last = |d: DefId| names.display_name(d).rsplit('.').next() == Some(name);
-        for (_, at) in body_index(&entry)? {
+        let Some(index) = body_index(&entry) else {
+            return vec![None; spans.len()];
+        };
+        for (_, at) in index {
             let Some(body) =
                 hd_tir::wire::read_body(&entry[at], &self.pool, &self.paths, &self.syms)
             else {
@@ -486,19 +693,22 @@ impl Run<'_> {
                 declaration: Some((m, decl.0, decl.1)),
             };
             for l in 0..body.local_syn.len() {
-                if let Some(decl) = local(l).filter(|&d| covers(d)) {
-                    offer(decl.1 - decl.0, local_hit(l, decl));
+                if let Some(decl) = local(l) {
+                    let hit = local_hit(l, decl);
+                    for k in covered(decl) {
+                        offer(k, decl.1 - decl.0, &hit);
+                    }
                 }
             }
             for i in 0..body.len() {
-                let Some(node) = body
-                    .syn
-                    .get(i)
-                    .and_then(|&n| span_of(n))
-                    .filter(|&s| covers(s))
-                else {
+                let Some(node) = body.syn.get(i).and_then(|&n| span_of(n)) else {
                     continue;
                 };
+                let mut over = covered(node).peekable();
+                if over.peek().is_none() {
+                    continue;
+                }
+                let over: Vec<usize> = over.collect();
                 let width = node.1 - node.0;
                 let item = |def: DefId, ty: Option<Ty>| Hit {
                     kind: if self.is_member(def) {
@@ -517,14 +727,45 @@ impl Run<'_> {
                         None => continue,
                     };
                     if last(def) {
-                        offer(width, item(def, None));
+                        let hit = item(def, None);
+                        for &k in &over {
+                            offer(k, width, &hit);
+                        }
                     }
                     continue;
                 }
                 let ty = body.ty.get(i).copied();
+                // A field's label in a struct literal: `x` of `P { x: 1 }`.
+                if matches!(
+                    body.tags[i],
+                    hd_tir::Tag::NewStruct | hd_tir::Tag::CopyStruct
+                ) {
+                    let field = ty
+                        .and_then(|t| self.pool.types().adt(t))
+                        .map(|(d, _)| names.member(d, PathKind::Member, name))
+                        .filter(|&d| d != DefId::NONE);
+                    if let Some(def) = field {
+                        let hit = Hit {
+                            kind: Kind::Field,
+                            ty: None,
+                            def: Some(def),
+                            declaration: None,
+                        };
+                        let tokens = &src.parse.tokens;
+                        for &k in &over {
+                            let t = tokens.start.partition_point(|&s| s < spans[k].0);
+                            if tokens.kind.get(t + 1) == Some(&TokenKind::Colon) {
+                                offer(k, width, &hit);
+                            }
+                        }
+                    }
+                }
                 if let Some(d) = body.global_read(i) {
                     if last(d) {
-                        offer(width, item(d, ty));
+                        let hit = item(d, ty);
+                        for &k in &over {
+                            offer(k, width, &hit);
+                        }
                     }
                     continue;
                 }
@@ -532,7 +773,10 @@ impl Run<'_> {
                     if let Some(&d) = body.record(body.data[i][1]).first()
                         && last(DefId::from_raw(d))
                     {
-                        offer(width, item(DefId::from_raw(d), ty));
+                        let hit = item(DefId::from_raw(d), ty);
+                        for &k in &over {
+                            offer(k, width, &hit);
+                        }
                     }
                     continue;
                 }
@@ -548,14 +792,14 @@ impl Run<'_> {
                 // The name is the place's root local, which starts the
                 // expression, or its last field, which ends it.
                 if let PlaceRoot::Local(l) = place.root
-                    && node.0 == lo
+                    && let Some(&k) = over.iter().find(|&&k| spans[k].0 == node.0)
                     && let Some(decl) = local(l.idx())
                 {
-                    offer(width, local_hit(l.idx(), decl));
+                    offer(k, width, &local_hit(l.idx(), decl));
                     continue;
                 }
                 if let Some(Proj::Field(_)) = place.proj.last()
-                    && node.1 == hi
+                    && let Some(&k) = over.iter().find(|&&k| spans[k].1 == node.1)
                 {
                     // A `Ref` yields a reference to the field.
                     let ty = match (body.tags[i], ty.map(|t| self.pool.types().get(t))) {
@@ -569,8 +813,9 @@ impl Run<'_> {
                         (d != DefId::NONE).then_some(d)
                     });
                     offer(
+                        k,
                         width,
-                        Hit {
+                        &Hit {
                             kind: Kind::Field,
                             ty,
                             def,
@@ -580,7 +825,7 @@ impl Run<'_> {
                 }
             }
         }
-        best.map(|(_, hit)| hit)
+        best.into_iter().map(|b| b.map(|(_, hit)| hit)).collect()
     }
 
     /// The type that declares the field a one-step place projects: its

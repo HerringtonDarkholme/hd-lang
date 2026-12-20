@@ -1,0 +1,4 @@
+use pkg.shapes.{area}
+
+pub fn quad() -> i64:
+    area(2) * area(3)
