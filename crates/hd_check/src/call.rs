@@ -2336,9 +2336,9 @@ impl Ck<'_, '_> {
     /// a temporary. The place's binding counts as changed.
     fn fn_mut_callee(&mut self, f: Ref, n: NodeRef<'_>) {
         if self.is_fresh(f) || self.place_writable_quiet(f) {
+            self.edge(crate::binding_effects::Edge::Callee(f));
             if let Some(l) = self.place_root_local(f) {
                 self.note_capture_write_of(l);
-                self.spec.changed_locals_mut().push(l);
             }
             return;
         }

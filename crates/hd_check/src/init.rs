@@ -22,8 +22,6 @@ use hd_types::{RowData, RowId, Ty};
 
 use crate::body::{BodyCx, Ck, ExpectPosition, RowFrame, is_out_of_fuel, new_ck, too_complex};
 
-type Set = hd_base::HashSet<hd_base::LocalId>;
-
 /// A top-level `let`'s pattern, annotation, value and `else` clause.
 type LetParts<'t> = (
     NodeRef<'t>,
@@ -123,16 +121,6 @@ pub fn earlier_binding_clashes(
         );
         diags.error(code, hd_resolve::head_name_span(&cx.src, h), &msg);
     }
-}
-
-/// What a condition leaves on its two paths: the `:=` bindings that may
-/// be uninitialized after it is true, and after it is false
-/// (`names.definite.path`, `names.definite.merge`).
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct CondFlow {
-    pub node: NodeIdx,
-    pub on_true: hd_base::HashSet<hd_base::LocalId>,
-    pub on_false: hd_base::HashSet<hd_base::LocalId>,
 }
 
 /// What one body or top-level statement reaches directly.
@@ -826,56 +814,6 @@ impl Ck<'_, '_> {
         self.b.emit(Tag::Store, word, v.0, Ty::VOID, at);
     }
 
-    /// The bindings that may be uninitialized after `cond` is true and
-    /// after it is false; one state for both when `cond` is not a
-    /// short-circuit chain.
-    pub(crate) fn take_cond_flow(&mut self, cond: NodeRef<'_>) -> (Set, Set) {
-        match self.spec.cond_flow_mut().take() {
-            Some(f) if f.node == cond.index() => (f.on_true, f.on_false),
-            _ => (self.spec.uninit.clone(), self.spec.uninit.clone()),
-        }
-    }
-
-    /// `l && r` and `l || r`: `r` runs only on the path where `l` is
-    /// true (`&&`) or false (`||`), so the bindings `r` declares in the
-    /// enclosing scope are skipped on the other path
-    /// (`names.definite.skipped`).
-    pub(crate) fn short_circuit(
-        &mut self,
-        n: NodeRef<'_>,
-        (l, r): (NodeRef<'_>, NodeRef<'_>),
-        and: bool,
-        check_rhs: impl FnOnce(&mut Self) -> StageResult<()>,
-    ) -> StageResult<()> {
-        let (lt, lf) = self.take_cond_flow(l);
-        self.spec
-            .uninit_mut()
-            .replace(if and { lt.clone() } else { lf.clone() });
-        let (mark, depth) = (self.spec.bound.len(), self.scopes.len());
-        check_rhs(self)?;
-        let (rt, rf) = self.take_cond_flow(r);
-        let skipped: Set = self.spec.bound[mark..]
-            .iter()
-            .filter(|(_, d)| d + 1 == depth)
-            .map(|(l, _)| *l)
-            .collect();
-        let union = |sets: [&Set; 3]| sets.into_iter().flatten().copied().collect::<Set>();
-        let (on_true, on_false) = if and {
-            (rt, union([&lf, &skipped, &rf]))
-        } else {
-            (union([&lt, &skipped, &rt]), rf)
-        };
-        self.spec
-            .uninit_mut()
-            .replace(on_true.union(&on_false).copied().collect());
-        self.spec.cond_flow_mut().set(Some(CondFlow {
-            node: n.index(),
-            on_true,
-            on_false,
-        }));
-        Ok(())
-    }
-
     /// The names a top-level statement binds: those of its pattern.
     fn binding_names(&self, s: NodeRef<'_>) -> Vec<Symbol> {
         let first = s.undecorated().next();
@@ -1058,7 +996,7 @@ impl Ck<'_, '_> {
                     stmt: self.init_stmt,
                     at: self.cx.src.span(s).lo,
                     short: s.kind() == SyntaxKind::ExprStmt,
-                    mutable: self.spec.mut_locals.contains(l),
+                    mutable: self.declared_mut(l),
                 },
             );
             if ty_node.is_none() {

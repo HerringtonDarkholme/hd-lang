@@ -876,21 +876,15 @@ pub(crate) fn new_ck<'a, 'c>(
             recursive_returns: vec![],
             using_locals: LocalSet::default(),
             named_fns: hd_base::HashMap::default(),
-            mut_locals: LocalSet::default(),
-            changed_locals: Vec::new(),
+            edges: Vec::new(),
             mut_params: Vec::new(),
-            ref_taken: LocalSet::default(),
-            mut_bindings: Vec::new(),
             deferred: Vec::new(),
             region_uses: Vec::new(),
             marker_uses: Vec::new(),
             fell_back: HashSet::default(),
             written_targs: HashMap::default(),
             local_forms: HashMap::default(),
-            uninit: hd_base::HashSet::default(),
-            bound: Vec::new(),
             stmt_binding: None,
-            cond_flow: None,
             lit_nodes: Vec::new(),
             overflow_lits: Vec::new(),
             neg_nodes: Vec::new(),
@@ -2079,9 +2073,7 @@ impl Ck<'_, '_> {
 
     /// Unread suspensions are errors even for underscore-prefixed names.
     /// Tooling may request neutral binding/read facts; advice lives outside checking.
-    fn finish_bindings(&mut self) -> StageResult<()> {
-        let mut mutability = self.spec.mut_bindings_mut().take();
-        mutability.sort_stable_by(|a, b| a.0.raw().cmp(&b.0.raw()));
+    fn finish_bindings(&mut self, addressed: &LocalSet) -> StageResult<()> {
         for (l, named) in self.spec.user_locals_mut().take() {
             let body = self.b.body_mut();
             let (item, flags, name, at) = (
@@ -2111,13 +2103,13 @@ impl Ck<'_, '_> {
             if self.cx.source_facts.is_some() {
                 let unbound_disposable =
                     !self.spec.using_locals.contains(l) && self.implements_disposal_protocol(lt)?;
-                let mutability = mutability
-                    .binary_search_by_key(&l.raw(), |(local, ..)| local.raw())
-                    .ok()
-                    .map(|i| {
-                        let (_, pattern, kind) = mutability[i];
-                        self.binding_mutability(l, pattern, kind)
-                    });
+                let mutability = (flags & crate::binding_effects::WRITTEN != 0).then(|| {
+                    crate::comparison::Mutability {
+                        primitive: flags & crate::binding_effects::PRIMITIVE != 0,
+                        pattern: named,
+                        address_taken: addressed.contains(l),
+                    }
+                });
                 self.spec
                     .tool_facts_mut()
                     .bindings
@@ -2409,13 +2401,8 @@ impl Ck<'_, '_> {
             self.err(Code::BindingNotYetVisible, n, &msg);
             return false;
         }
-        // `names.definite.reject`: reported once per binding.
-        if self.spec.uninit_mut().remove(&l) {
-            self.err(
-                Code::PossiblyUninitializedBinding,
-                n,
-                "this binding may not have been initialized on every path to here",
-            );
+        if self.b.body().local_flags[l.idx()] & local_flags::SHORT != 0 {
+            self.edge(crate::binding_effects::Edge::Read(l, n.index()));
         }
         let mut captured = false;
         for s in &self.subs {
@@ -6849,7 +6836,11 @@ impl Ck<'_, '_> {
         // Queries over completed TIR are not reads by the enclosing body:
         // the instruction's lexical result scope already recorded them.
         let _result_scope = crate::results::finish_scope(self.cx);
-        self.finish_bindings()?;
+        let (changed, addressed) = self.binding_effects();
+        self.finish_bindings(&addressed)?;
+        for flags in &mut self.b.body_mut().local_flags {
+            *flags &= !crate::binding_effects::TRANSIENT;
+        }
         if self.module_init.is_none() {
             let item = self.b.body_mut().item;
             let facts = self.spec.take_facts();
@@ -7171,7 +7162,6 @@ impl Ck<'_, '_> {
         // local-reference capture keeps its loan rather than another owner.
         // `Move` needs the liveness pass and is not chosen yet.
         let modes: Vec<hd_tir::ir::CaptureMode> = {
-            let changed = self.spec.changed_locals_mut().take();
             // A crossing closure takes each capture as it is: copied, or
             // moved when it is not `Copy` (`fn.crossing.mode.copy`,
             // `fn.crossing.mode.move`).
@@ -7210,7 +7200,7 @@ impl Ck<'_, '_> {
                             hd_tir::ir::CaptureMode::Move
                         }
                     } else if f & (local_flags::CAPTURED_ASSIGNED | local_flags::MUTATED) != 0
-                        || changed.contains(&l)
+                        || changed.contains(l)
                     {
                         hd_tir::ir::CaptureMode::Shared
                     } else if owns_noncopyable {

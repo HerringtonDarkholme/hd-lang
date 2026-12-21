@@ -11,7 +11,7 @@
 //!   inverse;
 //! - `locals`: a [`LocalSet`], a column of locals with a membership index,
 //!   which is only pushed;
-//! - `set` and `map`: an insert or a remove logs the key, or the old value;
+//! - `set` and `map`: an insert logs the key or the old value;
 //! - `cell`: a value whose old value is logged when it is set;
 //! - `marked`: a part with its own exact rollback to a mark, whose marks
 //!   [`Speculative::open`] records.
@@ -28,9 +28,7 @@ use hd_tir::ir::Ref;
 use hd_types::solver::ParamEnv;
 use hd_types::{RowId, Ty};
 
-use crate::body::{
-    FailedBoundKey, GuardView, LetMutKind, LocalSet, MatchGuard, NodeRefIdx, RegionUse,
-};
+use crate::body::{FailedBoundKey, GuardView, LocalSet, MatchGuard, NodeRefIdx, RegionUse};
 
 /// The inverse of a change to a column.
 pub(crate) enum VecUndo<T> {
@@ -45,14 +43,7 @@ pub(crate) enum VecUndo<T> {
 }
 
 /// The inverse of a change to a set.
-pub(crate) enum SetUndo<K> {
-    /// This key was inserted.
-    Insert(K),
-    /// This key was removed.
-    Remove(K),
-    /// The set was replaced; this was it.
-    Replace(HashSet<K>),
-}
+pub(crate) struct SetUndo<K>(K);
 
 /// The inverse of a change to a map: what the key held.
 pub(crate) struct MapUndo<K, V>(K, Option<V>);
@@ -249,25 +240,9 @@ impl<K: Clone + Eq + std::hash::Hash> Logged<'_, HashSet<K>, SetUndo<K>> {
     pub(crate) fn insert(&mut self, k: K) -> bool {
         let new = self.v.insert(k.clone());
         if new {
-            self.note(|_| SetUndo::Insert(k));
+            self.note(|_| SetUndo(k));
         }
         new
-    }
-
-    pub(crate) fn remove(&mut self, k: &K) -> bool {
-        let was = self.v.remove(k);
-        if was {
-            self.note(|_| SetUndo::Remove(k.clone()));
-        }
-        was
-    }
-
-    /// Replaces the set and returns the old one.
-    pub(crate) fn replace(&mut self, new: HashSet<K>) -> HashSet<K> {
-        if self.logging() {
-            self.note(|v| SetUndo::Replace(v.clone()));
-        }
-        std::mem::replace(self.v, new)
     }
 }
 
@@ -352,15 +327,7 @@ impl Reverse<LocalSet> for VecUndo<LocalId> {
 
 impl<K: Eq + std::hash::Hash> Reverse<HashSet<K>> for SetUndo<K> {
     fn reverse(self, on: &mut HashSet<K>) {
-        match self {
-            Self::Insert(k) => {
-                on.remove(&k);
-            }
-            Self::Remove(k) => {
-                on.insert(k);
-            }
-            Self::Replace(s) => *on = s,
-        }
+        on.remove(&self.0);
     }
 }
 
@@ -495,13 +462,11 @@ speculative! {
         strict_rets / strict_rets_mut: Ty,
         opaque_rets / opaque_rets_mut: (Ty, Ty, Ty),
         recursive_returns / recursive_returns_mut: Ty,
-        changed_locals / changed_locals_mut: LocalId,
+        edges / edges_mut: crate::binding_effects::Edge,
         mut_params / mut_params_mut: (LocalId, NodeIdx),
-        mut_bindings / mut_bindings_mut: (LocalId, NodeIdx, Option<LetMutKind>),
         deferred / deferred_mut: crate::body::Deferred,
         region_uses / region_uses_mut: RegionUse,
         marker_uses / marker_uses_mut: (RegionUse, String),
-        bound / bound_mut: (LocalId, usize),
         lit_nodes / lit_nodes_mut: (Ref, NodeIdx, bool),
         overflow_lits / overflow_lits_mut: Ref,
         neg_nodes / neg_nodes_mut: (Ty, NodeIdx),
@@ -517,12 +482,9 @@ speculative! {
     }
     locals {
         using_locals / using_locals_mut,
-        mut_locals / mut_locals_mut,
-        ref_taken / ref_taken_mut,
     }
     set {
         fell_back / fell_back_mut: u32,
-        uninit / uninit_mut: LocalId,
         ref_captured / ref_captured_mut: LocalId,
         scoped_closures / scoped_closures_mut: NodeIdx,
         bound_escapes / bound_escapes_mut: u32,
@@ -550,7 +512,6 @@ speculative! {
         annotation_payload / annotation_payload_mut: Option<NodeIdx>,
         initializer_type / initializer_type_mut: Option<NodeIdx>,
         stmt_binding / stmt_binding_mut: Option<NodeIdx>,
-        cond_flow / cond_flow_mut: Option<crate::init::CondFlow>,
         place_root / place_root_mut: Option<(NodeIdx, (Ref, Ty))>,
         read_poison_name / read_poison_name_mut: bool,
         next_gen / next_gen_mut: u16,

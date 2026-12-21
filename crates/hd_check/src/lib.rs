@@ -6,6 +6,7 @@
 //! interfaces and writes TIR; nothing downstream reads syntax.
 
 mod access;
+mod binding_effects;
 pub mod body;
 mod call;
 mod callable;

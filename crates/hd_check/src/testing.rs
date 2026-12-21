@@ -698,6 +698,8 @@ pub fn origin_metadata_sizes() -> (usize, usize) {
     )
 }
 
+pub use crate::binding_effects::nested_skips_share_the_unchanged_prefix;
+
 // Keep queue visits separate from declaration scans. In particular an
 // inferred parameter creates a queue entry without revisiting its signature.
 thread_local! {

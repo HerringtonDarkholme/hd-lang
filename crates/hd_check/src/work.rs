@@ -361,8 +361,8 @@ thread_local! {
     static LOCAL_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
-/// Count the local-set work `run` does on this thread (`crate::body::LocalSet`):
-/// one per membership question or add, and one per entry a checkpoint drops.
+/// Count local-set work, flow bitmap operations and declaration flag queries.
+/// Count each visited bitmap node, split, membership query, flag lookup, add or checkpoint drop.
 pub fn count_local_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
     hd_base::work::count(&LOCAL_PROBES, run)
 }
