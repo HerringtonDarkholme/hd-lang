@@ -1296,7 +1296,7 @@ they give:
 
 ### 8.4 Definite Initialization
 
-**Locals: during checking, not over TIR.** A `:=` binding can sit inside
+**Locals: one pass after overload selection.** A `:=` binding can sit inside
 an expression and binds into the enclosing scope, so a name can be in
 scope on a path that skipped its initializer
 ([Definite Initialization](../../spec/lang/03-names-and-scopes.md#definite-initialization)).
