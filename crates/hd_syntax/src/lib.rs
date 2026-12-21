@@ -15,7 +15,7 @@ pub use docs::{doc_text, module_doc_text};
 pub use green::*;
 pub use layout::{Layout, LayoutCursor, SuiteKind, TokenOrLayout};
 pub use lexer::{CommentKind, Lexed, LineFlags, TokenBuf, TokenKind, keyword, lex};
-pub use names::{function_names, top_level_names};
+pub use names::{function_names, top_level_names, top_level_names_from_tokens};
 pub use parser::{Parse, UseInsertion, parse, parse_lexed};
 pub use skim::{BodyRange, HeaderKind, HeaderSkeleton, skim, skim_lexed};
 

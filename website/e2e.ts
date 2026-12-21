@@ -387,13 +387,13 @@ try {
       await page.locator('article[data-name="get"]').waitFor();
       assert.ok(await page.locator('article[data-name="get"]').isVisible());
       // Serve the package page with the same site navigation and compiler
-      // as std. Only the middle example needs neither the package nor FsWrite.
+      // as std. The two middle examples need neither the package nor FsWrite.
       const facts = JSON.parse(await readFile(join(root, "site/data/a/b.json"), "utf8"));
       assert.deepEqual(
         facts.examples.map(
           (example: { repl: { capabilities: string[] } }) => example.repl.capabilities,
         ),
-        [[], [], ["FsWrite"]],
+        [[], [], ["Console"], ["FsWrite"]],
       );
       assert.match(facts.examples[1].source, /use std\.cmp\.min\n\nn := 42/);
       const check = await exampleChecker(join(DIST, PLAYGROUND_APP_DIR, "assets"));
@@ -403,7 +403,7 @@ try {
       }
       assert.deepEqual(
         facts.examples.map((example: { linked: boolean }) => example.linked),
-        [false, true, false],
+        [false, true, true, false],
       );
       const html = await readFile(join(root, "site/a/b.html"), "utf8");
       await page.route("**/std/a/b.html", (route) =>
@@ -431,6 +431,22 @@ try {
       assert.equal(await pure.locator("pre code").textContent(), facts.examples[1].source);
       assert.equal(await examples.first().locator(".run-example").count(), 0);
       assert.ok(await examples.first().getByRole("button", { name: "Copy code" }).isVisible());
+      const runButton = examples.nth(2).getByRole("button", { name: "Run in REPL" });
+      const panel = page.locator("#repl-panel");
+      const echo = panel.locator(".repl-echo");
+      assert.deepEqual(facts.examples[2].repl, { capabilities: ["Console"] });
+      assert.match(facts.examples[2].source, /\n\ngreet!\(\)$/);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const previous = attempt ? await echo.elementHandle() : null;
+        await runButton.press("Enter");
+        // Wait for replacement so the first result cannot satisfy the second Run.
+        await previous?.waitForElementState("hidden");
+        await panel.locator(".repl-out", { hasText: "hello from docs" }).waitFor();
+        await panel.locator(".repl-status", { hasText: "REPL ready" }).waitFor();
+        assert.equal(await echo.textContent(), facts.examples[2].source);
+        assert.equal(await echo.locator(".repl-number").getAttribute("data-number"), "repl#1");
+        assert.equal(await panel.locator(".repl-error").count(), 0);
+      }
       assert.equal(await examples.last().locator(".run-example").count(), 0);
       assert.ok(await examples.last().getByRole("button", { name: "Copy code" }).isVisible());
     } finally {

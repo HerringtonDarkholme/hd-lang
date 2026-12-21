@@ -14,6 +14,15 @@
 ## ```
 ##
 ## ```hd
+## use std.console.{Console, println}
+##
+## fn greet!() -> void $ Console:
+##     println("hello from docs")
+##
+## greet!()
+## ```
+##
+## ```hd
 ## use std.fs.write_text
 ## use std.path.Path
 ##
