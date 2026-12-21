@@ -1074,8 +1074,8 @@ mod tests {
     /// a blank line inside a padded run stays empty.
     #[test]
     fn a_repl_input_reuses_the_shown_lines_it_moves_and_pads() {
-        let source = "x := box(0)\n\nread(x)\nfn read(n: *mut i32) -> i32: *n";
-        let input = "use std.cmp.min\nfn read(n: *mut i32) -> i32: *n\nfn example!():\n    x := box(0)\n\n    read(x)\nexample!()";
+        let source = include_str!("data_repl_source.hd").trim_end();
+        let input = include_str!("data_repl_input.hd").trim_end();
         assert_eq!(
             example_input(input, source),
             json!([

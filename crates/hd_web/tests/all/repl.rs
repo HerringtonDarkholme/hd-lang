@@ -44,7 +44,7 @@ fn joined(s: &mut Session, text: &str) -> ReplBuild {
 /// session as a page's Run starts one.
 #[test]
 fn doc_examples_build_as_one_repl_input() {
-    let read = "## ```hd\n## fn read(n: *mut i32) -> i32: *n\n## n := box(0)\n## read(n)\n## ```\npub fn f(): pass\n";
+    let read = include_str!("../../../hd_project/src/doctest_repl_local.hd");
     let task = include_str!("../../../../lib/std/task.hd");
     let mut tests = hd_project::doc_tests("src/lib.hd", read);
     tests.extend(hd_project::doc_tests("src/task.hd", task));

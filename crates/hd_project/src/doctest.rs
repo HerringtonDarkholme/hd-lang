@@ -701,11 +701,10 @@ mod tests {
     /// the top.
     #[test]
     fn a_repl_input_checks_the_example_body_as_one_function() {
-        let text = "## ```hd\n## fn read(n: *mut i32) -> i32: *n\n## n := box(0)\n## read(n)\n## ```\npub fn f(): pass\n";
-        let tests = doc_tests("src/lib.hd", text);
+        let tests = doc_tests("src/lib.hd", include_str!("doctest_repl_local.hd"));
         assert_eq!(
             tests[0].repl_input(),
-            "fn read(n: *mut i32) -> i32: *n\nfn example!():\n    n := box(0)\n    read(n)\nexample!()\n"
+            include_str!("doctest_repl_local_input.hd")
         );
     }
 
@@ -714,20 +713,13 @@ mod tests {
     /// wrapper never takes a name the example declares.
     #[test]
     fn a_repl_input_keeps_top_level_declarations_and_one_statement() {
-        let repl = |text: &str| doc_tests("src/lib.hd", text)[0].repl_input();
+        let tests = doc_tests("src/lib.hd", include_str!("doctest_repl_top.hd"));
         assert_eq!(
-            repl("## ```hd\n## fn twice(x: i32) -> i32: x * 2\n## ```\npub fn f(): pass\n"),
-            "fn twice(x: i32) -> i32: x * 2\n"
-        );
-        assert_eq!(
-            repl("## ```hd\n## fn one() -> i32: 1\n## one()\n## ```\npub fn f(): pass\n"),
-            "fn one() -> i32: 1\none()\n"
-        );
-        assert_eq!(
-            repl(
-                "## ```hd\n## fn example() -> i32: 1\n## x := example()\n## x + 1\n## ```\npub fn f(): pass\n"
-            ),
-            "fn example() -> i32: 1\nfn example_1!():\n    x := example()\n    x + 1\nexample_1!()\n"
+            tests
+                .iter()
+                .map(super::DocTest::repl_input)
+                .collect::<String>(),
+            include_str!("doctest_repl_top_inputs.hd")
         );
     }
 

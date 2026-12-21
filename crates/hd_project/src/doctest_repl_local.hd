@@ -1,0 +1,6 @@
+## ```hd
+## fn read(n: *mut i32) -> i32: *n
+## n := box(0)
+## read(n)
+## ```
+pub fn f(): pass
