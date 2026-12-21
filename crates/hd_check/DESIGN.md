@@ -544,6 +544,25 @@ There is no overloading and no disjunction. One name gives one callee, so
 no step searches alternatives (the Swift lesson). The only choice among
 candidates is section 2.5's instantiation choice.
 
+**One path for every declared callee.** Each call form resolves its callee
+to a `Member`: the declaration, its fresh variables and its owner (a
+module, an impl, or a trait with `Self`, its arguments and its choice).
+`call_member` then runs the steps above for every such form: a function,
+an associated function through its type, an inherent method, and a trait
+member through a bound, a trait value or a path. This follows rustc's
+split, where `confirm_method` instantiates and `check_argument_types`
+checks the arguments of every call. Each form's extras are small hooks
+(`CallForm`). Examples are a test registration's runner, the typed fact
+of a structure handle, dyn availability, and the impl bounds an inherent
+lookup has not proved.
+
+Two call kinds keep their own front. A function value or closure has no
+declaration to instantiate, so it only shares argument checking, as
+rustc's `confirm_builtin_call` does. An operator resolves through its
+trait bound and takes operands already checked, as rustc's
+`check_overloaded_binop` does; it instantiates the trait's `Member` and
+builds its callee as `call_member` does.
+
 ### 2.5 Methods And Operators
 
 **Typed structure facts.** The resolved inherent call `h.fact::[D]()` on

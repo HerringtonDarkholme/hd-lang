@@ -1383,29 +1383,6 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// An inherent method call's row: the method's row under the call's
-    /// type arguments, the implementation's and the method's own, so a
-    /// generic key keeps them (`req.row.entail.generic`).
-    pub(crate) fn inherent_row(
-        &mut self,
-        method: hd_base::DefId,
-        sig: &FnSig,
-        (owner, owner_args): (hd_base::DefId, &[Ty]),
-        vars: &[Ty],
-        n: NodeRef<'_>,
-    ) {
-        let pool = self.pool();
-        let row = self.call_row(method, sig, vars, 0);
-        let row = pool.subst_row(row, &|p| {
-            (p.owner == owner)
-                .then(|| owner_args.get(p.index as usize).copied())
-                .flatten()
-        });
-        let row = self.infer.resolve_row(pool, row);
-        let args = vec![(method, vars.to_vec()), (owner, owner_args.to_vec())];
-        self.callee_row(method, row, args, n);
-    }
-
     /// The row a call of `callee` needs, `row` as its signature shows it
     /// with the call's type arguments `args` (by owner) applied. A written
     /// or solved row is checked here. A private callable's row that is
