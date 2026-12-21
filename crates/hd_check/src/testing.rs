@@ -703,3 +703,5 @@ pub fn origin_metadata_sizes() -> (usize, usize) {
         std::mem::size_of::<crate::body::BoundReport>(),
     )
 }
+
+pub use crate::binding_effects::nested_skips_share_the_unchanged_prefix;

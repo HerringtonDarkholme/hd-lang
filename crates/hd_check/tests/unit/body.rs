@@ -223,3 +223,8 @@ mod proof_answer_tests {
         );
     }
 }
+
+#[test]
+fn nested_skips_share_the_unchanged_prefix() {
+    hd_check::testing::nested_skips_share_the_unchanged_prefix();
+}

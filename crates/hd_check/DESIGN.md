@@ -781,9 +781,8 @@ instantiation choice (section 2.5) and generic key collision checks
 
 No checker state is copied when a speculation opens, so opening one
 costs the same in any body. The log is written only while one is open
-and emptied when none is. Replacing the possibly-uninitialized set
-inside one logs the old set, whose size the `if` that replaces it
-already pays.
+and emptied when none is. A trial appends source edges alongside
+TIR. Rollback drops these edges without constructing any flow sets.
 
 Two debug checks keep the contract:
 - Every other field of the checker is named in `restored.rs`, and a
@@ -1288,11 +1287,18 @@ they give:
 an expression and binds into the enclosing scope, so a name can be in
 scope on a path that skipped its initializer
 ([Definite Initialization](../../spec/lang/03-names-and-scopes.md#definite-initialization)).
-hd's control flow is structured, so the checker computes definite
-assignment while it checks, syntax-directed as Java's rules are. It keeps
-the set of `:=` bindings a path may have skipped (`uninit`), and for a
-`bool` condition what it leaves on its true and false paths
-(`init::CondFlow`):
+Like rustc's MIR initialization analysis, the checker runs on the typed
+body after overload selection. It visits committed TIR branch records in
+source order using a side table for reads, branch boundaries and syntax
+that lowering erases. A persistent bitmap of possibly skipped locals
+shares unchanged paths. Splitting copies a root. A skipped right operand
+adds its local range, including inner locals that cannot be read outside
+their own scope. A merge shares identical subtrees.
+
+Declared mutability remains a permission on the TIR local during typing.
+The post-pass finds the local roots of chosen FnMut callees and mutable
+references for capture modes and tooling. The checker clears its private
+declaration bits before publishing the body.
 
 - `a && b`: `b` starts from `a`'s true path; `||` is the mirror, and `!`
   swaps the two.
@@ -1611,7 +1617,7 @@ All per-body state lives in `Ck` (`body.rs`), created per body by
 | `pending` | stalled goals (section 2.7) |
 | `joins` | LCT sites and their reserved slots (section 4.3) |
 | `lit_nodes`, `overflow_lits`, `neg_nodes`, `fell_back` | literal bookkeeping (section 3.6) |
-| `uninit`, `bound`, `cond_flow`, `facts` | definite initialization and init facts (section 8.4) |
+| `edges`, `facts` | definite initialization and init facts (section 8.4) |
 | `open_params`, `ref_params`, `call_params`, `assoc_self` | variables closed at the end of the statement or the body (section 2.4) |
 
 - **No expectation stack.** The expected type is an argument of `expr`.

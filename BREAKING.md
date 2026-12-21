@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- An argument that may read an uninitialized binding no longer rules out
+  a method candidate. Where a call previously reported a type mismatch
+  for that reason, it now reports `possibly-uninitialized-binding` at the
+  read. Initialize the binding on every path to the argument.
+
 - REPL `:help` lists the new `:doc EXPR` command. Update scripted
   transcripts that compare the help text to include the new line.
 

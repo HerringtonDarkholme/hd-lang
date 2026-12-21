@@ -998,7 +998,7 @@ impl Ck<'_, '_> {
             && p.direct_tokens()
                 .any(|t| self.cx.src.tkind(t) == Some(TokenKind::KwMut))
         {
-            self.spec.mut_locals_mut().push(l);
+            self.add_flags(l, crate::binding_effects::DECLARED);
         }
         binds.push((p.index(), l));
     }
@@ -1379,12 +1379,13 @@ impl Ck<'_, '_> {
                 None => self.bind_local(name, t, pat),
             };
             if let_mut {
-                self.spec.mut_locals_mut().push(l);
+                self.add_flags(l, crate::binding_effects::DECLARED);
             }
             if let_mut && self.cx.source_facts.is_some() {
-                self.spec
-                    .mut_bindings_mut()
-                    .push((l, pat.index(), deferred));
+                self.add_flags(l, crate::binding_effects::WRITTEN);
+                if deferred.is_some() {
+                    self.add_flags(l, crate::binding_effects::PRIMITIVE);
+                }
             }
             self.note_ref_origin(l, at, rhs);
             if annot.is_none() {

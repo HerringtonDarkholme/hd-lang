@@ -1,0 +1,21 @@
+# trait.resolve.applies, names.definite.reject
+# The argument has type i32. Report its first unsafe read after selecting Pick[i32].
+trait Pick[T]:
+    fn pick(self, value: T) -> i32
+
+struct Item:
+    value: i32
+
+impl Pick[i32] for Item:
+    fn pick(self, value: i32) -> i32:
+        value
+
+impl Pick[string] for Item:
+    fn pick(self, value: string) -> i32:
+        self.value
+
+fn f(flag: bool, item: Item) -> i32:
+    if flag && (n := 3) > 0:
+        pass
+    a := item.pick(if flag: n else: 0) # diagnostic: possibly-uninitialized-binding
+    a + n

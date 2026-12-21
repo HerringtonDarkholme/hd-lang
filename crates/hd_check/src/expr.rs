@@ -418,16 +418,12 @@ impl Ck<'_, '_> {
                 let v = self.unary(n, e, want)?;
                 // `!c` swaps the paths of `c`.
                 let negation = self.cx.src.tkind(self.cx.src.first(n)) == Some(TokenKind::Bang);
-                if negation
-                    && self
-                        .spec
-                        .cond_flow
-                        .as_ref()
-                        .is_some_and(|f| f.node == e.index())
-                    && let Some(f) = self.spec.cond_flow_mut().at().as_mut()
-                {
-                    f.node = n.index();
-                    std::mem::swap(&mut f.on_true, &mut f.on_false);
+                if negation {
+                    self.edge(crate::binding_effects::Edge::Wrap(
+                        e.index(),
+                        n.index(),
+                        true,
+                    ));
                 }
                 v
             }
@@ -435,15 +431,11 @@ impl Ck<'_, '_> {
             (SyntaxKind::DerefExpr, _) => self.deref_expr(n)?,
             (SyntaxKind::ParenExpr, &[e]) => {
                 let v = self.expr(e, want)?;
-                if self
-                    .spec
-                    .cond_flow
-                    .as_ref()
-                    .is_some_and(|f| f.node == e.index())
-                    && let Some(f) = self.spec.cond_flow_mut().at().as_mut()
-                {
-                    f.node = n.index();
-                }
+                self.edge(crate::binding_effects::Edge::Wrap(
+                    e.index(),
+                    n.index(),
+                    false,
+                ));
                 v
             }
             (SyntaxKind::TupleExpr, _) => self.tuple_expr(n, &kids, want)?,
@@ -496,9 +488,6 @@ impl Ck<'_, '_> {
                     self.err(Code::DuplicateBinding, *pat, &msg);
                 }
                 self.let_pattern(*pat, None, *rhs, None, n)?;
-                if let Some((l, depth)) = name.and_then(|name| self.find_local(name)) {
-                    self.spec.bound_mut().push((l, depth));
-                }
                 // `expr.bind.one-name`: the binding is not reassignable,
                 // and the expression's value is the initializer's.
                 match name.and_then(|name| self.find_local(name)) {
@@ -931,7 +920,7 @@ impl Ck<'_, '_> {
         let name = self.cx.names.syms.intern("$interpolation");
         let local = self.b.local(ty, name, local_flags::ASSIGNED, n.index());
         self.set_local(local, value, n.index());
-        self.spec.mut_locals_mut().push(local);
+        self.add_flags(local, crate::binding_effects::DECLARED);
         Ok(local)
     }
 
@@ -1399,21 +1388,25 @@ impl Ck<'_, '_> {
             };
             self.expect_ty(at, Ty::BOOL, l, "operand", ExpectPosition::Operand);
             let m = self.b.open_block();
-            let mut rhs = None;
-            self.short_circuit(n, (l, r), op == TokenKind::AndAnd, |ck| {
-                let (c, ct) = ck.expr(r, Some(Ty::BOOL))?;
-                ck.expect_ty(ct, Ty::BOOL, r, "operand", ExpectPosition::Operand);
-                rhs = Some(c);
-                Ok(())
-            })?;
-            let c = rhs.unwrap_or(Ref(NONE));
+            self.edge(crate::binding_effects::Edge::Right(
+                l.index(),
+                op == TokenKind::AndAnd,
+                self.b.body().local_flags.len(),
+            ));
+            let (c, ct) = self.expr(r, Some(Ty::BOOL))?;
+            self.expect_ty(ct, Ty::BOOL, r, "operand", ExpectPosition::Operand);
             let blk = self.b.close_block(m, Some(c), Ty::BOOL, r.index());
             let tag = if op == TokenKind::AndAnd {
                 Tag::And
             } else {
                 Tag::Or
             };
-            return Ok((self.b.emit(tag, a.0, blk.0, Ty::BOOL, n.index()), Ty::BOOL));
+            let result = self.b.emit(tag, a.0, blk.0, Ty::BOOL, n.index());
+            self.edge(crate::binding_effects::Edge::Short(
+                result,
+                self.b.body().local_flags.len(),
+            ));
+            return Ok((result, Ty::BOOL));
         }
         // `expr.eq.contextual-operand`: a contextual variant on the left of
         // `==` or `!=` takes the right operand's type; `expr.eq.contextual-both`:
@@ -3952,7 +3945,6 @@ impl Ck<'_, '_> {
         }
         let (c, ct) = self.expr(cond, Some(Ty::BOOL))?;
         self.expect_ty(ct, Ty::BOOL, cond, "condition", ExpectPosition::General);
-        let first_flow = self.take_cond_flow(cond);
         // `flow.if.value.else`: an `if` used where a value is required
         // must have an `else`. A function-body tail is exempt: there the
         // fallthrough is `missing-return-value`.
@@ -3980,35 +3972,33 @@ impl Ck<'_, '_> {
                 c: Ref,
                 then: Ref,
                 tty: Ty,
-                after_then: hd_base::HashSet<hd_base::LocalId>,
                 els: Option<hd_tir::ir::BlockMark>,
             }
             let mut frames: Vec<Frame> = Vec::with_capacity(branches.len());
-            let mut flow = Some((c, first_flow));
+            let mut first_condition = Some(c);
             for (k, &(node, cond, then_node)) in branches.iter().enumerate() {
                 // A later branch's condition is checked in the `else`
                 // block of the branch before it.
-                let (c, (when_true, when_false)) = if let Some(first) = flow.take() {
+                let c = if let Some(first) = first_condition.take() {
                     first
                 } else {
                     let (c, ct) = this.expr(cond, Some(Ty::BOOL))?;
                     this.expect_ty(ct, Ty::BOOL, cond, "condition", ExpectPosition::General);
-                    (c, this.take_cond_flow(cond))
+                    c
                 };
                 // Each branch starts from the condition's `when_true` or
                 // `when_false`.
                 let tb = this.b.open_block();
-                this.spec.uninit_mut().replace(when_true);
+                this.edge(crate::binding_effects::Edge::Then(cond.index()));
                 let (tt, tty) = this.block_value(then_node, Some(site))?;
                 let then = this.b.close_block(tb, tt, tty, then_node.index());
-                let after_then = this.spec.uninit_mut().replace(when_false);
+                this.edge(crate::binding_effects::Edge::Else);
                 let els = (k < last || last_else.is_some()).then(|| this.b.open_block());
                 frames.push(Frame {
                     node: node.index(),
                     c,
                     then,
                     tty,
-                    after_then,
                     els,
                 });
             }
@@ -4025,17 +4015,10 @@ impl Ck<'_, '_> {
             let mut value = (Ref(NONE), Ty::VOID);
             while let Some(f) = frames.pop() {
                 let both_never = f.tty == Ty::NEVER && ety == Ty::NEVER;
-                // `names.definite.merge`, `names.definite.diverging`: a
-                // branch that diverges is not an incoming path.
-                let merged = [(f.tty, &f.after_then), (ety, &this.spec.uninit)]
-                    .into_iter()
-                    .filter(|(t, _)| *t != Ty::NEVER)
-                    .flat_map(|(_, s)| s.iter().copied())
-                    .collect();
-                this.spec.uninit_mut().replace(merged);
                 let ty = if both_never { Ty::NEVER } else { site };
                 let rec = this.b.refs_record(&[f.then, els]);
                 let r = this.b.emit(Tag::If, f.c.0, rec, ty, f.node);
+                this.edge(crate::binding_effects::Edge::Merge(r));
                 value = (r, ty);
                 let Some(eb) = frames.last().and_then(|outer| outer.els) else {
                     continue;
@@ -4082,14 +4065,11 @@ impl Ck<'_, '_> {
         let lb = self.b.open_block();
         let (c, ct) = self.expr(cond, Some(Ty::BOOL))?;
         self.expect_ty(ct, Ty::BOOL, cond, "condition", ExpectPosition::General);
-        let (when_true, when_false) = self.take_cond_flow(cond);
         self.loops.push((lp, result));
         let tb = self.b.open_block();
-        self.spec.uninit_mut().replace(when_true);
+        self.edge(crate::binding_effects::Edge::Then(cond.index()));
         self.block_value(body, Some(Ty::VOID))?;
-        for l in when_false {
-            self.spec.uninit_mut().insert(l);
-        }
+        self.edge(crate::binding_effects::Edge::LoopExit);
         let then = self.b.close_block(tb, None, Ty::VOID, body.index());
         self.loops.pop();
         let eb = self.b.open_block();
@@ -5167,7 +5147,7 @@ impl Ck<'_, '_> {
                     .is_some()
                 {
                     self.spec.mut_params_mut().push((l, p.index()));
-                    self.spec.mut_locals_mut().push(l);
+                    self.add_flags(l, crate::binding_effects::DECLARED);
                 }
                 params.push(l);
                 ptys.push(t);

@@ -32,7 +32,7 @@ use hd_tir::ir::{
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
 
-use crate::body::{Ck, ExpectPosition, LetMutKind};
+use crate::body::{Ck, ExpectPosition};
 use crate::writable::Use;
 
 /// Where a place starts (`docs/compiler/tir-v2.md`, "Places").
@@ -497,12 +497,6 @@ impl Ck<'_, '_> {
             Operand::Place(p) => {
                 if mutable && !self.place_writable(&p, Use::Ref, e) {
                     return Ok(self.poison(n));
-                }
-                if mutable
-                    && self.cx.source_facts.is_some()
-                    && let Root::Local(l, _) = p.root
-                {
-                    self.spec.ref_taken_mut().push(l);
                 }
                 p
             }
@@ -1237,20 +1231,6 @@ impl Ck<'_, '_> {
         };
         self.emit_ref_store(r, t, v, s.index());
         Ok(())
-    }
-
-    /// Checked facts for a written `let mut` binding.
-    pub(crate) fn binding_mutability(
-        &self,
-        local: LocalId,
-        pattern: NodeIdx,
-        kind: Option<LetMutKind>,
-    ) -> crate::comparison::Mutability {
-        crate::comparison::Mutability {
-            primitive: kind == Some(LetMutKind::Primitive),
-            address_taken: self.spec.ref_taken.contains(local),
-            pattern,
-        }
     }
 
     /// Readies the finished body's references for the backend, which reads

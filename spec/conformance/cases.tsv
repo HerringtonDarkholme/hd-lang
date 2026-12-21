@@ -421,6 +421,7 @@ lang/traits/sealed-traits/sealed-traits-a-blanket-num-impl-over-integers-is-reje
 lang/traits/sealed-traits/sealed-traits-a-float-impl-for-a-builtin-integer-is-rejected.hd	type	reject	lang/09-traits.md#sealed-traits
 lang/traits/sealed-traits/sealed-traits-an-inspectable-impl-for-a-tuple-is-rejected.hd	type	reject	lang/09-traits.md#sealed-traits
 lang/traits/sealed-traits/sealed-traits-an-anyref-template-over-tuples-is-rejected.hd	type	reject	lang/09-traits.md#sealed-traits
+lang/traits/method-resolution/initialization-does-not-select-an-instantiation.hd	type	reject	lang/09-traits.md#r-trait.resolve.applies
 lang/traits/method-resolution/method-resolution-a-variant-on-a-non-enum-type-is-an-unknown-method.hd	type	reject	lang/09-traits.md#method-resolution
 lang/requirements/requirement-rows/row-aliases/row-aliases-a-context-type-with-fewer-keys-than-the-expanded-alias-is-a-mismatch.hd	type	reject	lang/11-requirements-and-suspension.md#row-aliases
 lang/requirements/requirement-rows/row-aliases/row-aliases-a-caller-missing-a-key-of-a-nested-alias-is-missing-it.hd	type	reject	lang/11-requirements-and-suspension.md#row-aliases

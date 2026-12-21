@@ -70,7 +70,7 @@ impl Ck<'_, '_> {
     /// `ref.elem.writable`).
     pub(crate) fn place_writable(&mut self, p: &Place, use_: Use<'_>, at: NodeRef<'_>) -> bool {
         let why = match p.root {
-            Root::Local(l, _) if self.spec.mut_locals.contains(l) => {
+            Root::Local(l, _) if self.declared_mut(l) => {
                 // A field write notes its parameter write where it stores.
                 if matches!(use_, Use::Receiver(_)) {
                     self.note_param_write(l, at.index());
