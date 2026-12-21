@@ -203,9 +203,11 @@ design:
 - **Typed holes.** `_` and `todo()` record the expected type and the
   in-scope names whose types fit, for the hole diagnostic.
 - **Definite initialization** of locals and the `let-else` rules are
-  computed while checking, syntax-directed over structured control flow,
-  with the bits on the trail. They read no TIR, so checking does not
-  depend on emission (crates/hd_check/DESIGN.md (type checking) rule TC-3).
+  one checker pass after overload selection, over the body's committed
+  branch records and a side table of the syntax lowering erases, so a
+  trial never decides them. They read no emitted code, so checking does
+  not depend on emission (crates/hd_check/DESIGN.md (type checking)
+  §8.4 and rule TC-3).
 
 #### 4.13.4 Rows
 
