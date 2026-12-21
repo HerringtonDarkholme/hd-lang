@@ -1,20 +1,31 @@
 # Module `std.validate`
 
-Validation of a value after it is decoded or built: ranges, lengths, formats
-and your own checks.
+Check ranges, lengths, formats and custom rules after building or
+decoding a value.
 
-Declare the rules next to the type: `impl Validate for T by Structure:` with
-a line per field, such as `age = [range(0, 150)]`. Then `value.validated()`
-returns the same value, or a [`ValidationError`] listing every problem with
-its path, stable code and message. Validation does not change the value.
-Nested structs, lists, maps and options are checked through. Rules on a
-field run in a fixed order, and a rule that does not suit the field type,
-such as [`email`] on a number, is a definition error. Rules that look at the
-whole record go in [`Validate.record`], which can call [`ValidationContext.reject`] on a
-[`ValidationContext`].
+## Declaring field rules
 
-Most programs need [`Validate`], [`Validate.validated`], and the rule functions [`range`],
-[`length`], [`pattern`] and [`check`].
+Implement [`Validate`] next to the type with `impl Validate for T by Structure:`.
+Give each field a line such as `age = [range(0, 150)]`.
+
+- Use [`range`] for bounds and [`length`] for size.
+- Use [`pattern`] for a format or [`check`] for a custom check.
+
+Rules on each field run in a fixed order. A rule that does not fit its
+field type, such as [`email`] on a number, is a definition error.
+
+## Checking a whole record
+
+Put checks that depend on the whole record in [`Validate.record`].
+Call [`ValidationContext.reject`] on its [`ValidationContext`] to report
+a problem.
+
+## Reading the result
+
+Call [`Validate.validated`] as `value.validated()`. Validation checks
+nested structs, lists, maps and options without changing the value.
+It returns the same value or a [`ValidationError`] listing every problem
+with its path, stable code and message.
 
 ## Examples
 

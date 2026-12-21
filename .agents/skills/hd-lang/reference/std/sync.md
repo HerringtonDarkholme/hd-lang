@@ -1,20 +1,27 @@
 # Module `std.sync`
 
-Sharing data between threads: [`Arc`], atomics, locks, condition variables and
-one-time cells.
+Share data between threads with [`Arc`], atomics, locks, condition
+variables and one-time cells.
 
-`Arc` is shared ownership: clone it to give each thread a handle, and the
-value drops when the last one does. To change shared data, put it behind a
-[`Mutex`] (one thread at a time, inside `lock`) or an [`RwLock`] (many readers
-or one writer). [`Atomic`] holds a number or bool that threads read and change
-in one step, for counters and flags. [`Condvar`] lets a thread wait until
-another changes a mutex's value, [`Barrier`] makes threads meet, and
-[`OnceLock`] and [`LazyLock`] set a value once. [`AsyncMutex`] is a lock for
-tasks, whose body can suspend. Lock bodies are closures, so the lock cannot
-be held past the body.
+## Sharing and changing a value
 
-Most programs need `Arc` with `Mutex`, and `Atomic` for counters. Spawn the
-threads with `std.thread.scope`.
+Spawn threads with `std.thread.scope`. Clone an `Arc` to give each
+thread a handle. The value drops when the last handle drops.
+
+| Need | Use |
+|---|---|
+| One thread at a time inside `lock` | [`Mutex`] inside an `Arc` |
+| Many readers or one writer | [`RwLock`] |
+| A number or boolean read or changed in one step, such as a counter or flag | [`Atomic`] |
+| A value set once | [`OnceLock`] or [`LazyLock`] |
+
+Lock bodies are closures. The lock cannot be held past the end of the
+body. For tasks whose lock body can suspend, use [`AsyncMutex`].
+
+## Coordinating threads
+
+- Use [`Condvar`] to wait for another thread to change a mutex's value.
+- Use [`Barrier`] to bring threads together at the same point.
 
 ## Examples
 
