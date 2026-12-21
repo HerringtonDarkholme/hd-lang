@@ -94,8 +94,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             addressed,
             objects,
             binding_slots,
-            release,
-            optimized,
+            gates,
             // ruled out: only finish-time reachability/helpers select collector initializers.
             cycle_insts: _,
             // ruled out: only the finish-time ThreadStart helper selects runtime initializers.
@@ -104,9 +103,6 @@ impl<'i, 'a> Keys<'i, 'a> {
             cold_insts: _,
             // ruled out: only Module::inline_leaves reads it, after the finish memo.
             never_insts: _,
-            inline_counts,
-            // ruled out: only Module::finish reads it, and the finish memo's settings key it.
-            double_add: _,
             threads,
             lent,
             kept,
@@ -131,18 +127,10 @@ impl<'i, 'a> Keys<'i, 'a> {
             h.u8(u8::from(*count_audit));
             h.u8(u8::from(*allocation_kind_reporting));
         }
-        for flag in [
-            *track_origins,
-            *returned_loans,
-            *open_world,
-            *release,
-            *optimized,
-            *inline_counts,
-            *threads,
-            input.promote_args,
-        ] {
+        for flag in [*track_origins, *returned_loans, *open_world, *threads] {
             h.u8(u8::from(flag));
         }
+        h.hash(gates.key());
         h.u8(input.features.bits());
         h.str(&format!("{:?} {:?}", runtime, input.float_ops));
         for set in [driven, blocking_driven, drive_only] {

@@ -52,12 +52,14 @@ mod task;
 #[cfg(feature = "testing")]
 pub mod testing;
 use module::units;
+mod verify;
 pub mod views;
 mod wide;
 pub mod work;
 
 use hd_base::{DefId, Hash128, InstId, StageResult};
 use hd_mono::{Collected, ProgramEnv};
+use hd_opt::steps::Gates;
 use hd_tir::ir::Body;
 use hd_types::{InternPool, Ty};
 
@@ -272,6 +274,62 @@ pub type ShimFn<'a> = dyn Fn(
     )> + Sync
     + 'a;
 
+/// What emission and the link read of the build's gates, each by the
+/// step or phase that reads it ([`hd_opt::steps`]).
+pub(crate) trait Reads {
+    fn gates(&self) -> &Gates;
+
+    /// The release profile: integer arithmetic wraps and shift counts
+    /// are masked (`types.arith.release`), and function names go in
+    /// `hd.names` (`crates/hd_wasm/DESIGN.md` §15.9).
+    fn release(&self) -> bool {
+        use hd_opt::steps::{Input, Step};
+        self.gates().reads(Step::Emit, Input::Release)
+    }
+
+    /// The optimized pipeline, independently of arithmetic and
+    /// count-auditing profiles: whole-program decoder proofs and the
+    /// link's optimized phases run only here.
+    fn optimized(&self) -> bool {
+        use hd_opt::steps::{Input, Step};
+        self.gates().reads(
+            Step::Emit,
+            Input::Flag(hd_opt::passes::flags::EMIT_OPTIMIZED),
+        )
+    }
+
+    /// Whether the pipeline promotes arguments (`arg_promote`,
+    /// `crates/hd_wasm/DESIGN.md` §23.40): emission then reads a local's
+    /// value for a primitive comparison's reference to it.
+    fn promote_args(&self) -> bool {
+        self.gates().runs(hd_opt::steps::Step::ArgPromote)
+    }
+
+    /// Whether a nonnegative 32-bit dividend's division by a constant is
+    /// a 64-bit multiply and shift (`hd_opt::passes::flags::MUL_DIVIDE`).
+    fn mul_divide(&self) -> bool {
+        use hd_opt::steps::{Input, Step};
+        self.gates()
+            .reads(Step::Emit, Input::Flag(hd_opt::passes::flags::MUL_DIVIDE))
+    }
+
+    /// Whether the pipeline inlines the count fast paths
+    /// (`opt::inline_counts`), the flag its phase reads.
+    fn inline_counts(&self) -> bool {
+        use hd_opt::steps::{Input, phases::Phase};
+        self.gates().phase_reads(
+            Phase::InlineCounts,
+            Input::Flag(hd_opt::passes::flags::INLINE_COUNTS),
+        )
+    }
+}
+
+impl Reads for Input<'_> {
+    fn gates(&self) -> &Gates {
+        &self.gates
+    }
+}
+
 #[derive(Clone)]
 pub struct Input<'a> {
     pub pool: &'a InternPool,
@@ -308,31 +366,14 @@ pub struct Input<'a> {
     /// cross as a result (`hd_host_abi::schema::Value::Result`).
     pub result: DefId,
     pub entry: Entry,
-    /// The release profile: integer arithmetic wraps and shift counts are
-    /// masked (`types.arith.release`).
-    pub release: bool,
-    /// Whether the optimized pipeline is selected, independently of arithmetic
-    /// and count-auditing profiles. Whole-program decoder proofs run only here.
-    pub optimized: bool,
-    /// Whether the optimized pipeline promotes arguments (`arg_promote`,
-    /// `crates/hd_wasm/DESIGN.md` §23.40): emission then reads a
-    /// local's value for a primitive comparison's reference to it.
-    pub promote_args: bool,
+    /// The build's gates, which emission and the link read by step and
+    /// phase ([`hd_opt::steps`]): the profile, the pipeline's flags and
+    /// whether bodies are verified between phases.
+    pub gates: Gates,
     /// The required std runtime instances used by allocation and counting.
     pub runtime: Runtime,
     /// The `std.rt.host_provider` instance per entry row key whose host
     /// provider is installed behind a reference (`req.ref.host.reference-values`).
-    /// Whether the count fast paths on known block starts are emitted
-    /// inline (`opt::inline_counts`): the wasmtime pipeline's choice.
-    pub inline_counts: bool,
-    /// Whether a nonnegative 32-bit dividend's division by a constant is
-    /// a 64-bit multiply and shift (`hd_opt::passes::flags::MUL_DIVIDE`):
-    /// the wasmtime pipeline's choice.
-    pub mul_divide: bool,
-    /// Whether a float times 2.0 of a local's value is that value plus
-    /// itself (`hd_opt::passes::flags::DOUBLE_ADD`): the wasmtime
-    /// pipeline's choice.
-    pub double_add: bool,
     /// Features of the engine selected for this module.
     pub features: WasmFeatures,
     pub host_refs: &'a [(Ty, Hash128)],
@@ -918,13 +959,8 @@ fn link(
         float_ops: input.float_ops,
         result: input.result,
         entry: input.entry.clone(),
-        release: input.release,
-        optimized: input.optimized,
-        promote_args: input.promote_args,
+        gates: input.gates,
         runtime: input.runtime,
-        inline_counts: input.inline_counts,
-        mul_divide: input.mul_divide,
-        double_add: input.double_add,
         features: input.features,
         host_refs: input.host_refs,
         own_cx: input.own_cx,
@@ -977,10 +1013,7 @@ fn link_prepared(
     );
     facts.init_insts.clone_from(&input.collected.inits);
     facts.threads = input.collected.threads;
-    facts.release = input.release;
-    facts.optimized = input.optimized;
-    facts.inline_counts = input.inline_counts;
-    facts.double_add = input.double_add;
+    facts.gates = input.gates;
     for id in input.order {
         let key = input.collected.table.key[id.idx()];
         facts.index_instance(key, *id);
@@ -998,7 +1031,7 @@ fn link_prepared(
             facts.never_insts.insert(key);
         }
     }
-    let targets = (input.release && input.optimized && !m.open_world)
+    let targets = (input.release() && input.optimized() && !m.open_world)
         .then(|| (input.mutation_targets)())
         .flatten()
         .map(std::sync::Arc::new);

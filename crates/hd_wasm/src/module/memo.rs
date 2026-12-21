@@ -52,6 +52,8 @@ use super::{
 };
 use crate::opt::{Arity, Quiet, Values};
 use crate::static_data::DataRank;
+use hd_opt::steps::Gates;
+use hd_opt::steps::phases::{Phase, Segment};
 
 /// The version of an entry's form: an entry of another is a miss.
 const VERSION: u32 = 3;
@@ -74,10 +76,30 @@ impl Seg {
         Self::Tests,
         Self::Rules,
     ];
+
+    /// Its phases' segment in the table (`hd_opt::steps::phases`).
+    const fn segment(self) -> Segment {
+        match self {
+            Self::Locals => Segment::Locals,
+            Self::Counts => Segment::Counts,
+            Self::Quiet => Segment::Quiet,
+            Self::Tests => Segment::Tests,
+            Self::Rules => Segment::Rules,
+        }
+    }
+}
+
+/// A step's answer: which of its row's `then` run after it, one bit
+/// each; any bit means it changed the function.
+fn all(changed: bool) -> u8 {
+    if changed { u8::MAX } else { 0 }
 }
 
 /// The pipeline's settings and the whole-program answers known so far.
 pub(super) struct Pipeline<'a> {
+    pub(super) gates: Gates,
+    /// The verifier, which runs after each phase ([`crate::verify`]).
+    pub(super) check: &'a crate::verify::Check,
     pub(super) arity: &'a Arity,
     pub(super) counts: crate::count_tests::Counts,
     /// Whether the known counts inline (`opt::inline_counts`).
@@ -106,116 +128,140 @@ impl Pipeline<'_> {
         h.finish()
     }
 
-    /// Runs segment `seg` of function `id`; gives whether it inlined
-    /// counts (`Quiet`).
+    /// Runs segment `seg` of function `id`, its phases in the table's
+    /// order; gives whether it inlined counts (`Quiet`).
     fn run(&self, seg: Seg, id: SymId, f: &mut Func, vtables: &[super::VTable]) -> bool {
-        let arity = self.arity;
-        match seg {
-            Seg::Locals => {
-                crate::opt::fold_local_constants(f, &|_, _| None, self.double);
-                crate::opt::locals(f, arity);
+        let mut inlined = false;
+        for phase in Phase::of(seg.segment()) {
+            if self.gates.runs_phase(phase) {
+                let changed = self.apply(phase, f, &mut |p, f| self.step(p, id, f, vtables));
+                inlined |= phase == Phase::InlineCounts && changed;
             }
-            Seg::Counts => {
-                let params = self.params.get(id.idx()).map_or(&[][..], Vec::as_slice);
-                // Before the count tests: a pair that cancels takes no
-                // test and no inlined count. Its two drops and the static
-                // counts' share one run of the local rules. Glue, a helper
-                // or a shim keeps its pairs, as it keeps its plain count
-                // calls in `Tests`: under the collector's trace a release
-                // there hands its reference to `visit`.
-                let glue = matches!(
-                    &*f.symbol(id),
-                    Sym::Helper(_) | Sym::Shim(..) | Sym::CellDrop(_)
-                );
-                let paired = !glue && crate::opt::count_pairs::run(f, self.counts.retain, arity);
-                if crate::opt::static_counts(f, self.counts.retain, arity, params) | paired {
-                    crate::opt::locals(f, arity);
-                }
+        }
+        inlined
+    }
+
+    /// Runs `phase` by `step`: while it changes the function, up to its
+    /// rounds, the `then` it names; then verifies the function. Gives
+    /// whether it changed the function.
+    pub(super) fn apply(
+        &self,
+        phase: Phase,
+        f: &mut Func,
+        step: &mut dyn FnMut(Phase, &mut Func) -> u8,
+    ) -> bool {
+        let row = phase.info();
+        let mut changed = false;
+        for _ in 0..row.rounds {
+            let then = step(phase, f);
+            if then == 0 {
+                break;
             }
-            Seg::Quiet => {
-                let free = |s: SymId| self.free.get(s.idx()).copied().flatten();
-                if crate::opt::drop_quiet_calls(f, &free) {
-                    crate::opt::locals(f, arity);
-                }
-                if self.inline && crate::opt::inline_counts(f, self.counts.acyclic) {
-                    crate::opt::locals(f, arity);
-                    return true;
-                }
-            }
-            Seg::Tests => {
-                if self.any_inlined {
-                    f.rebuild_callees();
-                }
-                // Glue, a helper, a count shim or a cell's release glue,
-                // keeps its counts plain calls: the runtime's count
-                // functions test null and static data, and a collection's
-                // trace hands each release to `visit` there. With the
-                // heap floor already interned, a lowering
-                // interns at most one new symbol (the checked build's
-                // `skipped`) and one new global (`Global::Tracing`), so
-                // each table's ids end the same at any thread count.
-                let glue = matches!(
-                    &*f.symbol(id),
-                    Sym::Helper(_) | Sym::Shim(..) | Sym::CellDrop(_)
-                );
-                if !glue && crate::count_tests::lower(f, self.counts) {
-                    crate::opt::locals(f, arity);
-                    f.rebuild_callees();
-                }
-            }
-            Seg::Rules => {
-                let words = |k: usize, offset: u64| super::static_word(vtables.get(k)?, offset);
-                // Branches and labels that only fall through split the
-                // straight-line runs the local rules read.
-                if crate::opt::blocks(f, arity) {
-                    crate::opt::locals(f, arity);
-                }
-                if crate::opt::fold_local_constants(f, &words, self.double) {
-                    crate::opt::locals(f, arity);
-                    crate::opt::blocks(f, arity);
-                    f.rebuild_callees();
-                }
-                if crate::opt::delete_empty_loops(f) {
-                    crate::opt::locals(f, arity);
-                    crate::opt::blocks(f, arity);
-                }
-                // Before coalescing, which can give a loop's own temporary
-                // the local of a value read after it.
-                if crate::opt::byte_searches(f) {
-                    crate::opt::locals(f, arity);
-                    crate::opt::blocks(f, arity);
-                }
-                // Before coalescing, which can give the frame base's
-                // local other values.
-                if crate::opt::shrink_frame(f, arity) {
-                    crate::opt::locals(f, arity);
-                    crate::opt::blocks(f, arity);
-                }
-                crate::opt::coalesce(f);
-                let (versioned, peeled) = crate::opt::version_loop_bounds(f, arity, &mut || {});
-                if versioned || peeled {
-                    crate::opt::locals(f, arity);
-                    if peeled {
-                        crate::opt::blocks(f, arity);
-                    }
-                    crate::opt::coalesce(f);
-                }
-                // Rule 15 across sets (`opt::buried`), twice: the local
-                // cleanup after the first turns the sets of a leaf whose
-                // last read went into drops, which the second takes back.
-                // Coalescing has shared locals by then, so a shared local
-                // whose reads remain is left to the cleanup's liveness.
-                for _ in 0..2 {
-                    let buried = crate::opt::buried_drops(f, arity);
-                    if !(crate::opt::drops(f) || buried) {
-                        break;
-                    }
-                    crate::opt::locals(f, arity);
+            changed = true;
+            for (k, &next) in row.then.iter().enumerate() {
+                if then & 1 << k != 0 {
+                    step(next, f);
                 }
             }
         }
-        false
+        self.check.after(phase, f, self.arity);
+        changed
     }
+
+    /// One step of `phase` on function `id`: its row's `then` to run
+    /// after it, one bit each ([`all`]).
+    fn step(&self, phase: Phase, id: SymId, f: &mut Func, vtables: &[super::VTable]) -> u8 {
+        let arity = self.arity;
+        match phase {
+            Phase::FoldLocals => all(crate::opt::fold_local_constants(
+                f,
+                &|_, _| None,
+                self.double,
+            )),
+            Phase::Locals => {
+                crate::opt::locals(f, arity);
+                0
+            }
+            Phase::StaticCounts => {
+                let params = self.params.get(id.idx()).map_or(&[][..], Vec::as_slice);
+                // Before the count tests: a pair that cancels takes no
+                // test and no inlined count. Its two drops and the static
+                // counts' share one run of the local rules.
+                let paired =
+                    !glue(f, id) && crate::opt::count_pairs::run(f, self.counts.retain, arity);
+                all(crate::opt::static_counts(f, self.counts.retain, arity, params) | paired)
+            }
+            Phase::DropQuietCalls => {
+                let free = |s: SymId| self.free.get(s.idx()).copied().flatten();
+                all(crate::opt::drop_quiet_calls(f, &free))
+            }
+            Phase::InlineCounts => {
+                all(self.inline && crate::opt::inline_counts(f, self.counts.acyclic))
+            }
+            Phase::CountTests => {
+                if self.any_inlined {
+                    f.rebuild_callees();
+                }
+                // The runtime's count functions test null and static
+                // data. With the heap floor already interned, a lowering
+                // interns at most one new symbol (the checked build's
+                // `skipped`) and one new global (`Global::Tracing`), so
+                // each table's ids end the same at any thread count.
+                all(!glue(f, id) && crate::count_tests::lower(f, self.counts))
+            }
+            Phase::Blocks => all(crate::opt::blocks(f, arity)),
+            Phase::FoldStatic => {
+                let words = |k: usize, offset: u64| super::static_word(vtables.get(k)?, offset);
+                all(crate::opt::fold_local_constants(f, &words, self.double))
+            }
+            Phase::DeleteEmptyLoops => all(crate::opt::delete_empty_loops(f)),
+            Phase::ByteSearches => all(crate::opt::byte_searches(f)),
+            Phase::ShrinkFrame => all(crate::opt::shrink_frame(f, arity)),
+            Phase::Coalesce => {
+                crate::opt::coalesce(f);
+                0
+            }
+            Phase::VersionBounds => {
+                // Its `then`: the local rules and coalescing after either,
+                // the block rules only after a peel.
+                let (versioned, peeled) = crate::opt::version_loop_bounds(f, arity, &mut || {});
+                (u8::from(versioned || peeled) * 0b101) | (u8::from(peeled) << 1)
+            }
+            Phase::BuriedDrops => {
+                // Coalescing has shared locals by then, so a shared local
+                // whose reads remain is left to the cleanup's liveness.
+                let buried = crate::opt::buried_drops(f, arity);
+                all(crate::opt::drops(f) || buried)
+            }
+            Phase::Callees => {
+                f.rebuild_callees();
+                0
+            }
+            // The link runs these itself ([`Module::finish_link`]).
+            Phase::Tables
+            | Phase::ShareLocals
+            | Phase::BulkLower
+            | Phase::WideLower
+            | Phase::BulkLowerFill
+            | Phase::LoopBases
+            | Phase::FinalBlocks
+            | Phase::Fill
+            | Phase::Rotate
+            | Phase::MinMax
+            | Phase::TailCalls => 0,
+        }
+    }
+}
+
+/// Whether function `id` is glue, a helper, a count shim or a cell's
+/// release glue, which keeps its counts plain calls and keeps its pairs:
+/// under the collector's trace a release there hands its reference to
+/// `visit`.
+fn glue(f: &Func, id: SymId) -> bool {
+    matches!(
+        &*f.symbol(id),
+        Sym::Helper(_) | Sym::Shim(..) | Sym::CellDrop(_)
+    )
 }
 
 /// The symbols a body names.
@@ -832,17 +878,10 @@ impl<'a> Memo<'a> {
             let Some(mut f) = m.funcs[id].take() else {
                 continue;
             };
-            m.data_rank = f.data_rank;
             let mut made = Vec::new();
-            let lowered = crate::tables::lower(&mut f, |bytes, align, pointers| {
+            lookup_tables(m, p, sym_id(id), &mut f, &mut |bytes, align, pointers| {
                 made.push((bytes.to_vec(), align, pointers.to_vec()));
-                m.static_record(bytes, align, pointers)
             });
-            m.data_rank = DataRank::Toolchain;
-            if lowered {
-                crate::opt::locals(&mut f, p.arity);
-                crate::opt::coalesce(&mut f);
-            }
             if let Slot::Live(Some(run)) = &mut self.slots[id] {
                 run.s.records = made;
             }
@@ -962,18 +1001,37 @@ impl<'a> Memo<'a> {
 
 /// Every segment of function `id`, and its lookup tables, over the data
 /// the link has made.
-fn run_all(m: &mut Module, p: &Pipeline<'_>, id: SymId, f: &mut Func, tables: bool) {
+fn run_all(m: &mut Module, p: &Pipeline<'_>, id: SymId, f: &mut Func, lookup: bool) {
     for s in Seg::ALL {
         p.run(s, id, f, &m.vtables);
     }
-    if tables {
-        m.data_rank = f.data_rank;
-        if crate::tables::lower(f, |bytes, align, pointers| {
-            m.static_record(bytes, align, pointers)
-        }) {
-            crate::opt::locals(f, p.arity);
-            crate::opt::coalesce(f);
+    if lookup {
+        lookup_tables(m, p, id, f, &mut |_, _, _| {});
+    }
+}
+
+/// Takes each lookup-table record a function makes: its bytes, alignment
+/// and pointers.
+type Made<'a> = dyn FnMut(&[u8], u32, &[(u32, DataAddr)]) + 'a;
+
+/// The lookup tables of function `id` ([`Phase::Tables`]), each record
+/// it makes also given to `made`.
+fn lookup_tables(m: &mut Module, p: &Pipeline<'_>, id: SymId, f: &mut Func, made: &mut Made<'_>) {
+    for phase in Phase::of(Segment::Tables) {
+        if !p.gates.runs_phase(phase) {
+            continue;
         }
+        m.data_rank = f.data_rank;
+        p.apply(phase, f, &mut |q, f| {
+            if q == Phase::Tables {
+                all(crate::tables::lower(f, |bytes, align, pointers| {
+                    made(bytes, align, pointers);
+                    m.static_record(bytes, align, pointers)
+                }))
+            } else {
+                p.step(q, id, f, &m.vtables)
+            }
+        });
         m.data_rank = DataRank::Toolchain;
     }
 }

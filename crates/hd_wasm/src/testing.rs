@@ -18,6 +18,18 @@ use hd_base::Hash128;
 use crate::module::{Module, Sym, Val};
 use crate::rt::Helper;
 
+/// The gates of the optimized pipeline in a checked-profile build that
+/// verifies its bodies between phases (`crate::verify`).
+#[must_use]
+pub fn optimized_gates() -> hd_opt::steps::Gates {
+    hd_opt::steps::Gates::new(
+        &hd_opt::passes::OPTIMIZED,
+        hd_base::BuildProfile::Checked,
+        false,
+        true,
+    )
+}
+
 /// Symbolic runtime identities for assembler-only tests. Program behaviour is
 /// exercised through driver builds with the actual std runtime definitions.
 #[must_use]
@@ -243,6 +255,22 @@ pub mod tables {
         allocate: impl FnMut(&[u8], u32, &[(u32, crate::module::DataAddr)]) -> crate::module::DataAddr,
     ) -> bool {
         crate::tables::lower(f, allocate)
+    }
+}
+pub mod verify {
+    use crate::module::{Func, SymId};
+
+    /// [`crate::verify::body`]: `f` against properties `props`, a callee's
+    /// arity from `funcs`.
+    ///
+    /// # Errors
+    /// The first instruction that breaks one.
+    pub fn body(
+        f: &Func,
+        props: u8,
+        funcs: &dyn Fn(SymId) -> Option<(usize, usize)>,
+    ) -> Result<(), String> {
+        crate::verify::body(f, props, funcs)
     }
 }
 pub mod task {
