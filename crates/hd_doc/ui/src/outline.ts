@@ -5,7 +5,7 @@
 // opened by default. A deep link opens a collapsed impl block and lands below the
 // visible sticky stack.
 
-import { MOVE_MS, still } from "./motion.ts";
+import { glide, MOVE_MS, still } from "./motion.ts";
 import { page } from "./page.ts";
 
 const root = document.documentElement;
@@ -35,8 +35,6 @@ function stackHeight(target: Element): number {
   }
   return height;
 }
-
-/** Whether the reader asked the system for less motion. */
 
 /**
  * Scrolls `id` into view below the sticky stack, opening what hides it. A
@@ -68,13 +66,13 @@ export function reveal(id: string, motion: "smooth" | "instant" = "smooth"): voi
     details.open = true;
   }
   document.querySelector("#toolbar")?.classList.remove("away");
-  const behavior = still.matches ? "instant" : motion;
-  // A glide lasts longer than a jump; it ends at its scrollend.
-  quietUntil = performance.now() + (behavior === "smooth" ? 1500 : 150);
-  scrollTo({
-    top: scrollY + target.getBoundingClientRect().top - stackHeight(target) - 8,
-    behavior,
-  });
+  const top = scrollY + target.getBoundingClientRect().top - stackHeight(target) - 8;
+  if (motion === "instant") {
+    quietUntil = performance.now() + 150;
+    scrollTo({ top, behavior: "instant" });
+  } else {
+    quietUntil = performance.now() + glide(top) + 150;
+  }
 }
 
 export function visibleMethods(): HTMLElement[] {
@@ -243,22 +241,33 @@ export function initOutline(): void {
   addEventListener("hashchange", () => reveal(decodeURIComponent(location.hash.slice(1))), {
     signal: page(),
   });
-  addEventListener(
-    "scrollend",
-    () => {
-      quietUntil = 0;
-    },
-    { signal: page() },
-  );
-  // Following the link already in the address bar fires no hashchange.
+  // A link within the page glides there (reveal) instead of the browser's
+  // own jump, and still goes into history. Following the link already in
+  // the address bar fires no hashchange, so it reveals directly.
   document.addEventListener(
     "click",
     (event) => {
       const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href^='#']");
-      if (link && link.hash && link.hash === location.hash) {
-        event.preventDefault();
-        reveal(decodeURIComponent(link.hash.slice(1)));
+      const id = link?.hash ? decodeURIComponent(link.hash.slice(1)) : "";
+      if (
+        !link ||
+        !document.getElementById(id) ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
       }
+      event.preventDefault();
+      if (link.hash === location.hash) {
+        reveal(id);
+        return;
+      }
+      const oldURL = location.href;
+      history.pushState(null, "", link.hash);
+      dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: location.href }));
     },
     { signal: page() },
   );
