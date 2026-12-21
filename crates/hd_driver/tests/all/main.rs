@@ -64,6 +64,7 @@ mod opaque_bounds_work;
 mod owned_instance_edit;
 mod owned_package_edit;
 mod owned_release_edit;
+mod package_inputs;
 mod parallel_bodies;
 mod pathological;
 mod profile_handles;

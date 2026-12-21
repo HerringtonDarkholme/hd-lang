@@ -838,8 +838,17 @@ It works as follows.
   `hd check` run (`Goal::Analyze` or `Goal::CheckTests`, with or
   without check roots or an analysis consumer; no session, no doc
   scopes) whose every listed file has a stamp keys one `depfiles` entry
-  by the toolchain, the run's settings, each package's identity, and
-  every listed path and stamp. The run stores its diagnostics, its
+  by the toolchain, the run's inputs, each package's identity, and
+  every listed path and stamp. The driver sorts every field of
+  `Packages` into the run's inputs, which the key hashes; what the run
+  wants besides a stored result's contents (an editor query, doc
+  scopes, instruction origins, a verification), which rules one out;
+  and handles to the caller's state, which are never hashed. A new
+  field does not compile until it is sorted, as Bazel keeps an action's
+  key apart from the outputs a build requests. An input is hashed as
+  the build reads it: the instruction sets resolved for the target, so
+  `hd build`, which omits them, and `hd run`, which spells them out,
+  share a result. The run stores its diagnostics, its
   analysis findings, its entry rows and, with check roots, the `use`
   edges of the files they reach; a later run with the same key replays
   them and returns at once, with no record decode and no per-module
