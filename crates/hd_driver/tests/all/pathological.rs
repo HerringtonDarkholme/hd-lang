@@ -6447,10 +6447,14 @@ fn const_inference_inputs_are_scanned_once_at_width_thirty_two_depth_twenty() {
             let mut small = 0;
             for width in [3, 32] {
                 let mut counts = [0; 2];
+                let mut phases = [0; 2];
                 for (i, explicit) in [true, false].into_iter().enumerate() {
-                    let (out, steps) = hd_check::work::count_scan_work(|| {
-                        compile(&source(width, depth, explicit, 1, false), &Goal::Analyze)
+                    let ((out, steps), visits) = hd_check::testing::count_phase_visits(|| {
+                        hd_check::work::count_scan_work(|| {
+                            compile(&source(width, depth, explicit, 1, false), &Goal::Analyze)
+                        })
                     });
+                    phases[i] = visits;
                     assert!(
                         out.diags.is_empty(),
                         "width {width}, depth {depth}: {}",
@@ -6458,6 +6462,12 @@ fn const_inference_inputs_are_scanned_once_at_width_thirty_two_depth_twenty() {
                     );
                     counts[i] = steps;
                 }
+                // Each inferred call adds one reference parameter. No proof is needed.
+                let added = phases[1].saturating_sub(phases[0]);
+                assert!(
+                    added > 0 && phases[1] <= 2,
+                    "phase visits per parameter: {added}"
+                );
                 let work = counts[1].saturating_sub(counts[0]);
                 eprintln!(
                     "const input scan: width={width} depth={depth} explicit={} inferred={} incremental={work}",
@@ -6483,16 +6493,28 @@ fn const_inference_inputs_are_scanned_once_at_width_thirty_two_depth_twenty() {
             let mut first_walk = 0;
             for calls in [1, 1_000] {
                 let mut counts = [0; 2];
+                let mut phases = [0; 2];
                 for (i, explicit) in [true, false].into_iter().enumerate() {
-                    let (out, steps) = hd_check::work::count_scan_work(|| {
-                        compile(
-                            &source(1, 20, explicit, calls, across_bodies),
-                            &Goal::Analyze,
-                        )
+                    let ((out, steps), visits) = hd_check::testing::count_phase_visits(|| {
+                        hd_check::work::count_scan_work(|| {
+                            compile(
+                                &source(1, 20, explicit, calls, across_bodies),
+                                &Goal::Analyze,
+                            )
+                        })
                     });
+                    phases[i] = visits;
                     assert!(out.diags.is_empty(), "calls {calls}: {}", out.render());
                     counts[i] = steps;
                 }
+                let added = phases[1].saturating_sub(phases[0]);
+                assert!(
+                    (across_bodies || added > 0) && phases[1] <= 2 * calls as u64,
+                    "phase visits for {calls} parameters: {added}"
+                );
+                eprintln!(
+                    "queue visits: {phases:?}, {added} extra for {calls} inferred parameters"
+                );
                 let work = counts[1].saturating_sub(counts[0]);
                 let walk = work.saturating_sub(calls as u64);
                 eprintln!(

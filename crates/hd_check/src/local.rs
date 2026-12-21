@@ -12,6 +12,7 @@
 //! captures of its declaration, and collection makes one code instance per
 //! instantiation (`fn.type.generic.*` for a use as a value).
 
+use crate::body::Deferred;
 use hd_base::{DefId, LocalId, NotImplemented, Stage, StageResult};
 use hd_diag::Code;
 use hd_resolve::{Generic, HeadKind, ItemData, Src};
@@ -894,7 +895,7 @@ impl Ck<'_, '_> {
                         .row
                         .then(|| pool.intern_ty(&TyData::Row(hd_types::RowId::EMPTY)))
                 });
-                self.spec.ref_params_mut().push((v, d, n.index()));
+                self.defer(Deferred::RefParam(v, d, n.index()));
             }
             for &b in &g.generics[i].bounds {
                 if let TyData::TraitValue {
@@ -902,7 +903,7 @@ impl Ck<'_, '_> {
                 } = pool.get(inst(b))
                 {
                     self.note_impl_use(trait_, None);
-                    self.spec.pending_mut().push(PendingGoal {
+                    self.defer_goal(PendingGoal {
                         operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                         result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                         report: None,
