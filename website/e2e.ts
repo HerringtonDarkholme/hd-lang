@@ -190,6 +190,11 @@ try {
     await page.getByPlaceholder("Search declarations and methods").fill("List.len");
     await page.locator("#results a.hit", { hasText: "std.collections.List.len" }).first().waitFor();
     const search = page.getByPlaceholder("Search declarations and methods");
+    await search.fill("List[T] -> T?");
+    await page.locator("#results a.hit", { hasText: "std.collections.List.pop" }).first().waitFor();
+    assert.equal(await page.locator("#results a.hit", { hasText: "List.index_of" }).count(), 0);
+    await search.fill("List[T] -> (");
+    await page.locator("#results .none", { hasText: "Finish the query" }).waitFor();
     await search.fill("impl Display");
     await page
       .locator("#results a.hit", { hasText: "impl Display for ConsoleStream" })
@@ -215,7 +220,14 @@ try {
     assert.equal(await parameter.getAttribute("data-bind"), "T");
     await filter.fill("List -> usize");
     await ready;
+    await page.locator('article[data-name="push"]').waitFor({ state: "hidden" });
     await page.locator('article[data-name="len"]').waitFor();
+    await filter.fill("&mut std.collections.List[T] -> T?");
+    await page.locator('article[id="List.pop"]').waitFor();
+    assert.ok(!(await page.locator('article[id="List.index_of"]').isVisible()));
+    await filter.fill("List[");
+    await page.locator('article[id="List.push"]').waitFor();
+    await filter.fill("List -> usize");
     assert.ok(!(await page.locator('article[data-name="push"]').isVisible()));
     assert.deepEqual(await requests(), ["index.json", "std.collections.json"]);
     await page.context().close();

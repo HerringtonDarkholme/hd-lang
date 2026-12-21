@@ -30,16 +30,30 @@ test("the doc bundle stays within its gzipped budget", async () => {
 });
 
 // The query language (HD_DOC.md I3), on real std signatures.
-const LIST = "List[T]";
-const methods: Candidate[] = [
-  ["pop", "pub fn pop(&mut self) -> T?"],
-  ["remove", "pub fn remove(&mut self, index: usize) -> T"],
-  ["find_ref", "pub fn find_ref[F < FnMut(&T) -> bool, 'a](&'a self, mut test: F) -> (&'a T)?"],
-  ["index_of", "pub fn index_of(&self, value: &T) -> usize?"],
-  ["extend", "pub fn extend[I < Iterable[T]](&mut self, other: I) -> void"],
-  ["len", "pub fn len(&self) -> usize"],
-  ["fetch", "pub fn! fetch(&self, url: string) -> string"],
-].map(([name, sig]) => ({ name: name!, qualified: `List.${name}`, sig, self: LIST }));
+const list = "std.collections.List[T]";
+const signatures: Omit<Candidate, "qualified">[] = [
+  { name: "pop", inputs: ["&mut " + list], output: "T?" },
+  { name: "remove", inputs: ["&mut " + list, "usize"], output: "T" },
+  {
+    name: "find_ref",
+    inputs: ["&'a " + list, "F"],
+    output: "(&'a T)?",
+    params: { F: "std.ops.FnMut(&T) -> bool" },
+  },
+  { name: "index_of", inputs: ["&" + list, "&T"], output: "usize?" },
+  {
+    name: "extend",
+    inputs: ["&mut " + list, "I"],
+    output: "void",
+    params: { I: "std.iter.Iterable[T]" },
+  },
+  { name: "len", inputs: ["&" + list], output: "usize" },
+  { name: "fetch", inputs: ["&" + list, "string"], output: "string", suspending: true },
+];
+const methods: Candidate[] = signatures.map((method) => ({
+  ...method,
+  qualified: "std.collections.List." + method.name,
+}));
 
 function hits(text: string): string[] {
   const query = parseQuery(text);
@@ -76,11 +90,11 @@ test("fn! keeps suspending functions only", () => {
 
 test("impl queries match the implemented trait", () => {
   const impls: Candidate[] = [
-    "impl[T < Ord] Ord for List[T]",
-    "impl Ord for Duration",
-    "impl[T < Eq] Eq for List[T]",
-    "impl Iterator[T] for ListIter[T, 'a]",
-  ].map((header) => ({ name: header, qualified: header, impl: header }));
+    "std.cmp.Ord",
+    "std.cmp.Ord",
+    "std.cmp.Eq",
+    "std.iter.Iterator[T]",
+  ].map((trait) => ({ name: trait, qualified: trait, trait }));
   const found = (text: string): number =>
     impls.filter((impl) => matches(parseQuery(text), impl)).length;
   assert.equal(found("impl Ord"), 2);
@@ -100,7 +114,7 @@ test("resolved callable facts take precedence over display syntax", () => {
   assert.ok(matches(parseQuery("string -> bool"), fn));
   assert.ok(!matches(parseQuery("Alias -> Alias"), fn));
   assert.ok(matches(parseQuery("fn! read"), fn));
-  assert.ok(!matches(parseQuery("fn! read"), { ...fn, sig: "fn! read()", suspending: false }));
+  assert.ok(!matches(parseQuery("fn! read"), { ...fn, suspending: false }));
 });
 
 test("impl search respects the resolved trait even when the header uses an alias", () => {
@@ -113,6 +127,75 @@ test("impl search respects the resolved trait even when the header uses an alias
   assert.ok(matches(parseQuery("impl Ord"), item));
   assert.ok(matches(parseQuery("impl pkg.Ord"), item));
   assert.ok(!matches(parseQuery("impl other.Ord"), item));
+});
+
+test("qualification, quoted names, repeated identities and incomplete queries", () => {
+  const item = { name: "read", qualified: "pkg.read", inputs: ["a.List[a.Key]"], output: "b.Key?" };
+  assert.ok(matches(parseQuery("List[Key] -> Key?"), item));
+  assert.ok(!matches(parseQuery("List[T] -> T?"), item));
+  assert.ok(!matches(parseQuery("b.List ->"), item));
+  assert.ok(matches(parseQuery("a.List -> b.Key?"), item));
+  assert.ok(!matches(parseQuery("-> `T`?"), item));
+  assert.ok(!matches(parseQuery("-> N?", ["N"]), item));
+  assert.deepEqual(hits("&mut collections.List[T] -> T?"), ["pop"]);
+  assert.deepEqual(hits("&List[T] -> T?"), []);
+  assert.deepEqual(hits("-> List[T]"), []);
+  assert.deepEqual(hits("std.collections.List.pop"), ["pop"]);
+  assert.deepEqual(hits("fn! -> string"), ["fetch"]);
+  assert.ok(
+    matches(parseQuery("string -> string"), {
+      ...item,
+      inputs: ["A"],
+      output: "A",
+      params: { A: null },
+    }),
+  );
+  assert.ok(
+    !matches(parseQuery("string -> bool"), {
+      ...item,
+      inputs: ["A"],
+      output: "A",
+      params: { A: null },
+    }),
+  );
+  for (const partial of [
+    "->",
+    "impl ",
+    "List[",
+    "List[T ->",
+    "-> (T]",
+    "-> A[B,]",
+    "-> X ->",
+    "List -",
+    "-> " + "&".repeat(50000),
+  ]) {
+    assert.equal(parseQuery(partial).kind, "incomplete", partial);
+  }
+});
+
+test("structural paths use whole segments and show both qualified owners", () => {
+  const rows = ["a.Map", "b.Map", "a.HashMap"].map((path) => ({
+    name: "get",
+    qualified: path + ".get",
+    inputs: [path],
+    output: "i32",
+  }));
+  const paths = (text: string) =>
+    rows.filter((row) => matches(parseQuery(text), row)).map((row) => row.qualified);
+  assert.deepEqual(paths("Map ->"), ["a.Map.get", "b.Map.get"]);
+  assert.deepEqual(paths("a.Map ->"), ["a.Map.get"]);
+  assert.deepEqual(paths("Map -> `T`"), []);
+  assert.deepEqual(paths("Map -> T"), ["a.Map.get", "b.Map.get"]);
+});
+
+test("a known type wins over a variable and a literal bypasses variable binding", () => {
+  const read = { name: "read", qualified: "pkg.read", inputs: ["i32"], output: "i32" };
+  assert.ok(matches(parseQuery("fn(T) -> T"), read));
+  assert.ok(!matches(parseQuery("fn(T) -> T"), { ...read, output: "string" }));
+  assert.ok(matches(parseQuery("-> N"), read));
+  assert.ok(!matches(parseQuery("-> N", ["N"]), read));
+  assert.ok(matches(parseQuery("-> `N`"), { ...read, output: "pkg.N" }));
+  assert.ok(matches(parseQuery("-> N", ["N"]), { ...read, output: "pkg.N" }));
 });
 
 test("doc layout takes colors, syntax and fonts from the site theme", async () => {

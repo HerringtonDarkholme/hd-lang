@@ -7,8 +7,8 @@
 // restores the full listing in source order.
 
 import { page } from "./page.ts";
-import { pageMethods, type Sym } from "./data.ts";
-import { matches, parseQuery, type Candidate } from "./query.ts";
+import { pageMethods, searchIndex, type Sym } from "./data.ts";
+import { candidate, matches, parseQuery, type Candidate } from "./query.ts";
 
 const FILTER_ICON =
   '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M6 12h12M9 18h6"/></svg>';
@@ -83,16 +83,12 @@ class GroupCounts {
   }
 }
 
-function methodCandidate(article: HTMLElement, owner: string, self: string, sym?: Sym): Candidate {
+function methodCandidate(article: HTMLElement, owner: string, sym?: Sym): Candidate {
+  if (sym) {
+    return candidate(sym);
+  }
   const name = article.dataset.name ?? "";
-  return {
-    name,
-    qualified: `${owner}.${name}`,
-    ...(sym?.i ? { inputs: sym.i, output: sym.r, suspending: sym.x === 1 } : {}),
-    sig: sym?.d ?? article.querySelector(".signature code")?.textContent ?? "",
-    self,
-    impl: article.closest(".implBlock")?.querySelector(".grouphead code")?.textContent ?? "",
-  };
+  return { name, qualified: owner + "." + name };
 }
 
 function filterMethods(
@@ -102,13 +98,13 @@ function filterMethods(
 ): number {
   const active = query.kind !== "empty";
   const owner = body.dataset.owner ?? "";
-  const self = body.dataset.self ?? owner;
+
   const groups = new GroupCounts();
   let total = 0;
   for (const section of body.querySelectorAll<HTMLElement>(".methodgroup")) {
     let shown = 0;
     for (const article of section.querySelectorAll<HTMLElement>("article[data-name]")) {
-      const keep = matches(query, methodCandidate(article, owner, self, methods?.get(article.id)));
+      const keep = matches(query, methodCandidate(article, owner, methods?.get(article.id)));
       article.hidden = !keep;
       shown += Number(keep);
       groups.add(railLink(article.id), keep);
@@ -217,23 +213,36 @@ export function initFilter(): void {
 
   let methods: Map<string, Sym> | undefined;
   let loading = false;
+  let letters: string[] = [];
   const run = (): void => {
     const text = input?.value ?? "";
-    const query = parseQuery(text);
+    const query = parseQuery(text, letters);
+    if (body && query.kind === "incomplete") {
+      filterMethods(body, { kind: "empty" });
+      message.textContent = "Finish the query to filter methods.";
+      empty.hidden = false;
+      return;
+    }
     if (
       body &&
-      !loading &&
       !methods &&
-      (query.kind === "type" || (query.kind === "name" && query.suspending))
+      (query.kind === "type" ||
+        query.kind === "impl" ||
+        (query.kind === "name" && (query.suspending || query.text.includes("."))))
     ) {
+      if (loading) {
+        return;
+      }
       loading = true;
-      void pageMethods().then((resolved) => {
+      void Promise.all([pageMethods(), searchIndex()]).then(([resolved, index]) => {
+        letters = index?.letters ?? [];
         methods = resolved;
         // Re-read the field in case the user changed it while fetching.
         if (input?.value) {
           run();
         }
       });
+      return;
     }
     const shown = body ? filterMethods(body, query, methods) : filterIndex(reading, text);
     empty.hidden = !text.trim() || shown > 0;

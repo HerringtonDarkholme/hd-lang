@@ -21,6 +21,10 @@ export interface Sym {
   b?: string;
   /** Resolved trait of a public implementation in the search index. */
   trait?: string;
+  /** Declared type parameters and their resolved bounds, null if unbounded. */
+  g?: Record<string, string | null>;
+  dep?: string;
+  exp?: string;
   /** 1 for a suspending callable: its declaration has the `fn!` token. */
   x?: 1;
   /** A callable's input types, receiver first, `Self` replaced by the owner. */
@@ -74,12 +78,20 @@ export interface PageData {
  * null for a primitive or for any type through a parameter
  * (`impl[N < Integer] Ord for N`).
  */
-export type Implementor = [trait: string, header: string, type: string | null, derived?: 1];
+export type Implementor = [
+  trait: string,
+  header: string,
+  type: string | null,
+  derived?: 1 | null,
+  args?: string,
+];
 
 export interface SearchIndex {
   v: 1;
   /** The module paths that have a shard, `data/search/<module>.json`. */
   shards: string[];
+  /** Single-letter public types take precedence over query variables. */
+  letters?: string[];
   /** The public implementor index, for `impl Trait` queries. */
   impls: Implementor[];
 }
@@ -113,7 +125,7 @@ let index: Promise<SearchIndex | undefined> | undefined;
 const shards = new Map<string, Promise<Record<string, Sym>>>();
 let table: Promise<Record<string, Sym>> | undefined;
 
-function searchIndex(): Promise<SearchIndex | undefined> {
+export function searchIndex(): Promise<SearchIndex | undefined> {
   index ??= fetchJson<SearchIndex>("data/search/index.json").then((data) =>
     data?.v === 1 && Array.isArray(data.shards) && Array.isArray(data.impls) ? data : undefined,
   );
@@ -160,12 +172,13 @@ export function symbols(): Promise<Record<string, Sym>> {
         all[id] = id.endsWith("." + sym.q) ? { ...sym, q: id } : sym;
       }
     }
-    found.impls.forEach(([trait, header, type], i) => {
+    found.impls.forEach(([trait, header, type, , args], i) => {
       const owner = type ? all[type] : undefined;
       all[`impl#${i}`] = {
         k: "implementation",
-        trait,
-        q: type?.split(".").at(-1) ?? header,
+        trait: trait + (args ?? ""),
+        q: type ?? header,
+        dep: owner?.dep,
         d: header,
         b: header,
         ...(owner?.u ? { u: owner.u } : {}),
@@ -207,13 +220,27 @@ export async function pageMethods(): Promise<Map<string, Sym>> {
   if (!data) {
     return methods;
   }
-  const module = shardOf(data.page, (await searchIndex())?.shards ?? []);
+  const index = await searchIndex();
+  if (!index) {
+    return methods;
+  }
+  const module = shardOf(data.page, index.shards);
+  const traits = new Map<string, string>();
+  for (const [trait, header, type, , args] of index.impls) {
+    if (type === data.page) {
+      traits.set(header, trait + (args ?? ""));
+    }
+  }
   if (module) {
     for (const sym of Object.values(await shard(module))) {
       if (sym.k === "method" && sym.u) {
         const url = new URL(sym.u, rootUrl);
         if (url.pathname === location.pathname && url.hash) {
-          methods.set(url.hash.slice(1), sym);
+          methods.set(url.hash.slice(1), {
+            ...sym,
+            q: module + "." + sym.q,
+            trait: sym.b && traits.get(sym.b),
+          });
         }
       }
     }

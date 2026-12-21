@@ -518,14 +518,36 @@ pub(crate) fn self_type(kind: &str, name: &str, signature: &str) -> Option<Strin
 pub(crate) fn files(shown: Shown, links: &Links<'_>, examples: Option<&Examples>) -> Vec<DocFile> {
     let mut out = page_files(shown.pages, links, examples);
     let mut shards = BTreeMap::<String, Map<String, Value>>::new();
+    // Built-ins have no import to resolve. Index their documented homes once.
+    let builtins: HashMap<_, _> = shown
+        .symbols
+        .iter()
+        .filter(|s| s.kind == "built-in type")
+        .filter_map(|s| {
+            s.id.rsplit_once('.')
+                .map(|(_, name)| (name.to_owned(), s.id.clone()))
+        })
+        .collect();
+    // A single capital can name a real type even in a different shard.
+    let mut letters = std::collections::BTreeSet::new();
     for s in shown.symbols {
-        let sym = symbol(&s, links);
+        if matches!(
+            s.kind,
+            "struct" | "enum" | "trait" | "type alias" | "built-in type"
+        ) && let Some((_, name)) = s.id.rsplit_once('.')
+            && name.len() == 1
+            && name.as_bytes()[0].is_ascii_uppercase()
+        {
+            letters.insert(name.to_owned());
+        }
+        let sym = symbol(&s, links, &builtins);
         shards.entry(s.shard).or_default().insert(s.id, sym);
     }
     let index = json!({
         "v": 1,
         "shards": shards.keys().collect::<Vec<_>>(),
-        "impls": implementors(links),
+        "impls": implementors(links, &builtins),
+        "letters": letters,
     });
     out.push(DocFile {
         path: "data/search/index.json".to_owned(),
@@ -544,7 +566,7 @@ pub(crate) fn files(shown: Shown, links: &Links<'_>, examples: Option<&Examples>
 /// kind, qualified name, declaration text and its highlight runs, summary
 /// HTML, URL, and for a callable whether it suspends, its input types and
 /// its result type, `Self` written as the owner.
-fn symbol(s: &Symbol, links: &Links<'_>) -> Value {
+fn symbol(s: &Symbol, links: &Links<'_>, builtins: &HashMap<String, String>) -> Value {
     let mut o = Map::new();
     o.insert("k".to_owned(), json!(s.kind));
     o.insert("q".to_owned(), json!(s.qualified));
@@ -552,9 +574,47 @@ fn symbol(s: &Symbol, links: &Links<'_>) -> Value {
         let block = signature_block(decl, &s.source, generics, links);
         o.insert("d".to_owned(), json!(decl));
         o.insert("h".to_owned(), Value::Array(highlight(decl, &block)));
-        if let Some((suspends, inputs, result)) =
-            callable(decl, s.owner.as_deref().unwrap_or("Self"))
-        {
+        if let Some((suspends, mut inputs, result)) = callable(decl, "Self") {
+            let vars: hd_base::HashSet<_> =
+                block.bindings.iter().map(|b| b.name.as_str()).collect();
+            let owner = s.owner.as_deref().map(|ty| {
+                let args = ty.find('[').map_or("", |at| &ty[at..]);
+                format!(
+                    "{}.{}{args}",
+                    s.shard,
+                    s.qualified.split('.').next().unwrap_or(ty)
+                )
+            });
+            let resolve = |ty: &str| {
+                search_type(ty, |path| {
+                    if path == "Self" {
+                        owner.clone()
+                    } else if vars.contains(path) {
+                        None
+                    } else {
+                        builtins
+                            .get(path)
+                            .cloned()
+                            .or_else(|| links.symbol(&s.source, path))
+                    }
+                })
+            };
+            for input in &mut inputs {
+                *input = resolve(input);
+            }
+            let result = resolve(&result);
+            let mut params = Map::new();
+            for binding in &block.bindings {
+                if binding.decl.is_some() && !binding.name.starts_with('\'') {
+                    params.insert(
+                        binding.name.clone(),
+                        json!(binding.bound.as_deref().map(resolve)),
+                    );
+                }
+            }
+            if !params.is_empty() {
+                o.insert("g".to_owned(), Value::Object(params));
+            }
             if suspends {
                 o.insert("x".to_owned(), json!(1));
             }
@@ -601,8 +661,8 @@ fn marks(marks: &[Lifecycle], module: &str, links: &Links<'_>) -> Map<String, Va
 
 /// The public implementor index, as the trait pages list it: `[trait id,
 /// head as written, type id or null, 1 when derived]`, by trait, then
-/// type.
-fn implementors(links: &Links<'_>) -> Vec<Value> {
+/// type. Generic traits append their resolved arguments after the flag.
+fn implementors(links: &Links<'_>, builtins: &HashMap<String, String>) -> Vec<Value> {
     let index = &links.implementations;
     let mut traits: Vec<_> = index.implementors.iter().collect();
     traits.sort_stable_by_key(|(t, _)| *t);
@@ -624,9 +684,57 @@ fn implementors(links: &Links<'_>) -> Vec<Value> {
             if h.derived {
                 row.push(json!(1));
             }
+            if !h.args.is_empty() {
+                if !h.derived {
+                    row.push(Value::Null);
+                }
+                let vars: hd_base::HashSet<_> =
+                    declared_generics(&head).into_iter().map(|g| g.0).collect();
+                row.push(json!(search_type(&h.args, |name| {
+                    if vars.contains(name) {
+                        None
+                    } else {
+                        builtins
+                            .get(name)
+                            .cloned()
+                            .or_else(|| links.symbol(&h.module, name))
+                    }
+                })));
+            }
             out.push(Value::Array(row));
         }
     }
+    out
+}
+
+/// Replace nominal paths in one type with public symbol ids.
+/// cost: scan tokens once with one lookup per path, copying untouched syntax (including lifetimes) verbatim.
+fn search_type(text: &str, resolve: impl Fn(&str) -> Option<String>) -> String {
+    let lexed = hd_syntax::lex(text.as_bytes());
+    let toks = &lexed.tokens;
+    let mut out = String::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < toks.kind.len() {
+        if matches!(toks.kind[i], TokenKind::Ident | TokenKind::KwSelfType) {
+            let lo = toks.start[i] as usize;
+            while i + 2 < toks.kind.len()
+                && toks.kind[i + 1] == TokenKind::Dot
+                && toks.kind[i + 2] == TokenKind::Ident
+            {
+                i += 2;
+            }
+            let hi = toks.end[i] as usize;
+            let path = &text[lo..hi];
+            if let Some(id) = resolve(path) {
+                out.push_str(&text[start..lo]);
+                out.push_str(&id);
+                start = hi;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&text[start..]);
     out
 }
 
