@@ -932,7 +932,8 @@ impl<S: Sink + Send> Engine for Tier1<S> {
         // more time (`cli.durable.step.stopped`).
         match self.steps.get(&op) {
             Some(run)
-                if matches!(call.part, Part::Finish { .. }) && panic.category != "time-limit" =>
+                if matches!(call.part, Part::Finish { .. })
+                    && panic.category != hd_host_abi::messages::TIME_LIMIT_CATEGORY =>
             {
                 let outcome = StepOutcome::Panic(panic.clone());
                 self.journal.step_end(op, run.attempt, &outcome)

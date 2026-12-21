@@ -14,6 +14,7 @@
 
 pub mod c;
 pub mod javascript;
+pub mod messages;
 #[cfg(feature = "native-rust")]
 pub mod native_rust;
 pub mod schema;

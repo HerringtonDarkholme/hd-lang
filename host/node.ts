@@ -1,3 +1,4 @@
+import { env_notice } from "./gen/messages.ts";
 import { timerMilliseconds } from "./time.ts";
 import "./node-lifetime.ts";
 // The Node layer of the JS host: the providers that touch the machine
@@ -759,7 +760,7 @@ function envProvider({ grant, sink, st, flush }: DynamicRecord): DynamicRecord {
         if (value !== undefined && !st.noticed.has(name)) {
           st.noticed.add(name);
           flush();
-          sink.err(`hd: env ${name} is set but not granted; run with --cap Env=${name}\n`);
+          sink.err(`${env_notice(name)}\n`);
         }
         return null;
       }

@@ -1,6 +1,7 @@
 // The Node startup selector. Programs whose only host imports are the two
 // panic-reporting leaves run without loading the provider host; every other
 // program gets node.ts unchanged.
+import * as messages from "./gen/messages.ts";
 import { CANCEL_STATUS, HostContract, PROGRAM_TIME_LIMIT } from "./run-support.ts";
 import type { RunResult, Sink } from "./core.ts";
 import type { HostEnv } from "./node.ts";
@@ -50,17 +51,14 @@ function startupFailure(
   reported: boolean,
 ): { panic: string | null; frames: [number, number][] } {
   if (error instanceof HostContract) {
-    sink.err(`panic: host-contract: ${error.message}\n`);
-    return { panic: `host-contract: ${error.message}\n`, frames: [] };
+    const panic = `${messages.CONTRACT_CATEGORY}: ${error.message}\n`;
+    sink.err(`panic: ${panic}`);
+    return { panic, frames: [] };
   }
   if (error instanceof RangeError && /call stack size/i.test(error.message)) {
-    sink.err(
-      "panic: stack-exhausted: the call stack ran out; check for recursion that never ends\n",
-    );
-    return {
-      panic: "stack-exhausted: the call stack ran out; check for recursion that never ends\n",
-      frames: wasmFrames(error),
-    };
+    const panic = `${messages.STACK_CATEGORY}: ${messages.STACK}\n`;
+    sink.err(`panic: ${panic}`);
+    return { panic, frames: wasmFrames(error) };
   }
   if (!(error instanceof WebAssembly.RuntimeError)) {
     throw error;
@@ -114,14 +112,12 @@ function createStartupOnlyHost(sink: Sink, deadline: number | null): StartupHost
       }
       if (status === -1) {
         // req.entry.deadlock: the spec's category, as every host reports it.
-        sink.err(
-          "panic: suspension-deadlock: the program waits, but no host operation is pending\n",
-        );
-        panic = "suspension-deadlock: the program waits, but no host operation is pending\n";
+        panic = `${messages.DEADLOCK_CATEGORY}: ${messages.DEADLOCK}\n`;
+        sink.err(`panic: ${panic}`);
         status = 3;
         trapped = true;
       } else if (status === -2 || status === -3) {
-        sink.err(status === -2 ? "cancelled\n" : "cancelled, cleanup abandoned\n");
+        sink.err(status === -2 ? messages.CANCELLED : messages.ABANDONED);
         status = CANCEL_STATUS;
         cancelled = true;
       }
