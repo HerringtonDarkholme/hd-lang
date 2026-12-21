@@ -21,52 +21,28 @@
 //!
 //! One backward liveness walk over the structured control flow
 //! (`ir::flow`), one bit per root and one per candidate: O(N × B / 64)
-//! for N instructions and B bits, plus each access's overlap test against
-//! its base's roots and each candidate's test of the candidates whose
-//! roots overlap its own, which share its base. A body with a `defer` keeps its borrows: its suite
+//! for N instructions and B bits, plus one probe per path step and
+//! the overlapping roots visited. Only the recording walk tests which
+//! candidates on those roots are live. A body with a `defer` keeps its borrows: its suite
 //! may read the place after the last use the walk sees.
-
-use hd_base::SliceSort as _;
 
 use super::{OwnCx, Tri, operands, owned_value};
 use crate::ir::flow::{Backward, BitArena, Flow, backward};
-use crate::ir::{
-    Body, BodyKind, Loc, NONE, Op, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, u32_of,
-};
+use crate::ir::{Body, BodyKind, Loc, NONE, Op, ReadMode, Ref, Root, Tag, local_flags, u32_of};
 
-/// A variant step in a path, beside a field's index.
-const VARIANT: u32 = 1 << 31;
-
-/// The root of a place word and its field and variant steps up to the
-/// first dereference.
-fn root_path(b: &Body, word: u32) -> Option<(PlaceRoot, Vec<u32>)> {
-    let p = b.decode_place(word)?;
-    let path = p
-        .proj
-        .iter()
-        .map_while(|s| match *s {
-            Proj::Field(k) => Some(k),
-            Proj::Variant(k) => Some(k | VARIANT),
-            Proj::Deref => None,
-        })
-        .collect();
-    Some((p.root, path))
-}
-
-fn overlaps(a: &[u32], c: &[u32]) -> bool {
-    a.starts_with(c) || c.starts_with(a)
-}
+use crate::ir::paths::{PathBits, PathId, Paths};
 
 /// The walk's tables. A **base** is a local or a value whose paths are
 /// roots: a local's base is its index, a value's one past the locals.
-struct Tables {
+struct Tables<'a> {
+    paths: &'a mut Paths,
     record: bool,
     /// Per instruction: its candidate bit, or `NONE`.
     cand: Vec<u32>,
-    /// Per bit, for a candidate: its root's bit, and the candidates whose
-    /// roots overlap its root, itself included.
+    /// Per candidate, its root bit. Per root, the candidates reading it.
     root: Vec<u32>,
-    near: Vec<Vec<u32>>,
+    members: Vec<Vec<u32>>,
+    bits: PathBits,
     /// Per instruction: the base of the value it makes, or `NONE`.
     vbase: Vec<u32>,
     /// Per instruction: the candidate whose place a chain of borrows reads
@@ -75,28 +51,25 @@ struct Tables {
     /// Per instruction: the `Ref` a reference that dies within its uses'
     /// instructions is, itself or coerced, or `NONE`.
     refs: Vec<u32>,
-    /// Per base: its roots' paths and bits.
-    parts: Vec<Vec<(Vec<u32>, u32)>>,
+    /// Root bits per base.
+    parts: Vec<Vec<u32>>,
     /// Per instruction: its place's access in `accesses`, or `NONE` when
     /// its place's base has no roots.
     access: Vec<u32>,
     /// Each access: its base, path, and whether it reaches no memory.
-    accesses: Vec<(u32, Vec<u32>, bool)>,
+    accesses: Vec<(u32, PathId, bool)>,
     /// The base of the place root the instruction the walk is in uses,
     /// whose use is the place's path, not all of the value.
     skip: u32,
     moves: Vec<u32>,
 }
 
-impl Tables {
+impl Tables<'_> {
     /// The base of a place root, if it has roots.
-    fn base(&self, root: PlaceRoot) -> u32 {
+    fn base(&self, root: Root) -> u32 {
         let base = match root {
-            PlaceRoot::Local(l) => l.raw(),
-            PlaceRoot::Value(r) => match r.as_inst() {
-                Some(v) => self.vbase[v.0 as usize],
-                None => NONE,
-            },
+            Root::Local(l) => l,
+            Root::Value(v) => self.vbase[v as usize],
             _ => NONE,
         };
         if base != NONE && !self.parts[base as usize].is_empty() {
@@ -108,17 +81,15 @@ impl Tables {
 
     /// An access of `path` of `base`: each overlapping root is live before
     /// it, but one a store into all of `path` makes anew.
-    fn touch(&self, s: &mut BitArena, live: usize, base: u32, path: &[u32], store: bool) {
-        for (p, bit) in &self.parts[base as usize] {
-            if overlaps(p, path) {
-                s.set(live, *bit, !(store && p.starts_with(path)));
-            }
-        }
+    fn touch(&self, s: &mut BitArena, live: usize, base: u32, path: PathId, store: bool) {
+        self.bits.aliases(self.paths, base, path, |bit, covered| {
+            s.set(live, bit, !(store && covered));
+        });
     }
 
     /// The base, path and directness of the place instruction `x`
     /// accesses, if its base has roots.
-    fn place(&self, x: usize) -> Option<&(u32, Vec<u32>, bool)> {
+    fn place(&self, x: usize) -> Option<&(u32, PathId, bool)> {
         self.accesses.get(self.access[x] as usize)
     }
 
@@ -129,20 +100,18 @@ impl Tables {
             if b.tags[x].operands().0 != Op::Place {
                 continue;
             }
-            let Some((root, path)) = root_path(b, b.data[x][0]) else {
-                continue;
-            };
-            let base = self.base(root);
+            let view = b.view(b.data[x][0]);
+            let base = self.base(view.root);
             if base != NONE {
                 self.access[x] = u32_of(self.accesses.len());
-                let direct = b.view(b.data[x][0]).derefs(b) == 0;
+                let (path, direct) = self.paths.in_place(PathId::ROOT, view.steps(b));
                 self.accesses.push((base, path, direct));
             }
         }
     }
 }
 
-impl Backward for Tables {
+impl Backward for Tables<'_> {
     fn recording(&mut self, record: bool) {
         self.record = record;
     }
@@ -151,10 +120,17 @@ impl Backward for Tables {
         let i = x as usize;
         let c = self.cand[i];
         if c != NONE {
-            let dead = !s.get(live, self.root[c as usize])
-                && self.near[c as usize]
-                    .iter()
-                    .all(|&o| o == c || !s.get(live, o));
+            let root = self.root[c as usize];
+            let mut dead = !s.get(live, root);
+            if self.record && dead {
+                // Every candidate is a Read whose base was indexed above.
+                let (base, path, _) = self.accesses[self.access[i] as usize];
+                self.bits.aliases(self.paths, base, path, |bit, _| {
+                    dead &= self.members[bit as usize]
+                        .iter()
+                        .all(|&o| o == c || !s.get(live, o));
+                });
+            }
             if self.record && dead {
                 self.moves.push(x);
             }
@@ -164,7 +140,7 @@ impl Backward for Tables {
         // A value with roots is made here: none of them is live before.
         let v = self.vbase[i];
         if v != NONE {
-            for &(_, bit) in &self.parts[v as usize] {
+            for &bit in &self.parts[v as usize] {
                 s.set(live, bit, false);
             }
         }
@@ -173,7 +149,7 @@ impl Backward for Tables {
             && let Some((base, path, direct)) = self.place(i)
             && (*base as usize) < b.local_ty.len()
         {
-            self.touch(s, live, *base, path, *direct);
+            self.touch(s, live, *base, *path, *direct);
         }
     }
 
@@ -197,7 +173,7 @@ impl Backward for Tables {
             if base == self.skip {
                 self.skip = NONE;
             } else {
-                self.touch(s, live, base, &[], false);
+                self.touch(s, live, base, PathId::ROOT, false);
             }
         }
         // A use of a reference into a local's path.
@@ -205,7 +181,7 @@ impl Backward for Tables {
         if r != NONE
             && let Some((base, path, _)) = self.place(r as usize)
         {
-            self.touch(s, live, *base, path, false);
+            self.touch(s, live, *base, *path, false);
         }
     }
 
@@ -216,14 +192,14 @@ impl Backward for Tables {
         if let Some((base, path, _)) = self.place(i)
             && !(b.tags[i] == Tag::Store && (*base as usize) < b.local_ty.len())
         {
-            self.touch(s, live, *base, path, false);
+            self.touch(s, live, *base, *path, false);
         }
     }
 }
 
 /// Turns each `borrow` at its root's last use into a `move` ([the
 /// module](self)).
-pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, flow: &mut Flow) {
+pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, flow: &mut Flow, paths: &mut Paths) {
     let n = b.len();
     if b.tags.contains(&Tag::Defer) || !(0..n).any(|i| b.is_borrow(u32_of(i))) {
         return;
@@ -244,10 +220,12 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, flow: &mut Flow) {
     }
     let refs = contained_refs(b, cx, &mut barred);
     let mut t = Tables {
+        paths,
         record: false,
         cand: vec![NONE; n],
         root: Vec::new(),
-        near: Vec::new(),
+        members: Vec::new(),
+        bits: PathBits::default(),
         vbase: vec![NONE; n],
         lends: vec![NONE; n],
         refs,
@@ -259,28 +237,22 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, flow: &mut Flow) {
     };
     let alloc = |t: &mut Tables| {
         t.root.push(NONE);
-        t.near.push(Vec::new());
+        t.members.push(Vec::new());
         u32_of(t.root.len() - 1)
     };
     // Each candidate's base, root path and bits.
-    let mut found: Vec<(u32, Vec<u32>, u32, u32)> = Vec::new();
     // In instruction order: a place's root comes before it.
     for i in 0..n {
         if !b.is_borrow(u32_of(i)) {
             continue;
         }
-        let Some((root, path)) = root_path(b, b.data[i][0]) else {
-            continue;
-        };
-        let deref = b
-            .decode_place(b.data[i][0])
-            .is_some_and(|p| p.proj.contains(&Proj::Deref));
-        let at = |r: crate::ir::Ref| r.as_inst().map(|u| u.0 as usize);
-        let base = match root {
+        let view = b.view(b.data[i][0]);
+        let deref = !view.in_place(b);
+        let base = match view.root {
             // A borrow rooted at a borrow, through a reference or not,
             // reads in place what that borrow reads.
-            PlaceRoot::Value(r) if at(r).is_some_and(|u| b.is_borrow(u32_of(u))) => {
-                let u = at(r).unwrap_or_default();
+            Root::Value(v) if b.is_borrow(v) => {
+                let u = v as usize;
                 t.lends[i] = if deref {
                     b.loan_read(u32_of(u))
                         .map_or(NONE, |read| t.lends[read as usize])
@@ -290,46 +262,32 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, flow: &mut Flow) {
                 continue;
             }
             _ if deref => continue,
-            PlaceRoot::Local(l) if !barred[l.idx()] => l.raw(),
-            PlaceRoot::Value(r) => match at(r) {
-                Some(u) if owned_value(b, u) => {
-                    if t.vbase[u] == NONE {
-                        t.vbase[u] = u32_of(t.parts.len());
-                        t.parts.push(Vec::new());
-                    }
-                    t.vbase[u]
+            Root::Local(l) if !barred[l as usize] => l,
+            Root::Value(v) if owned_value(b, v as usize) => {
+                let u = v as usize;
+                if t.vbase[u] == NONE {
+                    t.vbase[u] = u32_of(t.parts.len());
+                    t.parts.push(Vec::new());
                 }
-                _ => continue,
-            },
+                t.vbase[u]
+            }
             _ => continue,
         };
-        let known = t.parts[base as usize].iter().find(|(q, _)| *q == path);
-        let bit = if let Some(&(_, bit)) = known {
-            bit
-        } else {
-            let bit = alloc(&mut t);
-            t.parts[base as usize].push((path.clone(), bit));
-            bit
-        };
+        let (path, _) = t.paths.in_place(PathId::ROOT, view.steps(b));
+        let next = u32_of(t.root.len());
+        let bit = t.bits.bind(t.paths, base, path, next);
+        if bit == next {
+            alloc(&mut t);
+            t.parts[base as usize].push(bit);
+        }
         let c = alloc(&mut t);
         t.cand[i] = c;
         t.lends[i] = c;
         t.root[c as usize] = bit;
-        found.push((base, path, bit, c));
+        t.members[bit as usize].push(c);
     }
-    if found.is_empty() {
+    if t.root.is_empty() {
         return;
-    }
-    // The candidates whose roots overlap, compared within each base only.
-    found.sort_stable_by_key(|f| f.0);
-    for group in found.chunk_by(|x, y| x.0 == y.0) {
-        for (_, p, _, c) in group {
-            for (_, q, _, d) in group {
-                if overlaps(p, q) {
-                    t.near[*c as usize].push(*d);
-                }
-            }
-        }
     }
     t.index_accesses(b);
     flow.arena.words = t.root.len().div_ceil(64);

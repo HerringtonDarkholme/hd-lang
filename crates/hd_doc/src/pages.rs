@@ -122,8 +122,6 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
     let mut crumb = link(&home, "API reference");
     let sep = view!("separator");
     let mut ns = String::new();
-    let mut parent = home.clone();
-    let mut label = shell.package.to_string();
     let mut leaf = package.clone();
     if let Some(name) = path {
         let item = shell.here != Some(shell.path);
@@ -144,37 +142,20 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
         if item {
             leaf = escape(shell.path.rsplit('.').next().unwrap_or(shell.path));
             if name == "pkg" {
-                parent = format!("{root}pkg.html");
-                trail[0].1.clone_from(&parent);
+                trail[0].1 = format!("{root}pkg.html");
             }
         } else if let Some((last, _)) = trail.pop() {
             leaf = escape(&last);
         }
-        for (i, (part, url)) in trail.iter().enumerate() {
+        for (part, url) in &trail {
             let anchor = link(url, part);
             crumb.push_str(&sep);
             crumb.push_str(&anchor);
             ns.push_str(&anchor);
             ns.push('.');
-            if name != "pkg" {
-                parent.clone_from(url);
-            }
-            if i > 0 {
-                label.push('.');
-                label.push_str(part);
-            }
         }
     }
     let _ = write!(crumb, "{sep}<b aria-current=\"page\">{leaf}</b>");
-    let up = if path.is_some() {
-        format!(
-            "<a href=\"{}\">← <span>Back to</span> {}</a>",
-            escape(&parent),
-            escape(&label)
-        )
-    } else {
-        String::new()
-    };
     let header = if let Some(kind) = shell.kind {
         let label = match kind {
             "fn" => "Function",
@@ -247,7 +228,6 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
         nav = nav,
         site = bar.site_nav.unwrap_or(""),
         tools = tools,
-        up = up,
         content = content
     )
 }
@@ -449,6 +429,19 @@ fn with_requirements(doc: &str, sig: &Signature, module: &str, cx: &Cx<'_, '_>) 
     format!("{before}{gap}{section}{tail}{after}")
 }
 
+/// A section's annotation lines, each a code element of its own, then a
+/// newline, so they stand above the declaration as written.
+fn annotations(s: &Section, module: &str, cx: &Cx<'_, '_>, indent: &str) -> String {
+    s.annotations.iter().fold(String::new(), |mut out, note| {
+        let _ = writeln!(
+            out,
+            "{indent}<code class=\"annot\">{}</code>",
+            signature::render(note, module, cx, note.text.len())
+        );
+        out
+    })
+}
+
 fn member(
     s: &Section,
     id: &str,
@@ -486,10 +479,17 @@ fn member(
         tag.push_str("<small class=\"tag\">provided</small>");
     }
     let docs = marks::under_summary(&docs, &marks::notices(&s.marks, module, cx));
+    let notes = annotations(s, module, cx, "");
+    let notes = if notes.is_empty() {
+        notes
+    } else {
+        format!("<pre class=\"annots\">{}</pre>", notes.trim_end())
+    };
     view!(
         "member",
         id = escape(id),
         name = name,
+        annotations = notes,
         signature = signature,
         tag = tag,
         width = signature::width(&sig.text),
@@ -622,6 +622,7 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
                     "member",
                     id = escape(&anchor),
                     name = escape(name),
+                    annotations = "",
                     signature =
                         signature::render_in(binding, &w.module, cx, binding.text.len(), &outer),
                     tag = "",
@@ -888,7 +889,8 @@ pub(super) fn item(
     // Each signature is its own code element inside the one block, so each
     // keeps its page-data key (data/<page>.json) and its facts.
     let mut decl = format!(
-        "<code>{}</code>",
+        "{}<code>{}</code>",
+        annotations(&it.section, &cx.module, cx, ""),
         signature::render(sig, &cx.module, cx, end)
     );
     let mut methods = String::new();
@@ -903,7 +905,8 @@ pub(super) fn item(
             {
                 let _ = write!(
                     lines,
-                    "\n    <code>{}</code>",
+                    "\n{}    <code>{}</code>",
+                    annotations(m, &cx.module, cx, "    "),
                     signature::render_in(
                         &m.signature,
                         &cx.module,

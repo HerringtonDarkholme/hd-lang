@@ -18,9 +18,13 @@ pub struct ClientUrl:
 ## `FormError`
 
 ```hd
+@error
 pub enum FormError:
+    @error("field ${field} has no form encoding")
     Unsupported(field: string)
+    @error("missing field ${field}")
     Missing(field: string)
+    @error("field ${field}: cannot read ${text}")
     Invalid(field: string, text: string)
 ```
 

@@ -227,16 +227,27 @@ Only the first two can be read.
 ## `ZipError`
 
 ```hd
+@error
 pub enum ZipError:
+    @error("not a zip archive")
     NotZip
+    @error("corrupt zip structure at byte $offset")
     Corrupt(offset: u64)
+    @error("entries `$name` and `$other` overlap")
     Overlapping(name: string, other: string)
+    @error("entry `$name` uses unsupported method $method")
     UnsupportedMethod(name: string, method: u16)
+    @error("entry `$name` is encrypted")
     Encrypted(name: string)
+    @error("entry `$name` does not match its size or checksum")
     Mismatch(name: string)
+    @error("entry `$name` is larger than $limit bytes")
     TooLarge(name: string, limit: usize)
+    @error("entry `$name` would be written outside the destination")
     InsecurePath(name: string)
+    @error("$error")
     Io(@from error: IoError)
+    @error("$error")
     Fs(@from error: FsError)
 ```
 

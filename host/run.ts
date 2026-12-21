@@ -3,8 +3,7 @@
 // `argv[3]`, when it ends in `.json`, is the run's configuration that `hd`
 // writes: the program's `Args.program` (`program`), its capability grant
 // (`grants`), its `--time-limit` in milliseconds (`timeLimitMs`), the file
-// where a trap's Wasm frames go (`framesFile`), and the file where the
-// run's status goes when this process has to kill itself (`statusFile`).
+// where the host records the run end (endFile).
 // The program's arguments follow (`cli.args.pass`). The conformance
 // runner's configuration may name a fixture's runtime `profile` instead,
 // whose providers profiles.ts holds.
@@ -28,12 +27,14 @@
 //
 // The CLI's signalFile retains original signal kinds; SIGUSR2 is only its
 // wake hint. The `Signals` waits' source is in signals.ts.
+import { runStatus } from "./gen/run-status.ts";
 import "./node-lifetime.ts";
 import { configureSignalRelay, connectSignals, serveSignals } from "./signals.ts";
 import { createOutput } from "./output.ts";
 import { runHere } from "./run-here.ts";
 import { exitPast, PROGRAM_STACK, PROGRAM_TIME_LIMIT, reportIn } from "./run-support.ts";
-import type { Sink } from "./core.ts";
+import { panicOfReport } from "./startup.ts";
+import type { RunResult, Sink } from "./core.ts";
 import type { RunConfig } from "./run-here.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
@@ -41,7 +42,7 @@ type DynamicRecord = Record<string, Dynamic>;
 
 // Builtins come from `process.getBuiltinModule`, which skips the ESM
 // facade an `import` builds (node.ts).
-const { readFileSync } = process.getBuiltinModule("node:fs");
+const { readFileSync, writeFileSync } = process.getBuiltinModule("node:fs");
 const { isMainThread, MessageChannel, receiveMessageOnPort, Worker, workerData } =
   process.getBuiltinModule("node:worker_threads");
 
@@ -66,7 +67,7 @@ function supervise({
   args: string[];
   limit: number;
   output: DynamicRecord;
-}): Promise<number> {
+}): Promise<RunResult> {
   return new Promise((resolve, fail) => {
     const { port1: port, port2 } = new MessageChannel();
     const { port1: signals, port2: workerSignals } = new MessageChannel();
@@ -87,7 +88,7 @@ function supervise({
       transferList: [port2, outputConnection.port, workerSignals],
       resourceLimits: PROGRAM_STACK,
     });
-    let status: number | null = null;
+    let result: RunResult | null = null;
     let ended = false;
     // Whether this thread has written the timeout diagnostic.
     let reported = false;
@@ -108,10 +109,10 @@ function supervise({
           output.err(message.timeLimit);
         }
       } else {
-        status = message.status;
+        result = message.result;
       }
     };
-    const end = (value: number): void => {
+    const end = (value: RunResult): void => {
       if (ended) {
         return;
       }
@@ -120,7 +121,7 @@ function supervise({
       releaseSignals();
       port.close();
       output.drain().then(() => {
-        exitPast([worker], value, config.statusFile);
+        exitPast([worker]);
         resolve(value);
       }, fail);
     };
@@ -135,17 +136,18 @@ function supervise({
       }
       timer = setTimeout(
         () => {
-          for (let received; status === null && (received = receiveMessageOnPort(port));) {
+          for (let received; result === null && (received = receiveMessageOnPort(port));) {
             take(received.message);
           }
-          if (status !== null) {
-            return end(status);
+          if (result !== null) {
+            return end(result);
           }
           worker.terminate();
           if (!reported) {
             output.err(reportIn(fact, PROGRAM_TIME_LIMIT));
           }
-          end(3);
+          const panic = panicOfReport(reportIn(fact, PROGRAM_TIME_LIMIT).slice("panic: ".length));
+          end({ status: runStatus("Panic"), panic, trapped: true });
         },
         Math.max(0, deadline - now()) + GRACE_MS,
       );
@@ -169,9 +171,20 @@ function supervise({
       for (let received; !ended && (received = receiveMessageOnPort(port));) {
         take(received.message);
       }
-      end(status ?? 1);
+      end(result ?? { status: 1, trapped: false });
     });
   });
+}
+
+// The externally tagged representation consumed by hd_run::RunEnd.
+function runEnd({ panic, frames, cancelled, trapped, status }: RunResult) {
+  if (panic) {
+    return { Panic: { ...panic, frames: frames ?? [], reported: true } };
+  }
+  if (cancelled) {
+    return "Cancelled";
+  }
+  return trapped ? "Stopped" : { Exit: status & 255 };
 }
 
 if (isMainThread) {
@@ -189,7 +202,7 @@ if (isMainThread) {
     output.start();
   }
   try {
-    process.exitCode =
+    const result =
       limit === null
         ? await runHere({ module: bytes, config, args, sink: output as Sink })
         : await supervise({
@@ -199,6 +212,12 @@ if (isMainThread) {
             limit,
             output,
           });
+    // The supervisor alone publishes the result, including a deadline
+    // that won the race with a worker completing the guest.
+    if (config.endFile) {
+      writeFileSync(config.endFile, JSON.stringify(runEnd(result)));
+    }
+    process.exitCode = result.status;
   } finally {
     releaseRelay();
     await output.close();
@@ -210,7 +229,7 @@ if (isMainThread) {
   // The program's time starts now (`supervise`'s `arm`).
   const deadline = now() + limit;
   port.postMessage({ started: deadline });
-  const status = await runHere({
+  const result = await runHere({
     module,
     config,
     args,
@@ -225,6 +244,6 @@ if (isMainThread) {
     deadline,
   });
   releaseSignals();
-  port.postMessage({ status });
+  port.postMessage({ result });
   port.close();
 }

@@ -22,7 +22,7 @@ environment callers can choose their own field spellings.
 
 ## Validate
 
-```text
+```text fragment std/validate/rule-facts/validation-rules.hd
 use std.validate.{Validate, ValidationContext}
 
 impl Validate for Account by Structure:

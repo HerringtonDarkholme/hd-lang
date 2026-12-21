@@ -23,7 +23,7 @@ stream in order, as Go's `archive/tar` does: `next!` returns the next
 entry's header, and the archive itself is the `Read` source of that
 entry's body.
 
-```text
+```text complete std/archive/tar/go-tar-vectors.hd|std/archive/tar/unpack-stays-under-the-destination.hd
 use std.archive.tar.{Archive, TarError}
 use std.compress.Decoder
 use std.fs
@@ -71,7 +71,7 @@ fn first_body!(bytes: List[u8]) -> Result[List[u8], TarError]:
 
 ## Unpacking
 
-```text
+```text complete std/archive/tar/unpack-stays-under-the-destination.hd
 use std.archive.tar.{Archive, TarError}
 use std.compress.Decoder
 use std.fs
@@ -98,7 +98,7 @@ fn install!(tarball: Path, dest: Path) -> Result[void, TarError] $ FsRead + FsWr
 
 ## Building
 
-```text
+```text complete std/archive/tar/builder-round-trips.hd
 use std.archive.tar.{Builder, Header, TarError}
 use std.fs.FsRead
 use std.io.Cursor
@@ -143,7 +143,7 @@ where its bytes are. `zip.Archive` reads the directory through a
 [`ReadAt`](io.md#reading-at-an-offset) source, so reading one entry costs
 the directory and that entry, as Go's `archive/zip` reads it.
 
-```text
+```text complete std/archive/zip/python-zips-and-refusals.hd
 use std.archive.zip.{Archive, ZipError}
 use std.fs.{FsRead, FsWrite}
 use std.path.Path
@@ -191,7 +191,7 @@ fn unzip!(file: Path, dest: Path) -> Result[void, ZipError] $ FsRead + FsWrite:
 each entry's sizes and CRC-32 follow its data, so `inner` needs no
 seeking, and `finish!` writes the central directory.
 
-```text
+```text complete std/archive/zip/writer-round-trips.hd
 use std.archive.zip.{FileOptions, Writer, ZipError}
 use std.io.{Cursor, Write}
 use std.ops.Default

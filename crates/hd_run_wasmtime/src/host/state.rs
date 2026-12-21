@@ -1,11 +1,12 @@
 use hd_base::HashSet;
+use hd_host_abi::messages;
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
 
-use hd_run::{Grants, Outcome};
+use hd_run::Grants;
 use wasmtime::Memory;
 
-use super::{Control, Stop};
+use super::Stop;
 use crate::net;
 use crate::runtime::reactor::{Done, Reactor, Stream, Work};
 
@@ -314,11 +315,13 @@ impl Host {
 
     /// Reports the `time-limit` panic.
     pub(crate) fn report_time_limit(&mut self) {
-        let message = match self.timeout_millis {
-            Some(millis) => format!("the test case ran longer than its timeout of {millis}ms"),
-            None => "the program exceeded its time limit".into(),
-        };
-        self.report_panic("time-limit", &message);
+        match self.timeout_millis {
+            Some(millis) => self.report_panic(
+                messages::TEST_TIMEOUT_CATEGORY,
+                &messages::test_timeout(millis),
+            ),
+            None => self.report_panic(messages::TIME_LIMIT_CATEGORY, messages::TIME_LIMIT),
+        }
     }
 
     /// The start of every panic report after its `panic: `, the guest's
@@ -327,9 +330,9 @@ impl Host {
     /// the original category (`annot.fact.eval.panic-runtime`); any other
     /// panic's report starts with its category.
     fn fact_head(&self) -> String {
-        self.facts.last().map_or_else(String::new, |fact| {
-            format!("fact-evaluation-failed: the facts of `{fact}` panicked with ")
-        })
+        self.facts
+            .last()
+            .map_or_else(String::new, |fact| messages::fact_head(fact))
     }
 
     /// The guest's `hd:rt` `panic` import: writes `panic: ` and records the
@@ -357,11 +360,6 @@ impl Host {
         if let Some(report) = &mut self.panic {
             report.push_str(text);
         }
-    }
-
-    /// The panic report written, if one was: `CATEGORY: MESSAGE`.
-    pub(crate) fn panic_report(&self) -> Option<&str> {
-        self.panic.as_deref()
     }
 
     /// Takes `report`, which a step instance wrote, as this instance's
@@ -426,41 +424,23 @@ impl Host {
         Ok(())
     }
 
-    /// The one boundary for operation abort and completed-run cleanup.
-    /// Reusable test instances retain providers only when close is false.
-    pub fn control(&mut self, event: Control) -> Option<Outcome> {
-        let (status, close) = match event {
-            Control::Abort(handle) => {
-                if let Some(Work::Offloaded(Some(Done::Net(done)))) =
-                    self.reactor.remove(handle).map(|op| op.work)
-                {
-                    self.net.unread(done);
-                }
-                return None;
-            }
-            Control::Exit { status, close } => {
-                self.drop_pending();
-                (status, close)
-            }
-            // A trapped run's pending operations can never finish: end
-            // them, so a child it started is killed before the run ends.
-            Control::Trap { close } => {
-                self.drop_pending();
-                (3, close)
-            }
-            // A stopped run's are ended the same way; its status is a
-            // cancelled run's (`cancel.rs`).
-            Control::Stop { close } => {
-                self.drop_pending();
-                (crate::instance::CANCEL_STATUS, close)
-            }
-        };
+    pub fn abort(&mut self, handle: i32) {
+        if let Some(Work::Offloaded(Some(Done::Net(done)))) =
+            self.reactor.remove(handle).map(|op| op.work)
+        {
+            self.net.unread(done);
+        }
+    }
+
+    /// No pending operation can finish after termination. Only reusable
+    /// test instances keep their providers for another run.
+    pub fn finish_run(&mut self, close: bool) {
+        self.drop_pending();
         self.flush();
         if close {
             self.close();
         }
         self.output.drain();
-        Some(Outcome::Exit(u8::try_from(status & 0xff).unwrap_or(1)))
     }
 
     /// Ends every pending operation (`Reactor::drop_all`). What completed

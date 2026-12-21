@@ -22,7 +22,7 @@ The language tier keeps what the compiler and the test runner name:
 
 `ProcessError` says why a program did not start:
 
-```text
+```text complete std/process/process-errors/process-error-display.hd
 use std.process.ProcessError
 
 fn explain(error: ProcessError) -> string:
@@ -54,7 +54,7 @@ fn explain(error: ProcessError) -> string:
 `ExitCode` and `ProcessOutput` are plain values, so they compare and print
 like other std values:
 
-```text
+```text complete std/process/exit-data/process-exit-data-eq.hd
 use std.process.{ExitCode, ProcessOutput}
 
 fn clean(output: ProcessOutput) -> bool:
@@ -91,7 +91,7 @@ struct that `Command::new` returns behind `*mut`. Each setter takes
 `*mut self` and returns the reference, so calls chain on the one object,
 and the one terminal `run!` starts the program:
 
-```text
+```text type-fragment
 use std.path.Path
 use std.process.{Command, Process, ProcessError}
 
@@ -135,7 +135,7 @@ fn commit!(repo: Path) -> Result[string, ProcessError] $ Process:
 
 A command can send its output straight to a log without buffering it in hd:
 
-```text
+```text complete
 use std.path.Path
 use std.process.{Command, Process, ProcessError}
 
@@ -173,7 +173,7 @@ fn logged!(program: string, log: Path) -> Result[i32, ProcessError] $ Process:
 the answers it needs, runs the code under test, and reads back the
 commands that code started:
 
-```text
+```text complete std/process/scripted-process/scripted-process.hd|std/process/scripted-process/process-scripted-received.hd
 use std.process.{Command, Process, ProcessOutput, ScriptedProcess}
 
 fn version!() -> string $ Process:
@@ -216,7 +216,7 @@ tests:
 A program that `run!` starts on the host is a child of the program that
 calls it:
 
-```hd
+```hd complete
 use std.process.{Command, Process, ProcessError}
 
 fn killed!(tool: string) -> Result[bool, ProcessError] $ Process:
@@ -242,7 +242,7 @@ See also: [Processes](../lang/10-modules.md#processes),
 `spawn!` starts a child and returns at once, so a program can stream its
 output, feed its input, and end it early:
 
-```text
+```text complete std/process/child-processes/scripted-spawn.hd
 use std.io.BufReader
 use std.process.{Child, Command, Process, ProcessError}
 
@@ -256,7 +256,7 @@ fn first_line!(rev: string) -> Result[string?, ProcessError] $ Process:
     # `git` drops here, which kills it, as `| head -n 1` would end it
 ```
 
-```text
+```text type-fragment
 pub trait Process:
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]
 
@@ -312,7 +312,7 @@ pub trait ChildOutput < Read
 
 ## Executable lookup
 
-```hd
+```hd complete
 use std.process.{Process, ScriptedProcess, which}
 use std.path.Path
 

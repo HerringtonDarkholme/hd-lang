@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use hd_base::HashSet;
 use hd_cache::CacheStore;
-use hd_run::{Engine, HostSetup, Instance, LoadError, StartError};
+use hd_run::{HostSetup, Instance, LoadError, StartError};
 use wasmtime::{Linker, Store};
 
 use super::instance::WasmtimeInstance;
@@ -438,9 +438,8 @@ pub struct Module(
     pub(crate) Option<Arc<package::Package>>,
 );
 
-impl Engine for WasmtimeEngine {
-    type Module = Module;
-    fn load(&self, wasm: &[u8], _cache: &dyn CacheStore) -> Result<Module, LoadError> {
+impl WasmtimeEngine {
+    pub fn load(&self, wasm: &[u8], _cache: &dyn CacheStore) -> Result<Module, LoadError> {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err(LoadError::NotHd("not a Wasm module".into()));
         }
@@ -452,7 +451,11 @@ impl Engine for WasmtimeEngine {
             .map(|module| Module(module, crate::checked_report::Report::read(wasm), package))
             .map_err(|e| LoadError::Engine(format!("{e:#}")))
     }
-    fn instantiate(&self, m: &Module, host: &HostSetup) -> Result<Box<dyn Instance>, StartError> {
+    pub fn instantiate(
+        &self,
+        m: &Module,
+        host: &HostSetup,
+    ) -> Result<Box<dyn Instance>, StartError> {
         Ok(Box::new(self.instantiate_with(
             m,
             host,

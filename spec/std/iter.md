@@ -69,7 +69,7 @@ explicit list names it, with `_` for what inference fills, as `List[_]`.
 A list's `into_iter` returns a `ListIntoIter[T]` and a map's a
 `MapIntoIter[K, V]`, as their `Iterable` implementations' `IntoIter`:
 
-```text
+```text complete lang/control-flow/for-loops/iterable-cursor-types.hd
 use std.collections.ListIntoIter
 
 fn evens(values: List[i32]) -> List[i32]:
@@ -103,7 +103,7 @@ kept for static dispatch.
 The prelude `Iterator[T]` also has **iterator adapters**: methods that wrap
 an iterator in a new one, or drain it.
 
-```text
+```text complete std/iter/iterator-adapters/iterator-adapters.hd
 fn first_evens(values: List[i32]) -> List[(usize, i32)]:
     values.into_iter().filter(fn(value): value % 2 == 0).enumerate().take(2).collect()
 ```
@@ -146,7 +146,7 @@ fn first_evens(values: List[i32]) -> List[(usize, i32)]:
 17. r[std-iter.protocol.noncopy] `Iterator[T]`, `Iterable[T]`, and `FromIterator[T]` accept non-copyable item types. No trait has a `Copy` supertrait, so a non-copyable cursor or collection may implement each.
 18. r[std-iter.adapter.looking-borrow] A looking callback receives `&T` only for the call. `filter` and `take_while` may then move the same item onward, and `find` may return it.
 
-```text
+```text mixed std/iter/iterator-adapters/iterator-filter-callback-row.hd|std/iter/iterator-adapters/iterator-owned-drain.hd|std/iter/iterator-adapters/adapter-callback-scope-key.hd
 use std.iter.FromFn
 
 trait Logger
@@ -168,7 +168,7 @@ fn drain(source: FromFn[i32]) -> List[i32]:
 A callback that needs a provider captures the provider value from `$.use`
 outside the closure, so its row stays empty:
 
-```text
+```text complete std/iter/iterator-adapters/adapter-callback-captured-provider.hd
 trait Logger:
     fn level(&self) -> i32
 
@@ -187,7 +187,7 @@ fn above_level(values: List[i32]) -> List[i32] $ Logger:
 `Iterator[T]` also has adapters that skip, stop, pair, and join items,
 and draining methods that search or count them:
 
-```text
+```text complete std/iter/iterator-adapters/iterator-skip-take-while.hd|std/iter/iterator-adapters/iterator-zip-iterable.hd|std/iter/iterator-adapters/iterator-search-count.hd
 fn body(lines: List[string]) -> List[string]:
     lines.into_iter().skip(1).take_while(fn(line: &string) -> bool: line != "").collect()
 
@@ -234,7 +234,7 @@ fn has_blank(lines: List[string]) -> bool:
 18. r[std-iter.adapter.min-max.bound] `min` and `max` bound the item type with a method `where` clause ([`trait.where.clause`](../lang/09-traits.md#r-trait.where.clause)). An iterator over items that do not implement `Ord` still implements `Iterator[T]`, and calling `min` or `max` on it is an error at the call. Error: `unsatisfied-trait-bound`.
 19. r[std-iter.adapter.min-max.tie] Of several equal items by `Ord`, `min` returns the first and `max` the last, as Rust's `Iterator::min` and `Iterator::max` do, and as [`std-cmp.min-max.tie.v2`](cmp.md#r-std-cmp.min-max.tie.v2) and [`std-collections.helper.min-max.copy-ties`](collections.md#r-std-collections.helper.min-max.copy-ties) do.
 20. r[std-iter.adapter.min-max.drain] `min` and `max` advance `self` until `next` returns `.None`, which exhausts the owned cursor. On an exhausted iterator both are `.None`.
-```text
+```text mixed std/iter/iterator-adapters/iterator-chain-iterator-arg.hd
 fn joined(first: List[i32], rest: &mut dyn Iterator[i32]) -> List[i32]:
     first.into_iter().chain(rest).collect()  # error: unsatisfied-trait-bound
 
@@ -263,7 +263,7 @@ fn joined_eagerly(first: List[i32], rest: *mut dyn Iterator[i32]) -> List[i32]:
 
 `by_ref` creates a value cursor that advances an existing cursor:
 
-```text
+```text complete std/iter/iterator-adapters/iterator-trait-adapter-structs.hd
 fn first_two[I < Iterator[i32]](source: *mut I) -> List[i32]:
     source.by_ref().take(2).collect()
 ```
@@ -278,7 +278,7 @@ fn first_two[I < Iterator[i32]](source: *mut I) -> List[i32]:
 
 `peekable` adds one-item lookahead without collecting the remaining input:
 
-```text
+```text complete std/iter/buffered-lookahead/peekable.hd
 fn leading_digits(text: string) -> string:
     let mut cursor = text.chars().peekable()
     let mut digits: List[char] = []
@@ -322,7 +322,7 @@ fn leading_digits(text: string) -> string:
 12. r[std-iter.product.owned-drain] The numeric product implementation advances its owned cursor until `next` returns `.None`.
 13. r[std-iter.product.target-bound] `product` requires a result type implementing `Product[T]`. Error: `unsatisfied-trait-bound`.
 
-```text
+```text complete std/iter/numeric-aggregation/iterator-numeric-targets.hd
 fn total(values: List[i32]) -> i32:
     values.into_iter().sum::[i32]()
 
@@ -335,7 +335,7 @@ fn multiplied(values: List[i32]) -> i32:
 
 `collect` builds the collection that the expected type names:
 
-```text
+```text complete std/iter/what-collect-builds/collect-targets.hd
 fn parse_port(text: string) -> Result[usize, string]:
     .Ok(text.len())
 
@@ -353,7 +353,7 @@ fn count(values: List[i32]) -> usize:
 The collection being built implements the `std.iter` trait
 `FromIterator[T]`:
 
-```text
+```text type-fragment
 trait FromIterator[T]:
     fn from_iter[I < Iterator[T]](items: I) -> Self
 ```
@@ -380,7 +380,7 @@ The standard library implements `FromIterator` for these prelude types:
 3. r[std-iter.collect.map-key] A `Map` collection needs `K < Eq & Hash`, as every map does.
 4. r[std-iter.collect.result.static] Collecting into a `Result` needs `E < 'static`, since the adapter keeps the first error in a new object ([Generic Locality](../lang/13-values-and-references.md#generic-locality)).
 
-```text
+```text mixed std/iter/what-collect-builds/collect-target-not-fromiterator.hd
 fn total(values: List[i32]) -> i32:
     let size: i32 = values.into_iter().collect()  # error: unsatisfied-trait-bound
     size
@@ -402,7 +402,7 @@ one of two `std.iter` traits, as
 [`expr.list.builder`](../lang/05-expressions.md#r-expr.list.builder) and
 [`expr.map.builder`](../lang/05-expressions.md#r-expr.map.builder) specify:
 
-```text
+```text type-fragment
 trait FromListLiteral[T]:
     fn literal_with_capacity(capacity: usize) -> Self
     fn literal_push(&mut self, item: T) -> void
@@ -419,7 +419,7 @@ trait FromMapLiteral[K, V]:
 3. r[std-iter.literal.extend-run] `literal_extend_run` takes a [`Run[T]`](../lang/10-modules.md#r-module.rt.run.type) and moves its values in at the end, in order. Its default body calls `literal_push` once per value the run's `next()` moves out. An implementation whose elements sit one after another may instead reserve once, copy the run's bytes at `rest()` in one `memory.copy`, and call `hand_over()`.
 4. r[std-iter.literal.defaults] `List[T]` implements `FromListLiteral[T]` and `Map[K, V]` implements `FromMapLiteral[K, V]`, each marked [`@literal_default`](../lang/14-annotations.md#literal-defaults), so a literal with no expected type is a `List` or a `Map`.
 
-```hd
+```hd complete
 use std.iter.FromListLiteral
 
 struct Total:
@@ -453,7 +453,7 @@ fn demo() -> i32:
 1. r[std-iter.method.map] `List.map` and optional `map` are non-suspending and evaluate the transform in source order.
 2. r[std-iter.option.map.fn-mut] Optional `map` accepts a generic mutable callback and moves a present payload into it exactly once; `.None` never invokes it.
 
-```text
+```text complete std/iter/list-and-optional-map/list-and-optional-map.hd
 tests:
     use std.testing.assert_equal
 
@@ -474,7 +474,7 @@ lists the methods of the built-in types that stay in the language tier, and
 These operations consume each yielded item by value.
 `position` borrows the cursor so the caller can resume after the match.
 
-```text
+```text complete std/iter/value-consuming-methods/iterator-consumers.hd
 fn selected(values: List[i32]) -> List[i32]:
     values.into_iter()
         .filter_map(fn(value):
@@ -511,7 +511,7 @@ fn selected(values: List[i32]) -> List[i32]:
 Text collection writes Unicode scalars into one UTF-8 result.
 List enumeration exposes the existing lazy indexed cursor directly.
 
-```text
+```text complete std/iter/text-collection-and-list-enumeration/collection-and-enumeration.hd
 fn rebuilt(text: string) -> string:
     text.chars().collect()
 
@@ -536,7 +536,7 @@ fn indexed(items: List[i32]) -> List[(usize, i32)]:
 
 A **double ended cursor** yields from either end of one remaining sequence.
 
-```text
+```text complete std/iter/double-ended-cursors/roots.hd
 fn reversed(text: string) -> string:
     text.chars().rev().collect()
 ```
@@ -590,7 +590,7 @@ fn reversed(text: string) -> string:
 
 Integer ranges provide direct stepping without visiting skipped integers.
 
-```text
+```text complete std/iter/range-stepping/range-step-by.hd
 pub fn main() -> void $ Console:
     for index in (0..10).step_by(2):
         println(index)
@@ -615,7 +615,7 @@ These lazy adapters follow Rust's `Iterator` methods of the same names.
 Each returns a named struct holding its source and its state, as
 [`std-iter.adapter.named-layout`](#r-std-iter.adapter.named-layout) states:
 
-```text
+```text complete std/iter/stepping-scanning-and-inspecting/iter-lazy-adapters.hd
 fn running_totals(values: List[i32]) -> List[i32]:
     values.into_iter().scan(0, fn(total: &mut i32, value: i32) -> i32?:
         *total += value
@@ -643,7 +643,7 @@ fn running_totals(values: List[i32]) -> List[i32]:
 These methods drain or advance a cursor, as Rust's `Iterator` methods of
 the same names do:
 
-```text
+```text complete std/iter/searching-reducing-and-comparing/iter-search-reduce-compare.hd
 fn first_error(values: List[i32]) -> Result[i32, string]:
     let mut cursor = values.into_iter()
     cursor.try_fold(0, fn(total: i32, value: i32) -> Result[i32, string]:

@@ -51,7 +51,7 @@ The language tier keeps what the compiler knows by name:
 
 Import `std.num.Float` to use math through a `T < Float` bound:
 
-```hd
+```hd complete std/num/generic-float-methods/float-generic-math.hd
 use std.num.Float
 
 fn magnitude[T < Float](x: T, y: T) -> T:
@@ -94,7 +94,7 @@ The inherent methods are specified in [Absolute Value](#absolute-value),
 
 A checked method returns `.None` where the operator would panic:
 
-```text
+```text complete std/num/checked-arithmetic/num-checked-wrapping.hd
 fn total(prices: List[i64]) -> i64?:
     let sum: i64 = 0
     for price in prices:
@@ -129,7 +129,7 @@ In this chapter, `N` is any integer type: `i8`, `i16`, `i32`, `i64`, `u8`,
 
 A wrapping method keeps the low bits of the exact result:
 
-```text
+```text complete std/num/checked-arithmetic/num-checked-wrapping.hd
 fn next_ticket(counter: i32) -> i32:
     counter.wrapping_add(1)
 ```
@@ -152,7 +152,7 @@ fn next_ticket(counter: i32) -> i32:
 
 An unsigned product can need twice the operand width.
 
-```hd
+```hd complete std/num/widening-multiplication/unsigned-full-product.hd
 tests:
     use std.testing.assert_equal
 
@@ -178,7 +178,7 @@ tests:
 
 A saturating method stops at the nearest bound of `N`:
 
-```text
+```text complete std/num/saturating-arithmetic/num-saturating.hd
 fn remaining(stock: u32, sold: u32) -> u32:
     stock.saturating_sub(sold)
 ```
@@ -196,7 +196,7 @@ fn remaining(stock: u32, sold: u32) -> u32:
 
 `abs_diff` returns the distance between two integers:
 
-```text
+```text complete std/num/absolute-difference/num-abs-diff.hd
 fn gap(a: i32, b: i32) -> u32:
     a.abs_diff(b)
 ```
@@ -217,7 +217,7 @@ fn gap(a: i32, b: i32) -> u32:
 2. r[std-num.abs-diff.no-panic] It never panics, since that unsigned type holds every distance, including the one between the minimum and the maximum.
 3. r[std-num.abs-diff.unsigned] The result is unsigned, so a signed operand beside it needs an explicit cast. Without one, the operation is an error. Error: `mixed-signedness`.
 
-```text
+```text mixed std/num/absolute-difference/num-abs-diff-unsigned.hd
 fn close(a: i32, b: i32, limit: i32) -> bool:
     a.abs_diff(b) < limit  # error: mixed-signedness
 ```
@@ -231,7 +231,7 @@ fn close(a: i32, b: i32, limit: i32) -> bool:
 `Integer` declares two conversions, so generic code can move any integer
 through `u64`, as a range over any integer type does:
 
-```text
+```text complete std/num/conversion-to-and-from-u64/num-integer-u64.hd
 use std.num.Integer
 
 fn widen[N < Integer](n: N) -> u64:
@@ -261,7 +261,7 @@ fn narrow[N < Integer](n: u64) -> N:
 `Unsigned` is the sealed trait of the unsigned integer types. A list
 index takes any of them through it:
 
-```text
+```text complete std/num/unsigned-integers/num-unsigned-index.hd
 use std.num.Unsigned
 
 fn at[T, I < Unsigned](items: &List[T], i: I) -> &T:
@@ -280,7 +280,7 @@ fn at[T, I < Unsigned](items: &List[T], i: I) -> &T:
 
 The bit counts read the two's-complement form of an integer:
 
-```text
+```text complete std/num/bit-counts/num-bit-counts.hd|std/num/bit-counts/num-bit-count-widths.hd
 fn flags_set(flags: u8) -> u32:
     flags.count_ones()
 
@@ -327,7 +327,7 @@ fn zero_width() -> u32:
 `is_nan` tells NaN apart, since NaN is unequal to itself, and `is_finite`
 tells a NaN or an infinity apart from an ordinary value:
 
-```text
+```text complete std/num/floating-point-classification/num-is-finite.hd|std/num/floating-point-classification/num-is-nan.hd
 fn usable(ratio: f64) -> bool:
     !ratio.is_nan()
 
@@ -347,7 +347,7 @@ fn bounded(ratio: f64) -> bool:
 
 `to_bits` reads a float's IEEE 754 bit pattern and `from_bits` builds a float from one, as Rust's do:
 
-```text
+```text complete std/num/float-bit-patterns/num-float-bits.hd
 fn is_negative_zero(x: f64) -> bool:
     x.to_bits() == 9223372036854775808
 ```
@@ -373,7 +373,7 @@ In this section, `F` is `f64` with `U` as `u64`, or `F` is `f32` with `U` as `u3
 
 Floats are not `Ord`, since NaN is unordered. `total_cmp` orders every float, so a list of floats sorts:
 
-```text
+```text complete std/num/float-total-order/num-float-total-cmp.hd
 fn sorted(times: List[f64]) -> List[f64]:
     times.sorted_by(fn(a: &f64, b: &f64) -> Ordering: a.total_cmp(*b))
 ```
@@ -397,7 +397,7 @@ In this section, `F` is `f32` or `f64`.
 
 `text.parse::[T]()` reads a decimal integer of type `T` from text:
 
-```text
+```text complete std/num/integer-parsing/num-parse-integers.hd
 use std.num.{ParseNumberError}
 
 fn port(text: string) -> i32:
@@ -409,7 +409,7 @@ fn port(text: string) -> i32:
 
 A failed parse reports one of three errors:
 
-```text
+```text type-fragment
 pub enum ParseNumberError:
     Empty
     InvalidDigit(position: usize)
@@ -461,7 +461,7 @@ pub enum ParseNumberError:
 Every number type implements [`Parse`](text.md#parsing-text), so
 `"42".parse::[u8]()` reads a `u8`:
 
-```text
+```text complete std/num/integer-parsing/num-parse-trait.hd
 use std.num.ParseNumberError
 
 fn byte(text: string) -> Result[u8, ParseNumberError]:
@@ -484,7 +484,7 @@ fn byte(text: string) -> Result[u8, ParseNumberError]:
 `to_radix` writes an integer in a base from 2 to 36, and `parse_radix` reads
 it back, for hex ids, colors, and file modes:
 
-```text
+```text complete std/num/radix-text/num-radix-text.hd
 use std.num.ParseNumberError
 
 fn id_text(id: u32) -> string:
@@ -531,7 +531,7 @@ fn mode(text: string) -> Result[u32, ParseNumberError]:
 `text.parse::[f64]()` reads a decimal number, or one of the words `nan`,
 `inf`, and `infinity`:
 
-```text
+```text complete std/num/float-parsing/num-parse-f64-errors.hd
 fn ratio(text: string) -> f64:
     match text.parse::[f64]():
         .Ok(value) => value
@@ -593,7 +593,7 @@ See also: [Strings](../lang/04-type-system.md#strings), [Result](result.md), [JS
 `to_fixed` writes an `f64` with a fixed number of digits after the
 decimal point:
 
-```text
+```text complete std/num/fixed-point-text/num-to-fixed.hd
 fn price(amount: f64) -> string:
     amount.to_fixed(2)  # "3.14" for 3.14159
 
@@ -633,7 +633,7 @@ See also: [Numeric Display](../lang/04-type-system.md#numeric-display), [Float P
 `to_precision` writes a float with a fixed number of significant digits,
 in the text of JavaScript's `Number.prototype.toPrecision`:
 
-```text
+```text complete std/num/significant-digit-text/num-to-precision.hd
 fn latency(ms: f64) -> string:
     ms.to_precision(3)  # "1.23" for 1.2345, "1.23e+3" for 1234.5
 ```
@@ -681,7 +681,7 @@ See also: [Fixed-Point Text](#fixed-point-text), [Numeric Display](../lang/04-ty
 `rotate_left` and `rotate_right` turn the bits of an integer around its two
 ends, so no bit is lost:
 
-```text
+```text complete std/num/rotation/num-rotate.hd
 fn next_state(state: u32) -> u32:
     state.rotate_left(5) ^ state
 
@@ -716,7 +716,7 @@ fn swap_nibbles(byte: u8) -> u8:
 
 `abs` returns the magnitude of a signed integer:
 
-```text
+```text complete std/num/absolute-value/num-abs.hd
 fn distance_from_zero(offset: i32) -> i32:
     offset.abs()
 ```
@@ -739,7 +739,7 @@ fn distance_from_zero(offset: i32) -> i32:
 
 `pow` raises an integer to a `u32` exponent:
 
-```text
+```text complete std/num/powers/num-pow.hd
 fn cube(side: i32) -> i32:
     side.pow(3)
 ```
@@ -768,7 +768,7 @@ fn cube(side: i32) -> i32:
 
 An overflowing method returns the wrapped result and whether it wrapped:
 
-```text
+```text complete std/num/overflowing-arithmetic/num-overflowing.hd
 fn add_with_carry(a: u64, b: u64) -> (u64, bool):
     a.overflowing_add(b)
 ```
@@ -806,7 +806,7 @@ fn add_with_carry(a: u64, b: u64) -> (u64, bool):
 
 The sign methods read the sign of a signed integer:
 
-```text
+```text complete std/num/signs/num-signs.hd
 fn direction(delta: i32) -> i32:
     delta.signum()
 ```
@@ -823,7 +823,7 @@ fn direction(delta: i32) -> i32:
 2. r[std-num.sign.zero] Zero is neither negative nor positive, and its `signum` is `0`.
 3. r[std-num.sign.no-panic] None of them panics. `U` holds every magnitude, so `unsigned_abs` of the smallest `i8` is `128`.
 
-```text
+```text mixed std/num/signs/num-signs-unsigned.hd
 fn level(count: u32) -> u32:
     count.signum()  # error: unknown-method
 ```
@@ -836,7 +836,7 @@ fn level(count: u32) -> u32:
 The order methods reverse an integer's bytes or bits, or convert it to and
 from its bytes:
 
-```text
+```text complete std/num/byte-and-bit-order/num-byte-order.hd
 fn length_prefix(length: u32) -> List[u8]:
     length.to_be_bytes()
 
@@ -876,7 +876,7 @@ fn read_length(prefix: List[u8]) -> u32:
 `ilog2`, `ilog10` and `isqrt` return a logarithm or a square root, rounded
 down:
 
-```text
+```text complete std/num/integer-logarithms-and-roots/num-ilog-isqrt.hd
 fn digit_count(value: u64) -> u32:
     if value == 0: 1 else: value.ilog10() + 1
 ```
@@ -900,7 +900,7 @@ fn digit_count(value: u64) -> u32:
 `div_euclid` and `rem_euclid` divide with a remainder that is never
 negative, and `div_ceil` rounds the quotient up:
 
-```text
+```text complete std/num/euclidean-division/num-euclid.hd
 fn weekday(day: i64) -> i64:
     day.rem_euclid(7)
 
@@ -929,7 +929,7 @@ fn page_count(items: u32, per_page: u32) -> u32:
 `is_power_of_two` and `next_power_of_two` find powers of two among the
 unsigned integers:
 
-```text
+```text complete std/num/powers-of-two/num-power-of-two.hd
 fn bucket_count(wanted: usize) -> usize:
     wanted.next_power_of_two()
 ```
@@ -949,7 +949,7 @@ fn bucket_count(wanted: usize) -> usize:
 
 `midpoint` returns the average of two integers:
 
-```text
+```text complete std/num/midpoint/num-midpoint.hd
 fn middle(low: usize, high: usize) -> usize:
     low.midpoint(high)
 ```
@@ -971,7 +971,7 @@ fn middle(low: usize, high: usize) -> usize:
 a whole-valued float of the same type. `abs` returns its magnitude, and
 `copysign` replaces only its sign:
 
-```text
+```text complete std/num/float-rounding/num-float-round.hd|std/num/float-rounding/num-float-intrinsics.hd
 fn sale_price(price: f64) -> f64:
     price.round()
 
@@ -1030,7 +1030,7 @@ In this section, `F` is `f32` or `f64`.
 
 `sqrt` returns the square root of a float, in the float's own type:
 
-```text
+```text complete std/num/square-root/num-float-sqrt.hd
 fn distance(dx: f64, dy: f64) -> f64:
     (dx * dx + dy * dy).sqrt()
 ```
@@ -1064,7 +1064,7 @@ In this section, `F` is `f32` or `f64`.
 
 The float methods `min` and `max` select an input, ignoring one NaN as Rust's float methods do.
 
-```text
+```text complete std/num/floating-point-minimum-and-maximum/float-minmax.hd
 fn bounded_score(score: f64) -> f64:
     score.max(0.0).min(1.0)
 ```
@@ -1091,7 +1091,7 @@ In this section, `F` is `f32` or `f64`.
 Both floating-point widths provide the usual mathematical methods. Angles
 are in radians, with Rust's names and argument order:
 
-```text
+```text complete std/num/float-math/associated-constants.hd|std/num/float-math/full-range-trig.hd|std/num/float-math/exp-ln-power.hd
 fn wave(turns: f64) -> f64:
     (turns * 2.0 * f64::pi()).sin()
 

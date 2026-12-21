@@ -20,7 +20,7 @@ The language tier keeps `Hash` and `Hasher`, which map keys require
 
 `@derive(Hash)` hashes a value member by member:
 
-```text
+```text complete std/hash/derived-hashing/derived-hash.hd
 @derive(Eq, Hash)
 enum Status:
     Ready(code: i32)
@@ -40,7 +40,7 @@ fn lookup_status(items: Map[Status, i32], status: Status) -> i32?:
 
 ## Tuple Hashing
 
-```text
+```text complete lang/traits/trait-implementations/implementation-targets/tuple-derived-traits.hd
 fn index(counts: Map[(i32, string), i32]) -> i32:
     counts[&(1, "a")]
 ```
@@ -50,7 +50,7 @@ fn index(counts: Map[(i32, string), i32]) -> i32:
 
 ## List Hashing
 
-```text
+```text complete lang/types/map-key-types/list-map-key.hd
 fn count(counts: Map[List[i32], i32], key: List[i32]) -> i32:
     match counts.get(&key).copied():
         .Some(n) => n
@@ -60,14 +60,14 @@ fn count(counts: Map[List[i32], i32], key: List[i32]) -> i32:
 1. r[std-hash.list.impl] `std.hash` implements `Hash` for `List[T]` when `T < Hash`.
 2. r[std-hash.list.not-element] A list whose item type does not implement `Hash`, such as `List[f64]`, does not implement `Hash`. Using it where `Hash` is required is an error. Error: `unsatisfied-trait-bound`.
 
-```text
+```text mixed std/hash/list-hashing/list-float-map-key.hd
 fn lookup(counts: Map[List[f64], i32]) -> i32:  # error: unsatisfied-trait-bound
     0
 ```
 
 ## Result Hashing
 
-```text
+```text complete std/hash/bytes-written/hash-bytes-result.hd
 fn failures(counts: Map[Result[i32, string], i32], key: Result[i32, string]) -> i32:
     match counts.get(&key).copied():
         .Some(n) => n
@@ -81,7 +81,7 @@ fn failures(counts: Map[Result[i32, string], i32], key: Result[i32, string]) -> 
 Each standard `Hash` implementation writes a fixed sequence of bytes to
 its `Hasher`:
 
-```text
+```text complete std/hash/bytes-written/fnv1a-reference-values.hd
 use std.hash.Fnv1a
 
 fn digest() -> u64:
@@ -124,7 +124,7 @@ fn digest() -> u64:
 `DefaultHasher` is the standard `Hasher`. For one hd toolchain, its digest
 of the same bytes never changes; its algorithm is not specified:
 
-```text
+```text complete std/hash/default-hasher/default-hasher.hd
 use std.hash.{DefaultHasher, Hasher, hash_of}
 
 fn same_digest() -> bool:
@@ -190,7 +190,7 @@ See also: [Derived Tuple Implementations](../lang/09-traits.md#derived-tuple-imp
 `Fnv1a` is a `Hasher` whose digests never change, for a program that
 persists them:
 
-```text
+```text complete std/hash/fnv-1a-hasher/fnv1a-hasher.hd
 use std.hash.{Fnv1a, Hasher}
 
 fn digest() -> u64:
@@ -232,7 +232,7 @@ fn digest() -> u64:
 
 `std.hash` implements `Hash` for references by the values they refer to:
 
-```text
+```text complete std/cmp/reference-equality/reference-eq-generic.hd
 use std.hash.hash_of
 
 fn same_hash(a: &string, b: &string) -> bool:
@@ -248,7 +248,7 @@ fn same_hash(a: &string, b: &string) -> bool:
 zlib (Adler-32) store. Each is a fold over bytes: the second argument
 continues an earlier result, so a stream is checked one piece at a time.
 
-```text
+```text complete std/hash/checksums/checksum-vectors.hd
 use std.hash.{adler32, crc32}
 
 fn chunk_ok(kind: List[u8], data: List[u8], stored: u32) -> bool:

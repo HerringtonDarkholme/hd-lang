@@ -419,17 +419,29 @@ assert_equal(value.pointer("/db/missing"), .None)
 ## `JsonError`
 
 ```hd
+@error
 pub enum JsonError:
+    @error("unexpected end of text at position $position")
     UnexpectedEnd(position: usize)
+    @error("unexpected character at position $position")
     UnexpectedCharacter(position: usize)
+    @error("invalid escape at position $position")
     InvalidEscape(position: usize)
+    @error("lone surrogate escape at position $position")
     LoneSurrogate(position: usize)
+    @error("control character in a string at position $position")
     ControlCharacter(position: usize)
+    @error("number out of range at position $position")
     NumberOutOfRange(position: usize)
+    @error("nesting too deep at position $position")
     NestingTooDeep(position: usize)
+    @error("expected $expected at $path")
     WrongType(path: string, expected: string)
+    @error("missing field at $path")
     MissingField(path: string)
+    @error("${duplicate_field_message(path)}")
     DuplicateField(path: string)
+    @error("unknown variant \"$name\" at $path")
     UnknownVariant(path: string, name: string)
 ```
 
@@ -456,10 +468,15 @@ assert_equal(decode::[i32]("\"x\"").err().unwrap().to_string(), "expected i32 at
 ## `JsonWriteError`
 
 ```hd
+@error
 pub enum JsonWriteError:
+    @error("duplicate JSON key at $path")
     DuplicateKey(path: string)
+    @error("internally tagged payload must write an object at $path")
     InvalidTaggedPayload(path: string)
+    @error("$path: can only flatten structs and maps")
     InvalidFlatten(path: string)
+    @error("invalid serialization call at $path: expected $expected")
     InvalidCall(path: string, expected: string)
 ```
 
@@ -472,8 +489,11 @@ path to it. Ordinary derived types do not fail.
 ## `StreamError`
 
 ```hd
+@error
 pub enum StreamError:
+    @error("$error")
     Read(error: IoError)
+    @error("$error")
     Json(error: JsonError)
 ```
 

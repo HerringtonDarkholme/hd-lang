@@ -13,7 +13,7 @@ so a value that several threads own at once is held by an `Arc`.
 An `Arc[T]` owns a `T` that several threads may hold. Its counts change
 by atomic operations:
 
-```hd
+```hd complete
 use std.sync.Arc
 
 fn shared() -> usize:
@@ -45,7 +45,7 @@ fn shared() -> usize:
 
 A `Weak[T]` refers to an `Arc`'s value without keeping it alive:
 
-```hd
+```hd complete
 use std.sync.Arc
 
 fn outlived() -> bool:
@@ -66,7 +66,7 @@ fn outlived() -> bool:
 An `Atomic[T]` holds a `bool` or an integer that threads read and change
 in one step each, through a shared reference:
 
-```hd
+```hd complete
 use std.sync.Atomic
 use std.thread.{Scope, scope}
 
@@ -108,7 +108,7 @@ fn count(rounds: u32) -> u64:
 
 Every atomic method names its memory ordering, from Rust's five:
 
-```hd
+```hd complete
 use std.sync.Atomic
 
 fn publish(ready: &Atomic[bool], seen: &Atomic[u32]) -> u32:
@@ -133,7 +133,7 @@ fn publish(ready: &Atomic[bool], seen: &Atomic[u32]) -> u32:
 A `Mutex[T]` holds a `T` that one thread at a time reads and writes,
 inside `lock`:
 
-```hd
+```hd complete
 use std.sync.Mutex
 
 struct Totals:
@@ -187,7 +187,7 @@ An `AsyncMutex[T]` holds a `T` that one task at a time reads and writes,
 inside `lock!`, whose body may suspend. A task that waits for it
 suspends instead of blocking its thread:
 
-```hd
+```hd complete
 use std.sync.AsyncMutex
 use std.time.{Clock, ms, sleep}
 
@@ -237,7 +237,7 @@ fn send!(frame: u32) -> u32 $ Clock:
 A `OnceLock[T]` holds a value that is set at most once, then read in
 place:
 
-```hd
+```hd complete
 use std.sync.OnceLock
 
 LIMIT := OnceLock::[u64]::new()
@@ -268,7 +268,7 @@ fn configure(value: u64) -> bool:
 
 A `LazyLock[T]` makes its value on the first `get`:
 
-```hd
+```hd complete
 use std.sync.LazyLock
 
 PRIMES := LazyLock::new(fn() -> List[u32]: [2, 3, 5, 7, 11])
@@ -289,7 +289,7 @@ fn prime(index: usize) -> u32:
 A `RwLock[T]` lets many threads read its value at once, or one thread
 write it:
 
-```hd
+```hd complete
 use std.sync.RwLock
 
 struct Limits:
@@ -330,7 +330,7 @@ fn raise(by: u32) -> void:
 A `Condvar` lets a thread wait, with a `Mutex` locked, until another
 thread changes the value and notifies it:
 
-```hd
+```hd complete std/sync/condvar/threads-wait-for-a-condition-and-notify.hd
 use std.sync.{Condvar, Mutex}
 
 QUEUE := Mutex::[u32]::new(0)
@@ -366,7 +366,7 @@ fn consume() -> u32:
 A `Barrier` is a point that a fixed number of threads reach before any
 of them goes on:
 
-```hd
+```hd complete std/sync/barrier/threads-meet-at-a-reused-barrier-with-one-leader-each-time.hd
 use std.sync.Barrier
 
 GATE := Barrier::new(3)

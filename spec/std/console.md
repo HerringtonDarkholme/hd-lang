@@ -24,7 +24,7 @@ The language tier keeps what the prelude and the conformance harness name
 
 `print` writes Display text without adding a newline:
 
-```text
+```text complete std/console/printing-without-a-newline/console-raw-writes.hd
 use std.console.print
 
 pub fn main() -> void $ Console:
@@ -42,7 +42,7 @@ pub fn main() -> void $ Console:
 `eprintln` writes a line to standard error, as `println` writes one to
 standard output:
 
-```text
+```text complete std/console/standard-error/eprintln-error-line.hd
 use std.console.eprintln
 
 fn warn(message: string) -> void $ Console:
@@ -59,7 +59,7 @@ fn warn(message: string) -> void $ Console:
 7. r[std-console.eprint.error] A failed write makes `eprint` panic, as `eprintln` does. Panic: `explicit-panic`.
 8. r[std-console.eprint.requirement] `eprint` requires a covering `Console` provider and never suspends. Error: `missing-requirement`.
 
-```text
+```text mixed std/console/standard-error/eprintln-without-console.hd
 use std.console.eprintln
 
 pub fn main() -> void:
@@ -75,7 +75,7 @@ pub fn main() -> void:
 The host's `Console` provider writes each line out before the write
 returns, so before the program next waits on the host:
 
-```hd
+```hd complete
 use std.console.eprintln
 use std.time.{Clock, s, sleep}
 
@@ -100,7 +100,7 @@ fn main!() -> void $ Console + Clock:
 
 `ConsoleInput` reads standard input one line at a time:
 
-```text
+```text type-fragment
 pub trait ConsoleInput:
     fn read_line!(&mut self) -> Result[string?, ConsoleError]
 ```
@@ -112,7 +112,7 @@ pub trait ConsoleInput:
 5. r[std-console.input.mut-ref.reference-values] `read_line!` takes `&mut self`, so `ConsoleInput` is a [mutable requirement trait](../lang/11-requirements-and-suspension.md#r-req.mut.trait-changing), `$.use(ConsoleInput)` is a `&mut dyn ConsoleInput` by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values), and a provider may advance through its input.
 6. r[std-console.input.helper] `std.console` declares `pub fn read_line!() -> Result[string?, ConsoleError] $ ConsoleInput`, which calls `read_line!` on the `ConsoleInput` provider that covers the call.
 
-```text
+```text complete std/console/console-input/console-input-helper.hd
 use std.console.{ConsoleInput, read_line}
 
 fn first_line!() -> string $ ConsoleInput:
@@ -124,7 +124,7 @@ fn first_line!() -> string $ ConsoleInput:
 `read_all!` reads the rest of the input in one call, for a filter such as
 `cat orders.json | total`:
 
-```text
+```text complete std/console/console-input/console-read-all.hd
 use std.console.{ConsoleInput, read_all}
 
 fn whole_input!() -> string $ ConsoleInput:
@@ -149,7 +149,7 @@ fn whole_input!() -> string $ ConsoleInput:
 `stdin()` reads standard input as bytes, a chunk at a time, as they
 arrive:
 
-```text
+```text complete
 use std.console.{ConsoleInput, stdin}
 use std.io.Read
 
@@ -158,7 +158,7 @@ fn first_chunk!() -> List[u8] $ ConsoleInput:
     input.read!(4096).unwrap_or([])
 ```
 
-```text
+```text type-fragment
 pub trait StdinHandle < Read
 
 pub struct Stdin:
@@ -184,7 +184,7 @@ pub fn stdin() -> Stdin $ ConsoleInput
 
 `ConsoleError` is a prelude enum with closed, denied, and other failures:
 
-```text
+```text complete std/console/console-errors/console-error-traits.hd
 fn closed(error: ConsoleError) -> bool:
     error == ConsoleError.Closed
 ```
@@ -199,7 +199,7 @@ fn closed(error: ConsoleError) -> bool:
 
 `MemoryConsole` is the recording `Console` provider for tests:
 
-```text
+```text complete std/console/buffer-console/buffer-console.hd
 use std.console.MemoryConsole
 fn greet(name: string) -> void $ Console:
     println("hello, ${name}")
@@ -227,7 +227,7 @@ tests:
 
 `ScriptedInput` is the deterministic `ConsoleInput` provider:
 
-```text
+```text complete std/console/scripted-input/scripted-input.hd
 use std.console.{ConsoleInput, ScriptedInput, read_line}
 fn first_line!() -> string $ ConsoleInput:
     match read_line!():
@@ -267,7 +267,7 @@ See also: [Console](../lang/10-modules.md#console),
 > **Why.** Programs select colors for terminals and plain text for pipes;
 > Rust's `std::io::IsTerminal` asks the same question without changing the device.
 
-```hd
+```hd complete
 use std.console.{eprint, terminal_size}
 
 fn progress_columns() -> Result[u16, ConsoleError] $ Console:
@@ -320,7 +320,7 @@ library I/O types.
 
 A recording provider receives each printed line in one text write:
 
-```text
+```text complete std/console/custom-providers/println-recording-provider.hd
 use std.io as console_io
 struct MemoryConsole:
     lines: List[string]

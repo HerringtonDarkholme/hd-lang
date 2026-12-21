@@ -5,7 +5,7 @@ Status: standard library specification draft.
 `std.crypto.aes` supplies the AES block cipher, as
 [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) defines it.
 
-```text
+```text complete std/crypto-aes/vectors.hd
 use std.crypto.aes.{Aes, AesError}
 
 fn round_trip(key: List[u8], block: List[u8]) -> Result[List[u8], AesError]:

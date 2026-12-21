@@ -12,7 +12,7 @@ code over the [typed memory](../lang/10-modules.md#typed-memory) of
 An `Arena` hands out values that live while it is lent, and drops them
 all at once:
 
-```hd
+```hd complete std/arena/accounts-opened-through-a-helper-are-written-together.hd
 use std.arena.Arena
 
 struct Account:

@@ -89,8 +89,7 @@ fn run(p: Program) -> Writes {
         io,
         &hd_run_wasmtime::RunOptions::default(),
     )
-    .unwrap()
-    .0;
+    .unwrap();
     assert_eq!(outcome, Outcome::Exit(7));
     out.0.lock().unwrap().clone()
 }

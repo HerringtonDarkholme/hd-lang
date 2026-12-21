@@ -81,7 +81,11 @@ fn a_resumes_time_limit_counts_from_the_end_of_its_replay() {
     // ends, and the limit stops the first live work.
     let (second, replaying) = resume_at(&wasm, &cut, SystemTime::now(), Some(0));
     assert!(!replaying, "the replay ended: {}", second.err);
-    assert_eq!(second.end, Ok(Outcome::Exit(3)), "{}", second.err);
+    assert!(
+        matches!(&second.end, Ok(Outcome::Panic { .. })),
+        "{}",
+        second.err
+    );
     assert!(second.err.contains("panic: time-limit"), "{}", second.err);
 }
 
@@ -183,6 +187,6 @@ fn a_resumed_deadline_is_unarmed_during_wasm_instantiation() {
         "instantiation finished and the live call ended replay: {}",
         ran.err
     );
-    assert_eq!(ran.end, Ok(Outcome::Exit(3)), "{}", ran.err);
+    assert!(matches!(&ran.end, Ok(Outcome::Panic { .. })), "{}", ran.err);
     assert!(ran.err.contains("panic: time-limit"), "{}", ran.err);
 }

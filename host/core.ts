@@ -43,25 +43,15 @@
 //   in one growing set of instances, records a journal of its host calls
 //   at the import call sites, and rebuilds itself from a journal
 //   (journal.ts), as `hd_run_wasmtime`'s session does.
+import { runStatus } from "./gen/run-status.ts";
+import * as messages from "./gen/messages.ts";
 import { millisecondsNanos, timePoint, timerMilliseconds } from "./time.ts";
 import { OperationQueue } from "./operation-queue.ts";
 import { bindPackageRuntime } from "./core-package.ts";
 import { CrossError, WireHttpError as HttpError, METHODS } from "./gen/abi.ts";
 import { Dec, decodeUtf8, Enc, Err, HostContract, Ok, str, variant } from "./wire.ts";
-export {
-  CANCEL_STATUS,
-  entryCancel,
-  factHead,
-  PROGRAM_TIME_LIMIT,
-  reportIn,
-} from "./run-support.ts";
-import {
-  CANCEL_STATUS,
-  completionDelay,
-  factHead,
-  PROGRAM_TIME_LIMIT,
-  reportIn,
-} from "./run-support.ts";
+export { entryCancel, factHead, PROGRAM_TIME_LIMIT, reportIn } from "./run-support.ts";
+import { completionDelay, factHead, PROGRAM_TIME_LIMIT, reportIn } from "./run-support.ts";
 import type { End } from "./journal.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
@@ -282,7 +272,7 @@ const wasmFrames = (error: Dynamic): [number, number][] =>
 // The panic report of a body that overran its timeout of `ms`
 // milliseconds.
 export const timeLimitReport = (ms: number): string =>
-  `panic: time-limit: the test case ran longer than its timeout of ${ms}ms\n`;
+  `panic: ${messages.TEST_TIMEOUT_CATEGORY}: ${messages.test_timeout(ms)}\n`;
 
 // What `hd.poll` returns for a root that ended cancelled, its cleanup run
 // to its end, and one less when a part of it was cut short (rt.rs
@@ -1709,7 +1699,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
     st.panic = text.slice("panic: ".length);
   };
   const deadlock = (): never => {
-    hostPanic("panic: suspension-deadlock: the program waits, but no host operation is pending\n");
+    hostPanic(`panic: ${messages.DEADLOCK_CATEGORY}: ${messages.DEADLOCK}\n`);
     throw new Deadlock();
   };
   const finish = removeOperation;
@@ -1890,7 +1880,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       flush();
       sink.err(`${stop}\n`);
       st.reported = true;
-      status = 3;
+      status = runStatus("Stopped");
       trapped = true;
       return true;
     };
@@ -1931,8 +1921,8 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
         return;
       }
       flush();
-      sink.err(status === CANCELLED_END ? "cancelled\n" : "cancelled, cleanup abandoned\n");
-      status = CANCEL_STATUS;
+      sink.err(status === CANCELLED_END ? messages.CANCELLED : messages.ABANDONED);
+      status = runStatus("Cancelled");
       cancelled = true;
     };
     const handleError = async (error: unknown): Promise<RunResult | null> => {
@@ -1942,7 +1932,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
         return { status: 0, trapped: false, ended: true };
       }
       if (error instanceof HostContract) {
-        hostPanic(`panic: host-contract: ${error.message}\n`);
+        hostPanic(`panic: ${messages.CONTRACT_CATEGORY}: ${error.message}\n`);
       } else if (error instanceof TimeLimit) {
         st.reported = true;
         limited = true;
@@ -1950,9 +1940,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
         // V8 reports a guest stack overflow as a RangeError ("Maximum call
         // stack size exceeded"), not a WebAssembly.RuntimeError; it is the
         // stack-exhausted panic. Other RangeErrors are host bugs and rethrow.
-        hostPanic(
-          "panic: stack-exhausted: the call stack ran out; check for recursion that never ends\n",
-        );
+        hostPanic(`panic: ${messages.STACK_CATEGORY}: ${messages.STACK}\n`);
         frames = wasmFrames(error);
       } else if (error instanceof WebAssembly.RuntimeError) {
         frames = wasmFrames(error);
@@ -1965,7 +1953,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       if (!st.reported) {
         sink.err(`internal error: ${(error as Dynamic).message}\n`);
       }
-      status = 3;
+      status = runStatus("Panic");
       trapped = true;
       return null;
     };
@@ -1977,7 +1965,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       }
       const programLimit = st.timeoutMs === null;
       hostPanic(programLimit ? PROGRAM_TIME_LIMIT : timeLimitReport(st.timeoutMs!), programLimit);
-      status = 3;
+      status = runStatus("Panic");
       trapped = true;
       frames = [];
     };

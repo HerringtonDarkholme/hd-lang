@@ -27,6 +27,7 @@ assert(u8::try_from(-1i32).is_err())
 ## `CharTryFromError`
 
 ```hd
+@error("converted integer out of range for char")
 pub struct CharTryFromError
 ```
 

@@ -1,0 +1,9 @@
+use pkg.m1.Counter
+use pkg.m1.note
+
+pub fn main() -> void $ Console:
+    let mut c = Counter { n: 1, seen: "${1}x" }
+    s := c.seen
+    a := note(&c)
+    c.seen = "y"
+    println("${a} ${s} ${c.seen}")

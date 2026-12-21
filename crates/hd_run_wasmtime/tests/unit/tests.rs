@@ -1,5 +1,4 @@
 use hd_cache::MemoryStore;
-use hd_run::Engine;
 use hd_run_wasmtime::internals::WasmtimeInstanceExt;
 use hd_run_wasmtime::{EngineConfig, OptLevel, WasmtimeEngine};
 
@@ -178,7 +177,10 @@ fn malformed_reply_shapes_fail_before_output_or_filesystem_effects() {
                 },
             )
             .unwrap();
-        assert_eq!(instance.init(), Outcome::Exit(3), "{module} {name}");
+        assert!(
+            matches!(instance.init(), Outcome::Panic { .. }),
+            "{module} {name}"
+        );
         // A rejected shape must cause no provider effects at all, not
         // merely empty output: no queued work, no process spawn, no
         // sleep armed, no reader thread, no socket opened.

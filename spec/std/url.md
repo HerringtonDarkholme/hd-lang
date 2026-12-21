@@ -4,7 +4,7 @@
 
 ## Parsed URLs
 
-```hd
+```hd complete
 use std.url.{Url, UrlError}
 
 fn decoded_path(text: string) -> Result[string, UrlError]:
@@ -57,7 +57,7 @@ fn decoded_path(text: string) -> Result[string, UrlError]:
 
 ## Component Encoding
 
-```hd
+```hd complete
 use std.url.{UrlComponent, UrlError, encode_component, decode_component}
 
 fn route_segment(name: string) -> string:
@@ -109,7 +109,7 @@ Typed query values use the [shared query and form codec](http.md#typed-query-and
 
 ## Path Segments
 
-```hd
+```hd complete
 use std.url.Url
 
 fn append(target: &mut Url, name: string) -> List[string]:

@@ -55,7 +55,7 @@ The constructors and the `timeout` option's behavior are described here:
 16. r[std-time.duration.subsec] `subsec_millis`, `subsec_micros`, and `subsec_nanos` return `u32` whole units within the duration’s final second.
 17. r[std-time.duration.is-zero] `Duration.is_zero() -> bool` is true exactly for zero nanoseconds.
 
-```text
+```text complete std/time/duration/duration-sub.hd|std/time/duration-suffixes/literal-suffix-duration.hd
 use std.time.{Duration, s}
 
 fn remaining(limit: Duration, used: Duration) -> Duration:
@@ -71,7 +71,7 @@ fn remaining(limit: Duration, used: Duration) -> Duration:
 
 Durations add and subtract, and a duration moves a timestamp:
 
-```text
+```text complete std/time/duration/duration-arithmetic.hd
 use std.time.{Duration, Timestamp, ms, s}
 
 fn total(first: Duration, second: Duration) -> Duration:
@@ -100,7 +100,7 @@ A duration displays as Go's `time.Duration` does, with hd's unit names.
 That is hours, minutes, and seconds, as in `1h2min3.5s`, or smaller units
 under one second, as in `500ms`, `1.5µs`, and `7ns`:
 
-```text
+```text complete std/time/duration/duration-display.hd
 use std.time.{Duration, minutes, s}
 
 fn waited() -> string:
@@ -138,7 +138,7 @@ fn waited() -> string:
 
 `impl Parse for Duration` reads the text form of Go's `time.ParseDuration`, so `"1h30m".parse::[Duration]()` calls it:
 
-```text
+```text complete std/time/duration/duration-parse.hd
 use std.time.{Duration, ParseTimeError}
 
 fn timeout_of(text: string) -> Result[Duration, ParseTimeError]:
@@ -221,7 +221,7 @@ The standard library declares these duration constructors in `std.time`:
 3. r[std-time.suffix.std.use] None is a prelude name; a call or a suffixed literal imports them, as in `use std.time.{ms, s}`.
 4. r[std-time.suffix.std.nanosecond-overflow] A standard suffix call exceeding `i64::MAX` nanoseconds panics in every build, including `h(2562048)`. Panic: `integer-overflow`.
 
-```text
+```text complete std/time/duration-suffixes/literal-suffix-duration.hd
 use std.time.{Duration, ms, s}
 
 enum Tier(limit: Duration):
@@ -239,7 +239,7 @@ See also: [Literal Suffixes](../lang/05-expressions.md#literal-suffixes),
 
 `Clock` is the host capability trait that reads time and waits:
 
-```text
+```text type-fragment
 pub trait Clock:
     fn now(&self) -> Timestamp
     fn monotonic(&self) -> Instant
@@ -275,7 +275,7 @@ pub trait Clock:
 13. r[std-time.time.import] Code imports both, as in `use std.time.{Instant, Timestamp}`.
 14. r[std-time.time.copy-parts] Copying a `Timestamp` or `Instant` copies its normalized seconds and nanoseconds.
 
-```text
+```text complete std/time/clock/time-unix-milliseconds.hd
 use std.time.{Instant, Timestamp}
 
 fn epoch() -> Timestamp:
@@ -287,7 +287,7 @@ fn same_milliseconds(m: i64) -> bool:
 
 ### Clock Helpers
 
-```text
+```text complete std/time/clock/clock-helpers.hd
 use std.time.{Clock, Duration, Timestamp, now, sleep}
 
 fn wait_and_stamp!(pause: Duration) -> Timestamp $ Clock:
@@ -295,7 +295,7 @@ fn wait_and_stamp!(pause: Duration) -> Timestamp $ Clock:
     now()
 ```
 
-```text
+```text complete std/time/clock/clock-elapsed.hd
 use std.time.{Clock, Duration, elapsed, monotonic}
 
 fn timed_sum() -> Duration $ Clock:
@@ -324,7 +324,7 @@ moves only when every task is waiting: then it jumps to the earliest
 deadline of a pending sleep. Concurrent sleeps overlap, so two 1 s sleeps
 under `join!` take 1 s:
 
-```text
+```text complete std/time/clock/manual-clock.hd|std/time/clock/manual-clock-join-overlap.hd|std/time/clock/manual-clock-race-overlap.hd
 use std.task.{join, race}
 use std.time.{Clock, ManualClock, Timestamp, s, sleep}
 
@@ -387,7 +387,7 @@ timestamp falls on:
 
 1. r[std-time.timestamp.calendar-range] `Timestamp.date()` and `to_datetime(offset)` panic with `integer-overflow` when the resulting year is outside `i32`, in every build.
 
-```text
+```text complete std/time/dates/time-date-utc.hd
 use std.time.{Date, Timestamp}
 
 fn day_of(millis: i64) -> Date:
@@ -396,7 +396,7 @@ fn day_of(millis: i64) -> Date:
 
 `std.time` declares it with three public fields:
 
-```text
+```text type-fragment
 pub struct Date:
     pub year: i32
     pub month: i32
@@ -490,7 +490,7 @@ pub struct Date:
 
 `to_rfc3339` writes a timestamp as RFC 3339 text in UTC:
 
-```text
+```text complete std/time/dates/time-rfc3339-text.hd
 use std.time.Timestamp
 
 fn stamp(millis: i64) -> string:
@@ -533,7 +533,7 @@ The text is `YYYY-MM-DDThh:mm:ss`, an optional fractional second, then `Z`:
 
 `to_iso8601` writes a date as the calendar form of ISO 8601:
 
-```text
+```text complete std/time/dates/time-iso8601-format.hd
 use std.time.Timestamp
 
 fn day_text(millis: i64) -> string:
@@ -550,7 +550,7 @@ fn day_text(millis: i64) -> string:
 `format` writes a timestamp in UTC by a layout of `%` specifiers, as
 `strftime` does:
 
-```text
+```text complete std/time/dates/time-iso8601-format.hd
 use std.time.Timestamp
 
 fn clock_text(millis: i64) -> string:
@@ -630,7 +630,7 @@ fn clock_text(millis: i64) -> string:
 `impl Parse for Timestamp` reads the `date-time` form of RFC 3339,
 section 5.6, the text its `Display` writes:
 
-```text
+```text complete std/time/dates/time-rfc3339-parse.hd
 use std.time.{ParseTimeError, Timestamp}
 
 fn read_stamp(text: string) -> Timestamp?:
@@ -679,7 +679,7 @@ fn read_stamp(text: string) -> Timestamp?:
 One error type serves all time text: RFC 3339 timestamps and duration
 text, as well as DateTime layouts. The six positioned errors retain their fields; `Other` carries a message:
 
-```text
+```text type-fragment
 pub enum ParseTimeError:
     InvalidCharacter(position: usize)
     OutOfRange(position: usize)
@@ -720,7 +720,7 @@ See also: [Decode Errors](encoding.md#decode-errors),
 as exact ISO 8601 duration text, `Instant` as whole milliseconds, and
 `Timestamp` as RFC 3339 text:
 
-```text
+```text complete std/time/serialization/time-serde-forms.hd
 use std.encoding.json.{encode, JsonWriteError}
 use std.encoding.{Serialize, Deserialize}
 use std.time.{Duration, Timestamp}
@@ -777,7 +777,7 @@ The additional operations retain whole, nonnegative nanoseconds.
 
 1. r[std-time.time.millisecond-overflow] A `Timestamp` or `Instant` millisecond accessor exceeding `i64` panics with `integer-overflow`, in every build.
 
-```text
+```text complete
 use std.time.{Duration, Instant, DateTime}
 
 fn scaled(value: Duration, factor: u32) -> Duration?:
@@ -858,7 +858,7 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
 
 `to_offset` gives the same instant at another fixed offset, and `to_utc` gives it at offset zero.
 
-```text
+```text complete std/time/offset-conversion/to-offset.hd
 use std.time.{DateTime, TimeError, UtcOffset}
 
 fn in_tokyo(value: DateTime) -> Result[DateTime, TimeError]:
@@ -878,7 +878,7 @@ fn in_tokyo(value: DateTime) -> Result[DateTime, TimeError]:
 
 `add_days` and `add_months` move a `DateTime`'s local calendar date, and `days_until` counts the calendar days between two dates.
 
-```text
+```text complete std/time/calendar-arithmetic/add-and-until.hd
 use std.time.{DateTime, TimeError}
 
 fn next_billing(last: DateTime) -> Result[DateTime, TimeError]:
@@ -910,7 +910,7 @@ fn next_billing(last: DateTime) -> Result[DateTime, TimeError]:
 
 `Date::from_ordinal` makes a date from a day of the year, and `weekday` and `iso_week` describe a date.
 
-```text
+```text complete std/time/date-helpers/ordinal-weekday-iso-week.hd
 use std.time.Date
 
 fn week_label(date: Date) -> string:

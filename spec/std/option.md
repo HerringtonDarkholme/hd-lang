@@ -25,7 +25,7 @@ The language tier keeps what the compiler knows by name
 
 `std.option` gives every `T?` three more methods:
 
-```text
+```text complete std/option/optional-methods/option-and-then.hd
 fn first_even(values: List[i32]) -> i32?:
     for value in values:
         if value % 2 == 0:
@@ -64,7 +64,7 @@ fn quarter_of_first_even(values: List[i32]) -> i32:
 `std.option` also gives every `T?` four methods that test the variant, or
 turn it into a value:
 
-```text
+```text complete std/option/variant-tests-and-conversions/option-tests-conversions.hd
 fn port(text: string?) -> Result[string, string]:
     text.ok_or("no port given")
 
@@ -99,7 +99,7 @@ fn greeting(name: string?) -> string:
 out, and `std` gives an optional reference, `(&T)?`, a `copied` method that
 copies the value it refers to:
 
-```text
+```text complete std/option/borrowed-payloads/option-copied.hd
 fn count_of(found: (&usize)?) -> usize:
     found.copied().unwrap_or(0)
 ```
@@ -118,7 +118,7 @@ fn count_of(found: (&usize)?) -> usize:
 `context` turns a `.None` into an error with a message, as anyhow's
 `Context` does for `Option`:
 
-```text
+```text complete std/error/one-off-errors/error-message.hd
 use std.error.Error
 
 fn first_word(words: List[string]) -> Result[string, *dyn Error]:
@@ -145,7 +145,7 @@ See also: [Result](result.md), [Runtime Panics](../lang/06-control-flow.md#runti
 
 Lazy fallbacks run only for an absent optional; filtering borrows a present payload before deciding whether to keep it.
 
-```text
+```text complete std/option/lazy-fallbacks-and-filtering/option-lazy-methods.hd
 fn port(value: i32?) -> i32:
     value.filter(fn(port: &i32) -> bool: *port > 0).unwrap_or_else(fn() -> i32: 8080)
 ```
@@ -170,7 +170,7 @@ fn port(value: i32?) -> i32:
 
 `unwrap` extracts a required optional payload with a standard panic message.
 
-```text
+```text complete std/option/unwrapping-without-a-message/option-unwrap-none.hd
 fn required(value: i32?) -> i32:
     value.unwrap()
 ```
@@ -185,7 +185,7 @@ fn required(value: i32?) -> i32:
 These methods test or map a payload and give a fallback for `.None`, as
 Rust's `Option` methods of the same names do:
 
-```text
+```text complete std/option/predicates-and-mapped-fallbacks/option-mapped-methods.hd
 fn width(text: string?) -> usize:
     text.map_or(0, fn(value: string) -> usize: value.len())
 
@@ -214,7 +214,7 @@ fn needs_port(port: i32?) -> bool:
 
 These methods combine two optionals, or reshape a nested one:
 
-```text
+```text complete std/option/combining-optionals/option-combine.hd
 fn area(width: i32?, height: i32?) -> i32?:
     width.zip(height).map(fn(pair: (i32, i32)) -> i32: pair._0 * pair._1)
 ```
@@ -236,7 +236,7 @@ fn area(width: i32?, height: i32?) -> i32?:
 
 These methods take `&mut self` and change the optional where it is:
 
-```text
+```text complete std/option/changing-an-optional-in-place/option-in-place.hd
 fn bumped(start: i32?) -> i32:
     let mut cache = start
     stored := cache.get_or_insert(0)

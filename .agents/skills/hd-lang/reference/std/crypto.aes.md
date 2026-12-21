@@ -94,7 +94,9 @@ Panics when `block` is not 16 bytes.
 ## `AesError`
 
 ```hd
+@error
 pub enum AesError:
+    @error("AES key must contain 16, 24, or 32 bytes; got $length")
     InvalidKeyLength(length: usize)
 ```
 

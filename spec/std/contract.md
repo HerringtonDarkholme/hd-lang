@@ -9,7 +9,7 @@ It is an ordinary hd function over the language-tier `panic` function.
 
 `require` checks a caller-supplied condition before work continues:
 
-```text
+```text complete std/contract/require/contract-require-trailing-block.hd
 use std.contract.require
 
 fn debit(balance: i64, amount: i64) -> i64:

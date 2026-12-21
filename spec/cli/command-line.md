@@ -621,7 +621,7 @@ hd run; echo $?
 A trait whose grant is a list is **partially denied**: a call outside the
 list fails, and the program goes on:
 
-```hd
+```hd complete
 use std.fs.{FsRead, read_text}
 use std.path.Path
 
@@ -1041,7 +1041,7 @@ deny = ["unsigned-comparison-always"]
 The standalone coefficient below is accepted by `hd check`, but `hd lint`
 reports its discarded value:
 
-```hd
+```hd complete cli/lint-unused-expression/src/main.hd
 fn poly(z: f64) -> f64:
     t := (z * 2.0) * z
     + 5.0  # warning: unused-expression (hd lint)
@@ -1364,6 +1364,8 @@ build/doc/llms.txt        # the index for agents
 19. r[cli.doc.lifecycle.message] In HTML, a mark's message follows the opening paragraph, which holds the summary. A bare mark shows only its label.
 20. r[cli.doc.lifecycle.markdown] In Markdown, a line `**Deprecated:** MESSAGE` or `**Experimental:** MESSAGE` follows the signature, or a module's title, and a bare mark writes `**Deprecated.**` or `**Experimental.**`.
 21. r[cli.doc.lifecycle.member] A marked member has an entry of its own, even without documentation.
+22. r[cli.doc.annotations] A declaration's interface annotations stand above it as written, one per line, and a member's above the member: in the HTML declaration, on a member's entry, and in the Markdown signature block. They are its decorator lines except the build directives `inline`, `cold`, `intrinsic`, `track_caller` and `cfg`, a `derive`, which shows as its [derived implementations](#r-cli.doc.impls.blocks), and a [lifecycle mark](#r-cli.doc.lifecycle). A decorator is named by the last segment of its path.
+23. r[cli.doc.annotations.link] An annotation's name links to its declaration as a type name of a [signature](#r-cli.doc.signature.format) does, so `@num_suffix` links to `std.ops.num_suffix`. A compiler-known name has no page and stays plain.
 
 Here `Cart` comes from a dependency.
 
@@ -1588,7 +1590,7 @@ kill -TERM $(pgrep hd)   # the same, by SIGTERM
 6. r[cli.cancel.test] On the Node engine, `hd test` passes each SIGINT, SIGTERM and SIGHUP it hears on to the process that runs the tests. It passes them as [`cli.cancel.forward`](#r-cli.cancel.forward) does for a program. On every engine, such a signal completes a test's active `Signals` wait of its kind. When no wait of its kind is active, the signal takes its default action and ends `hd test`.
 7. r[cli.cancel.windows] On Windows, `hd` passes nothing on, since the console delivers a Ctrl-C to every process attached to it, the Node process included. A Ctrl-Break is not a Ctrl-C there on the Node engine, and the in-process engine takes it as one.
 
-```hd
+```hd complete
 use std.host.{Signal, Signals}
 
 pub fn main!() -> void $ Console + Signals:

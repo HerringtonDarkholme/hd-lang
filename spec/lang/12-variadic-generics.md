@@ -16,7 +16,7 @@ Code that works over every arity uses ordinary tuples instead:
 | awaiting children of different result types | the intrinsic `join!`, whose result is a tuple ([Standard Combinators](11-requirements-and-suspension.md#standard-combinators)) |
 | equality, ordering, and hashing of tuples | derived by the compiler for every arity ([Implementation Targets](09-traits.md#implementation-targets)) |
 
-```text
+```text complete lang/functions/parameters/tuple-bound-vararg-call.hd
 use std.ops.{Fn, Tuple}
 
 fn call[Args < Tuple, O, $R](f: Fn[Args, O, $ R], args...: Args) -> O $ R:

@@ -1,3 +1,4 @@
+use hd_host_abi::messages;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -797,10 +798,7 @@ fn bounded<T: Send + 'static>(
 
 fn file_failure(failure: Failure) -> io::Error {
     match failure {
-        Failure::Deadline => io::Error::new(
-            io::ErrorKind::TimedOut,
-            "the program exceeded its time limit",
-        ),
+        Failure::Deadline => io::Error::new(io::ErrorKind::TimedOut, messages::TIME_LIMIT),
         Failure::System { error, .. } => error,
         Failure::Message(message) => io::Error::other(message),
         Failure::NotGranted => io::ErrorKind::PermissionDenied.into(),

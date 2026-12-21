@@ -24,7 +24,18 @@ export function setupTheme(button: Element | null): void {
   label();
   button.addEventListener("click", () => {
     const theme = dark() ? "light" : "dark";
-    root.dataset.theme = theme;
+    // The two themes cross-fade (owner, 2026-12-21), unless the reader asked
+    // for reduced motion or the browser has no view transitions.
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const apply = () => {
+      root.dataset.theme = theme;
+      label();
+    };
+    if (document.startViewTransition && !still) {
+      document.startViewTransition(apply);
+    } else {
+      apply();
+    }
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch {
@@ -41,6 +52,5 @@ export function setupTheme(button: Element | null): void {
         // A frame from another origin keeps its own theme.
       }
     }
-    label();
   });
 }

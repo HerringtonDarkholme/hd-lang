@@ -27,7 +27,7 @@ mechanisms:
 7. r[req.model.runtimes] Production, test, sandbox, and replay runtimes may bind different providers or drivers at explicit requirement and suspension boundaries.
 8. r[req.model.never-reinterpreted] Code outside those boundaries is never reinterpreted: every runtime runs it the same way.
 
-```hd
+```hd complete
 trait Store:
     fn get(&self) -> string
 
@@ -45,7 +45,7 @@ how the compiler checks them.
 
 These are the only terms used below for the concrete and generic forms.
 
-```hd
+```hd complete
 trait Logger:
     fn log(&self, text: string) -> void
 
@@ -57,7 +57,7 @@ fn work() -> void $ Logger:
 
 A function signature may end with `$` and a list of requirement keys:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 fn load_user!(id: UserId) -> Result[User?, DbError] $ Database + Cache:
     ...
 ```
@@ -88,7 +88,7 @@ requirement clause:
 2. r[req.row.callable.methods] The same callable name and optional requirement clause apply to trait methods and functions inside `impl` blocks.
 3. r[req.row.callable.impl-agrees] A trait requirement and its implementation must agree on suspension and normalized requirement row behavior.
 
-```hd
+```hd complete
 trait Store:
     fn get(&self) -> string
 
@@ -112,7 +112,7 @@ fn run(read: fn() -> string $ Store) -> string $ Store:
 9. r[req.row.omitted.not-empty] Omission never means an empty row merely because the expected row is generic.
 10. r[req.row.omitted.written] A written `$` clause is explicit and must entail the same body requirements.
 
-```text
+```text mixed lang/requirements/requirement-rows/method-without-requirement-clause.hd
 trait Logger:
     fn write(&self, message: string) -> void
 
@@ -143,7 +143,7 @@ impl Job for Nightly:
 5. r[req.row.set.duplicate] `$ Logger + Clock + Logger` is the row `$ Clock + Logger`.
 6. r[req.row.set.call] A function may call another required function only when its own row includes those requirements or a lexical provider scope satisfies them. Error: `missing-requirement`.
 
-```text
+```text mixed lang/requirements/requirement-rows/missing-requirement.hd
 trait Database
 
 fn query() -> void $ Database:
@@ -167,7 +167,7 @@ pub fn invalid() -> void:
 10. r[req.row.entail.parameter.concrete] No set of concrete keys entails `R`.
 11. r[req.row.entail.generic] A generic key such as `Repo[T]` is entailed only by a key that is identical to it after alias expansion, or that supplies it through its supertraits.
 
-```text
+```text mixed lang/requirements/requirement-rows/call-missing-requirement.hd
 trait Clock
 
 fn read() -> i32 $ Clock: 1
@@ -188,7 +188,7 @@ fn tick() -> i32 $ Clock: read()   # ok: the row entails Clock
 7. r[req.row.least.ambiguous] A declaration is an error when a row pattern in a parameter type lists two or more row parameters that no other parameter's pattern fixes. Error: `ambiguous-row-pattern`.
 8. r[req.row.least.ambiguous.reported] The error is reported on the parameter whose type holds that pattern.
 
-```text
+```text mixed lang/requirements/requirement-rows/least-row-solutions/ambiguous-row-pattern.hd|lang/requirements/requirement-rows/least-row-solutions/row-pattern-fixed-by-parameter.hd
 trait Db
 
 trait Clock
@@ -216,7 +216,7 @@ See also: [Requirement Polymorphism](#requirement-polymorphism).
 
 A function value fits a function type whose row is wider than its own:
 
-```text
+```text complete lang/requirements/requirement-rows/row-subsumption/row-subsumption-list.hd
 trait Db
 
 trait Clock
@@ -237,7 +237,7 @@ fn routes() -> List[fn() -> string $ Db + Clock]:
 4. r[req.row.subsume.adapt] The compiler may adapt such a value, so that a call through the wider type passes the value only the providers of its own row.
 5. r[req.row.subsume.closure] A closure whose inferred row is narrower than an expected row therefore fits that row without taking it.
 
-```text
+```text mixed lang/requirements/requirement-rows/row-subsumption/row-subsumption-missing-key.hd
 trait Db
 
 trait Metrics
@@ -273,7 +273,7 @@ A list or map literal with no expected type gives its function values the
 union of their rows, and so does every other
 [least-common-type site](04-type-system.md#least-common-type):
 
-```text
+```text complete lang/requirements/requirement-rows/row-subsumption/row-union-list.hd|lang/requirements/requirement-rows/row-subsumption/row-union-if.hd
 trait Db
 
 trait Clock
@@ -311,7 +311,7 @@ fn serve_one(admin: bool) -> string $ Db + Clock:
 13. r[req.row.union.sites.type] At each such site, the inferred type is the least common type of the values' types. Before that, each function type's row is widened to the union of their rows. Each value then fits that type by row subsumption.
 14. r[req.row.union.sites.direct] At every site, only function values take the union. A value that holds function values keeps its own type, so `if admin: [orders] else: [health]` has no common type. Error: `no-common-type`.
 
-```text
+```text mixed lang/requirements/requirement-rows/row-subsumption/row-union-list-no-convert.hd|lang/requirements/requirement-rows/row-subsumption/row-union-if-nested-lists.hd
 trait Db
 
 trait Clock
@@ -344,7 +344,7 @@ fn group(admin: bool) -> void:
 
 A row parameter is marked with `$` where it is declared:
 
-```text
+```text complete lang/requirements/requirement-rows/row-parameters/row-parameter-marked.hd|lang/requirements/requirement-rows/row-parameters/row-parameter-data-owners.hd
 fn map[T, U, $R](items: List[T], f: fn(T) -> U $ R) -> List[U] $ R:
     let mut result: List[U] = []
     for item in items:
@@ -372,7 +372,7 @@ fn run_on_exit(exit: OnExit[$ Console]) -> void $ Console:
 12. r[req.row.param.context] `$.Context[...]` takes only a concrete row, so a row parameter in its row is an error. Error: `row-parameter-in-context`.
 13. r[req.row.param.scopes] A row parameter has the scopes of a type parameter, as a const parameter does. So a [local type declaration](03-names-and-scopes.md#r-names.local-type.refs) may name an enclosing declaration's row parameter.
 
-```text
+```text mixed lang/requirements/requirement-rows/row-parameters/row-parameter-unmarked.hd|lang/requirements/requirement-rows/row-parameters/row-parameter-as-type.hd
 fn run[R](job: fn() -> void $ R) -> void $ R:  # error: generic-kind-mismatch
     job()
 
@@ -380,7 +380,7 @@ fn keep[$R](value: R) -> void:  # error: generic-kind-mismatch
     pass
 ```
 
-```text
+```text error-fragment lang/requirements/requirement-rows/row-parameters/row-parameter-on-data.hd|lang/requirements/requirement-rows/row-parameters/row-parameter-on-newtype.hd|lang/requirements/requirement-rows/row-parameters/row-parameter-data-written-missing.hd|lang/requirements/requirement-rows/row-parameters/row-parameter-in-context.hd
 struct Job[R]:
     run: fn() -> void $ R  # error: generic-kind-mismatch
 
@@ -405,7 +405,7 @@ fn run_job[$R](providers: $.Context[$ R], job: fn() -> void $ R) -> void:  # err
 
 A row written inside a type's brackets starts with `$`, even for one key:
 
-```text
+```text complete lang/requirements/requirement-rows/row-slots/row-slots.hd
 use std.ops.Fn
 
 trait Db
@@ -428,7 +428,7 @@ fn wrap(callback: Fn[(), void, $ Db]) -> Job[$ Db]:
 5. r[req.row.slot.bare] A bare key or a bare row alias in a row slot is an error whose fix-it adds `$`. Error: `generic-kind-mismatch`.
 6. r[req.row.slot.data] An argument for a row parameter of a struct, enum, trait, or newtype is a row slot.
 
-```text
+```text mixed lang/requirements/requirement-rows/row-slots/row-slot-bare-alias-argument.hd|lang/requirements/provider-scopes/row-slot-bare-context.hd|lang/requirements/requirement-rows/row-slots/row-parameter-data-slot-bare.hd
 trait Db
 
 type Job[$R] = fn() -> void $ R
@@ -449,7 +449,7 @@ fn install(ctx: $.Context[Db]) -> void:  # error: generic-kind-mismatch
 A **row alias** names a set of requirement keys with an ordinary transparent
 alias. Its right side is a row, written after `$` like every other row:
 
-```text
+```text complete lang/requirements/requirement-rows/row-aliases/row-alias.hd
 trait Db
 
 trait Cache
@@ -485,7 +485,7 @@ fn get_order() -> string $ AppRow + Clock:
 19. r[req.row.alias.generic.kind] A row argument for a type-kinded alias parameter, as in `$ Only[$ AppRow]` after `type Only[T] = T`, is an error. Error: `generic-kind-mismatch`.
 20. r[req.row.alias.cycle] A row alias that expands to itself is an [alias cycle](04-type-system.md#r-types.alias.cycle). Error: `alias-cycle`.
 
-```text
+```text complete lang/requirements/requirement-rows/row-slots/row-alias-bare-slots.hd
 use std.ops.Fn
 
 trait Db
@@ -512,7 +512,7 @@ fn run() -> void $ AppRow:
     provide_log::[$ AppRow](logged)
 ```
 
-```text
+```text mixed lang/requirements/requirement-rows/row-aliases/row-alias-bare-target.hd|lang/requirements/requirement-rows/row-aliases/row-alias-bare-alias.hd|lang/requirements/requirement-rows/row-aliases/row-alias-as-type.hd|lang/requirements/requirement-rows/row-aliases/row-alias-in-use.hd|lang/requirements/requirement-rows/row-aliases/type-alias-as-key.hd
 trait Db
 
 trait Cache
@@ -534,7 +534,7 @@ fn count() -> i32 $ Users:  # error: unknown-trait
     0
 ```
 
-```text
+```text mixed lang/requirements/requirement-rows/row-aliases/row-alias-cycle.hd
 trait Db
 
 trait Cache
@@ -585,7 +585,7 @@ See also: [Transparent Aliases And Newtypes](04-type-system.md#transparent-alias
 7. r[req.key.inspectable.bound] Such a trait remains valid as a bound and as a value type.
 8. r[req.key.any-trait-members.reference-values] A requirement key may name any trait. A member unavailable on the trait value reference that `$.use` yields is unavailable through `$.use` too.
 
-```text
+```text mixed lang/requirements/requirement-rows/inspectable-requirement-key.hd|lang/requirements/requirement-rows/requirement-keys/requirement-key-any-trait.hd
 use std.meta.Inspectable
 
 trait Storage < Inspectable:
@@ -611,7 +611,7 @@ See also: [Runtime Type Identity](09-traits.md#runtime-type-identity).
 
 A requirement key may bind the trait's associated types, as a bound does:
 
-```text
+```text mixed lang/requirements/requirement-rows/requirement-keys/requirement-key-binding.hd|lang/requirements/requirement-rows/requirement-keys/requirement-key-binding-missing.hd
 trait Store:
     type Item
     fn load(&self, id: string) -> Self::Item
@@ -644,7 +644,7 @@ fn wrong(id: string) -> User $ Store[Item = Post]:
 8. r[req.key.binding.complete] A requirement key must bind every associated type of its trait, including those that its supertraits declare.
 9. r[req.key.binding.complete.error] A key that leaves one unbound, such as `$ Store` for the `Store` above, is an error, as its trait value type is. Error: `invalid-dyn-type`.
 
-```text
+```text mixed lang/requirements/requirement-rows/requirement-keys/requirement-key-unbound.hd
 trait Store:
     type Item
     fn load(&self, id: string) -> Self::Item
@@ -665,7 +665,7 @@ See also: [Associated Type Bindings](09-traits.md#associated-type-bindings).
 
 `$.use` retrieves providers from the statically known current context:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 db := $.use(Database)
 let (db, cache) = $.use(Database, Cache)
 ```
@@ -678,7 +678,7 @@ let (db, cache) = $.use(Database, Cache)
 6. r[req.use.host-configuration] Failure to configure one of those host providers is a pre-execution host configuration error.
 7. r[req.use.no-dynamic-search] `$.use` is non-suspending and performs no dynamic handler search that can fail at runtime below that boundary.
 
-```text
+```text mixed lang/requirements/provider-access/use-without-provider.hd
 pub fn main() -> void: _ := $.use(Clock)  # error: missing-requirement
 
 trait Clock
@@ -694,7 +694,7 @@ trait Clock
 6. r[req.use.value.outlives-scope] A provider value remains usable after its provider scope ends.
 7. r[req.use.value.row-meaning] A requirement row therefore records unresolved provider lookup, not every authority a callable can exercise through values it holds.
 
-```hd
+```hd complete
 trait Store:
     fn get(&self) -> string
 
@@ -707,7 +707,7 @@ fn keep() -> *dyn Store $ Store:
 1. r[req.use.namespace] `$` is a special context namespace, not an ordinary value.
 2. r[req.use.namespace.keys] Requirement keys in its operations are type-level keys rather than named argument labels.
 
-```hd
+```hd complete
 trait Store:
     fn get(&self) -> string
 
@@ -719,7 +719,7 @@ fn read() -> string $ Store:
 
 `$.with` binds providers for one lexical trailing block:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 fn demo!() -> Result[User?, DbError] $ Cache:
     $.with(Database=mock_db):
         load_user!(UserId("user_123"))
@@ -737,7 +737,7 @@ fn demo!() -> Result[User?, DbError] $ Cache:
 10. r[req.with.nearest.forced] So when a caller fixes `R` to a row listing a key the callee installs, the callback's lookups of that key use the callee's provider.
 11. r[req.with.nearest.not-error] Such an overlap is not an error.
 
-```text
+```text complete lang/requirements/provider-scopes/row-forced-overlap-nearest.hd
 trait Tag:
     fn name(&self) -> string
 
@@ -777,7 +777,7 @@ key. It fixes a **lexical provider** where it is written by capturing the
 value of `$.use`. The dynamic form keeps `Clock` in the callback's row, so
 the callee's `$.with` supplies it:
 
-```text
+```text complete lang/requirements/provider-scopes/provider-scope-dynamic-callback.hd
 trait Clock:
     fn now(&self) -> i32
 
@@ -798,7 +798,7 @@ fn dynamic() -> i32:
 
 The lexical form captures the provider value when the closure is written:
 
-```text
+```text fragment lang/requirements/provider-scopes/provider-scope-lexical-capture.hd
 fn lexical() -> i32:
     $.with(Clock=Fixed { hour: 9 }):
         clock := $.use(Clock)
@@ -833,7 +833,7 @@ visible, because an instantiation can choose `T = U`. It likewise must not
 combine a declared `Repo[T]` with a lexical `Repo[User]`, because `T` can be
 `User`:
 
-```text
+```text mixed lang/requirements/provider-scopes/generic-requirement-key-collision.hd|lang/requirements/provider-scopes/declared-generic-key-lexical-collision.hd
 trait Repo[T]
 
 struct User: pass
@@ -850,7 +850,7 @@ fn mixed[T](local: *dyn Repo[User]) -> void $ Repo[T]:
 
 Inside a closure, only the closure's own row and blocks count:
 
-```text
+```text mixed lang/requirements/provider-scopes/closure-with-ignores-outer-key.hd|lang/requirements/provider-scopes/closure-row-key-collision.hd
 trait Repo[T]
 
 struct User: pass
@@ -876,7 +876,7 @@ fn declared[T](local: *dyn Repo[User]) -> void:
 
 Reusable provider maps use `$.Context[$ Row]`:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 fn prod_context() -> $.Context[$ Metrics + Cache]:
     $.context(Metrics=metrics, Cache=cache)
 
@@ -894,7 +894,7 @@ $.with(Database=db, Logger=logger, prod_context()...):
 8. r[req.context.order] Context spreads and explicit bindings are applied left to right, and the later binding wins when the same key appears more than once.
 9. r[req.context.one-per-key] The resulting context still has one provider per key.
 
-```text
+```text mixed lang/requirements/provider-scopes/prefix-context-spread-in-scope.hd
 trait Tag:
     fn name(&self) -> string
 
@@ -917,7 +917,7 @@ gives the productions `context_use`, `context_create`, `context_type`,
 2. r[req.context.ordinary-values] Provider values are ordinary values and use ordinary trait implementations.
 3. r[req.context.no-handler] There is no separate `handler` declaration.
 
-```hd
+```hd complete
 trait Logger:
     fn log(&self, text: string) -> void
 
@@ -938,7 +938,7 @@ A requirement trait with a `&mut self` method is always
 provided with mutable access, so a provider written in hd can change its own
 state:
 
-```text
+```text complete lang/requirements/mutable-providers/mutable-provider-state.hd
 trait Counter:
     fn count(&self) -> i32
     fn bump(&mut self) -> void
@@ -968,7 +968,7 @@ fn demo() -> i32:
 2. r[req.mut.trait-access] A provider's access follows from its trait alone: writable for a mutable requirement trait, not writable for any other trait.
 3. r[req.mut.no-spelling] Requirement syntax never writes `mut`: a row key `mut K`, `$.use(mut K)`, and a binding `mut K=expression` are errors. Error: `syntax-error`.
 
-```text
+```text mixed lang/requirements/mutable-providers/mutable-requirement-key.hd
 trait Counter:
     fn bump(&mut self) -> void
 
@@ -998,7 +998,7 @@ fn tick() -> void $ mut Counter:  # error: syntax-error
 2. r[req.mut.install-readonly-counted] For any other trait, the reference may be `*T` or `*mut T`, and the provider is installed without write access.
 3. r[req.mut.install-no-local] A binding `K=expression` in `$.with` or `$.context` takes no local reference, for any trait `K`. A `&T` or `&mut T` there, such as `&mut counter`, is an error. Error: `local-reference-escapes`.
 
-```text
+```text error-fragment lang/requirements/mutable-providers/mutable-provider-install-readonly-value.hd
 fn demo(counter: *MemoryCounter) -> void:
     $.with(Counter=counter):  # error: mutable-upgrade
         _ := $.use(Counter).count()
@@ -1016,7 +1016,7 @@ fn demo(counter: *MemoryCounter) -> void:
 2. r[req.mut.use-readonly.reference-values] For a trait without a mutable receiver, `$.use(K)` yields `&dyn K`.
 3. r[req.mut.use.shared-reference] A read-only `&dyn K` provider reference cannot call a `&mut self` method, regardless of its binding spelling. Error: `not-writable`.
 
-```text
+```text mixed lang/requirements/mutable-providers/readonly-provider-mut-method.hd
 trait Counter:
     fn count(&self) -> i32
     fn bump(&mut self) -> void
@@ -1036,7 +1036,7 @@ fn tick() -> void $ Counter:
 2. r[req.mut.row.no-access-rules] Rows, `$.Context[$ Row]` rows, and removal by extension therefore compare and remove keys by trait alone.
 3. r[req.mut.row.missing-key] A required key with no available provider is an error, whatever its trait's access. Error: `missing-requirement`.
 
-```hd
+```hd complete
 trait Counter:
     fn bump(&mut self) -> void
 
@@ -1050,7 +1050,7 @@ fn demo() -> void $ Counter:
 2. r[req.mut.entry.registered-access] A registration contract binds each trait it lists the same way.
 3. r[req.mut.entry.no-marking] Neither a runtime profile nor a registration contract marks a trait mutable.
 
-```hd
+```hd complete
 pub fn main!() -> void $ Console:
     println("hi")
 ```
@@ -1062,7 +1062,7 @@ See also: [Wasm Boundary](10-modules.md#wasm-boundary).
 1. r[req.mut.capture-trait] A cold suspension captures each provider with its trait's access.
 2. r[req.mut.capture.fixed] [Construction-Time Requirement Binding](#construction-time-requirement-binding) therefore also fixes the access a stored computation later uses.
 
-```hd
+```hd complete
 trait Store:
     fn get(&self) -> string
 
@@ -1075,7 +1075,7 @@ fn fetch!() -> string $ Store:
 A provider may be a reference, so the state a provider changes is in a
 place the caller reads after the scope:
 
-```text
+```text complete lang/requirements/providers-behind-references/provider-ref-mut-changes-caller.hd
 trait Counter:
     fn bump(&mut self) -> void
     fn total(&self) -> i32
@@ -1112,7 +1112,7 @@ fn demo() -> i32:
 6. r[req.ref.same-place] Every `$.use(K)` that reaches one provider refers to the place that provider refers to. So `is` between two of them is true, and so is `is` with a reference converted from the one installed.
 7. r[req.ref.host.reference-values] A host provider is a trait value reference to a new object holding the host implementation; every `$.use(K)` below that entry refers to the same place.
 
-```text
+```text mixed lang/requirements/mutable-providers/provider-ref-shared-for-mutable.hd
 trait Counter:
     fn bump(&mut self) -> void
 
@@ -1139,7 +1139,7 @@ fn shared(tally: *Tally) -> void:
 3. r[req.ref.share.write-ref-receiver] A method declared `&mut self` or `*mut self`, called on that provider through `$.use(K)`, changes that place.
 4. r[req.ref.share.by-value-self] A method declared `self` or `mut self`, called through `$.use(K)`, is an error, by [`trait.dyn.ref.by-value-self`](09-traits.md#r-trait.dyn.ref.by-value-self). Error: `move-out-of-place`.
 
-```hd
+```hd complete
 trait Inventory:
     fn stock(&self, sku: string) -> i32
 
@@ -1169,14 +1169,14 @@ See also: [Mutable Providers](#mutable-providers).
 
 A suspending declaration places `!` after its name:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 fn fetch_user!(id: UserId) -> Result[User, DbError]:
     ...
 ```
 
 It introduces two call forms:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 let pending: Suspend[Result[User, DbError]] = fetch_user(id)
 result := fetch_user!(id)   # Result[User, DbError]
 ```
@@ -1194,7 +1194,7 @@ The surface type of `fetch_user` is `fn!(UserId) -> Result[User, DbError]`.
 A suspending function type and a function type returning a suspension are
 two distinct types:
 
-```text
+```text type-fragment
 fn!(A, B) -> T $ R
 fn(A, B) -> Suspend[T] $ R
 ```
@@ -1206,7 +1206,7 @@ fn(A, B) -> Suspend[T] $ R
 5. r[req.suspend.type.bang] Only the first form supports `callee!(...)` directly.
 6. r[req.suspend.type.not-suspending] A bang call whose callee is neither a suspending function or function value nor a `Suspend[T]` value is an error. Error: `not-suspending`.
 
-```text
+```text mixed lang/requirements/suspending-functions/bang-call-non-suspending.hd
 fn plain() -> i32: 42
 fn run!() -> i32: plain!()  # error: not-suspending
 ```
@@ -1218,7 +1218,7 @@ fn run!() -> i32: plain!()  # error: not-suspending
 
 Anonymous suspending callables use the same marker after `fn`:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 loader := fn!(id: UserId) -> Result[User, DbError] $ Database:
     db := $.use(Database)
     db.load_user!(id)
@@ -1243,7 +1243,7 @@ A bang call ends in the `suspension_call_suffix` of
 7. r[req.bang.test-driven] The test runner drives each test body as a suspension, so a driver is active throughout the test, including calls through non-suspending helpers.
 8. r[req.bang.requirements-not-suspending] Merely using requirements does not make a function suspending; a non-suspending function may have a `$` row.
 
-```text
+```text mixed lang/requirements/suspending-functions/bang-call-in-plain-function.hd
 fn work!() -> i32: 42
 fn main() -> i32: work!()  # error: bang-call-outside-suspension
 ```
@@ -1267,7 +1267,7 @@ fn main() -> i32: work!()  # error: bang-call-outside-suspension
 15. r[req.drive.block-on.inner-only] That call drives only its own argument to completion, synchronously, and never polls or cancels a suspension of the outer driver.
 16. r[req.drive.block-on.deadlock] When an inner `block_on` call's argument is pending and no host operation, timer, or wake can resume it, the call panics. Panic: `suspension-deadlock`.
 
-```text
+```text mixed lang/requirements/suspending-functions/direct-contexts-block-on-in-a-parameter-default-is-forbidden.hd
 use std.task.block_on
 fn ready!() -> i32: 42
 
@@ -1303,7 +1303,7 @@ fn f(v: i32 = block_on(ready())) -> void:  # error: suspension-forbidden-context
 4. r[req.entry.busy-poll] A driver that keeps polling a pending host operation without returning to the host is not conforming.
 5. r[req.entry.deadlock] When the entry suspension is pending and no host operation, timer, or wake can resume it, the program panics instead of waiting. Panic: `suspension-deadlock`.
 
-```hd
+```hd complete
 pub fn main!() -> void:
     pass   # the host executor drives this entry point
 ```
@@ -1313,7 +1313,7 @@ pub fn main!() -> void:
 The host may cancel the entry suspension, as an embedder's stop request does. It then waits
 for the entry's cleanup, as `cancel!()` does, under a bound of its own:
 
-```hd
+```hd complete
 use std.ops.{AsyncDisposable, Disposable}
 use std.time.{Clock, ms, s, sleep}
 
@@ -1357,7 +1357,7 @@ pub fn main!() -> void $ Clock:
 2. r[req.host-wait.abi] How a host wait operation crosses the host boundary is an implementation detail, not part of the language.
 3. r[req.host-wait.source] User code obtains `HostWait[T]` values only from host providers; the type has no public constructor.
 
-```hd
+```hd complete
 fn fetch!(key: string) -> string: "value of $key"
 
 fn demo!() -> string:
@@ -1369,7 +1369,7 @@ fn demo!() -> string:
 `Suspend[T]` is the stateful one-shot computation. `Poll[T]` describes one poll
 result:
 
-```text
+```text type-fragment
 enum Poll[T]:
     Pending
     Ready(T)
@@ -1395,7 +1395,7 @@ impl[T] Suspend[T]:
 | r[req.value.exclusive] Exclusive | exclusively driven at runtime |
 | r[req.value.stateful] Stateful | stateful across normal successive polls while pending |
 
-```hd
+```hd complete
 fn fetch!(key: string) -> string: "value of $key"
 
 fn demo() -> Suspend[string]:
@@ -1408,7 +1408,7 @@ fn demo() -> Suspend[string]:
 Standard-library suspension implementations access the waker of a
 `PollContext` through this sealed surface:
 
-```text
+```text type-fragment
 struct PollContext: pass
 
 impl PollContext:
@@ -1429,7 +1429,7 @@ trait Waker:
 3. r[req.waker.coalesced] Redundant wakes are coalesced and never poll concurrently.
 4. r[req.waker.no-result] The waker carries no result; state remains in the suspension frame.
 
-```hd
+```hd complete
 fn fetch!(key: string) -> string: "value of $key"
 
 fn demo!() -> void:
@@ -1449,7 +1449,7 @@ fn demo!() -> void:
 9. r[req.check.code.reentrant] Recursive polling and active-stack cancellation report `suspension-reentrant-poll`.
 10. r[req.check.code.after-end] Polling after completion and attempting a second execution report `suspension-invalid-state`.
 
-```hd
+```hd complete
 fn fetch!(key: string) -> string: "value of $key"
 
 fn demo!() -> string:
@@ -1463,7 +1463,7 @@ fn demo!() -> string:
 2. r[req.discard.started] Once polling has begun, a host or driver that stops owning the suspension must cancel it before discarding it.
 3. r[req.discard.dropped] Dropping a started suspension without cancelling or abandoning it does not run its registered cleanup suites.
 
-```hd
+```hd complete
 fn fetch!(key: string) -> string: "value of $key"
 
 fn demo() -> void:
@@ -1478,7 +1478,7 @@ fn demo() -> void:
 4. r[req.schedule.all-completed] `join!` never polls a completed child again; it keeps that child's result.
 5. r[req.schedule.race-order] `std.task.race!` polls its unfinished children in argument order on every poll, including after a wake, by the same rule as `join!`.
 
-```hd
+```hd complete
 fn first!() -> i32: +1
 
 fn second!() -> i32: +2
@@ -1500,7 +1500,7 @@ machine implementing `Suspend[T]`.
 Conceptually, not as normative source code, a suspending function lowers to a
 constructor:
 
-```text
+```text illustrative-pseudocode
 fn adjusted(base: i32) -> Suspend[i32] $ Counter:
     counter := $.use(Counter)
     AdjustedFrame {
@@ -1511,7 +1511,7 @@ fn adjusted(base: i32) -> Suspend[i32] $ Counter:
 and to a plain struct whose inherent `poll` method advances its state. The
 suspension owns this frame and drives it through `&mut self`:
 
-```text
+```text illustrative-pseudocode
 struct AdjustedFrame:
     state: AdjustedState
 
@@ -1541,7 +1541,7 @@ impl AdjustedFrame:
 Requirements of a suspending function are resolved when its cold suspension is
 constructed:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 let pending: Suspend[Result[User?, DbError]] = $.with(Database=mock_db):
     load_user(id)
 
@@ -1552,7 +1552,7 @@ let pending: Suspend[Result[User?, DbError]] = $.with(Database=mock_db):
 2. r[req.bind.captured] The chosen providers are captured by the generated frame.
 3. r[req.bind.caller] A caller constructing a required suspension must itself satisfy that requirement even if it does not immediately bang-call the suspension. Error: `missing-requirement`.
 
-```text
+```text mixed lang/requirements/construction-time-requirement-binding/missing-requirement-cold-construction.hd
 trait Tag:
     fn name(&self) -> string
 
@@ -1573,7 +1573,7 @@ This section defines `cancel!`, which stops a suspension and waits until
 its cleanup has ended, `abandon`, which stops it and cuts its cleanup
 short, and how the standard combinators cancel their children.
 
-```text
+```text complete lang/requirements/cancellation/cancel-waits-for-dispose.hd
 use std.ops.AsyncDisposable
 use std.task.{join, race}
 use std.time.{Clock, ms, s, sleep}
@@ -1637,7 +1637,7 @@ pub fn main!() -> void $ Console + Clock:
 23. r[req.cancel.external-abort] A runtime must not leave a known active HTTP request or equivalent external operation running when its provider supports abort.
 24. r[req.cancel.no-ownership] Cancellation runs already registered synchronous cleanup suites, but it does not establish ownership or stop aliases from escaping.
 
-```text
+```text mixed lang/requirements/cancellation/cancel-cold-discarded.hd
 fn ready!() -> i32: 42
 
 fn stop!(job: Suspend[i32]) -> void:
@@ -1660,7 +1660,7 @@ fn stop!(job: Suspend[i32]) -> void:
 `abandon()` stops a suspension and unwinds it at once, cutting short every
 `dispose!` that waits:
 
-```text
+```text complete lang/requirements/cancellation/abandon-unwind-order.hd
 use std.ops.{AsyncDisposable, Disposable}
 use std.task.race
 use std.time.{Clock, ms, s, sleep}
@@ -1748,7 +1748,7 @@ pub fn main!() -> void $ Console + Clock:
 
 > **Note.** The channels are in [std task, Channels](../std/task.md#channels).
 
-```hd
+```hd complete
 use std.task.join
 
 fn load_user!(id: i64) -> string:
@@ -1767,7 +1767,7 @@ fn page!(id: i64) -> string:
 A cancelled `join!` or `race!` stops every unfinished child before it waits
 for any, so a server shuts down without a deadlock:
 
-```text
+```text complete lang/requirements/cancellation/combinator-cancel-fan-out.hd
 use std.ops.{AsyncDisposable, Disposable}
 use std.task.{join, race}
 use std.time.{Clock, ms, s, sleep}
@@ -1850,7 +1850,7 @@ pub fn main!() -> void $ Console + Clock:
 `join!` awaits children of different result types and returns their results
 as one tuple:
 
-```text
+```text complete lang/requirements/cancellation/join-tuple-result.hd
 use std.task.join
 
 struct User:
@@ -1879,7 +1879,7 @@ fn page!(id: i64) -> string:
 10. r[req.combinator.join-list.rules] The list form polls, completes, cancels, abandons, and disposes its children as the tuple form does, by the rules above and [`req.combinator.all-cancelled`](#r-req.combinator.all-cancelled).
 11. r[req.combinator.join-list.only] A spread with any other argument, positional or named, is an error. Error: `type-mismatch`.
 
-```text
+```text mixed lang/requirements/cancellation/join-bang-child.hd|lang/requirements/cancellation/join-forms.hd|lang/requirements/cancellation/join-explicit-type-arguments.hd|lang/requirements/cancellation/join-rejects-its-thirty-second-child.hd
 use std.task.join
 
 fn ready!() -> i32: 1
@@ -1949,14 +1949,14 @@ fn oversized!() -> void:
 
 Higher-order code preserves callback requirements with a row parameter:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 fn transform[T, U, $R](items: List[T], f: fn(T) -> U $ R) -> List[U] $ R:
     ...
 ```
 
 A local provider removes one key from a callback row by extension:
 
-```text
+```text fragment lang/requirements/requirement-rows/row-extension-entailment.hd
 fn provide_logger[$R](callback: fn(string) -> void $ R + Logger) -> void $ R:
     $.with(Logger=logger):
         callback("message")
@@ -1975,7 +1975,7 @@ fn provide_logger[$R](callback: fn(string) -> void $ R + Logger) -> void $ R:
 11. r[req.poly.no-subtraction] Rows have no subtraction operator.
 12. r[req.poly.rows-only] This mechanism does not quantify over arbitrary type-level expressions; it is specific to requirement rows.
 
-```text
+```text complete lang/requirements/requirement-polymorphism/row-extension-absent-key.hd
 trait Logger:
     fn write(&self, message: string) -> void
 
@@ -2014,7 +2014,7 @@ providers come from, and what a program instance's behavior depends on.
 4. r[req.runtime.library] Scheduling APIs, durable replay storage and runners, and affine resource ownership are runtime or library concerns.
 5. r[req.runtime.cancel-cleanup] Cancellation participates in synchronous registered cleanup but does not replace an ownership or resource-lifetime design.
 
-```hd
+```hd complete
 fn fetch!(key: string) -> string: "value of $key"
 
 fn demo!() -> string:
@@ -2032,7 +2032,7 @@ fn demo!() -> string:
 7. r[req.determinism.limits-profile] The host's stack and memory limits are part of the runtime profile.
 8. r[req.determinism.reclamation] Memory reclamation follows the compiled program and runtime profile's deterministic schedule, not host timing. No finalizer runs.
 
-```hd
+```hd complete
 fn demo(seed: u64) -> u64:
     seed * 2   # same inputs, same outputs: nothing else varies between host calls
 ```

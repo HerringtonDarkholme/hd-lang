@@ -22,7 +22,7 @@ use hd_base::{DefId, FileId, Hash128, Range32, Span, StableHasher};
 use hd_cache::{CacheStore, EntryKind};
 use hd_diag::buf::{CauseKind, FixEdit, FixSafety, RootKey};
 use hd_diag::{Code, DiagBuf, Severity};
-use hd_project::{ModuleTable, PackageIn};
+use hd_project::{ModuleTable, PackageIn, Scope};
 
 use crate::analysis::Sink;
 use crate::{CapabilityEntry, EntryCapability, Goal, Host, Packages};
@@ -38,11 +38,12 @@ pub(crate) struct Stored {
 }
 
 /// The key of a run's package result, or `None` when the run may not use
-/// one: any goal but `hd check`'s (with or without `--tests`), a request
-/// for more than diagnostics, entry rows and `use` edges, or a file listed
-/// without a stamp. A `caller` key (`crate::result_key`) also takes a
-/// program's goal: the caller stores what it derives from the build, such
-/// as `hd build`'s artifact.
+/// one: any goal but `hd check`'s (with or without `--tests`), a run that
+/// wants what a stored result does not hold ([`Wants`]), a handle that
+/// rules one out ([`Handles`]), or a file listed without a stamp. A
+/// `caller` key (`crate::result_key`) also takes a program's goal: the
+/// caller stores what it derives from the build, such as `hd build`'s
+/// artifact. Every input of the run is hashed ([`Inputs`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn key(
     caller: bool,
@@ -61,35 +62,15 @@ pub(crate) fn key(
         Goal::Program { .. } if caller => 2,
         _ => return None,
     };
-    let plain = package != "std"
-        && host.render_tir.is_empty()
-        // The sets host declarations are read from must be the packages'
-        // own, whose files the key holds.
-        && packages.host_declaration_sources.iter().all(|d| {
-            d.identity()
-                .is_some_and(|id| ins.iter().any(|p| p.sources.identity() == Some(id)))
-        })
-        && !packages.instruction_origins
-        // `Output::scopes` is not stored: only `hd lint`'s broken-link pass
-        // reads it, and the CLI stores that command's whole result.
-        && !packages.doc_scopes
-        // `Output::c_tables` is not stored either: only `hd build` of a
-        // package declaring a C provider asks for it. A caller key's
-        // caller stores what it derives, and the header it writes from the
-        // tables outlives the run.
-        && (caller || !packages.c_tables)
-        && packages.session.is_none()
-        && packages.reuse.is_none_or(|reuse| reuse.allow_package_result)
-        && packages.inputs_from.is_none()
-        && packages.failed_inputs.is_empty()
-        && packages.body_fuel.is_none()
-        && !packages.checked
-        && !packages.verify_own
-        && !packages.verify_tir;
-    if !plain {
+    let (inputs, wants, handles) = packages.split();
+    if package == "std"
+        || !host.render_tir.is_empty()
+        || !wants.stored_result_satisfies(caller)
+        || !handles.allow_stored_result(ins)
+    {
         return None;
     }
-    let mut k = StableHasher::new("package-result-v2");
+    let mut k = StableHasher::new("package-result-v3");
     k.hash(toolchain);
     k.u16(super::LAYOUT);
     k.str(package);
@@ -97,65 +78,41 @@ pub(crate) fn key(
     k.u8(goal_tag);
     if let Goal::Program { entry } = goal {
         k.str(entry);
-        packages.wasm_features().hash_into(&mut k);
     }
     // The consumer is compiled into the toolchain; what it asks for
     // decides which findings a run collects.
     k.u8(crate::analysis::result_tag(analysis));
-    match &packages.check_roots {
-        None => k.u8(0),
-        Some(roots) => {
-            k.u8(1);
-            k.u32(u32::try_from(roots.len()).ok()?);
-            for root in roots {
-                k.str(root);
-            }
-        }
-    }
-    k.u8(u8::from(packages.entry_capabilities));
-    // A single-file program's declarations print under its file's stem.
-    k.u8(u8::from(packages.single_file));
-    k.str(packages.std_leaf.unwrap_or(""));
-    k.str(&format!(
-        "{:?} {:?} {:?} {:?}",
-        packages.profile, packages.target, packages.level, packages.build_profile
-    ));
-    for d in &packages.deps {
-        k.u8(u8::from(d.fetched));
-    }
-    // Host packages: what the run's host-contract key reads, and the
-    // declarations the manifest holds.
-    for h in &packages.host_packages {
-        k.u16(h.package);
-        k.str(&h.identity);
-        k.str(h.versioned_source.as_deref().unwrap_or(""));
-        k.str(&h.manifest);
-        k.str(&format!("{:?}", h.declarations));
-    }
+    inputs.hash_into(&mut k)?;
+    wants.hash_into(&mut k);
     k.u32(u32::try_from(ins.len()).ok()?);
     for p in ins {
-        k.str(p.name);
-        k.str(p.identity);
-        k.str(&format!("{:?}", p.scope));
-        for list in [&p.requires, &p.dev_requires] {
-            k.u32(u32::try_from(list.len()).ok()?);
-            for (name, at) in list {
-                k.str(name);
-                k.u16(*at);
-            }
+        let PackageIn {
+            name,
+            identity,
+            sources,
+            scope,
+            requires,
+            entries,
+            dev_requires,
+        } = p;
+        k.str(name);
+        k.str(identity);
+        k.u8(match scope {
+            Scope::All => 0,
+            Scope::Library => 1,
+        });
+        for list in [requires, dev_requires] {
+            hash_requires(&mut k, list)?;
         }
-        k.u32(u32::try_from(p.entries.len()).ok()?);
-        for e in &p.entries {
-            k.str(e);
-        }
+        hash_strs(&mut k, entries)?;
         // A set without an identity has no last-run record either; the
         // supplied std's files are identified by the toolchain.
-        match p.sources.identity() {
+        match sources.identity() {
             Some(id) => k.hash(id),
             None if std::ptr::eq(p, ins.last()?) => k.str("std"),
             None => return None,
         }
-        k.u8(u8::from(p.sources.partial()));
+        k.u8(u8::from(sources.partial()));
     }
     k.u32(u32::try_from(table.sources.len()).ok()?);
     for ((package, path), stamp) in table.sources.iter().zip(&table.stamps) {
@@ -164,6 +121,331 @@ pub(crate) fn key(
         k.hash((*stamp)?);
     }
     Some(k.finish())
+}
+
+/// What a run's [`Packages`] holds, sorted by how a stored package result
+/// depends on it (#3304), as Bazel keeps an action's key, its inputs,
+/// apart from the outputs a build requests of it: the run's inputs, each
+/// hashed into the key; what the run wants besides the result a check
+/// stores; and handles to the caller's state, never hashed. Every field
+/// is named here, so a new one does not compile until it is sorted.
+impl<'a> Packages<'a> {
+    pub(crate) fn split(&self) -> (Inputs<'_, 'a>, Wants, Handles<'_, 'a>) {
+        let Packages {
+            host_packages,
+            host_declaration_sources,
+            entry_capabilities,
+            c_tables,
+            instruction_origins,
+            test_chunks,
+            std_leaf,
+            requires,
+            deps,
+            entries,
+            dev_requires,
+            profile,
+            single_file,
+            build_profile,
+            target,
+            features: _,
+            level,
+            pipeline,
+            doc_scopes,
+            check_output,
+            check_roots,
+            query,
+            session,
+            reuse,
+            discovered,
+            inputs_from,
+            failed_inputs,
+            body_fuel,
+            checked,
+            report,
+            verify_own,
+            cache_verification,
+            verify_tir,
+        } = self;
+        let inputs = Inputs {
+            host_packages,
+            std_leaf: *std_leaf,
+            requires,
+            deps,
+            entries,
+            dev_requires,
+            profile: profile.as_deref(),
+            single_file: *single_file,
+            build_profile: *build_profile,
+            target: *target,
+            // What the build reads: a run that spells out the target's
+            // own sets, as `hd run` does, builds what one that omits them
+            // builds, as `hd build` does.
+            features: self.wasm_features(),
+            level: *level,
+            pipeline: pipeline.map(hd_opt::passes::Pipeline::key),
+            check_roots: check_roots.as_deref(),
+            body_fuel: *body_fuel,
+        };
+        let wants = Wants {
+            entry_capabilities: *entry_capabilities,
+            check_output: *check_output,
+            c_tables: *c_tables,
+            instruction_origins: *instruction_origins,
+            doc_scopes: *doc_scopes,
+            query: query.is_some(),
+            test_chunks: test_chunks.is_some(),
+            checked: *checked,
+            report: *report,
+            verify_own: *verify_own,
+            verify_tir: *verify_tir,
+        };
+        // The policy for rechecking cache hits and the table a result key
+        // left for its build change no result.
+        let _ = (cache_verification, discovered);
+        let handles = Handles {
+            host_declaration_sources,
+            session: session.is_some() || inputs_from.is_some() || !failed_inputs.is_empty(),
+            reuse: *reuse,
+        };
+        (inputs, wants, handles)
+    }
+}
+
+/// A run's inputs ([`Packages::split`]): what its result is a function of,
+/// besides its goal, its packages' listings and the toolchain.
+pub(crate) struct Inputs<'p, 'a> {
+    host_packages: &'p [hd_check::host::HostPackage],
+    std_leaf: Option<&'a str>,
+    requires: &'p [(String, u16)],
+    deps: &'p [crate::Dependency<'a>],
+    entries: &'p [String],
+    dev_requires: &'p [(String, u16)],
+    profile: Option<&'p [String]>,
+    single_file: bool,
+    build_profile: hd_base::BuildProfile,
+    target: hd_base::EngineTarget,
+    /// The instruction sets by host binding, resolved.
+    features: crate::HostTargets<crate::WasmFeatures>,
+    level: hd_base::OptLevel,
+    /// The pipeline's key, when it is not `target` and `level`'s.
+    pipeline: Option<Hash128>,
+    check_roots: Option<&'p [String]>,
+    body_fuel: Option<u64>,
+}
+
+impl Inputs<'_, '_> {
+    /// Hashes every input into `k`; `None` when a list is too long to.
+    fn hash_into(&self, k: &mut StableHasher) -> Option<()> {
+        let Inputs {
+            host_packages,
+            std_leaf,
+            requires,
+            deps,
+            entries,
+            dev_requires,
+            profile,
+            single_file,
+            build_profile,
+            target,
+            features,
+            level,
+            pipeline,
+            check_roots,
+            body_fuel,
+        } = self;
+        // Host packages: what the run's host-contract key reads, and the
+        // declarations the manifest holds.
+        k.u32(u32::try_from(host_packages.len()).ok()?);
+        for h in *host_packages {
+            hash_host_package(k, h)?;
+        }
+        k.str(std_leaf.unwrap_or(""));
+        k.u8(u8::from(std_leaf.is_some()));
+        // The root's and each dependency's requirements are also its
+        // `PackageIn`'s, which the key holds with its sources' identity.
+        hash_requires(k, requires)?;
+        hash_requires(k, dev_requires)?;
+        hash_strs(k, entries)?;
+        k.u32(u32::try_from(deps.len()).ok()?);
+        for d in *deps {
+            let crate::Dependency {
+                name,
+                identity,
+                sources: _,
+                requires,
+                fetched,
+            } = d;
+            k.str(name);
+            k.str(identity);
+            hash_requires(k, requires)?;
+            k.u8(u8::from(*fetched));
+        }
+        k.u8(u8::from(profile.is_some()));
+        hash_strs(k, profile.unwrap_or_default())?;
+        // A single-file program's declarations print under its file's stem.
+        k.u8(u8::from(*single_file));
+        k.str(build_profile.name());
+        k.u8(match target {
+            hd_base::EngineTarget::V8 => 0,
+            hd_base::EngineTarget::Wasmtime => 1,
+            hd_base::EngineTarget::Browser => 2,
+        });
+        features.hash_into(k);
+        k.u8(match level {
+            hd_base::OptLevel::Dev => 0,
+            hd_base::OptLevel::Optimized => 1,
+        });
+        k.u8(u8::from(pipeline.is_some()));
+        k.hash(pipeline.unwrap_or_default());
+        k.u8(u8::from(check_roots.is_some()));
+        hash_strs(k, check_roots.unwrap_or_default())?;
+        k.u8(u8::from(body_fuel.is_some()));
+        k.u64(body_fuel.unwrap_or(0));
+        Some(())
+    }
+}
+
+/// What a run wants of its build besides the result a check stores
+/// ([`Packages::split`]).
+#[derive(Clone, Copy)]
+pub(crate) struct Wants {
+    /// The entry rows, which a stored result holds when asked.
+    entry_capabilities: bool,
+    check_output: crate::CheckOutput,
+    /// The C tables: only a caller key's caller keeps what it derives
+    /// from them, the header `hd build` writes.
+    c_tables: bool,
+    instruction_origins: bool,
+    /// Each module's scope (`Output::scopes`): only `hd lint`'s
+    /// broken-link pass reads it, and the CLI stores that command's whole
+    /// result.
+    doc_scopes: bool,
+    /// An editor's query, which a stored result does not answer.
+    query: bool,
+    test_chunks: bool,
+    /// The audits and verifications a run asks for run on its own work.
+    checked: bool,
+    report: bool,
+    verify_own: bool,
+    verify_tir: bool,
+}
+
+impl Wants {
+    /// Whether a stored result gives all the run wants; `caller`, for a
+    /// caller key, whose caller stores what it derives.
+    pub(crate) fn stored_result_satisfies(self, caller: bool) -> bool {
+        let Wants {
+            entry_capabilities: _,
+            check_output: _,
+            c_tables,
+            instruction_origins,
+            doc_scopes,
+            query,
+            test_chunks,
+            checked,
+            report,
+            verify_own,
+            verify_tir,
+        } = self;
+        (caller || !c_tables)
+            && !instruction_origins
+            && !doc_scopes
+            && !query
+            && !test_chunks
+            && !checked
+            && !report
+            && !verify_own
+            && !verify_tir
+    }
+
+    /// Hashes what a stored result holds only when asked.
+    fn hash_into(self, k: &mut StableHasher) {
+        k.u8(u8::from(self.entry_capabilities));
+        k.u8(match self.check_output {
+            crate::CheckOutput::Diagnostics => 0,
+            crate::CheckOutput::DiagnosticsAndPositions => 1,
+        });
+    }
+}
+
+/// The caller's state a run is handed ([`Packages::split`]), which is
+/// never hashed: a handle either leaves the result alone or rules out a
+/// stored one.
+pub(crate) struct Handles<'p, 'a> {
+    /// The sets host declarations are read from, which must be the
+    /// packages' own, whose files the key holds.
+    host_declaration_sources: &'p [&'a dyn hd_project::SourceSet],
+    /// A REPL session, its joined inputs or its failed ones.
+    session: bool,
+    reuse: Option<&'a crate::Reuse>,
+}
+
+impl Handles<'_, '_> {
+    /// Whether the run may take a stored result.
+    pub(crate) fn allow_stored_result(&self, ins: &[PackageIn<'_>]) -> bool {
+        self.host_declaration_sources.iter().all(|d| {
+            d.identity()
+                .is_some_and(|id| ins.iter().any(|p| p.sources.identity() == Some(id)))
+        }) && !self.session
+            && self.reuse.is_none_or(crate::Reuse::allows_package_result)
+    }
+}
+
+fn hash_strs(k: &mut StableHasher, list: &[String]) -> Option<()> {
+    k.u32(u32::try_from(list.len()).ok()?);
+    for s in list {
+        k.str(s);
+    }
+    Some(())
+}
+
+fn hash_requires(k: &mut StableHasher, list: &[(String, u16)]) -> Option<()> {
+    k.u32(u32::try_from(list.len()).ok()?);
+    for (name, at) in list {
+        k.str(name);
+        k.u16(*at);
+    }
+    Some(())
+}
+
+/// Hashes host package `h`, every field of it and of its declarations.
+fn hash_host_package(k: &mut StableHasher, h: &hd_check::host::HostPackage) -> Option<()> {
+    let hd_check::host::HostPackage {
+        package,
+        identity,
+        versioned_source,
+        declarations,
+        manifest,
+    } = h;
+    k.u16(*package);
+    k.str(identity);
+    k.u8(u8::from(versioned_source.is_some()));
+    k.str(versioned_source.as_deref().unwrap_or(""));
+    k.str(manifest);
+    k.u8(u8::from(declarations.is_some()));
+    let Some(hd_project::HostDeclarations { providers, line }) = declarations else {
+        return Some(());
+    };
+    k.u32(*line);
+    k.u8(u8::from(providers.is_some()));
+    let providers = providers.as_deref().unwrap_or_default();
+    k.u32(u32::try_from(providers.len()).ok()?);
+    for provider in providers {
+        let hd_project::HostProvider {
+            trait_path,
+            path,
+            c,
+            malformed,
+            line,
+        } = provider;
+        k.str(trait_path);
+        for field in [path, c, malformed] {
+            k.u8(u8::from(field.is_some()));
+            k.str(field.as_deref().unwrap_or(""));
+        }
+        k.u32(*line);
+    }
+    Some(())
 }
 
 fn entry_key(toolchain: Hash128, key: Hash128) -> Hash128 {

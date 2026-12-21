@@ -215,11 +215,11 @@ chapters, numbered or stdlib, which means it was retired before.
 
 ## Examples
 
-Every `hd` and `text` fence in a numbered, stdlib, or CLI chapter has one
-row in `conformance/examples.tsv`, keyed by its position among the chapter's
-`hd` and `text` fences together. Adding, moving, or splitting an example
-means updating those rows. The row's classification says how the example is
-checked:
+In numbered, stdlib, and CLI chapters, put the classification after
+the language on each opening fence. For example, write ```` ```hd complete ````
+for a standalone program. To name fixtures, add their paths relative to
+`spec/conformance/` after the classification. Join multiple paths with
+`|` and no spaces. Omit the paths when there are no fixtures.
 
 | Classification | The example | Checked by | Fixtures |
 | --- | --- | --- | --- |
@@ -228,10 +228,10 @@ checked:
 | `fragment` | does not stand alone: it uses names an earlier example or the prose declares, elides a part with `...`, shows a signature without a body, or is one file of a package | nothing beyond the fixtures | optional |
 | `mixed` | is an error example (below), or shows a warning or a panic | an error example is checked as printed: `check` must report errors on exactly its marked lines, each with its marked code | required |
 | `error-fragment` | is an error example that does not stand alone: it names items declared elsewhere, spans several files, or marks errors that the compiler reports in different phases | nothing beyond the fixtures | required |
-| `type-fragment`, `expression-fragment`, `pattern-fragment`, `type-relation` | is a type, an expression, a pattern, or a relation between types, not a program | nothing | `-` |
-| `lexical-inventory`, `filesystem-layout`, `illustrative-pseudocode` | is a token list, a directory tree, or pseudocode | nothing | `-` |
+| `type-fragment`, `expression-fragment`, `pattern-fragment`, `type-relation` | is a type, an expression, a pattern, or a relation between types, not a program | nothing | none |
+| `lexical-inventory`, `filesystem-layout`, `illustrative-pseudocode` | is a token list, a directory tree, or pseudocode | nothing | none |
 
-When a row names fixtures, the overlap check requires most of the example's
+When a fence names fixtures, the overlap check requires most of the example's
 salient names to occur in them. A positive example is `complete` unless its
 text makes it a fragment. One
 that fails `check` for any other reason is a bug in the example or in the
@@ -248,7 +248,7 @@ struct User:
     friend: *mut User   # valid: the type grants mutable access
 ```
 
-1. An error example is classified `mixed` in `examples.tsv`, and names the
+1. An error example uses `text mixed` on its opening fence and names the
    invalid fixtures that demonstrate its errors.
 2. The overlap check requires most of the example's salient names to occur
    in those fixtures, so take names from the fixtures.
@@ -287,7 +287,7 @@ marker, and the website renders the table as a rule table:
 ## Restyling A Chapter
 
 1. Rewrite the chapter in this style, with a rule ID on every rule.
-2. Update the chapter's rows in `conformance/examples.tsv`.
+2. Check each example's classification and fixture paths on its opening fence.
 3. Run the rule inventory diff against the committed version:
 
    ```sh

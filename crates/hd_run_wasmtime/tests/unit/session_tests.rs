@@ -267,7 +267,7 @@ fn a_panicking_input_keeps_its_changes_to_earlier_values() {
     with_session(|session, io| {
         let mut repl = repl(session);
         assert_eq!(repl.input(in1), Outcome::Exit(0), "{}", text(&io.err));
-        assert_eq!(repl.input(in2), Outcome::Exit(3));
+        assert!(matches!(repl.input(in2), Outcome::Panic { .. }));
         assert_eq!(
             text(&io.err),
             "panic: index-out-of-bounds: list index out of bounds\n"
@@ -289,7 +289,7 @@ fn an_input_after_a_panic_inside_defer_prints() {
         let mut repl = repl(session);
         assert_eq!(repl.input(in1), Outcome::Exit(0), "{}", text(&io.err));
         assert_eq!(text(&io.out), "ready\n");
-        assert_eq!(repl.input(in2), Outcome::Exit(3));
+        assert!(matches!(repl.input(in2), Outcome::Panic { .. }));
         assert_eq!(
             text(&io.err),
             "panic: index-out-of-bounds: list index out of bounds\n"
@@ -550,7 +550,7 @@ fn inputs_show_values_and_go_on_after_a_panic_inside_defer() {
             assert_eq!(text(&io.out), shown);
             assert_eq!(text(&io.err), "");
         }
-        assert_eq!(repl.input(panics), Outcome::Exit(3));
+        assert!(matches!(repl.input(panics), Outcome::Panic { .. }));
         assert_eq!(
             text(&io.err),
             "panic: index-out-of-bounds: list index out of bounds\n"
@@ -586,7 +586,7 @@ fn a_stopped_loop_input_ends_and_the_session_goes_on() {
                 &stopper,
                 300
             ),
-            Outcome::Exit(3)
+            Outcome::Stopped
         );
         assert_eq!(text(&io.err), "stopped\n");
         assert_eq!(repl.input("println(kept + 1)\n"), Outcome::Exit(0));
@@ -613,7 +613,7 @@ fn a_waiting_input_is_cancelled_and_its_defer_runs() {
             assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
         }
         let started = std::time::Instant::now();
-        assert_eq!(repl.input_stopped_waiting(nap, &stopper), Outcome::Exit(3));
+        assert_eq!(repl.input_stopped_waiting(nap, &stopper), Outcome::Stopped);
         assert!(
             started.elapsed() < std::time::Duration::from_secs(10),
             "the cancel waited for the timer: {:?}",
@@ -651,7 +651,7 @@ fn a_cancelled_input_leaves_no_timer_behind() {
         let cancelled = std::time::Instant::now();
         assert_eq!(
             repl.input_stopped_waiting("sleep!(Duration.milliseconds(+1500))\n", &stopper),
-            Outcome::Exit(3)
+            Outcome::Stopped
         );
         assert_eq!(text(&io.err), "cancelled\n");
         assert!(!repl.session.pending(), "the cancelled timer is pending");
@@ -687,7 +687,7 @@ fn a_panicking_input_leaves_no_operation_pending() {
     let input = include_str!("programs/repl/a_panicking_input_leaves_no_operation_pending.hd");
     with_session(|session, io| {
         let mut repl = repl(session);
-        assert_eq!(repl.input(input), Outcome::Exit(3));
+        assert!(matches!(repl.input(input), Outcome::Panic { .. }));
         assert_eq!(
             text(&io.err),
             "panic: index-out-of-bounds: list index out of bounds\n"
@@ -752,7 +752,7 @@ fn a_session_journal_records_each_input_s_host_calls_in_order() {
         for input in &inputs[..4] {
             assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
         }
-        assert_eq!(repl.input(inputs[4]), Outcome::Exit(3));
+        assert!(matches!(repl.input(inputs[4]), Outcome::Panic { .. }));
         assert_eq!(text(&io.out), "hi\n");
         let error_output = text(&io.err);
         assert_eq!(
@@ -909,7 +909,7 @@ fn a_clock_reading_costs_one_small_row() {
 /// `hd run` on wasmtime records no journal: only a session does.
 #[test]
 fn a_program_run_records_no_journal() {
-    use hd_run::{Engine, Instance};
+    use hd_run::Instance;
     let main = include_str!("programs/repl/a_program_run_records_no_journal.hd");
     let mut src = hd_project::MemorySources::default();
     src.insert("main.hd", main);
@@ -1051,7 +1051,7 @@ fn a_string_keyed_map_is_found_after_a_panic_and_a_rebuild() {
         let mut repl = repl(session);
         let mut codes = Vec::new();
         for (index, input) in inputs.iter().enumerate() {
-            codes.push(repl.input(input));
+            codes.push(repl.input(input).status());
             let seed_calls = journal_shape(repl.session)
                 .iter()
                 .filter(|row| row.as_str() == "call hd:rt hash_seed")
@@ -1062,18 +1062,7 @@ fn a_string_keyed_map_is_found_after_a_panic_and_a_rebuild() {
                 "map-free input needs none; map inputs reuse the recorded host seed"
             );
         }
-        assert_eq!(
-            codes,
-            [
-                Outcome::Exit(0),
-                Outcome::Exit(0),
-                Outcome::Exit(0),
-                Outcome::Exit(3),
-                Outcome::Exit(0)
-            ],
-            "{}",
-            text(&io.err)
-        );
+        assert_eq!(codes, [0, 0, 0, 3, 0], "{}", text(&io.err));
         assert_eq!(text(&io.out), "12\n");
         let _ = text(&io.err);
         let calls = repl.session.host_calls();
@@ -1168,11 +1157,11 @@ fn a_rebuild_skips_stopped_inputs_and_drops_from_the_first_divergence() {
         }
         assert_eq!(
             repl.input_stopped_after(include_str!("programs/repl/a_rebuild_skips_stopped_inputs_and_drops_from_the_first_divergence_1.hd"), &stopper, 300),
-            Outcome::Exit(3)
+            Outcome::Stopped
         );
         assert_eq!(
             repl.input_stopped_waiting("sleep!(Duration.seconds(+30))\n", &stopper),
-            Outcome::Exit(3)
+            Outcome::Stopped
         );
         assert_eq!(text(&io.err), "stopped\ncancelled\n");
         let built = repl.build("1 + 1\n");
@@ -1355,7 +1344,7 @@ fn a_rebuild_replays_a_panicked_input() {
     with_session(|session, io| {
         let mut repl = repl(session);
         for (input, status) in inputs {
-            assert_eq!(repl.input(input), Outcome::Exit(status));
+            assert_eq!(repl.input(input).status(), status);
         }
         assert_eq!(text(&io.out), "2 : usize\n");
         assert_eq!(
@@ -1437,7 +1426,7 @@ fn a_stop_during_run_cancels_the_input_and_kills_the_child() {
         let took = started.elapsed();
         stopping.join().expect("the stopping thread");
         child = pid();
-        assert_eq!(outcome, Outcome::Exit(3));
+        assert_eq!(outcome, Outcome::Stopped);
         assert_eq!(text(&io.err), "cancelled\n");
         assert!(
             took < Duration::from_secs(10),
@@ -1532,7 +1521,7 @@ fn a_stop_during_accept_cancels_the_input() {
         let outcome = repl.run(built);
         let took = started.elapsed();
         stopping.join().expect("the stopping thread");
-        assert_eq!(outcome, Outcome::Exit(3));
+        assert_eq!(outcome, Outcome::Stopped);
         assert_eq!(text(&io.err), "cancelled\n");
         assert!(
             took < Duration::from_secs(10),
@@ -1741,7 +1730,7 @@ fn a_stop_during_send_cancels_the_input_and_closes_the_connection() {
         let outcome = repl.run(built);
         let took = started.elapsed();
         assert!(stopping.join().expect("the stopping thread"), "no request");
-        assert_eq!(outcome, Outcome::Exit(3));
+        assert_eq!(outcome, Outcome::Stopped);
         assert_eq!(text(&io.err), "cancelled\n");
         assert!(
             took < Duration::from_secs(10),
@@ -1961,7 +1950,7 @@ fn a_stop_during_a_fifo_read_cancels_the_input() {
                     cancelled,
                     "the read ended only after releasing the FIFO writer"
                 );
-                assert_eq!(outcome, Outcome::Exit(3));
+                assert_eq!(outcome, Outcome::Stopped);
                 assert_eq!(text(&io.err), "cancelled\n");
                 assert!(
                     took < Duration::from_secs(10),
@@ -2222,8 +2211,8 @@ fn linked_panic_retains_escaped_closure_code_across_a_checkpoint() {
                 let ran = session.run(&wasm, &sources, Some(number)).unwrap();
                 let status = if number == 2 { 3 } else { 0 };
                 assert_eq!(
-                    ran.live.as_ref().map(|(outcome, _)| outcome),
-                    Some(&Outcome::Exit(status)),
+                    ran.live.as_ref().map(|(outcome, _)| outcome.status()),
+                    Some(status),
                     "{}",
                     text(&io.err)
                 );

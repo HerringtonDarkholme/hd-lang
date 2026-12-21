@@ -39,9 +39,6 @@ pub use imports::{metadata_projection, module_exports, module_imports, needs, un
 
 use std::task::Poll;
 
-use hd_base::{NotImplemented, StageResult};
-use hd_cache::CacheStore;
-
 /// Native symbol registration, opt-in through `HD_PROFILE` at build and run time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NativeProfiler {
@@ -61,21 +58,58 @@ impl NativeProfiler {
     }
 }
 
-/// A panic as the runner reports it (§16.2).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PanicReport {
-    pub category: String,
-    pub message: String,
-    pub sites: Vec<(u32, u32)>,
-}
-
-/// How a run or a case ended.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Outcome {
+/// A guest exit stays distinct from a host termination with the same status.
+/// The host streams guest diagnostics in order. Only driver diagnostics that
+/// have not yet been streamed need writing at the consumer boundary.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub enum RunEnd {
     Exit(u8),
-    Panic(PanicReport),
+    Panic {
+        category: String,
+        message: String,
+        frames: Vec<(u32, u32)>,
+        reported: bool,
+    },
+    Cancelled,
+    Stopped,
+    Diverged,
     Internal(String),
 }
+
+impl RunEnd {
+    #[must_use]
+    pub fn status(&self) -> u8 {
+        match self {
+            Self::Exit(code) => *code,
+            Self::Panic { .. } | Self::Stopped => 3,
+            Self::Cancelled => 130,
+            Self::Diverged | Self::Internal(_) => 1,
+        }
+    }
+
+    /// Report an unstreamed diagnostic once. Setup failures use the
+    /// caller's error channel, which adds its own file or command context.
+    pub fn report(&self, write: impl FnOnce(&str)) -> Result<u8, String> {
+        match self {
+            Self::Internal(error) => return Err(error.clone()),
+            Self::Panic {
+                category,
+                message,
+                reported: false,
+                ..
+            } => write(&format!("panic: {category}: {message}\n")),
+            Self::Exit(_)
+            | Self::Cancelled
+            | Self::Stopped
+            | Self::Diverged
+            | Self::Panic { reported: true, .. } => (),
+        }
+        Ok(self.status())
+    }
+}
+
+/// Previous name retained for embedders.
+pub use RunEnd as Outcome;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadError {
@@ -110,69 +144,40 @@ pub struct HostSetup {
 
 /// A running instance (§17.9).
 pub trait Instance {
-    fn init(&mut self) -> Outcome;
-    fn poll(&mut self) -> Poll<Outcome>;
+    fn init(&mut self) -> RunEnd;
+    fn poll(&mut self) -> Poll<RunEnd>;
     fn wake(&mut self, handles: &[u32]);
     /// Handles completed since the last call: the reactor's batch.
     fn completed(&mut self) -> Vec<u32>;
 }
 
-/// An engine: wasmtime natively, the JS host in the browser.
-pub trait Engine: Send + Sync {
-    type Module: Send + Sync;
-    fn load(&self, wasm: &[u8], cache: &dyn CacheStore) -> Result<Self::Module, LoadError>;
-    fn instantiate(
-        &self,
-        m: &Self::Module,
-        host: &HostSetup,
-    ) -> Result<Box<dyn Instance>, StartError>;
-}
-
 /// The poll/wake driver (§14.4): poll until ready; between polls, wake
 /// the instance with the handles its host operations completed. A poll
 /// that returns pending with nothing to wake is a deadlock (§14.8).
-pub fn drive(inst: &mut dyn Instance, max_polls: usize) -> Outcome {
+pub fn drive(inst: &mut dyn Instance, max_polls: usize) -> RunEnd {
     for _ in 0..max_polls {
         match inst.poll() {
             Poll::Ready(o) => return o,
             Poll::Pending => {
                 let batch = inst.completed();
                 if batch.is_empty() {
-                    return Outcome::Panic(PanicReport {
-                        category: "suspension-deadlock".into(),
-                        message: "no pending operation can wake the program".into(),
-                        sites: vec![],
-                    });
+                    return RunEnd::Panic {
+                        category: hd_host_abi::messages::DEADLOCK_CATEGORY.into(),
+                        message: hd_host_abi::messages::DEADLOCK.into(),
+                        frames: vec![],
+                        reported: false,
+                    };
                 }
                 inst.wake(&batch);
             }
         }
     }
-    Outcome::Internal("poll limit reached".into())
-}
-
-/// Runs a whole program: the engine-independent part of `hd run`.
-pub fn run_program<E: Engine>(
-    engine: &E,
-    wasm: &[u8],
-    cache: &dyn CacheStore,
-    host: &HostSetup,
-) -> StageResult<Outcome> {
-    let m = engine
-        .load(wasm, cache)
-        .map_err(|e| NotImplemented::new(hd_base::Stage::Run, format!("load: {e:?}")))?;
-    let mut inst = engine
-        .instantiate(&m, host)
-        .map_err(|e| NotImplemented::new(hd_base::Stage::Run, format!("start: {e:?}")))?;
-    match inst.init() {
-        Outcome::Exit(0) => Ok(drive(inst.as_mut(), 1 << 20)),
-        other => Ok(other),
-    }
+    RunEnd::Internal("poll limit reached".into())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Instance, Outcome, drive};
+    use super::{Instance, RunEnd, drive};
     use std::task::Poll;
 
     struct Fake {
@@ -180,13 +185,13 @@ mod tests {
         woke: Vec<u32>,
     }
     impl Instance for Fake {
-        fn init(&mut self) -> Outcome {
-            Outcome::Exit(0)
+        fn init(&mut self) -> RunEnd {
+            RunEnd::Exit(0)
         }
-        fn poll(&mut self) -> Poll<Outcome> {
+        fn poll(&mut self) -> Poll<RunEnd> {
             self.polls += 1;
             if self.polls == 3 {
-                Poll::Ready(Outcome::Exit(0))
+                Poll::Ready(RunEnd::Exit(0))
             } else {
                 Poll::Pending
             }
@@ -205,7 +210,61 @@ mod tests {
             polls: 0,
             woke: vec![],
         };
-        assert_eq!(drive(&mut f, 10), Outcome::Exit(0));
+        assert_eq!(drive(&mut f, 10), RunEnd::Exit(0));
         assert_eq!(f.woke, [1, 2]);
+    }
+}
+
+#[cfg(test)]
+mod run_end_tests {
+    use super::RunEnd;
+
+    #[test]
+    fn embedded_run_status() {
+        let panic = RunEnd::Panic {
+            category: String::new(),
+            message: String::new(),
+            frames: vec![],
+            reported: true,
+        };
+        let expected = format!(
+            r#"// Generated by hd_run's embedded_run_status test for standalone JS hosts.
+export function runStatus(end: "Panic" | "Cancelled" | "Stopped"): number {{
+  switch (end) {{
+    case "Panic":
+      return {};
+    case "Cancelled":
+      return {};
+    case "Stopped":
+      return {};
+  }}
+}}
+"#,
+            panic.status(),
+            RunEnd::Cancelled.status(),
+            RunEnd::Stopped.status()
+        );
+        let file =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/gen/run-status.ts");
+        if std::env::var_os("HD_UPDATE_RUN_STATUS").is_some() {
+            assert!(std::fs::write(&file, &expected).is_ok());
+        }
+        assert_eq!(std::fs::read_to_string(file).ok(), Some(expected));
+    }
+
+    #[test]
+    fn guest_exits_do_not_imply_a_host_stop() -> Result<(), serde_json::Error> {
+        for code in [3, 130] {
+            let end: RunEnd = serde_json::from_str(&format!(r#"{{"Exit":{code}}}"#))?;
+            assert_eq!(end, RunEnd::Exit(code));
+            assert_eq!(end.status(), code);
+        }
+        let end: RunEnd = serde_json::from_str(
+            r#"{"Panic":{"category":"test","message":"a: b","frames":[[2,17]],"reported":true}}"#,
+        )?;
+        let mut err = String::new();
+        assert_eq!(end.report(|s| err.push_str(s)), Ok(3));
+        assert!(err.is_empty());
+        Ok(())
     }
 }

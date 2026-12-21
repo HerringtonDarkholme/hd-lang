@@ -1,7 +1,9 @@
 // The Node startup selector. Programs whose only host imports are the two
 // panic-reporting leaves run without loading the provider host; every other
 // program gets node.ts unchanged.
-import { CANCEL_STATUS, HostContract, PROGRAM_TIME_LIMIT } from "./run-support.ts";
+import { runStatus } from "./gen/run-status.ts";
+import * as messages from "./gen/messages.ts";
+import { HostContract, PROGRAM_TIME_LIMIT } from "./run-support.ts";
 import type { RunResult, Sink } from "./core.ts";
 import type { HostEnv } from "./node.ts";
 
@@ -30,7 +32,7 @@ const wasmFrames = (error: Error): [number, number][] =>
     String(error.stack ?? "").matchAll(/wasm-function\[(\d+)\]:0x([0-9a-f]+)/g),
     (match) => [Number(match[1]), parseInt(match[2], 16)] as [number, number],
   );
-const panicOfReport = (report: string): { category: string; message: string } => {
+export const panicOfReport = (report: string): { category: string; message: string } => {
   const text = report.endsWith("\n") ? report.slice(0, -1) : report;
   const colon = text.indexOf(": ");
   return colon < 0
@@ -50,17 +52,14 @@ function startupFailure(
   reported: boolean,
 ): { panic: string | null; frames: [number, number][] } {
   if (error instanceof HostContract) {
-    sink.err(`panic: host-contract: ${error.message}\n`);
-    return { panic: `host-contract: ${error.message}\n`, frames: [] };
+    const panic = `${messages.CONTRACT_CATEGORY}: ${error.message}\n`;
+    sink.err(`panic: ${panic}`);
+    return { panic, frames: [] };
   }
   if (error instanceof RangeError && /call stack size/i.test(error.message)) {
-    sink.err(
-      "panic: stack-exhausted: the call stack ran out; check for recursion that never ends\n",
-    );
-    return {
-      panic: "stack-exhausted: the call stack ran out; check for recursion that never ends\n",
-      frames: wasmFrames(error),
-    };
+    const panic = `${messages.STACK_CATEGORY}: ${messages.STACK}\n`;
+    sink.err(`panic: ${panic}`);
+    return { panic, frames: wasmFrames(error) };
   }
   if (!(error instanceof WebAssembly.RuntimeError)) {
     throw error;
@@ -114,26 +113,26 @@ function createStartupOnlyHost(sink: Sink, deadline: number | null): StartupHost
       }
       if (status === -1) {
         // req.entry.deadlock: the spec's category, as every host reports it.
-        sink.err(
-          "panic: suspension-deadlock: the program waits, but no host operation is pending\n",
-        );
-        panic = "suspension-deadlock: the program waits, but no host operation is pending\n";
-        status = 3;
+        panic = `${messages.DEADLOCK_CATEGORY}: ${messages.DEADLOCK}\n`;
+        sink.err(`panic: ${panic}`);
+        status = runStatus("Panic");
         trapped = true;
       } else if (status === -2 || status === -3) {
-        sink.err(status === -2 ? "cancelled\n" : "cancelled, cleanup abandoned\n");
-        status = CANCEL_STATUS;
+        sink.err(status === -2 ? messages.CANCELLED : messages.ABANDONED);
+        status = runStatus("Cancelled");
         cancelled = true;
       }
     } catch (error) {
-      ({ panic, frames } = startupFailure(error, sink, reported));
-      status = 3;
+      const failure = startupFailure(error, sink, reported);
+      panic = failure.panic ?? panic;
+      frames = failure.frames;
+      status = runStatus("Panic");
       trapped = true;
     }
     if (deadline !== null && performance.timeOrigin + performance.now() > deadline) {
       sink.err(PROGRAM_TIME_LIMIT);
       panic = PROGRAM_TIME_LIMIT.slice("panic: ".length);
-      status = 3;
+      status = runStatus("Panic");
       trapped = true;
       frames = [];
     }

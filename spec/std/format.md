@@ -28,7 +28,7 @@ The language tier keeps what the compiler knows by name
 lower to private `StringBuilder` helpers of `std.text`; `std` adds no public
 formatting function.
 
-```hd
+```hd complete
 fn code_point(c: char) -> string:
     "U+${c.to_u32():04X}"
 ```
@@ -56,7 +56,7 @@ fn code_point(c: char) -> string:
 | r[std-format.debug.source.string] String | a `string` | a string literal that escapes `\`, `"`, and `$` with a backslash, writes a line feed, carriage return, tab, and NUL as `\n`, `\r`, `\t`, and `\0`, and writes another control character as `\u{HEX}` |
 | r[std-format.debug.source.char] Char | a `char` | a char literal that escapes `\` and `'` the same way and writes a control character as in a string, as in `'x'` and `'\n'` |
 
-```text
+```text complete std/format/debug-text/debug-source-text.hd
 @derive(Debug)
 enum Shape:
     Dot
@@ -70,7 +70,7 @@ fn shown() -> string:
 
 `DebugWriter` describes a value through builders, like Rust's `Formatter`:
 
-```text
+```text complete std/format/debug-builders/debug-writer-builders.hd
 use std.format.DebugWriter
 
 struct Point:
@@ -131,7 +131,7 @@ See also: [Debug Trait](../lang/09-traits.md#debug-trait),
 The public types of `std` implement `Debug`, so a test can compare and
 show them:
 
-```text
+```text complete std/format/debug-for-standard-types/std-types-debug.hd
 use std.time.{Duration, s}
 
 fn shown(timeout: Duration) -> string:
@@ -160,7 +160,7 @@ The standard `Display` implementations of the numbers, `string`, and
 `char` push their text to the builder themselves, instead of the default
 `write` that pushes `to_string()`:
 
-```text
+```text complete std/format/display-for-standard-types/display-write-std.hd
 use std.text.StringBuilder
 
 # The text that `value`'s `write` pushes to a new builder.
@@ -178,7 +178,7 @@ fn written[T < Display](value: T) -> string:
 A reference writes and displays as the value it refers to, as Rust's
 `&T` does:
 
-```text
+```text complete std/format/references/reference-derived-debug.hd|std/format/references/reference-display.hd
 @derive(Debug)
 enum Expr:
     Num(n: i64)

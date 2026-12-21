@@ -14,7 +14,7 @@ It is ordinary std code over the
 `scope` runs a closure with a `Scope`, whose threads may borrow what
 outlives the call, and waits for each of them before it returns:
 
-```hd
+```hd complete
 use std.thread.{Scope, scope}
 
 struct Point:
@@ -47,7 +47,7 @@ fn sum(point: &Point) -> i32:
 
 A `Handle[T]` gives the value its thread's closure returned:
 
-```hd
+```hd complete
 use std.thread.{Handle, Scope, scope}
 
 fn later() -> usize:
@@ -66,7 +66,7 @@ fn later() -> usize:
 task that awaits it, which suspends while the thread works, so the
 task's own thread goes on with its other tasks:
 
-```hd
+```hd complete
 use std.thread.background
 
 fn total!(items: List[i64]) -> i64:

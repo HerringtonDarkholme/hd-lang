@@ -37,6 +37,7 @@ assert(TypeId::of::[i32]() == TypeId::of::[i32]())
 ## `Annotate`
 
 ```hd
+@annotate(.Data, .Enum)
 pub struct Annotate:
     pub kinds: List[Target]
 ```
@@ -419,6 +420,7 @@ The key of the first member that `matches` accepts, or `.None`.
 ## `FillsDefaults`
 
 ```hd
+@annotate(.Impl)
 pub struct FillsDefaults
 ```
 
@@ -428,6 +430,7 @@ A source implementation's fact: `build` fills each member that declares a defaul
 ## `Skips`
 
 ```hd
+@annotate(.Impl)
 pub struct Skips[F]
 ```
 

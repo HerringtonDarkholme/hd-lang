@@ -8,7 +8,7 @@ use hd_tir::BodyKind;
 use hd_tir::ir::{Body, Callee, ChoiceKind, Tag};
 use hd_tir::own::{OwnCx as _, Pass};
 
-use super::super::{Env, lock};
+use super::super::Env;
 
 impl Env<'_> {
     /// Release: what each instance its summary lends receives lent
@@ -27,7 +27,7 @@ impl Env<'_> {
                 self.unnamed_calls(b, &mut unnamed);
             }
         }
-        for (&(item, _), lent) in lock(&all.lent).iter_mut() {
+        all.recorded.lent_after_collection(|&(item, _), lent| {
             let owner = hd_base::DefId::from_raw(
                 (self.run.names().paths)
                     .parent(hd_base::PathId::from_raw(item.raw()))
@@ -38,7 +38,7 @@ impl Env<'_> {
                     *lent &= !(1 << k);
                 }
             }
-        }
+        });
     }
 
     /// Each trait method and parameter that generated body `body` passes

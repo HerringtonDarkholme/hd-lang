@@ -159,43 +159,20 @@ pub(super) struct Summaries {
     /// members reads the component's fixed point
     /// ([`Env::component_borrows`]).
     cycle: std::sync::Mutex<HashMap<Node, Node>>,
-    /// Complete external/parameter write effects, known before the passes
-    /// run over the component. Calls map the parameter mask through their
-    /// actual reference roots; unknown external effects remain conservative.
-    memory: std::sync::Mutex<HashMap<Node, hd_tir::own::memory_effects::Writes>>,
-    /// Per instance outside a recursive component, the fields of each
-    /// reference parameter's referent it may touch
-    /// ([`hd_tir::own::OwnScratch::param_fields`]).
-    fields: std::sync::Mutex<HashMap<Node, hd_tir::own::ParamFields>>,
+    /// The entries the passes read of other components, each read
+    /// recorded as it is answered ([`reuse::Recorded`]).
+    recorded: reuse::Recorded,
     effect_indices:
         std::sync::Mutex<HashMap<(DefId, Ty), std::sync::Arc<hd_tir::own::EffectIndex>>>,
     effect_depths: std::sync::Mutex<HashMap<Ty, u32>>,
-    /// Per summarized instance, the value parameters its summary lends
-    /// ([`Env::lent_mask`]), once recorded; a recursive component's
-    /// member's are its fixed point. After collection, what each receives
-    /// lent ([`Env::own_program`]).
-    lent: std::sync::Mutex<HashMap<Node, u64>>,
-    /// Per instance, by its [`Env::stable_id`], and parameter, the answer
-    /// the passes first read ([`Env::summary_lends`]), which stays: a body
-    /// and its emission read the same one, and a bit read as kept before
-    /// the record stays kept. Keyed by identity across runs, so a stored
-    /// component replays its readers' inserts (`reuse`).
-    read: std::sync::Mutex<HashMap<(Hash128, u32), bool>>,
     /// The inliner's copies and the functions it found recursive.
     inline: hd_opt::inline::Memo,
-    /// Per instance whose passes would borrow through a `&T` or `&mut T`
-    /// parameter across a call that may write (#1118): the parameters
-    /// that relies on, and the body after the passes in exclusive mode
-    /// (`sub_flags::EXCLUSIVE`). Collection gives it to the calls whose
-    /// arguments stage 7 keeps exclusive (`hd_tir::own::exclusive_call`).
-    exclusive: std::sync::Mutex<HashMap<Node, Exclusive>>,
     /// Per item, type arguments and whether of the exclusive copy, its
     /// promoted copy (#1151, [`Env::promoted_copy`]), once asked.
     promoted: std::sync::Mutex<HashMap<PromotedKey, Option<Exclusive>>>,
     /// Each instance's [`Env::stable_id`], once made.
     ids: std::sync::Mutex<HashMap<Node, Hash128>>,
-    /// The instances `memory`, `fields`, `exclusive`, `by_item` and `lent`
-    /// hold an entry of, by [`Env::stable_id`]: a stored component's
+    /// The instances `recorded` and `by_item` hold an entry of, by [`Env::stable_id`]: a stored component's
     /// recorded read names its callee so (`reuse`). One missing here has
     /// no entry in any of them.
     nodes: std::sync::Mutex<HashMap<Hash128, Node>>,
@@ -222,6 +199,16 @@ pub(super) struct ColdSignature {
 /// and the parameters its call may pass by value and lend with no count
 /// ([`Env::promoted_copy`]).
 type PromotedKey = (DefId, TyList, bool, u64, u64);
+
+/// What [`Env::own_passes`] gives: the body after the passes, its
+/// summary and parameter fields when asked, and the parameters it relies
+/// on staying exclusive.
+pub(super) struct Passed {
+    pub(super) body: Body,
+    pub(super) summary: Option<Summary>,
+    pub(super) relies: u64,
+    pub(super) fields: Option<hd_tir::own::ParamFields>,
+}
 
 /// An exclusive copy: the parameters it relies on, and the body after the
 /// passes ([`Summaries::exclusive`]).
@@ -258,7 +245,7 @@ pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
     if s.writes {
         line.push_str(" writes");
     }
-    if let Some((relies, _)) = all.exclusive(node) {
+    if let Some(relies) = all.recorded.view_relies(node) {
         let on: Vec<String> = (params.iter().enumerate())
             .filter(|&(k, _)| relies & (1 << k) != 0)
             .map(|(_, l)| format!("${l}"))
@@ -280,9 +267,10 @@ impl Summaries {
     }
 
     /// Instance `node`'s exclusive copy and the parameters it relies on,
-    /// if its passes would borrow differently in exclusive mode.
-    pub(super) fn exclusive(&self, node: Node) -> Option<Exclusive> {
-        lock(&self.exclusive).get(&node).cloned()
+    /// if its passes would borrow differently in exclusive mode, read as
+    /// `node`'s caller reads it ([`reuse::Recorded::exclusive`]).
+    pub(super) fn exclusive(&self, run: &Run<'_>, node: Node) -> Option<Exclusive> {
+        self.recorded.exclusive(run, node)
     }
 }
 
@@ -1229,8 +1217,7 @@ impl OwnCx for Env<'_> {
             && let Some(node) = node
             && self.intrinsic(node.0).is_none()
         {
-            reuse::note(all, reuse::Kind::Memory, node, self.run.stable_id(node), 0);
-            if let Some(&effects) = lock(&all.memory).get(&node) {
+            if let Some(effects) = all.recorded.memory(self.run, node) {
                 return effects;
             }
             // A generated handle factory is no body the walk owns: its
@@ -1274,12 +1261,7 @@ impl OwnCx for Env<'_> {
         out.clear();
         let fields = self.run.summaries.as_ref().and_then(|all| {
             let node = self.callee_node(callee)?;
-            let k = hd_tir::ir::u32_of(k);
-            reuse::note(all, reuse::Kind::Fields, node, self.run.stable_id(node), k);
-            let k = k as usize;
-            let rows = lock(&all.fields);
-            let row = rows.get(&node)?.iter().find(|r| r.0 as usize == k)?;
-            row.1.clone()
+            all.recorded.fields(self.run, node, hd_tir::ir::u32_of(k))
         });
         fields.is_some_and(|f| {
             *out = f;
@@ -2318,15 +2300,13 @@ impl Env<'_> {
     /// Runs the ownership passes over `body`, then, in checked and debug
     /// builds, verifies their output and the elaborated form's contract; with
     /// `summarize`, also returns the body's summary
-    /// (`hd_tir::own::summary`). A build that does not verify pays one
-    /// flag test for each.
-    pub(super) fn own_passes(
-        &self,
-        mut body: Body,
-        summarize: bool,
-    ) -> StageResult<(Body, Option<Summary>, u64)> {
+    /// (`hd_tir::own::summary`) and its parameter fields. A build that
+    /// does not verify pays one flag test for each.
+    pub(super) fn own_passes(&self, mut body: Body, summarize: bool) -> StageResult<Passed> {
         // A body's passes never run another's; the tables are taken out
-        // anyway, so a nested run would only start from empty ones.
+        // anyway, so a nested run would only start from empty ones. They
+        // are only reused allocations: what a caller needs of them is
+        // read here, before they go back (#3303).
         let mut scratch = SCRATCH.with(RefCell::take);
         // Each instruction names itself until the passes renumber the
         // body, the inliner's copies their call: the line table's anchors
@@ -2367,6 +2347,7 @@ impl Env<'_> {
         });
         let relies = scratch.relies();
         let uncopied = scratch.uncopied().to_vec();
+        let fields = summarize.then(|| scratch.param_fields());
         SCRATCH.with(|s| *s.borrow_mut() = scratch);
         let path = || self.run.names().path(body.item);
         if let Err(what) = refused {
@@ -2426,7 +2407,12 @@ impl Env<'_> {
         if let Some(elaborated) = &elaborated {
             self.removes_only(&body, "vector legalization and tail calls", elaborated)?;
         }
-        Ok((body, summary, relies))
+        Ok(Passed {
+            body,
+            summary,
+            relies,
+            fields,
+        })
     }
 
     /// The build's internal error when `body` holds a count statement of
@@ -2628,7 +2614,7 @@ impl Env<'_> {
         // receiver here, as `fold_and_inline` chooses a plain body's.
         hd_tir::inline::rechoose(&mut body, &|t, s, a| OptEnv::select_choice(self, t, s, a));
         Self::root(&mut body, None);
-        let body = self.own_passes(body, false)?.0;
+        let body = self.own_passes(body, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         Ok(body)
     }
@@ -2816,16 +2802,9 @@ impl OptEnv for Env<'_> {
         let names = run.names();
         let path = &run.table.modules[m].path;
         let init = hd_check::default_body_def(&names, names.item(path, "init"), "init");
-        // Whether the binding is constant depends on every body of its
-        // module, which may reassign it, and its value on the init body:
-        // each asker records both, whatever the answer, so a release
-        // build reuses its fold only while both hold (`reuse`). A std
-        // module changes only with the toolchain, which keys the store.
-        let (constants, digest) = run.module_constants(m)?;
-        if usize::from(run.table.modules[m].package) + 1 != run.table.packages.len() {
-            reuse::note_program(reuse::Kind::Constants, names.path_hash(init), *digest);
-        }
-        if !constants.contains(&def) {
+        // Its value depends on the init body, which each asker records,
+        // whatever the answer, as it does whether the binding is constant.
+        if !self.module_constants(m, init)?.contains(&def) {
             return None;
         }
         note_reads(&[init]);
@@ -3844,7 +3823,7 @@ impl Env<'_> {
             return Ok(None);
         };
         self.mark_instance(&mut body, args);
-        let (body, _, _) = self.own_passes(body, false)?;
+        let body = self.own_passes(body, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         Ok(Some(self.folded_lookup_body(body, None)))
     }
@@ -3967,7 +3946,7 @@ impl Env<'_> {
         }
         // Keep the base summary/lend mask; re-own before replaying its existing
         // argument promotion, so counted promoted inputs still arrive lent.
-        let (body, _, _) = self.own_passes(body, false)?;
+        let body = self.own_passes(body, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         let body = if promoted != 0 {
             hd_tir::own::promote::promote(&body, promoted, |ty| match self.run.pool.get(ty) {
@@ -4466,16 +4445,7 @@ impl Env<'_> {
             let Some(mask) = body
                 .callee(i)
                 .and_then(|c| self.callee_node(&c))
-                .and_then(|node| {
-                    reuse::note(
-                        all,
-                        reuse::Kind::Exclusive,
-                        node,
-                        self.run.stable_id(node),
-                        0,
-                    );
-                    all.exclusive(node)
-                })
+                .and_then(|node| all.exclusive(self.run, node))
                 .map(|e| e.0)
             else {
                 continue;
@@ -4562,15 +4532,16 @@ impl Env<'_> {
         let _span = super::phase("collect: own passes");
         let node = (body.item, args);
         self.run.register(node);
-        let path = self.run.names().path(body.item);
-        let mut counters = lock(&self.run.counters);
-        let owned = if args == TyList::EMPTY {
-            &mut counters.bodies_owned
-        } else {
-            &mut counters.instances_owned
-        };
-        owned.push(path);
-        drop(counters);
+        if !self.task.rechecks() {
+            let path = self.run.names().path(body.item);
+            let mut counters = lock(&self.run.counters);
+            let owned = if args == TyList::EMPTY {
+                &mut counters.bodies_owned
+            } else {
+                &mut counters.instances_owned
+            };
+            owned.push(path);
+        }
         self.mark_instance(&mut body, args);
         #[cfg(feature = "testing")]
         test_hooks::observe_call_effects(self, &body);
@@ -4583,31 +4554,37 @@ impl Env<'_> {
         let plain = (self.run.summarizes()
             && (0..n).any(|k| self.local_ref_param(body.item, k, n)))
         .then(|| body.clone());
-        let (body, summary, relies) = self.own_passes(body, self.run.summarizes())?;
-        if let Some(all) = &self.run.summaries
+        let Passed {
+            body,
+            summary,
+            relies,
+            fields,
+        } = self.own_passes(body, self.run.summarizes())?;
+        if let (Some(all), Some(fields)) = (&self.run.summaries, fields)
             && !lock(&all.cycle).contains_key(&node)
         {
-            let fields = SCRATCH.with(|s| s.borrow().param_fields());
-            lock(&all.fields).insert(node, fields);
+            all.recorded.set_fields(node, fields);
         }
         let relies = relies | self.forwarded_relies(&body);
         if let (Some(all), Some(mut plain)) = (&self.run.summaries, plain)
             && relies != 0
         {
             plain.sub_flags[0] |= hd_tir::ir::sub_flags::EXCLUSIVE;
-            let (excl, _, relies) = self.own_passes(plain, false)?;
-            lock(&self.run.counters).uncached_owned += 1;
+            let Passed {
+                body: excl, relies, ..
+            } = self.own_passes(plain, false)?;
+            if !self.task.rechecks() {
+                lock(&self.run.counters).uncached_owned += 1;
+            }
             let relies = relies | self.forwarded_relies(&excl);
             if relies != 0 {
                 let copy = std::sync::Arc::new(excl);
-                lock(&all.exclusive).insert(node, (relies, copy));
+                all.recorded.set_exclusive(node, (relies, copy));
             }
         }
         if let (Some(all), Some(mut s)) = (&self.run.summaries, summary) {
-            reuse::note(all, reuse::Kind::Memory, node, self.run.stable_id(node), 0);
-            s.writes = lock(&all.memory)
-                .get(&node)
-                .is_none_or(|effects| effects.any());
+            s.writes = (all.recorded.memory(self.run, node))
+                .is_none_or(hd_tir::own::memory_effects::Writes::any);
             // The passes add no write the walk before them missed.
             if !s.writes && (self.run.checked() || cfg!(debug_assertions)) {
                 let path = self.run.names().path(body.item);
@@ -4627,11 +4604,10 @@ impl Env<'_> {
             let item = body.item;
             let glue = self.called_by_glue(item);
             let n = hd_tir::own::params(&body).len().min(64);
-            let id = self.run.stable_id(node);
-            for k in 0..hd_tir::ir::u32_of(n) {
-                reuse::note(all, reuse::Kind::Read, node, id, k);
-            }
-            let read = lock(&all.read);
+            // A reader's first answers, each recorded.
+            let read: Vec<_> = (0..hd_tir::ir::u32_of(n))
+                .map(|k| all.recorded.read(self.run, node, k))
+                .collect();
             let mut lent = !s.kept
                 & u64::MAX
                     .checked_shr(64 - hd_tir::ir::u32_of(n))
@@ -4639,7 +4615,7 @@ impl Env<'_> {
             if glue {
                 lent = 0;
             }
-            if let Some(fixed) = assumed(node) {
+            if let Some(fixed) = self.task.assumed(node) {
                 // The fixed point holds of the passes' last run.
                 assert!(
                     fixed & s.kept == 0,
@@ -4648,13 +4624,13 @@ impl Env<'_> {
                 );
                 lent = fixed;
             }
-            for k in 0..hd_tir::ir::u32_of(n) {
-                if read.get(&(id, k)) == Some(&false) {
+            for (k, &first) in read.iter().enumerate() {
+                if first == Some(false) {
                     lent &= !(1 << k);
                 }
             }
             if lent != 0 {
-                lock(&all.lent).insert(node, lent);
+                all.recorded.set_lent(node, lent);
             }
         }
         let mut k = StableHasher::new("own-passes");
@@ -4674,16 +4650,10 @@ impl Env<'_> {
         let lends = |m| {
             hd_tir::own::ParameterMode::Owned.with_lends(m, k) == hd_tir::own::ParameterMode::Lent
         };
-        if let Some(m) = assumed(node) {
+        if let Some(m) = self.task.assumed(node) {
             return lends(m);
         }
-        let id = self.run.stable_id(node);
-        let k = hd_tir::ir::u32_of(k);
-        let answer = *lock(&all.read)
-            .entry((id, k))
-            .or_insert_with(|| lock(&all.lent).get(&node).copied().is_some_and(lends));
-        reuse::note(all, reuse::Kind::Lends, node, id, k);
-        answer
+        all.recorded.lends(self.run, node, hd_tir::ir::u32_of(k))
     }
 
     /// Whether emitted glue calls `item` with owned arguments, so it lends
@@ -4720,16 +4690,11 @@ impl Env<'_> {
                 && !ProgramEnv::suspends(self, m.0)
             {
                 let params = hd_tir::own::params(b);
-                let id = self.run.stable_id(m);
-                for k in 0..params.len().min(64) {
-                    reuse::note(all, reuse::Kind::Read, m, id, hd_tir::ir::u32_of(k));
-                }
-                let read = lock(&all.read);
                 for (k, &l) in params.iter().enumerate().take(64) {
-                    let kept_before = read.get(&(id, hd_tir::ir::u32_of(k)));
+                    let kept_before = all.recorded.read(self.run, m, hd_tir::ir::u32_of(k));
                     if self.counted(b.local_ty[l as usize])
                         && self.received(m.0, k, params.len()) == Pass::Owned
-                        && kept_before != Some(&false)
+                        && kept_before != Some(false)
                     {
                         mask |= 1 << k;
                     }
@@ -4737,7 +4702,7 @@ impl Env<'_> {
             }
             assume.insert(m, mask);
         }
-        ASSUME.with_borrow_mut(|a| a.clone_from(&assume));
+        self.task.assume(assume.clone());
         let mut fell = true;
         while fell {
             fell = false;
@@ -4752,12 +4717,12 @@ impl Env<'_> {
                     .unwrap_or(u64::MAX);
                 if a & kept != 0 {
                     assume.insert(m, a & !kept);
-                    ASSUME.with_borrow_mut(|assumed| assumed.insert(m, a & !kept));
+                    self.task.assume_member(m, a & !kept);
                     fell = true;
                 }
             }
         }
-        ASSUME.with_borrow_mut(HashMap::clear);
+        self.task.assume(HashMap::default());
         assume
     }
 
@@ -4800,27 +4765,6 @@ impl Env<'_> {
         })
     }
 
-    /// The selected signature's concrete layout, not the generic source
-    /// signature, decides Copy/Drop eligibility.
-    pub(super) fn return_loan_layout(&self, item: DefId, args: TyList) -> Option<u8> {
-        let node = self.node(item, args);
-        // The memos below read `item`'s checked body once per run, for
-        // whichever body asks first, so a recording reads the answer of a
-        // summarized node, which a later build can ask again, and the body
-        // of any other (`reuse`).
-        let (answer, _) = reading(|| self.memo_return_loan(node, args));
-        if let Some(all) = &self.run.summaries {
-            let id = self.run.stable_id(node);
-            if lock(&all.nodes).contains_key(&id) {
-                let answer = reuse::loan_answer(answer);
-                reuse::note_answer(reuse::Kind::ReturnLoan, node, id, answer);
-            } else {
-                note_reads(&[item]);
-            }
-        }
-        answer
-    }
-
     /// [`Env::return_loan_layout`] of `node`, at its type arguments
     /// `args`, once per run.
     fn memo_return_loan(&self, node: Node, args: TyList) -> Option<u8> {
@@ -4858,10 +4802,7 @@ impl Env<'_> {
         returned
             | self.default_borrows(node)
             | (self.run.summaries.as_ref())
-                .and_then(|all| {
-                    reuse::note(all, reuse::Kind::Lent, node, self.run.stable_id(node), 0);
-                    lock(&all.lent).get(&node).copied()
-                })
+                .and_then(|all| all.recorded.lent(self.run, node))
                 .unwrap_or(0)
     }
 
@@ -4933,7 +4874,7 @@ impl Env<'_> {
         // A copy of the body the instance runs, its instance body or its
         // exclusive copy, whose summary decides how a call passes the rest.
         let node = self.node(def, args);
-        let excl = exclusive.then(|| self.run.summaries.as_ref()?.exclusive(node));
+        let excl = exclusive.then(|| self.run.summaries.as_ref()?.exclusive(self.run, node));
         let instance;
         let b = match &excl {
             Some(e) => &*e.as_ref()?.1,
@@ -5016,12 +4957,6 @@ impl Env<'_> {
 thread_local! {
     /// The bodies each running [`reading`] call has read, innermost last.
     static READS: RefCell<Vec<Vec<DefId>>> = const { RefCell::new(Vec::new()) };
-    /// While this thread owns a recursive component, each member's borrows,
-    /// which [`Env::summary_lends`] answers without recording: assumed
-    /// while its fixed point runs ([`Env::component_borrows`]), then the
-    /// fixed point while the passes run over the members. A component is
-    /// owned on one thread, so each thread holds its own.
-    static ASSUME: RefCell<HashMap<Node, u64>> = RefCell::new(HashMap::default());
     /// Whether this thread is owning a component: a nested
     /// [`Run::owned_bottom_up`] then stays on it, so no other component's
     /// job runs inside this one.
@@ -5057,29 +4992,87 @@ impl Drop for OwnWork {
     }
 }
 
-/// This thread owns one component until dropped, panic or not: `OWNING`
-/// is set and the enclosing component's `ASSUME` is set aside, then both
-/// are put back. A component owned inside another, by a nested walk on
-/// this thread, so leaves the outer recursive component's assumptions in
-/// place for its remaining members. Cost: two moves of the map.
-struct Owning {
+/// What the owner of a component keeps while its passes run (#3303), on
+/// the [`Env`] they run with rather than on the thread: while a recursive
+/// component is owned, each member's borrows, which
+/// [`Env::summary_lends`] answers without recording; assumed while its
+/// fixed point runs ([`Env::component_borrows`]), then the fixed point
+/// while the passes run over the members. Each `Env` has its own, so a
+/// component a nested walk owns, on an `Env` of its own, starts with
+/// none, and the outer component's stay for its remaining members.
+#[derive(Default)]
+pub(super) struct OwnTask {
+    assume: std::sync::Mutex<HashMap<Node, u64>>,
+    /// Whether the passes recheck a stored component ([`Recheck`]).
+    recheck: std::sync::atomic::AtomicBool,
+}
+
+impl OwnTask {
+    /// Whether the passes recheck a stored component: the counters,
+    /// which report what a build had to own, leave them out.
+    fn rechecks(&self) -> bool {
+        self.recheck.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Member `node`'s assumed borrows, while its component is owned.
+    fn assumed(&self, node: Node) -> Option<u64> {
+        lock(&self.assume).get(&node).copied()
+    }
+
+    /// Sets each member's assumed borrows, the map before given back.
+    fn assume(&self, borrows: HashMap<Node, u64>) -> HashMap<Node, u64> {
+        std::mem::replace(&mut *lock(&self.assume), borrows)
+    }
+
+    /// Lowers member `node`'s assumed borrows to `m`.
+    fn assume_member(&self, node: Node, m: u64) {
+        lock(&self.assume).insert(node, m);
+    }
+}
+
+/// The passes on a task recheck a stored component until dropped, panic
+/// or not ([`OwnTask::rechecks`]).
+struct Recheck<'t>(&'t OwnTask, bool);
+
+impl<'t> Recheck<'t> {
+    fn enter(task: &'t OwnTask) -> Self {
+        Self(
+            task,
+            task.recheck
+                .swap(true, std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+}
+
+impl Drop for Recheck<'_> {
+    fn drop(&mut self) {
+        (self.0.recheck).store(self.1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// A component is owned until dropped, panic or not: this thread's
+/// `OWNING` is set and the task's assumptions from before are set aside,
+/// then both are put back. Cost: two moves of the map.
+pub(super) struct Owning<'t> {
+    task: &'t OwnTask,
     outer: bool,
     assumed: HashMap<Node, u64>,
 }
 
-impl Owning {
-    fn enter() -> Self {
+impl<'t> Owning<'t> {
+    pub(super) fn enter(task: &'t OwnTask) -> Self {
         Self {
+            task,
             outer: OWNING.replace(true),
-            assumed: ASSUME.take(),
+            assumed: task.assume(HashMap::default()),
         }
     }
 }
 
-impl Drop for Owning {
+impl Drop for Owning<'_> {
     fn drop(&mut self) {
         OWNING.set(self.outer);
-        ASSUME.set(std::mem::take(&mut self.assumed));
+        self.task.assume(std::mem::take(&mut self.assumed));
     }
 }
 
@@ -5138,11 +5131,6 @@ fn known_facts(run: u64, t: Ty) -> Option<TypeFacts> {
 /// Keeps a copy of type `t`'s facts in run `run` for this thread.
 fn keep_facts(run: u64, t: Ty, entry: TypeFacts) {
     thread_facts(run, |f| f.types.insert(t, entry));
-}
-
-/// Member `node`'s borrows while its recursive component is owned here.
-fn assumed(node: Node) -> Option<u64> {
-    ASSUME.with_borrow(|a| a.get(&node).copied())
 }
 
 /// Records reads of `defs` for the innermost [`reading`] call running.
@@ -5226,11 +5214,13 @@ impl Run<'_> {
             hidden: hd_types::lookup::Unseen::default(),
             plans: Some(self),
         };
+        let task = OwnTask::default();
         f(&Env {
             run: self,
             p,
             impls: hd_types::solver::Impls::Owned(&view),
             sealed: self.known.sealed(),
+            task: &task,
         })
     }
 
@@ -5260,12 +5250,22 @@ impl Run<'_> {
             let mut bodies = Inlined::default();
             bodies.insert(n, (walk::Form::Body(Box::new(body)), hash, None));
             let key = self.component_key(env, &[n], false, &bodies);
-            if let Some(key) = key
-                && let Some(mut stored) = self.reuse_component(p, env, key, &[n])
-                && let Some((_, body, hash, _)) = stored.pop()
-            {
-                return Ok((body, hash));
-            }
+            let hit = key.and_then(|key| self.stored_component(p, env, key, &[n]));
+            // A build that rechecks its cache hits owns it again and
+            // compares, as `Run::own_component` does.
+            let hit = match hit {
+                Some(hit) if !self.verifies_cache_hits() => {
+                    let Some((_, body, hash, _)) = self.reuse_component(&[n], hit).pop() else {
+                        return Err(NotImplemented::bug(
+                            Stage::Collect,
+                            "a stored component has no member",
+                        ));
+                    };
+                    return Ok((body, hash));
+                }
+                hit => hit,
+            };
+            let _recheck = hit.as_ref().map(|_| Recheck::enter(env.task));
             let Some((walk::Form::Body(body), hash, _)) = bodies.remove(&n) else {
                 return Err(NotImplemented::bug(
                     Stage::Collect,
@@ -5280,6 +5280,10 @@ impl Run<'_> {
                 }
                 owned = Some(made);
             });
+            if let (Some(hit), Some(Ok((_, hash)))) = (&hit, &owned) {
+                let owned = std::iter::once((n, *hash)).collect();
+                self.recheck_component(p, &[n], hit, &owned);
+            }
             owned.unwrap_or_else(|| {
                 Err(NotImplemented::bug(
                     Stage::Collect,
@@ -6017,7 +6021,7 @@ impl Run<'_> {
                     let effects = hd_tir::own::memory_effects::solve(&equations);
                     for (&member, effects) in members.iter().zip(effects) {
                         self.register(member);
-                        lock(&all.memory).insert(member, effects);
+                        all.recorded.set_memory(member, effects);
                     }
                     if recursive {
                         for &m in members.iter() {
@@ -6171,20 +6175,28 @@ impl Run<'_> {
         let Some((members, recursive, bodies)) = lock(c).take() else {
             return;
         };
-        let _owning = Owning::enter();
+        let _owning = Owning::enter(env.task);
         let _work = OwnWork::enter();
         // Release: the component from the store while every summary its
         // passes read answers the same (`reuse`).
         let key = (self.summaries.as_ref())
             .and_then(|_| self.component_key(env, &members, recursive, &bodies));
-        if let Some(key) = key
-            && let Some(stored) = self.reuse_component(p, env, key, &members)
-        {
-            for (m, body, hash, named) in stored {
-                self.keep_owned(p, m, body, hash, named);
+        let hit = key.and_then(|key| self.stored_component(p, env, key, &members));
+        // A build that rechecks its cache hits runs the passes on a hit
+        // too, uncounted, and compares what they write with the entry
+        // (rustc's `-Z incremental-verify-ich`): a read the passes made
+        // that the record misses fails it (#3303).
+        let hit = match hit {
+            Some(hit) if !self.verifies_cache_hits() => {
+                for (m, body, hash, named) in self.reuse_component(&members, hit) {
+                    self.keep_owned(p, m, body, hash, named);
+                }
+                return;
             }
-            return;
-        }
+            hit => hit,
+        };
+        let _recheck = hit.as_ref().map(|_| Recheck::enter(env.task));
+        let mut owned_hashes = HashMap::default();
         // The passes run: each stored inlined body is decoded now.
         let mut bodies: Decoded = bodies
             .into_iter()
@@ -6192,7 +6204,7 @@ impl Run<'_> {
                 let body = match form {
                     walk::Form::Body(body) => *body,
                     walk::Form::Stored(wire) => self
-                        .decoded(m, &wire)
+                        .decoded(m, &wire, hit.is_none())
                         .or_else(|| env.inlined_instance(m).ok().flatten().map(|(body, _)| body))?,
                 };
                 Some((m, (body, hash, store)))
@@ -6201,7 +6213,7 @@ impl Run<'_> {
         self.own_recorded(p, key, &members, |keep| {
             if recursive {
                 let borrows = env.component_borrows(&members, &bodies);
-                ASSUME.set(borrows);
+                env.task.assume(borrows);
             }
             for &m in &members {
                 let (owned, named) = match bodies.remove(&m) {
@@ -6218,6 +6230,7 @@ impl Run<'_> {
                 };
                 if let Some((body, hash)) = &owned {
                     keep(m, body, *hash);
+                    owned_hashes.insert(m, *hash);
                 }
                 if m.1 != TyList::EMPTY {
                     let owned = owned.map(|(body, _)| std::sync::Arc::new(body));
@@ -6233,6 +6246,9 @@ impl Run<'_> {
                 }
             }
         });
+        if let Some(hit) = &hit {
+            self.recheck_component(p, &members, hit, &owned_hashes);
+        }
     }
 }
 

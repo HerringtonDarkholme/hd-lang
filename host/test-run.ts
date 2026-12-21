@@ -5,6 +5,7 @@
 // The supervising thread owns the process's signal source and serves it
 // to each worker, as `run.ts` does for a supervised program, so a granted
 // `Signals` waits on the same source (signals.ts).
+import { runStatus } from "./gen/run-status.ts";
 import { readFileSync } from "node:fs";
 import { MessageChannel, parentPort, Worker, workerData } from "node:worker_threads";
 import { runCases } from "./cases.ts";
@@ -169,7 +170,7 @@ export async function supervise(
         const report = reportIn(fact, ms === null ? PROGRAM_TIME_LIMIT : timeLimitReport(ms));
         const line = {
           test: context.test,
-          status: 3,
+          status: runStatus("Panic"),
           trapped: true,
           stdout: "",
           stderr: report,

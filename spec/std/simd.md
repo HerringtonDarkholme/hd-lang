@@ -13,7 +13,7 @@ Every operation is specified below; the compiler's side is the
 
 `std.simd` declares the two vector types and the four lane traits:
 
-```text
+```text complete
 use std.simd.{IntLane, Simd}
 
 fn total[T < IntLane, N < const usize](v: Simd[T, N]) -> T:
@@ -42,7 +42,7 @@ fn total[T < IntLane, N < const usize](v: Simd[T, N]) -> T:
 
 ## Making Vectors
 
-```hd
+```hd complete std/simd/making-vectors/simd-from-fn-and-splat-make-lanes.hd
 use std.simd.Simd
 
 pub fn main() -> void $ Console:
@@ -99,7 +99,7 @@ operands alone.
 
 ## Float Lanes
 
-```hd
+```hd complete std/simd/floats/simd-float-example-skips-nan-and-orders-zeros.hd
 use std.simd.Simd
 
 pub fn main() -> void $ Console:
@@ -121,7 +121,7 @@ pub fn main() -> void $ Console:
 
 ## Across Lanes
 
-```hd
+```hd complete std/simd/across-lanes/simd-swizzle-and-lookup16-give-zero-past-the-table.hd
 use std.simd.{Simd, lookup16}
 
 pub fn main() -> void $ Console:

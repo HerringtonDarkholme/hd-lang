@@ -388,8 +388,11 @@ The cursor of a string's [`string.encode_utf16`]: its UTF-16 code units in order
 ## `Utf8Error`
 
 ```hd
+@error
 pub enum Utf8Error:
+    @error("invalid UTF-8 sequence at byte $position")
     InvalidSequence(position: usize)
+    @error("incomplete UTF-8 sequence at byte $position")
     Truncated(position: usize)
 ```
 
@@ -402,7 +405,9 @@ returns it.
 ## `ParseBoolError`
 
 ```hd
+@error
 pub enum ParseBoolError:
+    @error("provided string was not `true` or `false`")
     Invalid
 ```
 
@@ -414,8 +419,11 @@ Only those exact lowercase words are accepted.
 ## `ParseCharError`
 
 ```hd
+@error
 pub enum ParseCharError:
+    @error("cannot parse a character from empty text")
     Empty
+    @error("text has more than one character")
     TooMany
 ```
 
@@ -467,6 +475,7 @@ assert_equal("3;4".parse::[Point]().is_err(), true)
 ## `r`
 
 ```hd
+@str_prefix
 pub fn r(t: Template[*dyn Display]) -> string
 ```
 

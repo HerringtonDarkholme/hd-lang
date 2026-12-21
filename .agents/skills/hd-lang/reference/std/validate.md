@@ -109,6 +109,7 @@ Use it inside [`Validate.record`].
 ## `Range`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Range[F]:
     # private fields omitted
 ```
@@ -120,6 +121,7 @@ The rule that [`range`] builds.
 ## `Min`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Min[F]:
     # private fields omitted
 ```
@@ -131,6 +133,7 @@ The rule that [`at_least`] builds.
 ## `Max`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Max[F]:
     # private fields omitted
 ```
@@ -142,6 +145,7 @@ The rule that [`max`] builds.
 ## `Length`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Length[F]:
     # private fields omitted
 ```
@@ -153,6 +157,7 @@ The rule that [`length`] builds.
 ## `MinLength`
 
 ```hd
+@annotate::[F](.Field)
 pub struct MinLength[F]:
     # private fields omitted
 ```
@@ -164,6 +169,7 @@ The rule that [`min_length`] builds.
 ## `MaxLength`
 
 ```hd
+@annotate::[F](.Field)
 pub struct MaxLength[F]:
     # private fields omitted
 ```
@@ -175,6 +181,7 @@ The rule that [`max_length`] builds.
 ## `ByteLength`
 
 ```hd
+@annotate::[F](.Field)
 pub struct ByteLength[F]:
     # private fields omitted
 ```
@@ -186,6 +193,7 @@ The rule that [`byte_length`] builds.
 ## `Pattern`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Pattern[F]:
     # private fields omitted
 ```
@@ -197,6 +205,7 @@ The rule that [`pattern`] builds.
 ## `Email`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Email[F]:
     # private fields omitted
 ```
@@ -208,6 +217,7 @@ The rule that [`email`] builds.
 ## `Url`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Url[F]:
     # private fields omitted
 ```
@@ -219,6 +229,7 @@ The rule that [`url`] builds.
 ## `Uuid`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Uuid[F]:
     # private fields omitted
 ```
@@ -230,6 +241,7 @@ The rule that [`uuid`] builds.
 ## `OneOf`
 
 ```hd
+@annotate::[F](.Field)
 pub struct OneOf[F]:
     # private fields omitted
 ```
@@ -241,6 +253,7 @@ The rule that [`one_of`] builds.
 ## `Unique`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Unique[F]:
     # private fields omitted
 ```
@@ -252,6 +265,7 @@ The rule that [`unique`] builds.
 ## `Check`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Check[F]:
     # private fields omitted
 ```
@@ -276,8 +290,11 @@ One step on the way to an invalid value: a field, a list index or a map key.
 ## `ValidationError`
 
 ```hd
+@error
 pub enum ValidationError:
+    @error("${format_issues(issues, truncated)}")
     Invalid(issues: List[Violation], truncated: bool)
+    @error("invalid validation rule: $reason")
     Definition(path: List[PathStep], reason: string)
 ```
 

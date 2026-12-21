@@ -1502,8 +1502,7 @@ fn filesystem_fifo_read_keeps_a_sibling_running_on_both_engines() {
                 },
                 &hd_run_wasmtime::RunOptions::default(),
             )
-            .unwrap()
-            .0;
+            .unwrap();
             assert_eq!(outcome, Outcome::Exit(0));
         } else {
             let file = scratch.join("pending-fifo.wasm");

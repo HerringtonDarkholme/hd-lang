@@ -1,0 +1,7 @@
+use pkg.m1.pick
+
+pub fn main() -> void $ Console:
+    xs := "${1}45"
+    ws := "${2}67"
+    ys := pick(xs, ws)
+    println("${ys} ${xs} ${ws}")

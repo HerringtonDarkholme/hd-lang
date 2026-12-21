@@ -5,7 +5,7 @@ use super::engine::{Pre, PreparedTest, TestEnvironment};
 use crate::host::{Host, HostIo, Stop};
 use crate::testing::{BodyResult, BodyRunner, State, TestCase};
 use crate::{Shared, WasmtimeInstance};
-use hd_run::{HostSetup, Instance, Outcome};
+use hd_run::{HostSetup, Instance, RunEnd};
 
 pub struct NativeBodyRunner {
     prepared: PreparedTest,
@@ -187,7 +187,7 @@ impl BodyRunner for NativeBodyRunner {
         state.set_io_deadline(self.deadline.and_then(|(_, deadline)| deadline));
         let reusable = reuse
             && self.instance.as_ref().is_some_and(|instance| {
-                instance.done == Some(Outcome::Exit(0)) && !instance.last_trapped
+                instance.done == Some(RunEnd::Exit(0)) && !instance.last_trapped
             });
         if reusable {
             let instance = self.instance.as_mut().expect("reusable instance");
@@ -199,13 +199,13 @@ impl BodyRunner for NativeBodyRunner {
             self.instance = Some(self.fresh(state.clone())?);
         }
         let instance = self.instance.as_mut().expect("instance created");
-        let outcome = if reusable || instance.init() == Outcome::Exit(0) {
+        let outcome = if reusable || instance.init() == RunEnd::Exit(0) {
             hd_run::drive(instance, usize::MAX)
         } else {
             instance
                 .done
                 .clone()
-                .unwrap_or_else(|| Outcome::Internal("test init did not finish".into()))
+                .unwrap_or_else(|| RunEnd::Internal("test init did not finish".into()))
         };
         instance.store.data_mut().drain_output();
         // A case that trapped before `show` leaves its nodes in its draw
@@ -214,23 +214,20 @@ impl BodyRunner for NativeBodyRunner {
         state.read_buffer(|address, length| {
             crate::host::heap_bytes(&instance.store, heap.as_ref(), address, length)
         })?;
-        let mut trapped = instance.last_trapped;
-        let frames = std::mem::take(&mut instance.last_frames);
-        let status = match outcome {
-            Outcome::Exit(status) => i64::from(status),
-            Outcome::Panic(report) => {
-                trapped = true;
-                instance
-                    .store
-                    .data_mut()
-                    .report_panic(&report.category, &report.message);
-                3
-            }
-            Outcome::Internal(message) => return Err(message),
+        let status = i64::from(outcome.report(|text| instance.store.data_mut().err(text))?);
+        let (panic, frames) = match outcome {
+            RunEnd::Panic {
+                category,
+                message,
+                frames,
+                ..
+            } => (
+                Some(crate::testing::PanicInfo { category, message }),
+                frames,
+            ),
+            _ => (None, Vec::new()),
         };
-        // The category and message the runner judges (`expect_panic`, a
-        // property's discard), never the standard error text.
-        let panic = instance.store.data_mut().take_panic().filter(|_| trapped);
+        let trapped = instance.last_trapped || panic.is_some();
         let ended = state.ended();
         let skipped = state.skipped();
         let mut stderr = String::from_utf8_lossy(&self.err.take()).into_owned();

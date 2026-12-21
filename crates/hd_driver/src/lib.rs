@@ -2334,7 +2334,7 @@ impl HostTargets<WasmFeatures> {
         key.finish()
     }
 
-    fn hash_into(self, key: &mut hd_base::StableHasher) {
+    pub(crate) fn hash_into(self, key: &mut hd_base::StableHasher) {
         for features in [self.default, self.native, self.external] {
             key.u8(features.bits());
         }
@@ -2604,6 +2604,11 @@ impl Reuse {
             }),
             allow_package_result: self.allow_package_result,
         })
+    }
+
+    /// Whether a run with this reuse may take a stored package result.
+    pub(crate) fn allows_package_result(&self) -> bool {
+        self.allow_package_result
     }
 }
 
@@ -4037,7 +4042,9 @@ fn run_output(
 /// The output of a run that took its stored package result
 /// ([`package_result`]): the stored check's diagnostics, findings, entry
 /// rows and FILE closure, with the table's files and lazy texts, and no
-/// file skimmed, parsed or checked this run.
+/// file skimmed, parsed or checked this run. Each output left empty is one
+/// a run that takes a stored result does not want
+/// (`package_result::Wants::stored_result_satisfies`).
 fn stored_output(
     table: &ModuleTable,
     texts: &Texts<'_>,
@@ -15058,6 +15065,8 @@ struct Env<'r> {
     p: &'r ProgramTables,
     impls: Impls<'r>,
     sealed: SealedTraits,
+    /// What the owner of a component keeps while its passes run.
+    task: &'r own::OwnTask,
 }
 
 impl ProgramTables {
@@ -15546,7 +15555,10 @@ impl ProgramEnv for Env<'_> {
         self.run.decode(lazy).map(|b| &b.0)
     }
     fn exclusive_body(&self, def: DefId, args: TyList) -> Option<(u64, Arc<Body>)> {
-        self.run.summaries.as_ref()?.exclusive(self.node(def, args))
+        self.run
+            .summaries
+            .as_ref()?
+            .exclusive(self.run, self.node(def, args))
     }
     fn promoted_body(
         &self,

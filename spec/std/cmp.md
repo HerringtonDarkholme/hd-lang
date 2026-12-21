@@ -27,7 +27,7 @@ The language tier keeps what the compiler knows by name
 
 `@derive(Eq)` compares two values member by member:
 
-```text
+```text complete std/cmp/derived-equality/derived-equality.hd
 @derive(Eq)
 enum State:
     Active(code: i32, label: string)
@@ -51,7 +51,7 @@ fn same(a: State, b: State) -> bool:
 
 `@derive(PartialOrd, Ord)` orders values member by member:
 
-```text
+```text complete std/cmp/derived-ordering/derived-ordering.hd
 @derive(Eq, PartialOrd, Ord)
 struct Key:
     first: i32
@@ -74,7 +74,7 @@ fn before(a: Key, b: Key) -> bool:
 
 Tuples compare element by element, at every size:
 
-```text
+```text complete lang/traits/trait-implementations/implementation-targets/tuple-derived-traits.hd
 fn compare(a: (i32, string), b: (i32, string)) -> bool:
     a == b || a < b
 ```
@@ -95,7 +95,7 @@ See also: [Derived Tuple Implementations](../lang/09-traits.md#derived-tuple-imp
 
 `min` and `max` pick one of two values:
 
-```text
+```text complete std/cmp/min-and-max/cmp-min-max.hd
 use std.cmp.{max, min}
 
 fn spread(a: i32, b: i32) -> i32:
@@ -117,7 +117,7 @@ fn spread(a: i32, b: i32) -> i32:
 
 `clamp` limits a value to a range:
 
-```text
+```text complete std/cmp/clamp/cmp-clamp.hd
 use std.cmp.clamp
 
 fn percent(value: i32) -> i32:
@@ -133,7 +133,7 @@ fn percent(value: i32) -> i32:
 `Reverse[T]` wraps a value and inverts its order, as Rust's
 `std::cmp::Reverse` does:
 
-```text
+```text complete std/cmp/reverse/cmp-reverse.hd
 use std.cmp.Reverse
 
 fn later_first(a: i32, b: i32) -> Ordering:
@@ -148,7 +148,7 @@ fn later_first(a: i32, b: i32) -> Ordering:
 
 `Ordering` is a lang item; `std.cmp` gives it its traits:
 
-```text
+```text complete std/cmp/ordering-values/cmp-ordering-eq.hd
 fn is_before(a: string, b: string) -> bool:
     a.cmp(&b) == Ordering.Less
 ```
@@ -165,7 +165,7 @@ fn is_before(a: string, b: string) -> bool:
 
 `std.cmp` implements `Eq` for references by the values they refer to:
 
-```text
+```text complete std/cmp/reference-equality/reference-eq-generic.hd
 fn has_value(items: List[*i32], value: *i32) -> bool:
     items.contains(&value)  # compares the values the references refer to
 ```
@@ -182,7 +182,7 @@ fn has_value(items: List[*i32], value: *i32) -> bool:
 `Id[T]` wraps a reference and compares it by the place it refers to, so
 a map keyed by `Id[T]` keys by identity:
 
-```text
+```text complete std/cmp/identity-keys/id-keys-by-identity.hd
 use std.cmp.Id
 
 struct Node:
@@ -205,7 +205,7 @@ fn visit(seen: &mut Map[Id[Node], bool], node: *Node) -> bool:
 `deep_equal` compares two values member by member, through references,
 and ends on cyclic structures:
 
-```text
+```text complete std/cmp/deep-equality/deep-equal-rings.hd
 use std.cmp.{DeepEq, deep_equal}
 
 @derive(DeepEq)

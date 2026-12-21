@@ -15,7 +15,9 @@
 pub use crate::own::place_types::substitute;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::own::test_hooks::metadata::{arm_metadata_checks, metadata_checks};
-pub use crate::own::test_hooks::{nested_owning_keeps_assumptions, verify_stored_bodies};
+pub use crate::own::test_hooks::{
+    ReadKind, forget_reads, nested_owning_keeps_assumptions, verify_stored_bodies,
+};
 pub use crate::own::{RefFacts, TypeFacts, TypeTable, read_only_factories, ref_facts};
 pub use crate::package_result::{read_diags, write_diags};
 pub use crate::skims::FileSkim;

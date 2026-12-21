@@ -264,11 +264,14 @@ impl Run<'_> {
     }
 
     /// Node `n`'s inlined body from its stored bytes `wire`, counted
-    /// ([`crate::report::Counters::inlined_decoded`]).
-    pub(super) fn decoded(&self, n: Node, wire: &CacheSection) -> Option<Body> {
-        lock(&self.counters)
-            .inlined_decoded
-            .push(self.names().path(n.0));
+    /// ([`crate::report::Counters::inlined_decoded`]) unless a recheck
+    /// decodes it.
+    pub(super) fn decoded(&self, n: Node, wire: &CacheSection, count: bool) -> Option<Body> {
+        if count {
+            lock(&self.counters)
+                .inlined_decoded
+                .push(self.names().path(n.0));
+        }
         hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms).map(|(b, _)| b)
     }
 }

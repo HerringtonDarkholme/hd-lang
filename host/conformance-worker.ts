@@ -27,6 +27,7 @@
 // worker and reports the case as a plain runtime failure, the same
 // verdict a fresh process's non-zero exit gives. A hanging case blocks
 // this worker as it would block a fresh process today.
+import { runStatus } from "./gen/run-status.ts";
 import {
   closeSync,
   mkdtempSync,
@@ -155,7 +156,7 @@ async function runScenario(
       (ex["hd.poll"] as CallableFunction)(1);
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) {
-        return 3;
+        return runStatus("Panic");
       }
       throw error;
     }
@@ -169,7 +170,7 @@ async function runScenario(
       (ex["hd.poll"] as CallableFunction)(0);
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) {
-        return 3;
+        return runStatus("Panic");
       }
       throw error;
     }

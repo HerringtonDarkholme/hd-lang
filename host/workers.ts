@@ -5,6 +5,7 @@
 // its reply. Builtins come from `process.getBuiltinModule` (node.ts).
 const { MessageChannel, Worker, receiveMessageOnPort, workerData } =
   process.getBuiltinModule("node:worker_threads");
+import * as messages from "./gen/messages.ts";
 import type { MessagePort } from "node:worker_threads";
 import { Frames, type Link, workerSends } from "./worker-link.ts";
 import { PROGRAM_STACK } from "./run-support.ts";
@@ -116,12 +117,12 @@ if (workerData?.hdWorker) {
 }
 
 // The file where `hd` reads a run's status when this process kills
-// itself (run.ts `statusFile`), which a thread that stops holding a lock
+// itself (run.ts `endFile`), which a thread that stops holding a lock
 // writes; null when the run has none.
-let threadStatusFile: string | null = null;
+let threadEndFile: string | null = null;
 
-export function setThreadStatusFile(path: string | null): void {
-  threadStatusFile = path;
+export function setThreadEndFile(path: string | null): void {
+  threadEndFile = path;
 }
 
 // A thread of a program on a shared heap (module.rt.thread.spawn): a
@@ -137,15 +138,11 @@ export function startThread(
     return false;
   }
   new Worker(new URL(import.meta.url), {
-    workerData: { hdThread: { module, heap, block, statusFile: threadStatusFile } },
+    workerData: { hdThread: { module, heap, block, endFile: threadEndFile } },
     resourceLimits: PROGRAM_STACK,
   });
   return true;
 }
-
-// The status of a stopped program (module.entry.panic), as core.ts gives
-// a trap.
-const STOP_STATUS = 3;
 
 // The thread: `hd.thread(block, 0)` runs its work; an instance that stopped
 // gets `hd.thread(block, 2)`, which tells the threads that wait for it.
@@ -163,9 +160,9 @@ async function runThread(thread: {
   module: WebAssembly.Module;
   heap: WebAssembly.Memory;
   block: number;
-  statusFile: string | null;
+  endFile: string | null;
 }): Promise<void> {
-  const { module, heap, block, statusFile } = thread;
+  const { module, heap, block, endFile } = thread;
   const { createHost } = await import("./node.ts");
   const { blockingStack } = await import("./core.ts");
   const { writeFileSync, writeSync } = process.getBuiltinModule("node:fs");
@@ -192,15 +189,12 @@ async function runThread(thread: {
   } catch (error) {
     if (held && Number(held.value) > 0) {
       if (error instanceof RangeError && /call stack size/i.test(error.message)) {
-        writeSync(
-          2,
-          "panic: stack-exhausted: the call stack ran out; check for recursion that never ends\n",
-        );
+        writeSync(2, `panic: ${messages.STACK_CATEGORY}: ${messages.STACK}\n`);
       } else if (!reported) {
         writeSync(2, `internal error: ${(error as Dynamic).message}\n`);
       }
-      if (statusFile) {
-        writeFileSync(statusFile, `${STOP_STATUS}\n`);
+      if (endFile) {
+        writeFileSync(endFile, JSON.stringify("Stopped"));
       }
       process.kill(process.pid, "SIGKILL");
     }

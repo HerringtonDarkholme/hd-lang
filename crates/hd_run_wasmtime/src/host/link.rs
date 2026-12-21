@@ -1,4 +1,5 @@
 use hd_base::HashSet;
+use hd_host_abi::messages;
 
 use hd_run::journal::{self, Recorder};
 use wasmtime::{Caller, FuncType, Linker, Val, ValType};
@@ -14,10 +15,7 @@ use crate::profiles::RuntimeProfile;
 /// Reports the deadlock, the `suspension-deadlock` panic
 /// (`req.entry.deadlock`), and stops the instance.
 pub fn deadlock(host: &mut Host) -> wasmtime::Error {
-    host.report_panic(
-        "suspension-deadlock",
-        "the program waits, but no host operation is pending",
-    );
+    host.report_panic(messages::DEADLOCK_CATEGORY, messages::DEADLOCK);
     Stop::Deadlock.into()
 }
 

@@ -5,7 +5,7 @@ Status: standard library specification draft.
 `std.crypto.rand` exposes bytes from the existing random provider.
 Default hosts use an operating-system cryptographic random source.
 
-```text
+```text complete std/crypto-rand/fill.hd
 use std.crypto.rand.fill
 use std.random.Random
 

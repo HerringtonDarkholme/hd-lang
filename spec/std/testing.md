@@ -45,7 +45,7 @@ show how the runner generates a property's inputs.
 A property test draws its inputs from a `Choices` source, the only
 randomness a generator sees:
 
-```text
+```text type-fragment
 trait Arbitrary:
     fn arbitrary(c: &mut Choices) -> Self
 ```
@@ -110,7 +110,7 @@ trait Arbitrary:
 46. r[std-testing.prop.validate] Before it reports a shrunk failure, the runner replays its nodes exactly in a fresh instance. When that replay does not fail at the same origin, the runner walks back through the earlier improvements, newest first, and reports the first that does, or else the failure shrinking started from.
 47. r[std-testing.prop.counters] The report of a shrunk failure shows the shrink session's counters after the input, as `shrink: attempts A, improvements I, cache hits C, validation runs V`. A counts every shrink attempt run, fresh confirmations included, and I the improvements kept. C counts the attempts a cache answered without running, none before the engine has a cache. V counts the fresh replays that reproduced or validated the failure.
 
-```text
+```text complete std/testing/property-tests/choices-arbitrary.hd|std/testing/property-tests/choices-generic-draws.hd
 use std.testing.{Arbitrary, Choices}
 
 struct Point:
@@ -134,7 +134,7 @@ fn stock(c: &mut Choices) -> Map[string, i32]:
     c.map(5, key=label, value=fn(inner: &mut Choices) -> i32: inner.int(0..=99))
 ```
 
-```text
+```text mixed lang/modules/standard-testing/property-input-not-debug.hd
 use std.testing.{Arbitrary, Choices, it_prop}
 
 struct Reading:
@@ -179,7 +179,7 @@ so the example above is an error.
 | r[std-testing.limit.simplest.result] Result | the default `Result[T, E]` generator | `.Ok` of `T`'s simplest value |
 | r[std-testing.limit.simplest.tuple] Tuple | the default tuple generators | each element's simplest value |
 
-```text
+```text complete std/testing/draw-limit/property-draw-budget.hd
 use std.testing.Choices
 
 enum Tree:
@@ -216,7 +216,7 @@ one edge, which its seed picks:
 5. r[std-testing.edge.int-type] A default generator of an integer type returns every value from the type's smallest to its largest. So the low and high edges reach the type's own bounds. For `i32`, `i64`, `u32`, `u64`, and `usize` they may reach them outside an edge case as well.
 6. r[std-testing.edge.limit] A spent draw limit still returns the simplest value, by [`std-testing.limit.simplest.int`](#r-std-testing.limit.simplest.int), whatever the edge.
 
-```text
+```text complete std/testing/property-tests/property-generators-scalars.hd
 use std.testing.{assert, Choices, it_prop_with}
 
 fn span(c: &mut Choices) -> i64:
@@ -260,7 +260,7 @@ through the template of `Arbitrary`.
 16. r[std-testing.arbitrary.with.typed-read] The derived `arbitrary` reads the member's `With[F]` through its handle, with [`h.fact`](../lang/14-annotations.md#r-annot.handle.fact.typed), and draws the member by its `gen`.
 17. r[std-testing.arbitrary.with.only] `arbitrary.with` is the only fact that derived `Arbitrary` reads.
 
-```text
+```text type-fragment
 @annotate::[F](.Field)
 pub struct With[F]:
     pub gen: fn(&mut Choices) -> F
@@ -274,7 +274,7 @@ pub fn with[F, G < 'static & Fn(&mut Choices) -> F](gen: G) -> With[F]
 > needs no type argument: `@arbitrary.with(any_text)` on `name: string`
 > solves `T = string`.
 
-```text
+```text complete std/testing/derived-arbitrary/derived-arbitrary-with.hd
 use std.testing.{Arbitrary, Choices, assert, it_prop}
 use std.testing.arbitrary
 
@@ -300,7 +300,7 @@ tests:
 
 `Expr`'s simplest choice is `Num`, although `Add` comes first.
 
-```text
+```text mixed std/testing/derived-arbitrary/derived-arbitrary-function-member.hd
 use std.testing.{Arbitrary, Choices}
 
 @derive(Arbitrary)  # error: member-not-derivable
@@ -320,7 +320,7 @@ impl Arbitrary for Job:
 `Arbitrary`, so `Task` is not derivable. `Job` writes
 its own `impl Arbitrary` instead.
 
-```text
+```text mixed std/testing/derived-arbitrary/derived-arbitrary-generic.hd|std/testing/derived-arbitrary/derived-arbitrary-generic-bound.hd
 use std.testing.Arbitrary
 
 @derive(Arbitrary, Debug)
@@ -340,7 +340,7 @@ The derived implementation is for `Box[T]` with `T < Arbitrary`.
 `Box[i32]` meets it; `Box[fn() -> i32]` does not, since a function type
 does not implement `Arbitrary`.
 
-```text
+```text complete std/testing/derived-arbitrary/derived-arbitrary-recursive-members.hd|std/testing/derived-arbitrary/derived-arbitrary-no-finite-value.hd|std/testing/derived-arbitrary/derived-arbitrary-no-finite-data.hd
 use std.testing.Arbitrary
 
 @derive(Arbitrary, Debug)
@@ -396,7 +396,7 @@ option of type [`Duration?`](time.md#duration)
 1. r[std-testing.option.timeout-at-run] A `timeout` value is an ordinary argument, not a literal. It is evaluated when the test case runs, in its program instance, as [`it_each` rows](#r-std-testing.it-each.rows-at-run) are.
 2. r[std-testing.option.timeout-import] A suffix in a `timeout` value is imported like any other, as in `use std.time.s`; `it` adds no suffix of its own.
 
-```text
+```text complete std/testing/test-timeout/test-timeout-duration.hd|std/testing/test-timeout/test-timeout-call.hd
 use std.time.{Duration, s}
 
 fn budget() -> Duration: 30s
@@ -418,7 +418,7 @@ A call of `it_each` in test position is registered as
 2. r[std-testing.it-each.name] The test case for the element at index `i` is named `name[i]`.
 3. r[std-testing.it-each.rows-at-run] `rows` is evaluated when the test runs, in its program instance, not when test cases are listed.
 
-```text
+```text complete std/testing/table-test-rows/it-each-rows.hd
 fn double(value: i32) -> i32: value * 2
 
 tests:
@@ -436,7 +436,7 @@ The call runs the test cases `doubles[0]`, `doubles[1]`, and `doubles[2]`.
 `std.testing` declares a second snapshot function, beside `snapshot`
 ([Snapshots](../lang/10-modules.md#snapshots)):
 
-```text
+```text type-fragment
 pub fn snapshot_file(text: string) -> void $ TestRunner:
     problem := $.use(TestRunner).snapshot_check(text)
     assert(problem == "", problem)
@@ -474,7 +474,7 @@ tasks from an integration test, and returns its `ProcessOutput`.
 It is plain hd over the host trait
 [`Process`](../lang/10-modules.md#processes):
 
-```text
+```text type-fragment
 use std.process.{Command, Process, ProcessOutput}
 
 pub fn hd_run!(command: Command) -> ProcessOutput $ Process:
@@ -500,7 +500,7 @@ pub fn hd_run!(command: Command) -> ProcessOutput $ Process:
 
 The integration test that `hd new --app` writes for a package `hello`:
 
-```text
+```text fragment std/testing/running-executables/hd-run-integration.hd
 # tests/hello.hd
 use std.process.Command
 use std.testing.{assert_equal, hd_run}
@@ -511,7 +511,7 @@ it("prints a greeting"):
     assert_equal(out.status, 0)
 ```
 
-```text
+```text mixed std/testing/running-executables/hd-run-outside-integration.hd
 # src/greeting.hd
 tests:
     use std.process.Command
@@ -534,7 +534,7 @@ tests:
 `std.testing` declares a function that returns the running test case's own
 temporary directory, as Go's `t.TempDir` does:
 
-```text
+```text type-fragment
 pub fn temp_dir() -> Path $ TestRunner:
     Path($.use(TestRunner).temp_dir())
 ```
@@ -548,7 +548,7 @@ pub fn temp_dir() -> Path $ TestRunner:
 An integration test that reads a fixture of the package and writes its
 output into its own directory:
 
-```text
+```text fragment std/testing/temporary-directories/temp-dir-integration.hd
 # tests/export.hd
 use std.fs.{read_text, write_text}
 use std.path.Path
@@ -590,7 +590,7 @@ test binds with `$.with` instead:
 | `Net` | `ScriptedNet` | [Scripted Net](net.md#scripted-net) |
 | `Sys` | `ScriptedSys` | [Map Sys](host.md#map-sys) |
 
-```text
+```text mixed std/testing/unit-test-providers/unit-test-manual-clock.hd|std/testing/unit-test-providers/unit-test-real-clock.hd
 use std.time.{Clock, ManualClock, Timestamp, now}
 
 fn receipt_header(store: string) -> string $ Clock:
@@ -635,7 +635,7 @@ and describes each property case with a struct value. A property's cases
 are planned by the property engine, a module of std that the runner runs
 apart from the test program:
 
-```text
+```text type-fragment
 pub trait TestRunner:
     fn row(&mut self, count: usize) -> usize
     fn report_timeout(&mut self, millis: i64) -> void
@@ -701,7 +701,7 @@ pub struct CaseRequest:
 23. r[std-testing.runner.engine.answers] The engine reads each run's [outcome](#r-std-testing.prop.outcome) and origin. It answers the next case, a batch of generated cases that the runner runs until one does not pass, or the property's report with its regression file's text. The runner keeps only the runs the engine names.
 24. r[std-testing.runner.engine.binding] The engine reaches the runner through the host capability trait `TestEngine`, which only the engine's instance binds. `std.testing` does not re-export `std.testing.engine`, so no other code can name it.
 
-```text
+```text mixed std/testing/runner-capabilities/test-runner-capabilities.hd|std/testing/runner-capabilities/test-body-uses-test-runner.hd|std/testing/runner-capabilities/test-body-uses-test-execution.hd
 use std.testing.{TestExecution, TestRunner}
 
 struct FirstRow:
@@ -758,7 +758,7 @@ See also: [Host Capabilities](../cli/command-line.md#host-capabilities),
 3. r[std-testing.runner.discard-panic] After a discard, a panic in the generator is still a discard. A `stack-exhausted`, `heap-exhausted`, or `time-limit` failure reports as itself, by [`std-testing.prop.outcome`](#r-std-testing.prop.outcome).
 4. r[std-testing.runner.discard-after-show] A panic whose message is `std.testing: case discarded` is an ordinary failure, so a property body cannot discard a case, as [`std-testing.prop.body-no-discard`](#r-std-testing.prop.body-no-discard) states.
 
-```text
+```text complete std/testing/property-tests/property-assume-discards.hd
 use std.testing.{assert, Choices, it_prop_with}
 
 fn even(c: &mut Choices) -> i64:
@@ -784,7 +784,7 @@ tests:
 | --- | --- |
 | `std.testing.commands` | `fn commands[M, C](c: &mut Choices, max: usize, initial: M, next: fn(&mut Choices, &M) -> C?, advance: fn(&M, &C) -> M) -> List[C]` |
 
-```text
+```text complete std/testing/stateful-command-histories/testing-commands.hd
 use std.testing.{Choices, commands, it_prop_with}
 
 fn next_count(_c: &mut Choices, model: &usize) -> usize?:
@@ -819,7 +819,7 @@ tests:
 
 The same recipe can be written directly over `Choices` and `it_prop_with`:
 
-```text
+```text complete std/testing/stateful-command-histories/testing-commands.hd
 use std.testing.{Choices, it_prop_with}
 
 fn increments(c: &mut Choices) -> List[usize]:

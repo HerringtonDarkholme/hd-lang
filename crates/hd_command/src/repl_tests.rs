@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use hd_run::Outcome;
+use hd_run::RunEnd;
 use hd_run_wasmtime::{EngineConfig, HostIo};
 use hd_testkit::Scratch;
 
@@ -1469,7 +1469,7 @@ fn long_session(mix: bool) {
                 let ran = repl.session.run(&wasm, &sources, Some(repl.next));
                 let run = start.elapsed().as_secs_f64();
                 assert!(
-                    matches!(ran, Ok(super::Ran { live: Some((Outcome::Exit(0), _)), .. })),
+                    matches!(ran, Ok(super::Ran { live: Some((RunEnd::Exit(0), _)), .. })),
                     "input {index}"
                 );
                 repl.metadata.add(added.expect("completed input metadata"));

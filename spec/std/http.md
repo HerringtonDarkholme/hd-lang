@@ -45,7 +45,7 @@ A body streams when a pipe writes it or when an upload is longer than the
 server's `body` limit. A handler streams a response by writing a pipe from
 `wait_until` work:
 
-```hd
+```hd complete std/http/streamed-bodies/serve-streams.hd
 use std.http.{Body, BodySink, Request, RequestInfo, Response}
 use std.io.Write
 use std.time.{Clock, s, sleep}
@@ -88,7 +88,7 @@ fn events!(_request: Request) -> Response $ Clock + RequestInfo:
 
 A named-event stream can be checked with the deterministic server:
 
-```hd
+```hd complete
 use std.http.{
     Body,
     BodySink,
@@ -142,7 +142,7 @@ tests:
 A large upload can be hashed as it arrives, while a download is a pipe fed
 by file reads. The file stays inside the producer's `using!` scope:
 
-```hd
+```hd complete
 use std.crypto.sha256.Sha256
 use std.fs.{FsError, FsRead, open}
 use std.http.{Body, BodySink, HttpServer, Request, RequestInfo, Response, ServerError, serve}
@@ -391,7 +391,7 @@ Parsed URI references are specified in [std.url](url.md#parsed-urls).
 
 Requests and responses use parsed fields and a shared read-once body:
 
-```text
+```text type-fragment
 pub enum Method:
     Get
     Head
@@ -495,7 +495,7 @@ It reuses the read-once [`Body`](#read-once-bodies) and ordered [`Headers`](#hea
 8. r[std-http.multipart.file] `file(self, name: string, filename: string, content_type: string, bytes: List[u8]) -> Multipart` appends one file part.
 9. r[std-http.multipart.file-content] A file part keeps `filename`, writes `content_type` as `Content-Type`, and stores `bytes` in a fresh body.
 
-```hd
+```hd fragment std/http/multipart-forms/http-multipart.hd
 form := Multipart::new()
     .text("caption", "launch day")
     .file("photo", "launch.png", "image/png", photo)
@@ -518,7 +518,7 @@ form := Multipart::new()
 13. r[std-http.multipart.set.replace] Success replaces the request body and `Content-Type`, while retaining every other request header.
 14. r[std-http.multipart.set.content-type] The replacement Content-Type is `multipart/form-data; boundary=BOUNDARY` with the chosen boundary.
 
-```hd
+```hd complete
 use std.http.{Multipart, MultipartError, Request}
 use std.url.{Url}
 
@@ -546,7 +546,7 @@ fn attach(url: Url, form: Multipart) -> Result[Request, MultipartError]:
 15. r[std-http.multipart.read.part-limit] Decoding accepts at most 10,000 parts; the next part returns `MultipartError.Malformed(position)` with the start of its headers for `position`.
 16. r[std-http.multipart.read.header-line-limit] Decoding accepts at most 10,000 header lines in total; the next line returns `MultipartError.Malformed(position)` with its start for `position`.
 
-```hd
+```hd fragment std/http/multipart-forms/http-multipart.hd
 for part in request.multipart()?.parts:
     println("${part.name}: ${part.body.bytes()?.len()}")
 ```
@@ -565,7 +565,7 @@ for part in request.multipart()?.parts:
 10. r[std-http.multipart.error.malformed] `Malformed(position: usize)` displays `malformed multipart body at byte POSITION`.
 11. r[std-http.multipart.error.used-part] `UsedPart(name)` displays `multipart part NAME was already read`.
 
-```hd
+```hd fragment std/http/multipart-forms/http-multipart.hd
 match request.multipart():
     .Err(.MissingBoundary) => println("multipart boundary required")
     _ => pass
@@ -645,7 +645,7 @@ explicitly, following [RFC 6265 sections 5.1–5.4](https://www.rfc-editor.org/r
 
 A request URL is an RFC 3986 URL, so its host is plain ASCII:
 
-```hd
+```hd complete
 use std.http.{Http, HttpError, Response, get}
 
 fn shop!() -> Result[Response, HttpError] $ Http:
@@ -665,7 +665,7 @@ fn shop!() -> Result[Response, HttpError] $ Http:
 
 Every failure of a request is one error enum:
 
-```text
+```text type-fragment
 pub enum HttpError:
     NotGranted(host: string)
     InvalidUrl(url: string)
@@ -720,7 +720,7 @@ pub enum HttpError:
 
 `Http` sends one request and completes with the whole response, with status and body available separately:
 
-```text
+```text complete std/http/scripted-http/http-scripted-provider.hd
 use std.http.{Http, HttpError, get}
 
 fn latest_release!(repo: string) -> Result[string, HttpError] $ Http:
@@ -758,7 +758,7 @@ A transport setting derives a new `Http` provider that resolves, verifies
 TLS, or times each phase of a request differently. The provider it came
 from is unchanged:
 
-```hd
+```hd complete
 use std.http.{Certificate, Http, HttpConfigError, HttpError, Request, Response}
 use std.task.{apply, timeout}
 use std.time.{Clock, s}
@@ -780,7 +780,7 @@ fn fetch_internal!(request: Request, root_pem: string) -> Result[Response, HttpE
 
 A setting value is checked when it is made, before any provider uses it:
 
-```text
+```text illustrative-pseudocode
 dns_servers(["10.0.0.2", "fe80::1"])     # .Ok
 dns_servers(["dns.internal"])            # .Err(.InvalidDnsServer("dns.internal"))
 root := Certificate::from_pem(root_pem)?
@@ -814,7 +814,7 @@ id := Identity::from_pem(chain_pem, key_pem)?
 `Http` declares six setting methods. Each takes `&self` and returns a new
 `*mut dyn Http`:
 
-```text
+```text illustrative-pseudocode
 base := $.use(Http)
 fast := base.connect_timeout(1s)
 slow := base.connect_timeout(10s)          # base and fast are unchanged
@@ -845,7 +845,7 @@ both := fast.response_header_timeout(5s)   # keeps the 1s connect timeout
 
 A phase timeout bounds one phase of each redirect hop, as the host measures it:
 
-```text
+```text illustrative-pseudocode
 $.with(Http=$.use(Http).connect_timeout(2s).body_read_timeout(20s)):
     apply!(timeout(30s)):     # the whole send, every redirect included
         client.send!(&request)?
@@ -870,7 +870,7 @@ $.with(Http=$.use(Http).connect_timeout(2s).body_read_timeout(20s)):
 
 TLS settings and a resolver let one provider reach a private service:
 
-```text
+```text illustrative-pseudocode
 cluster := $.use(Http)
     .resolver(dns_servers([cluster_dns])?)
     .tls(roots=[cluster_ca], identity=.Some(workload_id))
@@ -886,7 +886,7 @@ cluster := $.use(Http)
 A host that cannot honour a setting refuses the request instead of
 sending it without the setting:
 
-```text
+```text illustrative-pseudocode
 match transport.send!(&request, 10):
     .Err(.UnsupportedSetting(name)) => "this host cannot honour $name"
     .Err(error) => "$error"
@@ -926,7 +926,7 @@ A successful host send exposes one bounded decoded representation to every
 body reader. Compression is transport policy; no inflater is linked into the
 program Wasm.
 
-```hd
+```hd complete
 use std.http.{Http, HttpError, Request}
 use std.url.{Url}
 
@@ -963,7 +963,7 @@ fn decoded_text!(url: string) -> Result[string, HttpError] $ Http:
 `Response.ok()` checks 400–599 while preserving the whole response in the
 error; the free `get!` calls it automatically:
 
-```text
+```text complete std/http/status-and-json/http-json.hd
 use std.error.Error
 use std.http.{Http, HttpError, Request, get}
 use std.url.{Url}
@@ -999,7 +999,7 @@ fn create!(name: string) -> Result[Created, *dyn Error] $ Http:
 `ScriptedHttp` is the deterministic `Http` provider. It consumes replies queued
 for each URL, and records every request:
 
-```text
+```text complete std/http/scripted-http/http-scripted-provider.hd
 use std.http.{Http, Response, ScriptedHttp, get}
 fn status!(url: string) -> u16 $ Http:
     match get!(url):
@@ -1041,7 +1041,7 @@ tests:
 The playground runs a program in a browser. Its `Http` provider calls the
 browser's HTTP facilities:
 
-```text
+```text complete std/http/scripted-http/http-scripted-unknown-url.hd
 use std.http.{Http, HttpError, get}
 
 fn ping!(url: string) -> string $ Http:
@@ -1077,7 +1077,7 @@ to `get!`. How it waits depends on the browser:
 2. r[std-http.playground.block-on.sync] In a browser without it, an `Http` request that a `block_on` call waits on is made as a synchronous same-origin request.
 3. r[std-http.playground.block-on.other] In such a browser, a `block_on` call that must wait on any other host operation panics, with a message that names the operation. Panic: `host-contract`.
 
-```hd
+```hd complete
 use std.http.{Http, get}
 use std.task.block_on
 
@@ -1106,7 +1106,7 @@ See also: [Capability Grants](../cli/command-line.md#capability-grants),
 The host supplies the raw transport through a public trait over wire
 messages. The ordinary HTTP adapter translates its responses and errors.
 
-```hd
+```hd complete
 use std.http.{WireHttp, WireHttpError, WireRequest, WireResponse}
 
 struct ExampleHost:
@@ -1156,7 +1156,7 @@ the client sends a `WireRequest` and receives a `WireResponse`, and a server
 source receives an incoming `WireRequest` and replies with a `WireResponse`.
 Conversions use the public `std.http` message types.
 
-```hd
+```hd complete
 use std.http.{Response, request_from_wire, response_to_wire}
 use std.http.WireRequest
 
@@ -1216,7 +1216,7 @@ The conversion functions are in `std.http`, with these signatures.
 the provider stops. The handler is an ordinary function from `Request` to
 `Response`; shared state is an effect the caller provides.
 
-```hd
+```hd complete std/http/serving/scripted-server.hd
 use std.http.{HttpServer, Request, Response, ServerError, serve}
 
 fn hello!(_request: Request) -> Response:
@@ -1252,7 +1252,7 @@ pub fn run!() -> Result[void, ServerError] $ HttpServer:
 A server entry point can report a listen failure separately from other
 errors:
 
-```hd
+```hd complete
 use std.console.Console
 use std.http.{HttpServer, Request, Response, ServerError, serve}
 
@@ -1276,7 +1276,7 @@ pub fn run_hello_verbose!() -> void $ HttpServer + Console:
 The caller installs one store for every request. The same handler runs
 against a fake server in tests, including its work after the response:
 
-```hd
+```hd complete
 use std.console.Console
 use std.encoding.{Deserialize, Serialize}
 use std.http.{
@@ -1384,7 +1384,7 @@ tests:
 `RequestInfo` is the context of the request being handled. `serve!`
 provides it to each handler call, so `main` provides only `R`.
 
-```hd
+```hd complete std/http/serving/request-info.hd
 use std.console.Console
 use std.http.{Request, RequestInfo, Response}
 
@@ -1421,7 +1421,7 @@ fn visit!(_request: Request) -> Response $ Console + RequestInfo:
 
 A handler can bound an upstream operation by the time left in its request:
 
-```hd
+```hd complete
 use std.http.{HttpServer, Request, RequestInfo, Response, ServerError, serve}
 use std.task.{TimedOut, apply, timeout}
 use std.time.{Clock, monotonic, s, sleep}
@@ -1507,7 +1507,7 @@ they refuse, is CLI tier ([Server Address](../cli/command-line.md#server-address
 An ordinary hd provider can add an access log and forward the request
 clock, scoped providers and derived limits to its inner server:
 
-```hd
+```hd complete
 use std.http.{
     CancelReason,
     HttpServer,
@@ -1590,7 +1590,7 @@ A host serves through `WireServer`, a public `@host` trait over wire
 messages, as `WireHttp` is for the client. A private hd adapter makes it an
 `HttpServer`, so every host runs the same `serve!`.
 
-```hd
+```hd complete std/http/wire-server/wire-server-host.hd
 use std.console.{Console, MemoryConsole}
 use std.http.{
     CancelReason,
@@ -1709,7 +1709,7 @@ pub fn check_disconnect!(host: *mut dyn WireServer) -> Result[void, string]:
 `ScriptedServer` is the deterministic `HttpServer`. A test sends requests,
 runs `serve!`, and reads the responses:
 
-```hd
+```hd complete std/http/serving/scripted-server.hd
 use std.http.{HttpServer, Request, Response, ScriptedServer, serve}
 use std.url.Url
 

@@ -1,6 +1,6 @@
 //! The `hd` command. It owns everything outside the core (design-overview
 //! §2.2): the file system (`DiskSources`, the disk `CacheStore`), the clock,
-//! the executor and the engine (`node::NodeEngine`, an `hd_run::Engine`,
+//! the executor and the engine (`node::run`,
 //! or wasmtime in-process with `--engine wasmtime`; `engine.rs`).
 //!
 //! It is a library with one entry, [`main`], and one `hd` binary (`main.rs`).
@@ -70,7 +70,7 @@ use std::time::Instant;
 
 use hd_cache::DiskStore;
 use hd_driver::{BuildProfile, Clock, EngineTarget, Executor, Goal, Host, OptLevel, Output};
-use hd_run::{HostSetup, Outcome};
+use hd_run::{HostSetup, RunEnd};
 
 use crate::report::Reporter;
 
@@ -1300,7 +1300,14 @@ fn execute_with(
         sampling,
         held.as_ref().map(|h| &h.engine),
     ) {
-        Ok((Outcome::Exit(code), trap)) => {
+        Ok(end) => {
+            let code = match end.report(|text| eprint!("{text}")) {
+                Ok(code) => code,
+                Err(error) => return rep.fail(&error),
+            };
+            let RunEnd::Panic { frames: trap, .. } = end else {
+                return rep.finish(code);
+            };
             // A panic's location follows the host's `panic:` line, as a
             // test's report does (`flow.panic.report`).
             if (built.frames.is_some() || built.stored.is_some()) && !trap.is_empty() {
@@ -1318,11 +1325,6 @@ fn execute_with(
             }
             rep.finish(code)
         }
-        Ok((Outcome::Panic(p), _)) => {
-            eprintln!("panic: {}: {}", p.category, p.message);
-            rep.finish(HD_FAILURE)
-        }
-        Ok((Outcome::Internal(e), _)) => rep.fail(&e),
         Err(e) => rep.fail(&e),
     }
 }
@@ -2483,7 +2485,7 @@ mod stored_artifact_tests {
             program: "main".to_owned(),
         };
         let kind = engine::EngineKind::default();
-        let (outcome, trap) = engine::run(
+        let outcome = engine::run(
             kind,
             OptLevel::Dev,
             hd_run::artifact::Image::Wasm(wasm),
@@ -2493,8 +2495,11 @@ mod stored_artifact_tests {
             None,
         )
         .expect("the engine runs");
-        assert!(matches!(outcome, Outcome::Exit(3)), "{outcome:?}");
-        trap
+        assert_eq!(outcome.status(), 3, "{outcome:?}");
+        match outcome {
+            RunEnd::Panic { frames, .. } => frames,
+            _ => Vec::new(),
+        }
     }
 
     /// Cost Model (#1510): a warm `hd run` with nothing changed takes the
