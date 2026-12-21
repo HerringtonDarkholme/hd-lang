@@ -181,7 +181,7 @@ the name or the engine target, so rows of equal content share every
 cache entry (`equal_content_shares_a_key`).
 
 The steps from checked TIR to emitted code are one ordered table,
-`steps::STEPS` (#3300). Each row names its origin (instance, inliner,
+`steps::STEPS`. Each row names its origin (instance, inliner,
 cleanup, inliner site, ownership, collection, link), the inputs that gate
 it, the inputs its output reads, and the body facts that make it worth
 running. A build reads a gate input only through `steps::Gates`, by
