@@ -12,8 +12,9 @@
 //! then its own; a trait member's `Self`, the trait's arguments, then its
 //! own.
 
+use crate::body::Deferred;
 use hd_base::{DefId, NotImplemented, Stage, StageResult};
-use hd_diag::{Code, Severity};
+use hd_diag::Code;
 use hd_resolve::{FnSig, HeadKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::ir::ReadMode;
@@ -753,7 +754,7 @@ impl Ck<'_, '_> {
             Owner::Impl { def, args } => {
                 self.row_argument_vars(*def, args, n);
                 for a in args {
-                    self.spec.ref_params_mut().push((*a, None, n.index()));
+                    self.defer(Deferred::RefParam(*a, None, n.index()));
                 }
             }
             Owner::Trait {
@@ -761,9 +762,9 @@ impl Ck<'_, '_> {
             } => {
                 self.row_argument_vars(*def, args, n);
                 self.row_argument_self(*def, *self_ty, n);
-                self.spec.ref_params_mut().push((*self_ty, None, n.index()));
+                self.defer(Deferred::RefParam(*self_ty, None, n.index()));
                 for a in args {
-                    self.spec.ref_params_mut().push((*a, None, n.index()));
+                    self.defer(Deferred::RefParam(*a, None, n.index()));
                 }
             }
         }
@@ -773,115 +774,7 @@ impl Ck<'_, '_> {
             } else {
                 g.default.map(|d| m.inst(pool, d))
             };
-            self.spec
-                .ref_params_mut()
-                .push((m.vars[i], default, n.index()));
-        }
-    }
-
-    /// Steps 7 to 9 of a reference's instantiation for the variables
-    /// recorded since `start`: an unsolved one takes its default, else it
-    /// is `cannot-infer-type` (once per reference) and stands for poison.
-    /// A use that already has an error inside it, such as a rejected
-    /// argument or a mismatch with its expected type, gets no second error.
-    pub(crate) fn close_ref_params(&mut self, start: usize) {
-        if self.spec.ref_params.len() <= start {
-            return;
-        }
-        let pool = self.pool();
-        let open = self.spec.ref_params_mut().split_off(start);
-        for (v, d, _) in &open {
-            if let Some(d) = d
-                && self.unsolved(*v)
-            {
-                let _ = self.infer.unify(pool, *v, *d);
-            }
-        }
-        self.close_unsolved(open.into_iter().map(|(v, _, at)| (v, at)).collect());
-    }
-
-    /// Closes the variables of the call parameters recorded since
-    /// `start`, once the body's waiting impls are settled.
-    pub(crate) fn close_call_params(&mut self, start: usize) {
-        if self.spec.call_params.len() > start {
-            let open = self.spec.call_params_mut().split_off(start);
-            self.close_unsolved(open);
-        }
-    }
-
-    /// An unsolved variable is `cannot-infer-type` (once per use) and
-    /// then stands for poison.
-    fn close_unsolved(&mut self, open: Vec<(Ty, crate::body::NodeRefIdx)>) {
-        let pool = self.pool();
-        let mut reported = None;
-        for (v, at) in open {
-            if !self.unsolved(v) {
-                continue;
-            }
-            // A parameter only `never` arguments met is decided at the
-            // end of the body (`types.lct.never.all`).
-            let root = self.infer.shallow(pool, v);
-            if self
-                .spec
-                .never_args
-                .iter()
-                .any(|&w| self.infer.shallow(pool, w) == root)
-            {
-                continue;
-            }
-            if reported != Some(at) {
-                reported = Some(at);
-                let node = self.cx.src.parse.tree.node(at);
-                let span = self.cx.src.span(node);
-                let failed = (0..self.diags.len()).any(|i| {
-                    let at = self.diags.primary[i];
-                    self.diags.severity[i] == Severity::Error
-                        && at.file == span.file
-                        && span.lo <= at.lo
-                        && at.hi <= span.hi
-                });
-                if !failed {
-                    self.err(
-                        Code::CannotInferType,
-                        node,
-                        "a type argument here has no solution; write it explicitly or give an expected type",
-                    );
-                }
-            }
-            self.infer
-                .rebind(pool, self.infer.shallow(pool, v), Ty::POISON);
-        }
-    }
-
-    /// A trait-qualified associated call's `Self` that inference never
-    /// determined (`trait.assoc-call.trait.undetermined`): an error naming
-    /// the qualified forms, once per call, and then poison, as for
-    /// unsolved call parameters.
-    pub(crate) fn close_assoc_self(&mut self) {
-        let open = self.spec.assoc_self_mut().take();
-        let pool = self.pool();
-        for (v, at) in open {
-            if !self.unsolved(v) {
-                continue;
-            }
-            let node = self.cx.src.parse.tree.node(at);
-            let span = self.cx.src.span(node);
-            let failed = (0..self.diags.len()).any(|i| {
-                let cover = self.diags.primary[i];
-                self.diags.severity[i] == Severity::Error
-                    && cover.file == span.file
-                    && span.lo <= cover.lo
-                    && cover.hi <= span.hi
-            });
-            if !failed {
-                self.err(
-                    Code::CannotInferType,
-                    node,
-                    "this call leaves `Self` undetermined; write `Type::f(args)` or `T::f(args)` instead",
-                );
-            }
-            self.infer
-                .rebind(pool, self.infer.shallow(pool, v), Ty::POISON);
+            self.defer(Deferred::RefParam(m.vars[i], default, n.index()));
         }
     }
 

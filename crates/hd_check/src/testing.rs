@@ -283,7 +283,12 @@ impl<'a, 'c> Checker<'_, 'a, 'c> {
         (
             self.ck.scopes.depth(),
             self.ck.loops.len(),
-            self.ck.spec.pending.len(),
+            self.ck
+                .spec
+                .deferred
+                .iter()
+                .filter_map(crate::body::Deferred::goal)
+                .count(),
         )
     }
 
@@ -702,4 +707,74 @@ pub fn origin_metadata_sizes() -> (usize, usize) {
         std::mem::size_of::<crate::body::PendingGoal>(),
         std::mem::size_of::<crate::body::BoundReport>(),
     )
+}
+
+/// An outer trial rolls back an inner commit that drained interleaved
+/// parameters. Count phase visits with a large untouched prefix.
+#[must_use]
+pub fn deferred_suffix_work(prefix: usize, width: usize, depth: usize) -> u64 {
+    use crate::body::{Boundary, Deferred};
+    let mut work = 0;
+    with_checker(|checker| {
+        let ck = &mut *checker.ck;
+        let at = ck.cx.src.parse.tree.root().index();
+        for _ in 0..prefix {
+            ck.defer(Deferred::CallParam(Ty::I32, at));
+        }
+        let outer = ck.spec.open(true);
+        for _ in 0..depth {
+            let start = ck.spec.deferred.len();
+            for _ in 0..width {
+                ck.defer(Deferred::RefParam(Ty::I32, None, at));
+                ck.defer(Deferred::CallParam(Ty::I32, at));
+                ck.defer(Deferred::BoundParam(Ty::I32, at, false));
+                ck.defer(Deferred::Never(Ty::I32));
+            }
+            let inner = ck.spec.open(true);
+            let (result, count) =
+                crate::work::count_scan_work(|| ck.fulfill(start, Boundary::Statement));
+            assert!(result.is_ok());
+            work += count;
+            ck.spec.keep(inner, true);
+            let suffix = &ck.spec.deferred[start..];
+            assert_eq!(suffix.len(), width * 2);
+            assert!(
+                suffix
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .all(|pair| *pair
+                        == [Deferred::CallParam(Ty::I32, at), Deferred::Never(Ty::I32)])
+            );
+        }
+        ck.spec
+            .rollback(outer, true, |_| debug_assert!(false, "no outer writes"));
+        assert_eq!(ck.spec.deferred.len(), prefix);
+        assert!(
+            ck.spec
+                .deferred
+                .iter()
+                .all(|d| *d == Deferred::CallParam(Ty::I32, at))
+        );
+
+        // Rows predating both marks must reappear in their original slots.
+        let original = [
+            Deferred::RefParam(Ty::I32, None, at),
+            Deferred::Never(Ty::I32),
+            Deferred::BoundParam(Ty::I32, at, false),
+            Deferred::CallParam(Ty::I32, at),
+        ];
+        for entry in &original {
+            ck.defer(entry.clone());
+        }
+        let outer = ck.spec.open(true);
+        let inner = ck.spec.open(true);
+        assert!(ck.fulfill(prefix, Boundary::Statement).is_ok());
+        ck.spec.keep(inner, true);
+        assert_eq!(ck.spec.deferred.len(), prefix + 2);
+        ck.spec
+            .rollback(outer, true, |_| debug_assert!(false, "no outer writes"));
+        assert!(ck.spec.deferred[prefix..] == original);
+    });
+    work
 }

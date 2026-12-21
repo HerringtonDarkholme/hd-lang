@@ -223,3 +223,12 @@ mod proof_answer_tests {
         );
     }
 }
+
+#[test]
+fn deferred_statement_work_and_nested_undo_are_suffix_local() {
+    use hd_check::testing::deferred_suffix_work;
+    let small = deferred_suffix_work(100, 100, 20);
+    assert!(small > 0);
+    assert_eq!(small, deferred_suffix_work(1_000, 100, 20));
+    assert_eq!(small * 10, deferred_suffix_work(1_000, 1_000, 20));
+}

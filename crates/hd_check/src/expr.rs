@@ -2,6 +2,7 @@
 //! interpolation, names, operators, fields, indexing, collection and data
 //! literals, `if`, loops, closures, `?`, ranges and providers.
 
+use crate::body::Deferred;
 use hd_types::AdtId;
 use std::fmt::Write as _;
 
@@ -722,9 +723,7 @@ impl Ck<'_, '_> {
                     let write = self.interpolation_internal("room_signed", &args, void, n)?;
                     self.b.mark_piece(write, OutputPiece::Scalar);
                     let unsigned = self.unsigned_form("room_unsigned")?;
-                    self.spec
-                        .open_integer_writes_mut()
-                        .push((ty, write, Some(unsigned)));
+                    self.defer(Deferred::IntegerWrite(ty, write, Some(unsigned)));
                 }
                 InterpolationPiece::Char(value) => {
                     self.interpolation_internal("room_char", &[at, offset, value], void, n)?;
@@ -1021,7 +1020,7 @@ impl Ck<'_, '_> {
         // picks the lowering: it is measured and written as `i64` through
         // the sized helpers, and where the body settles an unsigned class
         // turns those instructions into their `u64` forms
-        // (`settle_open_integer_writes`). The class stays open: a later
+        // (`Deferred::IntegerWrite`). The class stays open: a later
         // constraint may still pick `usize` or `i32`.
         if matches!(
             self.infer.kind_of(self.pool(), ty),
@@ -1041,10 +1040,8 @@ impl Ck<'_, '_> {
             let width = self.interpolation_helper("signed_width", &[wide], n)?;
             self.b.mark_piece(width, OutputPiece::Width);
             let unsigned = self.unsigned_form("unsigned_width")?;
-            self.spec.open_integer_writes_mut().push((ty, wide, None));
-            self.spec
-                .open_integer_writes_mut()
-                .push((ty, width, Some(unsigned)));
+            self.defer(Deferred::IntegerWrite(ty, wide, None));
+            self.defer(Deferred::IntegerWrite(ty, width, Some(unsigned)));
             out.pieces
                 .push((InterpolationPiece::OpenInteger(wide, ty, width), width));
             return Ok(());

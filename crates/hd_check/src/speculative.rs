@@ -25,11 +25,11 @@ use std::ops::Deref;
 
 use hd_base::{DefId, HashMap, HashSet, LocalId, NodeIdx, Span};
 use hd_tir::ir::Ref;
+use hd_types::Ty;
 use hd_types::solver::ParamEnv;
-use hd_types::{RowId, Ty};
 
 use crate::body::{
-    FailedBoundKey, GuardView, LetMutKind, LocalSet, MatchGuard, NodeRefIdx, PendingGoal, RegionUse,
+    FailedBoundKey, GuardView, LetMutKind, LocalSet, MatchGuard, NodeRefIdx, RegionUse,
 };
 
 /// The inverse of a change to a column.
@@ -227,6 +227,33 @@ impl<'a, T: Clone> Logged<'a, Vec<T>, VecUndo<T>> {
             self.note(|v| VecUndo::Replace(v.clone()));
         }
         self.v.retain(f);
+    }
+
+    /// Stable extraction from a suffix. In a trial only this suffix
+    /// can change. Log the original slots in reverse pop order.
+    pub(crate) fn extract_into(
+        &mut self,
+        start: usize,
+        batch: &mut Vec<T>,
+        take: impl Fn(&T) -> bool,
+    ) {
+        if start >= self.v.len() {
+            return;
+        }
+        if !self.logging() {
+            batch.extend(self.v.extract_if(start.., |item| take(item)));
+            return;
+        }
+        let Some(first) = self.v[start..].iter().position(&take) else {
+            return;
+        };
+        for (index, item) in self.split_off(start + first).into_iter().enumerate() {
+            if index == 0 || take(&item) {
+                batch.push(item);
+            } else {
+                self.push(item);
+            }
+        }
     }
 
     /// Removes and returns the elements from `at` on.
@@ -501,18 +528,15 @@ macro_rules! speculative {
 speculative! {
     vec {
         comparison_tys / comparison_tys_mut: (Ty, Ty),
-        open_integer_writes / open_integer_writes_mut: (Ty, Ref, Option<DefId>),
-        open_coercions / open_coercions_mut: (Ref, Ty, Ty),
         strict_rets / strict_rets_mut: Ty,
         opaque_rets / opaque_rets_mut: (Ty, Ty, Ty),
         recursive_returns / recursive_returns_mut: Ty,
         changed_locals / changed_locals_mut: LocalId,
         mut_params / mut_params_mut: (LocalId, NodeIdx),
         mut_bindings / mut_bindings_mut: (LocalId, NodeIdx, Option<LetMutKind>),
-        pending / pending_mut: PendingGoal,
+        deferred / deferred_mut: crate::body::Deferred,
         region_uses / region_uses_mut: RegionUse,
         marker_uses / marker_uses_mut: (RegionUse, String),
-        never_args / never_args_mut: Ty,
         bound / bound_mut: (LocalId, usize),
         lit_nodes / lit_nodes_mut: (Ref, NodeIdx, bool),
         overflow_lits / overflow_lits_mut: Ref,
@@ -527,12 +551,7 @@ speculative! {
         user_locals / user_locals_mut: (LocalId, NodeIdx),
         absorbed / absorbed_mut: Span,
         pre_args / pre_args_mut: (NodeRefIdx, Ref, Ty),
-        open_params / open_params_mut: (Ty, NodeRefIdx, bool),
-        ref_params / ref_params_mut: (Ty, Option<Ty>, NodeRefIdx),
-        call_params / call_params_mut: (Ty, NodeRefIdx),
-        assoc_self / assoc_self_mut: (Ty, NodeRefIdx),
         structure_calls / structure_calls_mut: (DefId, Ty),
-        row_waits / row_waits_mut: (crate::results::RowEdge, RowId),
     }
     locals {
         using_locals / using_locals_mut,

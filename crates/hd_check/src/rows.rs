@@ -2,6 +2,7 @@
 //! available-keys stack, closure rows, row subsumption, and the least
 //! solution of a callee's row parameters.
 
+use crate::body::Deferred;
 use hd_base::SliceSort as _;
 use hd_diag::Code;
 use hd_resolve::{FnSig, HeadKind, Src};
@@ -1426,7 +1427,7 @@ impl Ck<'_, '_> {
                         minus,
                         at: n.index(),
                     };
-                    self.spec.row_waits_mut().push((edge, row));
+                    self.defer(Deferred::Row(edge, row));
                     return;
                 }
                 RowFrame::Closure { .. } | RowFrame::Profile { .. } => break,
@@ -1471,18 +1472,7 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// The written row's calls of open rows at the body's end, with their
-    /// types resolved.
-    pub(crate) fn row_waits(&mut self) -> Vec<(RowEdge, RowId)> {
-        self.spec
-            .row_waits_mut()
-            .take()
-            .into_iter()
-            .map(|(e, r)| (self.zonk_edge(e), r))
-            .collect()
-    }
-
-    fn zonk_edge(&mut self, mut e: RowEdge) -> RowEdge {
+    pub(crate) fn zonk_edge(&mut self, mut e: RowEdge) -> RowEdge {
         for (_, a) in &mut e.args {
             for t in a.iter_mut() {
                 *t = self.zonk(*t);
