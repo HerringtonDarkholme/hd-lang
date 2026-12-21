@@ -192,10 +192,11 @@ pub mod opt {
     pub use crate::opt::minmax::run as loop_minmax;
     pub use crate::opt::rotate::run as rotate_guard;
     pub use crate::opt::{
-        Arity, Live, OPERAND_REACH, Rule, Settled, basic_blocks, blocks, blocks_with, buried_drops,
-        coalesce, copy_sources, drops, exits, final_blocks_with, fold, forward, forward_with, ifs,
-        inline_counts, live_after, live_once, live_rules, locals, locals_with_work, loop_bases,
-        schedule, schedule_with, shapes, static_counts, static_values, zero_edges, zero_releases,
+        Arity, Live, OPERAND_REACH, Rule, Settled, ZeroEdges, basic_blocks, blocks, blocks_with,
+        buried_drops, coalesce, copy_sources, drops, exits, final_blocks_with, fold, forward,
+        forward_with, ifs, inline_counts, live_after, live_once, live_rules, locals,
+        locals_with_work, loop_bases, schedule, schedule_with, shapes, static_counts,
+        static_values, zero_edges, zero_releases,
     };
     pub mod bounds {
         pub use crate::opt::bounds::{rewrite, run};

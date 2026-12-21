@@ -30,43 +30,7 @@ use wasm_encoder::{BlockType, MemArg, ValType};
 
 use super::{Func, I, Ins, Remap};
 
-/// Each block's `end`, each instruction's nesting depth, which `if`s
-/// have an `else`, and the count of `loop`s before each instruction.
-pub(super) struct Structure {
-    pub(super) end: Vec<usize>,
-    pub(super) depth: Vec<usize>,
-    pub(super) has_else: Vec<bool>,
-    pub(super) loops: Vec<usize>,
-}
-
-impl Structure {
-    pub(super) fn new(body: &[Ins], visit: &mut impl FnMut()) -> Option<Self> {
-        let mut out = Self {
-            end: vec![usize::MAX; body.len()],
-            depth: vec![0; body.len()],
-            has_else: vec![false; body.len()],
-            loops: vec![0; body.len() + 1],
-        };
-        let mut stack = Vec::new();
-        for (at, ins) in body.iter().enumerate() {
-            visit();
-            out.depth[at] = stack.len();
-            out.loops[at + 1] = out.loops[at] + usize::from(matches!(ins, Ins::Op(I::Loop(_))));
-            if matches!(ins, Ins::Op(I::Block(_) | I::Loop(_) | I::If(_))) {
-                stack.push(at);
-            } else if matches!(ins, Ins::Op(I::End)) {
-                out.end[stack.pop()?] = at;
-            } else if matches!(ins, Ins::Op(I::Else)) {
-                let &start = stack.last()?;
-                if !matches!(body[start], Ins::Op(I::If(_))) {
-                    return None;
-                }
-                out.has_else[start] = true;
-            }
-        }
-        stack.is_empty().then_some(out)
-    }
-}
+use super::Structure;
 
 /// What precedes a removed check's `local.get len`: the instruction that
 /// pushed the index.
@@ -206,7 +170,7 @@ fn header(body: &[Ins], s: &Structure, at: usize, visit: &mut impl FnMut()) -> O
     let depth = loop {
         visit();
         match op(body, branch)? {
-            I::BrIf(depth) => break depth as usize,
+            I::BrIf(d) => break d,
             I::Block(Empty) => {}
             I::Block(_)
             | I::Br(_)
@@ -264,18 +228,14 @@ fn header(body: &[Ins], s: &Structure, at: usize, visit: &mut impl FnMut()) -> O
         ),
         _ => return None,
     };
-    // Resolve the failing label by its nesting depth, ignoring
-    // scopes already closed before this branch. A loop backedge or
-    // an exit from the loop leaves the entire remaining body guarded.
-    let level = s.depth[branch].checked_sub(depth + 1)?;
-    let until = if level <= s.depth[at] {
+    // A loop backedge or outer exit guards the entire remaining body.
+    let target = s.of[branch] as usize;
+    let until = if target <= at {
         s.end[at]
-    } else {
-        let target = (at + 1..branch).rev().find(|&i| {
-            visit();
-            s.depth[i] == level && matches!(op(body, i), Some(I::Block(Empty))) && s.end[i] > branch
-        })?;
+    } else if matches!(op(body, target), Some(I::Block(Empty))) {
         s.end[target]
+    } else {
+        return None;
     };
     Some(Header {
         current,
@@ -478,7 +438,7 @@ fn plan(f: &Func, s: &Structure, loop_at: usize, visit: &mut impl FnMut()) -> Op
     if !matches!(op(body, start), Some(I::Block(Empty)))
         || !matches!(op(body, loop_at), Some(I::Loop(Empty)))
         || loop_end.checked_add(1)? != s.end[start]
-        || s.loops[loop_end] != s.loops[loop_at + 1]
+        || s.nested[loop_at]
     {
         return None;
     }
@@ -570,7 +530,7 @@ fn plan(f: &Func, s: &Structure, loop_at: usize, visit: &mut impl FnMut()) -> Op
         if let Some(I::LocalGet(flag)) = op(body, at)
             && matches!(op(body, at + 1), Some(I::I32Eqz))
             && matches!(op(body, at + 2), Some(I::If(Empty)))
-            && !s.has_else[at + 2]
+            && s.otherwise(at + 2).is_none()
             && !writes.contains(&flag)
             && matches!(op(body, s.end[at + 2] - 1), Some(I::Unreachable))
         {
@@ -587,7 +547,7 @@ fn plan(f: &Func, s: &Structure, loop_at: usize, visit: &mut impl FnMut()) -> Op
             continue;
         }
         if let Some((len, test)) = Len::at(body, at, &writes, quiet)
-            && !s.has_else[test]
+            && s.otherwise(test).is_none()
             && let Some(Some(index)) = walk.stack.last().copied()
             && index.a >= 0
             && index.b >= 0

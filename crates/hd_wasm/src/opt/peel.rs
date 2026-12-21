@@ -19,9 +19,8 @@
 //! expression walk is bounded by `OPERAND_REACH`. No retry or nesting
 //! multiplier. O(instructions + branch targets + locals) time and space.
 use super::{
-    Arity, Func, I, Ins, Remap, ZeroEdges,
-    bounds::{Structure, writes_memory},
-    operand_start, zero_edges,
+    Arity, Func, I, Ins, Remap, Structure, ZeroEdges, bounds::writes_memory, indexed_edges,
+    operand_start,
 };
 use crate::module::{HEAP, Val};
 use hd_base::HashSet;
@@ -50,10 +49,7 @@ fn plan(
 ) -> Option<Peel> {
     let b = &f.body;
     let end = s.end[start];
-    if end <= start + 1
-        || s.loops[end] != s.loops[start] + 1
-        || !matches!(b[end - 1], Ins::Op(I::Br(0)))
-    {
+    if end <= start + 1 || s.nested[start] || !matches!(b[end - 1], Ins::Op(I::Br(0))) {
         return None;
     }
     let depth = s.depth[start] + 1;
@@ -188,10 +184,8 @@ pub(super) fn remaining(
     if !f.body.iter().any(|i| matches!(i, Ins::Op(I::Loop(Empty)))) {
         return false;
     }
-    let Some(s) = Structure::new(&f.body, visit) else {
-        return false;
-    };
-    let Some(edges) = zero_edges(&f.body, &f.labels) else {
+    let s = Structure::scan(&f.body, Some(&f.labels), visit);
+    let Some(edges) = indexed_edges(&f.body, &s) else {
         return false;
     };
     // Equivalent to following each exit's forward chain separately,

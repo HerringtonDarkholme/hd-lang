@@ -56,7 +56,7 @@
 use hd_base::{HashMap, HashSet, SliceSort as _};
 use wasm_encoder::{BlockType::Empty, MemArg};
 
-use super::bounds::Structure;
+use super::Structure;
 use super::{Func, I, Ins, Remap};
 use crate::module::HEAP;
 use crate::op::simd;
@@ -192,7 +192,7 @@ pub fn rewrite(f: &mut Func, visit: &mut impl FnMut()) -> bool {
     for at in 0..f.body.len() {
         visit();
         if matches!(f.body[at], Ins::Op(I::Loop(Empty)))
-            && s.loops[s.end[at]] == s.loops[at + 1]
+            && !s.nested[at]
             && let Some(p) = plan(f, &s, at, &reads, visit)
         {
             plans.push(p);
@@ -374,7 +374,7 @@ fn plan(
                 let label = u32::try_from(k as usize - blocks.len() - 1).unwrap_or(k);
                 w.exit(cond, stack.is_empty().then_some(label), at)?;
             }
-            I::If(Empty) if !s.has_else[at] => {
+            I::If(Empty) if s.otherwise(at).is_none() => {
                 let cond = stack.pop()?;
                 w.exit_body(f, at + 1, s.end[at], blocks.len())?;
                 w.exit(cond, None, at)?;

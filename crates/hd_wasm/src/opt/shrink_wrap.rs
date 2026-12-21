@@ -60,9 +60,10 @@ pub fn rewrite(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> bool {
     let Some(frame) = Frame::find(f, visit) else {
         return false;
     };
-    let Some(shape) = Shape::new(&f.body, visit) else {
+    let shape = Shape::scan(&f.body, Some(&f.labels), visit);
+    if !shape.valid {
         return false;
-    };
+    }
     let Some((s, e)) = region(f, arity, &frame, &shape, visit) else {
         return false;
     };
@@ -197,74 +198,14 @@ impl Frame {
     }
 }
 
-/// The constructs of a body. An arm is named by the instruction that
-/// opens it: a `block`, `loop` or `if`, or an `else`.
-struct Shape {
-    /// The arm each instruction stands in; a construct's own `else` and
-    /// `end` stand in the arm around it.
-    arm: Vec<u32>,
-    /// Per arm: the construct's opening instruction.
-    opener: Vec<u32>,
-    /// Per arm: the `else` or `end` that closes it.
-    close: Vec<u32>,
-    /// Per opening instruction: its construct's `end`.
-    end: Vec<u32>,
-    /// Per instruction: the constructs open around it.
-    depth: Vec<u32>,
-}
+use super::Structure as Shape;
 
 impl Shape {
-    fn new(body: &[Ins], visit: &mut impl FnMut()) -> Option<Self> {
-        let n = body.len();
-        let mut s = Self {
-            arm: vec![TOP; n],
-            opener: vec![TOP; n],
-            close: vec![TOP; n],
-            end: vec![TOP; n],
-            depth: vec![0; n],
-        };
-        // Open constructs: (opener, arm).
-        let mut open: Vec<(u32, u32)> = Vec::new();
-        for (k, ins) in body.iter().enumerate() {
-            visit();
-            let at = u32::try_from(k).ok()?;
-            let here = open.last().map_or(TOP, |&(_, a)| a);
-            match ins {
-                Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => {
-                    s.arm[k] = here;
-                    s.depth[k] = u32::try_from(open.len()).ok()?;
-                    s.opener[k] = at;
-                    open.push((at, at));
-                }
-                Ins::Op(I::Else) => {
-                    let (o, a) = open.pop()?;
-                    s.close[a as usize] = at;
-                    s.opener[k] = o;
-                    s.arm[k] = s.arm[o as usize];
-                    s.depth[k] = u32::try_from(open.len()).ok()?;
-                    open.push((o, at));
-                }
-                Ins::Op(I::End) => {
-                    let (o, a) = open.pop()?;
-                    s.close[a as usize] = at;
-                    s.end[o as usize] = at;
-                    s.arm[k] = s.arm[o as usize];
-                    s.depth[k] = u32::try_from(open.len()).ok()?;
-                }
-                _ => {
-                    s.arm[k] = here;
-                    s.depth[k] = u32::try_from(open.len()).ok()?;
-                }
-            }
-        }
-        open.is_empty().then_some(s)
-    }
-
     fn parent(&self, arm: u32) -> u32 {
         self.arm[self.opener[arm as usize] as usize]
     }
 
-    fn arm_depth(&self, arm: u32) -> u32 {
+    fn arm_depth(&self, arm: u32) -> usize {
         if arm == TOP {
             0
         } else {
@@ -297,7 +238,7 @@ impl Shape {
     /// The position after the item that starts at `at`.
     fn after(&self, body: &[Ins], at: usize) -> usize {
         if matches!(body[at], Ins::Op(I::Block(_) | I::Loop(_) | I::If(_))) {
-            self.end[at] as usize + 1
+            self.end[at] + 1
         } else {
             at + 1
         }
@@ -308,7 +249,7 @@ impl Shape {
         if arm == TOP {
             (0, n)
         } else {
-            (arm as usize + 1, self.close[arm as usize] as usize)
+            (arm as usize + 1, self.close(arm as usize))
         }
     }
 }
@@ -344,7 +285,7 @@ fn region(
         if matches!(body[o as usize], Ins::Op(I::Loop(_))) {
             arm = shape.arm[o as usize];
             s = o as usize;
-            e = shape.end[o as usize] as usize + 1;
+            e = shape.end[o as usize] + 1;
         }
         up = shape.arm[o as usize];
     }
@@ -394,7 +335,7 @@ fn region(
         }
         let o = shape.opener[arm as usize] as usize;
         s = o;
-        e = shape.end[o] as usize + 1;
+        e = shape.end[o] + 1;
         arm = shape.arm[o];
     }
 }
@@ -419,32 +360,21 @@ fn skipped(
         }
         up = shape.arm[o as usize];
     }
-    let mut open: Vec<usize> = Vec::new();
-    // Whether a branch to label `d` from here leaves to `e` or later.
-    let leaves = |open: &[usize], d: u32| {
-        let Some(k) = open.len().checked_sub(d as usize + 1) else {
-            return true;
-        };
-        !matches!(body[open[k]], Ins::Op(I::Loop(_))) && shape.end[open[k]] as usize >= e
+    let leaves = |name: u32| {
+        let o = name as usize;
+        name == TOP || (!matches!(body[o], Ins::Op(I::Loop(_))) && shape.end[o] >= e)
     };
     for (at, ins) in body.iter().enumerate().take(s).skip(frame.enter.end) {
         visit();
         let skips = match ins {
-            Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => {
-                open.push(at);
-                false
-            }
-            Ins::Op(I::End) => {
-                open.pop();
-                false
-            }
             Ins::Op(I::Return) => true,
-            Ins::Op(I::Br(d) | I::BrIf(d)) => leaves(&open, *d),
-            Ins::Op(I::BrTable(id, default)) => {
-                leaves(&open, *default)
-                    || f.label_list(*id).iter().any(|d| {
+            Ins::Op(I::Br(_) | I::BrIf(_)) => leaves(shape.of[at]),
+            Ins::Op(I::BrTable(..)) => {
+                let (list, d) = &shape.tables[shape.of[at] as usize];
+                leaves(*d)
+                    || list.iter().any(|&o| {
                         visit();
-                        leaves(&open, *d)
+                        leaves(o)
                     })
             }
             _ => false,

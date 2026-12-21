@@ -12,7 +12,7 @@
 //! zero: its zero is a write before the body's first instruction, so a local
 //! that only ever holds 0 reads as 0, and a branch on it folds.
 
-use super::{I, Ins, branch_frame};
+use super::{I, Ins, Structure};
 use crate::module::Func;
 use crate::module::{DataAddr, Word};
 use crate::origins::Remap;
@@ -58,55 +58,31 @@ pub fn run_with(
         end: f.body.len(),
         ..Frame::default()
     }];
-    let mut ids = vec![0; f.body.len()];
-    let mut stack = vec![0];
-    // Each local's writes, in walk order.
+    // Collect writes in the control walk. At End every branch targeting
+    // this construct has already been visited.
     let mut writes: Vec<Vec<usize>> = vec![Vec::new(); f.params.len() + f.locals.len()];
-    for (at, ins) in f.body.iter().enumerate() {
-        visit();
-        if let Ins::Op(I::LocalSet(l) | I::LocalTee(l)) = ins
-            && let Some(w) = writes.get_mut(*l as usize)
-        {
-            w.push(at);
+    let Some(ids) = Structure::frames(f, visit, |s, at, ids| match f.body[at] {
+        Ins::Op(I::Block(_) | I::If(_) | I::Loop(_)) => frames.push(Frame {
+            start: at,
+            is_loop: matches!(f.body[at], Ins::Op(I::Loop(_))),
+            plain: matches!(f.body[at], Ins::Op(I::Block(_))),
+            ..Frame::default()
+        }),
+        Ins::Op(I::End) => {
+            let frame = &mut frames[ids[at]];
+            frame.end = at;
+            frame.other = s.otherwise(frame.start);
+            frame.targeted = s.targeted[frame.start];
         }
-        if matches!(ins, Ins::Op(I::If(_) | I::Block(_) | I::Loop(_))) {
-            ids[at] = frames.len();
-            stack.push(frames.len());
-            frames.push(Frame {
-                start: at,
-                is_loop: matches!(ins, Ins::Op(I::Loop(_))),
-                plain: matches!(ins, Ins::Op(I::Block(_))),
-                ..Frame::default()
-            });
-        } else if matches!(ins, Ins::Op(I::Else)) {
-            let Some(&id) = stack.last() else {
-                return false;
-            };
-            ids[at] = id;
-            frames[id].other = Some(at);
-        } else if matches!(ins, Ins::Op(I::End)) && stack.len() > 1 {
-            let Some(id) = stack.pop() else { return false };
-            ids[at] = id;
-            frames[id].end = at;
-        } else if let Ins::Op(I::Br(depth) | I::BrIf(depth)) = ins {
-            let Some(id) = branch_frame(&stack, *depth) else {
-                return false;
-            };
-            frames[id].targeted = true;
-        } else if let Ins::Op(I::BrTable(table, default)) = ins {
-            for &depth in f.label_list(*table).iter().chain(std::iter::once(default)) {
-                visit();
-                let Some(id) = branch_frame(&stack, depth) else {
-                    return false;
-                };
-                frames[id].targeted = true;
+        Ins::Op(I::LocalSet(l) | I::LocalTee(l)) => {
+            if let Some(w) = writes.get_mut(l as usize) {
+                w.push(at);
             }
         }
-    }
-
-    if stack.len() != 1 {
+        _ => {}
+    }) else {
         return false;
-    }
+    };
     // Per local: its last write's literal, position, frame and the frame's
     // arm then: an `else` arm is not dominated by its `then` arm.
     let mut facts: Vec<Option<(Ins, usize, usize, u32)>> =

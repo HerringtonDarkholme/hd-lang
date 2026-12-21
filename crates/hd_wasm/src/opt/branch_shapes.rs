@@ -90,7 +90,8 @@ pub(super) fn value_arms(
 /// Cost: one test per site, one pass each way for the loop test when an
 /// `else` arm is a `br` and its `then` arm is not, and one rebuild:
 /// linear in the body.
-pub fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize, bool)]) -> bool {
+pub fn run(f: &mut Func, group: &super::Ifs) -> bool {
+    let sites = &group.items;
     // Each site's `else` arm and `then` arm, where one is a lone `br`
     // out of the `if`: its position and depth.
     let lone = |arm: std::ops::Range<usize>| match &f.body[arm.clone()] {
@@ -123,9 +124,10 @@ pub fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize, bool)]) -> bool 
     let stays = if candidates.iter().any(|c| c.5 && c.3.is_some()) {
         stays_in_loop(
             &f.body,
+            &group.names,
             candidates
                 .iter()
-                .filter_map(|c| c.5.then_some((c.0, c.3?.1))),
+                .filter_map(|c| c.5.then_some((c.0, c.3?.0))),
         )
     } else {
         Vec::new()
@@ -233,53 +235,16 @@ enum Fate {
 ///
 /// Cost: one pass over the body forward for its labels, one backward for
 /// each position's [`Fate`], each instruction once.
-fn stays_in_loop(body: &[Ins], sites: impl Iterator<Item = (usize, u32)>) -> Vec<bool> {
+fn stays_in_loop(
+    body: &[Ins],
+    s: &super::Structure,
+    sites: impl Iterator<Item = (usize, usize)>,
+) -> Vec<bool> {
     let n = body.len();
-    let mut depth_at = vec![None; n];
-    for (start, depth) in sites {
-        crate::work::control(1);
-        depth_at[start] = Some(depth);
-    }
-    // Each opener's `end`, each `else`'s `if`, each `end`'s opener, each
-    // branch's target opener (`None` for the function's label), and the
-    // innermost loop around each position (`usize::MAX` for none).
-    let mut end = vec![usize::MAX; n];
-    let mut opener = vec![usize::MAX; n];
-    let mut target = vec![None; n];
-    let mut inner = vec![usize::MAX; n];
-    let mut sites = Vec::new();
-    let mut open: Vec<usize> = Vec::new();
-    let mut loops: Vec<usize> = Vec::new();
-    for (at, ins) in body.iter().enumerate() {
-        crate::work::control(1);
-        inner[at] = loops.last().copied().unwrap_or(usize::MAX);
-        // Other instructions open, close and name no label.
-        if let Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) = ins {
-            if let Some(depth) = depth_at[at] {
-                // The `br`'s target, from inside the `if`'s own label.
-                let target = (open.len() + 1)
-                    .checked_sub(depth as usize + 1)
-                    .and_then(|k| open.get(k).copied());
-                sites.push((at, target));
-            }
-            open.push(at);
-            if matches!(ins, Ins::Op(I::Loop(_))) {
-                loops.push(at);
-            }
-        } else if let (Ins::Op(I::Else), Some(&start)) = (ins, open.last()) {
-            opener[at] = start;
-        } else if let Ins::Op(I::End) = ins
-            && let Some(start) = open.pop()
-        {
-            end[start] = at;
-            opener[at] = start;
-            if loops.last() == Some(&start) {
-                loops.pop();
-            }
-        } else if let Ins::Op(I::Br(d)) = ins {
-            target[at] = open.len().checked_sub(*d as usize + 1).map(|k| open[k]);
-        }
-    }
+    let end = &s.end;
+    let opener = &s.opener;
+    let inner = &s.inner;
+    let target = |i: usize| (s.of[i] != super::chains::FUNC).then_some(s.of[i] as usize);
     // Every move below goes forward, so one backward pass settles each
     // position from those after it. A branch to a label around the
     // innermost loop leaves it; openers are positions, so an outer one
@@ -295,26 +260,30 @@ fn stays_in_loop(body: &[Ins], sites: impl Iterator<Item = (usize, u32)>) -> Vec
         fate[at] = match body[at] {
             Ins::Op(I::Loop(_) | I::BrTable(..)) => Fate::Unknown,
             Ins::Op(I::Return | I::Unreachable) => Fate::Leaves,
-            Ins::Op(I::End) if opener[at] != usize::MAX && opener[at] == inner[at] => Fate::Leaves,
+            Ins::Op(I::End) if opener[at] != super::chains::FUNC && opener[at] == inner[at] => {
+                Fate::Leaves
+            }
             // The `then` arm falls past its `else` to the `if`'s `end`.
-            Ins::Op(I::Else) => match end.get(opener[at]) {
+            Ins::Op(I::Else) => match end.get(opener[at] as usize) {
                 Some(&e) => next(e),
                 None => Fate::Unknown,
             },
-            Ins::Op(I::Br(_)) => match target[at] {
-                Some(t) if t == inner[at] => Fate::Back,
-                Some(t) if inner[at] != usize::MAX && t > inner[at] => next(end[t]),
+            Ins::Op(I::Br(_)) => match target(at) {
+                Some(t) if t == inner[at] as usize => Fate::Back,
+                Some(t) if inner[at] != super::chains::FUNC && t > inner[at] as usize => {
+                    next(end[t])
+                }
                 _ => Fate::Leaves,
             },
             _ => fate[at + 1],
         };
     }
     let mut stays = vec![false; n];
-    for (at, target) in sites {
+    for (at, branch) in sites {
         crate::work::control(1);
-        if let Some(t) = target
-            && inner[at] != usize::MAX
-            && t > inner[at]
+        if let Some(t) = target(branch)
+            && inner[at] != super::chains::FUNC
+            && t > inner[at] as usize
             && !matches!(body[t], Ins::Op(I::Loop(_)))
         {
             stays[at] = fate[end[t] + 1] == Fate::Back;
