@@ -37,10 +37,19 @@ assert(TypeId::of::[i32]() == TypeId::of::[i32]())
 ## `Annotate`
 
 ```hd
-@annotate(.Data, .Enum)
 pub struct Annotate:
     pub kinds: List[Target]
 ```
+
+The fact that limits a fact type's values to targets of the listed kinds.
+
+**Fact type.**
+
+```hd
+@annotate(.Data, .Enum)
+```
+
+A value of this type is a fact: it annotates structs and enums, written as a decorator on the target. Its values are not checked against the target's type.
 
 <a id="Annotate.kinds"></a>
 ### `Annotate.kinds`
@@ -420,21 +429,35 @@ The key of the first member that `matches` accepts, or `.None`.
 ## `FillsDefaults`
 
 ```hd
-@annotate(.Impl)
 pub struct FillsDefaults
 ```
 
 A source implementation's fact: `build` fills each member that declares a default from that default.
 
+**Fact type.**
+
+```hd
+@annotate(.Impl)
+```
+
+A value of this type is a fact: it annotates `impl` blocks, written as a decorator on the target. Its values are not checked against the target's type.
+
 <a id="Skips"></a>
 ## `Skips`
 
 ```hd
-@annotate(.Impl)
 pub struct Skips[F]
 ```
 
 A walker's, describer's, or source's fact: a member that carries a fact of type `F` is omitted.
+
+**Fact type.**
+
+```hd
+@annotate(.Impl)
+```
+
+A value of this type is a fact: it annotates `impl` blocks, written as a decorator on the target. Its values are not checked against the target's type.
 
 <a id="Location"></a>
 ## `Location`
@@ -668,7 +691,8 @@ The protocol that builds a value: it chooses a variant and supplies each member.
 pub type Field[HdS, HdF] = *FieldRecord[HdS, HdF]
 ```
 
-A member's handle: a reference to its [`FieldRecord`], which holds its [`Member`] information plus the calls a template needs.
+A handle to one member of a type. Use `field.get(value)` to borrow
+that member from `value`. The [`FieldRecord`] holds its [`Member`] information.
 
 <a id="Variant"></a>
 ## `Variant`

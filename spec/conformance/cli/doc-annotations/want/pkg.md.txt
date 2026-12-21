@@ -19,6 +19,31 @@ pub path: string
 
 The path it answers.
 
+<a id="Label"></a>
+## `Label`
+
+```hd
+pub struct Label[F]:
+    pub text: string
+```
+
+A function's label in the menu.
+
+**Fact type.**
+
+<pre><code class="language-hd">@<a href="https://herringtondarkholme.github.io/hd-lang/std/meta/fn.annotate.html">annotate</a>::[F](.Fn)</code></pre>
+
+A value of this type is a fact: it annotates functions, written as a decorator on the target. `F` is inferred as the target's type.
+
+<a id="Label.text"></a>
+### `Label.text`
+
+```hd
+pub text: string
+```
+
+The text shown.
+
 <a id="Failure"></a>
 ## `Failure`
 
