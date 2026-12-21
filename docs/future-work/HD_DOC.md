@@ -326,7 +326,7 @@ Changing density must preserve the current query, section structure, target and 
 
 **Copy.** Provide a keyboard-accessible copy action on example blocks. Copy exactly the code on screen: the omitted lines only while Show all code shows them, with no separate "copy with imports" action (owner, 2026-12-20). Preserve code indentation and exclude UI text. The button's tooltip names it. On success its icon becomes a check mark and a "Copied" label shows beside it for 1.5 seconds; a failure shows "Copy failed" (owner, 2026-12-21).
 
-**Run in REPL.** Use the existing browser REPL. Pass the complete source, including imports and supporting declarations, and a compatible compiler version when known. Eligibility depends on the target, dependencies and required host capabilities. Expose the action only when the example can run in that REPL. A successful native compilation alone is insufficient. Keep code readable and copyable when execution is unavailable.
+**Run in REPL.** Each Run starts a fresh session in the inline browser REPL. Send the complete example as one input, including hidden lines, imports and supporting declarations. Prepend only missing `std.testing` imports for `assert` and `assert_equal` calls. Use the compiler’s reordered input when it hoists declarations. Top-level bang calls run directly, without a wrapper or extra indentation. Pass a compatible compiler version when known. Eligibility depends on the target, dependencies and required host capabilities. Expose the action only when the example can run in that REPL. A successful native compilation alone is insufficient. Keep code readable and copyable when execution is unavailable.
 
 Do not embed an editor, reset button, live diagnostics or automatic output panel in API pages.
 

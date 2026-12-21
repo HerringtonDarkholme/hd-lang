@@ -1,0 +1,45 @@
+# @dump: diagnostics tir
+# One wrong argument through each call form (#3272) reports the same
+# argument mismatch: a direct call, an associated function, an inherent
+# method, a trait method on a trait value, an operator and a function
+# value.
+use std.ops.Add
+
+fn area(width: i32, height: i32 = 2) -> i32:
+    width * height
+
+struct Point:
+    x: i32
+
+impl Point:
+    fn at(x: i32) -> Point:
+        Point { x }
+
+    fn moved(self, by: i32) -> Point:
+        Point { x: self.x + by }
+
+trait Shape:
+    fn size(&self, scale: i32) -> i32
+    fn make() -> Self
+
+impl Shape for Point:
+    fn size(&self, scale: i32) -> i32:
+        self.x * scale
+    fn make() -> Point:
+        Point { x: 0 }
+
+impl Add for Point:
+    type Out = Point
+    fn add(self, other: Point) -> Point:
+        Point { x: self.x + other.x }
+
+fn wrong_arguments(s: &dyn Shape, f: fn(i32) -> i32) -> void:
+    area("wide")
+    p := Point.at(true)
+    p.moved("far")
+    Point.moved(p, 1)
+    s.size("big")
+    q := Point.make()
+    q.make()
+    r := q + 1
+    f("one")

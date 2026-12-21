@@ -1,0 +1,76 @@
+# @dump: diagnostics tir
+# Every call form (#3272): a direct call with a default and named
+# arguments, a generic call inferred from its expected type and with
+# written type arguments, an associated function, inherent methods by
+# value and through `&mut`, trait methods through a bound, a trait value
+# and a qualified path, an operator, a function value, a closure, a local
+# function and a bound `F < Fn`.
+use std.ops.{Add, Fn}
+
+fn area(width: i32, height: i32 = 2) -> i32:
+    width * height
+
+fn direct() -> i32:
+    area(3) + area(height=4, width=5)
+
+fn pick[T](a: T, b: T) -> T:
+    a
+
+fn generic() -> i64:
+    let x: i64 = pick(1, 2)
+    y := pick::[i64](3, 4)
+    x + y
+
+struct Point:
+    x: i32
+    y: i32
+
+impl Point:
+    fn origin() -> Point:
+        Point { x: 0, y: 0 }
+
+    fn moved(self, by: i32 = 1) -> Point:
+        Point { x: self.x + by, y: self.y }
+
+    fn shift(&mut self, by: i32):
+        self.x += by
+
+fn inherent() -> i32:
+    let mut p = Point.origin()
+    p.shift(2)
+    q := p.moved()
+    q.x
+
+trait Shape:
+    fn size(&self) -> i32
+
+impl Shape for Point:
+    fn size(&self) -> i32:
+        self.x * self.y
+
+fn through_bound[S < Shape](s: &S) -> i32:
+    s.size()
+
+fn through_dyn(s: &dyn Shape) -> i32:
+    s.size()
+
+fn trait_calls() -> i32:
+    p := Point { x: 2, y: 3 }
+    through_bound(&p) + through_dyn(&p) + Shape::size(&p)
+
+impl Add for Point:
+    type Out = Point
+    fn add(self, other: Point) -> Point:
+        Point { x: self.x + other.x, y: self.y + other.y }
+
+fn operator() -> Point:
+    Point.origin() + Point { x: 1, y: 1 }
+
+fn values(f: fn(i32) -> i32) -> i32:
+    g := fn(v: i32): v + 1
+    fn twice(v: i32) -> i32:
+        v * 2
+    f(1) + g(2) + twice(3)
+
+fn closure_bound[F < Fn(i32) -> i32](f: F) -> i32:
+    f(4)
