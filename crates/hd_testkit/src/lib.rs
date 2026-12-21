@@ -535,3 +535,18 @@ hd = "bench/programs/fixed/main.hd"
         Ok(())
     }
 }
+
+/// One-based source line and expected code from a conformance marker.
+#[must_use]
+pub fn fixture_marker<'a>(text: &'a str, prefix: &str) -> Option<(usize, &'a str)> {
+    // cost: one scan of a selected fixture with a fixed marker prefix.
+    text.lines().enumerate().find_map(|(index, line)| {
+        let (_, suffix) = line.rsplit_once(prefix)?;
+        let code = suffix.trim_end_matches([' ', '\t']);
+        (!code.is_empty()
+            && code
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+        .then_some((index + 1, code))
+    })
+}
