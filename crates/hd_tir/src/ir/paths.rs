@@ -109,9 +109,19 @@ impl Paths {
         id
     }
 
-    #[cfg(test)]
     pub(crate) fn covers(&self, prefix: PathId, id: PathId) -> bool {
         self.truncate(id, self.depth(prefix)) == prefix
+    }
+
+    /// The first step after a strict prefix. Copy updates use it to
+    /// exclude fields that the update replaces.
+    pub(crate) fn after(&self, prefix: PathId, id: PathId) -> Option<Proj> {
+        let node_id = self.truncate(id, self.depth(prefix) + 1);
+        if node_id == PathId::ROOT {
+            return None;
+        }
+        let node = self.node(node_id);
+        (node.parent == prefix).then_some(node.step)
     }
 
     pub(crate) fn may_alias_storage(&self, mut a: PathId, mut b: PathId) -> bool {
@@ -261,6 +271,10 @@ mod tests {
                     !matches!((i, j), (1, 2) | (2, 1) | (6, 7) | (7, 6))
                 );
                 assert_eq!(table.covers(ids[i], ids[j]), b.starts_with(a));
+                assert_eq!(
+                    table.after(ids[i], ids[j]),
+                    b.strip_prefix(a).and_then(|p| p.first().copied())
+                );
             }
         }
     }
