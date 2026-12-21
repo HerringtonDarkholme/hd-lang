@@ -1,17 +1,30 @@
-## Iterators: lazy sequences you transform with `map`, `filter` and friends.
+## Transform lazy sequences with iterators.
 ##
-## An iterator produces items one at a time with [`Iterator.next`], and returns `.None`
-## when it is done. Get one from a collection with `iter()` (borrowing the
-## items) or `into_iter()` (taking them), or from a range such as `(0..10)`.
-## The adapter methods (`map`, `filter`, `take`, `zip`, `enumerate`, `chain`)
-## return a new iterator and do no work until something consumes it. Consuming
-## methods (`collect`, `sum`, `count`, `fold`, `find`, `any`, `all`) run the
-## chain. A `for` loop consumes an iterator too. Iterators are one-pass: once
-## consumed, they are empty. To implement your own, write `next` for a type and
-## every method here comes with it.
+## # Getting an iterator
 ##
-## Most code needs `map`, `filter` and `collect`, and `sum` or `count` at the
-## end. Use `rev` on iterators that can run backwards.
+## - Call `iter()` on a collection to borrow its items or `into_iter()` to take them.
+## - Start with a range such as `(0..10)`.
+##
+## # Building and running a chain
+##
+## Adapters return a new iterator. They do no work until something consumes
+## it. A common chain uses `map` and `filter`, then `collect`, `sum` or `count`.
+##
+## | Goal | Methods |
+## |---|---|
+## | Transform, select or limit items | `map`, `filter`, `take` |
+## | Pair, number or concatenate items | `zip`, `enumerate`, `chain` |
+## | Run a reversible iterator backwards | `rev` |
+## | Consume items to build a result | `collect`, `sum`, `count`, `fold` |
+## | Consume items to search or test a condition | `find`, `any`, `all` |
+##
+## A `for` loop also consumes an iterator. Iterators make one pass.
+## Once exhausted, they are empty.
+##
+## # Implementing an iterator
+##
+## Implement [`Iterator.next`] for your type. Return one item at a time
+## and `.None` when finished. The other iterator methods come with it.
 ##
 ## # Examples
 ##

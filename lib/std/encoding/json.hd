@@ -1,17 +1,25 @@
 ## Read and write JSON text.
 ##
-## Use `std.encoding.json` to turn JSON from a file, a network message or a
-## config into your own types, and your types back into JSON. Mark a struct
-## with `@derive(Serialize, Deserialize)`, then call `decode::[T](text)` and
-## `encode(value)`; lists, maps, numbers, strings and options work as they are.
-## A missing field, a wrong type or malformed text comes back as a [`JsonError`]
-## that says where. When you do not know the shape in advance, use [`parse`] to
-## get a [`Json`] value you can look into with `get`, [`Json.at`] and [`Json.pointer`]. For
-## JSON from a file or socket, call [`decode`] on the text read with
-## `std.fs.read_text`, or read a stream of values with [`decode_stream`].
+## # Decoding into a type
 ##
-## Most programs need only [`decode`] to read JSON into a type and [`encode`] to
-## write it. Use [`parse`] and [`Json`] when the shape is not known in advance.
+## Use [`decode`] and [`encode`] when you know the shape of a configuration
+## file or network message.
+##
+## - Mark a struct with `@derive(Serialize, Deserialize)`. Lists, maps,
+##   numbers, strings and options work as they are.
+## - Call `decode::[T](text)` to read a value of type `T`. A [`JsonError`]
+##   locates malformed text, a missing field or a value of the wrong type.
+## - Call `encode(value)` to write JSON text.
+##
+## # Exploring unknown data
+##
+## Call [`parse`] to get a [`Json`] value. Inspect it with `get`, [`Json.at`]
+## or [`Json.pointer`].
+##
+## # Files and streams
+##
+## For a file, pass the text from `std.fs.read_text` to [`decode`].
+## Use [`decode_stream`] to read a sequence of values from a file or socket.
 ##
 ## # Examples
 ##

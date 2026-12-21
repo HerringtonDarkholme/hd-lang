@@ -1,19 +1,26 @@
 # Module `std.path`
 
-Work with file system paths as values: join, split, compare and tidy them
-without touching the disk.
+Join, split, compare and tidy file system paths without touching the disk.
 
-Use `std.path` when a program builds a path from pieces, picks out the file
-name or extension, or turns an absolute path into a relative one. A [`Path`]
-is plain text with these operations on it, so none of them check that the
-file exists. To read, write or list the file itself, pass the [`Path`] to
-`std.fs`. The operations follow the rules of the system the program runs on:
-`/` on Linux and macOS, `\` and drive letters on Windows. To handle one
-system's paths on any machine, use `std.path.posix` or `std.path.windows`.
+## Working with path components
 
-Most programs build a path with [`Path.join`] and take it apart with
-[`Path.parent`], [`Path.file_name`] and [`Path.extension`]. Use `std.path.posix`
-or `std.path.windows` to handle the other system's paths.
+A [`Path`] holds plain text. You can turn an absolute path into a relative
+one or work with individual pieces.
+
+- Build a path with [`Path.join`].
+- Get the containing directory with [`Path.parent`].
+- Extract the file name or extension with [`Path.file_name`] or [`Path.extension`].
+
+These operations do not check whether a file exists. Pass the [`Path`]
+to `std.fs` to read, write or list files.
+
+## Choosing path rules
+
+By default, operations follow the system running the program. Linux
+and macOS use `/`. Windows uses `\` and drive letters.
+
+Use `std.path.posix` or `std.path.windows` to apply one system's rules
+on any machine.
 
 ## Examples
 

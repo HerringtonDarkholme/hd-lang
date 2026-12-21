@@ -37,7 +37,7 @@ For a body or an edge case, read the std source
 | [`std.compress.huffman_internal`](compress.huffman_internal.md) | Code helpers that DEFLATE's encoder and decoder share. |
 | [`std.compress.inflate`](compress.inflate.md) | The DEFLATE decoder (RFC 1951) behind `std.compress`. |
 | [`std.console`](console.md) | Print text, read from standard input, and test programs that do both. |
-| [`std.contract`](contract.md) | Contracts: state what a function needs and what it promises, checked while it runs. |
+| [`std.contract`](contract.md) | State what a function needs and what it promises with runtime checks. |
 | [`std.convert`](convert.md) | Converting one type to another: [`From`] for conversions that always work, [`TryFrom`] for those that can fail. |
 | [`std.core`](core.md) | The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name. |
 | [`std.crypto`](crypto.md) | Cryptography: hashes, HMAC, AES, authenticated encryption and secure random bytes. |
@@ -58,7 +58,7 @@ For a body or an edge case, read the std source
 | [`std.encoding.inline_keys`](encoding.inline_keys.md) |  |
 | [`std.encoding.json`](encoding.json.md) | Read and write JSON text. |
 | [`std.encoding.serde`](encoding.serde.md) | Serialization that does not depend on a format: the traits, the field attributes and the enum styles. |
-| [`std.error`](error.md) | The error trait, the chain of causes behind an error, and a report to print. |
+| [`std.error`](error.md) | Define errors, inspect their causes and prepare a report to print. |
 | [`std.float_text_internal`](float_text_internal.md) | Float text and float reading, private to std: `Display` for `f64` and `f32`, `to_fixed`, `to_precision`, and the rounding of `f64.parse`. |
 | [`std.format`](format.md) | Turning values into text: [`Display`] for people, [`Debug`] for programmers. |
 | [`std.fs`](fs.md) | Read and write files and directories. |
@@ -67,14 +67,14 @@ For a body or an edge case, read the std source
 | [`std.host`](host.md) | The host around the program: environment variables, system facts, directories and signals. |
 | [`std.http`](http.md) | Send HTTP requests, handle HTTP requests, and test both without a network. |
 | [`std.io`](io.md) | Read and write bytes: the traits every stream shares, and tools to buffer and copy them. |
-| [`std.iter`](iter.md) | Iterators: lazy sequences you transform with `map`, `filter` and friends. |
+| [`std.iter`](iter.md) | Transform lazy sequences with iterators. |
 | [`std.mem`](mem.md) | Moving values in and out of places: [`replace`], [`swap`] and [`take`]. |
 | [`std.meta`](meta.md) | What the compiler knows about code: markers, runtime type identity, call sites and annotation machinery. |
 | [`std.net`](net.md) | Open TCP and UDP sockets and look up host names. |
-| [`std.num`](num.md) | Numbers: arithmetic that states what happens on overflow, bit operations, and floating-point math. |
+| [`std.num`](num.md) | Work with integer overflow, bit operations and floating-point math. |
 | [`std.ops`](ops.md) | Operators, indexing, ranges, defaults and cleanup guards: the traits behind the language's syntax. |
 | [`std.option`](option.md) | Methods for optional values: a `T?` that holds `.Some(value)` or `.None`. |
-| [`std.path`](path.md) | Work with file system paths as values: join, split, compare and tidy them without touching the disk. |
+| [`std.path`](path.md) | Join, split, compare and tidy file system paths without touching the disk. |
 | [`std.path.posix`](path.posix.md) | Paths written in the POSIX style, on any machine. |
 | [`std.path.windows`](path.windows.md) | Paths written in the Windows style, on any machine. |
 | [`std.path_parts_internal`](path_parts_internal.md) | The component cursor that the path APIs share. |
@@ -83,13 +83,13 @@ For a body or an edge case, read the std source
 | [`std.prelude`](prelude.md) | The prelude: the names every module has without a `use`. |
 | [`std.prelude.testing`](prelude.testing.md) | The prelude names of test code, such as `it`, `assert` and `assert_equal`. |
 | [`std.process`](process.md) | Start other programs and wait for them, and the exit status a program returns. |
-| [`std.random`](random.md) | Random numbers: a seeded generator for simulations and tests, and random bytes from the system. |
+| [`std.random`](random.md) | Generate repeatable random numbers for simulations and tests or draw random bytes from the system. |
 | [`std.regex`](regex.md) | Regular expressions that match in linear time. |
 | [`std.regex.unicode`](regex.unicode.md) | The Unicode property and case-folding tables behind `\p{...}` classes and `(?i)` matching in `std.regex`. |
 | [`std.remote`](remote.md) | Call remote objects over a transport or run work in another program instance. |
 | [`std.result`](result.md) | Methods for `Result[T, E]`: a success value, or an error. |
 | [`std.simd`](simd.md) | SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together. |
-| [`std.sync`](sync.md) | Sharing data between threads: [`Arc`], atomics, locks, condition variables and one-time cells. |
+| [`std.sync`](sync.md) | Share data between threads with [`Arc`], atomics, locks, condition variables and one-time cells. |
 | [`std.task`](task.md) | Run waits together, with deadlines, retries and channels. |
 | [`std.testing`](testing.md) | Write assertions, table tests, property tests and snapshots. |
 | [`std.testing.arbitrary`](testing.arbitrary.md) | The fact that a derived `Arbitrary` reads. |
@@ -99,4 +99,4 @@ For a body or an edge case, read the std source
 | [`std.time`](time.md) | Measure elapsed time, read the clock and work with calendar dates. |
 | [`std.url`](url.md) | Parse, build and compare URLs, and percent-encode text for them. |
 | [`std.url_internal`](url_internal.md) | The URI and form implementation that `std.url` and `std.http` share. |
-| [`std.validate`](validate.md) | Validation of a value after it is decoded or built: ranges, lengths, formats and your own checks. |
+| [`std.validate`](validate.md) | Check ranges, lengths, formats and custom rules after building or decoding a value. |
