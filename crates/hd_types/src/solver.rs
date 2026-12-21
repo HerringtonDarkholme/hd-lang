@@ -274,6 +274,19 @@ pub struct ParamEnv {
     merges: usize,
 }
 
+/// Two environments are equal when they hold the same clauses and have
+/// elaborated the same projections; the keys, the walk memo and the
+/// counters are derived from those, and a truncation renews them.
+impl PartialEq for ParamEnv {
+    fn eq(&self, other: &Self) -> bool {
+        self.clause_self == other.clause_self
+            && self.clause_trait == other.clause_trait
+            && self.clause_args == other.clause_args
+            && self.clause_bindings == other.clause_bindings
+            && self.elaborated == other.elaborated
+    }
+}
+
 impl ParamEnv {
     /// The number of truncations that dropped clauses so far: a reader's
     /// index of the clauses is valid while it is unchanged, and covers a
@@ -1326,7 +1339,7 @@ fn env_link(m: &mut HashMap<EnvLink, EnvKey>, parent: EnvKey, env: &ParamEnv, i:
 /// rule decides it (`data.struct.contains`): rustc's `params_in_repr` and
 /// `representability`, decided for each declaration a value can hold, not
 /// for each instance.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct InlineDecl {
     /// Whether a value holds a value of each parameter inline, by index:
     /// `struct Box[T]: v: T` holds its `T`, `List[T]` does not.

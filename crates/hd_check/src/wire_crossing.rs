@@ -23,6 +23,7 @@ use crate::body::Ck;
 
 /// A literal whose captures [`Ck::wire_lift`] lifted: the tuple local that
 /// now holds them, and their types.
+#[derive(Clone, PartialEq)]
 pub(crate) struct WireLift {
     held: LocalId,
     tys: Vec<Ty>,

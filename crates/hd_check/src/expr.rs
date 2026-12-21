@@ -207,7 +207,7 @@ impl Ck<'_, '_> {
             && self.pool().has_poison(self.infer.resolve(self.pool(), w))
             && !matches!(n.kind(), SyntaxKind::Block)
         {
-            self.absorbed.push(span);
+            self.note_absorbed(span);
         }
         let outer_initializer = self.initializer_origin;
         if n.kind() == SyntaxKind::ParenExpr
@@ -5257,7 +5257,7 @@ impl Ck<'_, '_> {
                 if let Some(caps) = self.local_capture_header(n.index()) {
                     g.caps = Some(caps);
                 }
-                self.local_generics.insert(l, g);
+                self.set_local_generic(l, g);
             }
             self.subs.push(OpenSub {
                 mark,
@@ -5298,7 +5298,7 @@ impl Ck<'_, '_> {
             self.rets.pop();
             self.suspends.pop();
             if let Some(l) = self.subs.pop().and_then(|s| s.writes) {
-                self.closure_writes.insert(n.index(), l);
+                self.note_closure_write(n.index(), l);
             }
             // An inferred result is known only now.
             let deps = if deps == hd_types::FnDeps::NONE {
@@ -5367,6 +5367,9 @@ impl Ck<'_, '_> {
                     roots.extend(wrow.map(|row| pool.intern_ty(&TyData::Row(row))));
                     roots.extend(self.closure_caps(r).into_iter().map(|l| self.b.local_ty(l)));
                     let seed = self.recursive_row_seeds(&rows, &roots, source_base);
+                    // The rollback undoes the discovery's growth; its
+                    // solution goes on in the final traversal.
+                    self.local_rows = Some(crate::local_rows::LocalRows::Discover(discovery));
                     self.rollback(cp);
                     let rows = self.restore_row_seeds(seed, bank);
                     let rows: HashMap<_, _> =

@@ -1524,7 +1524,7 @@ impl Ck<'_, '_> {
                     this.expect_ty(gt, Ty::BOOL, ge, "guard", ExpectPosition::General);
                     let g = this.b.close_block(gb, Some(gr), Ty::BOOL, second.index());
                     this.end_guard_twins(&twins, g);
-                    this.match_guards.push(crate::body::MatchGuard {
+                    this.note_match_guard(crate::body::MatchGuard {
                         matched: sr,
                         start,
                         end: g.0,
@@ -1593,6 +1593,9 @@ impl Ck<'_, '_> {
             })
             .collect();
         let mut lits = HashMap::default();
+        // The decision's own registers, as the enclosing one left them:
+        // they hold while this tree is built.
+        let outer = (self.decision_start, self.decision_views, self.decision_root);
         self.decision_start = self.b.body().len();
         self.decision_views = rows.iter().any(|r| !r.twins.is_empty());
         // `ref.move.pattern`: a whole binding reads the local's place the
@@ -1603,7 +1606,9 @@ impl Ck<'_, '_> {
             Ref(NONE)
         };
         let root = self.column((v, t));
-        self.tree(rows, vec![root], m, &mut lits)
+        let built = self.tree(rows, vec![root], m, &mut lits);
+        (self.decision_start, self.decision_views, self.decision_root) = outer;
+        built
     }
 
     /// `ref.move.pattern`: a row that binds the whole matched value, of a
@@ -2020,10 +2025,9 @@ impl Ck<'_, '_> {
     fn end_guard_twins(&mut self, twins: &[Twin], g: Ref) {
         self.scopes.pop();
         for t in twins {
-            let body = self.b.body_mut();
-            let read = body.local_flags[t.view.idx()] & local_flags::READ;
-            body.local_flags[t.bind.idx()] |= read;
-            self.guard_bindings.push(crate::body::GuardView {
+            let read = self.b.body().local_flags[t.view.idx()] & local_flags::READ;
+            self.add_flags(t.bind, read);
+            self.note_guard_binding(crate::body::GuardView {
                 twin: t.view,
                 read: t.read.as_ref(),
                 end: g.0,

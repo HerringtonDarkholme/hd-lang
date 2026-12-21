@@ -8,7 +8,7 @@
 
 /// A non-empty stack of frames: `base`, then `inner` from outermost to
 /// innermost. A frame's depth is its place from the base, which is 0.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Frames<T> {
     base: T,
     inner: Vec<T>,

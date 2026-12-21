@@ -335,7 +335,7 @@ impl MethodIndex {
 /// each name a clause's trait declares, the first such clause, and the
 /// later ones for a name two or more declare; how many of the type's
 /// clauses are indexed, and at which environment epoch.
-#[derive(Default)]
+#[derive(Default, Clone, PartialEq)]
 pub(crate) struct BoundMethods {
     epoch: u64,
     scanned: usize,
@@ -1557,7 +1557,7 @@ impl Ck<'_, '_> {
                     }
                     // A call of a crossing parameter is its one use
                     // (`fn.crossing.parameter.uses`).
-                    self.crossing_uses.insert(callee.index());
+                    self.note_crossing_use(callee.index());
                     let (f, ft) = self.read_local(l, d, callee);
                     return self.call_value(f, ft, args, n, bang);
                 }
@@ -2444,7 +2444,7 @@ impl Ck<'_, '_> {
             if only_mut {
                 self.fn_mut_callee(f, n);
             }
-            self.fn_bounds.insert(ft, bound);
+            self.note_fn_bound(ft, bound);
             ft = bound;
         }
         // A literal callee takes its class's default type
@@ -2991,10 +2991,10 @@ impl Ck<'_, '_> {
             self.crossing_literals.push((e.index(), c.marker));
         }
         if forwarded {
-            self.crossing_uses.insert(e.index());
+            self.note_crossing_use(e.index());
         } else if !trailing && e.kind() != SyntaxKind::ClosureExpr {
             // One report: the read below is this argument's.
-            self.crossing_uses.insert(e.index());
+            self.note_crossing_use(e.index());
             self.err(
                 Code::CrossingClosureNotLiteral,
                 e,
@@ -5674,13 +5674,13 @@ impl Ck<'_, '_> {
             .env
             .contains(bare, DefId::NONE, hd_types::TyList::EMPTY)
         {
-            self.read_poison_name = true;
+            self.note_poison_read();
             return (false, None);
         }
         // An implementation of `t` that failed to resolve or to parse may
         // have declared it; that error is the answer.
         if self.has_poisoned_impl(t) {
-            self.read_poison_name = true;
+            self.note_poison_read();
             return (false, None);
         }
         let snap = self.infer.snapshot();
@@ -7927,7 +7927,7 @@ impl Ck<'_, '_> {
         // A binding in error (a header's unknown binding name) is poison:
         // its poison types come from that error, as a poisoned name's do.
         if self.pool().has_poison(x) {
-            self.read_poison_name = true;
+            self.note_poison_read();
         }
         // The whole failed chain is poison, from the projection it starts
         // at outward, so no frame builds a type around the poison.
@@ -7959,7 +7959,7 @@ impl Ck<'_, '_> {
     /// projection the cycle or the chain starts at, at the statement
     /// being checked.
     fn projection_error(&mut self, head: Ty, cycle: bool) {
-        self.read_poison_name = true;
+        self.note_poison_read();
         if !self.norm_reported.insert(head) {
             return;
         }

@@ -71,7 +71,7 @@ struct Omits {
 /// a member of its recursive group (`crates/hd_tir/DESIGN.md` "M3: inferred
 /// rows"): the callee, the call's type arguments by owner, and the keys of
 /// the `$.with` blocks around the call, which the caller need not supply.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct RowEdge {
     pub callee: DefId,
     pub args: Vec<(DefId, Vec<Ty>)>,
@@ -1690,7 +1690,7 @@ impl Ck<'_, '_> {
             .cycles
             .read(at, self.cx.src.span(node).lo as usize);
         if matches!(unfinished, crate::result_cycles::Read::Poison) {
-            self.read_poison_name = true;
+            self.note_poison_read();
             true
         } else {
             false

@@ -105,7 +105,7 @@ pub struct Member {
 }
 
 /// Ephemeral observations requested by tooling, never cached with checked bodies.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SourceFacts {
     /// A completion's receiver: the expression before the `.` whose
     /// [`Self::members`] the checker records when it types it.
