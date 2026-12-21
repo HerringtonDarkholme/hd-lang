@@ -454,6 +454,7 @@ try {
         join(root, "src"),
         { recursive: true },
       );
+      // cost: render this package once, independent of the number of assertions.
       execFileSync(hd!, [...args, "doc", "--out", "site"], { cwd: root, timeout: 120000 });
       await page.route("**/std/pkg.html", (route) =>
         route.fulfill({ path: join(root, "site/pkg.html") }),
