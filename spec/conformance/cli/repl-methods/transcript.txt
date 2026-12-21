@@ -1,0 +1,23 @@
+hd> use std.net.{ScriptedStream, TcpStream}
+hd> struct Counter:
+...     n: i32
+...
+hd> impl Counter:
+...     fn value(&self) -> i32: self.n
+...     fn bump(&mut self) -> void:
+...         self.n = self.n + 1
+...
+hd> impl Display for Counter:
+...     fn to_string(&self) -> string: "count ${self.n}"
+...
+hd> let (stream, mut counter) = (ScriptedStream::new([]), Counter { n: +1 })
+hd> stream.written()
+[] : List[u8]
+hd> stream.set_nodelay(true).unwrap()
+hd> stream.nodelay()
+true : bool
+hd> counter.value()
+1 : i32
+hd> counter.bump()
+hd> counter.to_string()
+"count 2" : string
