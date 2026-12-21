@@ -1,0 +1,12 @@
+# The top bar shows the package's version as a dependent would pin it, its
+# repository, and the links its hd.toml configures. HEAD is one commit past
+# the package's tag tools/shop/v1.2.0 (v9.0.0 is another package's), so the
+# version is a pseudo-version; after `hd release` it is the tag's.
+run: hd doc --out site
+exit: 0
+same-text: tools/shop/site/pkg.html want/pseudo.html.txt
+run: hd release 1.3.0
+exit: 0
+run: hd doc --out tagged
+exit: 0
+same-text: tools/shop/tagged/pkg.html want/tagged.html.txt

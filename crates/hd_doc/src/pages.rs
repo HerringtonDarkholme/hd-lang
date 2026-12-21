@@ -19,9 +19,8 @@ pub(crate) struct Shell<'a> {
     pub path: &'a str,
     /// The page's outline, under **On this page**; empty for none.
     pub outline: &'a str,
-    /// `--site-nav`: the site's navigation for the top bar
-    /// (`cli.doc.site-nav`).
-    pub site_nav: Option<&'a str>,
+    /// What the top bar shows (`cli.doc.top-bar`).
+    pub bar: &'a crate::Bar<'a>,
 }
 
 /// The heading a kind of item is listed under, in sidebar order.
@@ -62,6 +61,7 @@ fn link(href: &str, label: &str) -> String {
 /// per page. The stack holds at most one entry per ancestor. Each page
 /// contains its complete local navigation, even with scripting off.
 pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
+    use std::fmt::Write as _;
     let root = "../".repeat(shell.path.matches('/').count());
     let package = escape(shell.package);
     let mut side = String::new();
@@ -212,11 +212,32 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
     } else {
         view!("detail", reading = reading, outline = shell.outline)
     };
-    let nav = if shell.site_nav.is_some() {
+    let bar = shell.bar;
+    let nav = if bar.site_nav.is_some() {
         String::new()
     } else {
-        view!("nav", root = root)
+        let mut links = String::new();
+        for (name, url) in bar.links {
+            let _ = write!(links, "<a href=\"{}\">{}</a>", escape(url), escape(name));
+        }
+        view!("nav", root = root, links = links)
     };
+    let mut tools = String::new();
+    if let Some(version) = bar.version {
+        let _ = write!(tools, "<span class=\"version\">v{}</span>", escape(version));
+    }
+    if let Some(url) = bar.repository {
+        let (label, icon) = if url.starts_with("https://github.com/") {
+            ("GitHub", view!("github"))
+        } else {
+            ("Repository", view!("repository"))
+        };
+        let _ = write!(
+            tools,
+            "<a href=\"{}\" aria-label=\"{label}\" title=\"{label}\">{icon}</a>",
+            escape(url)
+        );
+    }
     view!(
         "page",
         root = root,
@@ -224,7 +245,8 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
         package = package,
         side = side,
         nav = nav,
-        site = shell.site_nav.unwrap_or(""),
+        site = bar.site_nav.unwrap_or(""),
+        tools = tools,
         up = up,
         content = content
     )

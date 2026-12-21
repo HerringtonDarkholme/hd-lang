@@ -1,0 +1,13 @@
+[package]
+name = "shop"
+repository = "https://github.com/acme/shop"
+
+[[doc.link]]
+name = "Guide"
+url = "guide.html"
+
+[[doc.link]]
+url = "https://shop.example"
+
+[doc]
+logo = "logo.png"

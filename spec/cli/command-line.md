@@ -1317,6 +1317,11 @@ hd doc --private     # the private items and members too
 11. r[cli.doc.item-page.anchor] A link to an item or to one of its members goes to the item's page, and a member's anchor is on that page. The module page keeps each item's anchor on its row of the index, and it sends a visit to `#NAME` or `#NAME.member` on to the item's page.
 12. r[cli.doc.site-nav] `--site-nav FILE` starts the top bar of every HTML page with the HTML in FILE, as written. Nothing else changes, so a website that publishes `hd doc --std --site-nav FILE --out DIR` serves the pages `hd doc --std` writes, with its own links.
 13. r[cli.doc.site-nav.std] With `--std`, `--site-nav` needs `--out DIR`: the [cached](#r-cli.doc.std.cache) pages have no site links. `hd doc NAME` writes no page and takes no `--site-nav`.
+14. r[cli.doc.top-bar] The top bar of every HTML page shows the package's name, a link to its documentation's entry page, its [links](#r-cli.doc.top-bar.links), its [version](#r-cli.doc.top-bar.version), and a link to its [repository](#r-cli.doc.top-bar.repository). It names no other site. `--site-nav` replaces only the links.
+15. r[cli.doc.top-bar.version] The version is the one a dependent would require for the package's commit: its greatest [version tag](../lang/10-modules.md#r-module.version.tag) on HEAD, else HEAD's [pseudo-version](../lang/10-modules.md#r-module.version.pseudo). A package outside a git work tree, or before its first commit, shows none.
+16. r[cli.doc.top-bar.repository] The repository link is `https://` and the repository part of [`[package] repository`](#r-cli.manifest.repository). On `github.com`, a package in a subdirectory links to that directory, as `https://github.com/acme/tools/tree/HEAD/lint`. A package without the key shows none.
+17. r[cli.doc.top-bar.links] The links are the [`[[doc.link]]`](#r-cli.manifest.doc-link) tables, in file order.
+18. r[cli.doc.top-bar.std] The pages of `hd doc --std` show the toolchain's version and link to std's source in the toolchain's repository.
 
 | Files | Hold |
 | --- | --- |
@@ -2651,7 +2656,8 @@ version = "1.0.0"   # error: unknown-manifest-key, since a tag is the version
 
 | Table | Keys with a meaning |
 | --- | --- |
-| `[package]` | `name`, `hd` |
+| `[package]` | `name`, `hd`, `repository` |
+| `[[doc.link]]` | `name`, `url` |
 | `[source]` | `root` |
 | `[host]` | package-relative host trait paths mapped to provider files |
 | `[[executable]]` | `name`, `module` |
@@ -2667,8 +2673,10 @@ version = "1.0.0"   # error: unknown-manifest-key, since a tag is the version
 5. r[cli.manifest.invalid.unlisted] For the unlisted package, the diagnostic's file is the workspace manifest, and its line is that of the manifest's `members` key, or of its `[workspace]` header when it has no `members`.
 6. r[cli.manifest.invalid.syntax] A TOML syntax error in `hd.toml` is also an `invalid-manifest` error, at the line and column where the syntax error starts.
 7. r[cli.manifest.toolchain-keys] `[package] hd` is the minimum toolchain version of [`module.toolchain.minimum`](../lang/10-modules.md#r-module.toolchain.minimum), and `[toolchain] pin` is the exact version of [`module.toolchain.pin`](../lang/10-modules.md#r-module.toolchain.pin). Each is a version string.
-8. r[cli.tooling.package-schema] The complete `hd.toml` schema belongs to package tooling. [Dependencies](#dependencies) defines the `hd.sum` format and the commands that fetch, add, and upgrade dependencies.
-9. r[cli.tooling.package-later] Compatibility checks at release and upgrade, vendoring, and local-path patches are package tooling that this chapter does not define.
+8. r[cli.manifest.repository] `[package] repository` is the package's own [host path](../lang/10-modules.md#host-paths), as `github.com/acme/tools/lint`, which the documentation's [top bar](#r-cli.doc.top-bar) links to. A value that is no host path is an `invalid-manifest` error.
+9. r[cli.manifest.doc-link] Each `[[doc.link]]` table adds a link to the documentation's [top bar](#r-cli.doc.top-bar), in file order: `name` is its text and `url` its address. A table without a string `name`, or whose `url` does not start with `https://` or `http://`, is an `invalid-manifest` error.
+10. r[cli.tooling.package-schema] The complete `hd.toml` schema belongs to package tooling. [Dependencies](#dependencies) defines the `hd.sum` format and the commands that fetch, add, and upgrade dependencies.
+11. r[cli.tooling.package-later] Compatibility checks at release and upgrade, vendoring, and local-path patches are package tooling that this chapter does not define.
 
 See also: [Package Manifest](../lang/10-modules.md#package-manifest),
 [Workspaces](../lang/10-modules.md#workspaces),
