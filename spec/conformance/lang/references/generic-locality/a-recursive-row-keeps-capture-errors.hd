@@ -1,4 +1,4 @@
-# test: retrying an inferred row retains the final body's capture diagnostic
+# test: a recursive local function's inferred row keeps its capture diagnostic
 # Spec 13 Static Bounds: ref.generic.static.capture.
 
 fn outer[T](value: T) -> void $ Console:

@@ -4179,7 +4179,7 @@ lang/references/generic-locality/a-fn-value-inside-a-scoped-closure-still-needs-
 lang/references/generic-locality/a-function-parameter-meets-a-static-bound.hd	50752	0
 lang/references/generic-locality/a-generic-call-lends-a-reference-argument.hd	411521	0
 lang/references/generic-locality/a-lifetime-bounded-field-holds-a-closure-capturing-a-local-reference.hd	58533	1
-lang/references/generic-locality/a-recursive-row-recheck-keeps-capture-errors.hd	44506	1
+lang/references/generic-locality/a-recursive-row-keeps-capture-errors.hd	44506	1
 lang/references/generic-locality/a-store-into-a-field-of-an-index-mut-element-runs-with-its-source.hd	752889	1
 lang/references/generic-locality/a-store-into-a-field-of-an-index-mut-element-stores-into-the-receiver.hd	65758	0
 lang/references/generic-locality/a-store-through-a-returned-mutable-reference-stores-into-the-receiver.hd	65378	0

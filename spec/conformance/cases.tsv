@@ -6975,7 +6975,7 @@ lang/types/generics/generic-representation/a-recursive-function-value-row-stops-
 lang/requirements/requirement-rows/omitted-requirement-clauses/a-recursive-local-row-keeps-later-capture-type-context.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.row.omitted.inferred-private
 lang/requirements/requirement-rows/omitted-requirement-clauses/a-recursive-closure-row-keeps-its-expected-key-type.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.row.omitted.closure-row
 lang/expressions/primary-expressions/provisional-recursive-row-errors-do-not-hide-untyped-collections.hd	type	reject	lang/05-expressions.md#r-expr.collection.empty.error
-lang/references/generic-locality/a-recursive-row-recheck-keeps-capture-errors.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.capture
+lang/references/generic-locality/a-recursive-row-keeps-capture-errors.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.capture
 lang/types/generics/type-argument-defaults/a-recursive-row-keeps-an-unsolved-body-key-diagnostic.hd	type	reject	lang/04-type-system.md#r-types.generic.default.unsolved
 lang/requirements/requirement-rows/omitted-requirement-clauses/a-recursive-row-keeps-later-call-argument-context.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.row.omitted.cycle
 lang/requirements/cancellation/join-rejects-its-thirty-second-child.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.combinator.join-arity
