@@ -16,6 +16,7 @@ std/text/after_digits#0
 std/collections.list/impl[T] List[T].len#0 [std.encoding.json.ObjectEntry]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, usize]
 std/encoding.serde/init.init#0
+std/encoding.json/TextLayout.line_break#0 [std.encoding.json.CompactLayout]
 std/console/println#0 [std.encoding.json.Json]
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/rt.alloc/free_class#0
@@ -201,7 +202,6 @@ std/encoding.json/escape_bits#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/encoding.json/line_break#0 [std.encoding.json.CompactLayout]
 std/rt.alloc/allocation_pages#0
-std/encoding.json/impl TextLayout for CompactLayout.line_break#0
 std/collections.list/impl[T] List[T].iter#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/float_number#0
 std/num/impl f64 #3.is_finite#0

@@ -1,8 +1,8 @@
 //! #3334: a derived record with one field whose hand-written `Serialize`
 //! keeps the default `regular() == false` writes through the checking JSON
-//! writer. That writer checks each call as `JsonWriter` does and streams
-//! tagged variants, so it costs a fixed amount over the trusted writer: no
-//! re-walk through `to_json`, no tree and no `Json` renderer.
+//! writer. That writer is the one `to_json` checks each call with, and it
+//! streams tagged variants, so it costs a fixed amount over the trusted
+//! writer: no re-walk through `to_json`, no tree and no `Json` renderer.
 //! Before, the two programs below differed by 78.6 KB of release Wasm.
 
 use hd_driver::{EngineTarget, Goal, Packages, build_packages};

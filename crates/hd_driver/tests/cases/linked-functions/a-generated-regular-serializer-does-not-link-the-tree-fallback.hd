@@ -1,7 +1,7 @@
 # @dump: functions
 # @build: release
 # A derived regular serializer selects the trusted writer, so a concrete
-# `json.encode` instance links no checking writer, `JsonWriter`,
+# `json.encode` instance links no checking writer, `JsonTree`,
 # `enum_tagging` or `Skip` fact search (#921, #3334).
 use std.encoding.json.{encode, encode_pretty}
 use std.encoding.Serialize
