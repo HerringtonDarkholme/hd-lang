@@ -1,8 +1,5 @@
 # Resolution And Interfaces
 
-"Implementation differs" notes mark where the code does less than this
-design.
-
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 ### 4.7 Discovery, Module Identity And Units
@@ -94,12 +91,13 @@ The strongly connected groups of the dependency edges, one Tarjan walk over
 the units, become the units, each named after its first module in path
 order, in path order. An illegal loop is just a unit with an error: its
 modules resolve together and their bodies still check, with no recovery
-step. `closure(U)` is found on demand by a walk over the unit edges, never
-kept per unit; the whole-run scopes (a REPL input's, `hd check FILE`'s,
+step. `closure(U)` is a lazy fold over the unit edges, each unit's reach
+computed once as a shared persistent set
+([crates/hd_sched/DESIGN.md §6.1](../hd_sched/DESIGN.md#61-tasks)); the whole-run scopes (a REPL input's, `hd check FILE`'s,
 the std modules a program reaches) are one mask each.
 
-`tests:` blocks make no edges: they and doc tests are checked in a
-**test overlay** after the units they use
+`tests:` blocks make no edges: they and doc tests are checked by the
+module's test-role `ModulePrep` after the units they use
 (`crates/hd_tir/DESIGN.md` §4.13.9). A use of a test module from non-test
 code is an error and makes no edge, and no unit outside the test unit reads
 its interface. Integration test programs are their own roots. The package
@@ -243,8 +241,8 @@ interns `n` nodes, not each body again with each alias's parameter.
 Every other use substitutes by position. Parameter names stay
 recorded under the alias itself; the alias's lowering and its header
 check hold a `ShowAlias` scope, so their messages show the parameters by
-those names, and anywhere else one shows by position (`'alias#0`). An alias's parameters are written as that path in the
-blob; the encoding changed with `LAYOUT_VERSION` 38.
+those names, and anywhere else one shows by position (`'alias#0`). An
+alias's parameters are written as that path in the blob.
 
 **Row aliases and context types in interfaces.** A row alias is an alias
 item whose body is a row (`TyData::Row`). Every use in a header expands
@@ -259,8 +257,8 @@ entries. Diagnostics print the row as written plus the expanded keys,
 naming the missing one (`req.row.union.literal.diagnostics`,
 `req.row.alias.diagnostics.expanded`).
 
-**What the interface holds.** Public items, all impl heads, templates with
-their bodies, hidden items, and per parameter and field whether it has a
+**What the interface holds.** Public items, all impl heads, template
+heads (their bodies are read from source), hidden items, and per parameter and field whether it has a
 default. It holds no private item record except hidden ones. It holds no
 ordinary body, doc comment or fact value.
 
@@ -298,7 +296,7 @@ template's hash only when the module's text names `derive` or
 `Structure` and a name of the template's trait; it takes every tuple
 template's. The hidden-helper result rule is
 checked in the template module's body task (`Results::template_names`,
-`crates/hd_check/src/results.rs:140`), not in stage A. The row rule is
+`crates/hd_check/src/results.rs`), not in stage A. The row rule is
 not: a hidden helper's omitted row is inferred from its body, so the
 hash keeps such bodies. A header edit anywhere in a
 template's module, or a body edit of a private helper that omits its
@@ -315,9 +313,8 @@ an impl argument still contributes to `api_hash`.
 The blob also carries each private type declaration that a kept item's
 header reaches, at any depth (`interface_items`): a dependent's solver
 walks a public type's fields into it for `Copy` and the markers, as
-rustc's crate metadata keeps every ADT. Without it a public struct with a
-private field type read as a built-in: no marker, and always `Copy`.
-Such a declaration binds no name, since only `exports` do, and
+rustc's crate metadata keeps every ADT, so a public struct with a
+private field type is not read as a built-in. Such a declaration binds no name, since only `exports` do, and
 `HeaderCheck` leaves it to its module's check (`InterfaceCheck::checks`).
 Its fields are in `api_hash`, so a field change there rechecks dependents.
 
@@ -392,9 +389,12 @@ Every header rule runs in exactly one of three stages:
 
 #### 4.11.1 Layout
 
-The driver stores nine interface sections (`Run::unit_iface`): the
+The driver stores ten interface sections (`Run::unit_iface`): the
 items blob, stage-A diagnostics, anchors, private names, loop names,
-REPL module uses, the API hash, mentioned-unit hashes and documentation.
+REPL module uses, the API hash, mentioned-unit hashes, documentation,
+and the transitive section: the hash of what a unit reads without
+naming this one (`visible_hash`), then the units whose functions or
+bindings the interface names (`value_units`).
 The items blob holds entry-local string, path and type tables, an item
 index and variable-length item records, followed by exports.
 
@@ -444,14 +444,18 @@ pub struct ImplTable {                    // per unit, SoA
     pub n_params: Vec<u8>,
     pub head_self: Vec<Ty>,
     pub head_args: Vec<TyList>,
+    pub head_outlives: Vec<bool>,         // written head slots need positional outlives checks
+    pub self_head_params: Vec<bool>,      // every parameter occurs in the self head
     pub plan: Vec<Vec<PlanStep>>,         // the bound plan
     pub assoc: Vec<Vec<(DefId, Ty)>>,     // associated-type bindings
-    pub origin: Vec<ImplOrigin>,          // Written | Derived | Delegated | Error | NumericFamily | TupleTemplate
+    pub origin: Vec<ImplOrigin>,          // Written | Derived | Delegated | Error | NumericFamily | TupleTemplate | UnionTemplate
     pub rank: Vec<u64>,                   // content rank
     pub by_trait: BTreeMap<u32, (u32, u32)>,  // trait -> range of rows
     pub by_key: Vec<u32>,                 // head index: rows per trait sorted by head key
+    pub traits_by_key: HashMap<u64, Vec<DefId>>,  // inverse head index: each key's traits
+    pub names: OnceLock<NameIndex>,       // traits_by_key by method name, on first ask
 }
-pub enum HeadKey { Ctor(DefId), Prim(Prim), Tuple(u32), TupleAny, Fn, SuspendFn, Param, Any }   // fast reject
+pub enum HeadKey { Ctor(DefId), Prim(Prim), Tuple(u32), TupleAny, UnionAny, Fn, SuspendFn, Ref(u8), Param, Any }   // fast reject
 ```
 
 Rows are sorted by the trait's path hash, then the impl's, so candidate
@@ -504,16 +508,15 @@ reported as `trait-resolution-depth`.
 
 - Overlap is decided per trait from heads alone
   ([Overlap](../../spec/lang/09-traits.md#overlap)).
-- One `Coherence(trait)` task runs per trait with more than one impl in
-  the program's graph (root package, dependencies, std). Its input is that
-  trait's heads from the `heads` sections of every unit interface,
+- One `Coherence` task covers every trait with more than one impl in
+  the program's graph (root package, dependencies, std). A trait's input
+  is its heads from the `heads` sections of every unit interface,
   derived, generated and delegated heads and tuple templates included.
-  The task's key is the trait's stable path plus the sorted head hashes,
-  so it reruns only when a head of that trait changes. A head hash covers
-  the head and its content rank, since the rank picks the reported impl.
-  Built as one `Coherence` task that checks again only the traits whose
-  key changed, reading the others' findings from the package's
-  coherence rows (`Universe::trait_overlaps`, `Universe::coh_key`;
+  Its key is the trait's stable path plus the sorted head hashes, and a
+  head hash covers the head and its content rank, since the rank picks
+  the reported impl. The task checks again only the traits whose key
+  changed, and reads the others' findings from the package's coherence
+  rows (`Universe::trait_overlaps`, `Universe::coh_key`;
   [crates/hd_cache/DESIGN.md §5.3](../hd_cache/DESIGN.md#53-key-composition)).
 - **Candidate filtering.** `Universe::trait_overlaps` filters heads
   by their outer constructors before unification (`src/header.rs`).
