@@ -56,6 +56,45 @@ body.repl-open .repl-toggle {
   display: none;
 }
 
+/* The dock slides up from the bottom edge and back down, with the same
+   easing and layout-move duration as the doc page (crates/hd_doc/ui
+   motion.ts); the toggle fades out while it is open. */
+@media (prefers-reduced-motion: no-preference) {
+  body {
+    transition: padding-bottom 240ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .repl-panel,
+  .repl-toggle {
+    transition:
+      translate 240ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 240ms cubic-bezier(0.2, 0, 0, 1),
+      display 240ms allow-discrete;
+  }
+
+  .repl-panel[hidden] {
+    translate: 0 100%;
+    opacity: 0;
+  }
+
+  body.repl-open .repl-toggle {
+    translate: 0 8px;
+    opacity: 0;
+  }
+
+  @starting-style {
+    .repl-panel:not([hidden]) {
+      translate: 0 100%;
+      opacity: 0;
+    }
+
+    body:not(.repl-open) .repl-toggle {
+      translate: 0 8px;
+      opacity: 0;
+    }
+  }
+}
+
 .repl-header {
   display: flex;
   align-items: center;
