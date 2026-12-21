@@ -3999,7 +3999,6 @@ impl Module {
             }
             self.skip_quiet_inits();
         }
-        self.lower_counts();
         self.symbols.freeze();
         // The per-function work runs in segments between the
         // whole-program steps, and a release link reuses a function's
@@ -4062,6 +4061,8 @@ impl Module {
         memo.enter(self, &p, memo::Seg::Counts);
         memo.run(self, &p, memo::Seg::Counts);
         check.result()?;
+        // The segment lowered each function's counts.
+        self.counts_lowered = true;
         // A helper the folds above emptied leaves calls that do nothing.
         p.free = crate::opt::quiet_functions(&memo.quiet(self));
         memo.enter(self, &p, memo::Seg::Quiet);
