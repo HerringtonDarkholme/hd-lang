@@ -1553,13 +1553,10 @@ fn check_fn_body_as(
         ..infer
     };
     let result = fn_body_steps(cx, def, node, diags, hooks, infer, inferred);
-    crate::work::item_body(cx, def, node.index(), || {
-        let budget = cx.fuel;
-        match &result {
-            Ok((_, _, facts)) => budget - facts.fuel_left.unwrap_or(budget),
-            Err(e) if is_out_of_fuel(e) => budget,
-            Err(_) => 0,
-        }
+    crate::work::item_body(cx, def, node.index(), || match &result {
+        Ok((_, _, facts)) => cx.fuel - facts.fuel_left.unwrap_or(cx.fuel),
+        Err(e) if is_out_of_fuel(e) => cx.fuel,
+        Err(_) => 0,
     });
     match result {
         Err(e) if is_out_of_fuel(&e) => {
@@ -1925,12 +1922,13 @@ impl Ck<'_, '_> {
 
     pub(crate) fn show_pair(&self, want: Ty, got: Ty) -> (String, String) {
         let pool = self.pool();
-        let shown = (self.show(want), self.show(got));
-        let resolved = (
-            self.infer.resolve(pool, want),
-            self.infer.resolve(pool, got),
-        );
-        show_pair(&self.cx.names, pool, shown, resolved)
+        let r = |t| self.infer.resolve(pool, t);
+        show_pair(
+            &self.cx.names,
+            pool,
+            (self.show(want), self.show(got)),
+            (r(want), r(got)),
+        )
     }
 
     /// The current body's indexed root, or a definition-site query shared

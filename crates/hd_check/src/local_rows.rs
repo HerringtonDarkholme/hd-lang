@@ -316,13 +316,7 @@ impl LocalRows {
             |i, _| {
                 errors.insert(nodes[i].at);
             },
-            || {
-                if fuel.charge(1) {
-                    Ok(())
-                } else {
-                    crate::body::out_of_fuel()
-                }
-            },
+            || fuel.charge(1),
         )?;
         let rows = (nodes.iter().zip(rows))
             .filter(|(node, _)| !matches!(node.source, Some((Origin::Callee(_), _))))
@@ -344,11 +338,11 @@ impl LocalRows {
 /// target's row. A row parameter `node_of` maps is that node's row,
 /// joined by an identity edge when it appears. A key an edge adds (a
 /// seed's own keys are the body's) nested past the instantiation depth
-/// limit is not added: `deep` gets the node and edge.
+/// limit is not added: `deep` gets the node and edge. `charge` pays for
+/// each delta an edge carries, false when the fuel is spent.
 /// A semi-naive worklist, as a dataflow solver keeps one (rustc's
 /// `rustc_mir_dataflow`, LLVM's SCCP): only a node's new facts cross its
-/// edges. Cost O((nodes + edges) * K) for K distinct facts, one `charge`
-/// per delta an edge carries.
+/// edges. Cost O((nodes + edges) * K) for K distinct facts.
 pub(crate) fn least_rows<T: Copy + Eq + std::hash::Hash>(
     pool: hd_types::Types<'_>,
     nodes: usize,
@@ -357,7 +351,7 @@ pub(crate) fn least_rows<T: Copy + Eq + std::hash::Hash>(
     node_of: &dyn Fn(RowParamRef) -> Option<usize>,
     mut apply: impl FnMut(T, RowData) -> RowData,
     mut deep: impl FnMut(usize, Option<T>),
-    mut charge: impl FnMut() -> StageResult<()>,
+    mut charge: impl FnMut() -> bool,
 ) -> StageResult<Vec<RowData>> {
     let mut rows = vec![RowData::default(); nodes];
     let mut seen: Vec<HashSet<Fact>> = vec![HashSet::default(); nodes];
@@ -396,7 +390,9 @@ pub(crate) fn least_rows<T: Copy + Eq + std::hash::Hash>(
         rows[i].keys.extend_from_slice(&new.keys);
         rows[i].params.extend_from_slice(&new.params);
         for &(target, t) in &readers[i] {
-            charge()?;
+            if !charge() {
+                return crate::body::out_of_fuel();
+            }
             let add = t.map_or_else(|| new.clone(), |t| apply(t, new.clone()));
             queue.push_back((target, t, true, add));
         }

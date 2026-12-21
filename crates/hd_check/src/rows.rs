@@ -1214,43 +1214,23 @@ impl Ck<'_, '_> {
             .into_iter()
             .map(|(p, e)| (p, self.zonk_edge(e)))
             .collect();
-        let waits = self.spec.row_waits_mut().take();
-        let waits = waits
-            .into_iter()
-            .map(|w| match w {
-                Wait::Entail { need, written, at } => Wait::Entail {
-                    need: self.zonk_row(need),
-                    written,
-                    at,
-                },
-                Wait::Fit {
-                    got,
-                    want,
-                    at,
-                    what,
-                } => Wait::Fit {
-                    got: self.zonk_row(got),
-                    want: self.zonk_row(want),
-                    at,
-                    what,
-                },
+        let mut waits = self.spec.row_waits_mut().take();
+        for w in &mut waits {
+            match w {
+                Wait::Entail { need, .. } => *need = self.zonk_row(*need),
+                Wait::Fit { got, want, .. } => {
+                    (*got, *want) = (self.zonk_row(*got), self.zonk_row(*want));
+                }
                 Wait::Equal {
-                    pairs,
-                    got,
-                    want,
-                    at,
-                    what,
-                } => Wait::Equal {
-                    pairs: (pairs.into_iter())
-                        .map(|(a, b)| (self.zonk_row(a), self.zonk_row(b)))
-                        .collect(),
-                    got: self.zonk(got),
-                    want: self.zonk(want),
-                    at,
-                    what,
-                },
-            })
-            .collect();
+                    pairs, got, want, ..
+                } => {
+                    for (a, b) in pairs {
+                        (*a, *b) = (self.zonk_row(*a), self.zonk_row(*b));
+                    }
+                    (*got, *want) = (self.zonk(*got), self.zonk(*want));
+                }
+            }
+        }
         Open {
             reads,
             waits,

@@ -529,7 +529,7 @@ impl Results {
             },
             || {
                 crate::work::solve_work(1);
-                Ok(())
+                true
             },
         );
         // ruled out: this solve charges no fuel, so it does not stop.
