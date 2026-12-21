@@ -108,13 +108,16 @@ try {
   await step("generated std matches the approved static pages at five widths", () =>
     docGolden(browser, origin + PAGES_BASE + "std/"),
   );
-  await step("std examples copy their imports and open the browser REPL", async () => {
+  await step("std examples copy what Show all code shows and open the browser REPL", async () => {
     const { page } = await openPage("std/cmp/fn.min.html");
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     const example = page.locator(".reading .example").first();
     const full = await example.locator(":scope > pre code").textContent();
     assert.match(full ?? "", /^use std\.cmp\.min/);
-    await example.getByRole("button", { name: "Copy with imports" }).press("Enter");
+    // Copy takes the code on screen, so the imports come with Show all code.
+    await example.getByRole("checkbox", { name: "Show all code" }).press("Space");
+    await example.locator(".allcode input:checked").waitFor({ state: "attached" });
+    await example.getByRole("button", { name: "Copy code" }).press("Enter");
     await example.getByRole("button", { name: "Copied" }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), full);
     await example.getByRole("link", { name: "Run in REPL" }).press("Enter");
@@ -143,7 +146,7 @@ try {
       );
     assert.deepEqual(await requests(), []);
     await declaration.locator('[data-sym="std.cmp.Ord"]').first().focus();
-    await page.locator("#tip strong", { hasText: "std.cmp.Ord" }).waitFor();
+    await page.locator("#tip code", { hasText: "trait Ord" }).waitFor();
     assert.deepEqual(await requests(), ["index.json", "std.cmp.json"]);
     await page.keyboard.press("Escape");
     await page.keyboard.press("/");
@@ -208,24 +211,37 @@ try {
             return rows.map((rect) => [rect.left, rect.width]);
           });
         const before = await wraps();
-        if (javaScriptEnabled) {
-          for (const [name, expected] of [
-            ["Copy code", short],
-            ["Copy with imports", full],
-          ] as const) {
-            const button = example.getByRole("button", { name, exact: true });
-            const copy = await button.elementHandle();
-            await button.press("Enter");
-            await page.waitForFunction((el) => el?.getAttribute("data-state") === "done", copy);
-            assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+        // Copy takes the code on screen: the short form, then all of it.
+        const copied = async (expected: string) => {
+          if (!javaScriptEnabled) {
+            return;
           }
-        }
+          const button = example.getByRole("button", { name: "Copy code", exact: true });
+          const copy = await button.elementHandle();
+          await button.press("Enter");
+          await page.waitForFunction((el) => el?.getAttribute("data-state") === "done", copy);
+          assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+          await page.waitForFunction((el) => !el?.hasAttribute("data-state"), copy);
+        };
+        // With JavaScript the toggle animates, so wait for the text it ends on.
+        const shows = (text: string) =>
+          code.evaluate(
+            (block, want) =>
+              new Promise<void>((done) => {
+                const check = () =>
+                  (block as HTMLElement).innerText === want ? done() : requestAnimationFrame(check);
+                check();
+              }),
+            text,
+          );
+        await copied(short);
         const toggle = example.getByRole("checkbox", { name: "Show all code" });
         await toggle.press("Space");
-        assert.equal(await code.innerText(), full);
+        await shows(full ?? "");
         assert.deepEqual((await wraps()).slice(-before.length), before);
+        await copied(full ?? "");
         await toggle.press("Space");
-        assert.equal(await code.innerText(), short);
+        await shows(short);
       } finally {
         await context.close();
       }

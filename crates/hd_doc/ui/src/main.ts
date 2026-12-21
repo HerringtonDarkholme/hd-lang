@@ -3,6 +3,7 @@
 // data file (facts.ts); each behavior finds the elements they mark and does
 // nothing when they are absent.
 
+import { initAllCode } from "./allcode.ts";
 import { initCopy } from "./copy.ts";
 import { hydrate } from "./facts.ts";
 import { initFilter } from "./filter.ts";
@@ -36,6 +37,7 @@ function page(): void {
   void hydrate();
   initFilter();
   initCopy();
+  initAllCode();
   initOutline();
 }
 

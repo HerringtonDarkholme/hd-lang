@@ -1,20 +1,20 @@
 import { exampleInput, exampleHash, runnable, granted, type Example } from "./examples.ts";
 
-// Copy exactly the visible code or the full example, without UI labels.
+// Copy exactly the code on screen, without UI labels: an example's omitted
+// lines only while Show all code shows them (owner, 2026-12-20).
 const COPY =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h12v12H9zM5 15H3V3h12v2"/></svg>';
 
-function source(pre: HTMLElement, full = true): string {
+function source(pre: HTMLElement): string {
   // A declaration holds one code element per signature; copy them all.
   const code = pre.classList.contains("decl") ? pre : pre.querySelector("code");
   if (!code) {
     return "";
   }
   // A trait declaration's fold label ("Show 46 methods") is UI, not code.
-  const hidden =
-    full || !pre.parentElement?.querySelector(".allcode input:not(:checked)")
-      ? "summary"
-      : ".omitted, summary";
+  const hidden = pre.closest(".example")?.querySelector(".allcode input:not(:checked)")
+    ? ".omitted, summary"
+    : "summary";
   if (!code.querySelector(hidden)) {
     return code.textContent ?? "";
   }
@@ -49,35 +49,25 @@ async function copy(text: string): Promise<void> {
   }
 }
 
-function copyButton(pre: HTMLElement, full: boolean): HTMLButtonElement {
+function copyButton(pre: HTMLElement): HTMLButtonElement {
   const button = document.createElement("button");
-  const name = full ? "Copy with imports" : "Copy code";
+  const name = "Copy code";
   button.type = "button";
-  button.className = full ? "copy-full" : "copy";
+  button.className = "copy";
   button.setAttribute("aria-label", name);
-  if (full) {
-    button.textContent = name;
-  } else {
-    button.innerHTML = COPY;
-  }
+  button.innerHTML = COPY;
   button.addEventListener("click", async () => {
     let label = "Copied";
     try {
-      await copy(source(pre, full));
+      await copy(source(pre));
     } catch {
       label = "Copy failed";
     }
     button.setAttribute("aria-label", label);
     button.dataset.state = label === "Copied" ? "done" : "failed";
-    if (full) {
-      button.textContent = label;
-    }
     setTimeout(() => {
       button.setAttribute("aria-label", name);
       delete button.dataset.state;
-      if (full) {
-        button.textContent = name;
-      }
     }, 1200);
   });
   return button;
@@ -87,8 +77,11 @@ export function initCopy(): void {
   for (const pre of document.querySelectorAll<HTMLElement>(
     ".reading pre.decl, .reading .example > pre",
   )) {
-    pre.append(copyButton(pre, false));
-    pre.parentElement?.querySelector(":scope > .allcode")?.after(copyButton(pre, true));
+    // The block's icon buttons, top right: Show all code, Run, Copy.
+    const tools = document.createElement("div");
+    tools.className = "tools";
+    tools.append(copyButton(pre));
+    pre.append(tools);
   }
 }
 
