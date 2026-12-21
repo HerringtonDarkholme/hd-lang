@@ -7,7 +7,6 @@
 # req.row.least.solution, req.row.least.examples, req.row.least.removal,
 # req.row.least.one-unknown.
 # Spec 02 Requirements And Provider Contexts: grammar.row.sets, grammar.type.row.plus-keys.
-# expect: test
 trait Tag:
     fn name(&self) -> string
 

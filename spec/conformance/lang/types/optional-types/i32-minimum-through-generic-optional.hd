@@ -1,5 +1,4 @@
 # test: i32 minimum returned through a generic and an optional unwrap
-# expect: test
 fn pass_through[T](value: T) -> T:
     value
 

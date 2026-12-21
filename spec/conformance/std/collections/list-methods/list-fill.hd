@@ -1,5 +1,4 @@
 # test: list-fill preserves values and copy independence
-# expect: test
 # Spec std/collections: std-collections.list.fill.clone-elements.
 
 tests:

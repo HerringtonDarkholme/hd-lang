@@ -1,6 +1,5 @@
 # test: releasing a million-node reference chain finishes before execution continues
 # Spec 13 References: ref.expr.allocate. REFCOUNT_RUNTIME job 19: iterative release.
-# expect: test
 struct Node:
     next: (*mut Node)?
 

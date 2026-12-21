@@ -1,5 +1,4 @@
 # test: a tuple spread must have the callee's inputs tuple, so a rest tuple spreads into a vararg function and a plain tuple into a List parameter
-# expect: test
 fn g(a: usize, b: usize, xs...: List[i32]) -> usize:
     a + b + xs.len()
 fn h(a: usize, b: usize, xs: List[i32]) -> usize:

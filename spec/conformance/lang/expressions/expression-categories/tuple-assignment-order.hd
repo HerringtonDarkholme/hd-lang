@@ -1,5 +1,4 @@
 # test: a tuple assignment evaluates its right side, then each place just before its store
-# expect: test
 # Spec 05 Tuple Assignment: expr.assign.tuple.order, expr.assign.tuple.each,
 # expr.assign.tuple.skip.
 struct Log:

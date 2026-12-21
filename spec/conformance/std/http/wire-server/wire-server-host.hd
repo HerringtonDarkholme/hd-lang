@@ -1,5 +1,4 @@
 # test: an application can implement WireServer, and the design's two host checks run against it: a hello round trip and a disconnect released once
-# expect: test
 use std.console.{Console, MemoryConsole}
 use std.http.{
     CancelReason,

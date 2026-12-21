@@ -1,6 +1,5 @@
 # test: a comprehension in a suspending body may make bang calls, which run one at a time in clause order
 # Spec 05 Comprehension Restrictions: expr.comp.suspension, expr.comp.suspension.sequential (owner decision SSC Q2, batch 26, 2026-09-30).
-# expect: test
 struct Log:
     text: string
 

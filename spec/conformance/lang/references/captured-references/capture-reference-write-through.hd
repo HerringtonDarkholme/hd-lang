@@ -1,6 +1,5 @@
 # test: capturing a reference copies the reference, so writes reach the same place
 # Spec 13 Captured References: ref.capture.copy, ref.capture.write-through, ref.capture.variable.
-# expect: test
 struct Point:
     x: i32
     y: i32

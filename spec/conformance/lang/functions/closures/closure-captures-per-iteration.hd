@@ -1,5 +1,4 @@
 # test: closures created in separate loop iterations capture separate bindings
-# expect: test
 tests:
     use std.testing.assert_equal
 

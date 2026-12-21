@@ -260,7 +260,7 @@ mod host_declaration_tests {
             .map(|sources| *sources as &dyn SourceSet)
             .collect();
         let mut diags = DiagBuf::default();
-        check_host_declarations(
+        hd_check::host::check_host_declarations(
             &table,
             &texts,
             &|m| texts[m].contains('@') && texts[m].contains("host"),
@@ -414,7 +414,7 @@ mod host_declaration_tests {
         ))]);
         let mut diags = DiagBuf::default();
         let declaration_sources: [&dyn SourceSet; 1] = [&files];
-        check_host_declarations(
+        hd_check::host::check_host_declarations(
             &table,
             &texts,
             &|_| true,

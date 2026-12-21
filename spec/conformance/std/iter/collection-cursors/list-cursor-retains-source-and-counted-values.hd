@@ -1,7 +1,6 @@
 # test: a returned consuming list cursor keeps its local source and counted values alive until yielded
 # Spec std/iter: std-iter.cursor.list.
 # Spec 06 Consuming Collection Cursors: flow.for.cursor.owns.
-# expect: test
 
 use std.collections.ListIntoIter
 

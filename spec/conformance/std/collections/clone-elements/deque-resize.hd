@@ -1,6 +1,5 @@
 # test: deque-resize clones non-Copy collection elements independently
 # Spec std/collections: std-collections.deque.resize.clone-elements.
-# expect: test
 
 use std.collections.Deque
 

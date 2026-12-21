@@ -1,5 +1,4 @@
 # test: the TypeId name of the empty tuple, void included, is ()
-# expect: test
 # Spec 09 Stability And Printing: trait.typeid.name.tuple.
 use std.meta.TypeId
 tests:

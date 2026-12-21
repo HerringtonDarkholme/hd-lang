@@ -171,27 +171,6 @@ pub const fn verifies_tir(debug: bool, checked: bool, requested: bool) -> bool {
     crate::verifies_tir(debug, checked, requested)
 }
 
-/// Checks the host declarations of `packages` against the modules of `table`.
-pub fn check_host_declarations(
-    table: &hd_project::ModuleTable,
-    texts: &crate::Texts<'_>,
-    host_marker: &dyn Fn(usize) -> bool,
-    parsed: &[std::sync::OnceLock<hd_syntax::Parse>],
-    packages: &[crate::HostPackage],
-    declaration_sources: &[&dyn hd_project::SourceSet],
-    diags: &mut hd_diag::DiagBuf,
-) {
-    crate::check_host_declarations(
-        table,
-        texts,
-        host_marker,
-        parsed,
-        packages,
-        declaration_sources,
-        diags,
-    );
-}
-
 /// Texts already read, one per module.
 #[must_use]
 pub fn texts_ready(texts: Vec<std::sync::Arc<str>>) -> crate::Texts<'static> {

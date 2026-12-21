@@ -1,5 +1,4 @@
 # test: parentheses nest a same-line if inside another same-line suite
-# expect: test
 
 fn classify(a: bool, b: bool) -> i32:
     if a: (if b: 1 else: 2) else: 3

@@ -1,5 +1,4 @@
 # test: a provider's request-scoped Http, Clock and Console replace the caller's for the handler and its cleanup; without them the handler keeps the caller's
-# expect: test
 use std.console.{Console, MemoryConsole}
 use std.http.{
     CancelReason,

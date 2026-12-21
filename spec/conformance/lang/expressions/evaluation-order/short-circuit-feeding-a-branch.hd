@@ -1,5 +1,4 @@
 # test: and and or that feed a loop test, a break or an if keep their order and skips
-# expect: test
 # Spec 05 Operators: expr.logic.short-circuit, expr.order.conditional.
 struct Log:
     text: string

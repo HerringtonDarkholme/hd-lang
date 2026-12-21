@@ -2,7 +2,6 @@
 # Spec std/collections List Helpers: std-collections.helper.callback-generic-ref.
 # Spec std/iter Iterator Adapters: std-iter.adapter.fold.fn-mut, std-iter.adapter.any.fn-mut, std-iter.adapter.all.fn-mut, std-iter.adapter.find.fn-mut.
 # Spec std/iter List And Optional Map: std-iter.option.map.fn-mut.
-# expect: test
 use std.ops.FnMut
 
 fn generic_any[F < FnMut(&i32) -> bool](values: &List[i32], predicate: F) -> bool:

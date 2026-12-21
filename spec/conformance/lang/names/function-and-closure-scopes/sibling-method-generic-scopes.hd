@@ -1,5 +1,4 @@
 # test: sibling method generic type and row scopes reuse names without losing outer Tuple bounds
-# expect: test
 # Spec 03 Function And Closure Scopes: names.generic.params.visible.
 # Spec 07 Varargs: fn.vararg.type.kinds.
 # Spec 11 Row Parameters: req.row.param.marked.owners.

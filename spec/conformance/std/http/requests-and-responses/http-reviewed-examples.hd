@@ -1,5 +1,4 @@
 # test: reviewed HTTP usage examples execute against the real standard library
-# expect: test
 
 use std.testing.{assert, assert_equal}
 use std.convert.From

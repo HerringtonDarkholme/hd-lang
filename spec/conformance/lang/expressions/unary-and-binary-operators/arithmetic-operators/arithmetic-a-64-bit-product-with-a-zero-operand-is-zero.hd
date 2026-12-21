@@ -1,5 +1,4 @@
 # test: a 64-bit product with a zero operand is zero, not an overflow or a trap
-# expect: test
 tests:
     use std.testing.assert_equal
 

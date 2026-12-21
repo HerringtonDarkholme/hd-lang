@@ -1,6 +1,5 @@
 # test: the NotGranted variants of FsError and ProcessError describe the refused resource without host-specific advice
 # Spec std/fs File System Errors: std-fs.error.not-granted.plain, std-process.error.display.not-granted.plain.
-# expect: test
 use std.fs.FsError
 use std.path.Path
 use std.process.ProcessError

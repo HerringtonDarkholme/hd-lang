@@ -57,7 +57,6 @@ pub fn check(fixtures: List[Fixture]) -> Result[List[string], ToolError]:
     patterns := Patterns::new()?
     directives := [
         "test",
-        "expect",
         "expect-stdout",
         "expect-empty-stdout",
         "fixture-runtime-profile",
@@ -330,7 +329,7 @@ tests:
                 path: "e/real.hd",
                 phase: "type",
                 expectation: "accept",
-                text: "# expect-stdout: 1\n# fixture-target: wasm32\n# expect: parse\n",
+                text: "# expect-stdout: 1\n# fixture-target: wasm32\n",
                 specification: "lang/03-names-and-scopes.md#use-declarations",
             },
             Fixture {

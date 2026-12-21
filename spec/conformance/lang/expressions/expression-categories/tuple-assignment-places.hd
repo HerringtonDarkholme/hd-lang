@@ -1,5 +1,4 @@
 # test: a tuple assignment stores into every place form, nested and skipped
-# expect: test
 # Spec 05 Tuple Assignment: expr.assign.tuple.form, expr.assign.tuple.type,
 # expr.assign.tuple.element, expr.assign.tuple.order, expr.assign.tuple.each,
 # expr.assign.tuple.skip, expr.call.apply.place,

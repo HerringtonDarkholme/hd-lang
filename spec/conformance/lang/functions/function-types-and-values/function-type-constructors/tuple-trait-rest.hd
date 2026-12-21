@@ -1,5 +1,4 @@
 # test: a tuple type with a rest element implements Tuple
-# expect: accept
 use std.ops.Tuple
 
 fn arity[T < Tuple](value: T) -> i32:

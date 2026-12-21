@@ -1,6 +1,5 @@
 # test: removing an absent key returns .None and leaves the map's entries unchanged
 # Spec std/collections Core List And Map Methods: std-collections.core.methods.
-# expect: test
 tests:
     use std.testing.assert_equal
 

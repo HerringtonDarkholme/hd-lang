@@ -1,5 +1,4 @@
 # test: a derived newtype preserves a const base argument
-# expect: accept
 @derive(Eq, Debug)
 struct Fixed[N < const i32]:
     value: i32

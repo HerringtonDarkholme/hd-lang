@@ -115,9 +115,7 @@ impl Patterns:
     pub fn new() -> Result[Patterns, ToolError]:
         .Ok(
             Patterns {
-                directive: pattern(
-                    r"^# (?:fixture-[a-z-]+|expect|expect-stdout|expect-empty-stdout):",
-                )?,
+                directive: pattern(r"^# (?:fixture-[a-z-]+|expect-stdout|expect-empty-stdout):")?,
                 marker: pattern(r"^#\s*(diagnostic|panic):\s*([a-z0-9-]+)")?,
             },
         )
@@ -140,10 +138,10 @@ pub fn program(text: string, patterns: &Patterns) -> string:
 tests:
     it("fixture normalization keeps directives, docs and expectation markers"):
         patterns := Patterns::new().expect("patterns")
-        text := "# test: title\n# expect: accept\n\n## docs\nlet a = 1 # note\nuse missing # diagnostic: unknown-name\n"
+        text := "# test: title\n# fixture-target: wasm32\n\n## docs\nlet a = 1 # note\nuse missing # diagnostic: unknown-name\n"
         assert_equal(
             program(text, &patterns),
-            "# expect: accept\n## docs\nlet a = 1\nuse missing #diagnostic:unknown-name",
+            "# fixture-target: wasm32\n## docs\nlet a = 1\nuse missing #diagnostic:unknown-name",
         )
         assert_equal(program("let a = 1\r\n", &patterns), "let a = 1\r")
 

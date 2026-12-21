@@ -1,5 +1,4 @@
 # test: unique collections drop their storage once on every ownership path
-# expect: test
 # Spec std/collections List and Map: std-collections.list.into-iter, std-collections.map.insert.value, std-collections.map.clear.value.
 use std.iter.Iterable
 

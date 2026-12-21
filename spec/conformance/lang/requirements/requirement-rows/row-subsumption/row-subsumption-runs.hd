@@ -1,5 +1,4 @@
 # test: handlers with narrower rows run through a wider function type with their own providers
-# expect: test
 trait Db:
     fn name(&self) -> string
 

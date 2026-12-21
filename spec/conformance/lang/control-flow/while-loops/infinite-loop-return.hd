@@ -1,6 +1,5 @@
 # test: a function returns from inside an infinite loop with no value after it
 # Spec 06 Infinite Loops: flow.while.infinite, flow.while.infinite.never; Spec 07 fn.body.infinite-loop.
-# expect: test
 fn try_connect(attempt: i32) -> bool:
     attempt >= 3
 

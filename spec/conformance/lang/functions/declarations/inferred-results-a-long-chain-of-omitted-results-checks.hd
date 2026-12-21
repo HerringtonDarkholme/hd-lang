@@ -1,6 +1,5 @@
 # test: a long chain of omitted results checks
 # Spec lang/07-functions.md: fn.decl.result-inferred.
-# expect: accept
 
 fn step0():
     step1()

@@ -1,5 +1,4 @@
 # test: constant propagation preserves comprehension initialization and evaluation
-# expect: test
 use std.testing.assert_equal
 
 fn lengths(xs: &List[string]) -> List[usize]:

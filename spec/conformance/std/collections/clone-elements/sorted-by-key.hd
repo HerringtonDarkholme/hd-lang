@@ -1,6 +1,5 @@
 # test: sorted-by-key clones non-Copy collection elements independently
 # Spec std/collections: std-collections.list.sorted-by-key.clone-elements.
-# expect: test
 
 fn key(item: &List[i32]) -> i32:
     item[0]

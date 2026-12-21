@@ -1,5 +1,4 @@
 # test: a require condition in a generic method may read the method's T arguments
-# expect: test
 # Spec Contract: std-contract.require.read-refs.
 use std.cmp.Ord
 use std.contract.require

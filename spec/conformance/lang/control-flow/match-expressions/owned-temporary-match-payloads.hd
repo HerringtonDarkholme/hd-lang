@@ -1,7 +1,6 @@
 # test: moving matched temporary payloads preserves aliases, guards, partial bindings, loops, and propagation
 # Spec 04 Value Types: types.value.copied.
 # Spec 06 Match Expressions: flow.match.subject, flow.match.guard.result, flow.match.body.
-# expect: test
 
 enum Packet:
     Pair(left: string, right: string)

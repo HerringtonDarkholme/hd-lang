@@ -1,5 +1,4 @@
 # test: a tuple spread fills the remaining fixed parameters, one element each
-# expect: test
 use std.ops.{Fn, Tuple}
 fn add(a: i32, b: i32) -> i32:
     a + b

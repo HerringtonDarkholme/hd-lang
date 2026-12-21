@@ -1,5 +1,4 @@
 # test: and, or, if chains, and match guards evaluate only what is needed
-# expect: test
 # Spec 05 Operators: expr.order.conditional, expr.logic.bool,
 # expr.logic.short-circuit, expr.op.precedence.
 struct Log:

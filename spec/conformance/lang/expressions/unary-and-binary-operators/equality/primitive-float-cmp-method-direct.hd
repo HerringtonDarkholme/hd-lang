@@ -1,5 +1,4 @@
 # test: .eq and .partial_cmp call the standard Eq and PartialOrd implementations of floats directly, with IEEE 754 NaN semantics
-# expect: test
 # Spec 05 Equality and Ordering: expr.eq.float, expr.ord.std, expr.ord.total; 09 trait.cmp.float-eq, trait.cmp.float-ord.
 pub fn main() -> void:
     if !(1.5).eq(&1.5) || (1.5).eq(&2.0):
