@@ -25,7 +25,7 @@ use hd_opt::steps::phases::{Order, Phase, prop};
 use wasm_encoder::BlockType;
 
 use crate::module::{Count, Func, Ins, Sym, SymId, Symbols};
-use crate::op::{Op as I, simd};
+use crate::op::Op as I;
 
 /// The arity of each function the link has, by symbol, where known.
 pub(crate) type Arity = crate::opt::Arity;
@@ -376,86 +376,12 @@ fn control(f: &Func, s: &mut Stack, op: I, locals: usize) -> Result<(), String> 
             Err(format!("local {l} of {locals}"))
         }
         other => {
-            let (pops, pushes) = effect(other).ok_or("no stack effect known")?;
+            let (pops, pushes) = crate::opt::facts::op_facts(other)
+                .pops_pushes()
+                .ok_or("no stack effect known")?;
             s.pop(pops)?;
             s.push(pushes);
             Ok(())
         }
     }
-}
-
-/// What a straight-line `op` pops and pushes.
-fn effect(op: I) -> Option<(usize, usize)> {
-    if let Some(known) = crate::opt::op_effect(&op) {
-        return Some(known);
-    }
-    Some(match op {
-        I::AtomicFence => (0, 0),
-        I::I32AtomicLoad(_) | I::I64AtomicLoad(_) => (1, 1),
-        I::I32AtomicStore(_) | I::I64AtomicStore(_) => (2, 0),
-        I::I32AtomicRmwAdd(_)
-        | I::I32AtomicRmwSub(_)
-        | I::I32AtomicRmwAnd(_)
-        | I::I32AtomicRmwOr(_)
-        | I::I32AtomicRmwXor(_)
-        | I::I32AtomicRmwXchg(_)
-        | I::I64AtomicRmwAdd(_)
-        | I::I64AtomicRmwSub(_)
-        | I::I64AtomicRmwAnd(_)
-        | I::I64AtomicRmwOr(_)
-        | I::I64AtomicRmwXor(_)
-        | I::I64AtomicRmwXchg(_)
-        | I::MemoryAtomicNotify(_) => (2, 1),
-        I::I32AtomicRmwCmpxchg(_) | I::I64AtomicRmwCmpxchg(_) | I::MemoryAtomicWait32(_) => (3, 1),
-        I::V128Const(..) => (0, 1),
-        I::I8x16Shuffle(..) => (2, 1),
-        I::SimdMem(code, _) => match code {
-            simd::STORE | simd::STORE8_LANE..=simd::STORE64_LANE => (2, 0),
-            0x54..=0x57 => (2, 1),
-            _ => (1, 1),
-        },
-        I::Simd(code, _) => simd_effect(code)?,
-        _ => return None,
-    })
-}
-
-/// What SIMD128 instruction `code` (after the `0xfd` prefix) pops and
-/// pushes, by the opcode map of the Wasm SIMD proposal.
-fn simd_effect(code: u32) -> Option<(usize, usize)> {
-    const UNARY: &[std::ops::RangeInclusive<u32>] = &[
-        0x0f..=0x16,
-        0x18..=0x19,
-        0x1b..=0x1b,
-        0x1d..=0x1d,
-        0x1f..=0x1f,
-        0x21..=0x21,
-        0x4d..=0x4d,
-        0x53..=0x53,
-        0x5e..=0x64,
-        0x67..=0x6a,
-        0x74..=0x75,
-        0x7a..=0x7a,
-        0x7c..=0x81,
-        0x83..=0x84,
-        0x87..=0x8a,
-        0x94..=0x94,
-        0xa0..=0xa1,
-        0xa3..=0xa4,
-        0xa7..=0xaa,
-        0xc0..=0xc1,
-        0xc3..=0xc4,
-        0xc7..=0xca,
-        0xe0..=0xe1,
-        0xe3..=0xe3,
-        0xec..=0xed,
-        0xef..=0xef,
-        0xf8..=0xff,
-    ];
-    Some(match code {
-        0x52 => (3, 1),
-        c if UNARY.iter().any(|r| r.contains(&c)) => (1, 1),
-        0x0e | 0x17 | 0x1a | 0x1c | 0x1e | 0x20 | 0x22 | 0x23..=0x4c | 0x4e..=0x51 => (2, 1),
-        0x65..=0xf7 => (2, 1),
-        _ => return None,
-    })
 }

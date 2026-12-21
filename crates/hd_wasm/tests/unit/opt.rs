@@ -5,6 +5,7 @@ mod byte_search;
 mod constant;
 mod count_pairs;
 mod empty_loops;
+mod facts;
 mod live_set;
 mod minmax;
 mod narrow;

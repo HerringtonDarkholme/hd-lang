@@ -64,10 +64,11 @@
 //!     with it, a load or another operation that cannot trap becomes the
 //!     drop of its operands, and `local.tee t; drop` is `local.set t`. A
 //!     load cannot trap here: emitted code loads only from a place it
-//!     holds or an index it checked. An `if` with nothing in it drops its
-//!     test. The instruction may also stand earlier in the `drop`'s
-//!     straight-line run, under values sets took off since, as a struct
-//!     read's unread leaves do ([`buried`], #2928);
+//!     holds or an index it checked ([`facts::ACCESSES_IN_BOUNDS`]; what
+//!     an instruction does is one table, [`facts`]). An `if` with nothing
+//!     in it drops its test. The instruction may also stand earlier in the
+//!     `drop`'s straight-line run, under values sets took off since, as a
+//!     struct read's unread leaves do ([`buried`], #2928);
 //! 16. a count whose every operand is a constant, pushed directly, held
 //!     in a local that only constants are written to, or received by a
 //!     closed-world function at only constant call sites, goes
@@ -165,6 +166,7 @@ pub fn version_loop_bounds(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()
 pub(crate) mod constant;
 pub(crate) mod count_pairs;
 pub(crate) mod empty_loops;
+pub(crate) mod facts;
 pub(crate) mod live_set;
 
 /// Skip a byte-search loop ahead 16 bytes at a time in SIMD128 (#2921).
@@ -380,38 +382,15 @@ pub fn constants(
     folded
 }
 
-/// Whether `ins` only reads and writes locals, tests an `i32` or
-/// branches forward: code made of these has no effect outside its frame.
-fn local_only(ins: &Ins) -> bool {
-    use wasm_encoder::BlockType;
-    matches!(
-        ins,
-        Ins::Op(
-            I::LocalGet(_)
-                | I::LocalSet(_)
-                | I::LocalTee(_)
-                | I::Drop
-                | I::If(BlockType::Empty)
-                | I::Block(BlockType::Empty)
-                | I::Else
-                | I::End
-                | I::Br(_)
-                | I::BrIf(_)
-                | I::Return
-                | I::I32Const(_)
-                | I::I32Eqz
-                | I::I32Eq
-                | I::I32Ne,
-        ) | Ins::Static(_)
-    )
-}
-
 /// Whether a call of `f` does nothing: it takes and gives no values, and
-/// its body has no effect outside its frame ([`local_only`]). An init whose
+/// its body has no effect outside its frame ([`facts::Facts::frame_only`]). An init whose
 /// constant stores [`constants`] took is one.
 #[must_use]
 pub fn does_nothing(f: &Func) -> bool {
-    f.raw.is_none() && f.params.is_empty() && f.results.is_empty() && f.body.iter().all(local_only)
+    f.raw.is_none()
+        && f.params.is_empty()
+        && f.results.is_empty()
+        && f.body.iter().all(|i| facts::facts(i).frame_only())
 }
 
 /// A binding's one write when an init stores a constant: the function,
@@ -3129,7 +3108,9 @@ pub fn live_once(
             && !gone[p]
             && moved[p] == NONE
             && open.last().is_none_or(|&(s, _)| s <= p)
-            && !body[p + 1..j].iter().any(|i| clobbers(&body[p], i))
+            && !body[p + 1..j]
+                .iter()
+                .any(|i| facts::clobbers(facts::facts(&body[p]), facts::facts(i)))
         {
             // A tee's push stays where it is, and the get reads it again.
             gone[p] = !tee;
@@ -3319,7 +3300,7 @@ fn single_use(b: &[Ins], k: usize, j: usize, arity: &Arity, symbols: &Symbols) -
                 at = guard_end(b, at)?;
                 (1, 0)
             }
-            _ if ends_run(i) => return None,
+            _ if facts::facts(i).ends_run() => return None,
             _ => effect(i, arity, symbols)?,
         };
         low |= pops > depth;
@@ -3398,7 +3379,7 @@ pub fn forward_with(f: &mut Func, np: u32, mut visit: impl FnMut()) -> bool {
         if p.is_call() {
             call = k;
         }
-        if ends_run(&p) {
+        if facts::facts(&p).ends_run() {
             boundary = k;
             if matches!(p, Ins::Op(I::Block(wasm_encoder::BlockType::Empty))) {
                 empty_block = k;
@@ -3555,7 +3536,8 @@ pub fn fold(f: &mut Func) -> bool {
                     Some(Ins::Op(op)) if let Some(inv) = inverse_compare(op) => *op = inv,
                     _ => out.push(Ins::Op(I::I32Eqz)),
                 }
-            } else if !matches!(out.last(), Some(Ins::Op(op)) if pushes_bool(op)) {
+            } else if !matches!(out.last(), Some(Ins::Op(op)) if facts::op_facts(*op).pushes_bool())
+            {
                 out.extend([Ins::Op(I::I32Const(0)), Ins::Op(I::I32Ne)]);
             }
             k += 5;
@@ -3567,7 +3549,7 @@ pub fn fold(f: &mut Func) -> bool {
         // i1 b), 0` to `b`): left by the fold above once a local that held
         // the comparison is forwarded.
         if let (Some(Ins::Op(I::I32Const(0))), Some(Ins::Op(I::I32Ne))) = (at(0), at(1))
-            && matches!(out.last(), Some(Ins::Op(op)) if pushes_bool(op))
+            && matches!(out.last(), Some(Ins::Op(op)) if facts::op_facts(*op).pushes_bool())
         {
             k += 2;
             changed = true;
@@ -3777,17 +3759,10 @@ pub fn drops(f: &mut Func) -> bool {
                     changed = true;
                     break;
                 }
-                Ins::Op(i) => match pure_operands(i) {
+                other => match facts::facts(other).pure() {
                     Some(m) => m,
                     None => break,
                 },
-                Ins::Static(_)
-                | Ins::Static64(_)
-                | Ins::GlobalGet(_)
-                | Ins::TableSlot(_)
-                | Ins::Glue(_)
-                | Ins::VTable(_) => 0,
-                _ => break,
             };
             out.pop();
             origins.pop();
@@ -3802,29 +3777,6 @@ pub fn drops(f: &mut Func) -> bool {
     f.body = out;
     origins.finish(f);
     changed
-}
-
-/// How many operands `i` takes when it pushes one value and does nothing
-/// else (it cannot trap, a load aside, which rule 15 covers); `None` for
-/// any other instruction.
-fn pure_operands(i: &I) -> Option<usize> {
-    let traps_or_writes = matches!(
-        i,
-        I::I32DivS
-            | I::I32DivU
-            | I::I32RemS
-            | I::I32RemU
-            | I::I64DivS
-            | I::I64DivU
-            | I::I64RemS
-            | I::I64RemU
-            | I::LocalTee(_)
-            | I::MemoryGrow(_)
-    );
-    match op_effect(i)? {
-        (pops, 1) if !traps_or_writes => Some(pops),
-        _ => None,
-    }
 }
 
 /// Rules 8 and 9 operate on straight-line stack effects. Schedule the
@@ -4262,48 +4214,6 @@ pub(crate) fn op_effect(op: &I) -> Option<(usize, usize)> {
         other if with_offset(other, 0).is_some() => (2, 0),
         _ => return None,
     })
-}
-
-/// Whether `op` pushes an `i32` that is 0 or 1: a comparison or a zero
-/// check.
-fn pushes_bool(op: &I) -> bool {
-    matches!(
-        op,
-        I::I32Eqz
-            | I::I32Eq
-            | I::I32Ne
-            | I::I32LtS
-            | I::I32LtU
-            | I::I32GtS
-            | I::I32GtU
-            | I::I32LeS
-            | I::I32LeU
-            | I::I32GeS
-            | I::I32GeU
-            | I::I64Eqz
-            | I::I64Eq
-            | I::I64Ne
-            | I::I64LtS
-            | I::I64LtU
-            | I::I64GtS
-            | I::I64GtU
-            | I::I64LeS
-            | I::I64LeU
-            | I::I64GeS
-            | I::I64GeU
-            | I::F32Eq
-            | I::F32Ne
-            | I::F32Lt
-            | I::F32Gt
-            | I::F32Le
-            | I::F32Ge
-            | I::F64Eq
-            | I::F64Ne
-            | I::F64Lt
-            | I::F64Gt
-            | I::F64Le
-            | I::F64Ge
-    )
 }
 
 /// Rule 17: each `br` to the function's exit block, after the sets of the
@@ -4951,35 +4861,6 @@ pub fn ifs(f: &Func) -> Ifs {
     Ifs { names, items }
 }
 
-/// Whether `i` may change what pure push `p` pushes.
-fn clobbers(p: &Ins, i: &Ins) -> bool {
-    match (p, i) {
-        (Ins::Op(I::LocalGet(a)), Ins::Op(I::LocalSet(b) | I::LocalTee(b))) => a == b,
-        (Ins::GlobalGet(g), Ins::GlobalSet(h)) => g == h,
-        (Ins::GlobalGet(_), i) if i.is_call() => true,
-        _ => false,
-    }
-}
-
-/// Whether `i` ends a straight-line run: a branch, or a block's edge.
-fn ends_run(i: &Ins) -> bool {
-    matches!(
-        i,
-        Ins::Op(
-            I::Block(_)
-                | I::Loop(_)
-                | I::If(_)
-                | I::Else
-                | I::End
-                | I::Br(_)
-                | I::BrIf(_)
-                | I::BrTable(..)
-                | I::Return
-                | I::Unreachable
-        )
-    )
-}
-
 /// Each local's reads and writes; a `local.tee` is a write.
 fn counts(f: &Func) -> (Vec<u32>, Vec<u32>) {
     counts_with(f, &mut || {})
@@ -5284,7 +5165,8 @@ fn fixed_locals(
 /// What [`quiet_functions`] reads of one function, without its body:
 /// whether it may be quiet at all (a runtime helper, a count shim or a
 /// cell's drop glue, with no result and a body of its own), its parameter
-/// count, whether every instruction but its calls is [`local_only`], and
+/// count, whether every instruction but its calls has no effect outside
+/// its frame ([`facts::Facts::frame_only`]), and
 /// the functions it calls.
 #[derive(Clone, Default)]
 pub(crate) struct Quiet {
@@ -5314,7 +5196,7 @@ pub(crate) fn quiet(sym: &Sym, f: &Func) -> Quiet {
             Some(id) => {
                 calls.insert(id);
             }
-            None => only &= local_only(ins),
+            None => only &= facts::facts(ins).frame_only(),
         }
     }
     Quiet {

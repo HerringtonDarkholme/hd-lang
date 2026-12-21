@@ -18,10 +18,7 @@
 //! Innermost loops are disjoint. Three scans of each, one rebuild. Each
 //! expression walk is bounded by `OPERAND_REACH`. No retry or nesting
 //! multiplier. O(instructions + branch targets + locals) time and space.
-use super::{
-    Arity, Func, I, Ins, Remap, Structure, ZeroEdges, bounds::writes_memory, indexed_edges,
-    operand_start,
-};
+use super::{Arity, Func, I, Ins, Remap, Structure, ZeroEdges, indexed_edges, operand_start};
 use crate::module::{HEAP, Val};
 use hd_base::HashSet;
 use wasm_encoder::BlockType::Empty;
@@ -81,7 +78,10 @@ fn plan(
                 }
                 false
             }
-            ins => writes_memory(&ins) && !matches!(b[i + 1], Ins::Op(I::Unreachable)),
+            ins => {
+                super::facts::facts(&ins).writes_memory()
+                    && !matches!(b[i + 1], Ins::Op(I::Unreachable))
+            }
         };
         if blocked {
             return None;
