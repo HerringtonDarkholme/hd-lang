@@ -534,8 +534,8 @@ For a call `f(args)` whose callee resolves to a generic declaration:
 8. **Defaults.** A parameter still unbound takes its declared default,
    in declaration order, with earlier arguments substituted
    ([`types.generic.default.fill`](../../spec/lang/04-type-system.md#r-types.generic.default.fill)).
-9. **Leftovers** wait until the end of the statement (`open_params`), and
-   a call's other variables until the end of the body (`call_params`).
+9. **Leftovers** wait until the end of the statement (`Deferred::BoundParam`), and
+   a call's other variables until the end of the body (`Deferred::CallParam`).
    Then a parameter with no solution is `cannot-infer-type`, and one with
    several is `ambiguous-type`
    ([`types.infer.ambiguous.code`](../../spec/lang/04-type-system.md#r-types.infer.ambiguous.code)).
@@ -678,13 +678,26 @@ it (`sub_flags::GENERIC`).
 | omitted private result | at the end of its body in M1 | never open |
 | omitted private row | when its recursive group is solved (section 5.5) | never open |
 
-**Pending goals.** A stalled goal goes on the body's `pending` list with
-the node it arose at and what it decides (`Waiting::Bound`, `Call` or
-`Project`). The goals a statement created are settled at the end of that
-statement (`settle_waiting`); bounds and whatever still waits are settled
-at the end of the body, in passes until no pass settles a goal. Not
-per-variable watch lists: retrying at fixed points needs no wake queue,
-and each goal is retried a bounded number of times.
+**Deferred work.** A body keeps one `Vec<Deferred>` in the speculation
+log. Each statement or call marks its starting offset. Like rustc's
+fulfillment context, `Ck::fulfill` takes a stable batch and keeps stalled
+goals. The checker also schedules parameter diagnostics and TIR changes.
+The order in `body/deferred.rs` preserves the order of diagnostics.
+
+| Boundary | Work in order |
+| --- | --- |
+| Call | Retry call and projection goals in the suffix. |
+| Statement | Diagnose bound-only parameters, apply reference defaults, diagnose remaining references, then retry goals if the statement checked. |
+| Body before defaults | Let unique implementations constrain literals, hold goal results open, default other literals, retry goals and resolve constants. |
+| Body after defaults | Finish tail parameters, resolve never arguments, apply literal defaults and solve proofs. Diagnose call parameters and associated Self, check derived obligations, then patch integer writes and conversions. |
+| After TIR finalization | Resolve the deferred row checks and open reads, and hand them to the module's rows (section 5.5). |
+
+Each phase visits its suffix in insertion order. A trial logs only the
+affected suffix and restores it on rollback. Each productive proof round
+removes at least one goal. With G waiting goals, at most G productive
+rounds and two stalled rounds run. The first stall enables argument
+defaults and the second ends solving. Only remaining proofs enter another
+round.
 
 ### 2.8 Empty Collections
 
@@ -1610,11 +1623,10 @@ All per-body state lives in `Ck` (`body.rs`), created per body by
 | `infer: InferTable` | `parent`, `rank`, `binding`, `kind` and the trail, one entry per variable |
 | `env: ParamEnv`, `memo: BodyMemo`, `fuel` | the elaborated environment, the solver's body memo, the budget |
 | `scopes`, `loops`, `subs`, `suspends`, `rets`, `rows` | the context stacks; each balanced across a trial |
-| `pending` | stalled goals (section 2.7) |
+| `deferred` | obligations, parameters, TIR edits and row checks (section 2.7) |
 | `joins` | LCT sites and their reserved slots (section 4.3) |
 | `lit_nodes`, `overflow_lits`, `neg_nodes`, `fell_back` | literal bookkeeping (section 3.6) |
 | `uninit`, `bound`, `cond_flow`, `facts` | definite initialization and init facts (section 8.4) |
-| `open_params`, `ref_params`, `call_params`, `assoc_self` | variables closed at the end of the statement or the body (section 2.4) |
 
 - **No expectation stack.** The expected type is an argument of `expr`.
 - **Body-local types** live in the body-local pool. At body end the

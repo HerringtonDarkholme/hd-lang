@@ -22,7 +22,8 @@ use hd_syntax::NodeRef;
 use hd_tir::ir::SubMark;
 use hd_types::{RowData, RowId, RowParamRef, Ty, TyData, TyList};
 
-use crate::body::{Ck, RowFrame};
+use crate::body::{Ck, Deferred, RowFrame};
+use crate::results::Wait;
 
 /// How a row reaches another: each owner's type arguments, from its
 /// parameter `first` on, in place of its row parameters, then less what
@@ -526,12 +527,12 @@ impl Ck<'_, '_> {
             self.infer.resolve_row(pool, got),
             self.infer.resolve_row(pool, want),
         );
-        (self.spec.row_waits_mut()).push(crate::results::Wait::Fit {
+        self.defer(Deferred::Row(Wait::Fit {
             got,
             want,
             at: n.index(),
             what: what.to_owned(),
-        });
+        }));
         true
     }
 
@@ -550,13 +551,13 @@ impl Ck<'_, '_> {
             self.infer.resolve(pool, got),
             self.infer.resolve(pool, want),
         );
-        self.spec.row_waits_mut().push(crate::results::Wait::Equal {
+        self.defer(Deferred::Row(Wait::Equal {
             pairs,
             got,
             want,
             at: n.index(),
             what: what.to_owned(),
-        });
+        }));
     }
 
     /// A requirement of the proxy `p` at `n`: the omitted row around it
@@ -632,8 +633,8 @@ impl Ck<'_, '_> {
                     params: vec![param],
                 });
                 let at = n.index();
-                let wait = crate::results::Wait::Entail { need, written, at };
-                self.spec.row_waits_mut().push(wait);
+                let wait = Wait::Entail { need, written, at };
+                self.defer(Deferred::Row(wait));
             } else if let RowFrame::Closure { used, .. } | RowFrame::Inferred { used, .. } =
                 &mut self.rows[f]
             {

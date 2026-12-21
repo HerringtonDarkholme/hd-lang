@@ -1208,13 +1208,12 @@ impl Ck<'_, '_> {
 
     /// What the body leaves to the solved rows at its end, with its types
     /// resolved ([`crate::results::add_waits`]).
-    pub(crate) fn open_rows(&mut self, conversions: Vec<(u32, Ty, Ty)>) -> Open {
+    pub(crate) fn open_rows(&mut self, mut waits: Vec<Wait>) -> Open {
         let reads: Vec<_> = self.proxies.reads().collect();
         let reads = reads
             .into_iter()
             .map(|(p, e)| (p, self.zonk_edge(e)))
             .collect();
-        let mut waits = self.spec.row_waits_mut().take();
         for w in &mut waits {
             match w {
                 Wait::Entail { need, .. } => *need = self.zonk_row(*need),
@@ -1234,7 +1233,7 @@ impl Ck<'_, '_> {
         Open {
             reads,
             waits,
-            conversions,
+            conversions: std::mem::take(&mut self.late_conversions),
         }
     }
 
