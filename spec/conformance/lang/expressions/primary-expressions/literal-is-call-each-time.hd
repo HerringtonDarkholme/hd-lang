@@ -1,5 +1,4 @@
 # test: a suffixed literal and a prefixed string are calls, made each time they are evaluated
-# expect: test
 # Spec 05 Literals: expr.literal.call.
 use std.ops.{Template, num_suffix, str_prefix}
 

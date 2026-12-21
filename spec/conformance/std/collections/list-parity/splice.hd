@@ -1,5 +1,4 @@
 # test: List splice borrows its receiver and replaces once on drop
-# expect: test
 # Spec std/collections: std-collections.list.splice, std-collections.list.splice-drop, std-collections.list.splice-borrow, std-collections.list.splice-cursor.
 
 use std.iter.{DoubleEndedIterator, ExactSizeIterator}

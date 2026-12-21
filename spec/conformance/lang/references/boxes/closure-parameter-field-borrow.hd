@@ -1,4 +1,3 @@
-# expect: test
 # test: an uncounted reference into a closure parameter keeps its cell alive through the call
 # Spec: lang/13-values-and-references.md#r-ref.count.local.
 struct Payload:

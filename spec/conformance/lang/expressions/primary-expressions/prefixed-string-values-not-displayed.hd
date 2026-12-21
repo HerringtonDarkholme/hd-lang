@@ -1,5 +1,4 @@
 # test: a prefixed string passes its values to the template; it neither displays nor appends them
-# expect: test
 # Spec 05 String Interpolation: expr.interp.prefixed.
 use std.ops.{Template, str_prefix}
 

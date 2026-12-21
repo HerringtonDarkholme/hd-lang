@@ -1,6 +1,5 @@
 # test: data is not a reserved word, so it names a local, a function, a field and a parameter
 # Spec 01 Keywords And Reserved Words: lex.keyword.reserved-words.v2.
-# expect: test
 
 struct Packet:
     data: i32

@@ -1,5 +1,4 @@
 # test: interpolation calls Display left to right at each segment position
-# expect: test
 let order: string = ""
 
 struct Tagged:

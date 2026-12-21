@@ -3,7 +3,6 @@
 # std-process.command.env-set, std-process.command.env-remove, std-process.command.env-clear,
 # std-process.scripted.received-ref, std-process.scripted.status-recording, std-process.spawn.
 # Spec std/process: std-process.command.envs, std-process.command.envs-edits.
-# expect: test
 use std.process.{Command, Process, ProcessOutput, ScriptedProcess, ScriptedChild}
 
 tests:

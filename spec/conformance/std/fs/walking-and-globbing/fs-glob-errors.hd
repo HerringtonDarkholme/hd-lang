@@ -1,6 +1,5 @@
 # test: glob! rejects a malformed pattern before it touches the file system
 # Spec std/fs Walking And Globbing: std-fs.glob.error and std-fs.glob.error.first.
-# expect: test
 use std.fs.{FsError, FsRead, MemoryFs, glob}
 
 tests:

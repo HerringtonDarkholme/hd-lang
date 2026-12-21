@@ -1,5 +1,4 @@
 # test: a function chosen by an if or a match with the union row runs with the providers of its own row
-# expect: test
 trait Db:
     fn name(&self) -> string
 

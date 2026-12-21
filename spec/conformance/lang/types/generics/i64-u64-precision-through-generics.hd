@@ -1,5 +1,4 @@
 # test: i64 and u64 values beyond 2^53 survive erasure exactly
-# expect: test
 fn pass_through[T](value: T) -> T:
     value
 

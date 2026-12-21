@@ -1,6 +1,5 @@
 # test: it runs inside a test case
 # Rules: fn.local.declare, fn.generic.call-list.
-# expect: test
 pub fn main() -> void:
     pass
 

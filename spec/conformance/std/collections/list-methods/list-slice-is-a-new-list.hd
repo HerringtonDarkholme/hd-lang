@@ -1,6 +1,5 @@
 # test: List.slice returns a new list value, so a `let mut` binding of it may grow while the source keeps its elements
 # std Collections, List Slices: std-collections.list.slice.value.
-# expect: test
 tests:
     use std.testing.assert_equal
 

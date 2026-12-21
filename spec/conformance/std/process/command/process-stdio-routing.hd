@@ -1,6 +1,5 @@
 # test: non-host files and child pipes fail conversion before a process provider is called
 # Spec std/process: std-process.stdio.from, std-process.stdio.from-stdin, std-process.stdio.from-output, std-process.stdio.non-host.
-# expect: test
 use std.fs.{FsRead, FsWrite, MemoryFs}
 use std.io.IoError
 use std.path.Path

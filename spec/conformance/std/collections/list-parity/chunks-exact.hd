@@ -1,5 +1,4 @@
 # test: exact chunks borrow an explicit snapshot and traverse both ends with a stable remainder
-# expect: test
 # Spec std/collections: std-collections.list.chunks-exact, std-collections.list.chunks-exact-remainder, std-collections.list.chunks-exact-cursor.
 
 use std.iter.{DoubleEndedIterator, ExactSizeIterator}

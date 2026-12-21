@@ -1,5 +1,4 @@
 # test: $.use and a $.with binding write the trait itself, even when a row alias names the key
-# expect: test
 # Spec 11 Row Aliases: req.row.alias.key-written.
 trait Store:
     type Item

@@ -1,5 +1,4 @@
 # test: require accepts its condition as a trailing block
-# expect: test
 use std.contract.require
 
 fn debit(balance: i64, amount: i64) -> i64:

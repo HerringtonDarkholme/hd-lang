@@ -1,5 +1,4 @@
 # test: i32 minimum and maximum survive generics, optionals, lists, and maps
-# expect: test
 fn pass_through[T](value: T) -> T:
     value
 

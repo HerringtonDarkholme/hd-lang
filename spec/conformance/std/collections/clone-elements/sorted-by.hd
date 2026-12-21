@@ -1,6 +1,5 @@
 # test: sorted-by clones non-Copy collection elements independently
 # Spec std/collections: std-collections.list.sorted-by.clone-elements.
-# expect: test
 
 use std.cmp.Ordering
 

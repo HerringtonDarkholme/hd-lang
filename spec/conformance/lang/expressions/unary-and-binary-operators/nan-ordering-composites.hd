@@ -1,5 +1,4 @@
 # test: NaN makes every relational operator false, directly and inside composites
-# expect: test
 fn lower[T < PartialOrd](left: T, right: T) -> bool:
     left < right
 

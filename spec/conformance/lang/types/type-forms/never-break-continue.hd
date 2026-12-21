@@ -1,6 +1,5 @@
 # test: break and continue have type never, so they fit any expected type in a value-producing branch
 # Spec 04 The never Type: types.never.forms, types.never.fits (spec follow-ups, 2026-09-27).
-# expect: test
 fn total(entries: List[i32?]) -> i32:
     let sum = +0
     for entry in entries:

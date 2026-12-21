@@ -1,7 +1,6 @@
 # test: captured let storage is shared with its defining scope and with every closure that captures it
 # Spec 07 Captures: "Captured `let` storage is shared with its defining scope and other closures that
 # capture the same binding."
-# expect: test
 fn counter() -> fn() -> i32:
     let count = +0
     fn() -> i32:

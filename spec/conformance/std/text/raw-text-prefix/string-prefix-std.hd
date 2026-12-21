@@ -1,6 +1,5 @@
 # test: the standard prefix r joins raw text with the values' Display text
 # std Text, Raw Text Prefix: r keeps every backslash and processes no escape.
-# expect: test
 use std.text.r
 tests:
     use std.testing.assert_equal

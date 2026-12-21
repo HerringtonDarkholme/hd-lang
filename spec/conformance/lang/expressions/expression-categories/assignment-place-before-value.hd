@@ -1,5 +1,4 @@
 # test: assignments evaluate the place before the right-hand side
-# expect: test
 # Spec 05 Evaluation And Assignment: expr.evaluated,
 # expr.order.left-to-right, expr.order.applies, expr.category.value,
 # expr.category.place, expr.place.deref, expr.place.index,

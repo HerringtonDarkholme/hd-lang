@@ -1,5 +1,4 @@
 # test: a rest element may end a tuple type or a function type's parameter list, and a list spread may end a tuple expression
-# expect: parse
 
 fn total(pair: (i32, List[i32]...), callback: fn(i32, List[i32]...) -> i32) -> i32:
     callback(pair...)

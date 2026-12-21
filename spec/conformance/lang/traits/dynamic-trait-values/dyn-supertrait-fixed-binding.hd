@@ -1,5 +1,4 @@
 # test: a binding that a supertrait list fixes counts as bound, so dyn Sub and dyn Sub[Item = i32] are one type
-# expect: accept
 # Spec 09 Bound Associated Types: trait.dyn.binding.complete.reference-values,
 # trait.dyn.binding.identity.
 trait Super:

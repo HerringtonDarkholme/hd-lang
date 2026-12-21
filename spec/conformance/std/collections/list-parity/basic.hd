@@ -1,5 +1,4 @@
 # test: List unordered removal, prefixes, sortedness and generated growth
-# expect: test
 # Spec std/collections: std-collections.list.swap-remove, std-collections.list.swap-remove-cost, std-collections.list.resize-with, std-collections.list.is-sorted, std-collections.list.is-sorted-unordered, std-collections.list.starts-with, std-collections.list.ends-with, std-collections.list.prefix-suffix-empty.
 
 tests:

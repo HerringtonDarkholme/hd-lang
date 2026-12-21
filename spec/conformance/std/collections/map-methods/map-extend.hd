@@ -1,5 +1,4 @@
 # test: map-extend preserves values and copy independence
-# expect: test
 # Spec std/collections: std-collections.map.extend, std-collections.map.extend-last-wins.
 
 tests:

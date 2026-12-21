@@ -1,5 +1,4 @@
 # test: a trait implemented for a function type is called on a function value
-# expect: test
 trait Describe:
     fn describe(self) -> string
 

@@ -1,5 +1,4 @@
 # test: structs, enums, traits and newtypes declare row parameters, and constructors infer a row that field access substitutes
-# expect: test
 # Spec 11 Row Parameters: req.row.param.data-owner, req.row.param.data-infer, req.row.param.data-substitute.
 use std.console.MemoryConsole
 

@@ -1,7 +1,6 @@
 # test: every iteration of a loop makes new bindings, so closures made in a loop each see their own
 # Spec 06 For Loops: flow.for.binding.fresh. Spec 07 Copied And Shared Captures: fn.capture.cell.fresh.
 # Spec 03 Loops: names.loop.per-iteration.
-# expect: test
 struct Point:
     x: i32
     y: i32

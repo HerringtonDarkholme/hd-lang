@@ -1,5 +1,4 @@
 # test: consuming unique-collection cursors release unyielded values and preserve yielded values
-# expect: test
 use std.iter.Iterable
 
 struct Parcel:

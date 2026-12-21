@@ -1,5 +1,4 @@
 # test: swapping counted values through a tuple assignment drops each old value once
-# expect: test
 # Spec 05 Tuple Assignment: expr.assign.tuple.order, expr.assign.tuple.each,
 # expr.assign.tuple.skip.
 struct Bag:

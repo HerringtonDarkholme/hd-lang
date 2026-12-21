@@ -1,6 +1,5 @@
 # test: integer remainder preserves signed minima and operand widths
 # Spec 04 Checked Arithmetic: types.arith.remainder, types.arith.min-remainder.
-# expect: test
 
 fn rem_i8(a: i8, b: i8) -> i8:
     a % b

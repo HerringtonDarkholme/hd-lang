@@ -1,5 +1,4 @@
 # test: replace substitutes non-overlapping matches from left to right
-# expect: test
 tests:
     use std.testing.assert_equal
 

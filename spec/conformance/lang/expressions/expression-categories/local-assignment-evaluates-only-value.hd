@@ -1,5 +1,4 @@
 # test: assigning a local evaluates only the right-hand side, once
-# expect: test
 # Spec 05 Assignment: expr.assign.order.local.
 let log = ""
 

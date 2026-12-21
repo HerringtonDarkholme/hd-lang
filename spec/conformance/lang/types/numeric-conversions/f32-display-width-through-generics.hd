@@ -1,5 +1,4 @@
 # test: f32 values keep their width through generic Display and convert exactly to f64
-# expect: test
 fn pass_through[T](value: T) -> T:
     value
 

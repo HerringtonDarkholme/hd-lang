@@ -1,5 +1,4 @@
 # test: a tuple pattern may end in a spread pattern, a name or _ followed by ..., and one alone keeps the trailing comma
-# expect: parse
 
 fn total(t: (usize, List[i32]...)) -> usize:
     let (_, _...) = t

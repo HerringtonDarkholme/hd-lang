@@ -1,5 +1,4 @@
 # test: tuple Default has no size limit, so a 13-element tuple has a default
-# expect: test
 # Spec std/ops Standard Implementations: std-ops.default.std.tuple.any-size (owner decision O3b, batch 36, 2026-10-01).
 use std.ops.Default
 fn fresh[T < Default]() -> T:

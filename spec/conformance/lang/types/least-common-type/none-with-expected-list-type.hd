@@ -1,5 +1,4 @@
 # test: an expected optional element type lets .None sit beside present values
-# expect: test
 
 tests:
     use std.testing.assert_equal

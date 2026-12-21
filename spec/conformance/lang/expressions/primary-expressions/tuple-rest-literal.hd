@@ -1,5 +1,4 @@
 # test: a tuple expression collects the tail into an expected rest element, or spreads a list into it
-# expect: test
 # Spec 05 Tuple Expressions: expr.tuple.comma, expr.tuple.order,
 # expr.tuple.rest.spread, expr.tuple.rest.value.
 fn total(values: (usize, usize, List[i32]...)) -> usize:

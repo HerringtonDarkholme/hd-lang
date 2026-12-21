@@ -5,7 +5,6 @@
 # std-net.scripted.received-connect, std-net.scripted.closed-error,
 # std-net.scripted.no-host, std-net.provider.scripted, and
 # std-net.handles.closed.
-# expect: test
 use std.net.{Net, NetError, ScriptedNet, ScriptedStream, TcpStream}
 
 fn text_of(bytes: List[u8]) -> string:

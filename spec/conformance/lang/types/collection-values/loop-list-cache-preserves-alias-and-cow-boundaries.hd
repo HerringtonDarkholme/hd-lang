@@ -1,7 +1,6 @@
 # test: loop list projections preserve COW, aliases and empty iterations
 # Spec 04 Collection Values: types.coll.move.
 # Spec 13 References: ref.place.alias.
-# expect: test
 
 fn fill(xs: &mut List[i32], end: usize) -> void:
     for i in 0..end:

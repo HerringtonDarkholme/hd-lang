@@ -1,5 +1,4 @@
 # test: StringBuilder hands over its byte room and Debug keeps an independent snapshot
-# expect: test
 # Spec std/text Joining And Building: std-text.builder.build-local, std-text.builder.reserve-local, std-text.builder.push-char-local.
 use std.text.StringBuilder
 

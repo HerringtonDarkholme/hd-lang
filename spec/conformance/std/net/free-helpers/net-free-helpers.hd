@@ -1,5 +1,4 @@
 # test: net free helpers forward successes, handles, errors and arguments
-# expect: test
 use std.net.{
     Datagram,
     Net,

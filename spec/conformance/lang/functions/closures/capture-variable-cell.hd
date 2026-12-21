@@ -1,6 +1,5 @@
 # test: a captured let variable is shared with its scope, field writes and collection changes included
 # Spec 07 Copied And Shared Captures: fn.capture.cell, fn.capture.cell.writes, fn.capture.cell.closures.
-# expect: test
 struct Point:
     x: i32
     y: i32

@@ -1,6 +1,5 @@
 # test: the range types implement Eq field by field, so 0..3 and 0..=2 differ
 # Spec std/ops Range Equality: std-ops.range.eq.range, std-ops.range.eq.from, std-ops.range.eq.to, std-ops.range.eq.full, std-ops.range.eq.inclusive.
-# expect: test
 use std.ops.{Range, RangeFrom, RangeTo, RangeFull}
 fn same_span(left: Range[i32], right: Range[i32]) -> bool:
     left == right

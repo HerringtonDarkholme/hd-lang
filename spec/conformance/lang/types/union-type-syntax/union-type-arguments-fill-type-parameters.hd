@@ -1,5 +1,4 @@
 # test: a `|` chain in a type parameter's slot is a union type, bare or parenthesized
-# expect: test
 # Spec 04 Union Type Syntax: types.union.syntax; Spec 02:
 # grammar.generic.const.argument reads an argument as an expression only for
 # a const parameter.

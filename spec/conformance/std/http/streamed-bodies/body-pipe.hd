@@ -1,5 +1,4 @@
 # test: a pipe body carries what its sink writes, in order; a writer waits while `capacity` chunks are unread; reader() claims a body and reads it in chunks
-# expect: test
 use std.http.{Body, BodyError, BodySink}
 use std.io.{IoError, Read, Write}
 use std.task.join

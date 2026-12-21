@@ -1,6 +1,5 @@
 # test: get clones non-Copy collection elements independently
 # Spec std/collections: std-collections.access.get-copy.clone-elements.
-# expect: test
 
 tests:
     use std.testing.assert_equal

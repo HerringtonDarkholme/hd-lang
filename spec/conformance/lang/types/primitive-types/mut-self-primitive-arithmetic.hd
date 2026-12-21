@@ -1,5 +1,4 @@
 # test: self in a mut self method of a primitive impl has the plain type Self
-# expect: test
 # Spec 04 Primitive Types: types.prim.no-mut.self-type (owner decision LM-c, batch 16, 2026-09-30).
 
 trait Step:
