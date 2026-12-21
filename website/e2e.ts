@@ -891,6 +891,17 @@ try {
     assert.equal(await page.locator("#repl-panel .repl-error").count(), 0);
     await page.context().close();
   });
+  await step("List.insert gives queue advice once", async () => {
+    const { page } = await openPage("std/collections/struct.List.html");
+    const insert = await page.locator('article[id="List.insert"]').innerText();
+    assert.equal(insert.match(/Deque/g)?.length, 1);
+    await page.context().close();
+  });
+  await step("Field shows how to borrow the member", async () => {
+    const { page } = await openPage("std/meta/type.Field.html");
+    assert.match(await page.locator(".reading").innerText(), /field\.get\(value\)/);
+    await page.context().close();
+  });
   await step(
     "an item page has one heavy element, its title, and highlighted inline code",
     async () => {
