@@ -9,7 +9,7 @@
 //! that declaration (`hover::entry_markdown`), with no analysis.
 
 use hd_driver::ide::{Candidate, Kind};
-use ls_types::{CompletionItem, CompletionItemKind, Documentation};
+use ls_types::{CompletionItem, CompletionItemKind, CompletionItemTag, Documentation};
 
 use crate::handlers::hover;
 
@@ -76,6 +76,7 @@ pub fn items(candidates: &[Candidate], list: u32) -> Vec<Offered> {
                     Kind::Module => CompletionItemKind::MODULE,
                 }),
                 detail: c.detail.clone(),
+                tags: c.deprecated.then(|| vec![CompletionItemTag::DEPRECATED]),
                 ..CompletionItem::default()
             },
             key: c.declared.and_then(|d| {

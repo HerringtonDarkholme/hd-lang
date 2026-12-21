@@ -170,7 +170,7 @@ there are no code actions.
   the position as one wire request (goal 8); the hovered file is the one
   open document, with the request's text. The `Server` is called with
   typed params, not JSON-RPC text: the protocol's JSON would add 113 KB
-  to the compiler's 3 MB gzip cap. A hover waits behind a compile
+  to the compiler's 4 MB gzip cap. A hover waits behind a compile
   instead of stopping one. Completion is goal 9, over the same `Worker`,
   and resolve goal 10: an item's label and the seven numbers of its key,
   which CodeMirror's `info` asks for when the item is selected.

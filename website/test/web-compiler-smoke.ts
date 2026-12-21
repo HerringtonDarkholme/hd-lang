@@ -53,11 +53,12 @@ const FIXTURE = join(
 // earlier 2 MB), raised to 2.6 MB on 2026-11-17 (at 2,504,071 with #1771's
 // ranked fix-its; owner: "Raise ceiling to 2.6 MB"), and to 3 MB on
 // 2026-11-22 (at 2,604,299 with #2288's parallelism work; owner: "bump
-// websize to 3MB, we are doing new features for parallelism"). It fails the
-// build.
+// websize to 3MB, we are doing new features for parallelism"), and to 4 MB
+// on 2026-12-21 (at 3,000,509 with #3321's lifecycle marks in hover; owner:
+// "bump web compiler size to 4MB"). It fails the build.
 // Bringing the size back down is #1558. The WAT printer's cap keeps a modest
 // margin above 147,828 gzip bytes.
-const GZIP_LIMIT = 3_000_000;
+const GZIP_LIMIT = 4_000_000;
 const WAT_GZIP_LIMIT = 160_000;
 const RAW_FLOOR = 2e6;
 

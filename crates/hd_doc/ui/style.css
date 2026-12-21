@@ -700,6 +700,8 @@ header .search ~ .row { margin-left: 0; }
 .preview.compact .head { display: flex; align-items: flex-start; gap: 8px; }
 .preview.compact .head > svg { flex: none; margin-top: 2px; color: var(--accent); }
 .preview.compact pre { margin: 0; padding: 0; border: 0; background: none; }
+.preview .notice b { margin-right: 4px; }
+.preview.compact .notice { margin: 4px 0 0; font-size: 13px; }
 .preview.compact .summary { margin-top: 4px; color: var(--text-soft); font-size: 13px; }
 .preview.compact .summary p { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .preview.compact .summary p ~ * { display: none; }

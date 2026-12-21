@@ -87,6 +87,7 @@ pub struct TokenFact {
 /// A name a completion offers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
+    pub deprecated: bool,
     pub name: String,
     pub kind: Kind,
     /// A field's type; `None` for the rest.
@@ -339,6 +340,7 @@ impl Run<'_> {
                             name: mb.name.clone(),
                             kind: if mb.method { Kind::Method } else { Kind::Field },
                             detail: (!mb.detail.is_empty()).then(|| mb.detail.clone()),
+                            deprecated: mb.deprecated,
                             declared: mb.def.and_then(|d| self.declared(d, m, &lowered)),
                         })
                         .collect(),
@@ -395,6 +397,8 @@ impl Run<'_> {
         } else {
             format!("{prefix}.")
         };
+        let modules = self.deprecated_modules();
+        let names = self.names();
         paths
             .iter()
             .filter_map(|p| {
@@ -404,6 +408,14 @@ impl Run<'_> {
                     name: next.to_owned(),
                     kind: Kind::Module,
                     detail: None,
+                    deprecated: {
+                        let path = format!("{lead}{next}");
+                        let path = match (path.strip_prefix("pkg."), &root) {
+                            (Some(rest), Some(package)) => format!("{package}.{rest}"),
+                            _ => path,
+                        };
+                        modules.contains(&DefId::from_raw(names.module(&path).raw()))
+                    },
                     declared: None,
                 })
             })
@@ -426,10 +438,22 @@ impl Run<'_> {
                         name: names.text(it.name).to_owned(),
                         kind: Kind::Item,
                         detail: None,
+                        deprecated: it.is_deprecated(),
                         declared: self.declared(it.def, m, &|| None),
                     })
                     .collect()
             })
+    }
+
+    /// Index the unit-level marks once per completion. A module's
+    /// deprecation never propagates to a name imported from it.
+    fn deprecated_modules(&self) -> hd_base::HashSet<DefId> {
+        self.iface
+            .iter()
+            .filter_map(|slot| slot.get()?.as_ref())
+            .flat_map(|iface| iface.items.module_marks())
+            .filter_map(|(id, mark)| (mark.kind == hd_resolve::MarkKind::Deprecated).then_some(*id))
+            .collect()
     }
 
     /// The names in scope at `offset` of module `m`: the module's items,
@@ -442,23 +466,52 @@ impl Run<'_> {
         lowered: &dyn Fn() -> Option<&'l hd_resolve::lower::ModOut>,
     ) -> Vec<Candidate> {
         let names = self.names();
+        let modules = self.deprecated_modules();
         let mut out: Vec<Candidate> = lowered().map_or_default(|lowered| {
+            // Private items have no interface. Index them once rather
+            // than scanning the module for each name offered.
+            let own: hd_base::HashSet<_> = lowered
+                .items
+                .iter()
+                .filter(|it| it.is_deprecated())
+                .map(|it| it.def)
+                .collect();
             lowered
                 .scope
                 .named(&names)
                 .into_iter()
                 .map(|(name, bound)| {
-                    let (kind, declared) = match &bound {
-                        hd_resolve::Named::Item { module, name } => (
-                            Kind::Item,
-                            self.declared(names.item(module, name), m, &|| Some(lowered)),
+                    let (kind, declared, deprecated) = match &bound {
+                        hd_resolve::Named::Item { module, name } => {
+                            let def = names.item(module, name);
+                            let deprecated = if module == &self.table.modules[m].path {
+                                own.contains(&def)
+                            } else {
+                                self.item_module(def)
+                                    .and_then(|mid| {
+                                        self.iface_of(self.table.modules[mid.idx()].unit)
+                                    })
+                                    .is_some_and(|iface| {
+                                        iface.item(def).is_some_and(hd_resolve::Item::is_deprecated)
+                                    })
+                            };
+                            (
+                                Kind::Item,
+                                self.declared(def, m, &|| Some(lowered)),
+                                deprecated,
+                            )
+                        }
+                        hd_resolve::Named::Module(path) => (
+                            Kind::Module,
+                            None,
+                            modules.contains(&DefId::from_raw(names.module(path).raw())),
                         ),
-                        hd_resolve::Named::Module(_) => (Kind::Module, None),
                     };
                     Candidate {
                         name,
                         kind,
                         detail: None,
+                        deprecated,
                         declared,
                     }
                 })
@@ -511,6 +564,7 @@ impl Run<'_> {
                     name: name.to_owned(),
                     kind: Kind::Local,
                     detail: None,
+                    deprecated: false,
                     declared: None,
                 });
             }
@@ -535,6 +589,7 @@ impl Run<'_> {
                 name: name.clone(),
                 kind: Kind::Item,
                 detail: None,
+                deprecated: false,
                 declared: None,
             })
             .collect();
@@ -551,6 +606,7 @@ impl Run<'_> {
                             hd_resolve::Named::Module(_) => Kind::Module,
                         },
                         detail: None,
+                        deprecated: false,
                         declared: None,
                     }),
             );
