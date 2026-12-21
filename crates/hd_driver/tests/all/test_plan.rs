@@ -297,8 +297,17 @@ fn generated(modules: usize) -> MemorySources {
 }
 
 fn chunked(src: &MemorySources, store: &MemoryStore, price: Option<ChunkPrice>) -> Output {
+    chunked_with(src, store, price, SERIAL)
+}
+
+fn chunked_with(
+    src: &MemorySources,
+    store: &MemoryStore,
+    price: Option<ChunkPrice>,
+    executor: Executor,
+) -> Output {
     let host = Host {
-        executor: SERIAL,
+        executor,
         ..hd_testkit::serial_host(src, store)
     };
     let packages = hd_driver::Packages {
@@ -312,6 +321,30 @@ fn chunked(src: &MemorySources, store: &MemoryStore, price: Option<ChunkPrice>) 
     let out = hd_driver::build_packages(&host, "app", &packages, &goal);
     assert!(out.diags.is_empty(), "{}", out.render());
     out
+}
+
+/// A split link appends each report in chunk order, then sorts each list
+/// once across the whole program. Repeated names count in every chunk.
+#[test]
+fn split_link_moves_programs_and_sorts_each_list_once() {
+    let src = generated(10);
+    let price = Some(ChunkPrice {
+        page: 10_000,
+        relink: 0,
+    });
+    let compile = |jobs| chunked_with(&src, &MemoryStore::default(), price, Executor::Pool(jobs));
+    let one = compile(1);
+    assert!(one.chunks.len() > 1 && one.chunks.iter().all(|c| !c.is_empty()));
+    let expected = &one.counters;
+    assert!(!expected.units_emitted.is_empty() && expected.units_emitted.is_sorted());
+    assert!(!expected.finish_ran.is_empty() && expected.finish_ran.is_sorted());
+    for out in [&one, &compile(8), &compile(14)] {
+        assert_eq!(out.chunks, one.chunks);
+        assert_eq!(out.counters.units_emitted, expected.units_emitted);
+        assert_eq!(out.counters.finish_ran, expected.finish_ran);
+        assert_eq!(out.counters.link_sorts, 2, "one sort per list");
+        assert_eq!(out.counters.copied_output_bytes, 0);
+    }
 }
 
 /// Per running case, the defined functions of the program its fresh

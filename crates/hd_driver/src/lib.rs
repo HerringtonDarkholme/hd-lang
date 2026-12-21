@@ -3698,7 +3698,7 @@ fn build_packages_inner(
 /// (#2423).
 #[inline(never)]
 fn run_output(
-    run: Box<Run<'_>>,
+    mut run: Box<Run<'_>>,
     host: &Host<'_>,
     packages: &Packages<'_>,
     result_key: Option<Hash128>,
@@ -3755,7 +3755,7 @@ fn run_output(
     }
     drop(records);
     let _span = phase("output");
-    let mut counters = lock(&run.counters).clone();
+    let mut counters = std::mem::take(&mut *lock(&run.counters));
     // The interface item records this run decoded from blobs (#213).
     counters.iface_records = run
         .iface
@@ -3774,18 +3774,26 @@ fn run_output(
     counters.iface_records -= records;
     counters.iface_other_records -= other;
     counters.sort();
-    let report = lock(&run.report).clone();
+    let report = std::mem::take(&mut *lock(&run.report));
     let mut diags = std::mem::take(&mut *lock(&run.diags));
     // Tasks report independently: one item's header check and body each
     // report its fuel running out, on its header (`fn.limit.complexity.error`).
     diags.dedup_exact();
+    // Compare allocations before any checked-report rewriting.
+    #[cfg(feature = "testing")]
+    let linked = run
+        .wasm
+        .get()
+        .into_iter()
+        .chain(run.chunk_wasm.get().into_iter().flatten())
+        .map(Vec::as_ptr)
+        .collect::<Vec<_>>();
+    #[cfg(feature = "testing")]
+    let origins = run.instruction_origins.get().map(Vec::as_ptr);
     let (wasm, chunks) = if diags.has_errors() {
         (None, Vec::new())
     } else {
-        (
-            run.wasm.get().cloned(),
-            run.chunk_wasm.get().cloned().unwrap_or_default(),
-        )
+        (run.wasm.take(), run.chunk_wasm.take().unwrap_or_default())
     };
     #[cfg(feature = "host-artifacts")]
     let (mut wasm, mut diags) = (wasm, diags);
@@ -3807,7 +3815,7 @@ fn run_output(
     };
     #[cfg(not(feature = "host-artifacts"))]
     let host_artifacts = None;
-    let session_added = wasm.as_ref().and_then(|_| run.session_added.get().cloned());
+    let session_added = wasm.as_ref().and_then(|_| run.session_added.take());
     let ifaces = run
         .table
         .units
@@ -3908,7 +3916,7 @@ fn run_output(
         wasm,
         chunks,
         host_artifacts,
-        instruction_origins: run.instruction_origins.get().cloned().unwrap_or_default(),
+        instruction_origins: run.instruction_origins.take().unwrap_or_default(),
         diags,
         files: run.table.files.clone(),
         texts: run.texts.detach(),
@@ -3976,6 +3984,21 @@ fn run_output(
         toolchain: run.toolchain,
         pipeline: run.pipeline,
     };
+    #[cfg(feature = "testing")]
+    {
+        for (ptr, bytes) in linked
+            .into_iter()
+            .zip(output.wasm.iter().chain(&output.chunks))
+        {
+            if ptr != bytes.as_ptr() {
+                output.counters.copied_output_bytes += bytes.len();
+            }
+        }
+        if origins.is_some_and(|ptr| ptr != output.instruction_origins.as_ptr()) {
+            output.counters.copied_output_bytes +=
+                std::mem::size_of_val(output.instruction_origins.as_slice());
+        }
+    }
     // The run is finished. Move its parses instead of cloning their trees.
     for (m, (input, parse)) in position_inputs.iter_mut().zip(run.parse).enumerate() {
         input.parse = parse.into_inner().map(Arc::new);
@@ -13826,14 +13849,12 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn report_finished(&self, ran: Vec<String>, reused: usize) {
         let mut c = lock(&self.run.counters);
         c.finish_ran.extend(ran);
-        c.finish_ran.sort_stable();
         c.finish_reused += reused;
     }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.
         let mut c = lock(&self.run.counters);
         c.units_emitted.extend(emitted);
-        c.units_emitted.sort_stable();
         c.units_reused += reused;
         c.decl_rows = c.decl_rows.max(self.decls.get().map_or(0, |d| d.rows));
     }
