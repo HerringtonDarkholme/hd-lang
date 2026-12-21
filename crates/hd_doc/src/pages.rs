@@ -427,6 +427,19 @@ fn with_requirements(doc: &str, sig: &Signature, module: &str, cx: &Cx<'_, '_>) 
     format!("{before}{gap}{section}{tail}{after}")
 }
 
+/// A section's annotation lines, each a code element of its own, then a
+/// newline, so they stand above the declaration as written.
+fn annotations(s: &Section, module: &str, cx: &Cx<'_, '_>, indent: &str) -> String {
+    s.annotations.iter().fold(String::new(), |mut out, note| {
+        let _ = writeln!(
+            out,
+            "{indent}<code class=\"annot\">{}</code>",
+            signature::render(note, module, cx, note.text.len())
+        );
+        out
+    })
+}
+
 fn member(
     s: &Section,
     id: &str,
@@ -464,10 +477,17 @@ fn member(
         tag.push_str("<small class=\"tag\">provided</small>");
     }
     let docs = marks::under_summary(&docs, &marks::notices(&s.marks, module, cx));
+    let notes = annotations(s, module, cx, "");
+    let notes = if notes.is_empty() {
+        notes
+    } else {
+        format!("<pre class=\"annots\">{}</pre>", notes.trim_end())
+    };
     view!(
         "member",
         id = escape(id),
         name = name,
+        annotations = notes,
         signature = signature,
         tag = tag,
         width = signature::width(&sig.text),
@@ -866,7 +886,8 @@ pub(super) fn item(
     // Each signature is its own code element inside the one block, so each
     // keeps its page-data key (data/<page>.json) and its facts.
     let mut decl = format!(
-        "<code>{}</code>",
+        "{}<code>{}</code>",
+        annotations(&it.section, &cx.module, cx, ""),
         signature::render(sig, &cx.module, cx, end)
     );
     let mut methods = String::new();
@@ -881,7 +902,8 @@ pub(super) fn item(
             {
                 let _ = write!(
                     lines,
-                    "\n    <code>{}</code>",
+                    "\n{}    <code>{}</code>",
+                    annotations(m, &cx.module, cx, "    "),
                     signature::render_in(
                         &m.signature,
                         &cx.module,

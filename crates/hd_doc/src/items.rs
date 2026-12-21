@@ -23,6 +23,9 @@ pub(crate) struct Section {
     pub block: Option<usize>,
     /// Its `@deprecated` and `@experimental` lines, in source order.
     pub marks: Vec<Lifecycle>,
+    /// Its other interface annotations as written, one per line
+    /// (`Src::annotations`).
+    pub annotations: Vec<Signature>,
 }
 
 /// A lifecycle mark as written (`annot.lifecycle.targets`): its kind
@@ -65,6 +68,21 @@ pub(crate) fn lifecycle_marks(text: &str, parse: &Parse, node: NodeRef<'_>) -> V
         .map(|(kind, message)| Lifecycle { kind, message })
         .collect()
 }
+
+/// Decorators that only direct the build: they change no caller's code, so
+/// a page leaves them out (owner, 2026-12-21). The lifecycle marks show as
+/// labels and notices instead. Every other line is part of the interface:
+/// `@derive`, `@error`, `@from`, `@must_use`, `@host`, `@step`, a value
+/// decorator that `facts_of` reads.
+const BUILD_DIRECTIVES: &[&str] = &[
+    "inline",
+    "cold",
+    "intrinsic",
+    "track_caller",
+    "cfg",
+    "deprecated",
+    "experimental",
+];
 
 /// An item with its member sections.
 #[derive(Clone)]
@@ -174,6 +192,26 @@ struct Src<'a> {
 impl Src<'_> {
     fn marks(&self, node: NodeRef<'_>) -> Vec<Lifecycle> {
         lifecycle_marks(self.text, self.parse, node)
+    }
+    /// The node's decorator lines that a reader relies on, as written,
+    /// each with its named types. A decorator is named by the last segment
+    /// of its path, as `@std.meta.inline` is `inline`.
+    fn annotations(&self, node: NodeRef<'_>) -> Vec<Signature> {
+        let src = hd_resolve::Src {
+            parse: self.parse,
+            text: self.text,
+            file: FileId::from_raw(0),
+        };
+        node.children()
+            .filter(|d| d.kind() == SyntaxKind::Decorator)
+            .filter(|d| {
+                let name = hd_resolve::facts::callee_of(d.children().next().unwrap_or(*d))
+                    .map(|c| hd_resolve::facts::name_path(&src, c))
+                    .and_then(|path| path.last().copied());
+                !name.is_some_and(|n| BUILD_DIRECTIVES.contains(&n))
+            })
+            .map(|d| self.slice(self.start(d.first_token()), self.end(d.last_token())))
+            .collect()
     }
     fn start(&self, t: TokenIdx) -> usize {
         self.toks.start[t.idx()] as usize
@@ -357,6 +395,7 @@ fn collect(
                         block: None,
                         method: false,
                         marks: Vec::new(),
+                        annotations: Vec::new(),
                     },
                     type_name: Some(owner),
                     members: Vec::new(),
@@ -429,6 +468,10 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             };
             sig.members.push((sig.text.len(), kind));
         }
+        let annotations = s.annotations(m);
+        for note in &annotations {
+            sig.member(note);
+        }
         let start = sig.text.len();
         sig.member(&text);
         let doc = s.doc(m);
@@ -447,6 +490,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
                 block: None,
                 method: m.kind() == SyntaxKind::FnDecl,
                 marks,
+                annotations,
             });
         } else {
             sig.inline.push((start..sig.text.len(), member));
@@ -482,6 +526,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             block: None,
             method: false,
             marks: s.marks(node),
+            annotations: s.annotations(node),
         },
         type_name: is_type.then_some(name),
         members: member_sections,
@@ -515,6 +560,7 @@ fn inherent_methods(
                 method: true,
                 block: None,
                 marks: s.marks(m),
+                annotations: s.annotations(m),
             })
         })
         .collect();
