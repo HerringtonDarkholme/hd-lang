@@ -13,7 +13,7 @@ A value that is not copied cannot be moved out through a reference. These
 functions move it out and leave a value in its place, so the place is
 never empty:
 
-```hd
+```hd complete
 use std.mem.{replace, swap, take}
 
 struct Table:

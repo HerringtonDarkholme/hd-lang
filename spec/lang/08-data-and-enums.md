@@ -8,7 +8,7 @@ This chapter defines structs and enums.
 2. r[data.kind.enum] An **enum** is a nominal sum type.
 3. r[data.kind.no-class] Neither is a class, and neither creates an inheritance hierarchy.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -23,7 +23,7 @@ enum Shape:
 A `struct` declaration defines a struct with named, typed fields. A struct
 value is copied, never shared.
 
-```hd
+```hd complete
 struct Vec2:
     x: f64
     y: f64 = 0.0
@@ -48,7 +48,7 @@ fn demo() -> f64:
 11. r[data.struct.contains.reference] A [counted reference](13-values-and-references.md#reference-types), `*T` or `*mut T`, also ends containment.
 12. r[data.struct.no-recursion.fix] The `recursive-value-type` error of a struct has a fix-it that writes `*` before the type of each field that contains the struct.
 
-```text
+```text mixed lang/data/data-embedding/struct-embedded-field.hd|lang/data/struct-declarations/struct-contains-itself.hd
 struct Vec2:
     x: f64
     y: f64
@@ -66,7 +66,7 @@ struct Chain:
     next: Chain?  # error: recursive-value-type
 ```
 
-```hd
+```hd fragment lang/types/value-types/struct-copy-is-independent.hd
 impl Vec2:
     fn moved(mut self, dx: f64) -> Vec2:
         self.x += dx
@@ -84,7 +84,7 @@ See also: [Value Types](04-type-system.md#value-types),
 
 A struct declares named, typed fields:
 
-```text
+```text complete lang/data/construction-and-access/data-types.hd
 struct User:
     id: string
     email: string
@@ -106,7 +106,7 @@ struct User:
 6. r[data.default.no-field-binding] A default does not implicitly bind other fields of the new value.
 7. r[data.default.embedded] Embedded fields have no default syntax.
 
-```hd
+```hd complete
 struct Config:
     retries: i32 = 3
     name: string
@@ -131,7 +131,7 @@ public struct leaks it, as
 [`module.vis.signature.coverage`](10-modules.md#r-module.vis.signature.coverage)
 states:
 
-```text
+```text mixed lang/data/struct-declarations/private-type-embedded-in-public-data.hd
 struct Timestamps:
     created_at: i32
 
@@ -150,7 +150,7 @@ See also: [Member Resolution](03-names-and-scopes.md#member-resolution),
 
 A struct with no fields is written with `pass`:
 
-```text
+```text complete lang/data/struct-declarations/fieldless-data-argument.hd
 struct Unit: pass
 
 unit := Unit {}
@@ -166,7 +166,7 @@ unit := Unit {}
 3. r[data.recursive.local] Local structs follow declaration-point visibility and cannot refer to a later local declaration.
 4. r[data.recursive.required-fields] Recursion does not imply optionality: a program must still provide a value for every required field during construction.
 
-```hd
+```hd complete
 struct Chain:
     value: i32
     next: *Chain?
@@ -183,7 +183,7 @@ See also: [`data.struct.no-recursion`](#r-data.struct.no-recursion),
 A typed brace literal constructs a struct value, and `value.field` accesses
 a field.
 
-```text
+```text fragment lang/data/construction-and-access/data-types.hd
 user := User {
     id: "user_123",
     email: "ada@example.com",
@@ -202,7 +202,7 @@ user := User {
 7. r[data.literal.eval-explicit] Explicit field expressions are evaluated in source order.
 8. r[data.literal.eval-defaults] Then defaults for omitted fields are evaluated in field declaration order.
 
-```text
+```text mixed lang/data/construction-and-access/missing-required-data-field.hd|lang/data/construction-and-access/data-literal-unknown-field.hd|lang/data/construction-and-access/duplicate-field.hd
 struct User:
     id: string
     email: string
@@ -219,7 +219,7 @@ twice := User { id: "u", id: "v", email: "e" }           # error: duplicate-fiel
 3. r[data.literal.shorthand.rules] A shorthand field follows every rule of the `field: value` it stands for, so it counts toward `data.literal.required` and `data.literal.duplicate`.
 4. r[data.literal.shorthand.unknown] A shorthand name that resolves to no binding in scope is an error, as for any unknown value name. Error: `unknown-name`.
 
-```text
+```text mixed lang/data/construction-and-access/data-field-shorthand.hd|lang/data/construction-and-access/data-field-shorthand-unknown-name.hd
 struct Point:
     x: i32
     y: i32
@@ -240,7 +240,7 @@ See also: [Data Expressions](05-expressions.md#data-expressions).
 
 A **copy-update literal** builds a new value from an existing one:
 
-```text
+```text fragment lang/data/construction-and-access/data-types.hd
 renamed := User {
     ...user,
     display_name: "Ada Lovelace",
@@ -266,7 +266,7 @@ See also: [Data Embedding](#data-embedding),
 4. r[data.access.graph] The language permits shared mutable children through `*mut` references, and does not guarantee invariants over the entire reachable object graph.
 5. r[data.access.other-module] In another module, field access reaches only public fields; member lookup skips the others.
 
-```hd
+```hd complete
 struct User:
     pub name: string
     email: string
@@ -289,7 +289,7 @@ See also: [Writable Places](04-type-system.md#writable-places),
 2. r[data.pattern.subset] The pattern may mention any subset of visible fields; omitted fields are not tested.
 3. r[data.pattern.fields] Within the braces, `field` binds the field value and `field: pattern` applies a nested pattern.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -308,7 +308,7 @@ See also: [Match Expressions](06-control-flow.md#match-expressions).
 A bare type-name member is an **embedded field**, which embeds another
 struct inline.
 
-```text
+```text fragment lang/data/data-embedding/data-embedding.hd
 struct Post:
     Timestamps
     id: string
@@ -317,7 +317,7 @@ struct Post:
 
 A struct literal fills the embedded field as it fills a named field:
 
-```text
+```text fragment lang/data/data-embedding/data-embedding.hd
 post := Post {
     Timestamps: Timestamps {
         created_at: 1700000000,
@@ -334,7 +334,7 @@ post := Post {
 2. r[data.struct.embed.struct-only] A struct's embedded field must name a struct, a generic struct such as `Box[T]`, or a transparent alias that resolves to one. Embedding any other type is an error. That covers an enum, a newtype, a trait value type, `Any`, a builtin or collection type, a function type, and a type parameter. Error: `embedded-non-struct`.
 3. r[data.embed.unique] The name must be unique among the outer struct's fields. A duplicate name that involves an embedded field is an error. Error: `duplicate-embedded-field`.
 
-```text
+```text mixed lang/data/data-embedding/duplicate-generic-embedded-name.hd
 struct Box[T]:
     value: T
 
@@ -343,7 +343,7 @@ struct Storage:
     Box[string]  # error: duplicate-embedded-field
 ```
 
-```text
+```text mixed lang/data/data-embedding/embedded-non-struct.hd|lang/data/data-embedding/embedded-collection-type.hd|lang/data/data-embedding/embedded-type-parameter.hd
 enum JobStatus:
     Queued
 
@@ -364,7 +364,7 @@ itself.
 | r[data.embed.depth] Depth | Embedding chains may be at most three levels deep: `C` may embed `P1`, which embeds `P2`, which embeds `P3`. A type that reaches a cycle without being part of it gets no `embedding-cycle`; its depth counts along chains that never repeat a type. | `embedding-too-deep` | the embedded field that begins the first chain that reaches depth 4 |
 | r[data.embed.depth.self] Cycle | A struct that embeds itself, directly or through other types, is an error, in place of `embedding-too-deep`. | `embedding-cycle` | the embedded field that begins the cycle, in the cycle's first declared type |
 
-```text
+```text error-fragment lang/data/data-embedding/four-embedded-fields.hd
 struct Post:
     Created
     Updated
@@ -375,7 +375,7 @@ struct Post:
 
 Here `Site` reaches `Stamp` at depth 4, one level too deep:
 
-```text
+```text mixed lang/data/data-embedding/embedding-depth-four.hd
 struct Stamp:
     at: i64
 
@@ -396,7 +396,7 @@ struct Site:
     host: string
 ```
 
-```text
+```text mixed lang/data/data-embedding/embedding-cycle-indirect.hd
 struct Node:
     Edge  # error: embedding-cycle
     id: string
@@ -421,7 +421,7 @@ struct Edge:
 For variance, an embedded field's type is an invariant position, as
 [Variance](04-type-system.md#variance) states.
 
-```text
+```text mixed lang/types/variance/covariant-embedded-field.hd
 struct Box[+T]:
     value: T
 
@@ -449,7 +449,7 @@ Each fact about promotion is stated once, in chapter 03 or chapter 09:
 | Embedding grants no trait conformance. | [`trait.embed.no-conformance`](09-traits.md#r-trait.embed.no-conformance) |
 | A promoted method never fills a trait method. | [`trait.impl.fill.never`](09-traits.md#r-trait.impl.fill.never) |
 
-```text
+```text mixed lang/names/member-resolution/same-depth-promotion-conflict.hd|lang/names/member-resolution/private-own-field-beside-promoted.hd
 struct Left:
     pub id: string
 
@@ -503,7 +503,7 @@ field: promoted members do not carry it.
 
 An `enum` declaration lists its variants:
 
-```text
+```text complete lang/data/matching-enums/contextual-variants.hd
 enum JobStatus:
     Queued
     Running
@@ -523,7 +523,7 @@ enum JobStatus:
 
 Variants may carry payloads:
 
-```text
+```text complete lang/data/matching-enums/enums.hd
 enum ToolError:
     NotFound(resource: string)
     Unauthorized(reason: string)
@@ -545,7 +545,7 @@ enum ToolError:
 
 A variant is constructed with call syntax:
 
-```text
+```text fragment lang/data/matching-enums/enums.hd
 error := ToolError.NotFound(resource="user_123")
 ```
 
@@ -553,7 +553,7 @@ error := ToolError.NotFound(resource="user_123")
 2. r[data.enum.construct.unknown] A named argument that names no payload field of the variant is an error. Error: `unknown-field`.
 3. r[data.enum.construct.call-codes] Other argument errors use the call codes in [Calls](05-expressions.md#calls), such as `duplicate-argument`.
 
-```text
+```text mixed lang/data/enum-declarations/variant-unknown-payload-field.hd|lang/data/enum-declarations/variant-duplicate-argument.hd
 enum Pair:
     Value(first: i32, second: i32)
 
@@ -565,7 +565,7 @@ fn again() -> Pair: Pair.Value(1, first=2)         # error: duplicate-argument
 
 Some variant constructors are function values:
 
-```text
+```text complete lang/data/enum-declarations/single-payload-variant-function-value.hd
 enum FsError:
     NotFound(path: string)
 
@@ -594,7 +594,7 @@ retry := fn(error: FsError) -> SyncError: SyncError.Retry(1, error)
 12. r[data.enum.fn-value.closure] An explicit closure passes its construction as a function value.
 13. r[data.enum.fn-value.payload-free] A payload-free variant, including one whose declaration initializes shared enum data, is an enum value and is selected without `()`.
 
-```text
+```text error-fragment lang/data/enum-declarations/two-payload-variant-as-function-value.hd
 fn apply(make: fn(i32, FsError) -> SyncError) -> SyncError:
     make(1, FsError.NotFound("a.txt"))
 
@@ -604,7 +604,7 @@ fn retry() -> SyncError:
 
 A generic variant constructor takes its type arguments from the call:
 
-```text
+```text complete lang/data/enum-declarations/generic-variant-constructor-argument.hd
 enum FsError:
     NotFound(path: string)
 
@@ -623,7 +623,7 @@ fn read(path: string) -> Result[string, FsError]:
 wrapped := wrap_error(read("a.txt"), TaskError.Failed)
 ```
 
-```text
+```text mixed lang/data/enum-declarations/generic-variant-constructor-argument-unsolved.hd
 enum Either[L, R]:
     Left(value: L)
     Right(value: R)
@@ -644,7 +644,7 @@ See also: [Function Types And Values](07-functions.md#function-types-and-values)
 
 Enums can declare constructor data that every variant shares:
 
-```text
+```text complete lang/data/matching-enums/enums.hd
 enum StatusCode(i32):
     Ok -> StatusCode(200)
     NotFound -> StatusCode(404)
@@ -686,7 +686,7 @@ enum HttpStatus(code: i32, phrase: string, retryable: bool = false):
 5. r[data.shared.default.eval-order] Within one variant's constructor call, explicit argument expressions are evaluated first, then omitted defaults in parameter declaration order.
 6. r[data.shared.default.scope] A default may refer to earlier named shared parameters but not later ones.
 
-```text
+```text mixed lang/data/shared-enum-constructor-data/shared-enum-default-order.hd
 enum Status(code: i32 = 0, phrase: string):  # error: default-order
     Unknown -> Status(phrase="unknown")
 ```
@@ -695,7 +695,7 @@ enum Status(code: i32 = 0, phrase: string):  # error: default-order
 
 Shared data is read as fields of the enum value:
 
-```text
+```text fragment lang/data/matching-enums/enums.hd
 code := StatusCode.NotFound._0
 phrase := HttpStatus.NotFound.phrase
 ```
@@ -710,7 +710,7 @@ phrase := HttpStatus.NotFound.phrase
 8. r[data.shared.payload-names] Within one variant, a named payload parameter must not duplicate a named shared constructor parameter, nor another named payload parameter of that variant. Error: `duplicate-field`.
 9. r[data.shared.payload-defaults] Variant payload parameters do not have defaults; writing one is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/data/shared-enum-constructor-data/enum-shared-constructor-payload.hd|lang/data/shared-enum-constructor-data/enum-shared-field-assignment.hd
 enum HttpStatus(code: i32, phrase: string):
     Ok -> HttpStatus(200, phrase="OK")
     Moved(target: string) -> HttpStatus(301, phrase=target)  # error: unknown-name
@@ -723,7 +723,7 @@ fn rename(status: &mut HttpStatus) -> void:
 
 This section defines generic and recursive enums.
 
-```text
+```text complete lang/data/matching-enums/enums.hd
 enum Maybe[T]:
     Some(value: T)
     None
@@ -741,7 +741,7 @@ enum Tree[T]:
 6. r[data.enum.no-recursion.group] Structs and enums that contain one another, each through the next, are one `recursive-value-type` error, reported at one of them.
 7. r[data.enum.no-boxing] No value is boxed implicitly: each `*` in a recursive enum's types is written, and `&` on a new value allocates its object.
 
-```text
+```text mixed lang/data/generic-and-recursive-enums/enum-contains-itself.hd|lang/data/generic-and-recursive-enums/enum-contains-itself-optional.hd|lang/data/generic-and-recursive-enums/enum-struct-contain-each-other.hd
 enum Tree:
     Leaf(value: i64)
     Node(left: Tree, right: Tree)  # error: recursive-value-type
@@ -768,14 +768,14 @@ struct Forest:
 
 A `match` inspects an enum value:
 
-```text
+```text fragment lang/data/matching-enums/enums.hd
 match error:
     ToolError.NotFound(resource) => resource
     ToolError.Unauthorized(reason) => reason
     ToolError.RateLimited(retry_after_ms) => retry_after_ms.to_string()
 ```
 
-```text
+```text fragment lang/data/matching-enums/contextual-variants.hd
 fn queued() -> JobStatus: .Queued
 
 fn label(status: JobStatus) -> string:
@@ -791,7 +791,7 @@ fn label(status: JobStatus) -> string:
 3. r[data.match.shorthand] The shorthand also works for payload construction and nested variant patterns when their expected enum type is fixed.
 4. r[data.match.no-inference] The shorthand is not a way to infer an enum from the variant spelling alone: `status := .Queued` has no contextual enum type and is an error. Error: `missing-contextual-enum-type`.
 
-```text
+```text mixed lang/data/matching-enums/contextual-variant-binding-without-type.hd
 status := .Queued  # error: missing-contextual-enum-type
 ```
 
@@ -799,7 +799,7 @@ status := .Queued  # error: missing-contextual-enum-type
 
 Payload patterns destructure a variant's payload:
 
-```text
+```text pattern-fragment
 Expr.Add(l, r)
 Expr.Sub(left=l, right=r)
 Expr.Scale(value, factor=2)
@@ -830,7 +830,7 @@ and exhaustiveness.
 5. r[data.prelude.abi] The representation of either type is an ABI decision, not a source-language difference.
 6. r[data.prelude.null] An implementation may, for example, represent `.None` as a null reference.
 
-```hd
+```hd complete
 fn head(items: List[i32]) -> i32?:
     if items.len() == 0: .None
     else: .Some(items[0])
@@ -859,7 +859,7 @@ block, as [Typed Derivation](14-annotations.md#typed-derivation) defines.
 3. r[data.derive.shared] Shared constructor data is not a member. A derivation reads it from the variant's information, and `build` never reads it.
 4. r[data.derive.newtype] A newtype derives through its base type, as [Derived Newtypes](09-traits.md#derived-newtypes) defines.
 
-```hd
+```hd complete
 @derive(Eq, Debug)
 struct Point:
     x: i32
@@ -880,7 +880,7 @@ See also: [Members And Variants](14-annotations.md#members-and-variants).
 > private enum in a struct with a private field. It then exposes accessor
 > methods.
 
-```hd
+```hd complete
 @derive(Eq)
 enum Kind:
     Timeout

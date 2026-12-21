@@ -20,7 +20,7 @@ wrapping methods of [Num](num.md#wrapping-arithmetic) and the shifts of
 
 1. r[std-crypto.import] `std.crypto` declares `Digest`, and its child module `std.crypto.sha256`, which it re-exports, declares `Sha256` and `sha256`. None is a prelude name; code imports them, as in `use std.crypto.sha256.sha256`.
 
-```text
+```text complete std/crypto/sha-256/digest-sha256-vectors.hd
 use std.crypto.sha256.sha256
 
 fn digest_of(text: string) -> string:
@@ -33,7 +33,7 @@ A `Digest` holds the bytes of a hash result. It compares in constant time,
 as Go's `hmac.Equal` does, so checking a received signature does not
 reveal how many leading bytes were right.
 
-```text
+```text type-fragment
 pub struct Digest:
     pub bytes: List[u8]
 
@@ -50,7 +50,7 @@ impl Eq for Digest
 5. r[std-crypto.digest.eq.length] Digests of different lengths are unequal, and the comparison may return before it reads any byte.
 6. r[std-crypto.digest.eq.scope] The property covers `==` on two `Digest` values only. Comparing their `bytes` lists or `to_hex` texts is not constant time.
 
-```text
+```text complete std/crypto/digest/digest-eq.hd
 use std.crypto.{Digest}
 use std.crypto.sha256.{sha256}
 use std.encoding.hex.hex_decode
@@ -69,7 +69,7 @@ fn signature_matches(body: List[u8], sent_hex: string) -> bool:
 
 `sha256` hashes bytes with SHA-256:
 
-```text
+```text complete std/crypto/sha-256/digest-sha256-vectors.hd
 use std.crypto.sha256.sha256
 
 fn checksum(text: string) -> string:
@@ -112,7 +112,7 @@ Rust's `Digest` do: `new`, then `update` for each piece, then `finish`.
 A reader of a large file or a socket feeds each chunk to `update` and
 never holds the whole message.
 
-```text
+```text type-fragment
 pub struct Sha256: ...
 
 impl Sha256:
@@ -121,7 +121,7 @@ impl Sha256:
     pub fn finish(&self) -> Digest
 ```
 
-```text
+```text complete std/crypto/streaming/digest-sha256-stream.hd
 use std.crypto.{Digest}
 use std.crypto.sha256.{Sha256}
 
@@ -148,12 +148,12 @@ fn digest_of_chunks(chunks: List[List[u8]]) -> Digest:
 Webhooks and signed tokens carry an HMAC-SHA256 of the body; the receiver
 computes the same MAC under the shared secret and compares.
 
-```text
+```text type-fragment
 impl Sha256:
     pub fn hmac(key: List[u8]) -> *mut Sha256
 ```
 
-```text
+```text complete std/crypto/hmac/digest-hmac.hd
 use std.crypto.{Digest}
 use std.crypto.sha256.{Sha256}
 use std.encoding.hex.hex_decode
@@ -185,7 +185,7 @@ fn signature_ok(secret: string, body: string, sent_hex: string) -> bool:
 ETag, a `.md5` file beside a download, a git object id. They have the
 shape of `sha256`:
 
-```text
+```text complete std/crypto/md5-and-sha-1/sha1-fips-180-vectors.hd
 use std.crypto.{Digest}
 use std.crypto.md5.md5
 use std.crypto.sha1.Sha1
@@ -224,7 +224,7 @@ fn git_blob_id(content: List[u8]) -> string:
 `hash.Hash` embeds `io.Writer`. So `io.copy!` streams any reader into a
 hasher one chunk at a time:
 
-```text
+```text complete std/crypto/md5-and-sha-1/hashers-are-write-sinks.hd
 use std.crypto.md5.Md5
 use std.io.{IoError, Read, copy}
 

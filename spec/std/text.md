@@ -56,7 +56,7 @@ tier too ([Prefixed Strings](../lang/05-expressions.md#prefixed-strings)).
 14. r[std-text.split-iterators.lazy] These iterators retain their haystack and cursor state without searching the haystack or materializing pieces until advanced.
 15. r[std-text.split-iterators.exhaustion] After one of these iterators returns `.None`, every subsequent `next` returns `.None`.
 
-```text
+```text complete std/text/string-methods/string-lines.hd|std/text/string-methods/string-repeat.hd
 fn rows(text: string) -> usize:
     text.lines().count()  # 2 for "a\r\nb\n", as Rust's str::lines
 
@@ -69,7 +69,7 @@ fn rule(width: usize) -> string:
 `std` also gives `string` methods that split text a bounded number of
 times, split it into words, pad it to a width, and count matches:
 
-```text
+```text complete std/text/splitting-and-padding/string-split-once.hd|std/text/splitting-and-padding/string-pad-default-fill.hd|std/text/splitting-and-padding/string-split-whitespace.hd|std/text/more-string-methods/string-rfind-splitn.hd
 fn setting(line: string) -> string:
     match line.split_once("="):
         .Some((key, value)) => "$key is $value"  # "port is 80=x" for "port=80=x"
@@ -130,7 +130,7 @@ fn word_count(text: string) -> usize:
 `std` gives `char` Rust's classification, ASCII and case methods,
 `to_digit` and `to_u32`:
 
-```text
+```text complete std/text/character-classification/char-ascii-classes.hd|std/text/character-classification/char-to-digit.hd
 fn word_start(c: char) -> bool:
     c.is_alphabetic() || c == '_'
 
@@ -198,7 +198,7 @@ and makes a string of them, as
 [`types.string.from-bytes`](../lang/04-type-system.md#r-types.string.from-bytes)
 requires:
 
-```text
+```text complete std/text/utf-8-conversion/utf8-valid-text.hd
 use std.text.Utf8Error
 
 fn decode(bytes: List[u8]) -> string:
@@ -246,7 +246,7 @@ fn decode(bytes: List[u8]) -> string:
 `Parse` is the trait of a type that reads itself from text, as Rust's
 `FromStr`. `string.parse::[T]()` calls it:
 
-```text
+```text complete std/text/parsing-text/text-parse-trait.hd
 use std.text.Parse
 
 fn port(text: string) -> i32:
@@ -264,7 +264,7 @@ fn flag(text: string) -> bool:
 The trait and the `bool`, `char`, and `string` impls are declared here.
 The number impls are in [Integer Parsing](num.md#integer-parsing).
 
-```text
+```text type-fragment
 pub trait Parse:
     type Error
     fn parse(text: string) -> Result[Self, Self::Error]
@@ -315,7 +315,7 @@ The standard library declares one prefix, in `std.text`:
 2. r[std-text.prefix.std.only-r] `r` is the only standard prefix. `std` declares no `b`, so `b"..."` names nothing until a bytes type exists.
 3. r[std-text.prefix.std.import-text] `std.text` declares the string prefix `r`. It is not a prelude name; code imports it, as in `use std.text.r`.
 
-```text
+```text complete std/text/raw-text-prefix/string-prefix-std-r.hd
 use std.text.r
 
 fn digits(count: i32) -> string:
@@ -329,7 +329,7 @@ specifies how a prefixed string calls its prefix function.
 
 `std` also gives `string` methods that test, search, and trim text:
 
-```text
+```text complete std/text/more-string-methods/string-more-methods.hd|std/text/more-string-methods/string-rfind-splitn.hd
 fn extension(name: string) -> string?:
     match name.rfind("."):
         .Some(at) => .Some(name.slice(at + 1, name.len()))  # "gz" for "a.tar.gz"
@@ -374,7 +374,7 @@ fn header(line: string) -> string?:
 The `join` method formats list elements with `Display`; `StringBuilder`
 assembles pieces of text:
 
-```text
+```text complete std/text/joining-and-building/text-join-builder.hd|std/text/joining-and-building/display-list-join.hd
 use std.text.StringBuilder
 
 fn csv(cells: List[string]) -> string:
@@ -466,7 +466,7 @@ fn report(names: List[string]) -> string:
 
 `std.text` gives a custom string prefix the helpers that `r` uses:
 
-```text
+```text complete std/text/prefix-helpers/text-prefix-helpers.hd
 use std.ops.{Template, str_prefix}
 use std.text.{interpolate, process_escapes}
 
@@ -495,7 +495,7 @@ fn cooked(t: Template[i32]) -> string:
 
 ## Checked String Views
 
-```text
+```text complete
 fn middle(text: string, start: usize, end: usize) -> string?:
     text.get(start, end)
 
@@ -527,7 +527,7 @@ fn halves(text: string, index: usize) -> (string, string):
 
 ## Bounded Literal Replacement
 
-```text
+```text complete
 fn first_name(text: string) -> string:
     text.replacen("old", "new", 1)
 ```

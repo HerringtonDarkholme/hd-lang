@@ -13,7 +13,7 @@ ordinary std code over the language items of
 A home answers the calls that reach one domain. Its **request factory**
 builds a root and a session for each incoming call record:
 
-```text
+```text complete
 use std.http.Request
 use std.random.Random
 use std.remote.{CrossError, Home, Refused, Remote, Rooted, Session, per_request}
@@ -63,7 +63,7 @@ A **served function** is a closure that a home serves as a remote object:
 `http_transport` and `http_handler` carry frames over `std.http`: a
 frame is the body of a `POST`, and the reply is the body of its response.
 
-```text
+```text complete
 use std.http.{Http}
 use std.url.{Url}
 use std.remote.{CrossError, Remote, http_transport, remote}
@@ -101,7 +101,7 @@ memory. A crossing to a worker sends the identity of a closure the worker
 already has and its captures, copied or moved, by
 [`fn.crossing.lift`](../lang/07-functions.md#r-fn.crossing.lift):
 
-```text
+```text complete
 use std.remote.{CrossError, Workers}
 
 struct Image:

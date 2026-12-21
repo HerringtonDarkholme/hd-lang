@@ -23,7 +23,7 @@ polling combinators `join!` and `race!`, which are compiler intrinsics
 `retry` constructs a reusable retry configuration; `Retry.when` selects a
 predicate for one error type:
 
-```text
+```text type-fragment
 pub struct Retry:
     backoff: Backoff
 
@@ -50,7 +50,7 @@ pub fn retry(backoff: Backoff) -> Retry
 14. r[std-task.policy.retry.cancel] Cancelling an applied retry policy cancels its active attempt or sleep and starts no further attempt.
 15. r[std-task.policy.retry.clock] Executing either retry policy requires `Clock`, including when `backoff.initial` is `0ms`.
 
-```text
+```text complete std/task/retry/task-retry.hd
 use std.task.{Backoff, apply, retry}
 use std.time.{Clock, ms}
 
@@ -72,7 +72,7 @@ With `busy_for` at 2, `connect!` returns `.Ok("ready")` on the third call.
 With `busy_for` at 3, it returns `.Err("busy")` after three calls.
 With `attempts` at 0, an applied retry policy would make one call.
 
-```text
+```text complete std/task/retry/task-retry-when.hd
 use std.task.{Backoff, apply, retry}
 use std.time.{Clock, ms}
 
@@ -103,7 +103,7 @@ See also: [Standard Combinators](../lang/11-requirements-and-suspension.md#stand
 
 `Backoff` configures the retry policies' attempt count and delays:
 
-```text
+```text type-fragment
 pub struct Backoff:
     pub attempts: usize = 3
     pub initial: Duration = 100ms
@@ -118,7 +118,7 @@ pub struct Backoff:
 5. r[std-task.retry.policy.delay.capped] The first delay is `initial` and later delays multiply the previous delay by `factor`, each capped at `max` without overflow.
 6. r[std-task.policy.retry.when-sleep] A `SelectiveRetry` application sleeps only before another attempt that its predicate allowed.
 
-```text
+```text complete std/task/retry-with-backoff/retry-with-backoff.hd
 use std.task.{Backoff, apply, retry}
 use std.time.{Clock, ms, s}
 
@@ -155,7 +155,7 @@ See also: [Retry](#retry), [Clock](time.md#clock).
 Callers use `join!(tasks...)` on a list of tasks, or `map_join!` on a list of
 items:
 
-```text
+```text complete std/task/map-join/task-all-list-order.hd
 use std.task.map_join
 
 fn square!(value: i32) -> i32:
@@ -182,7 +182,7 @@ See also: [Map Join](#map-join),
 `timeout` constructs a reusable deadline configuration for Result-returning
 work:
 
-```text
+```text type-fragment
 pub struct TimedOut:
     pub limit: Duration
     pub cleanup: CleanupEnd
@@ -207,7 +207,7 @@ pub fn timeout(limit: Duration, cleanup: Duration? = .None) -> TimeLimit
 11. r[std-task.policy.time-limit.cancel-loser] A `TimeLimit` execution cancels the losing child and waits for its cleanup before returning.
 12. r[std-task.policy.time-limit.cancel] Cancelling a `TimeLimit` execution cancels its work and deadline children.
 
-```text
+```text complete std/task/timeout/task-timeout.hd
 use std.task.{TimedOut, apply, timeout}
 use std.time.{Clock, s, sleep}
 
@@ -239,7 +239,7 @@ See also: [Standard Combinators](../lang/11-requirements-and-suspension.md#stand
 A `cleanup` argument bounds how long a `TimeLimit` execution waits for the cleanup of
 `work` once `work` is cancelled:
 
-```text
+```text complete std/task/timeout/task-timeout-cleanup.hd
 use std.ops.{AsyncDisposable, defer}
 use std.task.{TimedOut, apply, timeout}
 use std.time.{Clock, s}
@@ -308,7 +308,7 @@ See also: [Cleanup End](#cleanup-end),
 `map_join!` runs a suspending function over a list with a bound on how many
 calls are in flight:
 
-```text
+```text type-fragment
 pub fn map_join![T < 'static, U < 'static, F < Fn(T) -> Suspend[U] $ R, $R](items: List[T], limit: usize, work: F) -> List[U] $ R
 ```
 
@@ -322,7 +322,7 @@ pub fn map_join![T < 'static, U < 'static, F < Fn(T) -> Suspend[U] $ R, $R](item
 8. r[std-task.map-all.empty] An empty `items` gives an empty list and calls `work` never.
 9. r[std-task.map-all.like-all] Scheduling, cancellation, failure, and panics follow the rules of `join!`: a panic in one call propagates, and cancelling `map_join!` cancels every call in flight and starts no more ([`req.combinator.cancel-children`](../lang/11-requirements-and-suspension.md#r-req.combinator.cancel-children)).
 
-```text
+```text complete std/task/map-join/task-map-all.hd
 use std.task.map_join
 use std.time.{Clock, ms, sleep}
 
@@ -353,7 +353,7 @@ See also: [Join List](#join-list), [Cooperative Scheduling](../lang/11-requireme
 A channel hands items from one suspension to another in the same instance,
 with no host provider. `channel` makes one and returns its two handles:
 
-```text
+```text complete std/task/channels/channel-producer-consumer.hd
 use std.task.{join, channel, Receiver, Sender}
 
 fn produce!(tx: Sender[i32]) -> void:
@@ -408,7 +408,7 @@ See also: [Map Join](#map-join),
 [`cancel!()`](../lang/11-requirements-and-suspension.md#cancellation)
 returns it:
 
-```text
+```text type-fragment
 pub enum CleanupEnd:
     Finished
     Abandoned
@@ -420,7 +420,7 @@ pub enum CleanupEnd:
 4. r[std-task.cleanup-end.best-effort.using-split] `.Finished` does not mean that every close succeeded: a `dispose!` returns `void`, by [`flow.using.best-effort.v2`](../lang/06-control-flow.md#r-flow.using.best-effort.v2).
 5. r[std-task.cleanup-end.debug] The `Debug` text of each variant is `CleanupEnd.` followed by the variant's name, as in `CleanupEnd.Finished`.
 
-```text
+```text complete std/task/cleanup-end/task-cleanup-end.hd
 use std.task.CleanupEnd
 
 fn stop!(job: Suspend[string]) -> string:
@@ -444,7 +444,7 @@ See also: [Cancellation](../lang/11-requirements-and-suspension.md#cancellation)
 [`block_on`](../lang/11-requirements-and-suspension.md#driving-a-stored-suspension)
 drive ended, and `block_on` returns it:
 
-```text
+```text type-fragment
 pub enum BlockOn[T]:
     Completed(T)
     Cancelled
@@ -456,7 +456,7 @@ pub enum BlockOn[T]:
 3. r[std-task.block-on.cancelled] `.Cancelled` means the suspension was cancelled and its cleanup ran to its end, as [`CleanupEnd.Finished`](#r-std-task.cleanup-end.finished) means.
 4. r[std-task.block-on.abandoned] `.Abandoned` means the suspension was cancelled and a part of its cleanup was cut short, as [`CleanupEnd.Abandoned`](#r-std-task.cleanup-end.cut-short) means.
 
-```text
+```text complete std/task/block-on/task-block-on.hd
 use std.task.block_on
 
 fn fetch!(id: i32) -> string:
@@ -486,7 +486,7 @@ See also: [Driving A Stored Suspension](../lang/11-requirements-and-suspension.m
 `with_timeout` places a deadline outside an inner policy through a binary
 tuple; applying the tuple keeps the work's error type:
 
-```text
+```text type-fragment
 pub fn with_timeout[I](limit: Duration, inner: I, cleanup: Duration? = .None) -> (I, TimeLimit)
 ```
 
@@ -509,7 +509,7 @@ pub fn with_timeout[I](limit: Duration, inner: I, cleanup: Duration? = .None) ->
 `Layer` describes work transformations and their resulting types.
 The foundation uses ordinary unit and binary tuple values.
 
-```text
+```text complete std/task/policy-layers/task-layer-unit.hd
 use std.task.apply
 
 pub fn answer!() -> usize:
@@ -536,7 +536,7 @@ pub fn answer!() -> usize:
 2. r[std-task.layer.tuple.wrapped] That tuple implementation binds `Wrapped` to `O::Wrapped`.
 3. r[std-task.layer.tuple.order] Its `wrap` returns `self._1.wrap(self._0.wrap(work))`, applying the first component's wrapper before the second component's wrapper.
 
-```text
+```text complete std/task/policy-layers/task-layer-tuple-order.hd
 use std.task.Layer
 
 struct Prefix:
@@ -575,7 +575,7 @@ See also: [Associated Types](../lang/09-traits.md#associated-types),
 
 `fallback` places a backup operation outside an inner policy.
 
-```text
+```text complete std/task/fallback/task-fallback.hd
 use std.task.{apply, fallback}
 
 fn backup!() -> Result[string, string]:
@@ -608,7 +608,7 @@ See also: [Policy Layers](#policy-layers), [Unit Layer](#unit-layer).
 
 `Guard` refuses work after a caller-owned `Breaker` reaches its failure limit.
 
-```text
+```text complete std/task/circuit-breaker/task-breaker.hd
 use std.convert.From
 use std.task.{Breaker, CircuitOpen, apply, guarded}
 
@@ -658,7 +658,7 @@ See also: [Policy Layers](#policy-layers),
 
 `Hedge` races work against a delayed second invocation of the same work.
 
-```text
+```text complete std/task/hedging/task-hedged.hd
 use std.task.{apply, hedged}
 use std.time.{Clock, ms}
 

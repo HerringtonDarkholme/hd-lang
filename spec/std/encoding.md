@@ -23,7 +23,7 @@ in `text.bytes().collect()`.
 1. r[std-encoding.import] `std.encoding.hex` declares `hex_encode` and `hex_decode`, `std.encoding.base64` declares `Base64`, and `std.encoding` exports `DecodeError`. None is a prelude name; code imports them, as in `use std.encoding.hex.hex_encode`.
 2. r[std-encoding.no-panic] None of these functions panics.
 
-```text
+```text complete std/encoding/hex/encoding-hex-vectors.hd
 use std.encoding.hex.hex_encode
 
 fn hex_of(text: string) -> string:
@@ -34,7 +34,7 @@ fn hex_of(text: string) -> string:
 
 Hex text writes each byte as two digits:
 
-```text
+```text complete std/encoding/hex/encoding-hex-vectors.hd
 use std.encoding.DecodeError
 use std.encoding.hex.{hex_decode, hex_encode}
 
@@ -73,7 +73,7 @@ fn key(text: string) -> List[u8]:
 Base64 text writes each group of three bytes as four symbols. `Base64` is a
 closed set of four encodings, after Go's `base64.Encoding` values:
 
-```text
+```text type-fragment
 pub enum Base64:
     Standard
     StandardNoPad
@@ -81,7 +81,7 @@ pub enum Base64:
     UrlNoPad
 ```
 
-```text
+```text complete std/encoding/base64/encoding-base64-vectors.hd
 use std.encoding.DecodeError
 use std.encoding.base64.Base64
 
@@ -126,7 +126,7 @@ fn payload(text: string) -> Result[List[u8], DecodeError]:
 3. r[std-encoding.base64.encode.no-pad] In a `NoPad` encoding, those final groups give two symbols and three symbols, and no `=`.
 4. r[std-encoding.base64.encode.pad-bits] The low bits of the last symbol that encode no byte, the **pad bits**, are zero.
 
-```text
+```text complete std/encoding/base64/encoding-base64-vectors.hd
 use std.encoding.base64.Base64
 
 fn token(bytes: List[u8]) -> string:
@@ -154,7 +154,7 @@ fn padded() -> List[string]:
 6. r[std-encoding.base64.decode.pad-bits] When the text ends in a symbol that has pad bits, and the character before any padding is in the alphabet, that symbol's pad bits must be zero. Otherwise the result is `.Err(DecodeError.InvalidPadding(position))` at that symbol.
 7. r[std-encoding.base64.decode.order] The length is checked first. Among the other errors, the one at the smallest position is the result.
 
-```text
+```text complete std/encoding/base64/encoding-decode-errors.hd
 use std.encoding.DecodeError
 use std.encoding.base64.Base64
 
@@ -204,7 +204,7 @@ fn at(text: string) -> string:
 
 A failed decode reports one of three errors, each at a position:
 
-```text
+```text type-fragment
 pub enum DecodeError:
     InvalidCharacter(position: usize)
     InvalidLength(position: usize)

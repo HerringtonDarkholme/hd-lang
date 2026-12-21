@@ -8,7 +8,7 @@ entry points, and the Wasm boundary.
 1. r[module.kind.module] Modules organize names by source path.
 2. r[module.kind.package] Packages organize compilation, dependencies, and Wasm artifacts.
 
-```hd
+```hd complete
 fn demo(text: string) -> List[string]:
     text.trim().split(" ").collect()   # names resolve through modules
 ```
@@ -284,7 +284,7 @@ hd = "0.2.0"   # the minimum toolchain that builds this package
 
 A source file's path relative to the source root determines its module name:
 
-```text
+```text filesystem-layout
 src/user/types.hd    # user.types
 src/user/service.hd  # user.service
 ```
@@ -296,7 +296,7 @@ src/user/service.hd  # user.service
 
 A directory is itself a module only when it contains `mod.hd`:
 
-```text
+```text filesystem-layout
 src/user/mod.hd      # user
 src/user/types.hd    # user.types
 ```
@@ -307,7 +307,7 @@ src/user/types.hd    # user.types
 4. r[module.path.no-parent-scope] Parent declarations are not implicitly visible in children.
 5. r[module.path.no-std-child-import] `std` follows the same rule. A std module that wants to expose a child module's items re-exports them with `pub use`. After `use std.testing`, the path `testing.arbitrary.x` is an error. Error: `unknown-import`.
 
-```text
+```text mixed lang/modules/path-inferred-modules/std-child-path-through-parent.hd
 use std.testing
 
 fn make(x: testing.arbitrary.With) -> i32:  # error: unknown-import
@@ -334,7 +334,7 @@ Two files directly under the source root have fixed roles:
 9. r[module.path.no-lib-dependency] Depending on a package that has no library is an error. Error: `invalid-requirement`.
 10. r[module.path.reserved-pkg] A module named `pkg` directly under the source root, as `src/pkg.hd` or `src/pkg/mod.hd`, is an error. `pkg` names the root module. Error: `reserved-module-name`.
 
-```text
+```text filesystem-layout
 src/lib.hd     # the package root module
 src/mod.hd     # invalid: rename it src/lib.hd
 src/pkg.hd     # invalid: pkg names the package root module
@@ -360,7 +360,7 @@ src/pkg.hd     # invalid: pkg names the package root module
 > **Why.** Checking paths this way rejects ambiguous module names before
 > host filesystem case behavior can change the module graph.
 
-```text
+```text filesystem-layout
 src/user/types.hd    # user.types
 src/User/types.hd    # a different module: identities are case-sensitive
 ```
@@ -370,7 +370,7 @@ src/User/types.hd    # a different module: identities are case-sensitive
 A file whose name ends in `_test.hd` is a test module, and the test root
 holds integration tests:
 
-```text
+```text filesystem-layout
 src/billing.hd         # billing
 src/billing_test.hd    # billing_test, a test module
 tests/checkout.hd      # an integration test program, with no module path
@@ -402,7 +402,7 @@ tests/common/mod.hd    # a shared test module, reached as self.common
 21. r[module.test.cyclic-dev-allowed] Integration test modules and [tasks](../cli/command-line.md#tasks) may use such a dev dependency.
 22. r[module.test.dev-dependency.in-tests] A use inside a `tests:` block may name a dev dependency that does not depend on the package.
 
-```hd
+```hd fragment
 # src/lib.hd of package shop, whose dev-dependency fx supplies sample data
 fn order_count(lines: List[string]) -> usize:
     lines.len()
@@ -435,7 +435,7 @@ See also: [Test Blocks](02-grammar.md#test-blocks),
 A fenced `hd` block in a documentation comment is a test of its own, which
 `hd test` compiles and runs:
 
-```text
+```text complete lang/modules/path-inferred-modules/doc-test-passes.hd
 # src/text.hd
 ## Turns a title into a URL slug: each space becomes a hyphen.
 ##
@@ -478,7 +478,7 @@ A hidden line keeps setup out of the rendered example while the doc test still r
 
 A compile-fail doc test shows a misuse that the compiler rejects:
 
-```text
+```text complete lang/modules/path-inferred-modules/doc-test-compile-fail.hd
 # src/slug.hd
 ## A URL slug. Its text is private, so every slug comes from `make_slug`.
 ##
@@ -534,7 +534,7 @@ Every absolute use path begins with one of these roots:
 4. r[module.root.use-only] Only a use declaration may begin a path with a root. Only a use brings a module name into scope.
 5. r[module.root.use-only.error] So an absolute path in an expression or a type, such as `std.time.s(seconds)` with no `use std.time`, is an error. Error: `unknown-name`.
 
-```text
+```text mixed lang/modules/use-roots/absolute-path-in-expression.hd
 fn timeout(seconds: i64) -> void:
     std.time.s(seconds)  # error: unknown-name
 ```
@@ -543,7 +543,7 @@ fn timeout(seconds: i64) -> void:
 
 Relative use paths use `self` and `super`:
 
-```text
+```text fragment lang/modules/use-forms/uses.hd|lang/modules/use-roots/relative-self-current.hd
 # src/user/service.hd
 use self.types.{Query}          # src/user/service/types.hd
 use super.types.{User, UserId}  # src/user/types.hd
@@ -575,7 +575,7 @@ names. A root file starts at its root instead:
 13. r[module.relative.test-root.current] In an integration test module, relative lookup works as it does under `src`, with the test root in place of the package root. From `tests/checkout.hd`, a root file, `self.common.x` resolves to `tests.common.x`, in `tests/common/x.hd`.
 14. r[module.relative.above-test-root] In an integration test module, a `super` that moves above the test root is an error. Error: `unknown-module`.
 
-```text
+```text error-fragment lang/modules/use-roots/integration-super-above-test-root.hd|lang/modules/path-inferred-modules/integration-shared-use.hd
 # tests/checkout.hd
 use self.common.{expected}   # valid: tests/common/mod.hd
 use super.common.{expected}  # error: unknown-module
@@ -591,7 +591,7 @@ use super.common.{expected}  # error: unknown-module
 A **single-file program** is one source file compiled with no package,
 such as a script run on its own:
 
-```text
+```text mixed lang/modules/use-roots/single-file-self-use.hd
 use std.process.ExitCode  # valid: std is the one root it may use
 use self.util.{helper}    # error: unknown-module
 ```
@@ -609,7 +609,7 @@ file as a single-file program.
 
 A use names a single public declaration or a module namespace:
 
-```text
+```text fragment lang/modules/use-forms/uses.hd
 use std.format.DebugWriter
 use pkg.user.types
 use pkg.user.types as user_types
@@ -617,7 +617,7 @@ use pkg.user.types as user_types
 
 A grouped use names selected public declarations:
 
-```text
+```text fragment lang/modules/use-forms/uses.hd
 use pkg.user.types.{User, UserId}
 use dep.billing.types.{UserId as BillingUserId}
 ```
@@ -638,14 +638,14 @@ use dep.billing.types.{UserId as BillingUserId}
 14. r[module.use.facade.module] A module may re-export a child module of its own with `pub use M.{child}`, where `M` is the module itself. In this form a name of a child module names the module, even where `M` also binds a declaration of that name. Any other grouped name names a declaration. The child is then visible wherever `M` is ([Module Privacy](#module-privacy)). Unlike a `pub use` of a declaration, it binds no name in `M`.
 15. r[module.use.facade.module.own] A `pub use` that names a child module of another module is an error. Error: `private-module`.
 
-```text
+```text illustrative-pseudocode
 # in package pkg: src/words.hd beside a root declaration words
 use pkg.words  # ambiguous-import: rename the module or the declaration
 ```
 
 A facade re-exports its own child modules by name:
 
-```text
+```text filesystem-layout
 # src/shop/mod.hd
 pub use pkg.shop.{cart}         # valid: shop.cart is visible wherever shop is
 
@@ -655,7 +655,7 @@ use pkg.shop.{cart}             # error: unknown-import, cart is no declaration
 pub use pkg.shop.{cart}         # error: private-module
 ```
 
-```text
+```text error-fragment lang/modules/use-forms/wildcard-use.hd|lang/modules/use-forms/unknown-std-name.hd|lang/modules/use-forms/private-package-name.hd|lang/modules/use-forms/direct-variant-use.hd|lang/modules/use-forms/pub-path-only-use.hd
 use std.testing.*                 # error: syntax-error
 use std.text.{nope}               # error: unknown-import
 use std.nowhere.{thing}           # error: unknown-module
@@ -673,7 +673,7 @@ pub use std.testing.assert_equal  # error: syntax-error
 
 Sibling modules may use each other in a loop; other modules must not:
 
-```text
+```text filesystem-layout
 # src/shop/mod.hd
 use pkg.shop.cart.{Cart}
 
@@ -708,7 +708,7 @@ the same siblings.
 
 Two modules of different parents that use each other loop:
 
-```text
+```text filesystem-layout
 # src/billing.hd
 use pkg.shop.cart.{total}
 
@@ -728,7 +728,7 @@ pub fn total() -> i32:
 A facade that re-exports a child's name makes no edge, so the child may use
 the facade's own declarations:
 
-```text
+```text filesystem-layout
 # src/shop/mod.hd
 pub use pkg.shop.orders.{order}
 
@@ -745,7 +745,7 @@ pub fn order() -> i32:
 A loop through a facade is no loop of the module graph, so its modules may
 have different parents:
 
-```text
+```text filesystem-layout
 # src/text.hd
 use pkg.collections.{Stack}
 
@@ -789,7 +789,7 @@ decides which loops are allowed.
 4. r[module.cycle.diagnostic.group] It must show the number of modules in the group.
 5. r[module.cycle.diagnostic.help] Its help must name the declarations that one shown edge between two modules that are no siblings names, to move into a module both sides use. That edge is the one whose `use` line names the fewest declarations; on a tie, the edge the diagnostic is reported at, then the first one shown.
 
-```text
+```text illustrative-pseudocode
 error: src/shop/cart.hd:1:1: module-cycle: modules that are not siblings use each other
   src/billing.hd:1:1: use pkg.shop.cart.{total}
   src/shop/cart.hd:1:1: use pkg.billing.{bill}
@@ -827,7 +827,7 @@ every module has:
 6. r[module.prelude.no-shadow] A module declaration, use, type parameter, parameter, or local binding must not bind a prelude name to another declaration. Every conflict is an error. Error: `prelude-name-shadow`.
 7. r[module.prelude.same-use] A `use` that names the same declaration the prelude already supplies, under the same name, is allowed and changes nothing.
 
-```text
+```text mixed lang/modules/prelude/reimport-prelude-name.hd|lang/modules/prelude/prelude-shadow-renamed-use.hd|lang/modules/prelude/prelude-shadow-println-function.hd|lang/modules/prelude/prelude-shadow-console-parameter.hd|lang/modules/prelude/prelude-shadow-result-generic.hd|lang/modules/prelude/prelude-shadow-hash-local.hd
 use std.hash.Hash                                    # ok: the prelude's Hash
 use std.cmp.{Ordering as Display}                    # error: prelude-name-shadow
 
@@ -840,7 +840,7 @@ fn main() -> i32:
     Hash
 ```
 
-```text
+```text mixed lang/modules/prelude/it-outside-test-code.hd
 fn helper() -> void:
     it("outside test code"):  # error: unknown-name
         pass
@@ -869,7 +869,7 @@ fn helper() -> void:
 15. r[module.prelude.num] `std.num` declares the [numeric traits](09-traits.md#numeric-traits) `Num`, `Integer`, and `Float`, which code imports, as in `use std.num.Num`.
 16. r[module.prelude.ops-disposal-protocols] `std.ops` also declares `Disposable` and `AsyncDisposable`, the traits of [using bindings](06-control-flow.md#using-bindings). Code imports one to name it, as in `use std.ops.Disposable`; `using` and `using!` need no import.
 
-```hd
+```hd complete
 use std.cmp.Eq
 
 @derive(Eq)
@@ -900,7 +900,7 @@ See also: [Conversion Trait](09-traits.md#conversion-trait),
 3. r[module.prelude.lowercase] The lowercase names `list` and `map` are not prelude names; they resolve like any other identifier.
 4. r[module.prelude.lowercase-unknown] A type written `list[i32]` is therefore an error unless a declaration in scope supplies `list`. Error: `unknown-type`.
 
-```text
+```text mixed lang/modules/prelude/lowercase-list-type.hd
 fn count() -> i32:
     let values: list[i32] = [1, 2]  # error: unknown-type
     return 2
@@ -915,7 +915,7 @@ fn count() -> i32:
 5. r[module.prelude.dbg] The prelude name `dbg` is the function that [Debug Printing](#r-module.dbg.declaration) declares.
 6. r[module.prelude.box] The prelude name `box` is the function with the signature that [`ref.box.declaration`](13-values-and-references.md#r-ref.box.declaration) specifies, whose body the compiler supplies.
 
-```hd
+```hd complete
 pub fn main() -> void $ Console:
     println("hi")   # prelude: no import needed
 ```
@@ -925,7 +925,7 @@ pub fn main() -> void $ Console:
 `dbg` prints values while a bug is being chased. It is a statement that
 returns nothing:
 
-```text
+```text complete lang/modules/prelude/dbg-prints-void.hd
 # src/cart.hd
 fn line_total(price: i32, qty: i32) -> i32:
     dbg(price * qty)  # prints src/cart.hd:2:5: price * qty = 1250
@@ -953,7 +953,7 @@ fn check_order(id: i32, count: i32) -> bool:
 14. r[module.dbg.printer.structure] A selected structural printer uses the `Structure` derivation machinery without adding public trait implementations to `T`.
 15. r[module.dbg.printer.algorithms] The selected printers perform traversal, labeling, delimiter rendering, and composite iteration in ordinary hd.
 
-```text
+```text complete lang/modules/prelude/dbg-without-requirement.hd
 fn total(prices: List[i32]) -> i32:
     let sum = +0
     for price in prices:
@@ -968,7 +968,7 @@ fn show_all(pair: (i32, string)) -> void:
     show(pair)                             # a line per element, after the line above's location
 ```
 
-```text
+```text mixed lang/modules/prelude/dbg-void-binding.hd
 pub fn main() -> void:
     let x: i32 = dbg(1)  # error: type-mismatch
 ```
@@ -987,7 +987,7 @@ pub fn main() -> void:
 3. r[module.dbg.location] The location is `FILE:LINE:COLUMN`: the file as diagnostics name it, and the line and column where the call begins.
 4. r[module.dbg.stream] A `dbg` line goes to the program's debug output, which a program that `hd` runs writes to standard error. [Debug Output](../cli/command-line.md#debug-output) says where it goes in tests and the REPL.
 
-```hd
+```hd complete
 fn demo(x: i32) -> i32:
     dbg(x)   # prints "FILE:LINE:COLUMN: x = 1" to standard error
     x * 2
@@ -1012,7 +1012,7 @@ fn demo(x: i32) -> i32:
 | r[module.dbg.value.handle] Handle | a live runtime handle, such as a suspension | `<handle>` |
 | r[module.dbg.value.reference] Reference | a `&T` or `&mut T` whose `T` does not implement `Debug` | the value it refers to, by these same rules, with no trace of the reference |
 
-```text
+```text complete lang/modules/prelude/dbg-without-requirement.hd
 struct Account:
     owner: string
     balance: i32  # private, and dbg shows it
@@ -1035,7 +1035,7 @@ fn audit(account: Account) -> Account:
 5. r[module.dbg.limit.depth] A part nested more than 10 levels deep prints `…`.
 6. r[module.dbg.limit.string] A string longer than 1000 characters prints its first 1000 characters, then `…`.
 
-```hd
+```hd complete
 fn demo(items: List[i32]) -> void:
     dbg(items)   # over 100 entries: the rest print as … N more
 ```
@@ -1067,7 +1067,7 @@ hd build --release   # error: dbg-in-release; the fix-it deletes the dbg stateme
 
 1. r[module.dbg.debug-lint] An expression statement discarding prelude `debug` text produces a lint finding whose message suggests `dbg`. Warning: `unused-debug-text`.
 
-```text
+```text mixed cli/lint-flow-advice/src/main.hd
 fn trace(prices: List[i32]) -> void:
     debug(prices)  # warning: unused-debug-text
 ```
@@ -1080,7 +1080,7 @@ See also: [Debug Trait](09-traits.md#debug-trait),
 
 The standard console surface includes:
 
-```text
+```text type-fragment
 trait Console:
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]
 
@@ -1120,7 +1120,7 @@ pub enum ConsoleError:
 20. r[module.console.error.not-granted-stream] `ConsoleStream` is a public unit enum with `Stdout`, `Stderr`, and `Stdin`; `NotGranted(stream)` reports access to that stream was not granted.
 21. r[module.console.error.other-code] `Other(code)` reports another console failure by its signed host error code.
 
-```text
+```text mixed lang/modules/prelude/println-without-console.hd
 pub fn main() -> void:
     println("missing")  # error: missing-requirement
 ```
@@ -1128,7 +1128,7 @@ pub fn main() -> void:
 A function whose requirement row supplies `Console` may call `println`
 directly:
 
-```text
+```text type-fragment
 fn greet() -> void $ Console:
     println("hello")
 ```
@@ -1138,7 +1138,7 @@ fn greet() -> void $ Console:
 
 Code that must handle a console error calls `write_sync` directly:
 
-```text
+```text complete lang/expressions/primary-expressions/write-line-suspending-call-argument.hd
 pub fn main() -> Result[void, ConsoleError] $ Console:
     let mut console = $.use(Console)
     console.write_sync("done")
@@ -1168,7 +1168,7 @@ The declarations below show their language-tier fields and variants.
 > **Note.** Additional output settings and process errors belong to the
 > stdlib tier: [Process](../std/process.md#standard-output-destinations).
 
-```text
+```text type-fragment
 pub struct Command:
     pub program: string
     pub args: List[string] = []
@@ -1224,7 +1224,7 @@ pub trait Process:
 
 A scripted provider answers each program from a table:
 
-```text
+```text complete lang/modules/prelude/process-scripted-provider.hd
 use std.process.{ChildProcess, Command, Process, ProcessError, ProcessOutput}
 
 struct ScriptedProcess:
@@ -1284,7 +1284,7 @@ fn version!() -> string $ Process:
 5. r[module.prelude.newtype-category] A newtype implements `AnyRef` exactly when its base type does.
 6. r[module.prelude.any-sealed] User code cannot implement either.
 
-```hd
+```hd complete
 fn demo[T < AnyRef](value: T) -> bool:
     value is value
 ```
@@ -1316,7 +1316,7 @@ for `len`, `push`, `pop`, `insert`, `remove` and `clear` of a list and
 these, such as `trim` and `split`, and [Iterators](../std/iter.md#list-and-optional-map)
 covers `map` on a list or an optional.
 
-```hd
+```hd complete
 fn demo(name: string) -> usize:
     name.len()
 ```
@@ -1327,7 +1327,7 @@ fn demo(name: string) -> usize:
 2. r[module.map.complexity.operations] This covers `get`, `remove`, reading `entries[key]`, and inserting or replacing through `entries[key] = value`.
 3. r[module.map.complexity.step] Each call of the key type's `Hash` or `Eq` implementation counts as one step.
 
-```hd
+```hd complete
 fn demo(table: Map[string, i32], key: string) -> i32?:
     table.get(&key).copied()   # expected amortized O(1)
 ```
@@ -1336,7 +1336,7 @@ fn demo(table: Map[string, i32], key: string) -> i32?:
 
 `std.collections` gives `get_or_insert` a compiler body key:
 
-```text
+```text type-fragment
 impl[K < Eq & Hash, V] Map[K, V]:
     @intrinsic("map_probe")
     pub fn get_or_insert(&mut self, key: K, default: V) -> &mut V: panic("intrinsic")
@@ -1354,7 +1354,7 @@ See also: [Indexing](05-expressions.md#indexing).
 A string method takes and returns byte offsets, and iteration over a string
 is explicit:
 
-```text
+```text complete lang/modules/prelude/string-byte-methods.hd
 fn first_word(text: string) -> string:
     for (offset, letter) in text.char_indices():
         if letter == ' ':
@@ -1381,7 +1381,7 @@ fn first_word(text: string) -> string:
 
 `std.testing` exports these normative assertion functions:
 
-```text
+```text fragment std/cmp/derived-equality/derived-equality.hd|lang/expressions/unary-and-binary-operators/partial-equality-dispatch.hd
 fn assert(condition: bool, reason: string = "") -> void
 @track_caller
 fn assert_equal[T < Eq & Debug](actual: T, expected: T, reason: string = "") -> void
@@ -1401,7 +1401,7 @@ fn assert_equal[T < Eq & Debug](actual: T, expected: T, reason: string = "") -> 
 > `assert_equal`, already identify the check. Rust, pytest, JUnit, and Kotlin
 > likewise make the extra assertion message optional.
 
-```text
+```text mixed lang/modules/standard-testing/assert-equal-non-eq.hd
 @derive(Debug)
 struct Error:
     message: string
@@ -1418,7 +1418,7 @@ tests:
 
 A call of the prelude function `it` registers one test case:
 
-```text
+```text complete lang/modules/standard-testing/test-case-options.hd
 fn add(a: i32, b: i32) -> i32: a + b
 
 tests:
@@ -1433,7 +1433,7 @@ tests:
 
 `std.testing` declares `it` as an ordinary function:
 
-```text
+```text type-fragment
 pub fn it[T < Termination, $R](name: string, ignore: string? = .None, expect_panic: string? = .None,
                              timeout: Duration? = .None, body: fn!() -> T $ R) -> void $ R
 ```
@@ -1456,7 +1456,7 @@ pub fn it[T < Termination, $R](name: string, ignore: string? = .None, expect_pan
 
 1. r[module.testing.option.expect-panic.known] An `expect_panic` value that names no [panic category](06-control-flow.md#r-flow.panic.known-categories) is an error. Error: `unknown-panic-category`.
 
-```text
+```text mixed lang/modules/standard-testing/tests-block-binding.hd|lang/modules/standard-testing/duplicate-test-name.hd|lang/modules/standard-testing/non-literal-test-name.hd|lang/modules/standard-testing/unknown-panic-category.hd|lang/modules/standard-testing/test-timeout-string.hd|lang/modules/standard-testing/misplaced-test-case.hd|lang/modules/standard-testing/test-case-as-value.hd|lang/modules/standard-testing/it-body-given-twice.hd|lang/modules/standard-testing/it-without-body.hd
 fn name_of() -> string: "computed"
 
 fn body_fn() -> void:
@@ -1516,7 +1516,7 @@ for what the `timeout` option does.
 `std.testing` declares three more functions a test registration call may
 call. `it_each` registers one test case per row:
 
-```text
+```text type-fragment
 pub fn it_each[A, T < Termination, $R](name: string, rows: List[A], ignore: string? = .None,
                                       expect_panic: string? = .None, timeout: Duration? = .None,
                                       body: fn!(A) -> T $ R) -> void $ R
@@ -1524,7 +1524,7 @@ pub fn it_each[A, T < Termination, $R](name: string, rows: List[A], ignore: stri
 
 `it_prop` and `it_prop_with` register one property test case each:
 
-```text
+```text type-fragment
 pub fn it_prop[T < Arbitrary & Clone & Debug, R < Termination, $Q](name: string, ignore: string? = .None,
                                                            expect_panic: string? = .None, timeout: Duration? = .None,
                                                            cases: usize = 100, shrink: usize = 500, examples: List[T] = [],
@@ -1549,7 +1549,7 @@ pub fn it_prop_with[T < Clone & Debug, R < Termination, $Q](name: string, gen: f
 12. r[module.testing.reg.body-closure-result.reference-values] The body closure of an `it_each`, `it_prop`, or `it_prop_with` call that writes no result type gets its result type by [`expr.try.test.with-try.reference-values`](05-expressions.md#r-expr.try.test.with-try.reference-values) and [`expr.try.test.without-try`](05-expressions.md#r-expr.try.test.without-try). A trailing block given to `it` gets its result type the same way.
 13. r[module.testing.reg.prop-debug] `it_prop` and `it_prop_with` require `T < Debug`. A property whose input type does not implement `Debug` is an error. Error: `unsatisfied-trait-bound`.
 
-```text
+```text mixed lang/modules/standard-testing/it-each-name-clash.hd|lang/modules/standard-testing/it-each-non-literal-name.hd
 fn label() -> string: "halves"
 
 tests:
@@ -1565,7 +1565,7 @@ tests:
 
 Every spelling of a registration function registers test cases:
 
-```text
+```text mixed lang/modules/standard-testing/test-registration-renamed-import.hd|lang/modules/standard-testing/test-registration-qualified-call.hd|lang/modules/standard-testing/test-registration-renamed-misplaced.hd
 use std.testing
 use std.testing.{it as check, it_each as each}
 
@@ -1599,7 +1599,7 @@ generates, shrinks, and reports a property's inputs.
 
 Each test case runs alone and passes or fails by its result:
 
-```text
+```text complete lang/modules/standard-testing/test-expect-panic.hd
 fn first(items: List[i32]) -> i32: items[0]
 
 tests:
@@ -1625,7 +1625,7 @@ tests:
 16. r[module.testing.err-runner-source-report] When the result holds an `.Err`, the runner reports the error and its cause chain, rendered as [Entry Results](#entry-results) describes. The report is the runner's own text or JSON report on standard output, and [`module.entry.err-sources-to-stderr`](#r-module.entry.err-sources-to-stderr) does not apply.
 17. r[module.testing.expect-panic-fail] With `expect_panic`, the test case instead fails when its body completes or panics with another category.
 
-```text
+```text mixed lang/modules/standard-testing/unit-test-missing-requirement.hd
 trait Clock:
     fn now(&self) -> i32
 
@@ -1680,7 +1680,7 @@ See also: [Propagation In Test Blocks](05-expressions.md#propagation-in-test-blo
 `std.testing` declares `snapshot`, which compares text with an expectation
 written in the source:
 
-```text
+```text type-fragment
 @track_caller
 pub fn snapshot(text: string, expect: string = "") -> void
 ```
@@ -1688,7 +1688,7 @@ pub fn snapshot(text: string, expect: string = "") -> void
 1. r[module.testing.snapshot.expect] `expect` is an ordinary `string` argument. Any `string` expression is valid there, a computed one included.
 2. r[module.testing.snapshot.site] `snapshot` is a [`@track_caller`](07-functions.md#call-site-locations) function. An update run takes the place of `expect` from [`Location::caller_args()`](07-functions.md#r-fn.caller.accessor.args): the argument named `expect`, or the second positional argument. A call with neither gets `expect=` after its last argument.
 
-```text
+```text complete lang/modules/standard-testing/snapshot-inline.hd|lang/modules/standard-testing/snapshot-computed-expect.hd
 fn greeting(name: string) -> string: "hello, " + name
 
 tests:
@@ -1729,7 +1729,7 @@ The **runtime modules** hold the standard library's own runtime: the code
 that reports an entry's result, and the memory intrinsics that a
 linear-memory runtime is written over. Only std code uses them:
 
-```text
+```text mixed lang/modules/runtime-modules/std-only-use.hd
 use std.rt.memory.{grow, load_u32}  # error: std-only-use
 
 pub fn main() -> void:
@@ -1751,7 +1751,7 @@ pub fn main() -> void:
 The runtime module's drop protocol lets std release the contents of a
 uniquely owned collection before its ordinary fields:
 
-```text
+```text type-fragment
 pub trait Drop:
     fn drop(&mut self) -> void
 ```
@@ -1785,7 +1785,7 @@ through `Disposable` and `using`.
 The checked runtime privately asks which low descriptor bits name release
 glue in the linked program:
 
-```text
+```text type-fragment
 fn descriptor_glue_mask() -> usize
 ```
 
@@ -1796,7 +1796,7 @@ fn descriptor_glue_mask() -> usize
 
 `std.rt.memory` declares the intrinsics that read and write the heap:
 
-```text
+```text type-fragment
 pub fn pages() -> usize
 pub fn grow(count: usize) -> Option[usize]
 pub fn load_u8(address: usize) -> u8
@@ -1870,7 +1870,7 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 `std.rt.thread` keeps the blocks of threads on the heap, which
 [`std.thread`](../std/thread.md) starts and waits for:
 
-```text
+```text type-fragment
 pub fn new_block[T]() -> usize
 pub fn run[T](block: usize) -> void
 pub fn run_here[T](block: usize) -> void
@@ -1919,7 +1919,7 @@ pub fn held_locks_add(delta: i32) -> void
 write and lend a value of any type `T` in the heap. It also declares a raw
 buffer with room for such values and two views of a string's bytes:
 
-```text
+```text type-fragment
 pub struct Ptr[T]:
     pub address: usize
 
@@ -2033,7 +2033,7 @@ top-level code may do.
 3. r[module.init.entry.statements-before-main] An entry module with `main` runs requirement-free top-level initialization before `main`; it is not a script.
 4. r[module.init.program-instance] A **program instance** is one instantiated Wasm module graph together with its module storage, provider bindings, and execution state.
 
-```hd
+```hd complete
 pub fn main() -> void:
     pass   # an executable entry module, not a script
 ```
@@ -2048,7 +2048,7 @@ pub fn main() -> void:
 > **Why.** Ordering by module identity makes initialization independent of
 > filesystem enumeration.
 
-```hd
+```hd complete
 start := +1
 
 fn total() -> i32:
@@ -2062,7 +2062,7 @@ demo := total()
 Top-level statements of a cycle run in dependency order, then in file
 order, as Go orders the variables of one package:
 
-```text
+```text filesystem-layout
 # src/shop/catalog.hd
 use super.prices
 
@@ -2113,7 +2113,7 @@ pub fn price_of(sku: string) -> i32:
 5. r[module.init.storage] Their storage remains available to functions in that module for the lifetime of the program instance.
 6. r[module.init.no-step] A module with no top-level executable statements has no observable initialization step.
 
-```hd
+```hd complete
 count := +0
 
 fn demo() -> i32:
@@ -2128,7 +2128,7 @@ fn demo() -> i32:
 4. r[module.init.definite.whole-module] This definite-initialization check covers the whole module value-flow and call graph.
 5. r[module.init.definite.local] The check is local to one module.
 
-```text
+```text mixed lang/modules/module-initialization/transitive-uninitialized-binding.hd
 first := apply(first_name)  # error: top-level-read-before-initialization
 let names: List[string] = ["Ada"]
 
@@ -2158,7 +2158,7 @@ fn first_name() -> string:
 9. r[module.init.tests.no-entry] A test run runs no entry behavior. So the module under test is not an entry module in it, even when it is a script or a [task](../cli/command-line.md#tasks).
 10. r[module.init.tests.initialization-empty-row] A script's top-level statements are then its module initialization, which must be requirement-free by [`module.init.requirement-free.non-script`](#r-module.init.requirement-free.non-script). Error: `missing-requirement`.
 
-```text
+```text mixed lang/modules/module-initialization/script-test-init-requirement.hd
 # tasks/seed.hd, under `hd test`
 fn rows() -> List[string]: ["apple", "pear"]
 
@@ -2177,7 +2177,7 @@ tests:
 
 A script reads, waits, and ends on an error, with no `main!`:
 
-```hd
+```hd complete
 use std.console.read_line
 use std.time.{ms, sleep}
 
@@ -2198,7 +2198,7 @@ println("hello ${name.unwrap_or("world")}")
 2. r[module.init.requirement-free.operations] It must not use `$.use`, enter a provider scope, make a bang call, or call a callable whose requirement row is not empty.
 3. r[module.init.entry.row-free-block-on] An entry module's requirement-free initialization may call `block_on`; its existing forbidden contexts still apply.
 
-```hd
+```hd complete
 limit := +10
 
 fn demo(n: i32) -> bool:
@@ -2214,7 +2214,7 @@ fn demo(n: i32) -> bool:
 1. r[module.init.per-instance] This initialization rule governs one program instance.
 2. r[module.init.histories] Interactive cell re-execution and durable replay have separate runtime histories, described in [REPL](../cli/command-line.md#repl) and [Determinism](11-requirements-and-suspension.md#determinism).
 
-```hd
+```hd complete
 tests:
     it("each case runs in a fresh instance"):
         _ := +1
@@ -2225,7 +2225,7 @@ tests:
 Declarations are module-private by default, and prefix `pub` makes a
 declaration available to other modules:
 
-```text
+```text complete lang/grammar/declarations/declarations.hd
 pub type UserId(string)
 
 pub struct User:
@@ -2241,7 +2241,7 @@ pub struct User:
 A public binding is a top-level `let` binding that other modules import and read.
 Its type is written, so an importer checks its uses from the declaration alone:
 
-```text
+```text filesystem-layout
 # src/codes.hd
 pub let EXIT_OK: i32 = 0
 pub let EXIT_USAGE: i64 = 2
@@ -2258,7 +2258,7 @@ use pkg.codes.{EXIT_OK, EXIT_USAGE}
 6. r[module.vis.pub.binding.uses] `use` and `pub use` name a public binding as they name a declaration.
 7. r[module.vis.pub.binding.init] A read of an imported binding follows [`module.init.binding`](#r-module.init.binding): its module's statement initializes it. In a module cycle, the read is in the reading statement's read set ([`module.init.cycle.dependency`](#r-module.init.cycle.dependency)), so that statement runs after the binding's. A binding whose statement reads it is an error. Error: `top-level-read-before-initialization`.
 
-```text
+```text filesystem-layout
 pub let mut count = 0     # error: pub-mutable-binding
 pub let ANSWER = 42       # error: missing-binding-type
 pub ANSWER := 42          # error: syntax-error
@@ -2277,14 +2277,14 @@ fn reset() -> void:
 
 Use `pub use` in a `mod.hd` file to expose a package-facing API:
 
-```text
+```text fragment lang/modules/use-forms/uses.hd
 pub use pkg.user.types.{User, UserId}
 pub use pkg.user.service.{load_user, save_user}
 ```
 
 Another module can then use the names through the directory module:
 
-```text
+```text fragment lang/modules/use-forms/uses.hd
 use pkg.user.{User, UserId, load_user}
 ```
 
@@ -2296,7 +2296,7 @@ use pkg.user.{User, UserId, load_user}
 6. r[module.pub-use.chain.loop] A chain that returns to a `pub use` it has already passed is an error. Error: `re-export-loop`.
 7. r[module.pub-use.chain.loop-use] A plain `use` whose name leads into such a loop is an error with the same code. Error: `re-export-loop`.
 
-```text
+```text filesystem-layout
 # src/shop/a.hd
 pub use pkg.shop.b.{Token}  # error: re-export-loop
 
@@ -2314,7 +2314,7 @@ use pkg.shop.a.{Token}  # error: re-export-loop
 
 A module is private to its parent, and the parent can re-export it:
 
-```text
+```text filesystem-layout
 # src/shop/mod.hd
 pub use pkg.shop.{cart}
 pub use pkg.shop.ledger.{balance}
@@ -2332,7 +2332,7 @@ use pkg.shop.ledger.{balance}   # error: private-module
 2. r[module.vis.parent.root] A package root, a test root or a task root is the parent of its top-level modules. A directory without `mod.hd` is a parent with no re-exports.
 3. r[module.vis.parent.fix] When the parent re-exports each declaration that a rejected use names, the diagnostic's fix-it names them through the parent.
 
-```text
+```text illustrative-pseudocode
 error: src/report.hd:1:1: private-module: `pkg.shop.ledger` is a child module of `pkg.shop`, which does not re-export it, so only `pkg.shop` and the modules below it may use it
     fix: use `pkg.shop.{balance}`, which `pkg.shop` re-exports
 ```
@@ -2340,7 +2340,7 @@ error: src/report.hd:1:1: private-module: `pkg.shop.ledger` is a child module of
 A rejected use still binds its names, so the module's code checks against
 them.
 
-```text
+```text filesystem-layout
 # money/src/lib.hd
 pub use pkg.{coins}
 
@@ -2366,7 +2366,7 @@ use dep.money.ledger.{balance}  # error: private-module
 4. r[module.vis.trait-methods] Trait methods follow their trait's visibility.
 5. r[module.vis.impl-target] A usable implementation additionally requires its target type to be visible.
 
-```hd
+```hd complete
 struct User:
     pub name: string
     id: i32
@@ -2378,7 +2378,7 @@ struct User:
 2. r[module.vis.signature.coverage] This check recursively covers function parameters and results, struct fields (every embedded field included), and enum constructor data and payloads. It also covers alias/newtype underlying types, trait bounds, supertraits, public generic arguments, and every requirement-row key. An implementation whose trait and target are both public is covered too: the type each associated type binds, nested types included, must not be module-private. An implementation with a private trait or a private target is not covered.
 3. r[module.vis.body] A private implementation detail may occur in a public function body but not in its public typed interface.
 
-```text
+```text mixed lang/modules/public-uses-and-visibility/private-type-leak.hd
 struct Secret:
     value: string
 
@@ -2396,7 +2396,7 @@ See also: [Field Visibility](08-data-and-enums.md#field-visibility).
 4. r[module.package.public-surface] A package must not access another package except through declarations reachable from that package's public module surface.
 5. r[module.package.separate] Implementations may compile packages separately.
 
-```hd
+```hd complete
 use std.encoding.json.parse
 ```
 
@@ -2411,11 +2411,11 @@ use std.encoding.json.parse
 7. r[module.package.template-private.row] Such a function without a requirement clause has the empty row, as [`req.row.omitted.empty-pub`](11-requirements-and-suspension.md#r-req.row.omitted.empty-pub) states for a public function.
 8. r[module.package.template-private.no-binding] A template body must not name a top-level binding. Naming one is an error. Error: `template-names-binding`.
 
-```text
+```text mixed lang/modules/name-resolution-across-packages/pub-top-level-binding.hd
 pub answer := 42  # error: syntax-error
 ```
 
-```text
+```text error-fragment lang/modules/name-resolution-across-packages/template-names-binding.hd
 trait Named:
     fn title() -> string
 
@@ -2461,7 +2461,7 @@ A package interface must contain:
 9. r[module.interface.coherence] Coherence is checked at link time over the complete set of resolved interface files.
 10. r[module.interface.link-reject] Linking may therefore reject a graph even when each package compiled independently.
 
-```hd
+```hd complete
 pub fn total(items: List[i32]) -> usize:
     items.len()   # fully annotated: this signature enters the package interface
 ```
@@ -2470,7 +2470,7 @@ pub fn total(items: List[i32]) -> usize:
 
 The conventional non-suspending entry point is:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 pub fn main() -> void:
     ...
 ```
@@ -2486,12 +2486,12 @@ pub fn main() -> void:
 9. r[module.entry.private-main.fix] The `private-main` warning must offer a fix-it inserting `pub ` before the function keyword.
 10. r[module.entry.private-main.fix.conflict] When adding `pub` could clash with another public `main`, the fix-it must remain a suggestion.
 
-```text
+```text mixed cli/lint-private-entry/src/main.hd
 fn main() -> void:  # warning: private-main
     pass
 ```
 
-```text
+```text mixed lang/modules/entry-point/entry-point-parameters.hd
 pub fn main(args: List[string]) -> void:  # error: entry-point-parameters
     pass
 ```
@@ -2511,7 +2511,7 @@ See also: [Mutable Providers](11-requirements-and-suspension.md#mutable-provider
 6. r[module.entry.err-sources-to-stderr] When an entry point returns `.Err(e)`, the host writes the text and `source: ` lines of `e` to standard error. Then it exits with the status that `report()` returns, as [Exit Status](#exit-status) describes.
 7. r[module.entry.panic] A panic exits with a distinct nonzero status selected by the runtime profile and poisons the program instance.
 
-```text
+```text mixed lang/modules/entry-point/nondisplay-entry-error.hd
 pub struct HiddenError: pass
 
 pub fn main() -> Result[void, HiddenError]:  # error: unsatisfied-trait-bound
@@ -2526,7 +2526,7 @@ See also: [Dynamic Trait Values](09-traits.md#dynamic-trait-values),
 
 `std.process` declares the exit code and the trait that produces it:
 
-```text
+```text type-fragment
 pub type ExitCode(u8)
 
 pub trait Termination:
@@ -2545,7 +2545,7 @@ pub trait Termination:
 
 A program that picks its own code returns an `ExitCode`:
 
-```text
+```text complete lang/modules/entry-point/entry-exit-code.hd
 use std.process.ExitCode
 use std.error.Error
 
@@ -2559,7 +2559,7 @@ pub fn main() -> Result[ExitCode, *dyn Error]:
 
 A program that needs another code for an error maps its errors in `main`:
 
-```text
+```text complete lang/modules/entry-point/main-may-return-an-exit-code-chosen-per-error.hd
 use std.process.ExitCode
 
 enum CliError:
@@ -2596,7 +2596,7 @@ This `main` prints `usage: tool FILE` and exits with status 2.
 1. r[module.entry.no-arguments] `main` has no source-level arguments.
 2. r[module.entry.host-facilities] Process arguments, console access, environment, and other host facilities are requirements supplied by the runtime through the requirement model.
 
-```hd
+```hd complete
 use std.cli.Args
 
 pub fn main() -> void $ Args:
@@ -2625,7 +2625,7 @@ values that cross a boundary, and the official host boundary.
 
 See also: [Mutable Providers](11-requirements-and-suspension.md#mutable-providers).
 
-```hd
+```hd complete
 pub fn main() -> void $ Console:
     println("hi")   # the default profile binds Console
 ```
@@ -2654,7 +2654,7 @@ host before hd code sees it:
 > Stopping at the boundary names the host, where a silently wrapped value
 > would surface later as a wrong answer in hd code.
 
-```hd
+```hd complete
 use std.console.{ConsoleError, ConsoleInput, read_line}
 
 fn demo!() -> Result[string?, ConsoleError] $ ConsoleInput:
@@ -2669,7 +2669,7 @@ A float crosses a live host call as its IEEE 754 value, with no encoding:
 2. r[module.profile.host-float.special] So a NaN, both infinities, and `-0.0` cross the call unchanged, in either direction.
 3. r[module.profile.host-float.nan] A NaN's payload may arrive replaced with the canonical NaN of [`types.display.nan-canonical`](04-type-system.md#r-types.display.nan-canonical).
 
-```hd
+```hd complete
 fn demo(x: f64) -> f64:
     x + 0.5   # floats cross calls as raw IEEE 754 values
 ```
@@ -2688,7 +2688,7 @@ fn demo(x: f64) -> f64:
 6. r[module.register.row] Every key in the registered function's row must be in that bindable set, and the host must bind all of them before invocation.
 7. r[module.register.failure] Otherwise registration or startup fails before user code executes.
 
-```hd
+```hd complete
 pub fn main() -> void:
     pass   # a tool becomes host-callable only through its library's explicit registration
 ```
@@ -2715,7 +2715,7 @@ Registered boundaries initially allow recursively structural values:
 5. r[module.boundary.erased-error] In particular, the erased error `std.error.Error` never crosses a registered boundary.
 6. r[module.boundary.domain-error] A registered function returns a boundary-safe error type, such as a domain error enum, and code converts an erased error to such a type explicitly.
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -2738,7 +2738,7 @@ See also: [Error Trait](09-traits.md#error-trait).
 4. r[module.boundary.sharing] When an acyclic graph shares a node, each incoming path encodes a duplicate tree value, and decoding does not restore sharing.
 5. r[module.boundary.map-decode] Decoding a map invokes the key type's ordinary `Eq` and `Hash` implementations.
 
-```hd
+```hd complete
 use std.hash.Hash
 
 @derive(Eq, Hash)
@@ -2770,7 +2770,7 @@ A struct type with a private field crosses a boundary only through that
 type's `Serialize` and `Deserialize` implementations
 ([serialization opt-in](14-annotations.md#serialization)):
 
-```text
+```text error-fragment lang/modules/wasm-boundary/boundary-derived-round-trip.hd|lang/modules/wasm-boundary/boundary-private-field-no-traits.hd|lang/modules/wasm-boundary/boundary-badge-result-private-field.hd
 use std.encoding.{Serialize, Deserialize}
 
 @derive(Serialize, Deserialize)
@@ -2819,7 +2819,7 @@ pub trait Vault:  # a host capability of the selected runtime profile
 3. r[module.instance.parallel-wire] Instances run in parallel only by exchanging values: `Wire` values at a crossing, or boundary-safe values through the host.
 4. r[module.instance.disjoint] Their heaps, mutable globals, and suspension drivers are disjoint.
 
-```hd
+```hd complete
 fn demo() -> i32:
     +1   # an instance's own code runs on one thread, with no atomics
 ```
@@ -2849,7 +2849,7 @@ hd build --release src/main.hd   # the official compiler targets Wasm
 
 A package host trait declares an interface whose implementation the invoker supplies:
 
-```text
+```text fragment lang/modules/wasm-boundary/host-declaration-marker.hd
 @host
 pub trait Surface:
     fn render!(&mut self, commands: List[string]) -> void
@@ -2887,7 +2887,7 @@ pub trait Surface:
 > **Why.** The invoker binds one provider for a host trait, and one host
 > object behind a handle. No instance of a generic trait would choose it.
 
-```text
+```text mixed lang/modules/wasm-boundary/host-declaration-call.hd
 @host()  # error: decorator-target-kind
 pub trait Surface:
     fn render!(&mut self, commands: List[string]) -> void
@@ -2926,7 +2926,7 @@ method's types then map to C types:
 | a returned host handle | `void *`, the library's handle object |
 | a suspending method's result: a number, `List[u8]`, or `Result[` one of them `, i32]` | completed through the call's token |
 
-```text
+```text error-fragment cli/host-c-value-table/src/main.hd
 @host
 pub trait Disk:   # bound to C by its package's [host] table
     fn read!(&mut self, into: &mut List[u8]) -> i64   # error: boundary-not-safe
@@ -2944,7 +2944,7 @@ See also: [C Providers](../cli/command-line.md#c-providers).
 A closable runtime handle reports a use after close with its module's
 `Closed` error, and a `using!` binding disposes it:
 
-```text
+```text complete lang/modules/wasm-boundary/closable-handle-closed.hd
 use std.ops.AsyncDisposable
 
 pub enum StoreError:
@@ -2975,7 +2975,7 @@ instance, a server, a device, or a run of a job queue. This section
 defines what may cross into another domain, and how a call reaches code
 of another target.
 
-```text
+```text complete
 use std.meta.Wire
 
 struct Photo:
@@ -3010,7 +3010,7 @@ fn demo(photo: Photo) -> u32:
 A **marker** is a trait with no members that extends `Marker`. Each kind
 of domain names the marker its values need:
 
-```text
+```text complete
 use std.meta.{Marker, Send, Wire}
 
 pub trait GpuData < Marker   # a library's marker for one kind of device
@@ -3068,7 +3068,7 @@ the other:
 | r[module.marker.table.closure] Crossing closures | a closure literal for a crossing parameter | when every capture is | when every capture is |
 | r[module.marker.table.fn-value] Function values | every other value of a function type | no | no |
 
-```text
+```text mixed lang/modules/execution-domains/markers/marker-trait-with-member.hd|lang/modules/execution-domains/markers/wire-implementation-is-sealed.hd|lang/modules/execution-domains/markers/box-field-is-not-wire.hd
 use std.meta.{Marker, Wire}
 
 trait Tagged < Marker:
@@ -3116,7 +3116,7 @@ See also: [Copy](13-values-and-references.md#copy),
 A **remote trait** is a trait that extends `Remote`. Its methods are the
 only code that a domain of another target may run:
 
-```text
+```text complete
 use std.remote.{CrossError, Remote}
 
 struct User:
@@ -3168,7 +3168,7 @@ implementation's errors:
 14. r[module.remote.r2.cross] Only a stub returns case `_1`, and it describes the one call it is returned from.
 15. r[module.remote.r3.returned] A method may return a remote reference to a new object. The home that ran the call serves that object too.
 
-```text
+```text mixed lang/modules/execution-domains/remote-traits/remote-method-not-bang.hd|lang/modules/execution-domains/remote-traits/remote-method-closure-parameter.hd|lang/modules/execution-domains/remote-traits/remote-method-generic.hd|lang/modules/execution-domains/remote-traits/remote-result-without-cross-error.hd|lang/modules/execution-domains/remote-traits/remote-implementation-with-cross-error.hd
 use std.remote.{CrossError, Remote}
 
 enum SortError:
@@ -3263,7 +3263,7 @@ items that the stubs and dispatchers it generates name:
 11. r[module.remote.handle-call.run] It then calls the method's implementation and answers `Reply.Ran` with the encoded `Result[V, E]`.
 12. r[module.remote.handle-call.session] The session comes from `rooted`, never from the frame. Each object that a method returns is recorded with that session.
 
-```text
+```text mixed lang/modules/execution-domains/remote-builtins/remote-builtin-non-remote-trait.hd
 use std.remote.{Remote, Transport, remote}
 
 trait Page:
@@ -3286,7 +3286,7 @@ See also: [Execution Domains](#execution-domains),
 1. r[module.tooling.abi] The exact Wasm component boundary and registration mechanism belong to the runtime ABI.
 2. r[module.unsupported.visibility] hd-lang has no package-private visibility or independent visibility for enum variants and trait methods.
 
-```hd
+```hd complete
 enum Choice:
     Yes
     No
@@ -3300,7 +3300,7 @@ mode, executables, tasks, and the `hd` commands.
 
 ## Runtime Path Dialect
 
-```hd
+```hd mixed lang/modules/runtime-path-dialect/outside-std.hd
 use std.rt.path_is_windows # error: std-only-use
 
 pub fn main() -> void:

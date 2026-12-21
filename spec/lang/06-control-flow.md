@@ -8,7 +8,7 @@ registration, and runtime panics.
 1. r[flow.suites] hd-lang control-flow constructs use indentation-delimited suites and may produce values.
 2. r[flow.condition.bool] Conditions are always `bool`: there is no truthiness conversion from numbers, strings, collections, or optional values.
 
-```hd
+```hd complete
 fn sign(n: i32) -> i32:
     if n > 0: +1
     else if n < 0: -1
@@ -29,7 +29,7 @@ it a value.
 5. r[flow.block.non-empty] An indented suite must contain at least one statement.
 6. r[flow.block.pass] `pass` supplies an explicit no-op expression when a body is intentionally empty.
 
-```hd
+```hd complete
 fn demo(flag: bool) -> i32:
     x := if flag:
         +1
@@ -53,7 +53,7 @@ fn demo(flag: bool) -> i32:
 7. r[flow.must-use.underscore] The `_` spelling does not bind a local name.
 8. r[flow.must-use.auto-closing] A statement call of an `@auto_closing` function registers its result by [`flow.auto-closing.statement`](#r-flow.auto-closing.statement), so it discards nothing.
 
-```text
+```text mixed lang/control-flow/blocks-and-completion/discarded-result.hd
 struct SaveError:
     message: string
 
@@ -76,7 +76,7 @@ fn save_all(values: List[i32]) -> void:
 3. r[flow.unused.must-use] The exception is an unread binding of a suspension, which is an error. A suspension counts however it is bound, with `:=`, `let`, or `let mut`. Error: `discarded-must-use-value`. An unread binding of any other must-use value, such as a `Result` or a `T?`, is the ordinary `unused-local-binding` warning, because binding a value to a name counts as using it.
 4. r[flow.unused.discard-forms] The two discard forms, `_ := expression` and `let _ = expression`, each explicitly discard a must-use value without binding it. No other form discards one.
 
-```hd
+```hd complete
 fn demo() -> i32:
     _unused := +1   # names that begin with _ need no read
     +2
@@ -86,7 +86,7 @@ fn demo() -> i32:
 
 `if`, `else if`, and `else` select exactly one suite:
 
-```text
+```text fragment lang/control-flow/control-flow.hd
 label := if score >= 90:
     "excellent"
 else if score >= 70:
@@ -107,7 +107,7 @@ else:
 3. r[flow.if.value.least-common] Without an expected type, that type is the [least common type](04-type-system.md#least-common-type) of the branch values.
 4. r[flow.if.statement] In statement position, `else` may be omitted, and the conditional then has type `void`.
 
-```hd
+```hd complete
 fn fee(rush: bool) -> i32:
     base := if rush: +10 else: +5
     base * 2
@@ -118,7 +118,7 @@ fn fee(rush: bool) -> i32:
 1. r[flow.if.same-line] A same-line `if` cannot be written directly inside another same-line suite.
 2. r[flow.if.same-line.error] `if a: if b: 1 else: 2 else: 3` and `fn sign(x: i32) -> i32: if x < 0: -1 else: 1` are errors. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/statements/nested-same-line-if.hd|lang/grammar/statements/same-line-if-in-function-body.hd
 fn pick(a: bool, b: bool) -> i32:
     v := if a: if b: 1 else: 2 else: 3  # error: syntax-error
     v
@@ -138,7 +138,7 @@ See also: [Statements](02-grammar.md#statements).
 A `for` loop obtains an iterator from its iterable expression and repeatedly
 advances that iterator:
 
-```text
+```text fragment lang/control-flow/control-flow.hd
 for value in values:
     println(value)
 ```
@@ -150,7 +150,7 @@ for value in values:
 5. r[flow.for.pattern.irrefutable] The pattern must be irrefutable for `T`. A refutable pattern is an error, and a loop's `else` does not handle it. Error: `refutable-let-pattern`.
 6. r[flow.for.binding.fresh] Each iteration makes a new binding of every name in the pattern. A closure made in the body captures that iteration's binding, and the closure's writes to that name reach that iteration only.
 
-```text
+```text complete lang/control-flow/for-loops/for-patterns.hd
 struct Point:
     x: i32
     y: i32
@@ -164,7 +164,7 @@ fn total(points: List[Point], scores: Map[string, i32]) -> i32:
     sum
 ```
 
-```text
+```text mixed lang/control-flow/for-loops/for-binding-arity.hd|lang/control-flow/for-loops/for-refutable-pattern.hd
 fn bad(values: List[i32]) -> void:
     for (left, right) in values:  # error: type-mismatch
         pass
@@ -182,7 +182,7 @@ fn present(found: List[i32?]) -> void:
 A `for` loop uses the prelude traits `Iterable[T]` and
 `Iterator[T]`:
 
-```text
+```text type-fragment
 trait Iterator[T]:
     fn next(&mut self) -> T?
 
@@ -238,7 +238,7 @@ trait Iterable[T]:
 > `Iterable` is expected, collect it first (`let rest: List[T] =
 > it.collect()`) or make it the receiver (`it.zip(other)`).
 
-```text
+```text complete lang/control-flow/for-loops/user-defined-iterator-trait.hd
 struct Countdown:
     left: i32
 
@@ -253,7 +253,7 @@ fn countdown(start: i32) -> Countdown:
     Countdown { left: start }
 ```
 
-```text
+```text complete lang/control-flow/for-loops/for-over-mut-iterator.hd|lang/control-flow/for-loops/iterator-single-pass.hd
 fn drain(source: &mut dyn Iterator[i32]) -> i32:
     let total = +0
     for value in source:
@@ -269,7 +269,7 @@ fn twice(values: List[i32]) -> i32:
     total
 ```
 
-```text
+```text mixed lang/control-flow/for-loops/readonly-iterator-in-comprehension.hd|lang/control-flow/for-loops/for-over-non-iterable.hd|lang/control-flow/for-loops/iterator-step-private.hd|lang/control-flow/for-loops/for-over-string.hd|lang/control-flow/for-loops/readonly-iterator-iterable-bound.hd
 use std.iter.FromFn
 
 struct Countdown:
@@ -323,7 +323,7 @@ the iterator adapters, `collect`, and `FromIterator`.
 4. r[flow.for.library] Libraries may provide additional mutable-iteration APIs with separate aliasing rules.
 5. r[flow.for.collection.reference] A `for` over a reference to a `List` or `Map` binds a reference into the collection, whether the source is written `&xs` or `&mut xs` ([Element Reference Loops](#element-reference-loops)) or is a reference value, such as a `&mut List[T]` parameter. A list then yields `&T` or `&mut T`, and a map yields the entries of [`flow.for.map.entry-types`](#r-flow.for.map.entry-types). Changing an item through a `&T` is an error. Error: `not-writable`.
 
-```hd
+```hd complete
 fn total(items: List[i32]) -> i32:
     let sum = +0
     for item in items:
@@ -357,7 +357,7 @@ fn raise_map_values(items: &mut Map[string, i32]) -> void:
 value. `for x in &xs` borrows it and binds a reference to each element, and
 `xs` stays usable after the loop.
 
-```text
+```text complete lang/control-flow/for-loops/a-loop-may-borrow-a-list-then-consume-it.hd
 fn total(values: List[i32]) -> i32:
     let sum = +0
     for value in &values:  # borrows values
@@ -384,7 +384,7 @@ fn total(values: List[i32]) -> i32:
 `for p in &mut xs` and `for p in &xs` bind a reference to each element of
 a list in turn; loops over map references borrow the key and value slots.
 
-```hd
+```hd complete
 fn raised(prices: List[i32]) -> List[i32]:
     let mut out = prices
     for price in &mut out:
@@ -407,7 +407,7 @@ fn raised(prices: List[i32]) -> List[i32]:
 13. r[flow.for.ref.map.writable] A mutable map loop requires a writable map place. Error: `not-writable`.
 14. r[flow.for.ref.through] `xs` may be a reference to a list: `for p in &mut r` and `for p in &r` loop over the slots of the list `r` refers to, as if `*r` were the place. Through `&T`, `for p in &mut r` is an error. Error: `not-writable`.
 
-```text
+```text mixed lang/control-flow/for-loops/for-element-references-mut-short-binding.hd|lang/control-flow/for-loops/for-element-references-push-conflict.hd|lang/references/local-references/for-element-references-store.hd|lang/references/element-references/a-store-in-a-shared-element-loop-conflicts.hd
 fn invalid(prices: Map[string, i32]) -> void:
     let fixed = [+1, 2]
     for x in &mut fixed:  # error: not-writable
@@ -432,7 +432,7 @@ fn invalid(prices: Map[string, i32]) -> void:
 
 A `for` loop iterates the integers of a [range](05-expressions.md#range-expressions):
 
-```text
+```text complete lang/control-flow/for-loops/range-iteration.hd
 fn total(n: i32) -> i32:
     let sum: i32 = 0
     for i in 0..n:
@@ -462,7 +462,7 @@ fn first_square_over(limit: usize) -> usize:
 10. r[flow.for.range.full] `RangeFull` does not implement `Iterable` either, so a loop over `..` is an error. Error: `unsatisfied-trait-bound`.
 11. r[flow.for.range.float] A range of a floating-point type does not implement `Iterable`, so a loop over `0.0..1.0` is an error. Error: `unsatisfied-trait-bound`.
 
-```text
+```text mixed lang/control-flow/for-loops/range-to-not-iterable.hd|lang/control-flow/for-loops/range-full-not-iterable.hd|lang/control-flow/for-loops/for-float-range.hd
 fn invalid(n: i32) -> void:
     for i in ..n:  # error: unsatisfied-trait-bound
         pass
@@ -484,7 +484,7 @@ and yields its elements in order.
 1. r[flow.for.cursor.owns] The cursor that `into_iter()` returns for a `List` or a `Map` takes the collection. Its `next` yields each element, or each entry, once and in order, and moves it out. Dropping the cursor before the end drops the elements it has not yielded.
 2. r[flow.for.cursor.not-copy] A list or map cursor holds its collection, so it is not `Copy`, and advancing it moves nothing but the elements it yields.
 
-```hd
+```hd complete
 fn demo() -> i32:
     let items: List[i32] = [+1, +2, +3]
     let mut cursor = items.into_iter()
@@ -501,7 +501,7 @@ fn demo() -> i32:
 
 A `while` loop repeats its body under a `bool` condition:
 
-```text
+```text fragment lang/control-flow/control-flow.hd
 while index < names.len():
     index = index + 1
 ```
@@ -514,7 +514,7 @@ while index < names.len():
 A `while true` loop runs until its body leaves it, so a function may return
 from inside it with nothing after it:
 
-```text
+```text complete lang/control-flow/while-loops/infinite-loop-return.hd
 fn try_connect(attempt: i32) -> bool:
     attempt >= 3
 
@@ -557,7 +557,7 @@ produces a value.
 3. r[flow.break.boundary] Neither operation targets a loop across a function or closure boundary.
 4. r[flow.break.outside-loop] `break` and `continue` outside a loop are compile-time errors, including at module top level and directly in a test body. Error: `break-outside-loop`.
 
-```text
+```text mixed lang/control-flow/while-loops/break-outside-loop.hd
 fn main() -> void: break  # error: break-outside-loop
 ```
 
@@ -565,7 +565,7 @@ fn main() -> void: break  # error: break-outside-loop
 
 A `for` or `while` loop with `else` is value-producing:
 
-```text
+```text fragment lang/data/matching-enums/enums.hd
 found := for value in values:
     if value > 100:
         break value
@@ -583,7 +583,7 @@ else:
 8. r[flow.loop.else.continue] `continue` does not produce a loop value.
 9. r[flow.loop.else.skipped] The `else` suite is not executed after any `break`, abrupt function return, propagation with `?`, cancellation, or runtime panic.
 
-```text
+```text mixed lang/control-flow/break-continue-and-loop-else/break-value-without-else.hd|lang/control-flow/break-continue-and-loop-else/plain-break-in-value-loop.hd
 fn invalid(values: List[i32]) -> void:
     for value in values:
         break value  # error: break-value-context
@@ -599,7 +599,7 @@ fn main() -> i32:
 
 `match` evaluates its subject once and compares arms in source order:
 
-```text
+```text fragment lang/data/matching-enums/enums.hd
 message := match status:
     JobStatus.Queued => "waiting"
     JobStatus.Running => "working"
@@ -622,7 +622,7 @@ message := match status:
 12. r[flow.match.result] All arm results must have one compatible type when the match value is used.
 13. r[flow.match.result.least-common] Without an expected type, that type is the [least common type](04-type-system.md#least-common-type) of the arm results.
 
-```hd
+```hd complete
 fn grade(score: i32) -> string:
     match score:
         90 => "top"
@@ -630,7 +630,7 @@ fn grade(score: i32) -> string:
         _ => "needs work"
 ```
 
-```hd
+```hd mixed lang/control-flow/match-expressions/arms-and-guards/a-guard-cannot-move-a-non-copy-binding.hd
 struct Photo:
     width: u32
     pixels: List[u8]
@@ -683,7 +683,7 @@ fn moved(small: Photo?) -> u32:
 9. r[flow.match.limit] An implementation may limit the work of checking one match's coverage and reachability. The limit is implementation-defined.
 10. r[flow.match.limit.error] A match whose check exceeds that limit is an error, reported on the match. Error: `match-too-complex`.
 
-```text
+```text mixed lang/control-flow/match-expressions/nonexhaustive-match.hd|lang/control-flow/match-expressions/match-arm-after-catch-all.hd
 enum Status:
     Ready
     Waiting
@@ -722,7 +722,7 @@ fn choose(flag: Flag) -> i32:
 13. r[flow.match.union] A union subject uses its positional `._k(payload)` cases as ordinary enum variants for payload checking, reachability, and exhaustiveness.
 14. r[flow.match.self-pattern] `Self` names a type, so a bare `Self` is no binding: `Self` alone as a pattern, in a `match` arm or a `let`, is an error. `Self.Variant` and `Self { ... }` are patterns as usual. Error: `type-used-as-value`.
 
-```text
+```text mixed lang/control-flow/match-expressions/bare-some-call-pattern.hd|lang/control-flow/match-expressions/some-pattern-nonoptional.hd
 fn value_or_zero(value: i32?) -> i32:
     match value:
         Some(number) => number  # error: bare-variant-pattern
@@ -739,7 +739,7 @@ fn nonoptional(value: i32) -> i32:
 Enum payload patterns use call-style parentheses. Positional patterns come
 first, and `field=pattern` names a payload field:
 
-```text
+```text fragment lang/data/matching-enums/enums.hd
 match expr:
     Expr.Add(l, r) => l + r
     Expr.Sub(left=l, right=r) => l - r
@@ -758,7 +758,7 @@ match expr:
 10. r[flow.match.variant.shorthand] An enum variant pattern may use `.Variant` when its subject or enclosing payload position fixes one enum type; otherwise it uses the qualified `Enum.Variant` form.
 11. r[flow.match.variant.shorthand-exhaustive] The shorthand has the same exhaustiveness rules as the qualified form.
 
-```text
+```text mixed lang/control-flow/match-expressions/variant-pattern-missing-payload.hd|lang/control-flow/match-expressions/variant-pattern-unknown-field.hd
 enum Flag:
     On(value: i32)
     Off
@@ -787,7 +787,7 @@ fn bad(choice: Choice) -> i32:
 5. r[flow.match.literal-payload] A literal-constrained payload pattern such as `Expr.Scale(value, factor=2)` covers only that subset of the variant.
 6. r[flow.match.literal-payload.rest] Another arm must therefore cover the remaining `Scale` values unless a later catch-all does.
 
-```hd
+```hd complete
 enum Event:
     Click(x: i32, y: i32)
     Key(key: string)
@@ -802,7 +802,7 @@ fn describe(event: Event) -> string:
 
 A data pattern destructures a struct value by field:
 
-```text
+```text fragment lang/control-flow/match-expressions/data-pattern-colon-labels.hd
 match value:
     Shape.Dot(Point { x: 0, y }) => y
     Shape.Dot(Point { x: px, y: _ }) => px
@@ -826,7 +826,7 @@ match value:
 14. r[flow.match.data.generic] A generic field declared `field: P` binds as substituted `P`.
 15. r[flow.match.tuple.arity] A tuple pattern without a spread pattern needs a tuple of the same arity, in a `match` arm, a `let`, and a `for` loop or comprehension clause alike. Against any other value it is an error. Error: `type-mismatch`.
 
-```text
+```text mixed lang/control-flow/match-expressions/data-pattern-unknown-field.hd|lang/control-flow/match-expressions/duplicate-pattern-field.hd
 struct User:
     name: string
     age: i32
@@ -846,7 +846,7 @@ A [spread pattern](02-grammar.md#r-grammar.pattern.tuple-spread) ends a
 tuple pattern and binds the [rest element](04-type-system.md#rest-elements)
 of a tuple to its list:
 
-```text
+```text complete lang/control-flow/match-expressions/spread-patterns/spread-pattern.hd
 fn total(t: (usize, usize, List[i32]...)) -> usize:
     let (a, b, xs...) = t
     a + b + xs.len()
@@ -867,7 +867,7 @@ fn describe(t: (i32, List[i32]...)) -> string:
 5. r[flow.match.spread.required] A tuple pattern without a spread pattern against a tuple type with a rest element is an error. Error: `type-mismatch`.
 6. r[flow.match.spread.cover] A spread pattern covers every list, so a tuple pattern that ends in one is irrefutable when its other subpatterns are.
 
-```text
+```text mixed lang/control-flow/match-expressions/spread-patterns/spread-pattern-fixed-tuple.hd|lang/control-flow/match-expressions/spread-patterns/spread-pattern-required.hd|lang/control-flow/match-expressions/spread-patterns/spread-pattern-arity.hd
 fn fixed(pair: (i32, i32)) -> i32:
     let (first, rest...) = pair  # error: type-mismatch
     first
@@ -894,7 +894,7 @@ fn short(t: (i32, i32, List[i32]...)) -> i32:
 The unit pattern `()` matches the unit value, so a void success is matched
 as it is built:
 
-```text
+```text complete lang/control-flow/match-expressions/unit-pattern/unit-pattern-void-success.hd
 fn save(ready: bool) -> Result[void, string]:
     if ready:
         return .Ok(())
@@ -911,7 +911,7 @@ fn report(ready: bool) -> string:
 3. r[flow.match.unit.binds] It binds no name.
 4. r[flow.match.unit.type] A unit pattern against a value whose type is not `void` is an error. Error: `type-mismatch`.
 
-```text
+```text mixed lang/control-flow/match-expressions/unit-pattern/unit-pattern-non-void.hd
 fn read() -> Result[i32, string]:
     .Ok(1)
 
@@ -929,7 +929,7 @@ fn report() -> i32:
 A [range pattern](02-grammar.md#r-grammar.pattern.range) matches the
 integers that the range of the same form holds:
 
-```text
+```text complete lang/control-flow/match-expressions/range-patterns/range-pattern-coverage.hd|lang/control-flow/match-expressions/range-patterns/range-pattern-run.hd
 fn bucket(n: u8) -> string:
     match n:
         0 => "zero"
@@ -960,7 +960,7 @@ fn sign(n: i8) -> i32:
 6. r[flow.match.range.covered] An arm whose every value earlier unguarded arms cover is unreachable, by [`flow.match.duplicate.covered`](#r-flow.match.duplicate.covered). Error: `unreachable-match-arm`.
 7. r[flow.match.range.overlap] Arms that overlap only in part are not an error, and the first matching arm is selected.
 
-```text
+```text mixed lang/control-flow/match-expressions/range-patterns/range-pattern-non-integer.hd|lang/control-flow/match-expressions/range-patterns/range-pattern-bound-range.hd|lang/control-flow/match-expressions/exhaustiveness/range-pattern-nonexhaustive.hd|lang/control-flow/match-expressions/range-patterns/range-pattern-covered.hd
 fn invalid(name: string) -> string:
     match name:
         0..=9 => "digit"  # error: type-mismatch
@@ -992,7 +992,7 @@ fn covered(n: i32) -> string:
 A `let` pattern matches its initializer as a `match` arm's pattern would,
 and a let-else block handles the values it does not match:
 
-```text
+```text complete lang/control-flow/let-patterns/let-pattern-read.hd
 struct Point:
     x: i32
     y: i32
@@ -1017,7 +1017,7 @@ fn read(id: i32) -> i32:
 9. r[flow.let.else.falls-through] An `else` block that may complete normally is an error. Error: `let-else-falls-through`.
 10. r[flow.let.else.unreachable] An `else` block after an irrefutable pattern could never run, so it is an error. Error: `unreachable-match-arm`.
 
-```text
+```text mixed lang/control-flow/let-patterns/let-refutable-without-else.hd|lang/control-flow/let-patterns/let-else-falls-through.hd|lang/control-flow/match-expressions/nested-and-data-patterns/tuple-binding-arity.hd|lang/control-flow/let-patterns/let-else-irrefutable.hd
 fn find(id: i32) -> i32?:
     if id == 0: .Some(7) else: .None
 
@@ -1063,7 +1063,7 @@ names are visible.
 8. r[flow.return.callback] Inside a trailing callback block, `return` completes the generated callback, not the function containing the call.
 9. r[flow.return.non-local] hd-lang has no non-local return from a closure.
 
-```text
+```text mixed lang/control-flow/return/top-level-return.hd
 return 1  # error: return-outside-function
 ```
 
@@ -1079,7 +1079,7 @@ lexical blocks.
 3. r[flow.cleanup.result-saved] A value-producing block evaluates and saves its result before running its registered cleanup suites.
 4. r[flow.cleanup.operands] Likewise, a `return` or `break` operand and a value being propagated by `?` are evaluated before cleanup begins.
 
-```text
+```text complete lang/control-flow/using-bindings/using-dispose-order.hd
 use std.ops.Disposable
 
 struct Mark:
@@ -1102,7 +1102,7 @@ fn work(log: *mut List[string]) -> void:
 2. r[flow.cleanup.not-scopes] Module top level and declaration bodies that do not execute are not cleanup scopes.
 3. r[flow.cleanup.outside] Cleanup registration at module top level is an error. Error: `cleanup-outside-scope`.
 
-```text
+```text mixed lang/control-flow/using-bindings/top-level-using.hd
 using lock = Lock { name: "a" }  # error: cleanup-outside-scope
 ```
 
@@ -1118,7 +1118,7 @@ using lock = Lock { name: "a" }  # error: cleanup-outside-scope
 A **`using` binding** releases synchronously at scope exit. A **`using!`
 binding** may suspend while it releases:
 
-```text
+```text complete lang/control-flow/using-bindings/using-sync-and-async-order.hd|lang/control-flow/using-bindings/using-transfer.hd|lang/control-flow/using-bindings/using-dispose-order.hd
 use std.ops.{AsyncDisposable, Disposable}
 
 struct Lock:
@@ -1145,7 +1145,7 @@ fn network!(socket: Socket) -> void:
 
 ### Disposal Protocols
 
-```text
+```text complete lang/control-flow/using-bindings/using-transfer.hd
 pub trait Disposable[$ R = $()]:
     fn dispose(&mut self) -> void $ R
 
@@ -1184,7 +1184,7 @@ pub trait AsyncDisposable[$ R = $()]:
 21. r[flow.using.async.cancel.cut-short] Only [`abandon()`](11-requirements-and-suspension.md#abandoning) and an await of a suspension cancelled elsewhere cut an asynchronous dispose short, by [`req.abandon.dispose`](11-requirements-and-suspension.md#r-req.abandon.dispose) and [`req.abandon.dependency`](11-requirements-and-suspension.md#r-req.abandon.dependency).
 22. r[flow.using.async.cancel.wait] The cancellation of a task completes only once its asynchronous disposes have. A suspension whose cancellation reaches a child waits for the child's asynchronous disposes before it runs its own cleanups.
 
-```text
+```text mixed lang/control-flow/using-bindings/using-reassigned.hd|lang/control-flow/using-bindings/using-not-disposable.hd|lang/control-flow/using-bindings/using-read-only-reference.hd|lang/control-flow/using-bindings/using-outside-bang-function.hd
 use std.ops.{AsyncDisposable, Disposable}
 
 struct Lock:
@@ -1230,7 +1230,7 @@ fn plain(id: i32) -> void:
 An auto-closing function makes registration visible on the producer instead
 of requiring `using` at every call:
 
-```text
+```text complete lang/control-flow/auto-closing-calls/auto-closing-lifo.hd
 use std.ops.{AutoClosing, Disposable}
 
 struct Guard:
@@ -1272,7 +1272,7 @@ fn work(log: *mut List[string]) -> void:
 3. r[flow.auto-closing.storage] Storing an `AutoClosing` value in another binding, field, variant payload, newtype, or collection is an error. Error: `unregistered-auto-closing`.
 4. r[flow.auto-closing.return] Returning an `AutoClosing` value from a function without `@auto_closing` is an error. Error: `unregistered-auto-closing`.
 
-```text
+```text mixed lang/control-flow/auto-closing-calls/auto-closing-call-as-value.hd
 use std.ops.{AutoClosing, Disposable}
 
 struct Guard:
@@ -1307,7 +1307,7 @@ This section defines unreachable statements.
 4. r[flow.unreachable.checked] Unreachable code is still parsed and type-checked.
 5. r[flow.unreachable.policy] Tooling may provide a package policy that promotes this warning to an error without changing language semantics.
 
-```text
+```text mixed cli/lint-flow-advice/src/main.hd
 fn accept(port: i32) -> void:
     pass
 
@@ -1328,7 +1328,7 @@ This section defines runtime panics.
 5. r[flow.panic.heap-exhausted] An allocation that the heap cannot satisfy, within any heap limit the host sets, panics. Panic: `heap-exhausted`.
 6. r[flow.panic.time-limit] A program instance that runs past a time limit the host sets panics. Panic: `time-limit`.
 
-```hd
+```hd complete
 fn demo(a: i32, b: i32) -> i32:
     a / b   # b == 0 panics with integer-division-by-zero
 ```
@@ -1344,7 +1344,7 @@ fn demo(a: i32, b: i32) -> i32:
 7. r[flow.panic.report.fallback] When an operation that panics with `integer-overflow` has a type from the [`usize` default](04-type-system.md#r-types.literal.local.default), the report must say so. The category stays `integer-overflow`.
 8. r[flow.panic.report.fallback.fix] That report must suggest a signed literal or a type annotation, and should name the binding whose type fell back when the operation reads one.
 
-```hd
+```hd complete
 fn must(n: i32) -> i32:
     if n < 0: panic("negative")
     n
@@ -1361,7 +1361,7 @@ fn must(n: i32) -> i32:
 2. r[flow.panic.poison] A panic poisons that instance: the host must not invoke it again and must discard it after reporting the failure.
 3. r[flow.panic.isolation] Hosts that require invocation isolation create a separate instance per invocation.
 
-```hd
+```hd complete
 tests:
     it("one case"):
         _ := +1
@@ -1375,7 +1375,7 @@ tests:
 2. r[flow.panic.explicit] The prelude function `panic(message: string) -> never` explicitly causes an `explicit-panic` failure.
 3. r[flow.panic.never] A panic or other abrupt expression is valid in any value-producing arm without affecting the compatible result type of reachable normal arms.
 
-```hd
+```hd complete
 fn must(n: i32) -> i32:
     if n < 0: panic("negative")
     n

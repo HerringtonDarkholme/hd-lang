@@ -22,7 +22,7 @@ from starting an interpolation
 
 ## Compiling A Pattern
 
-```text
+```text complete std/regex/pattern-syntax/regex-literals-escapes.hd
 use std.regex.{Regex, RegexError}
 use std.text.r
 
@@ -46,7 +46,7 @@ fn digits() -> Result[Regex, RegexError]:
 > A `$` before a letter or `{` still starts an interpolation, in a raw
 > string too.
 
-```text
+```text complete std/regex/pattern-syntax/regex-anchors-groups.hd
 use std.regex.Regex
 use std.text.r
 
@@ -60,7 +60,7 @@ fn whole_number(line: string) -> bool:
 
 `escape` quotes text so its punctuation has no pattern meaning.
 
-```text
+```text complete std/regex/quoting-literal-text/regex-escape.hd
 use std.regex.{Regex, RegexError, escape}
 
 fn literal_pattern(text: string) -> Result[Regex, RegexError]:
@@ -109,7 +109,7 @@ value. The forms below are the whole syntax.
 4. r[std-regex.syntax.escape.properties] Property names are Unicode 17.0.0 general categories, their one-letter unions, and script names explicitly listed in its Scripts.txt, plus `Any` for every scalar; an unknown or missing name is `BadEscape` at the backslash.
 5. r[std-regex.syntax.brace-literal] A `{` that does not begin a counted repetition, as in `a{` or `a{x}`, is a literal. So are `}` and `]` outside a class.
 
-```text
+```text complete std/regex/pattern-syntax/regex-literals-escapes.hd
 use std.regex.{Regex, Match}
 use std.text.r
 
@@ -140,7 +140,7 @@ fn demo() -> List[string]:
 6. r[std-regex.syntax.class.unclosed] A class with no closing `]` is an error, at its `[`. Error: `MissingBracket`.
 7. r[std-regex.syntax.class.noncharacter-endpoints] A range whose end is below its start is an error, at the range's first character. So is one whose start or end is a class escape rather than one character, at the same place. Error: `BadRange`.
 
-```text
+```text complete std/regex/pattern-syntax/regex-anchors-groups.hd
 use std.regex.Regex
 use std.text.r
 
@@ -190,7 +190,7 @@ fn demo() -> List[bool]:
 > its flag string without a second constructor. Folding adds no
 > backreference, lookaround, or locale-dependent comparison.
 
-```text
+```text complete std/regex/pattern-syntax/regex-anchors-groups.hd
 use std.regex.Regex
 use std.text.r
 
@@ -223,7 +223,7 @@ class, an anchor, or a group.
 3. r[std-regex.repeat.bad-count] A count above 1000, or an `n` below `m`, is an error, at the `{`. Error: `BadRepeat`.
 4. r[std-regex.repeat.nothing] A quantifier with no item before it is an error, at the quantifier. That covers one at the start of the pattern or a group, and one after `|`. It also covers one right after another quantifier, as in `a**` or `a{2}{3}`. Error: `NothingToRepeat`.
 
-```text
+```text complete std/regex/pattern-syntax/regex-repetition.hd
 use std.regex.{Regex, Match}
 use std.text.r
 
@@ -250,7 +250,7 @@ fn year(line: string) -> string?:
 4. r[std-regex.find.empty] A match may be empty. So `x*` finds the empty match at offset 0 of `"abc"`.
 5. r[std-regex.is-match.find] `is_match(text)` is `find(text).is_some()`.
 
-```text
+```text complete std/regex/searching/regex-leftmost-first.hd
 use std.regex.{Regex, Match}
 
 fn first() -> string?:
@@ -265,7 +265,7 @@ fn first() -> string?:
 
 ### Matches
 
-```text
+```text type-fragment
 pub struct Match:
     pub start: usize
     pub end: usize
@@ -282,7 +282,7 @@ pub struct Match:
 4. r[std-regex.match.traits] `Match` implements `Eq` and `Debug`.
 5. r[std-regex.match.value] A `Match` is a value: copying it copies its fields, so a change to one copy leaves the other as it was.
 
-```text
+```text complete std/regex/pattern-syntax/re2-flags-escapes-and-unicode.hd
 use std.regex.Regex
 
 fn codepoint_offset(text: string) -> usize?:
@@ -327,7 +327,7 @@ fn codepoint_offset(text: string) -> usize?:
 A caller collects explicitly when it needs a list, as in
 `re.find_all(text).collect::[List[Match]]()`.
 
-```text
+```text complete std/regex/searching/regex-find-all.hd
 use std.regex.Regex
 
 fn spots() -> List[usize]:
@@ -364,7 +364,7 @@ fn spots() -> List[usize]:
 | `e+`, and `e{m,}` with m at least 1, and their lazy forms | m × s + 1, with m = 1 for `e+` |
 | `e?`, `e{m}`, `e{m,n}`, and their lazy forms | m × s + (n − m) × (s + 1), with m = 0 and n = 1 for `e?`, and n = m for `e{m}` |
 
-```text
+```text complete std/regex/searching/regex-linear-time.hd
 use std.regex.Regex
 
 fn quick(text: string) -> bool:
@@ -413,7 +413,7 @@ fn quick(text: string) -> bool:
 6. r[std-regex.captures.last] A group that the path passes more than once reports its last pass. So `(a|b)+` on `"ab"` gives group 1 the text `"b"`.
 7. r[std-regex.captures.empty-loop] An optional iteration of `*`, `+`, or `{m,}` that would match the empty text is not taken. So `(a*)*` on `"b"` leaves group 1 out, and `(a*)+` does not.
 
-```text
+```text complete std/regex/captures/regex-named-groups.hd
 use std.regex.Regex
 use std.text.r
 
@@ -488,7 +488,7 @@ its `Deserialize` implementation. `pattern.decode::[Hit](line)` combines
 7. r[std-regex.split.pieces] With k matches, `split` returns k + 1 pieces. They are the text before the first match, the text between each pair of matches, and the text after the last.
 8. r[std-regex.split.ends] So a match at the start of `text` gives a first piece `""`, and one at its end a last piece `""`. Splitting `""` with no match yields one empty string.
 
-```text
+```text complete std/regex/replacing-and-splitting/regex-replace.hd
 use std.regex.Regex
 use std.text.r
 
@@ -497,7 +497,7 @@ fn iso(dates: string) -> string:
     us.replace_all(dates, "$3-\${month}-\${day}")  # "12/31/2025" gives "2025-12-31"
 ```
 
-```text
+```text complete std/regex/replacing-and-splitting/regex-split.hd
 use std.regex.Regex
 use std.text.r
 
@@ -540,7 +540,7 @@ fn fields(line: string) -> List[string]:
 12. r[std-regex.replacer.callback.empty] Callback replacement follows the empty-match stepping of [All Matches](#all-matches).
 13. r[std-regex.replacer.callback.state] The same replacement value is used for every match in an operation, so its mutable state carries between calls.
 
-```text
+```text complete std/regex/replacing-and-splitting/regex-replacer-callbacks.hd
 use std.regex.{Regex, Replacer}
 
 fn rewrite[R < Replacer](text: string, replacement: R) -> string:
@@ -565,7 +565,7 @@ fn numbered(text: string) -> string:
 
 ## Pattern Errors
 
-```text
+```text type-fragment
 pub enum RegexError:
     MissingParen(position: usize)
     UnmatchedParen(position: usize)
@@ -605,7 +605,7 @@ pub enum RegexError:
 6. r[std-regex.error.equality] Two `RegexError` values are equal when their variants and corresponding payloads are equal.
 7. r[std-regex.error.pattern-text] A pattern error's `Display` text is its table text, then ` at byte `, then `position`.
 
-```text
+```text complete std/regex/pattern-errors/regex-errors.hd
 use std.regex.{Regex, RegexError}
 
 fn broken() -> RegexError?:

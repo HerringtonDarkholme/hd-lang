@@ -257,6 +257,22 @@ describe("website build", () => {
     );
   });
 
+  test("spec example metadata stays out of rendered code and playground links", () => {
+    const md = createMarkdown();
+    const env: RenderEnv = {
+      source: "spec/example.md",
+      resolveLink: (href) => href,
+      playgroundUrl: (code) => encodeURIComponent(code),
+      headings: [],
+      slugCounts: new Map(),
+    };
+    for (const language of ["hd", "text"]) {
+      const render = (suffix: string) =>
+        md.render("```" + language + suffix + "\nlet answer = 42\n```\n", env);
+      assert.equal(render(" complete lang/a.hd|lang/b.hd"), render(""));
+    }
+  });
+
   test("builds the landing page from the README and the playground examples", async () => {
     const home = await readFile(join(scratch, "pages", "index.html"), "utf8");
     const readme = await readFile(join(REPO_DIR, "README.md"), "utf8");

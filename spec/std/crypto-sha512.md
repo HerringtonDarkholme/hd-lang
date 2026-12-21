@@ -5,7 +5,7 @@ Status: standard library specification draft.
 `std.crypto.sha512` computes SHA-512 in ordinary hd, as
 [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) defines it.
 
-```text
+```text complete std/crypto-sha512/streaming.hd
 use std.crypto.sha512.{sha512, Sha512}
 
 fn checksum(message: List[u8]) -> string:
@@ -37,7 +37,7 @@ See also: [Crypto](crypto.md), [Encoding](encoding.md).
 `Sha512::hmac` starts a keyed SHA-512 computation, following
 [`Sha256::hmac`](crypto.md#hmac).
 
-```text
+```text complete std/crypto-sha512/streaming.hd
 use std.crypto.sha512.Sha512
 
 fn signature(key: List[u8], message: List[u8]) -> string:

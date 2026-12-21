@@ -23,7 +23,7 @@ implements `Write`.
 `Read` reads a source a chunk at a time, so a program holds one chunk, not
 the whole input, and can stop early:
 
-```text
+```text type-fragment
 pub trait Read:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]
     fn read_exact!(&mut self, count: usize) -> Result[List[u8], IoError]
@@ -35,7 +35,7 @@ pub trait Read:
     fn bytes(self) -> Bytes[Self]
 ```
 
-```text
+```text complete
 use std.io.{IoError, Read}
 
 fn count_bytes![R < Read](source: &mut R) -> Result[usize, IoError]:
@@ -67,7 +67,7 @@ fn count_bytes![R < Read](source: &mut R) -> Result[usize, IoError]:
 `Write` takes bytes a chunk at a time, so a program streams output
 without holding all of it:
 
-```text
+```text type-fragment
 pub trait Write:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
     fn flush!(&mut self) -> Result[void, IoError]
@@ -76,7 +76,7 @@ pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]
 pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, IoError]
 ```
 
-```text
+```text complete std/io/writing-in-chunks/cursor-write-copy-and-read-to-end.hd
 use std.io.{Cursor, Write, copy}
 
 tests:
@@ -106,7 +106,7 @@ tests:
 
 These values provide deterministic I/O endpoints without a host capability.
 
-```text
+```text type-fragment
 pub fn empty() -> Empty
 pub fn sink() -> Sink
 ```
@@ -127,7 +127,7 @@ pub fn sink() -> Sink
 
 Reader helpers return owned bytes or text; adapters retain an owned reader.
 
-```text
+```text complete
 use std.io.{Cursor, IoError, Read}
 
 fn header!() -> Result[List[u8], IoError]:
@@ -161,7 +161,7 @@ fn header!() -> Result[List[u8], IoError]:
 
 ## Io Errors
 
-```text
+```text type-fragment
 pub enum IoError:
     Closed
     NotGranted(subject: string)
@@ -192,7 +192,7 @@ pub enum IoError:
 `Cursor` reads bytes held in memory, so a test feeds a reader without a
 host:
 
-```text
+```text complete std/io/reading-in-chunks/cursor-reads-in-chunks.hd
 use std.io.{Cursor, Read}
 
 tests:
@@ -225,7 +225,7 @@ tests:
 keeps no position, so readers that share one source never wait on each
 other. A zip archive reads its directory and one entry through it.
 
-```text
+```text complete std/io/reading-at-an-offset/cursor-reads-at-any-offset.hd
 use std.io.{Cursor, IoError, ReadAt}
 
 fn trailer!(source: &Cursor, length: usize) -> Result[List[u8], IoError]:
@@ -243,7 +243,7 @@ fn trailer!(source: &Cursor, length: usize) -> Result[List[u8], IoError]:
 `BufReader` reads its source a buffer at a time, so a line costs no host
 call of its own:
 
-```text
+```text complete
 use std.console.{ConsoleInput, stdin}
 use std.io.BufReader
 
@@ -257,7 +257,7 @@ fn count_lines!() -> usize $ ConsoleInput:
     count
 ```
 
-```text
+```text type-fragment
 pub struct BufReader[R < Read]
 pub struct Lines[R < Read]
 ```
@@ -286,7 +286,7 @@ See also: [Reading Files In Chunks](fs.md#reading-files-in-chunks),
 
 `BufReader` reads arbitrary byte records without decoding UTF-8.
 
-```text
+```text type-fragment
 impl[R < Read] BufReader[R]:
     pub fn read_until!(&mut self, byte: u8) -> Result[List[u8], IoError]
     pub fn split(self, byte: u8) -> Split[R]
@@ -314,7 +314,7 @@ impl[R < Read] Split[R]:
 Line endings belong to the caller: these helpers preserve them as written.
 To discard trailing whitespace, including endings, map each line with `line.trim_end()`.
 
-```text
+```text type-fragment
 impl[R < Read] BufReader[R]:
     pub fn read_lines!(&mut self) -> Result[List[string], IoError]
 
@@ -335,7 +335,7 @@ pub fn write_lines![W < Write, I < Iterable[string]](sink: &mut W, lines: I) -> 
 
 `BufWriter` shares one output buffer behind a counted handle.
 
-```text
+```text complete
 use std.fs.{FsError, FsWrite, create}
 use std.io.{BufWriter, Write}
 use std.path.Path
@@ -350,7 +350,7 @@ fn save!(path: Path) -> Result[void, FsError] $ FsWrite:
 Without `using!`, call `flush!` explicitly: dropping a buffered writer does
 not flush, and any remaining buffered bytes are lost.
 
-```text
+```text complete
 use std.io.{BufWriter, IoError, Write, write_fmt}
 
 fn write_message![W < Write](sink: W) -> Result[void, IoError]:
@@ -395,7 +395,7 @@ See also: [Standard Output Bytes](console.md#standard-output-bytes).
 `Seek` changes a stream's logical byte position without reading its bytes.
 It follows Rust's `Seek`, including buffering and bounded `Take` windows.
 
-```text
+```text type-fragment
 pub enum SeekFrom:
     Start(position: u64)
     End(offset: i64)
@@ -407,7 +407,7 @@ pub trait Seek:
     fn stream_position!(&mut self) -> Result[u64, IoError]
 ```
 
-```text
+```text complete
 use std.io.{BufReader, Cursor, IoError, Read, Seek}
 
 fn last_byte!() -> Result[List[u8], IoError]:

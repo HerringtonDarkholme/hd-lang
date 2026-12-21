@@ -9,7 +9,7 @@ in ordinary hd over `std.num.Float`.
 
 A complex value has a real component and an imaginary component:
 
-```hd
+```hd complete std/complex/imaginary-suffix/complex-suffix-fixed-f64.hd|std/complex/arithmetic/complex-operators-both-widths.hd
 use std.num.{Complex, i}
 
 fn quarter_turn(value: Complex[f64]) -> Complex[f64]:
@@ -51,7 +51,7 @@ and `(c, d)` those of the right operand.
 9. r[std-complex.scalar-mul-div] Scalar multiplication and complex-by-scalar division multiply or divide each component directly.
 10. r[std-complex.no-conversion] Arithmetic performs no implicit conversion between component widths or from an integer operand. Error: `type-mismatch`.
 
-```text
+```text mixed std/complex/arithmetic/complex-integer-scalar.hd|std/complex/arithmetic/complex-scalar-width-mismatch.hd
 use std.num.Complex
 
 fn integer_operand(z: Complex[f64]) -> void:
@@ -104,7 +104,7 @@ The ratio form makes `(1e200 + 1e200i) / (1e200 + 1e200i)` equal to
 3. r[std-complex.suffix.expected-width] Assigning an imaginary suffix literal to `Complex[f32]` is an error. Error: `type-mismatch`.
 4. r[std-complex.suffix.explicit] The suffix is not in the prelude and must be imported to use a literal such as `2i`. Error: `unknown-name`.
 
-```text
+```text mixed std/complex/imaginary-suffix/complex-suffix-does-not-infer-f32.hd
 use std.num.{Complex, i}
 
 fn mismatched_suffix() -> void:

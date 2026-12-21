@@ -19,7 +19,7 @@ Nothing in it is language tier.
 3. r[std-json.import.pretty] `std.encoding.json` also declares `encode_pretty`, which is not a prelude name.
 4. r[std-json.no-panic] None of these functions panics.
 
-```text
+```text type-fragment
 use std.encoding.json.{Json, JsonError, parse}
 
 fn read(text: string) -> Result[Json, JsonError]:
@@ -30,7 +30,7 @@ fn read(text: string) -> Result[Json, JsonError]:
 
 A `Json` is one of six kinds:
 
-```text
+```text type-fragment
 pub enum Json:
     Null
     Bool(value: bool)
@@ -70,7 +70,7 @@ The accessors read one kind and give `.None` for any other:
 | `2.0` | `.None` | `.None` | `.Some(2.0)` |
 | `"2"` | `.None` | `.None` | `.None` |
 
-```text
+```text type-fragment
 use std.encoding.json.Json
 
 fn count(value: Json) -> i64:
@@ -104,7 +104,7 @@ fn count(value: Json) -> i64:
 | `"/db/pool/01"`, `"/db/pool/2"`, `"/db/pool/-"` | `.None` |
 | `"db"` | `.None`: no leading `/` |
 
-```text
+```text type-fragment
 use std.encoding.json.{JsonError, parse}
 
 fn pool_max(text: string) -> Result[i64, JsonError]:
@@ -136,7 +136,7 @@ where they were.
 3. r[std-json.object.eq] Two `JsonObject`s are equal when they have the same keys with equal values, in any order.
 4. r[std-json.object.value] A `JsonObject` is a value. Copying it, or a `Json` that holds it, copies its members, so `set` and `remove` change only the place they are called on.
 
-```text
+```text type-fragment
 use std.encoding.json.{Json, JsonObject}
 
 fn build() -> Json:
@@ -153,7 +153,7 @@ A `Number` is a JSON number whose representation is private. It follows
 Rust's `serde_json::Number`: integers in the `i64` and `u64` ranges are
 exact, and every other number is an `f64`.
 
-```text
+```text type-fragment
 use std.encoding.json.Number
 
 fn big() -> Number:
@@ -188,7 +188,7 @@ fn half() -> Number?:
 2. r[std-json.number.eq.mixed] An integer is never equal to a float, so `1` and `1.0` differ.
 3. r[std-json.number.eq.zero] The floats `0.0` and `-0.0` are equal, as `f64` values are.
 
-```text
+```text type-fragment
 use std.encoding.json.Number
 
 fn is_integer_two(n: Number) -> bool:
@@ -199,7 +199,7 @@ fn is_integer_two(n: Number) -> bool:
 
 1. r[std-json.number.display] `Number` implements `Display`. An integer prints in base ten, as [`types.display.int`](../lang/04-type-system.md#r-types.display.int) gives, and a float prints as `f64` does ([`types.display.float`](../lang/04-type-system.md#r-types.display.float)).
 
-```text
+```text type-fragment
 use std.encoding.json.Number
 
 fn show(n: Number) -> string:
@@ -220,7 +220,7 @@ fn show(n: Number) -> string:
 
 `parse` reads one JSON text:
 
-```text
+```text type-fragment
 use std.encoding.json.{parse, Json, JsonError}
 
 fn title(text: string) -> string:
@@ -242,7 +242,7 @@ fn title(text: string) -> string:
 5. r[std-json.parse.depth] An array or object nested inside 128 others is an error, and one nested inside 127 is not. The error is `NestingTooDeep`, at its opening bracket.
 6. r[std-json.parse.literals] The words `true`, `false`, and `null` are lowercase only.
 
-```text
+```text type-fragment
 use std.encoding.json.parse
 
 fn accepts(text: string) -> bool:
@@ -261,7 +261,7 @@ fn checks() -> List[bool]:
 2. r[std-json.parse.object.duplicate-last] When a key occurs more than once, the object has one entry for it. Its value is the last one, and its place is the first one's.
 3. r[std-json.parse.object.key] A key is a string, and its escapes are decoded as a string's are.
 
-```text
+```text type-fragment
 use std.encoding.json.parse
 
 fn last_wins() -> string:
@@ -286,7 +286,7 @@ fn last_wins() -> string:
 4. r[std-json.parse.string.control] A raw character below U+0020 inside a string is a `ControlCharacter` error. A raw DEL (U+007F) and every other scalar value stand for themselves.
 5. r[std-json.parse.string.nul] `\u0000` is valid, and the string then holds U+0000.
 
-```text
+```text type-fragment
 use std.encoding.json.parse
 
 fn decoded() -> string:
@@ -315,7 +315,7 @@ fn decoded() -> string:
 > `f64` range is an error, since a `Number` holds no infinity
 > ([`std-json.number.repr`](#r-std-json.number.repr)).
 
-```text
+```text type-fragment
 use std.encoding.json.parse
 
 fn read_number(text: string) -> string:
@@ -341,7 +341,7 @@ fn demos() -> List[string]:
 | `"1e400"` | `.Err(NumberOutOfRange(0))` |
 | `"1.x"` | `.Err(UnexpectedCharacter(2))` |
 
-```text
+```text type-fragment
 use std.encoding.json.parse
 
 fn first_error(text: string) -> string:
@@ -358,7 +358,7 @@ fn demo() -> string:
 A failed parse reports one of seven errors, each at a position. A failed
 decode reports a parse error, or one of four errors at a path:
 
-```text
+```text type-fragment
 pub enum JsonError:
     UnexpectedEnd(position: usize)
     UnexpectedCharacter(position: usize)
@@ -421,7 +421,7 @@ The `expected` of a `WrongType` depends on the type that reads the value:
 > **Note.** A path is for people to read. A key that holds `.` or `[`
 > makes it ambiguous, as in `serde_path_to_error`.
 
-```text
+```text type-fragment
 use std.encoding.json.{decode, JsonError}
 use std.encoding.{Serialize, Deserialize}
 
@@ -443,7 +443,7 @@ fn report(text: string) -> string:
 
 A `Json` writes as JSON text in two layouts, compact and pretty:
 
-```text
+```text type-fragment
 use std.encoding.json.{parse, Json}
 
 fn show(value: Json) -> string:
@@ -470,7 +470,7 @@ fn show_pretty(value: Json) -> string:
 5. r[std-json.display.text] A `Text` and each key print in quotes. A quote, a backslash, and each character below U+0020 are escaped, and every other scalar value prints as itself.
 6. r[std-json.display.escapes] The escapes are `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, and `\t`, and `\u00` with two lowercase hex digits for the other controls. `/` is not escaped.
 
-```text
+```text type-fragment
 use std.encoding.json.{Json, parse}
 
 fn compact(value: Json) -> string:
@@ -500,7 +500,7 @@ fn demo() -> string:
 | `[1,2]` | `"[\n  1,\n  2\n]"` |
 | `{"a":[]}` | `"{\n  \"a\": []\n}"` |
 
-```text
+```text type-fragment
 use std.encoding.json.parse
 
 fn pretty_demo(text: string) -> string:
@@ -517,7 +517,7 @@ JSON is a format that reads a type's
 `from_json` builds a `Deserialize` value from one. `encode` and `decode`
 join them to JSON text:
 
-```text
+```text complete std/json/typed-json/json-serde-private-round-trip.hd
 use std.encoding.json.{encode, decode, JsonError, JsonWriteError}
 use std.encoding.{Serialize, Deserialize}
 
@@ -556,7 +556,7 @@ fn load(text: string) -> Result[Session, JsonError]:
 10. r[std-json.derive.variant-object-one-key] An externally tagged variant object that `decode` reads has one key; a second key is `WrongType` at the object, expecting `variant`.
 11. r[std-json.from-json.variant-enclosing-consumed] While a variant is open, reading its enclosing value again is a `WrongType` error.
 
-```text
+```text mixed std/json/typed-json/json-encode-not-derived.hd|std/json/typed-json/json-decode-not-derived.hd
 use std.encoding.json.{encode, decode, JsonError, JsonWriteError}
 
 struct Plain:
@@ -573,7 +573,7 @@ fn load(text: string) -> Result[Plain, JsonError]:
 > serves JSON and every other format alike, as `serde_json` reads serde's
 > `Serialize`.
 
-```text
+```text type-fragment
 use std.encoding.json.{encode_pretty, JsonWriteError}
 use std.encoding.Serialize
 
@@ -626,7 +626,7 @@ JSON writes and reads each standard implementation of
 12. r[std-json.std.map-key-integer-range] An integer key must fit its requested integer type.
 13. r[std-json.std.map-key-wrong-type] A refused key is `WrongType` with expected `"map key"` at that key's path.
 
-```text
+```text type-fragment
 use std.encoding.json.{encode, decode, JsonError, JsonWriteError}
 
 fn round_trip(names: List[string]) -> Result[List[string], JsonError]:
@@ -645,7 +645,7 @@ JSON writes a struct whose `Serialize` is derived as an object with ordinary
 member keys, flattened entries, and rest entries. It writes an enum in the externally tagged form, the
 variant's name with its members:
 
-```text
+```text complete std/json/typed-json/json-typed-enum.hd
 use std.encoding.json.encode
 use std.encoding.{Serialize, Deserialize}
 
@@ -764,7 +764,7 @@ JSON reads the form that it writes for a derived `Serialize`:
 
     A named or mixed variant reads an `Object`. A wrong payload shape or tuple length is a `WrongType` at the variant-name path segment. Object members read as a struct's do under that segment.
 
-```text
+```text type-fragment
 use std.encoding.json.{decode, JsonError}
 use std.encoding.{Serialize, Deserialize}
 
@@ -796,7 +796,7 @@ a `T?` member reads `.None`, and any other member is a `MissingField`:
 | `{"port":5432}` | `.Err(MissingField("$.host"))` |
 | `{"host":"db1","port":null}` | `.Err(WrongType("$.port", "u16"))` |
 
-```text
+```text type-fragment
 use std.encoding.json.{decode, JsonError}
 use std.encoding.Deserialize
 
@@ -829,7 +829,7 @@ fn load(text: string) -> Result[Server, JsonError]:
 [`Read`](io.md#reading-in-chunks) source, as `jq` reads its input, so a
 program holds one value at a time:
 
-```text
+```text complete
 use std.console.{ConsoleInput, stdin}
 use std.encoding.json.{Json, StreamError, decode_stream}
 
@@ -844,7 +844,7 @@ fn count_values!() -> usize $ ConsoleInput:
     count
 ```
 
-```text
+```text type-fragment
 pub enum StreamError:
     Read(error: IoError)
     Json(error: JsonError)

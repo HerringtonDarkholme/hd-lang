@@ -6,7 +6,7 @@ This chapter defines functions, hd-lang's primary unit of behavior.
 
 1. r[fn.kind.ordinary] Methods, entry points, tests, tools, workflows, and generated adapters are ordinary functions with additional library metadata or calling conventions.
 
-```hd
+```hd complete
 fn square(n: i32) -> i32: n * n
 
 fn demo() -> i32:
@@ -17,7 +17,7 @@ fn demo() -> i32:
 
 A named function declares typed parameters and a result type.
 
-```text
+```text fragment lang/functions/functions.hd
 fn add(a: i32, b: i32) -> i32:
     a + b
 
@@ -41,7 +41,7 @@ fn load_user!(id: UserId) -> Result[User, DbError] $ Database:
 7. r[fn.decl.row-omitted] Such a function may also omit its requirement clause. Its row is then inferred as specified in [Requirements and Suspension](11-requirements-and-suspension.md).
 8. r[fn.decl.suspension-not-inferred] Suspension is never inferred: it is part of the function's name.
 
-```text
+```text mixed lang/functions/declarations/public-function-missing-result-type.hd|lang/functions/declarations/public-method-missing-result-type.hd
 pub fn identity(x: i32): x  # error: missing-result-type
 
 struct Cart:
@@ -71,7 +71,7 @@ impl Cart:
 3. r[fn.decl.omitted-cycle.report] The error is reported once, on the member of the cycle that appears first in source order.
 4. r[fn.decl.omitted-cycle.resolve] Adding a result type to any member of the cycle resolves it.
 
-```text
+```text mixed lang/functions/declarations/mutual-recursion-omitted-results.hd
 fn is_even(n: i32):  # error: recursive-function-needs-result-type
     if n == 0: true
     else: is_odd(n - 1)
@@ -90,7 +90,7 @@ fn is_odd(n: i32):
 5. r[fn.body.infinite-loop] A path that enters an [infinite loop](06-control-flow.md#r-flow.while.infinite) that no `break` targets never completes, so it needs no value.
 6. r[fn.body.void-final] A `void` function likewise rejects a non-`void` final expression. Error: `type-mismatch`.
 
-```text
+```text mixed lang/functions/declarations/missing-return-value.hd
 fn invalid(flag: bool) -> i32:
     if flag:  # error: missing-return-value
         return 1
@@ -104,7 +104,7 @@ fn invalid(flag: bool) -> i32:
 1. r[fn.name.unique] Function names are unique in their scope.
 2. r[fn.name.no-overloading] hd-lang has no function or method overloading: one name resolves to one declaration in its scope.
 
-```text
+```text mixed lang/names/name-categories/overload.hd
 fn value(input: i32) -> i32: input
 
 fn value(input: string) -> string: input  # error: duplicate-module-name
@@ -114,7 +114,7 @@ fn value(input: string) -> string: input  # error: duplicate-module-name
 
 1. r[fn.body.same-line] A same-line body is permitted when it contains one simple statement.
 
-```text
+```text complete lang/lexical/whitespace-and-indentation/layout.hd
 fn test() -> void $ Console: println("hi")
 ```
 
@@ -122,7 +122,7 @@ fn test() -> void $ Console: println("hi")
 
 A named function may also be declared inside an executable block suite:
 
-```text
+```text complete lang/functions/declarations/local-functions.hd
 fn total_with_bonus(values: List[i32], bonus: i32) -> i32:
     fn add_bonus(value: i32) -> i32:
         value + bonus
@@ -144,7 +144,7 @@ See also: [Captures](#captures).
 
 This section defines how parameters are initialized and passed.
 
-```text
+```text mixed lang/functions/functions.hd|lang/references/writing-through-a-reference/readonly-mutation.hd
 fn inspect(user: User) -> string: user.name
 
 fn rename(user: &mut User, name: string) -> void:
@@ -164,13 +164,13 @@ fn rename(user: &mut User, name: string) -> void:
 11. r[fn.limit.parameters] A function, a method, a local function, or a closure declares at most 32 value parameters, and a function type such as `fn(i32) -> i32` has at most 32 inputs, so every function type has values. A method's receiver counts as a parameter, and so does a vararg parameter.
 12. r[fn.limit.parameters.error] A declaration or function type with more is an error, reported on its 33rd parameter or input. Error: `too-many-parameters`.
 
-```text
+```text mixed lang/functions/parameters/reassign-parameter.hd
 fn normalize(value: i32) -> i32:
     value = 0  # error: non-reassignable-parameter-binding
     value
 ```
 
-```hd
+```hd complete
 struct Counter:
     n: i32
 
@@ -190,7 +190,7 @@ fn bump(mut c: Counter) -> void:
 
 A call may mix positional and named arguments:
 
-```text
+```text fragment lang/functions/functions.hd
 resize(640, height=480)
 ```
 
@@ -202,7 +202,7 @@ resize(640, height=480)
 6. r[fn.arg.once] A parameter must receive one value, either explicitly or from its default.
 7. r[fn.arg.duplicate] Supplying a parameter more than once is an error. Error: `duplicate-argument`.
 
-```text
+```text mixed lang/expressions/postfix-expressions/calls/unknown-named-argument.hd|lang/expressions/postfix-expressions/calls/duplicate-argument.hd
 fn resize(width: i32, height: i32) -> i32: width * height
 
 fn area() -> i32: resize(640, depth=480)   # error: unknown-named-argument
@@ -213,7 +213,7 @@ fn twice() -> i32: resize(640, width=480)  # error: duplicate-argument
 
 A parameter may declare a default:
 
-```text
+```text illustrative-pseudocode
 fn connect(host: string, port: i32 = 443, tls: bool = true) -> Connection:
     ...
 ```
@@ -228,7 +228,7 @@ fn connect(host: string, port: i32 = 443, tls: bool = true) -> Connection:
 8. r[fn.default.final-function] A call may supply such a final function-typed parameter by a [trailing block](#trailing-callback-blocks) or a named argument, and omit the defaulted parameters before it.
 9. r[fn.default.observable-effects] The observable effects of a default must occur on every call that omits its argument, even when its result is constant.
 
-```text
+```text complete lang/functions/parameters/default-before-final-function.hd
 fn retry(times: i32, backoff: i32 = 100, body: fn() -> void) -> void:
     body()
 
@@ -255,7 +255,7 @@ fn run() -> void:
 7. r[fn.default.provider] A default that uses a provider, in a parameter, struct field, or shared enum constructor parameter, is an error. Error: `requirement-in-default`.
 8. r[fn.default.suspends] A default that suspends is an error. Error: `suspension-forbidden-context`.
 
-```text
+```text mixed lang/functions/parameters/parameter-default-order.hd|lang/functions/parameters/parameter-default-later-parameter.hd|lang/functions/parameters/parameter-default-requires-provider.hd|lang/functions/parameters/suspending-parameter-default.hd
 trait Clock:
     fn now(&self) -> i32
 
@@ -278,7 +278,7 @@ fn late(value: i32 = wait!()) -> i32: value                            # error: 
 A final positional parameter may write `...` after its name. It collects
 the call's remaining positional arguments into its declared type:
 
-```text
+```text fragment lang/functions/functions.hd
 fn sum(values...: List[i32]) -> i32:
     ...
 ```
@@ -288,7 +288,7 @@ fn sum(values...: List[i32]) -> i32:
 3. r[fn.vararg.type.kinds] A vararg whose type is not `List[T]`, a tuple type, or a type parameter bounded by `Tuple` is an error. Error: `type-mismatch`.
 4. r[fn.vararg.collect] A call supplies a vararg zero or more separate positional arguments, which are collected into its type, or one [positional spread](05-expressions.md#positional-spreads) of that type.
 
-```text
+```text fragment lang/functions/functions.hd
 sum()
 sum(1, 2, 3)
 sum(items...)
@@ -300,7 +300,7 @@ sum(items...)
 4. r[fn.vararg.tuple-param.infer] When no other argument solves it, inference solves it as the tuple of the argument types, one element per argument, with no join.
 5. r[fn.vararg.no-auto-spread] A tuple argument is never spread automatically: it is one element of the collected tuple.
 
-```text
+```text complete lang/functions/parameters/tuple-bound-vararg-call.hd|lang/functions/parameters/call-rest-inference.hd|lang/functions/parameters/tuple-vararg-infer.hd
 use std.ops.{Fn, Tuple}
 
 fn add2(a: i32, b: i32) -> i32: a + b
@@ -337,7 +337,7 @@ fn tail(xs: List[i32]) -> usize: call(g, 1, 2, 3, 4) + call(g, 1, 2, xs...)
 A function value keeps a `List[T]` vararg, as [Vararg Inputs](#vararg-inputs)
 states:
 
-```text
+```text complete lang/functions/function-types-and-values/function-type-constructors/vararg-function-values.hd
 fn count(values...: List[i32]) -> usize: values.len()
 
 fn main() -> usize:
@@ -347,7 +347,7 @@ fn main() -> usize:
 
 Here `f` has type `fn(List[i32]...) -> usize`.
 
-```text
+```text mixed lang/functions/parameters/nonfinal-vararg-declaration.hd|lang/functions/parameters/vararg-type-not-collection.hd|lang/types/nominal-and-structural-types/function-type-rest-not-list.hd|lang/functions/parameters/tuple-vararg-no-auto-spread.hd
 use std.ops.{Fn, Tuple}
 
 fn scaled(values...: List[i32], factor: i32) -> i32: factor  # error: nonfinal-vararg
@@ -371,7 +371,7 @@ See also: [Positional Spreads](05-expressions.md#positional-spreads).
 Functions are values. A plain function type lists parameter types and a
 result:
 
-```text
+```text type-fragment
 fn(string) -> string
 fn!(UserId) -> Result[User, DbError] $ Database
 ```
@@ -395,7 +395,7 @@ Every function type is exact sugar for one of two standard constructors that
 | `fn(A) -> O` | `Fn[(A,), O, $()]` |
 | `fn() -> O $ Db + Cache` | `Fn[(), O, $ Db + Cache]` |
 
-```text
+```text complete lang/functions/function-types-and-values/function-type-constructors/function-type-constructors.hd
 use std.ops.{Fn, SuspendFn}
 
 trait Database
@@ -433,7 +433,7 @@ fn invoke_tuple[F < Fn[(i32,), i32, $()]](f: F, value: i32) -> i32:
 12. r[fn.type.ctor.imports] The sugar needs no import. The names `Fn`, `SuspendFn`, and `Tuple` are imported where they are written, as in `use std.ops.Fn`.
 13. r[fn.type.ctor.opaque-sources] The constructors have no fields and no construction syntax. Function values come only from function names, closures, one-payload variant constructors, instantiated generic functions, and [method references](#method-references).
 
-```text
+```text mixed lang/functions/function-types-and-values/function-type-constructors/function-type-non-tuple-inputs.hd|lang/functions/function-types-and-values/function-type-constructors/function-type-unbounded-inputs.hd|lang/functions/function-types-and-values/function-type-constructors/tuple-trait-bound.hd
 use std.ops.{Fn, Tuple}
 
 trait Describe:
@@ -471,7 +471,7 @@ may hold and call.
 The `FnMut` trait describes a generic function value whose calls may change
 its captures, as Rust's `FnMut` does.
 
-```text
+```text mixed lang/functions/function-types-and-values/function-type-constructors/fn-mut-bounds.hd|lang/functions/function-types-and-values/function-type-constructors/fn-mut-call-not-writable.hd
 use std.ops.{Fn, FnMut}
 
 fn twice[F < FnMut(i32) -> void](mut f: F) -> void:
@@ -501,7 +501,7 @@ fn stuck[F < FnMut(i32) -> void](f: F) -> void:
 A value passed or stored for a type parameter bounded by `Fn` may not change
 its captures, as Rust's `Fn` closures may not.
 
-```text
+```text mixed lang/functions/function-types-and-values/function-type-constructors/closures-that-change-no-capture-meet-fn-bounds.hd|lang/functions/function-types-and-values/function-type-constructors/fn-closure-changes-capture.hd|lang/functions/function-types-and-values/function-type-constructors/fn-value-only-fn-mut.hd
 use std.ops.{Fn, FnMut}
 
 fn check[F < Fn() -> bool](condition: F) -> bool:
@@ -542,7 +542,7 @@ Every closure literal has a type of its own, as a Rust closure does. A
 call of a value of that type runs the closure's code directly, through a
 binding, a generic instance or a field.
 
-```text
+```text mixed lang/functions/closure-types/closures-for-bare-parameters-run-directly.hd|lang/functions/closure-types/two-closures-for-one-parameter-is-a-type-mismatch.hd|lang/functions/closure-types/an-explicit-type-argument-fixes-the-closure-type.hd|lang/functions/closure-types/a-closure-value-goes-where-its-signature-is-expected.hd
 use std.ops.Fn
 
 struct Handler:
@@ -576,7 +576,7 @@ fn demo(k: i32) -> i32:
 8. r[fn.closure.copy] A closure's own type is `Copy` when the types of its captures are: a captured `&mut T` makes it move.
 9. r[fn.closure.coerce] A value of a closure's own type may be used where its signature's `fn(...)` type is expected. The function value takes the closure's captures, so a closure whose type is not `Copy` ([`fn.closure.copy`](#r-fn.closure.copy)) moves into it.
 
-```text
+```text error-fragment lang/functions/closure-types/two-closures-for-one-binding-is-a-type-mismatch.hd|lang/functions/closure-types/calling-a-closure-that-changes-a-capture-needs-a-writable-binding.hd
 fn demo() -> i32:
     let mut g = fn(x: i32): x
     g = fn(x: i32): x + 1  # error: type-mismatch
@@ -596,7 +596,7 @@ A function with a `List[T]` vararg has inputs that end in the
 [rest element](04-type-system.md#rest-elements) `List[T]...`, and its
 function value keeps the vararg:
 
-```text
+```text complete lang/functions/function-types-and-values/function-type-constructors/function-value-vararg-call.hd
 fn g(a: usize, b: usize, xs...: List[i32]) -> usize: a + b + xs.len()
 fn h(a: usize, b: usize, xs: List[i32]) -> usize: a + b + xs.len()
 
@@ -614,7 +614,7 @@ fn apply(callback: fn(usize, usize, List[i32]...) -> usize) -> usize:
 2. r[fn.type.rest-call] Calling a function value whose inputs end in a rest element `List[T]...` treats that element as a `List[T]` vararg, as in `f(1, 2, 3, 4)` above.
 3. r[fn.type.tuple-vararg-input] A vararg whose type is a tuple type or a `Tuple`-bounded type parameter is one ordinary input of its function's type. That input takes the collected tuple. `call` has type `fn(Fn[Args, O, $ R], Args) -> O $ R`.
 
-```text
+```text mixed lang/functions/function-types-and-values/function-type-constructors/vararg-function-value-arity.hd|lang/functions/function-types-and-values/function-type-constructors/vararg-function-value-list.hd
 fn sum(values...: List[i32]) -> i32: values[0]
 fn apply_pair(callback: fn(i32, i32) -> i32) -> i32: callback(1, 2)
 fn apply_list(callback: fn(List[i32]) -> i32) -> i32: callback([1, 2])
@@ -629,7 +629,7 @@ fn second() -> i32: apply_list(sum)  # error: type-mismatch
 2. r[fn.type.no-mut] `mut` applied to a function type, as in `mut (fn() -> i32)` or `mut Fn[(), i32, $()]`, is an error. Error: `syntax-error`.
 3. r[fn.type.no-mut.syntax] `mut` written directly before `fn`, in a type or a closure header, is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/types/mut-function-type.hd
 fn counter() -> mut fn() -> i32:  # error: syntax-error
     fn() -> i32: 1
 ```
@@ -645,7 +645,7 @@ fn counter() -> mut fn() -> i32:  # error: syntax-error
 4. r[fn.type.variance-repr] Like every variance conversion, a function-type conversion must be representation-preserving.
 5. r[fn.type.variance-repr.excluded] Trait-value construction and optional injection therefore never convert a parameter or result of a function type. Error: `variance-representation-change`.
 
-```text
+```text mixed lang/functions/function-types-and-values/passing-function-values/function-result-representation-change.hd
 fn count() -> *i32: box(1)
 
 fn erase() -> fn() -> *dyn Display:
@@ -667,7 +667,7 @@ See also: [Enum Declarations](08-data-and-enums.md#enum-declarations),
 
 A function type's result may hold a local reference that borrows from its inputs, as a function's result may:
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -710,7 +710,7 @@ fn demo(a: &User, b: &User) -> usize:
 
     So `inspect(value: &'static i32)` is no `fn(&'a i32) -> void` result, and no argument or field of type `fn(&i32) -> void`. A `fn(&'b i32) -> void` parameter is no `fn(&'a i32) -> void` result either. Error: `type-mismatch`.
 
-```text
+```text mixed lang/functions/function-types-and-values/lifetimes-in-function-types/lifetime-function-value-mismatch.hd|lang/functions/function-types-and-values/lifetimes-in-function-types/lifetime-function-type-ambiguous.hd|lang/functions/function-types-and-values/lifetimes-in-function-types/lifetime-function-type-no-source.hd
 struct User:
     name: string
 
@@ -759,7 +759,7 @@ See also: [Lifetime Variables](13-values-and-references.md#lifetime-variables),
 A generic function passed as an argument takes its type arguments from the
 call:
 
-```text
+```text complete lang/functions/function-types-and-values/generic-function-values/generic-function-value-argument-inference.hd
 fn identity[T](value: T) -> T:
     value
 
@@ -782,7 +782,7 @@ count := apply(+3, identity)
 In `count := apply(+3, identity)`, `A` is `i32` from the first argument, and
 `identity`'s `T` and the call's `B` are solved as `i32` with it.
 
-```text
+```text mixed lang/functions/function-types-and-values/generic-function-values/generic-function-value-argument-unsolved.hd
 fn identity[T](value: T) -> T:
     value
 
@@ -808,7 +808,7 @@ See also: [Type Inference Boundaries](04-type-system.md#type-inference-boundarie
 4. r[fn.type.suspend.no-reverse] The reverse conversion is not implicit.
 5. r[fn.type.suspend.ctor] In constructor form, the weakening converts `SuspendFn[I, O, $ R]` to `Fn[I, Suspend[O], $ R]`.
 
-```hd
+```hd complete
 fn fetch!(key: string) -> string: "value of $key"
 
 fn store() -> void:
@@ -820,7 +820,7 @@ fn store() -> void:
 A **method reference** names a method or an associated function as a
 function value. It is the qualified call without its arguments:
 
-```text
+```text complete lang/functions/function-types-and-values/method-references/method-references.hd
 struct Counter:
     value: i32
 
@@ -874,7 +874,7 @@ fn bumper(counter: *mut Counter) -> fn(i32) -> void:
 > [Temporary receiver calls](#r-fn.method.auto-address.temporary) are separate
 > from bound references, which follow `fn.ref.bound.address.writable`.
 
-```text
+```text mixed lang/functions/function-types-and-values/method-references/field-reference.hd|lang/functions/function-types-and-values/method-references/bound-reference-readonly-receiver.hd|lang/functions/function-types-and-values/method-references/bound-reference-associated-function.hd
 struct Counter:
     value: i32
 
@@ -911,7 +911,7 @@ See also: [Associated Function Calls](09-traits.md#associated-function-calls),
 
 A closure uses `fn` without a name:
 
-```text
+```text complete lang/functions/functions-and-closures.hd
 initial := fn(text: string) -> string:
     text.slice(0, 1)
 ```
@@ -920,7 +920,7 @@ initial := fn(text: string) -> string:
 2. r[fn.closure.no-other-syntax] There is no separate arrow or shorthand-argument closure syntax.
 3. r[fn.closure.one-line] A one-line closure uses the same `:` suite syntax.
 
-```text
+```text complete lang/functions/functions-and-closures.hd
 inc := fn(x: i32) -> i32: x + 1
 ```
 
@@ -928,7 +928,7 @@ inc := fn(x: i32) -> i32: x + 1
 5. r[fn.closure.monomorphic.sources] Its parameter and result types come from its annotations or from the expected function type, as [Closure Annotations](#closure-annotations) states.
 6. r[fn.closure.no-type-parameters] A closure header has no place for a type-parameter list, so `fn[T](x: T): x` is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/functions/closures/closure-type-parameters.hd
 fn run() -> i32:
     same := fn[T](value: T) -> T: value  # error: syntax-error
     0
@@ -944,7 +944,7 @@ fn run() -> i32:
 
 A suspending closure places `!` after `fn`:
 
-```text
+```text fragment lang/requirements/requirements-and-suspension.hd
 loader := fn!(id: UserId) -> Result[User, DbError] $ Database:
     db := $.use(Database)
     db.load_user!(id)
@@ -962,7 +962,7 @@ See also: [Types](02-grammar.md#types).
 When an expected function type is available, an inline closure may omit
 parameter and result annotations:
 
-```text
+```text fragment lang/expressions/comprehensions/collections.hd
 fn apply_all(values: List[i32], transform: fn(i32) -> i32) -> List[i32]:
     [for value in values => transform(value)]
 
@@ -984,7 +984,7 @@ doubled := apply_all(counts, fn(count): count * 2)
 13. r[fn.closure.lifetime.call.loan] A loan the closure stores there lasts until the call returns: for the rest of the closure's body, a write to its place is an error. Error: `conflicting-access`.
 14. r[fn.closure.lifetime.call.bound] A closure literal written for a bare type parameter takes the lifetimes that its `Fn` or `FnMut` bound writes at its inputs, as one for a function type does.
 
-```text
+```text mixed lang/functions/closures/closure-parameter-without-type.hd|lang/functions/closures/lifetime-closure-other-source.hd
 struct User:
     name: string
 
@@ -998,7 +998,7 @@ fn other_name(u: &User) -> usize:
     f(u).len()
 ```
 
-```text
+```text mixed lang/functions/closures/lifetime-closure-call-stores-a-capture.hd|lang/functions/closures/lifetime-closure-call-stores-no-own-local.hd|lang/functions/closures/lifetime-closure-call-loan-lasts-the-call.hd
 use std.ops.FnMut
 
 struct Point:
@@ -1040,7 +1040,7 @@ This section defines what a closure captures and how it may use its captures.
 2. r[fn.capture.no-providers] A closure captures no provider from an enclosing `$.with` scope: each requirement key its body uses goes into its row ([`req.row.omitted.outer-scope`](11-requirements-and-suspension.md#r-req.row.omitted.outer-scope)).
 3. r[fn.capture.provider-value] A provider value bound to a local by `$.use` is captured like any other local, and stays bound after its provider scope ends.
 
-```text
+```text complete lang/requirements/provider-scopes/provider-scope-lexical-capture.hd
 trait Clock:
     fn now(&self) -> i32
 
@@ -1055,7 +1055,7 @@ See also: [Lexical And Dynamic Providers](11-requirements-and-suspension.md#lexi
 
 A closure copies the immutable bindings it captures and shares the variables it captures:
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -1094,7 +1094,7 @@ See also: [Loops](06-control-flow.md#for-loops).
 Every closure is a plain `fn` closure, and it may mutate through its
 captures:
 
-```text
+```text complete lang/functions/closures/closure-mutable-capture-argument.hd|lang/functions/closures/closure-mutable-capture.hd
 struct User:
     name: string
 
@@ -1116,7 +1116,7 @@ fn make_appender(items: *mut List[i32]) -> fn(i32) -> void:
 4. r[fn.capture.readonly] A read-only capture stays read-only. Assigning a field through a captured `*T` reference is an error. Error: `not-writable`.
 5. r[fn.capture.result-not-weakened] A callable's declared `*mut T` result is not weakened when the callable is read through a read-only reference.
 
-```text
+```text mixed lang/types/value-types/readonly-closure-capture-mutation.hd
 struct User:
     name: string
 
@@ -1131,7 +1131,7 @@ fn rename(user: *User) -> void:
 A closure that mutates captured state is an ordinary closure with an ordinary
 function type:
 
-```text
+```text complete lang/functions/closures/mutable-closure-capture.hd
 let count = +0
 
 let next: fn() -> i32 = fn() -> i32:
@@ -1151,7 +1151,7 @@ let next: fn() -> i32 = fn() -> i32:
 1. r[fn.capture.in-process] This section defines ordinary in-process closure behavior only.
 2. r[fn.capture.other-build] A closure that crosses into another domain follows [Crossing Closures](#crossing-closures). How it would name its code for a peer of another build is outside the language: such a peer refuses the crossing, by [`module.domain.other-build`](10-modules.md#r-module.domain.other-build).
 
-```hd
+```hd complete
 fn apply_twice(f: fn(i32) -> i32, x: i32) -> i32:
     f(f(x))
 
@@ -1166,7 +1166,7 @@ result with a marker bound, `fn!() -> T + M`. A closure literal passed
 for it is a **crossing closure**, which runs in another
 [execution domain](10-modules.md#execution-domains):
 
-```text
+```text complete
 use std.meta.Wire
 
 struct Image:
@@ -1224,7 +1224,7 @@ the closure. The mode is never written:
 3. r[fn.crossing.global.send] For the marker `Send`, every such binding must also be `Send` and [`Sync`](10-modules.md#r-module.marker.sync), since every thread reads it at once. Error: `crossing-top-level-binding`.
 4. r[fn.crossing.global.runtime] The storage of the [runtime modules](10-modules.md#r-module.rt.modules) is not such a binding: it is the instance's own, not the program's.
 
-```text
+```text mixed lang/functions/crossing-closures/crossing-argument-not-literal.hd|lang/functions/crossing-closures/crossing-capture-not-wire.hd|lang/functions/crossing-closures/crossing-capture-assigned.hd|lang/functions/crossing-closures/crossing-reaches-mutable-top-level.hd
 use std.meta.{Send, Wire}
 
 fn run[T < Wire](code: fn() -> T + Wire) -> T:
@@ -1261,7 +1261,7 @@ fn demo(xs: *mut List[i32]) -> i32:
 Multiple multiline closures may be passed by parenthesizing each closure
 expression and separating the arguments with commas:
 
-```text
+```text fragment lang/functions/functions-and-closures.hd
 choice(
     (
         fn(a):
@@ -1289,7 +1289,7 @@ See also: [Physical And Logical Lines](01-lexical-structure.md#physical-and-logi
 When the final parameter has a zero-argument function type, a call may
 supply it as an indented trailing block:
 
-```text
+```text fragment lang/functions/trailing-callback-blocks/consecutive-trailing-block-calls.hd
 result := when(a, b):
     compute_result()
 
@@ -1309,7 +1309,7 @@ transaction:
 10. r[fn.trailing.suspending.body] Such a block is a suspending body, so it may make bang calls.
 11. r[fn.trailing.fn-bound] A final parameter whose type is a bare type parameter `F` with a zero-argument bound `F < Fn() -> T` or `F < FnMut() -> T` takes a trailing block as a function type does. The block is a closure checked against that bound, so under `Fn` it changes no capture by [`fn.trait.read-only`](#r-fn.trait.read-only).
 
-```text
+```text mixed lang/functions/trailing-callback-blocks/two-trailing-blocks.hd
 fn transaction(body: fn() -> void) -> void:
     body()
 
@@ -1324,7 +1324,7 @@ transaction:
 
 A trailing block for an `fn!` parameter may make bang calls:
 
-```text
+```text complete lang/functions/trailing-callback-blocks/suspending-trailing-block.hd
 fn fetch_count!() -> i32: 3
 
 fn twice!(body: fn!() -> i32) -> i32:
@@ -1344,21 +1344,21 @@ fn total!() -> i32:
 
 Generic parameters follow the function name:
 
-```text
+```text fragment lang/functions/functions.hd
 fn first[T](items: List[T]) -> T?:
     ...
 ```
 
 Trait bounds compose with `&`:
 
-```text
+```text fragment lang/traits/trait-features.hd
 fn audit[T < Display & Named](value: T) -> string:
     ...
 ```
 
 Callers may rely on inference or write an explicit type argument list:
 
-```text
+```text fragment lang/functions/functions.hd
 first(names)
 first::[string](names)
 ```
@@ -1375,14 +1375,14 @@ first::[string](names)
 2. r[fn.generic.explicit.too-long-count] A list with more slots than the function has generic parameters is an error. Error: `argument-count`.
 3. r[fn.generic.explicit.row-dollar] The slot of a row parameter takes a [row type argument](02-grammar.md#row-type-arguments), written after `$` even for one key or a row alias. Examples are `::[$ Log]`, `::[$ AppRow]`, and `::[$()]`. A bare key or row alias there is an error. Error: `generic-kind-mismatch`.
 
-```text
+```text complete lang/types/generics/type-argument-defaults/type-default-calls.hd
 fn pair[Left, Right](left: Left, right: Right) -> (Left, Right):
     (left, right)
 
 value := pair::[string]("left", 1)  # Right is inferred as usize, the fallback
 ```
 
-```text
+```text mixed lang/functions/generic-functions/type-argument-list-too-long.hd
 fn pair[Left, Right](left: Left, right: Right) -> (Left, Right):
     (left, right)
 
@@ -1396,7 +1396,7 @@ fn triple() -> (string, i32):
 
 An explicit list may write `_` in any slot to infer that argument:
 
-```text
+```text fragment lang/functions/generic-functions/explicit-generic-method.hd
 fn convert[From, To](value: From) -> To:
     ...
 
@@ -1409,7 +1409,7 @@ user := convert::[_, User](payload)
 4. r[fn.generic.placeholder.unsolved] A placeholder that neither the constraints nor a default determine is an error. Error: `cannot-infer-type`.
 5. r[fn.generic.placeholder.not-type] `_` is an inference instruction, not a type: in a body it may appear at any depth of an explicit list or a `let` annotation, as `collect::[List[_]]()` does ([`types.generic.placeholder.local`](04-type-system.md#r-types.generic.placeholder.local)), and never in a declaration.
 
-```text
+```text mixed lang/functions/generic-functions/cannot-infer-type.hd
 fn make[T]() -> T:
     panic("not implemented")
 
@@ -1420,7 +1420,7 @@ value := make::[_]()  # error: cannot-infer-type
 
 The same explicit-list rules apply to generic methods:
 
-```text
+```text fragment lang/functions/generic-functions/explicit-generic-method.hd
 parser.parse::[User](text)
 parser.convert::[_, User](payload)
 ```
@@ -1439,7 +1439,7 @@ parser.convert::[_, User](payload)
 Functions declared in `impl` blocks are methods when their first parameter
 is a receiver: `self`, `mut self`, `&self`, `&mut self`, `*self`, or `*mut self`:
 
-```text
+```text fragment lang/functions/generic-functions/explicit-generic-method.hd
 impl User:
     fn domain(self) -> string:
         self.email.slice(1, self.email.len())
@@ -1473,7 +1473,7 @@ label := user.tagged::[string]("admin")
 A `&self`, `&mut self`, `*self`, or `*mut self` method refers to the
 caller's value, and a call takes the receiver's address for it:
 
-```hd
+```hd complete
 struct Vec2:
     x: f64
     y: f64
@@ -1513,7 +1513,7 @@ fn demo() -> f64:
 19. r[fn.method.auto-address.collection-element] A list element or a map value is a place for the call, as in `bodies[i].shift(d)` and `teams[name].rename(n)`, also through a reference to the collection, as in `r[i].shift(d)`. The call takes an element reference ([Element References](13-values-and-references.md#element-references)) whose access lasts from before the arguments are evaluated until the call returns. A `&mut self` call needs the collection in a writable place, as `&mut xs[i]` does.
 20. r[fn.method.self-struct-write] Writing a field of `self` in a struct's `self` method is an error, with a fix-it that takes `&mut self`. Error: `non-reassignable-parameter-binding`.
 
-```text
+```text mixed lang/functions/methods-and-receivers/struct-field-write-self.hd|lang/functions/methods-and-receivers/receiver-ref-mut-on-short-binding.hd|lang/functions/methods-and-receivers/receiver-ref-mut-on-plain-let.hd|lang/functions/methods-and-receivers/receiver-ref-mut-on-call-result.hd
 struct Point:
     x: i32
     y: i32
@@ -1536,7 +1536,7 @@ fn demo() -> void:
     make().shift(1)  # a writable temporary, discarded after this call
 ```
 
-```text
+```text mixed lang/functions/methods-and-receivers/counted-self-call-on-local.hd
 struct Counter:
     hits: i32
 
@@ -1579,7 +1579,7 @@ This section defines recursive functions and closures.
 10. r[fn.recursion.closure.initialized] A closure body cannot execute until its binding's initializer completes.
 11. r[fn.recursion.closure.no-forward] This exception does not enable general forward references or mutual recursion between local closures.
 
-```text
+```text mixed lang/functions/recursion/recursive-closure-inferred-result.hd
 fn sum_to(limit: i32) -> i32:
     sum := fn(n: i32):  # error: recursive-function-needs-result-type
         if n == 0: 0
@@ -1599,7 +1599,7 @@ This section defines program entry functions.
 4. r[fn.entry.requirements] Entry points may declare host requirements with the ordinary `$` clause.
 5. r[fn.entry.pub] `pub` controls module visibility and does not itself create a Wasm host export.
 
-```hd
+```hd complete
 pub fn main() -> void:
     pass
 ```
@@ -1609,7 +1609,7 @@ pub fn main() -> void:
 A `@track_caller` function knows where it was called. Two accessors on
 `std.meta.Location` read that call site:
 
-```hd
+```hd complete
 use std.meta.Location
 
 @track_caller
@@ -1641,7 +1641,7 @@ pub fn main() -> void:
 17. r[fn.caller.root-package] `Location::in_root_package()` is true when the call site is in the user's own code, as [`module.dbg.own-code`](10-modules.md#r-module.dbg.own-code) defines it. It is tested at run time, and no call is compiled out.
 18. r[fn.caller.frames] A panic report's frame list leaves out each frame in the body of a `@track_caller` function, the closures it contains included. So the list names the caller where the function was called.
 
-```hd
+```hd mixed lang/functions/call-site-locations/track-caller-caller-outside.hd
 use std.meta.Location
 
 fn plain() -> u32:
@@ -1661,7 +1661,7 @@ fn plain() -> u32:
 
 1. r[fn.unsupported.features] hd-lang has no general recursive local binding facility, shorthand-argument closures, or non-local returns from closures.
 
-```hd
+```hd complete
 fn double_all(items: List[i32]) -> List[i32]:
     items.map(fn(x: &i32) -> i32: *x * 2)   # the closure is written out
 ```
@@ -1676,7 +1676,7 @@ The rules below still hold:
 3. r[fn.unsupported.variant-value] A variant constructor with exactly one payload field, written `Enum.Variant` with a `.` and no argument clause, is already a function value.
 4. r[fn.unsupported.variant-multi] A constructor with two or more payload fields stays an error. Error: `unsaturated-enum-constructor`.
 
-```hd
+```hd complete
 struct Counter:
     value: i32
 

@@ -5,7 +5,7 @@ Status: standard library specification draft.
 `std.crypto.cipher` supplies GCM authenticated encryption and CTR streaming
 encryption over an immutable block cipher.
 
-```text
+```text complete std/crypto-cipher/gcm.hd
 use std.crypto.aes.Aes
 use std.crypto.cipher.{CipherError, Gcm}
 

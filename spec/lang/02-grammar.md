@@ -10,7 +10,7 @@ This chapter collects the hd-lang grammar in EBNF.
 4. r[grammar.scope.comments] Comments do not appear in this grammar.
 5. r[grammar.scope.consolidated] The feature chapters refine the semantic constraints on these productions, but do not maintain separate extension grammars.
 
-```hd
+```hd complete
 fn demo() -> i32:
     x := +1
     x + 1
@@ -52,7 +52,7 @@ top_level_statement = suite_statement
 
 Error recovery limits cascades from rejected syntax:
 
-```text
+```text mixed lang/grammar/source-files-and-suites/recovery-first-error-in-statement.hd|lang/grammar/source-files-and-suites/unclosed-delimiter-suppresses-fallout.hd
 fn broken(a: i32, b: i32, c: i32) -> i32:
     value := a and b < c < a  # error: syntax-error
     +1
@@ -91,7 +91,7 @@ tests_item = use_decl
            ;
 ```
 
-```text
+```text complete lang/grammar/test-blocks/tests-block-items.hd
 fn late_fee(days: i32) -> i32:
     if days > 30: 5 else: 0
 
@@ -111,7 +111,7 @@ tests:
 5. r[grammar.tests.registration] Each statement of the block must be a test registration call, as [`module.testing.position-statements`](10-modules.md#r-module.testing.position-statements) specifies.
 6. r[grammar.tests.keyword] `tests` is a reserved word, so it never names a declaration or binding.
 
-```text
+```text error-fragment lang/grammar/test-blocks/tests-block-in-function.hd|lang/grammar/test-blocks/duplicate-tests-block.hd
 fn helper() -> void:
     tests:  # error: syntax-error
         pass
@@ -215,7 +215,7 @@ inline_statement = "let", pattern, [ ":", type ], "=", inline_expression
 A `let` statement binds the names of a pattern to the parts of its
 initializer:
 
-```text
+```text complete lang/grammar/statements/let-data-pattern.hd
 struct Point:
     x: i32
     y: i32
@@ -237,7 +237,7 @@ fn total(point: Point, pair: (i32, i32)) -> i32:
 7. r[grammar.stmt.let-mut.only-let] Only `let` accepts it: `mut user := ...` and `for mut item in items:` are errors. Error: `syntax-error`.
 8. r[grammar.stmt.let-pattern.semantic] Whether a pattern may fail, and so needs an `else`, is a semantic rule of [Let Patterns](06-control-flow.md#let-patterns).
 
-```text
+```text mixed lang/grammar/statements/let-list-without-mut.hd|lang/grammar/statements/let-mut-short-binding.hd|lang/grammar/statements/let-mut-bare-list.hd|lang/grammar/statements/let-bare-list.hd|lang/grammar/statements/let-list-one-name.hd
 fn pair() -> (List[i32], List[i32]): ([1], [2])
 
 fn invalid() -> void:
@@ -258,7 +258,7 @@ fn invalid() -> void:
 A **let-else** statement adds `else:` and a block, which runs when the
 pattern does not match:
 
-```text
+```text complete lang/grammar/statements/let-else.hd
 fn find(id: i32) -> i32?:
     if id == 0: .Some(7) else: .None
 
@@ -283,7 +283,7 @@ fn sum(id: i32) -> i32?:
 
 A `:=` binding binds exactly one name; destructuring uses `let`:
 
-```text
+```text complete lang/grammar/statements/binding-list.hd|lang/lexical/physical-and-logical-lines/paren-line-new-statement.hd
 fn pair() -> (usize, usize): (1, 2)
 
 fn split() -> usize:
@@ -297,7 +297,7 @@ fn split() -> usize:
 3. r[grammar.stmt.short-binding.bare-list] A bare list before `:=`, as in `a, b := pair`, is an error whose fix-it writes `let (a, b) = pair`. Error: `syntax-error`.
 4. r[grammar.stmt.typed-binding.let] A binding with a type annotation must begin with `let`. So `x: T = v` is an error whose fix-it writes `let x: T = v`, or `x := v` without the type. Error: `missing-let`.
 
-```text
+```text mixed lang/grammar/statements/short-binding-data-pattern.hd|lang/grammar/statements/short-binding-tuple-pattern.hd|lang/grammar/statements/bare-binding-list.hd|lang/grammar/statements/binding-list-one-name.hd|lang/grammar/statements/declaration-without-let.hd
 struct Point:
     x: i32
     y: i32
@@ -325,7 +325,7 @@ fn sum(p: Point, pair: (i32, i32)) -> i32:
 3. r[grammar.stmt.using-split] A statement that starts with the contextual word `using`, an optional glued `!`, and a name on the same line is a `using_statement`. The semantic rules are in [Using Bindings](06-control-flow.md#using-bindings).
 4. r[grammar.stmt.using-split.one-name] A `using` or `using!` statement binds exactly one name: no pattern and no `mut`.
 
-```hd
+```hd complete
 fn twice(n: i32) -> i32: n * 2
 
 fn demo() -> void:
@@ -341,7 +341,7 @@ fn demo() -> void:
 5. r[grammar.stmt.chain] A chain of bindings continues only with single names, as in `a := b := if c: 1 else: 2`.
 6. r[grammar.stmt.suite.in-delimiters] A suite expression nested inside delimiters remains part of its enclosing expression, and the enclosing statement ends normally after the closing delimiter.
 
-```hd
+```hd complete
 fn choose(flag: bool) -> i32:
     y := if flag: +1 else: +2
     y
@@ -354,7 +354,7 @@ fn choose(flag: bool) -> i32:
 3. r[grammar.stmt.closed.examples] Thus `y := if c: 1 else: 2` is a statement, but `_ := y := if c: 1 else: 2` and `return y := if c: 1 else: 2` are syntax errors. Error: `syntax-error`.
 4. r[grammar.stmt.closed.parenthesized] Parenthesizing the inner binding makes them valid.
 
-```text
+```text mixed lang/grammar/statements/discard-binding-ends-in-suite.hd|lang/grammar/statements/return-binding-ends-in-suite.hd
 fn choose(flag: bool) -> i32:
     _ := y := if flag: 1 else: 2  # error: syntax-error
     return y := if flag: 1 else: 2  # error: syntax-error
@@ -375,7 +375,7 @@ fn choose(flag: bool) -> i32:
 > **Note.** The `late_fee` example starts its `if` in an indented function
 > body, not a same-line suite, so it is valid.
 
-```text
+```text mixed lang/grammar/statements/nested-same-line-if.hd|lang/grammar/statements/same-line-if-in-function-body.hd|lang/grammar/statements/same-line-suite-comma.hd|lang/grammar/statements/same-line-suite-bare-let-list.hd
 fn pair() -> (i32, i32): (1, 2)
 
 fn pick(a: bool, b: bool) -> i32:
@@ -394,7 +394,7 @@ fn release(flag: bool) -> void:
 > [`unused-local-binding`](06-control-flow.md#r-flow.unused.lint)
 > warning reports it:
 
-```text
+```text mixed lang/grammar/statements/same-line-let-list-underscore.hd|cli/lint-unused-bindings/src/main.hd
 fn pair() -> (i32, i32): (1, 2)
 
 fn split(ready: bool) -> void:
@@ -415,7 +415,7 @@ fn split(ready: bool) -> void:
 10. r[grammar.closed.indented-header] But a statement `if fn() -> bool:`, followed by the closure's indented body and then a line beginning `: 1 else: 2`, is a syntax error. Its header ends in an indented suite. Error: `syntax-error`.
 11. r[grammar.closed.nested-statements] The statements of a suite nested inside brackets follow the same rule, because they are statements too.
 
-```text
+```text mixed lang/grammar/statements/header-after-indented-suite.hd
 fn pick() -> i32:
     if fn() -> bool:  # error: syntax-error
         true
@@ -432,13 +432,13 @@ See also: [Physical And Logical Lines](01-lexical-structure.md#physical-and-logi
 4. r[grammar.stmt.compound-assign] A compound assignment `place op= value` takes the same left side as an assignment, and its right side follows the same forms as `=`. [Compound Assignment](05-expressions.md#compound-assignment) defines it.
 5. r[grammar.stmt.no-copy-assignment] A statement `place ...= value` is a syntax error. Error: `syntax-error`.
 
-```hd
+```hd complete
 fn demo() -> void:
     let x = 1
     x = x + 1   # x is a reassignable local
 ```
 
-```text
+```text mixed lang/grammar/statements/copy-assignment-local.hd
 fn invalid() -> void:
     let value = 1
     value ...= 2  # error: syntax-error
@@ -521,7 +521,7 @@ receiver_parameter = "self" | "mut", "self"
 13. r[grammar.fn.crossing-parameter] A named function's or a method's complete value-parameter annotation may be a function type whose result is followed by `+`, one marker, optionally `&` and one lifetime, and then its row. [Crossing Closures](07-functions.md#crossing-closures) gives its meaning.
 14. r[grammar.fn.crossing-parameter.positions] A marker bound anywhere else is an error: in a field, a binding, a closure annotation, a result, a type argument, or a nested parameter type. Error: `syntax-error`.
 
-```text
+```text mixed lang/functions/parameters/nonfinal-vararg-declaration.hd
 fn scaled(values...: List[i32], factor: i32) -> i32: factor  # error: nonfinal-vararg
 ```
 
@@ -547,7 +547,7 @@ embedded_field = named_type ;
 2. r[grammar.data.embedded.no-pub] An embedded field takes no `pub` marker, so `pub Base` in a struct body is an error. Error: `syntax-error`.
 3. r[grammar.data.default] Field default expressions have the requirement-free constraint specified in [Field Defaults](08-data-and-enums.md#field-defaults).
 
-```text
+```text mixed lang/grammar/declarations/pub-embedded-field.hd
 pub struct Base:
     id: string
 
@@ -664,7 +664,7 @@ associated_type_decl = "type", identifier, [ "<", supertrait_bounds ],
 19. r[grammar.impl.derivation-line.forms] Which right sides a member line accepts is a semantic rule of [Member Lines](14-annotations.md#member-lines), not a grammar rule.
 20. r[grammar.impl.intrinsic-method] An `intrinsic_method` is an implementation method without a body. [Intrinsic Methods](09-traits.md#intrinsic-methods) defines where one is valid.
 
-```text
+```text mixed lang/grammar/declarations/pub-trait-method.hd|lang/grammar/declarations/colon-supertrait.hd
 pub trait Printable:
     pub fn to_string(&self) -> string  # error: trait-method-visibility
 
@@ -691,7 +691,7 @@ row_alias_target = "$", requirement_row ;
 5. r[grammar.type-decl.alias.bare-trait.reference-values] A right side of one trait without `$`, as in `type Store = Db`, parses as a type, and [`types.trait.value.dyn-required.reference-values`](04-type-system.md#r-types.trait.value.dyn-required.reference-values) rejects it.
 6. r[grammar.type-decl.row-alias.no-and] `&` joins bounds only, so `type Both = $ Db & Cache` is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/declarations/row-alias-and-operator.hd
 trait Db
 
 trait Cache
@@ -752,7 +752,7 @@ trait_type = qualified_name, [ type_arguments ] ;
 3. r[grammar.generic.const.no-default] A const generic parameter takes no default in stage 1, so `N < const usize = 4` is an error. Error: `syntax-error`.
 4. r[grammar.generic.const.argument] A positional generic argument may be an expression when its corresponding parameter is const.
 
-```hd
+```hd complete
 struct Fixed[T, N < const usize]:
     value: T
 
@@ -771,7 +771,7 @@ fn keep[T, N < const usize](value: Fixed[T, N]) -> Fixed[T, N]:
 4. r[grammar.generic.bound.and.types-only] Bounds appear only in type positions, so a bound's `&` never conflicts with the bitwise `&` of an expression.
 5. r[grammar.generic.bound.lifetime] A type parameter's bounds may include a lifetime, as in `T < Display & 'static`. A supertrait list or an associated type's bounds that write one is an error. Error: `syntax-error`.
 
-```hd
+```hd complete
 trait Named:
     fn name(&self) -> string
 
@@ -794,7 +794,7 @@ fn label[T < Named & Tagged](value: T) -> string:
 4. r[grammar.generic.binding.trait-type-only] The trait of an implementation header is a `trait_type`, and the qualifier of a trait-qualified call or a method reference is an `expression_trait_type`. Neither takes a binding in its arguments. A binding there is an error. Error: `syntax-error`.
 5. r[grammar.generic.binding.named-type] A binding in a `named_type` has no meaning; [Binding Positions](09-traits.md#binding-positions) rejects it, and a trait value type writes its bindings after `dyn`.
 
-```text
+```text mixed lang/grammar/generic-parameters-and-bounds/associated-binding-outside-bound.hd
 trait Supplier:
     type Item
     fn get(&self) -> Self::Item
@@ -813,7 +813,7 @@ See also: [Associated Type Bindings](09-traits.md#associated-type-bindings).
 A generic parameter may end in `=` and a default type argument, after its
 bound:
 
-```text
+```text complete lang/grammar/generic-parameters-and-bounds/type-argument-defaults.hd
 trait Supplier:
     type Item
     fn get(&self) -> Self::Item
@@ -833,7 +833,7 @@ fn pick[T, I < Supplier[Item = T] = Constant](source: I) -> T:
 3. r[grammar.generic.default.impl] The generic parameters of an implementation use `generic_params`, which has no default. A default there is an error. Error: `syntax-error`.
 4. r[grammar.generic.default.semantic] Default order, the names a default may use, and when it applies are semantic rules of [Type-Argument Defaults](04-type-system.md#type-argument-defaults).
 
-```text
+```text mixed lang/grammar/generic-parameters-and-bounds/impl-generic-default.hd
 struct Box[T]:
     value: T
 
@@ -851,7 +851,7 @@ impl[T = i32] Box[T]:  # error: syntax-error
 6. r[grammar.generic.lifetime] A `lifetime`, as in `fn first['a]`, declares a lifetime parameter, as [Lifetime Parameters](04-type-system.md#lifetime-parameters) specifies.
 7. r[grammar.generic.lifetime.alone] A lifetime parameter takes no variance marker, bound, or default, so `'a < Log` is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/generic-parameters-and-bounds/row-parameter-bound.hd|lang/grammar/generic-parameters-and-bounds/lifetime-parameter-bound.hd|lang/grammar/generic-parameters-and-bounds/const-generic-parameter-default.hd|lang/grammar/generic-parameters-and-bounds/const-generic-parameter-positions.hd
 trait Log
 
 fn run[$R < Log](job: fn() -> void $ R) -> void $ R:  # error: syntax-error
@@ -962,7 +962,7 @@ requirement_key = bound_trait_type ;
 9. r[grammar.type.row.key-binding] A requirement key may end its bracketed arguments with associated type bindings, as a bound does: `$ Store[Item = User]`.
 10. r[grammar.type.row.key-binding.everywhere] Every place that names a key takes the same form, including `$.use`, `$.with`, `$.context`, and `$.Context[...]`. In a provider entry the binding's `=` sits inside the brackets, as in `$.with(Store[Item = User]=store)`.
 
-```text
+```text mixed lang/grammar/types/parenthesized-row.hd|lang/grammar/types/a-comma-after-a-row-in-a-type-ends-the-row.hd
 trait Clock
 
 trait Logger
@@ -986,7 +986,7 @@ A lifetime may stand among a named type's arguments, as in `Parser[string, 'a]`.
 3. r[grammar.type.row.no-subtraction] A `-` between requirement keys, as in the former `$ R - K`, is an error. Error: `syntax-error`.
 4. r[grammar.type.row.extension] Removing a key from a callback row is written by extension instead, as [Requirement Polymorphism](11-requirements-and-suspension.md#requirement-polymorphism) specifies.
 
-```text
+```text mixed lang/grammar/types/row-subtraction.hd
 trait Logger
 
 fn drop_logger[R](callback: fn() -> void $ R) -> void $ R - Logger: callback()  # error: syntax-error
@@ -999,7 +999,7 @@ fn drop_logger[R](callback: fn() -> void $ R) -> void $ R - Logger: callback()  
 3. r[grammar.type.row-argument.bare] A bare name for a row-kinded parameter parses as a type, which [`req.row.slot.bare`](11-requirements-and-suspension.md#r-req.row.slot.bare) rejects.
 4. r[grammar.type.row-argument.kind] Using a row argument for a type-kinded parameter, or a type for a row-kinded one, is an error. Error: `generic-kind-mismatch`.
 
-```text
+```text mixed lang/grammar/types/row-kind-mismatch.hd
 struct Box[T]:
     value: T
 
@@ -1020,7 +1020,7 @@ fn invalid(value: Box[$()]) -> void: pass  # error: generic-kind-mismatch
 10. r[grammar.type.ref] `&T` and `&mut T` write local reference types. [Reference Types](13-values-and-references.md#reference-types) states their syntax rules.
 11. r[grammar.type.counted-ref] `*T` and `*mut T` write counted reference types, with the same syntax rules. A `*` in a type is never multiplication or a dereference.
 
-```hd
+```hd complete
 fn readers() -> (fn() -> i32)?:
     .None   # the group makes the function itself optional
 ```
@@ -1030,7 +1030,7 @@ fn readers() -> (fn() -> i32)?:
 A `rest_type` is a type followed by `...`. It may end a tuple type or a
 function type's parameter list:
 
-```text
+```text complete lang/grammar/types/tuple-rest-syntax.hd
 fn total(pair: (i32, List[i32]...), callback: fn(i32, List[i32]...) -> i32) -> i32:
     callback(pair...)
 
@@ -1040,7 +1040,7 @@ fn only(values: (List[i32]...,)) -> usize: values._0.len()
 1. r[grammar.type.rest] A [rest element](04-type-system.md#rest-elements) may be the last element of a tuple type or of a function type's parameter list. Alone in a tuple type, it keeps the one-element trailing comma, as in `(List[i32]...,)`.
 2. r[grammar.type.rest.elsewhere] `...` anywhere else in a type is an error. This covers `values: i32...`, `List[i32...]`, `(List[i32]...)`, and a rest element before another element. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/types/tuple-rest-not-last.hd|lang/grammar/types/vararg-ellipsis-after-type.hd
 fn early(values: (List[i32]..., i32)) -> i32: 0  # error: syntax-error
 fn sum(values: i32...) -> i32: 0                 # error: syntax-error
 ```
@@ -1050,7 +1050,7 @@ fn sum(values: i32...) -> i32: 0                 # error: syntax-error
 A header owns the requirement clause at its end, so a function-typed result
 with its own row is parenthesized:
 
-```text
+```text fragment lang/grammar/types/declaration-owns-requirement-clause.hd
 fn make() -> fn() -> i32 $ Console + Log:            # make requires both keys
     _ := $.use(Console, Log)
     fn() -> i32: 1
@@ -1069,7 +1069,7 @@ fn wrap() -> (fn() -> i32 $ Log + Trace) $ Console:  # the result requires both
 5. r[grammar.type.header.applies] The rule applies to named functions, methods, trait methods, and closures: in `fn() -> fn() -> i32 $ Console:`, the closure requires `Console`.
 6. r[grammar.type.header.two-clauses] Writing `fn() -> i32 $ Log $ Console` as a declaration result is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/types/unparenthesized-result-row.hd
 trait Log
 
 fn make() -> fn() -> i32 $ Log $ Console:  # error: syntax-error
@@ -1230,7 +1230,7 @@ suspension_call_suffix = "!", [ "::", function_type_arguments ],
 6. r[grammar.expr.pipe.step] Each pipe step is a `bitwise_or_expression`, so a step with a comparison, `&&`, `||`, or a control-flow expression needs parentheses.
 7. r[grammar.expr.prefix-operand] A `&` or `&mut` at the start of an operand is a prefix operator of `unary_expression`, and a `*` there starts a `dereference_expression`, which `**` takes whole as its base. [Reference Expressions](13-values-and-references.md#reference-expressions) states their rules.
 
-```text
+```text mixed lang/grammar/expressions/chained-comparison.hd
 inside := 0 < value < 10  # error: comparison-chaining
 ```
 
@@ -1239,7 +1239,7 @@ inside := 0 < value < 10  # error: comparison-chaining
 A range expression joins two bounds with `..` or `..=`. A `..` may leave
 out either bound or both, and a `..=` may leave out its start:
 
-```text
+```text complete lang/grammar/expressions/range-expressions.hd
 fn parts(n: usize) -> usize:
     let total = 0
     for i in 0..n + 1:
@@ -1261,7 +1261,7 @@ fn parts(n: usize) -> usize:
 7. r[grammar.expr.range.inclusive-needs-end] A `..=` must have an end bound. A `..=` with no end bound, as in `1..=` or a bare `..=`, is an error. Error: `syntax-error`.
 8. r[grammar.expr.range.pipe-step] A pipe step is a `bitwise_or_expression`, so a range in a pipe step needs parentheses.
 
-```text
+```text mixed lang/grammar/expressions/range-chained.hd|lang/grammar/expressions/range-inclusive-no-end.hd
 fn invalid() -> void:
     a := 0..1..2       # error: syntax-error
     b := 1..=          # error: syntax-error
@@ -1277,7 +1277,7 @@ fn invalid() -> void:
 A binding expression binds one name, so a list or a tuple may hold one
 as its last element:
 
-```text
+```text complete lang/grammar/expressions/list-item-binding-expression.hd
 fn pair() -> (i32, i32): (1, 2)
 
 fn items(a: (i32, i32)) -> List[(i32, i32)]:
@@ -1287,7 +1287,7 @@ fn items(a: (i32, i32)) -> List[(i32, i32)]:
 1. r[grammar.expr.multi-binding.element] A list item or a tuple element may be a binding expression. So `[a, b := value]` and `(a, b := value)` each hold `a` and the binding `b := value`, as `[a, (b := value)]` does.
 2. r[grammar.expr.multi-binding.let-only] A name list before `:=` inside an expression, as in `((a, b) := value)` or `[(a, b) := value]`, is an error. Its fix-it writes `let (a, b) = value` as a statement before the expression. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/expressions/multi-binding-in-list.hd|lang/grammar/expressions/multi-binding-nested.hd
 fn pair() -> (i32, i32): (1, 2)
 
 wrapped := [(a, b) := pair()]  # error: syntax-error
@@ -1306,7 +1306,7 @@ whole := ((low, high) := pair())  # error: syntax-error
 4. r[grammar.expr.member-identifier] A member suffix takes an identifier after `.`, so the tuple selection `t._0._1` is two member suffixes.
 5. r[grammar.expr.no-numeric-member] An integer or floating-point literal after `.` forms no suffix, so `t.0` and `t.0.1` are errors. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/expressions/numeric-member-access.hd|lang/grammar/expressions/numeric-member-access-float.hd
 first := pair.0       # error: syntax-error
 second := nested.0.1  # error: syntax-error
 ```
@@ -1316,7 +1316,7 @@ second := nested.0.1  # error: syntax-error
 In an expression, an explicit type-argument list follows `::`, the
 **type-argument marker**. A type keeps its plain brackets:
 
-```text
+```text complete lang/grammar/expressions/expression-type-arguments.hd
 struct Box[T]:
     value: T
 
@@ -1333,7 +1333,7 @@ fn demo(names: List[string]) -> Box[string]:
 4. r[grammar.expr.index-only] `[` directly after a completed operand always begins an indexing suffix, never type arguments, so `handlers[i](event)` indexes `handlers` and calls the element.
 5. r[grammar.expr.type-arguments.unmarked] A data expression or qualified call whose type name takes brackets without `::`, as in `Box[i32] { value: 1 }` or `Add[i32]::add(price, 5)`, is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/expressions/type-name-brackets-without-marker.hd
 struct Box[T]:
     value: T
 
@@ -1352,7 +1352,7 @@ fn boxed() -> Box[i32]:
 1. r[grammar.expr.method-type-arguments.valid] An explicit method type-argument list is valid only when the selected member is generic and the expression proceeds to an ordinary call.
 2. r[grammar.expr.method-type-arguments.bang] A bang call writes the `!` on the name and the list after it, as the declaration `fn fetch![T](...)` does. The calls are `fetch!::[User](key)`, `parser.load!::[User](text)`, and `Store::load!::[User](key)`.
 
-```text
+```text mixed lang/grammar/expressions/qualified-bang-call-type-arguments-before-bang.hd
 struct Identity: pass
 
 impl Identity:
@@ -1487,7 +1487,7 @@ data_field_item = identifier, ":", expression
 1. r[grammar.primary.pipe-placeholder] `_` in expression position is the pipe placeholder.
 2. r[grammar.primary.pipe-placeholder.semantic] The grammar accepts it as any primary expression; [Pipe Expressions](05-expressions.md#pipe-expressions) limits it to pipe steps.
 
-```hd
+```hd complete
 fn wrap(text: string, mark: string) -> string:
     "$mark$text$mark"
 
@@ -1499,7 +1499,7 @@ fn demo(text: string) -> string:
 
 1. r[grammar.primary.update-spread] A prefix `...` in a data expression begins a copy-update spread, which copies the named members of its operand.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -1515,7 +1515,7 @@ See also: [Data Embedding](08-data-and-enums.md#data-embedding).
 1. r[grammar.primary.field-shorthand] A `data_field_item` that is a bare `identifier` is **field shorthand**: `x` means `x: x`, as in `Point { x, y }`.
 2. r[grammar.primary.field-shorthand.mixed] Shorthand and labeled items may be mixed in one data expression, as in `Point { x, y: 0 }`, and may follow a copy-update spread.
 
-```text
+```text complete lang/data/construction-and-access/data-field-shorthand.hd
 struct Point:
     x: i32
     y: i32
@@ -1533,7 +1533,7 @@ See also: [Data Literals](08-data-and-enums.md#data-literals).
 
 1. r[grammar.primary.no-reflection-syntax] Declaration reflection has no dedicated syntax.
 
-```hd
+```hd complete
 @derive(Debug)
 struct Point:
     x: i32
@@ -1547,7 +1547,7 @@ fn label(p: Point) -> string:
 1. r[grammar.primary.literal-call] A `suffixed_literal` token and a `prefixed_string_expression` are primary expressions, each standing for a call as [Literal Suffixes](05-expressions.md#literal-suffixes) specifies.
 2. r[grammar.pattern.no-literal-call] `literal_pattern` admits neither a suffixed literal nor a prefixed string, so `5s` or `r"a"` in a pattern is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/expressions/suffixed-literal-pattern.hd
 fn describe(count: i32) -> string:
     match count:
         5px => "five"  # error: syntax-error
@@ -1561,7 +1561,7 @@ See also: [Literal Suffixes](01-lexical-structure.md#literal-suffixes).
 The rules of [Suffixed Literals](#suffixed-literals) cover a prefixed
 string too:
 
-```text
+```text mixed lang/grammar/expressions/prefixed-string-pattern.hd
 fn describe(text: string) -> string:
     match text:
         r"a" => "letter"  # error: syntax-error
@@ -1570,7 +1570,7 @@ fn describe(text: string) -> string:
 
 1. r[grammar.primary.prefix-after-dot] A prefixed string directly after `.` is an error. This holds whether a module path stands before the dot, as in `text.r"item"`, or a value, as in `value.tag"item"`. Error: `qualified-string-prefix`.
 
-```text
+```text mixed lang/grammar/expressions/qualified-string-prefix.hd|lang/grammar/expressions/qualified-string-prefix-value.hd
 use std.text
 
 fn label() -> string:
@@ -1601,7 +1601,7 @@ See also: [Prefixed Strings](01-lexical-structure.md#prefixed-strings).
 5. r[grammar.primary.member-type-arguments] Method-level type arguments follow the member name, as in the dot call `parser.parse::[User](text)`.
 6. r[grammar.primary.member-type-arguments.rules] That list is valid only when the selected member is generic, and it follows the explicit-list rules of [Generic Functions](07-functions.md#generic-functions).
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -1621,7 +1621,7 @@ fn demo() -> i32:
 5. r[grammar.primary.tuple-spread] The last element of a tuple expression may also be a suffix spread, as in `(1, 2, [3, 4]...)`. A spread alone keeps the one-element trailing comma, `(xs...,)`, so `(xs...)` and a spread before another element are errors. Error: `syntax-error`.
 6. r[grammar.primary.prefix-elsewhere] A prefix `...` anywhere else, including before a provider-context entry, is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/requirements/provider-scopes/prefix-context-spread-in-context.hd
 trait Tag:
     fn name(&self) -> string
 
@@ -1637,7 +1637,7 @@ See also: [List And Map Expressions](05-expressions.md#list-and-map-expressions)
 2. r[grammar.primary.method-reference.meaning] [Method References](07-functions.md#method-references) gives its meaning; with an argument clause, the same form is a call.
 3. r[grammar.primary.method-reference.no-bang] A reference with type arguments directly followed by `!(` is not a bang call of that reference. So `Identity::echo::[i32]!(42)` is an error, and the call is `Identity::echo!::[i32](42)`. Error: `syntax-error`.
 
-```hd
+```hd complete
 struct User:
     domain: string
 
@@ -1666,7 +1666,7 @@ named_argument = identifier, "=", expression ;
 
 1. r[grammar.call.positional-first] Positional arguments, including positional spreads, must precede named arguments. Error: `argument-order`.
 
-```text
+```text mixed lang/grammar/expressions/positional-after-named.hd
 resize(width=640, 480)  # error: argument-order
 ```
 
@@ -1690,7 +1690,7 @@ indented_suite_body = NEWLINE, INDENT, statement, { statement }, DEDENT ;
 5. r[grammar.call.trailing-block.next-line] Its body must begin on the next logical line. A body on the same line is an error. Error: `syntax-error`.
 6. r[grammar.call.trailing-block.not-header] It is not accepted in an `if`, `while`, `for`, or `match` header or inside brackets. A trailing block there is an error. Error: `trailing-block-position`.
 
-```text
+```text mixed lang/grammar/expressions/trailing-block-in-brackets.hd
 fn run(callback: fn() -> i32) -> i32: callback()
 
 values := [run:  # error: trailing-block-position
@@ -1702,14 +1702,14 @@ suite body. Written on the call's line, the body breaks the next-line rule.
 Written on the next line, it is an indented suite, which a same-line suite
 never holds ([`grammar.inline.no-comma`](#r-grammar.inline.no-comma)):
 
-```text
+```text mixed lang/grammar/expressions/trailing-block-same-line-body.hd
 fn trailing(body: fn() -> void) -> void: body()
 
 fn close_all(close: bool) -> void:
     if close: trailing(): pass  # error: syntax-error
 ```
 
-```text
+```text mixed lang/grammar/expressions/trailing-block-in-same-line-suite.hd
 fn trailing(body: fn() -> void) -> void: body()
 
 fn close_all(close: bool) -> void:
@@ -1719,7 +1719,7 @@ fn close_all(close: bool) -> void:
 
 The valid forms indent the `if` body, or pass the closure as an argument:
 
-```text
+```text complete lang/grammar/expressions/trailing-block-under-if.hd
 fn trailing(body: fn() -> void) -> void: body()
 
 fn close_all(close: bool) -> void:
@@ -1827,7 +1827,7 @@ arm_body = suite_expression
 4. r[grammar.flow.for-pattern] A `for` loop or a comprehension `for` clause takes a pattern before `in`, as `let` does. So `for (key, value) in entries` uses a tuple pattern, and `for Point { x, y } in points` a data pattern.
 5. r[grammar.flow.for-list.bare] A bare list, as in `for key, value in entries`, is an error whose fix-it adds the parentheses. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/control-flow-expressions/for-bare-name-list.hd|lang/grammar/control-flow-expressions/for-tuple-binding-else.hd
 fn names(scores: Map[string, i32]) -> List[string]:
     for (name, score) in scores:  # valid
         pass
@@ -1920,7 +1920,7 @@ range_pattern_bound = [ "-" ], integer_literal ;
 13. r[grammar.pattern.range.bound] Each bound of a range pattern is an integer literal, which a `-` may precede. A bound of any other kind, such as `'a'`, `1.5`, or a name, is an error. Error: `syntax-error`.
 14. r[grammar.pattern.variant-no-spread] A spread pattern belongs to tuple patterns only. One in a variant pattern's argument list, as in `.V(a, rest...)`, is an error. Error: `syntax-error`.
 
-```text
+```text error-fragment lang/control-flow/match-expressions/bare-some-call-pattern.hd|lang/grammar/patterns/named-pattern-before-positional.hd|lang/grammar/patterns/match-arm-mut-pattern.hd
 enum Pair:
     Values(left: i32, right: i32)
 
@@ -1938,7 +1938,7 @@ fn rebind(value: Pair) -> i32:
         Pair.Values(mut l, r) => l + r  # error: syntax-error
 ```
 
-```text
+```text complete lang/grammar/patterns/range-patterns.hd|lang/control-flow/match-expressions/range-patterns/range-pattern-exclusive-to.hd
 fn bucket(n: i32) -> string:
     match n:
         ..=-1 => "negative"
@@ -1966,7 +1966,7 @@ See also: [Match Expressions](06-control-flow.md#match-expressions).
 3. r[grammar.label.parentheses] Inside parentheses, in named arguments, variant payloads, and payload patterns, a label is followed by `=`.
 4. r[grammar.label.data-pattern-equals] A data pattern written with `field = pattern` is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/grammar/patterns/data-pattern-equals-label.hd
 struct Point:
     x: i32
     y: i32

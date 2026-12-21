@@ -8,7 +8,7 @@ This chapter defines reference types and reference expressions: their syntax, th
 
 `&e` and `&mut e` make local references. A counted reference refers to an object that `box` makes, which holds a copy of a value.
 
-```hd
+```hd fragment
 struct Body:
     pos: Point
     vel: Point
@@ -24,7 +24,7 @@ fn spawn(pos: Point) -> *mut Body:
 
 A reference type is `*`, `*mut`, `&`, or `&mut` followed by a type.
 
-```hd
+```hd fragment
 fn first(items: List[*Point]) -> Option[*mut Point]:
     .None
 
@@ -57,7 +57,7 @@ fn each(f: fn(&Point) -> *mut Point, pending: *Point?) -> void: pass
 > for one reference type covers that type alone, and code that needs both
 > kinds writes both implementations.
 
-```text
+```text error-fragment lang/references/reference-types/reference-impl-covers-only-its-kind.hd|lang/references/reference-types/reference-type-and-and.hd|lang/references/reference-types/reference-type-mut-before-reference.hd|lang/references/reference-types/reference-type-function.hd|lang/references/reference-types/counted-reference-type-power.hd|lang/references/reference-types/fn-trait-dyn.hd|lang/references/reference-types/fn-mut-dyn.hd
 use std.ops.{Fn, FnMut}
 
 trait Named:
@@ -83,7 +83,7 @@ See also: [Modifiers, Optionality, And Grouping](02-grammar.md#modifiers-optiona
 
 A reference expression is a prefix operator and its operand. `&e` and `&mut e` make a reference, and `*e` reads through one.
 
-```hd
+```hd fragment
 fn demo(r: &mut Point, items: List[Point], i: i32) -> void:
     inspect(&items[i])
     edit := &mut r.x
@@ -111,7 +111,7 @@ The prefix `&` and `&mut` bind like the prefix `!` and the unary `-`. The prefix
 7. r[ref.prec.nested] Prefix operators nest from the right. `&*r` is `&(*r)`, `*&x` is `*(&x)`, and `-*r` is `-(*r)`.
 8. r[ref.prec.operand-position] A `&` or `*` that begins an operand is a prefix operator. After an operand it is the binary bitwise and or multiplication, so `a & &b` is `a & (&b)`.
 
-```hd
+```hd fragment lang/references/precedence/reference-precedence.hd
 fn precedence(r: &mut Point, items: List[Point], i: i32, a: i32, b: i32) -> void:
     inspect(&items[i].x)  # inspect(&(items[i].x))
     two := *r.x         # *(r.x)
@@ -132,14 +132,14 @@ fn precedence(r: &mut Point, items: List[Point], i: i32, a: i32, b: i32) -> void
 2. r[ref.token.caret] `^` is only the exclusive-or operator. It has no prefix form and no meaning in a type. Error: `syntax-error`.
 3. r[ref.token.and-bound] In a generic bound list, `&` still joins bounds, as in `T < Display & Debug`.
 
-```hd
+```hd complete
 fn tokens(a: bool, b: bool, x: i32, y: i32) -> void:
     both := a && b
     bits := x & y
     flip := x ^ y
 ```
 
-```text
+```text mixed lang/references/operator-tokens/reference-expression-and-and.hd|lang/references/operator-tokens/caret-prefix-expression.hd
 fn bad_expr(x: i32) -> void:
     r := &&x  # error: syntax-error
     s := ^x  # error: syntax-error
@@ -151,7 +151,7 @@ See also: [Unary And Binary Operators](05-expressions.md#unary-and-binary-operat
 
 `&e` and `&mut e` make a local reference: to `e` when `e` is a place, and to a new object holding a copy of `e` otherwise.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -184,7 +184,7 @@ fn demo() -> i32:
 12. r[ref.place.receiver.counted] A call of a `*self` or `*mut self` method on a place is an error, as [`fn.method.counted-self.place`](07-functions.md#r-fn.method.counted-self.place) states. [Reference Receivers](07-functions.md#reference-receivers) states the rules of both calls.
 13. r[ref.place.tuple-element] A tuple element of a place is a place for `&` and `&mut`, as a struct field is: `&mut pair._1` refers to the element inside `pair`. The rules this chapter states for a field reference apply to it.
 
-```text
+```text mixed lang/references/places-and-new-objects/reference-expression-to-counted-parameter.hd|lang/references/places-and-new-objects/reference-expression-counted-result.hd
 struct Point:
     x: i32
 
@@ -205,7 +205,7 @@ fn invalid() -> *Point:
 
 `box(e)` makes a new object that holds a copy of the value of `e`, and returns a counted reference to it.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -237,7 +237,7 @@ fn demo() -> i32:
 11. r[ref.count.local] A local reference is an address that keeps nothing alive. The local, parameter, field, element or object it points into outlives it ([Local Scope](#local-scope)).
 12. r[ref.count.new-object] The new object that `&e` makes ([`ref.expr.allocate`](#r-ref.expr.allocate)) lives until the last use of the reference that made it and of every copy of that reference.
 
-```text
+```text mixed lang/references/boxes/box-local-reference.hd|lang/modules/prelude/box-prelude-shadow.hd
 struct Point:
     x: i32
 
@@ -283,7 +283,7 @@ See also: [Prelude Functions](10-modules.md#prelude-functions),
 
 6. r[ref.place.not-writable.fix] For a plain `let` binding and a value parameter, the diagnostic's fix-it writes `mut` before the binding's name.
 
-```text
+```text mixed lang/references/writable-places-of-references/reference-mut-from-plain-let.hd|lang/references/writable-places-of-references/reference-mut-from-short-binding.hd|lang/references/writable-places-of-references/reference-mut-from-value-parameter.hd
 fn invalid(count: i32) -> void:
     let total = 0
     r := &mut total  # error: not-writable
@@ -309,7 +309,7 @@ A writable reference converts to a read-only one, and a counted reference lends 
 9. r[ref.convert.readonly-invariant] The conversion preserves invariant arguments and the operands of mutable references retained in the target.
 10. r[ref.convert.readonly-representation] The conversion preserves representation and reference identity, without copying elements or inserting wrappers.
 
-```text
+```text mixed lang/references/conversions/reference-shared-to-mut-argument.hd|lang/references/conversions/reference-shared-to-mut-result.hd
 fn edit(r: &mut i32) -> void:
     *r += 1
 
@@ -325,7 +325,7 @@ fn invalid(r: *i32) -> *mut i32:
 
 A local reference, `&T` or `&mut T`, is lent to a call: a function may read and write through it, and pass it on, but never keep it.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -359,7 +359,7 @@ fn demo(h: Holder) -> i32:
 
    The function may neither store the reference into a place the caller reaches nor capture it in a closure that outlives the call. Error: `local-reference-escapes`.
 
-```text
+```text complete
 struct Node:
     v: i32
 
@@ -394,7 +394,7 @@ A local reference escapes when it reaches one of these positions, and each is an
 11. r[ref.local.escape.fn-capture.fix-callee] The callee fix-it is offered only when the callee is declared in the checked package.
 12. r[ref.local.escape.fn-capture.fix-copy] The copy fix-it is offered only when the closure does not write through the reference.
 
-```text
+```text mixed lang/references/local-references/local-reference-escapes-field.hd|lang/references/local-references/local-reference-escapes-top-level.hd|lang/references/local-references/local-reference-escapes-element.hd|lang/references/local-references/local-reference-escapes-bound-method-result.hd|lang/references/local-references/local-reference-escapes-capture.hd|lang/references/local-references/local-reference-escapes-trait-argument.hd
 use std.ops.Fn
 
 struct Point:
@@ -448,7 +448,7 @@ See also: [Captured References](#captured-references),
 
 A function's result may hold a local reference that it borrows from its receiver or a parameter, its **source**. Such a result is a **dependent result**.
 
-```hd
+```hd complete
 struct User:
     name: string
     tags: List[string]
@@ -497,7 +497,7 @@ fn demo(u: &mut User) -> void:
 22. r[ref.dep.suspension.lifetime.field] A field typed `Suspend[R, 'a]` in a lifetime struct may hold a suspension that holds `'a` data. A field that writes no lifetime for its suspension holds one that holds no local reference.
 23. r[ref.dep.suspension.store] A suspension that holds a local reference never reaches a box, a provider, a host call, a top-level binding, or a struct field that is neither of a type parameter nor written with a lifetime. A list, a map, a tuple, or an optional keeps it in its own positions. Error: `local-reference-escapes`.
 
-```hd
+```hd complete
 fn count!(s: &string) -> usize:
     s.len()
 
@@ -515,7 +515,7 @@ fn soon(s: &string) -> Pending:  # holds what s refers to
     Pending { task: count(s) }
 ```
 
-```text
+```text mixed lang/references/dependent-results/dependent-result-without-source.hd|lang/references/dependent-results/dependent-result-ambiguous.hd|lang/references/dependent-results/dependent-result-value-parameter.hd|lang/references/dependent-results/dependent-result-store-caller-place.hd|lang/references/dependent-results/suspension-holds-local-argument.hd
 struct User:
     name: string
 
@@ -576,7 +576,7 @@ An **origin** is a storage root that a local reference may point into. It is wha
 | r[ref.dep.origin.call] Call | a call with a dependent result, whose source argument is `a` | the origins of `a` |
 | r[ref.dep.origin.try] Wrap | `x?`, and an implicit `.Some` | the origins of `x` |
 
-```text
+```text mixed lang/references/dependent-results/origins/dependent-result-reassigned-binding.hd|lang/references/dependent-results/origins/dependent-result-optional-match.hd
 struct User:
     name: string
 
@@ -608,7 +608,7 @@ A local reference may point into a local of the function only while that local e
 4. r[ref.dep.scope.loop] A local declared in a loop's body is out of scope in the loop's later iterations. Since origin sets ignore the order of statements, a read inside the loop of a binding declared outside it, whose origin set holds such a local, is a use in a later iteration.
 5. r[ref.dep.scope.message] The diagnostic's message names the binding and the local, as in "`a` may point into `c`, whose block has ended". It has no fix-it.
 
-```text
+```text mixed lang/references/dependent-results/local-scope/local-reference-outlives-block.hd|lang/references/dependent-results/local-scope/local-reference-outlives-loop.hd|lang/references/dependent-results/local-scope/local-reference-outlives-loop-before-declaration.hd
 fn pick(x: i32, b: bool) -> i32:
     let a: &i32 = &x
     if b:
@@ -645,7 +645,7 @@ See also: [Element References](#element-references),
 
 While a shared reference to a place is in use, the place may be read but not changed or moved. While a `&mut` reference to it is in use, the place may not be used at all except through that reference.
 
-```text
+```text mixed lang/references/dependent-results/writes-while-borrowed/shared-reference-write-while-live.hd|lang/references/dependent-results/writes-while-borrowed/shared-reference-disjoint-field-write.hd|lang/references/dependent-results/writes-while-borrowed/shared-reference-write-after-last-use.hd|lang/references/dependent-results/writes-while-borrowed/dependent-result-write-source-while-live.hd|lang/references/dependent-results/writes-while-borrowed/dependent-result-write-after-last-use.hd|lang/references/dependent-results/writes-while-borrowed/mut-result-read-source-while-live.hd|lang/references/dependent-results/writes-while-borrowed/mut-result-use-after-last-use.hd|lang/references/dependent-results/writes-while-borrowed/call-mut-argument-shared-borrow.hd|lang/references/dependent-results/writes-while-borrowed/call-mut-argument-disjoint-fields.hd|lang/references/dependent-results/writes-while-borrowed/global-field-arguments-overlap.hd
 struct User:
     name: string
     age: i32
@@ -708,7 +708,7 @@ set_name(&mut GLOBAL_USER.name, &GLOBAL_USER.name) # error: conflicting-access
 15. r[ref.excl.args.storage] The rules for overlapping call arguments also cover top-level bindings and their paths, with the overlap test of [`ref.excl.place`](#r-ref.excl.place).
 16. r[ref.excl.params.disjoint] The places lent to distinct `&` or `&mut` parameters never overlap when either parameter is `&mut`.
 
-```text
+```text mixed lang/references/dependent-results/writes-while-borrowed/move-while-reference-live.hd|lang/references/dependent-results/writes-while-borrowed/move-after-last-use-of-reference.hd|lang/references/dependent-results/writes-while-borrowed/copied-value-read-while-reference-live.hd
 struct Bag:
     labels: List[string]
 
@@ -754,7 +754,7 @@ fn early(bag: Bag) -> usize:
 
 Another `*mut` to the same object is a path the compile-time rules do not see. Through it, a conflicting access to an object that a binding borrows panics at run time, as Rust's `RefCell` does.
 
-```text
+```text mixed lang/references/dependent-results/conflicts-through-aliases/alias-write-under-shared-loan-panics.hd|lang/references/dependent-results/conflicts-through-aliases/alias-write-to-other-field-panics.hd|lang/references/dependent-results/conflicts-through-aliases/alias-write-after-loan-last-use-passes.hd|lang/references/dependent-results/conflicts-through-aliases/alias-read-under-mut-loan-panics.hd|lang/references/dependent-results/conflicts-through-aliases/alias-mut-self-call-under-shared-loan-panics.hd|lang/references/dependent-results/conflicts-through-aliases/alias-write-under-copied-loan-panics.hd|lang/references/dependent-results/conflicts-through-aliases/alias-write-under-call-result-loan-panics.hd|lang/references/dependent-results/conflicts-through-aliases/alias-write-beside-call-result-loan-panics.hd
 struct Team:
     lead: *mut User
 
@@ -785,7 +785,7 @@ fn rename(t: &Team, alias: *mut User) -> void $ Console:
 10. r[ref.excl.alias.await] An awaited call's argument loan lasts until the awaited call returns, across every suspension point in it.
 11. r[ref.excl.alias.await.tasks] An access from another task checks against that loan as an access from the same task does. Panic: `borrow-conflict`.
 
-```text
+```text fragment
 fn hold!(c: &mut Counter) -> i32 $ Clock:
     sleep!(ms(10))
     c.value
@@ -816,7 +816,7 @@ A local reference that a crossing closure captures is a **frozen loan**:
 until its crossing's lifetime ends, nothing writes the place it refers
 to, not even an element store:
 
-```text
+```text complete
 use std.meta.Send
 
 struct Player:
@@ -837,7 +837,7 @@ fn demo(players: List[Player]) -> i32:
 5. r[ref.frozen.alias] Where the place is reached through a counted reference, the frozen loan holds that object's run-time loan as a shared loan until the lifetime ends. A write through an alias then panics. Panic: `borrow-conflict`.
 6. r[ref.frozen.alias.lender] That run-time loan stays with the thread that lent the reference: it begins and ends there, never on the thread that runs the closure.
 
-```text
+```text mixed lang/references/dependent-results/frozen-loans/frozen-loan-blocks-element-store.hd|lang/references/dependent-results/frozen-loans/frozen-loan-needs-a-lifetime.hd
 use std.meta.Send
 
 struct Player:
@@ -878,7 +878,7 @@ See also: [Crossing Closures](07-functions.md#crossing-closures),
 
 A **lifetime variable** `'a`, written after `&`, names the lifetime of a local reference. The reference positions that write one variable share its lifetime:
 
-```text
+```text mixed lang/references/dependent-results/lifetime-variables/lifetime-shared-either-source.hd|lang/references/dependent-results/lifetime-variables/lifetime-return-unshared-parameter.hd|lang/references/dependent-results/lifetime-variables/lifetime-call-outlives-argument.hd|lang/references/dependent-results/lifetime-variables/lifetime-parameter-not-checked.hd|lang/references/dependent-results/lifetime-variables/lifetime-in-body-not-checked.hd
 struct User:
     name: string
 
@@ -922,7 +922,7 @@ fn view(u: User) -> i32:
 16. r[ref.lifetime.not-yet.alias] A lifetime written in the arguments of any other type alias is an error too. Error: `references-not-yet-checked`.
 17. r[ref.lifetime.not-yet.body] A lifetime variable written inside a function body is an error too, but in a closure parameter's type, as [`fn.type.lifetime.call.written.closure`](07-functions.md#r-fn.type.lifetime.call.written.closure) states. There it is still an error inside a function type, a union, an opaque type or a projection. So is one in a trait value's binding, a context or rest type, or a type alias that holds a reference. Error: `references-not-yet-checked`.
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -947,7 +947,7 @@ See also: [Lifetimes In Function Types](07-functions.md#lifetimes-in-function-ty
 
 A result reference may name the field of a reference parameter it points into, written after the `&` where a lifetime goes: `&'self.name string`. The result still has that parameter's lifetime. The body may return only a reference into that field.
 
-```text
+```text mixed lang/references/dependent-results/result-paths/result-path-inside.hd|lang/references/dependent-results/result-paths/result-path-outside.hd|lang/references/dependent-results/result-paths/result-path-whole-source.hd|lang/references/dependent-results/result-paths/result-path-call-result.hd|lang/references/dependent-results/result-paths/result-path-other-parameter.hd|lang/references/dependent-results/result-paths/result-path-in-parameter.hd|lang/references/dependent-results/result-paths/result-path-value-parameter.hd|lang/references/dependent-results/result-paths/result-path-unknown-field.hd|lang/references/dependent-results/result-paths/result-path-through-reference.hd|lang/references/dependent-results/result-paths/result-path-private-field.hd|lang/references/dependent-results/result-paths/result-path-trait-method.hd|lang/references/dependent-results/result-paths/result-path-trait-impl.hd|lang/references/dependent-results/result-paths/result-path-caller-locks-path.hd|lang/references/dependent-results/result-paths/result-path-caller-path-write.hd|lang/references/dependent-results/result-paths/result-path-caller-mut.hd|lang/references/dependent-results/result-paths/a-result-path-follows-the-arguments-own-place.hd|lang/references/dependent-results/result-paths/a-write-of-the-place-a-result-path-holds-conflicts.hd
 struct Name:
     first: string
     last: string
@@ -1026,7 +1026,7 @@ fn birthday(u: &mut User, t: &mut Team) -> void $ Console:
 
 A **lifetime trait** declares lifetimes which its methods may write:
 
-```hd
+```hd complete
 struct Parser[T, 'src]:
     src: &'src T
 
@@ -1072,7 +1072,7 @@ See also: [Generic Traits](09-traits.md#generic-traits),
 
 A top-level type alias may name and pass its declared lifetimes:
 
-```hd
+```hd complete
 type Borrowed[T, 'src] = &'src T
 type OptionalBorrowed[T, 'src] = Option[Borrowed[T, 'src]]
 ```
@@ -1086,7 +1086,7 @@ See also: [Lifetime Parameters](04-type-system.md#lifetime-parameters),
 
 An implementation target may write a declared lifetime inside any reference position:
 
-```hd
+```hd complete
 struct Wrap[T]:
     value: T
 
@@ -1108,7 +1108,7 @@ See also: [Lifetime Parameters](04-type-system.md#lifetime-parameters),
 
 A **lifetime struct** declares lifetime parameters, and its fields may hold local references of those lifetimes:
 
-```text
+```text mixed lang/references/dependent-results/lifetime-structs/lifetime-struct-field-elided.hd|lang/references/dependent-results/lifetime-structs/lifetime-struct-field-read-other.hd|lang/references/dependent-results/lifetime-structs/lifetime-struct-elided-parameter-ambiguous.hd|lang/references/dependent-results/lifetime-structs/lifetime-struct-impl-elided.hd|lang/references/dependent-results/lifetime-structs/lifetime-struct-outlives-local.hd|lang/references/dependent-results/lifetime-structs/lifetime-struct-box.hd
 struct Parser[T, 'src]:
     src: &'src T
     pos: usize
@@ -1159,7 +1159,7 @@ fn scan(fallback: &string) -> usize:
 17. r[ref.lifetime.struct.impl.elided] An implementation's target that names a lifetime struct without lifetime arguments is not checked yet, so it is an error. Error: `references-not-yet-checked`.
 18. r[ref.lifetime.struct.body] A function body names a lifetime struct without lifetime arguments, as in `let p: Parser[string] = q`.
 
-```hd
+```hd complete
 struct Parser[T, 'src]:
     src: &'src T
     pos: usize
@@ -1213,7 +1213,7 @@ See also: [Lifetime Parameters](04-type-system.md#lifetime-parameters),
 
 A **lifetime enum** declares lifetime parameters, and its variants' payloads may hold local references of those lifetimes:
 
-```text
+```text mixed lang/references/dependent-results/lifetime-enums/lifetime-enum-wrong-lifetime.hd|lang/references/dependent-results/lifetime-enums/lifetime-enum-outlives-local.hd|lang/references/dependent-results/lifetime-enums/lifetime-enum-box.hd
 enum Token[T, 'src]:
     Word(&'src T)
     End
@@ -1247,7 +1247,7 @@ fn count(fallback: &string) -> usize:
 8. r[ref.lifetime.enum.fn-value] A variant constructor as a function value has a result whose lifetimes take the payload's lifetime, as an elided result does ([`ref.lifetime.struct.elide.result`](#r-ref.lifetime.struct.elide.result)). So `Token.Word` is a `fn(&T) -> Token[T]`.
 9. r[ref.lifetime.enum.signature] A signature, an implementation's target and a function body name a lifetime enum without lifetime arguments as they name a lifetime struct: [`ref.lifetime.struct.elide`](#r-ref.lifetime.struct.elide) to [`.body`](#r-ref.lifetime.struct.body) apply.
 
-```hd
+```hd complete
 enum Token[T, 'src]:
     Word(&'src T)
     End
@@ -1293,7 +1293,7 @@ See also: [Variant Payloads](08-data-and-enums.md#variant-payloads).
 
 A function may store a local reference into a place its caller owns when the place's type names the reference's lifetime:
 
-```text
+```text mixed lang/references/dependent-results/lifetime-stores/lifetime-store-other-lifetime.hd|lang/references/dependent-results/lifetime-stores/lifetime-store-unnamed-lifetime.hd|lang/references/dependent-results/lifetime-stores/lifetime-store-field-other-lifetime.hd|lang/references/dependent-results/lifetime-stores/lifetime-store-outlives-local.hd
 struct User:
     name: string
 
@@ -1330,7 +1330,7 @@ fn count(b: bool) -> usize:
 6. r[ref.lifetime.store.field] A store into a field through such a reference, as `t.x = s` with `t: &mut Two['a, 'b]`, checks each reference position of the field against the lifetime that position names. This holds at any depth, as `t.inner.x = s`, through a `&mut` of a part, as `r := &mut t.inner` then `r.x = s`, and for a field of several lifetimes, as a field read does ([`ref.lifetime.struct.read.mixed`](#r-ref.lifetime.struct.read.mixed)). The value in each position must depend only on what a result of that position's lifetime may depend on.
 7. r[ref.lifetime.store.field.call] At a call, each position of a `&mut` argument's place takes only what the arguments in that position's lifetime depend on. So after `set_x(&mut t, &s)`, `t`'s `'a` position holds `s`'s origins and its `'b` position does not.
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -1379,7 +1379,7 @@ See also: [Generic Calls](#generic-calls), [Local Scope](#local-scope).
 
 The bound `'static` marks a type parameter whose values may be kept past the call, because the type it stands for holds no local reference:
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -1403,7 +1403,7 @@ fn demo(u: User) -> string:
 7. r[ref.generic.static.no-fix] Neither diagnostic has a fix-it.
 8. r[ref.generic.static.fn-conjunction] A generic callback that is kept past its call is bounded by both `'static` and `Fn(...)`. The bounds join with `&` in either order: `F < 'static & Fn(A) -> R` and `F < Fn(A) -> R & 'static` are equivalent.
 
-```text
+```text mixed lang/references/generic-locality/static-bound-box-unbounded-parameter.hd|lang/references/generic-locality/static-bound-capture-unbounded-parameter.hd|lang/references/generic-locality/static-bound-local-reference-argument.hd
 struct User:
     name: string
 
@@ -1425,7 +1425,7 @@ fn wrap(u: &User) -> void:
 
 A **static reference** `&'static T` refers to a value that lives for the whole program and never changes. It is made from a top-level binding, a constant literal, or data the compiler places in static memory, and it reads like a `&T`:
 
-```hd
+```hd complete lang/references/static-references/static-reference-sources-and-coercion.hd
 struct Point:
     x: i32
     y: i32
@@ -1457,7 +1457,7 @@ fn demo() -> i32:
 10. r[ref.static.not-local] A static reference is not a local reference, so the rules of [Local References](#local-references) do not hold for it. It may be stored in a field, an element, a box, or a top-level binding, and captured by any closure.
 11. r[ref.static.no-count] Making, copying, or ending a static reference changes no count. Neither does a read through one, including a read of a counted reference or a function value the referent holds: the referent holds it for the whole program.
 
-```text
+```text mixed lang/references/static-references/static-reference-from-a-local.hd|lang/references/static-references/static-reference-from-a-counted-reference.hd|lang/references/static-references/static-reference-through-a-counted-reference.hd|lang/references/static-references/static-reference-from-a-plain-reference.hd|lang/references/static-references/static-reference-from-a-mut-binding.hd|lang/references/static-references/static-reference-from-a-call-result.hd|lang/references/static-references/static-reference-from-a-parameter.hd|lang/references/static-references/static-reference-mut.hd
 struct Point:
     x: i32
 
@@ -1494,7 +1494,7 @@ fn writable(p: &'static mut Point) -> void:  # error: static-reference-mut
 
 A type parameter bounded by a declared lifetime stands for a type whose values may hold local references of that lifetime, so a struct may store a closure that captures one:
 
-```hd
+```hd complete
 use std.ops.FnMut
 
 struct Counter:
@@ -1549,7 +1549,7 @@ impl Shift:
 15. r[ref.generic.outlives.instance] A function type that a type argument puts inside another type, as `F` in `MapIter[I, T, U, F]` or `Plain[F]`, is a position of that type. It holds what its closure captured, so a result such as `xs.into_iter().map(...)` carries the captures and follows [`ref.generic.outlives.read`](#r-ref.generic.outlives.read).
 16. r[ref.generic.outlives.written] A function type written inside another type of a parameter, as in `Option[fn() -> void]` or `MapIter[ListIter[i32], i32, i32]`, holds no captured origins. Passing a value whose function value there captures local references is an error. Error: `local-reference-escapes`.
 
-```text
+```text error-fragment lang/references/generic-locality/lifetime-bound-two-lifetimes.hd|lang/references/generic-locality/fn-bound-literal-outlives.hd|lang/references/generic-locality/fn-bound-lifetime-box.hd|lang/references/generic-locality/fn-bound-lifetime-return.hd|lang/references/generic-locality/fn-bound-lifetime-read-only.hd|lang/references/generic-locality/fn-bound-argument-nested.hd|lang/references/generic-locality/fn-bound-argument-return.hd|lang/references/generic-locality/fn-bound-argument-outlives.hd
 struct Plain[F < FnMut() -> void]:
     on_click: F
 
@@ -1620,7 +1620,7 @@ See also: [Static Fn Bounds](07-functions.md#static-fn-bounds),
 
 A type argument may hold a local reference, so a generic function or method works on references as on any other value:
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -1650,7 +1650,7 @@ fn demo(u: &User) -> usize:
 6. r[ref.generic.store] A parameter `&mut P`, whose `P` names a type parameter, is a place the call may store into. So the argument's place takes what that type parameter's other argument positions depend on, as `*p = v` does ([`ref.dep.store`](#r-ref.dep.store)).
 7. r[ref.generic.body] A generic body treats a value of a type parameter as one that may hold a local reference: it may return it or pass it on, and keeps it past the call only under `'static`.
 
-```text
+```text mixed lang/references/generic-locality/generic-call-result-local.hd|lang/references/generic-locality/generic-store-outlives-local.hd|lang/references/generic-locality/generic-store-caller-place.hd|lang/references/generic-locality/generic-local-function-reference-argument.hd
 struct User:
     name: string
 
@@ -1691,7 +1691,7 @@ fn bad_local(u: &User) -> void:
 
 Field access and method calls read through a reference automatically, and `*r` reads the whole value.
 
-```hd
+```hd complete
 struct Vec2:
     x: f64
     y: f64
@@ -1730,7 +1730,7 @@ With `Team { name: string, lead: *mut User }` and `t: &Team`:
 | `x := t.lead` | `x` has type `*mut User`. |
 | `*t` | A copy of type `Team`, with its declared field types. |
 
-```text
+```text complete lang/references/reading-through-a-reference/reference-copy-out.hd
 struct User:
     age: i32
 
@@ -1753,7 +1753,7 @@ fn edit(t: &Team) -> void:
 
 A pattern that tests a value reads through a reference, as a field access does, so a recursive enum is matched through its `*` links.
 
-```hd
+```hd complete
 enum Expr:
     Num(n: i64)
     Add(left: *Expr, right: *Expr)
@@ -1773,7 +1773,7 @@ fn eval(e: &Expr) -> i64:
 6. r[ref.match.borrow] Below a `&T` or `&mut T`, a pattern binds a payload or field whose type is not copied as a reference to it. The binding has type `&F` below a `&T`, and `&mut F` below a `&mut T` with no `&` above it. Error: `type-mismatch` where an `F` is expected.
 7. r[ref.match.borrow.excl] Such a binding is a reference to the matched place, like `&*r` or `&mut *r`. [`ref.excl.mut`](#r-ref.excl.mut) and [`ref.excl.shared`](#r-ref.excl.shared) apply to it while it is live. Error: `conflicting-access`.
 
-```text
+```text complete lang/references/matching-through-a-reference/match-reference-declared-payload.hd
 enum Holder:
     Empty
     Cell(value: *mut i64)
@@ -1785,7 +1785,7 @@ fn reset(h: &Holder) -> void:
         .Empty => pass
 ```
 
-```text
+```text mixed lang/references/matching-through-a-reference/match-reference-payload-borrow.hd|lang/references/matching-through-a-reference/match-reference-payload-borrow-type.hd|lang/references/matching-through-a-reference/match-reference-payload-borrow-conflict.hd
 struct Photo:
     width: i32
 
@@ -1813,7 +1813,7 @@ See also: [Payload Bindings](06-control-flow.md#payload-bindings),
 
 `*r = v` replaces the value `r` refers to, and a field assignment through a writable reference writes the referenced value's field.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -1829,7 +1829,7 @@ fn reset(r: &mut Point) -> void:
 4. r[ref.write.no-exclusivity] A counted writable reference, `*mut T`, is not exclusive: other references to the same place may exist and be used. A `&mut T` is exclusive while it is live, as [Writes While Borrowed](#writes-while-borrowed) states.
 5. r[ref.write.index] An element store through a reference to a list or a map, as in `r[i] = v` or `r[i] op= v`, stores into the referenced value. A change of that value through a method call, as in `r.push(x)`, changes it in place as well. The reference must be a writable one, `*mut` or `&mut`. Error: `not-writable`.
 
-```text
+```text mixed lang/references/writing-through-a-reference/reference-deref-write-shared.hd|lang/references/writing-through-a-reference/reference-write-through-shared-field.hd
 struct Point:
     x: i32
     y: i32
@@ -1847,7 +1847,7 @@ fn invalid(r: &Point) -> void:
 
 `r is s` is true when the references `r` and `s` refer to the same place.
 
-```hd
+```hd complete
 @derive(Eq)
 struct Point:
     x: i32
@@ -1871,7 +1871,7 @@ fn demo() -> bool:
 7. r[ref.identity.values] A struct, tuple, or enum value has no identity, even when it holds references, so `is` on one is an error. Error: `identity-requires-references`.
 8. r[ref.identity.optional] An optional reference, `*T?`, holds one reference or none. The reference matched out of `.Some(r)` refers to the place `r` refers to.
 
-```text
+```text mixed lang/references/identity/reference-identity-different-types.hd|lang/references/identity/reference-identity-value-operand.hd
 struct Point:
     x: i32
 
@@ -1896,7 +1896,7 @@ values.
 3. r[ref.identity.generic-eq] A reference type implements `Eq` when its value type does, and `Hash` when its value type does. They compare and hash the values the references refer to, as [Reference Equality](../std/cmp.md#reference-equality) states. So generic code and a derived `Eq` compare through references.
 4. r[ref.identity.local-equality] `==` and `!=` with two local reference operands, of types `&T` or `&mut T`, compare the values they refer to, by [`expr.op.ref-read.equal-values`](05-expressions.md#r-expr.op.ref-read.equal-values).
 
-```text
+```text mixed lang/references/identity/reference-equality.hd|lang/references/identity/reference-inequality.hd|lang/references/identity/reference-equality-local-values.hd
 fn same(a: *i32, b: *i32) -> bool:
     a == b  # error: reference-equality
 
@@ -1917,7 +1917,7 @@ See also: [Derived Implementations](09-traits.md#derived-implementations),
 
 `&xs[i]` and `&mut xs[i]` refer to the slot `i` of the list `xs`, and `&m[k]` and `&mut m[k]` to the value of the key `k` in the map `m`. An element reference lives until its last use, including when a binding or dependent result holds it.
 
-```hd
+```hd complete
 struct Player:
     name: string
     score: i32
@@ -1944,7 +1944,7 @@ fn rewarded(players: List[Player], best: usize) -> List[Player]:
 9. r[ref.elem.identity] Two element references refer to the same place when they refer to the same slot of the same list's elements and read the same struct fields from it.
 10. r[ref.elem.trait-accessors] A reference returned by `Index.index` or `IndexMut.index_mut` is an element reference and follows the same lifetime and access rules as a built-in element reference.
 
-```text
+```text mixed lang/references/element-references/element-reference-mut-short-binding.hd
 fn bump(score: &mut i32) -> void:
     *score += 1
 
@@ -1967,7 +1967,7 @@ An element reference is a local reference value. `&xs[i]` is the result of
 collection until its last use, as any call result holds what its call
 borrowed.
 
-```text
+```text mixed lang/references/element-references/element-access-conflict-reference.hd|lang/references/element-references/element-binding-push-while-live.hd|lang/references/element-references/element-reference-binding.hd|lang/references/element-references/a-store-to-another-element-while-a-mut-element-reference-is-live-conflicts.hd|lang/references/element-references/a-push-on-a-list-element-reading-its-list-conflicts.hd
 fn bump(score: &mut i32) -> void:
     *score += 1
 
@@ -2019,7 +2019,7 @@ See also: [Element Reference Loops](06-control-flow.md#element-reference-loops),
 
 A closure that captures a counted reference copies the reference, so the closure and its scope refer to the same place:
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -2049,7 +2049,7 @@ See also: [Copied And Shared Captures](07-functions.md#copied-and-shared-capture
 
 A `&mut T` value is never copied. A binding that gives its value away **moves** it, and the binding may not be used again until it is assigned. A call that expects `&mut` **reborrows** the binding instead: it lends what the binding refers to for the call.
 
-```hd
+```hd complete
 struct Counter:
     count: i32
 
@@ -2095,7 +2095,7 @@ fn demo(c: &mut Counter) -> void:
 | A struct field or variant payload whose declared type is a type parameter | `Wrap { value: c }` |
 | A returned value, or the value of a `break` | `return c` |
 
-```text
+```text mixed lang/references/moves/mut-reference-use-after-let.hd|lang/references/moves/mut-reference-use-after-generic-argument.hd|lang/references/moves/mut-reference-use-after-move-in-branch.hd|lang/references/moves/mut-reference-use-after-move-in-loop.hd|lang/references/moves/mut-reference-typed-let-reborrow-conflict.hd
 struct Counter:
     count: i32
 
@@ -2127,7 +2127,7 @@ fn after_typed_let(c: &mut Counter) -> void:
     d.count += 1
 ```
 
-```text
+```text mixed lang/references/moves/mut-holder-use-after-field-move.hd|lang/references/moves/mut-holder-field-moves-out.hd
 struct Holder['a]:
     target: &'a mut i32
     count: i32
@@ -2148,7 +2148,7 @@ fn demo(x: &mut i32, y: &mut i32) -> void:
     take(h)
 ```
 
-```text
+```text mixed lang/references/moves/mut-holder-match-moves-payload.hd|lang/references/moves/mut-holder-match-moves-nothing.hd
 struct Holder['a]:
     target: &'a mut i32
 
@@ -2177,7 +2177,7 @@ fn refill(x: &mut i32, y: &mut i32) -> void:
         .None => pass
 ```
 
-```text
+```text mixed lang/references/moves/move-out-of-shared-reference.hd|lang/references/moves/move-out-of-mut-reference-argument.hd|lang/references/moves/move-field-out-of-mut-reference.hd|lang/references/moves/deref-borrow-passed-on.hd
 struct Holder['a]:
     target: &'a mut i32
     count: i32
@@ -2200,7 +2200,7 @@ fn field(r: &mut Holder) -> void:
     let u: &mut i32 = r.target  # a reborrow
 ```
 
-```text
+```text mixed lang/references/moves/move-field-out-of-counted-reference.hd|lang/references/moves/move-field-out-of-counted-mut-reference.hd|lang/references/moves/a-counted-reference-field-is-copied-or-borrowed-not-moved.hd
 struct Photo:
     width: u32
 
@@ -2234,7 +2234,7 @@ fn copied(r: *Pair) -> Photo:
 A value that holds a `&mut` moves the same way. Its `&mut self` methods
 borrow it for the call, as with any `let mut` binding:
 
-```text
+```text mixed lang/references/moves/span-mut-use-after-move.hd|lang/references/moves/mut-holder-moves-once.hd
 use std.collections.SpanMut
 
 fn spans(items: &mut List[i32]) -> void:
@@ -2257,7 +2257,7 @@ See also: [Writes While Borrowed](#writes-while-borrowed).
 type is `Copy` unless it holds a `&mut`, is declared `impl !Copy`, or is a
 type parameter without a `Copy` bound. A value of any other type moves.
 
-```hd
+```hd complete
 struct Photo:
     width: u32
     pixels: List[u8]
@@ -2289,7 +2289,7 @@ fn export(photo: Photo) -> Photo:
 14. r[ref.keys.index-set-moves] A store `m[k] = v` moves the key and value into `Map` through `IndexSet[K, V]`. Neither needs `Copy`.
 15. r[ref.copy.opaque] An [opaque result type](04-type-system.md#opaque-result-types) is `Copy` only when its trait implies `Copy` ([`ref.copy.trait.explicit`](#r-ref.copy.trait.explicit)). Its hidden type's `Copy` does not leak ([`types.opaque.no-leakage`](04-type-system.md#r-types.opaque.no-leakage)), so a result of `impl Iterator[T]` moves.
 
-```text
+```text mixed lang/references/moves/copy-negative-impl-other-trait.hd|lang/references/moves/copy-opt-out-trait-with-copy-supertrait.hd|lang/references/moves/copy-generic-parameter-used-twice-moves.hd|lang/references/moves/copy-generic-argument-holds-mut.hd|lang/references/moves/copy-list-literal-of-mut-holder.hd|lang/references/moves/copy-opt-out-struct-reuse.hd|lang/references/moves/a-newtype-over-a-not-copy-type-moves.hd
 struct Photo:
     width: u32
 
@@ -2331,7 +2331,7 @@ fn shelve(album: Album) -> (Album, Album):
     (album, album)  # error: use-of-moved-value
 ```
 
-```text
+```text complete lang/references/moves/copy-plain-trait-implemented-by-opt-out.hd
 struct Photo:
     width: u32
     pixels: List[u8]
@@ -2363,7 +2363,7 @@ See also: [Sealed Traits](09-traits.md#sealed-traits),
 `Clone` duplicates a value on request. A `Copy` value copies on every
 use; a value that moves copies only through an explicit `clone()`.
 
-```hd
+```hd complete
 struct Draft:
     title: string
     parts: Parts
@@ -2401,7 +2401,7 @@ fn branch(draft: &Draft) -> (Draft, usize):
 16. r[ref.clone.std] `T?` implements `Clone` when `T` does, and `Result[T, E]` when `T` and `E` do. Each clones its payload.
 17. r[ref.clone.mut-reference] A `&mut T` is not `Copy` and does not implement `Clone`. Error: `unsatisfied-trait-bound`.
 
-```text
+```text mixed lang/references/clone/an-opted-out-member-prevents-clone.hd|lang/references/clone/an-unbounded-parameter-has-no-clone.hd|lang/references/clone/a-mut-reference-is-not-clone.hd
 struct Parts:
     count: i32
 
@@ -2435,7 +2435,7 @@ See also: [Copy](#copy), [Typed Derivation](14-annotations.md#typed-derivation).
 
 2. r[ref.check.formatter] `hd fmt` formats a file that writes references. It keeps each reference token as written, `&mut` and `*mut` included, and a second run changes nothing.
 
-```text
+```text mixed lang/expressions/postfix-expressions/indexing/reference-slice-not-checked.hd
 fn slice(items: List[i32]) -> void:
     part := &items[0..1]  # error: type-mismatch
 ```

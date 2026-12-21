@@ -87,8 +87,8 @@ the spec, and it adds exactly what the decision says, no more.
    questions.
 6. **Update conformance.** Add or change fixtures under
    `spec/conformance/` in the format its README defines. Keep
-   `cases.tsv` and `examples.tsv` consistent: one `cases.tsv` row per
-   fixture, one `examples.tsv` row per `hd` or `text` fence, classified as
+   one `cases.tsv` row per fixture. Classify each `hd` or `text` example
+   on its opening fence and name any fixtures there as
    `spec/STYLE.md` "Examples" says. Fixtures stay
    implementation-neutral. The spec owns their format; never shape one to
    the compiler.
@@ -97,8 +97,6 @@ the spec, and it adds exactly what the decision says, no more.
      tier marker.
    - Cite the section the fixture tests. A language-tier fixture uses only
      language-tier std items; a stdlib fixture may use both tiers.
-   - A stdlib chapter's examples get `examples.tsv` rows keyed
-     `std/<module>.md`.
 7. **Diff the rule inventory** of each changed chapter against `main`:
 
    ```sh

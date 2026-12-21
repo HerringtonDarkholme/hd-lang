@@ -161,12 +161,12 @@ fn run!(
         return .Ok(ExitCode(1))
     if report(closing!(root)?):
         return .Ok(ExitCode(1))
-    failures := check!(root.join("spec"), root.join("spec/conformance/examples.tsv"))?
+    failures := check!(root.join("spec"), &fixtures.fixtures)?
     if !failures.is_empty():
         rows := failures.map(fn(message): "- $message")
-        eprintln("example inventory overlap failures:\n${rows.join("\n")}")
+        eprintln("example overlap failures:\n${rows.join("\n")}")
         return .Ok(ExitCode(1))
-    println("example inventory overlap passed")
+    println("example overlap passed")
     status = external!(root, "git", ["diff", "--check"])?
     if status != 0:
         return .Ok(ExitCode(u8(status)))

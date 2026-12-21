@@ -122,33 +122,6 @@ pub fn headers!(spec: Path, loaded: &Map[string, string?]) -> Result[Failure?, T
         return .Ok(failed("fixture uses an undefined # expect: value", expectations))
     .Ok(.None)
 
-fn examples(text: string) -> bool:
-    let mut seen: Map[string, bool] = {}
-    lines := [for split_piece in text.split("\n") => split_piece]
-    # awk accepts an empty input, but otherwise checks every row including
-    # blank rows; a single trailing newline is a separator, not another row.
-    for index in 0..lines.len():
-        if index + 1 == lines.len() && lines[index].is_empty():
-            break
-        if index == 0:
-            if lines[index] != "specification\tblock\tclassification\tfixture":
-                return false
-            continue
-        fields := [for split_piece in lines[index].split("\t") => split_piece]
-        if fields.len() != 4 || fields.any(fn(field): field.is_empty()):
-            return false
-        digits := fields[1].to_utf8()
-        if digits[0] < 49 || digits[0] > 57:
-            return false
-        for digit in digits:
-            if digit < 48 || digit > 57:
-                return false
-        key := "${fields[0]}\t${fields[1]}"
-        if seen.contains_key(&key):
-            return false
-        seen[key] = true
-    true
-
 fn grammar(text: string) -> Result[Failure?, ToolError]:
     if !text.contains("```ebnf"):
         return .Ok(failed("02-grammar.md does not contain consolidated EBNF"))
@@ -186,11 +159,9 @@ fn numbered(path: string) -> bool:
         && bytes[2] == 45
     )
 
-## Check example rows, grammar inventory, stale folders, and spec/guide markers.
+## Check grammar inventory, stale folders, and spec/guide markers.
 pub fn closing!(root: Path) -> Result[Failure?, ToolError] $ FsRead:
     spec := root.join("spec")
-    if !examples(load!(spec.join("conformance/examples.tsv"))?):
-        return .Ok(failed("malformed or duplicate conformance/examples.tsv entry"))
     match grammar(load!(spec.join("lang/02-grammar.md"))?)?:
         .Some(problem) => return .Ok(.Some(problem))
         .None => pass
@@ -294,14 +265,9 @@ tests:
                 .expect("fixture")
             assert(headers!(Path("/spec"), &{}).expect("headers").is_none())
 
-    it("shell checks preserve fence, example-index and grammar rules"):
+    it("shell checks preserve fence and grammar rules"):
         assert(fences("```hd\ncode\n```\n"))
         assert(!fences("```hd\ncode\n"))
-        header := "specification\tblock\tclassification\tfixture\n"
-        assert(examples(header + "lang/x.md\t1\tcomplete\tx.hd\n"))
-        assert(!examples(header + "lang/x.md\t01\tcomplete\tx.hd\n"))
-        assert(!examples(header + "lang/x.md\t1\tcomplete\tx.hd\nlang/x.md\t1\tfragment\t-\n"))
-        assert(!examples(header + "\n"))
         assert_equal(
             grammar("```ebnf\n").expect("patterns").expect("failure").message,
             "02-grammar.md is missing data_decl",

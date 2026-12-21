@@ -32,8 +32,8 @@ pnpm run spec phase-audit
 
 ## Fixture Coverage
 
-`coverage` runs `tools/src/spec_coverage.hd` and prints, per chapter, how many rules a fixture, `cases.tsv`, or
-`examples.tsv` cites. The conformance README does not count.
+`coverage` runs `tools/src/spec_coverage.hd` and prints, per chapter, how many rules fixtures,
+`cases.tsv`, or `cli-cases.tsv` cite. The conformance README does not count.
 `--uncovered 08` lists the uncovered IDs of the chapters whose name starts with `08`.
 `--compiler` adds the rules cited by fixtures the compiler passes: every
 indexed case except the rows of the root `KNOWN_FAILURES.tsv`. With

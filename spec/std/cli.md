@@ -22,14 +22,14 @@ program's arguments is CLI tier
 
 A `ArgParser` value lists what a program accepts. Its builder changes one shared parser through a mutable reference:
 
-```text
+```text complete std/cli/parsing/cli-parse-args.hd
 use std.cli.{Arg, ArgParser}
 
 fn tool() -> *mut ArgParser:
     ArgParser::new("count").arg(Arg { name: "verbose", kind: .Flag, short: 'v', help: "print each file" }).arg(Arg { name: "out", kind: .Option, short: 'o', help: "write the total here" }).arg(Arg { name: "pattern", kind: .Positional, required: true, help: "the files to count" })
 ```
 
-```text
+```text complete std/cli/declaring-arguments/cli-required-and-many.hd
 pub enum ArgKind:
     Flag
     Option
@@ -82,7 +82,7 @@ A subcommand has its own argument declarations, as in `ArgParser::new("notes").c
 `parse` reads a list of arguments, and `parse_args` reads the program's
 own:
 
-```text
+```text complete std/cli/parsing/cli-parse-args.hd
 use std.cli.{Arg, ArgParser, CliError}
 use std.cli.Args
 
@@ -131,7 +131,7 @@ Each argument is read by its form:
 10. r[std-cli.form.repeat-refused] A second occurrence of a value-taking option with `repeated: false` returns `InvalidValue`.
 11. r[std-cli.form.plain-command] In a parser with commands, the first plain argument selects a command; otherwise, plain arguments are positionals.
 
-```text
+```text complete std/cli/parsing/cli-parse-args.hd
 use std.cli.{Arg, ArgParser}
 
 fn tool() -> *mut ArgParser:
@@ -157,7 +157,7 @@ fn demo() -> List[string]:
 `CliError` reports declaration-relative parse failures and refused typed values
 ([Typed Values](#typed-values)):
 
-```text
+```text type-fragment
 pub enum CliError:
     UnknownOption(text: string)
     MissingValue(name: string)
@@ -201,7 +201,7 @@ pub enum CliError:
 A command-line failure picks its exit status through `CliError`, not
 through `Error`. `main` reports a parse error and exits with its code:
 
-```text
+```text complete std/cli/parsing/cli-error-exit.hd
 use std.cli.{Arg, ArgParser}
 use std.cli.Args
 use std.process.ExitCode
@@ -229,7 +229,7 @@ output and exits with status 2.
 
 `Parsed` holds what `parse` read:
 
-```text
+```text type-fragment
 fn first(arguments: List[string]) -> string?:
     match tool().parse(arguments):
         .Ok(parsed) => parsed.value("pattern")
@@ -250,7 +250,7 @@ fn first(arguments: List[string]) -> string?:
 `value_as` reads an option's value as any type that implements
 [`Parse`](text.md#parsing-text):
 
-```text
+```text complete std/cli/parsing/cli-value-as.hd
 use std.cli.{Arg, ArgParser, CliError}
 
 fn max_lines(args: List[string]) -> Result[usize, CliError]:
@@ -279,7 +279,7 @@ fn max_lines(args: List[string]) -> Result[usize, CliError]:
 
 The **`Cli` trait** reads typed command-line values over `ArgParser`.
 
-```text
+```text complete std/cli/typed-records/cli-derived-records.hd
 use std.cli.Cli
 
 @derive(Cli)
@@ -339,7 +339,7 @@ fn compression() -> u8:
 
 A payload-free enum derives a closed set of CLI values.
 
-```text
+```text complete std/cli/typed-records/cli-enum-values.hd
 use std.cli.Cli
 
 @derive(Cli)
@@ -369,7 +369,7 @@ fn report() -> Report:
 
 A `Short` field fact adds one short spelling to a typed CLI argument.
 
-```text
+```text complete std/cli/typed-records/cli-short-fact.hd
 use std.cli.{Cli, short}
 
 @derive(Cli)
@@ -394,7 +394,7 @@ fn verbose() -> bool:
 
 A `Positional` fact reads a typed field from plain arguments.
 
-```text
+```text complete std/cli/typed-records/cli-positional-fact.hd
 use std.cli.{Cli, positional}
 use std.path.Path
 
@@ -427,7 +427,7 @@ fn files() -> Files:
 
 An enum with payload variants derives a set of subcommands.
 
-```text
+```text complete std/cli/typed-records/cli-derived-subcommands.hd
 use std.cli.Cli
 
 @derive(Cli)
@@ -473,7 +473,7 @@ fn notes() -> Notes:
 
 Typed CLI help uses the declaration documentation carried by `std.meta`.
 
-```text
+```text complete std/cli/typed-records/cli-documentation-help.hd
 use std.cli.Cli
 
 ## Pack archives for distribution.
@@ -544,7 +544,7 @@ options:
 
 `Args` reads the arguments the program was started with:
 
-```text
+```text type-fragment
 pub trait Args:
     fn program(&self) -> string
     fn list(&self) -> List[string]

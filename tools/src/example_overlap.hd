@@ -1,12 +1,18 @@
 use pkg.doc_files.ToolError
-use pkg.spec_rules.{group, pattern, ascii_boundary_before as boundary_before}
+use pkg.spec_corpus.chapter_names
+use pkg.spec_rules.{
+    ProsePatterns,
+    prose_blocks,
+    group,
+    pattern,
+    ascii_boundary_before as boundary_before,
+}
 use std.fs.{FsRead, read_text}
 use std.path.Path
 use std.regex.Regex
 use std.text.r
 
 struct Patterns:
-    examples: Regex
     identifier: Regex
     quoted: Regex
     comment: Regex
@@ -25,7 +31,6 @@ impl Patterns:
             stop[word] = true
         .Ok(
             Patterns {
-                examples: pattern(r"(?ms)^```(?:hd|text)\n(.*?)^```")?,
                 # JavaScript's /u without /i keeps \w ASCII, unlike hd's \w.
                 identifier: pattern(r"[A-Za-z_][A-Za-z0-9_]*")?,
                 quoted: pattern("\"(?:\\\\.|[^\"\\\\])*\"")?,
@@ -68,13 +73,27 @@ fn salient(text: string, patterns: &Patterns) -> Map[string, bool]:
             result[found.text] = true
     if result.is_empty(): all else: result
 
-fn examined(classification: string, fixtures: string) -> bool:
-    (
-        fixtures != "-"
-        && ["complete", "known-failure", "fragment", "mixed", "error-fragment"].contains(
-            &classification,
-        )
-    )
+fn invalid(arguments: &List[string]) -> string?:
+    kind := arguments.get(0).unwrap_or("")
+    if arguments.len() > 2:
+        return .Some("join fixture names with |")
+    if kind.is_empty():
+        return .Some("missing example classification")
+    if kind == "mixed" || kind == "error-fragment":
+        return if arguments.len() < 2: .Some("$kind must name its fixtures") else: .None
+    if ["complete", "known-failure", "fragment"].contains(&kind):
+        return .None
+    if [
+        "lexical-inventory",
+        "type-relation",
+        "type-fragment",
+        "pattern-fragment",
+        "expression-fragment",
+        "filesystem-layout",
+        "illustrative-pseudocode",
+    ].contains(&kind):
+        return if arguments.len() > 1: .Some("$kind cannot name fixtures") else: .None
+    .Some("unknown example classification '$kind'")
 
 fn failure(
     specification: string,
@@ -95,54 +114,66 @@ fn failure(
         return .None
     percent := usize((coverage * 100.0 + 0.5).floor())
     .Some(
-        "$specification block $block covers $overlap/${ids.len()} salient identifiers ($percent%) with $fixtures; missing ${missing.sorted().join(", ")}",
+        "$specification line $block covers $overlap/${ids.len()} salient identifiers ($percent%) with $fixtures; missing ${missing.sorted().join(", ")}",
     )
 
-## Check example identifiers against their named fixtures, retaining inventory order.
-pub fn check!(specification: Path, index: Path) -> Result[List[string], ToolError] $ FsRead:
+## Check the classification and named fixtures where each example occurs.
+pub fn check!(
+    specification: Path,
+    sources: &Map[string, string?],
+) -> Result[List[string], ToolError] $ FsRead:
     patterns := Patterns::new()?
-    text := read_text!(index).map_err(fn(error): ToolError.Host("$error"))?
-    let mut blocks: Map[string, List[string]] = {}
+    prose := ProsePatterns::new()?
     let mut fixtures: Map[string, Map[string, bool]] = {}
     let mut failures: List[string] = []
-    # cost: each source file is read and scanned once. Each inventory row
-    # compares its example's identifiers with the named fixtures' cached sets.
-    for row in [for split_piece in text.split("\n") => split_piece].iter().skip(1):
-        line := row.strip_suffix("\r").unwrap_or(*row)
-        if line.is_empty():
-            continue
-        fields := [for split_piece in line.split("\t") => split_piece]
-        name := fields.get(0).unwrap_or("")
-        block := fields.get(1).unwrap_or("")
-        classification := fields.get(2).unwrap_or("")
-        fixture_text := fields.get(3).unwrap_or("")
-        if !examined(classification, fixture_text):
-            continue
-        if !blocks.contains_key(&name):
-            source := read_text!(specification.join(name))
-                .map_err(fn(error): ToolError.Host("$error"))?
-            blocks[name] = [for found in patterns.examples.captures_all(source) => group(&found, 1)]
-        examples := blocks.get_ref(&name).expect("indexed example source")
-        number := block.parse::[usize]().map_err(fn(error): ToolError.Host("$error"))?
-        example := examples.get(number - 1).ok_or(ToolError.Host("$name has no block $block"))?
-        ids := salient(example, &patterns)
-        if ids.is_empty():
-            continue
-        let mut covered: Map[string, bool] = {}
-        for file in fixture_text.split("|"):
-            if !fixtures.contains_key(&file):
-                source := read_text!(specification.join("conformance").join(file))
-                    .map_err(fn(error): ToolError.Host("$error"))?
-                fixtures[file] = identifiers(source, &patterns)
-            values := fixtures.get_ref(&file).expect("indexed fixture source")
-            for (id, _) in values:
-                covered[*id] = true
-        match failure(name, block, fixture_text, &ids, &covered):
-            .Some(message) => failures.push(message)
-            .None => pass
+    # cost: one scan per chapter and one identifier index per named fixture.
+    # Each reference visits the identifiers in the corresponding fixture.
+    for name in chapter_names!(specification)?:
+        text := read_text!(specification.join(name)).map_err(fn(error): ToolError.Host("$error"))?
+        for example in prose_blocks(text, &prose, true):
+            if example.kind != .Code || (example.info != "hd" && example.info != "text"):
+                continue
+            arguments := [for word in example.arguments.split_whitespace() => word]
+            match invalid(&arguments):
+                .Some(message) =>
+                    failures.push("$name:${example.line} $message")
+                    continue
+                .None => pass
+            let .Some(paths) = arguments.get(1) else:
+                continue
+            ids := salient(example.text, &patterns)
+            let mut covered: Map[string, bool] = {}
+            for file in paths.split("|"):
+                if !fixtures.contains_key(&file):
+                    # CLI fixture files live outside the cases.tsv index.
+                    source := match sources.get(&file).copied():
+                        .Some(.Some(cached)) => cached
+                        _ =>
+                            read_text!(specification.join("conformance").join(file))
+                                .map_err(
+                                    fn(error):
+                                        ToolError.Host(
+                                            "$name:${example.line} fixture $file: $error",
+                                        )
+                                )?
+                    fixtures[file] = identifiers(source, &patterns)
+                values := fixtures.get_ref(&file).expect("indexed fixture source")
+                for (id, _) in values:
+                    covered[*id] = true
+            match failure(name, "${example.line}", paths, &ids, &covered):
+                .Some(message) => failures.push(message)
+                .None => pass
     .Ok(failures)
 
 tests:
+    it("example classifications govern inline fixture paths"):
+        assert(invalid(&["complete"]).is_none())
+        assert(invalid(&["mixed", "a.hd|b.hd"]).is_none())
+        assert(invalid(&["mixed"]).is_some())
+        assert(invalid(&["type-fragment", "x.hd"]).is_some())
+        assert(invalid(&["unknown"]).is_some())
+        assert(invalid(&[]).is_some())
+
     it("overlap retains declared names and methods, excluding literal and comment decoys"):
         patterns := Patterns::new().expect("patterns")
         source := "fn render(x: string) -> void: x.trimmed() # Ignored\n\"Quoted\""
@@ -181,6 +212,6 @@ tests:
         assert_equal(
             failure("chapter", "2", "fixture", &ids, &{ "alpha": true }),
             .Some(
-                "chapter block 2 covers 1/5 salient identifiers (20%) with fixture; missing bravo, charlie, delta, echo",
+                "chapter line 2 covers 1/5 salient identifiers (20%) with fixture; missing bravo, charlie, delta, echo",
             ),
         )

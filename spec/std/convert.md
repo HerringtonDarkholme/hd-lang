@@ -10,7 +10,7 @@ remains the conversion used by postfix `?`.
 
 A caller names the destination type and handles its result:
 
-```text
+```text complete std/convert/try-from-works-through-a-generic-bound.hd
 use std.convert.TryFrom
 use std.num.TryFromIntError
 

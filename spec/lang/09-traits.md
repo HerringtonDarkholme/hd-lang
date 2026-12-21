@@ -9,7 +9,7 @@ selected.
 2. r[trait.kind.explicit] Conformance is explicit.
 3. r[trait.kind.no-structural] hd-lang does not use structural method matching or class inheritance.
 
-```hd
+```hd complete
 trait Greet:
     fn greet(&self) -> string
 
@@ -25,14 +25,14 @@ impl Greet for User:
 
 A trait declares required methods:
 
-```text
+```text complete lang/traits/traits.hd
 trait Describe:
     fn describe(&self) -> string
 ```
 
 A method with a body is a default implementation:
 
-```text
+```text complete lang/traits/trait-features.hd
 trait Named:
     fn name(&self) -> string
 
@@ -50,7 +50,7 @@ trait Named:
 6. r[trait.decl.mut-receiver] A mutable receiver is a requirement callers must satisfy. Error: `not-writable`.
 7. r[trait.decl.associated-fn] A function without a receiver is an associated function. It is called with qualified `Trait::function(...)` or `Type::function(...)` syntax.
 
-```text
+```text mixed lang/traits/trait-declarations/duplicate-trait-member.hd
 trait Named:
     fn name(&self) -> string
     fn name(&self) -> string  # error: duplicate-trait-member
@@ -64,7 +64,7 @@ trait Named:
 4. r[trait.default.no-self-members.error] A call there of a method that neither the trait nor a supertrait declares is an error. Error: `unknown-method`.
 5. r[trait.default.not-per-impl] A default body is not checked again for an implementation, so a bound that an implementation's method adds does not make a call in the default fail, as in [`annot.walk.rest.default`](14-annotations.md#r-annot.walk.rest.default).
 
-```text
+```text mixed lang/traits/trait-declarations/default-body-inherent-method.hd|lang/traits/trait-declarations/default-body-supertrait-member.hd|lang/traits/trait-declarations/default-body-self-field.hd
 trait Greeter:
     fn name(&self) -> string
 
@@ -84,7 +84,7 @@ See also: [Supertraits](#supertraits).
 
 Traits may be generic:
 
-```text
+```text complete lang/traits/trait-features.hd
 trait Add[T]:
     fn add(self, other: T) -> T
 ```
@@ -95,7 +95,7 @@ trait Add[T]:
 4. r[trait.decl.generic.default] A trait's generic parameter may declare a [default](04-type-system.md#type-argument-defaults), which may name `Self`, as in `trait Same[Other = Self]`. `Self` there is the implementing type or the bounded type.
 5. r[trait.decl.lifetime] A trait may declare lifetime parameters, which by convention follow its type parameters, and its methods may use them.
 
-```text
+```text mixed lang/traits/trait-declarations/trait-variance-marker.hd
 trait Source[+T]:  # error: invalid-variance
     fn source(&self) -> T
 ```
@@ -107,7 +107,7 @@ See also: [Variance](04-type-system.md#variance),
 
 A trait with no methods is a marker, written without a body:
 
-```text
+```text fragment lang/traits/trait-features.hd
 trait Serializable
 
 impl Serializable for User
@@ -123,7 +123,7 @@ See also: [Embedding And Trait Satisfaction](#embedding-and-trait-satisfaction).
 
 A trait may require another trait using a supertrait bound:
 
-```text
+```text complete lang/traits/trait-features.hd
 trait Formattable < Display:
     fn format(&self) -> string
 ```
@@ -136,7 +136,7 @@ trait Formattable < Display:
 6. r[trait.super.cycle-report] An indirect cycle is reported once, on the member of the cycle that appears first. Members are ordered first by module identity, then by source position within the module.
 7. r[trait.super.unique] A supertrait bound must not list one trait twice with the same arguments; `Convert[i32] & Convert[string]` lists two bounds. Error: `duplicate-supertrait`.
 
-```text
+```text mixed lang/traits/trait-declarations/missing-supertrait-implementation.hd|lang/traits/trait-declarations/supertrait-cycle.hd|lang/traits/trait-declarations/supertrait-impl-bounds.hd|lang/traits/trait-declarations/duplicate-supertrait.hd
 trait Parent
 
 trait Child < Parent:
@@ -171,7 +171,7 @@ trait Twice < Parent & Parent  # error: duplicate-supertrait
 6. r[trait.super.no-default-override] A child trait therefore cannot provide a default body for a supertrait's method.
 7. r[trait.super.defaults] A supertrait's defaults come only from the supertrait.
 
-```text
+```text mixed lang/traits/trait-declarations/child-trait-redeclares-supertrait-member.hd
 trait Greeter:
     fn greet(&self) -> string
 
@@ -183,7 +183,7 @@ trait Loud < Greeter:
 
 Traits may declare associated types, and implementations bind them:
 
-```text
+```text fragment lang/traits/trait-features.hd
 trait Supplier:
     type Item
     fn get(&mut self) -> Self::Item?
@@ -207,7 +207,7 @@ impl Supplier for NameSupplier:
 10. r[trait.assoc.projection.cycle] A projection whose bindings, followed one after another, need that same projection again has no normal form. Using it is an error. Error: `trait-resolution-depth`.
 11. r[trait.assoc.projection.depth] A projection whose normal form needs more than 64 nested bindings is an error, whether or not a deeper chain would end. Error: `trait-resolution-depth`.
 
-```text
+```text mixed lang/traits/trait-declarations/ambiguous-projection.hd
 trait Named:
     type Item
 
@@ -218,7 +218,7 @@ fn pick[I < Named & Keyed](value: I) -> I::Item:  # error: ambiguous-associated-
     panic("unreachable")
 ```
 
-```text
+```text mixed lang/traits/trait-declarations/projection-binding-cycle.hd
 trait Walk:
     type Out
 
@@ -231,7 +231,7 @@ fn open[T < Loop](value: T, out: T::Out) -> void:  # error: trait-resolution-dep
 > **Why.** The depth limit matches the limit on bound proofs, so the cost
 > of normalizing one projection stays bounded in every program.
 
-```text
+```text mixed lang/traits/trait-declarations/associated-type-bound-unsatisfied.hd|lang/traits/trait-declarations/associated-type-bound.hd
 trait Bag[T]:
     type Cursor < Iterator[T]
     fn cursor(&self) -> Self::Cursor
@@ -278,7 +278,7 @@ The standard library defines `PartialOrd`, `Ord`, and `Ordering` in
 8. r[trait.cmp.float-ord] Floating-point types implement `PartialOrd` but not `Ord`, because NaN is unordered.
 9. r[trait.cmp.operators-comparison] `==`, `!=`, and the relational operators invoke the comparison traits. The other operators invoke the `std.ops` traits of [Operator Traits](05-expressions.md#operator-traits).
 
-```hd
+```hd complete
 @derive(Eq, PartialOrd, Ord)
 struct Level:
     rank: i32
@@ -294,7 +294,7 @@ fn demo(a: Level, b: Level) -> bool:
 
 The standard library also defines `Hash` and `Hasher` in `std.hash`:
 
-```text
+```text fragment lang/modules/prelude/prelude-surface.hd|std/hash/default-hasher/hasher-write-methods.hd
 trait Hasher:
     fn write(&mut self, bytes: &List[u8]) -> void
     fn write_u8(&mut self, value: u8) -> void
@@ -353,7 +353,7 @@ trait Hash:
 19. r[trait.derive.no-cycle-check] A derivation is allowed whether or not the values of its type can form a cycle through references. The compiler checks no cycle.
 20. r[trait.derive.reference-debug] A reference field implements `Debug` when the type it refers to does, by [References](../std/format.md#references). So `@derive(Debug)` accepts it then, as `@derive(Eq)` does. `PartialOrd` and `Ord` have no implementation for references, so a derivation of either rejects a reference field. Error: `derive-field-missing-trait`.
 
-```text
+```text mixed lang/traits/trait-implementations/comparison-traits/derived-hash-field-not-hash.hd|lang/traits/trait-implementations/comparison-traits/a-derived-eq-over-a-function-argument-is-missing-its-bound.hd
 struct Opaque: pass
 
 @derive(Eq, Hash)
@@ -368,7 +368,7 @@ fn same(left: Box[fn() -> void], right: Box[fn() -> void]) -> bool:
     left == right  # error: missing-derived-bound
 ```
 
-```text
+```text mixed lang/traits/trait-implementations/comparison-traits/derive-beside-written-impl.hd
 @derive(Eq)  # error: overlapping-impl
 struct Badge:
     text: string
@@ -402,7 +402,7 @@ The comparison and hash traits whose laws relate them are related traits:
 3. r[trait.derive.related.error] A derivation that breaks either rule is an error, reported on its `@derive` line. Error: `mixed-derived-law`.
 4. r[trait.derive.related.replaces] When a derived trait's missing related trait is also its supertrait, as `PartialOrd` is for `Ord`, this error replaces `missing-supertrait-implementation` on that `@derive` line.
 
-```text
+```text mixed lang/traits/trait-implementations/comparison-traits/mixed-derived-law.hd
 @derive(Hash)  # error: mixed-derived-law
 struct Session:
     token: string
@@ -425,7 +425,7 @@ impl Eq for Session:
 7. r[trait.derive.newtype.self-positions] Forwarding is allowed only where the trait's methods use `Self` as the receiver, as plain `Self`, as a parameter of type `&Self`, or inside `Self?` or `Result[Self, E]`.
 8. r[trait.derive.newtype.self-error] Any other position, such as `List[Self]`, `Map[Self, V]`, `Map[string, Self]`, or a tuple holding `Self`, is an error at the `@derive` line that names the trait method. Error: `newtype-derivation-self`.
 
-```text
+```text complete lang/traits/trait-implementations/comparison-traits/derived-newtype.hd
 @derive(Eq, Hash)
 type Mile(i32)
 
@@ -433,7 +433,7 @@ fn same(left: Mile, right: Mile) -> bool:
     left == right
 ```
 
-```text
+```text mixed lang/traits/trait-implementations/comparison-traits/newtype-derivation-self.hd|lang/traits/trait-implementations/comparison-traits/derive-newtype-base-missing-trait.hd
 trait Pairing:
     fn pair(self) -> (Self, i32)
 
@@ -478,7 +478,7 @@ See also: [Newtypes](04-type-system.md#newtypes).
 The standard library declares the general conversion trait `From` in
 `std.convert`:
 
-```text
+```text complete lang/traits/trait-implementations/conversion-trait/from-direct-call.hd
 trait From[T]:
     fn from(value: T) -> Self
 ```
@@ -498,7 +498,7 @@ See also: [Propagation](05-expressions.md#propagation).
 3. r[trait.from.signature] An implementation whose `from` declares a requirement clause, as in `fn from(value: FsError) -> SyncError $ Console`, is an error. So is one whose `from` is suspending, as in `fn from!(value: FsError) -> SyncError`. Error: `trait-method-signature`.
 4. r[trait.from.panic] The body of `from` may still panic.
 
-```text
+```text error-fragment lang/traits/trait-implementations/conversion-trait/from-implementation-with-requirement.hd
 impl From[FsError] for SyncError:
     fn from(value: FsError) -> SyncError $ Console:  # error: trait-method-signature
         println("converting")
@@ -518,7 +518,7 @@ See also: [Requirement Rows](11-requirements-and-suspension.md#requirement-rows)
 7. r[trait.from.candidates] Each instantiation is a candidate, and the one that applies to the call is selected.
 8. r[trait.from.no-apply] When no instantiation applies, the call is an error. Error: `type-mismatch`.
 
-```hd
+```hd complete
 use std.convert.From
 
 struct AppError:
@@ -558,7 +558,7 @@ The standard library declares the standard error trait `Error` in
 15. r[trait.error.import] `Error` is not a prelude name; code imports it with `use std.error.Error`.
 16. r[trait.error.no-inspect-import] Implementing `Error` needs no import of `std.meta`.
 
-```text
+```text mixed lang/traits/trait-implementations/error-trait/error-implementation-local-type.hd
 use std.error.Error
 
 fn local() -> void:
@@ -593,7 +593,7 @@ See also: [Sealed Traits](#sealed-traits),
 6. r[trait.error.convert-first.reference-values] Code converts an erased `*dyn Error` explicitly to a boundary-safe error type first.
 7. r[trait.error.reference-recovery] Because `Error` extends `Inspectable`, a reference to an erased error recovers its concrete struct or enum through its inherent recovery methods.
 
-```text
+```text complete lang/expressions/postfix-expressions/propagation/propagation-into-erased-error.hd
 use std.error.Error
 
 enum FsError:
@@ -649,14 +649,14 @@ See also: [String Interpolation](05-expressions.md#string-interpolation),
 The standard library declares `Debug` in `std.format`, beside `Display`, to
 show a value's structure:
 
-```text
+```text type-fragment
 trait Debug:
     fn debug(&self, out: *mut DebugWriter) -> void
 ```
 
 A type usually derives it:
 
-```text
+```text complete lang/traits/trait-implementations/debug-trait/derive-debug.hd
 @derive(Eq, Debug)
 struct Point:
     x: i32
@@ -696,7 +696,7 @@ tier, [Standard Testing](10-modules.md#standard-testing),
 
 An explicit implementation names the trait and target type:
 
-```text
+```text fragment lang/traits/traits.hd
 impl Display for User:
     fn to_string(&self) -> string:
         self.email
@@ -711,7 +711,7 @@ impl Display for User:
 7. r[trait.impl.extra-methods] Additional methods do not become part of that trait implementation; place them in an inherent `impl` instead. A method or associated type that the trait does not declare is an error. Error: `extra-trait-member`.
 8. r[trait.impl.unique] At most one implementation of the same instantiated trait for the same target type may exist in a resolved program.
 
-```text
+```text mixed lang/traits/trait-implementations/missing-trait-method.hd|lang/traits/trait-implementations/implementation-declarations/extra-trait-member.hd
 trait Named:
     fn name(&self) -> string
 
@@ -751,7 +751,7 @@ A trait method may hide its result behind an `impl Trait` bound.
 9. r[trait.impl.lifetime.count] Lifetime parameters are not counted among the generic parameters that correspond by position, so they may be the method's or its implementation's.
 10. r[trait.impl.lifetime.subtype.error] An implementation result that depends on a parameter position the trait method does not permit is an error. Error: `trait-method-signature`.
 
-```text
+```text mixed lang/traits/trait-implementations/implementation-declarations/impl-method-generic-bound-added.hd|lang/traits/trait-implementations/implementation-declarations/lifetime-trait-impl-sharing.hd
 trait Show:
     fn show(&self) -> string
 
@@ -774,7 +774,7 @@ impl Picker for Describer:
         if a.name.len() >= b.name.len(): a else: b
 ```
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -805,7 +805,7 @@ See also: [Lifetime Variables](13-values-and-references.md#lifetime-variables),
 2. r[trait.impl.param-default.calls] A call that omits such an argument evaluates the trait's default, whichever body the call selects: the trait's default body or an implementation's override. This holds for a concrete receiver, a generic bound, and a trait value.
 3. r[trait.impl.param-default.no-restate] An implementation method declares no parameter defaults. A default written there is an error. Error: `trait-method-signature`.
 
-```text
+```text mixed lang/traits/trait-implementations/implementation-declarations/trait-method-default-parameters.hd|lang/traits/trait-implementations/implementation-declarations/trait-impl-restates-parameter-default.hd
 trait Check:
     fn limit(&self, max: usize = 64) -> usize: max
 
@@ -836,7 +836,7 @@ impl Check for Loose:
 7. r[trait.impl.local.no-capture] Local methods and local-trait default methods cannot capture enclosing runtime values. Such a capture is an error. Error: `unknown-name`.
 8. r[trait.impl.local.lookup] Their methods are available for lookup from the local `impl` declaration point through its enclosing suite and child scopes, not before or outside that scope.
 
-```hd
+```hd complete
 fn demo() -> string:
     trait Shout:
         fn shout(&self) -> string
@@ -853,7 +853,7 @@ An **intrinsic method** is an implementation method whose body the compiler
 supplies. The standard library writes each primitive operation as one, such
 as the addition of every number type:
 
-```text
+```text type-fragment
 impl[N < Num] Add for N:
     type Out = N
     @intrinsic
@@ -867,7 +867,7 @@ impl[N < Num] Add for N:
 5. r[trait.impl.intrinsic.inline] An implementation may compile a call of an intrinsic method to inline code, such as the machine addition for `a + b` on two `i32` operands. This is an optimization and never changes a result.
 6. r[trait.impl.intrinsic.shape] A standard library declaration may take a body that the implementation supplies by name, as the reference implementation's `@intrinsic("name")` line does. The name must be one the implementation supplies. The signature must have a shape the implementation gives that body: its parameter count, each parameter's kind, its number of type parameters, and its result's kind. Error: `invalid-intrinsic`.
 
-```text
+```text mixed lang/traits/trait-implementations/implementation-declarations/intrinsic-method-user.hd
 use std.ops.Add
 
 struct Money:
@@ -926,7 +926,7 @@ constructor.
 19. r[trait.target.trait-value.argument.reference-values] A trait value type may still be a constructor's argument, as in `impl Marker for List[*dyn Display]`.
 20. r[trait.target.template] A derivation template, written `impl[T] Trait for T by Structure`, is not an implementation, so these target rules do not apply to it. Each derivation it produces is an ordinary implementation for a declared target, as [Templates](14-annotations.md#templates) defines.
 
-```text
+```text mixed lang/traits/trait-implementations/implementation-targets/bare-parameter-impl-target.hd|lang/traits/trait-implementations/implementation-targets/trait-value-impl-target.hd
 trait Describe:
     fn describe(&self) -> string
 
@@ -944,7 +944,7 @@ impl Marker for &dyn Display      # error: trait-value-impl-target
 
 A function type is a target like any other:
 
-```text
+```text complete lang/traits/trait-implementations/implementation-targets/function-type-tuple-impl.hd
 use std.ops.{Fn, Tuple}
 
 trait Describe:
@@ -958,7 +958,7 @@ impl[Args < Tuple, O, $R] Describe for Fn[Args, O, $ R]:
 A sealed blanket beside an implementation for one type, as the regular
 expression `Replacer` shape has:
 
-```text
+```text mixed lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-callable-blanket-beside-a-string-impl.hd|lang/traits/trait-implementations/implementation-targets/sealed-blankets-two-intersecting-sets-overlap.hd
 use std.ops.FnMut
 use std.num.{Integer, Num}
 
@@ -1013,7 +1013,7 @@ impl[N < Integer] Size for N:  # error: overlapping-impl
 Tuples derive traits through [tuple templates](14-annotations.md#tuple-templates),
 at every size:
 
-```text
+```text complete lang/traits/trait-implementations/implementation-targets/tuple-derived-traits.hd
 fn compare(a: (i32, string), b: (i32, string)) -> bool:
     a == b || a < b
 
@@ -1077,7 +1077,7 @@ one of these declarations:
 16. r[trait.own.inherent.std.no-tuple] Tuples have no inherent members, including from the standard library; they get only trait implementations. A member that no trait supplies is an error. Error: `unknown-method`.
 17. r[trait.own.graph] The compiler must also reject a resolved dependency graph containing duplicate exact implementations. This includes the possible conflict where two owning packages each provide the same pair.
 
-```text
+```text mixed lang/traits/trait-implementations/orphan-impl.hd|lang/traits/trait-implementations/implementation-ownership/function-type-orphan-impl.hd|lang/traits/trait-implementations/implementation-ownership/foreign-inherent-impl.hd|lang/traits/trait-implementations/implementation-ownership/tuple-inherent-impl.hd|lang/traits/trait-implementations/implementation-ownership/alias-inherent-impl.hd
 impl Display for i32:  # error: orphan-impl
     fn to_string(&self) -> string:
         "$self"
@@ -1127,7 +1127,7 @@ impl Person:  # error: invalid-impl-target
 | `Option[T]` | `std.option` |
 | `Result[T, E]` | `std.result` |
 
-```hd
+```hd complete
 trait Greet:
     fn greet(&self) -> string
 
@@ -1146,7 +1146,7 @@ impl Greet for User:   # same module as User: fine
 
 The module that declares a trait may give its `dyn` type inherent methods:
 
-```text
+```text mixed lang/traits/trait-implementations/implementation-ownership/dyn-inherent-method-on-concrete.hd|lang/traits/trait-implementations/implementation-ownership/dyn-inherent-methods.hd
 trait Shape:
     fn area(&self) -> f64
 
@@ -1181,7 +1181,7 @@ fn report(shape: &dyn Shape, square: Square) -> f64:
 Implementations may be generic and state their bounds inline in the generic
 parameter list:
 
-```text
+```text illustrative-pseudocode
 impl[T < Display] Printable for Box[T]:
     fn print(self) -> string:
         self.value.to_string()
@@ -1219,7 +1219,7 @@ impl[T < Display] Printable for Box[T]:
 | `impl[F < FnMut(i32) -> i32] Marker for F` | `impl[F < FnMut(string) -> i32] Marker for F` | no |
 | `impl[F < FnMut(i32) -> i32] Marker for F` | `impl Marker for string` | no |
 
-```text
+```text mixed lang/traits/trait-implementations/overlap/overlapping-impl-despite-bounds.hd
 struct Box[T]:
     value: T
 
@@ -1232,7 +1232,7 @@ impl[T < Display] Marker for Box[T]
 impl Marker for Box[Plain]  # error: overlapping-impl
 ```
 
-```text
+```text mixed lang/traits/trait-implementations/overlap/unconstrained-impl-parameter.hd
 trait Holder[T]:
     fn get(&self) -> T
 
@@ -1247,7 +1247,7 @@ impl[T < Display, I < Holder[T]] Summary for Feed[I]:  # error: unconstrained-im
         "items"
 ```
 
-```text
+```text complete lang/traits/trait-implementations/overlap/impl-parameter-fixed-by-binding.hd
 trait Store:
     type Item
     fn first(&self) -> Self::Item
@@ -1263,7 +1263,7 @@ impl[T < Display, I < Store[Item = T]] Summary for Feed[I]:  # valid: the bindin
         "first: ${self.items.first()}"
 ```
 
-```text
+```text mixed lang/traits/trait-implementations/overlap/impl-head-projection.hd
 trait Store:
     type Item
     fn first(&self) -> Self::Item
@@ -1279,7 +1279,7 @@ impl[I < Store] Summary for Feed[I::Item]:  # error: unconstrained-impl-paramete
         "items"
 ```
 
-```text
+```text mixed lang/traits/trait-implementations/overlap/impl-parameters-fixed-by-a-callable-bound.hd|lang/traits/trait-implementations/overlap/unconstrained-impl-parameter-beside-a-callable-bound.hd
 trait Run:
     fn run(self) -> i32
 
@@ -1316,7 +1316,7 @@ impl[T, U, F < Fn() -> T] Run for Soon[F]:  # error: unconstrained-impl-paramete
 An inherent implementation, written `impl T:` without a trait, declares
 members attached directly to the nominal type `T`:
 
-```text
+```text fragment lang/traits/traits.hd
 impl User:
     fn domain(self) -> string:
         self.email.slice(1, self.email.len())
@@ -1334,7 +1334,7 @@ impl User:
 | **inherent method** | a [receiver](07-functions.md#methods-and-receivers) as its first parameter | with dot syntax, as in `user.domain()` |
 | **inherent associated function** | none | through the type, as in `User::guest()` |
 
-```hd
+```hd complete
 struct Counter:
     value: i32
 
@@ -1353,7 +1353,7 @@ See also: [Implementation Ownership](#implementation-ownership),
 3. r[trait.vis.no-pub] `pub` is not written on an individual trait method or its implementation.
 4. r[trait.vis.uniform] A trait has one visibility level for all its methods; it cannot mix public and private methods.
 
-```hd
+```hd complete
 struct Counter:
     value: i32
 
@@ -1370,7 +1370,7 @@ impl Counter:
 5. r[trait.inherent.field-names] An inherent member may share its name with a field of the type, named or embedded, because fields and methods are separate namespaces.
 6. r[trait.inherent.no-overloading] hd-lang has no method or associated-function overloading.
 
-```text
+```text mixed lang/traits/inherent-implementations/duplicate-inherent-member.hd|lang/traits/inherent-implementations/inherent-member-unifying-targets.hd
 struct User: pass
 
 impl User:
@@ -1393,7 +1393,7 @@ See also: [Member Resolution](03-names-and-scopes.md#member-resolution).
 
 Inherent associated functions are called through the nominal type:
 
-```text
+```text fragment lang/traits/trait-features.hd
 impl User:
     fn guest() -> User:
         User { name: "guest" }
@@ -1414,7 +1414,7 @@ candidates are reported.
 4. r[trait.resolve.lookup.kinds] That lookup covers inherent methods, trait methods, and promoted methods together.
 5. r[trait.resolve.no-field] It never selects a field.
 
-```hd
+```hd complete
 struct Counter:
     value: i32
 
@@ -1425,7 +1425,7 @@ fn demo(c: Counter) -> i32:
     c.read()
 ```
 
-```text
+```text mixed lang/traits/method-resolution/a-method-call-does-not-wait-for-a-later-receiver-argument.hd
 trait Left:
     fn choose(&self) -> i32
 trait Right:
@@ -1446,7 +1446,7 @@ fn demo() -> void:
 > **Why.** Lookup needs the receiver's type arguments when they choose
 > between traits; later context does not select the trait retroactively.
 
-```text
+```text mixed lang/traits/method-resolution/a-method-call-needs-its-whole-receiver-type-before-lookup.hd
 trait Code:
     fn receiver_code(&self) -> i32
 struct Value: pass
@@ -1478,7 +1478,7 @@ name is one of these:
 6. r[trait.avail.as-absent] Lookup proceeds as if the implementation were absent, so a promoted method of the same name may be selected.
 7. r[trait.avail.suggest] A call that finds no method should suggest a use declaration for the trait.
 
-```hd
+```hd complete
 use std.cmp.Eq
 
 @derive(Eq)
@@ -1493,7 +1493,7 @@ fn same(a: Point, b: Point) -> bool:
 
 1. r[trait.resolve.inherent-first] A visible inherent method of the receiver's nominal type is always selected over trait methods. That includes a method of a trait that the same type implements.
 
-```hd
+```hd complete
 trait Show:
     fn show(&self) -> string
 
@@ -1520,7 +1520,7 @@ fn demo(w: Wrapper) -> string:
 3. r[trait.resolve.no-ranking] The compiler does not select by conversion ranking or declaration order.
 4. r[trait.resolve.qualified-fix] A trait-qualified call resolves the ambiguity.
 
-```text
+```text mixed lang/traits/trait-implementations/ambiguous-method-two-traits.hd
 trait Left:
     fn label(&self) -> i32
 trait Right:
@@ -1560,7 +1560,7 @@ each supply the method, as with `impl Add[i32] for Money` and
 > [`types.literal.local.form.receiver`](04-type-system.md#r-types.literal.local.form.receiver).
 > A candidate here is then an instantiation of that one type.
 
-```text
+```text mixed lang/traits/method-resolution/generic-trait-instantiations-ambiguous.hd
 trait Pick[T]:
     fn pick(&self) -> T
 
@@ -1583,7 +1583,7 @@ fn invalid(price: Money) -> void:
 
 Select one trait explicitly with `Trait::method(receiver, arguments...)`:
 
-```text
+```text expression-fragment
 label := Display::to_string(&value)
 sum := Add::[Money]::add(left, right)
 ```
@@ -1597,7 +1597,7 @@ sum := Add::[Money]::add(left, right)
 7. r[trait.qualified.generic-rules] The type argument list follows the rules of [Generic Functions](07-functions.md#generic-functions).
 8. r[trait.qualified.declaring] `Trait::name`, as a call or a reference, names only a member that `Trait` itself declares. Naming a supertrait's member is an error, and the message names the declaring trait. Error: `unknown-method`.
 
-```text
+```text mixed lang/traits/method-resolution/trait-qualified-supertrait-call.hd|lang/traits/method-resolution/trait-qualified-declaring-trait.hd
 trait Parent:
     fn id(&self) -> i32
 
@@ -1626,7 +1626,7 @@ fn show(item: Item) -> i32:
 An associated function is called through a type, a type parameter, or a
 trait:
 
-```text
+```text complete lang/traits/method-resolution/associated-function-calls.hd
 trait Factory:
     fn create() -> Self
 
@@ -1663,14 +1663,14 @@ the template's `T` as its `Self`.
 
 A generic bound requires explicit conformance and uses static dispatch:
 
-```text
+```text complete lang/modules/prelude/prelude-surface.hd
 fn show[T < Display](value: T) -> string:
     value.to_string()
 ```
 
 Bounds compose with `&`:
 
-```text
+```text fragment lang/traits/trait-features.hd
 fn audit[T < Display & Named](value: T) -> string:
     value.to_string() + " / " + value.name()
 ```
@@ -1689,7 +1689,7 @@ fn audit[T < Display & Named](value: T) -> string:
 
 Counting one proof bound by bound:
 
-```text
+```text complete lang/traits/generic-bounds-and-static-dispatch/bounds-a-bound-two-levels-deep-proves.hd
 trait Marker
 
 struct Box[T]:
@@ -1711,7 +1711,7 @@ The implementation for `Box[T]` proves it from its own bound `Box[i32] < Marker`
 The same implementation proves that from `i32 < Marker`, which has depth 3, and `impl Marker for i32` has no bound.
 So 63 `Box` layers around `i32` need a bound of depth 64 and are accepted, and 64 layers need depth 65, an error.
 
-```text
+```text complete lang/traits/generic-bounds-and-static-dispatch/bound-implies-supertrait.hd
 trait Parent:
     fn parent(&self) -> i32
 
@@ -1740,7 +1740,7 @@ A generic type's declared bounds are never implied where the type is
 written. `Map` is declared as `Map[K < Eq & Hash, V]`, so each declaration
 that writes `Map[K, V]` bounds its own `K`:
 
-```text
+```text complete lang/traits/generic-bounds-and-static-dispatch/declared-key-bounds.hd
 fn stock_of[K < Eq & Hash, V < Copy](stock: Map[K, V], item: K) -> V?:
     stock.get(&item).copied()
 
@@ -1761,7 +1761,7 @@ So `impl[K, V] Iterable[(K, V)] for Map[K, V]` and
 `fn count[K, V](m: Map[K, V]) -> usize` are errors. Writing the bound fixes
 each, as in `impl[K < Eq & Hash, V] Iterable[(K, V)] for Map[K, V]`.
 
-```text
+```text mixed lang/traits/generic-bounds-and-static-dispatch/impl-target-key-bound-not-implied.hd|lang/traits/generic-bounds-and-static-dispatch/signature-key-bound-not-implied.hd|lang/traits/generic-bounds-and-static-dispatch/field-key-bound-not-implied.hd
 trait Catalog:
     fn catalog_name(&self) -> string
 
@@ -1795,7 +1795,7 @@ A method may bound a type parameter of the trait or implementation that
 declares it, in a `where` clause after its result. Only that method needs
 the bound:
 
-```hd
+```hd complete lang/traits/generic-bounds-and-static-dispatch/where-bound-call-satisfies.hd
 trait Rank:
     fn rank(&self) -> i32
 
@@ -1839,7 +1839,7 @@ fn ranks(cards: Cards, words: Words) -> i32:
 9. r[trait.where.impl.error] An extra, missing, reordered or different `where` bound on an implementation method is an error. Error: `trait-method-signature`.
 10. r[trait.where.dyn] A method with a `where` clause is unavailable on a `dyn` value, as [`trait.dyn.member.where`](#r-trait.dyn.member.where) states.
 
-```text
+```text error-fragment lang/traits/generic-bounds-and-static-dispatch/where-bound-call-fails.hd|lang/traits/generic-bounds-and-static-dispatch/where-bound-subject-errors.hd|lang/traits/generic-bounds-and-static-dispatch/where-bound-impl-differs.hd
 fn word_rank(words: Words) -> i32:
     words.top_rank()  # error: unsatisfied-trait-bound
 
@@ -1874,7 +1874,7 @@ checks an implementation method's bounds against the trait method's.
 A trait in a generic parameter bound may bind associated types after its
 positional type arguments:
 
-```text
+```text complete lang/traits/generic-bounds-and-static-dispatch/associated-type-bindings-in-bounds-and-impl-heads-check.hd
 trait Supplier:
     type Item
     fn get(&self) -> Self::Item
@@ -1906,7 +1906,7 @@ impl[T < Display, I < Supplier[Item = T]] Display for Feed[I]:
 
 A binding may name an associated type that a supertrait declares:
 
-```text
+```text complete lang/traits/generic-bounds-and-static-dispatch/supertrait-associated-binding.hd
 trait Supplier:
     type Item
     fn get(&self) -> Self::Item
@@ -1926,7 +1926,7 @@ fn first[T, I < NamedSupplier[Item = T]](source: I) -> T:
 6. r[trait.binding.once.error] A second binding of the same parameter's associated type, in the same bound or another bound, is an error. This holds even when both bindings name the same type. Error: `duplicate-associated-binding`.
 7. r[trait.binding.once.elaborated] These two rules count written bindings only. A binding that arrives through a supertrait follows [`trait.binding.super.merge`](#r-trait.binding.super.merge) instead.
 
-```text
+```text mixed lang/traits/generic-bounds-and-static-dispatch/unknown-associated-type.hd|lang/traits/generic-bounds-and-static-dispatch/duplicate-associated-binding.hd|lang/traits/generic-bounds-and-static-dispatch/ambiguous-associated-binding.hd
 trait Supplier:
     type Item
     fn get(&self) -> Self::Item
@@ -1960,7 +1960,7 @@ fn third[T, R < Record[Item = T]](record: R) -> T:  # error: ambiguous-associate
 3. r[trait.binding.non-trait] A binding in the arguments of a named type that is not a trait, as in `List[i32, Item = i32]`, is an error. Error: `unknown-associated-type`.
 4. r[trait.binding.ambiguous-projection] A binding does not make an ambiguous projection unambiguous. When two bounds on `I` both declare `Item`, `I::Item` is still ambiguous even if one of them binds it. Error: `ambiguous-associated-type`.
 
-```hd
+```hd complete
 trait Source:
     type Item
     fn get(&self) -> Self::Item
@@ -1983,7 +1983,7 @@ fn deep[I < Walk](walker: I) -> i32:
 A supertrait may bind an associated type of its trait, so every
 implementation fixes it:
 
-```text
+```text complete lang/traits/generic-bounds-and-static-dispatch/supertrait-binding.hd
 use std.ops.Add
 
 trait Summable < Add[Out = Self]
@@ -2001,7 +2001,7 @@ fn double[T < Summable & Copy](value: T) -> T:
 7. r[trait.binding.super.conflict] When the two paths bind it to different types, the trait declaration is an error. The diagnostic is reported at the declaring trait and names both paths. Error: `duplicate-associated-binding`.
 8. r[trait.binding.super.conflict.bound] The bounds of one generic parameter follow the same two rules, as in `T < Numbers & Words`. A conflict there is reported on that parameter's bound list. A binding written in one bound that names a different type from the one the bound's own supertraits fix is the same conflict, as in `T < Prices[Item = string]` under `trait Prices < Source[Item = i32]`. Error: `duplicate-associated-binding`.
 
-```text
+```text mixed lang/traits/generic-bounds-and-static-dispatch/supertrait-binding-diamond-merge.hd|lang/traits/generic-bounds-and-static-dispatch/supertrait-binding-conflict.hd
 trait Source:
     type Item
     fn get(&self) -> Self::Item
@@ -2025,7 +2025,7 @@ trait Both < Numbers & Words  # error: duplicate-associated-binding
 > does. Different ones would make `i32` and `string` equal inside every
 > body that names the trait.
 
-```text
+```text mixed lang/traits/generic-bounds-and-static-dispatch/supertrait-binding-mismatch.hd
 use std.ops.Add
 
 trait Summable < Add[Out = Self]
@@ -2046,7 +2046,7 @@ impl Summable for Money  # error: missing-supertrait-implementation
 A trait value is a shared or mutable reference to an object with dynamic
 dispatch, written `&dyn Tr` or `&mut dyn Tr`:
 
-```text
+```text complete lang/modules/prelude/prelude-surface.hd
 fn print_display(value: &dyn Display) -> void $ Console:
     println(value.to_string())
 ```
@@ -2062,7 +2062,7 @@ fn print_display(value: &dyn Display) -> void $ Console:
 9. r[trait.dyn.keyword.bare] A trait stays bare where a trait, not a type, is named: a bound, a supertrait list, an implementation header's trait, a requirement key, and a trait-qualified call.
 10. r[trait.dyn.value-methods] The available methods of the trait and of its transitive supertraits, and the methods of an [inherent `impl dyn` block](#inherent-methods-on-dyn-types), may be called through the value. The concrete type's inherent methods may not.
 
-```text
+```text mixed lang/types/trait-values-and-any/parameter-bare-trait.hd
 trait Greet:
     fn greet(&self) -> string
 
@@ -2102,7 +2102,7 @@ Each kind of member is available or unavailable on a `dyn` value:
 A method with a type parameter of its own is unavailable, while the rest of
 the trait works, and a generic bound still reaches it:
 
-```text
+```text mixed lang/traits/dynamic-trait-values/a-method-with-its-own-type-parameter-through-a-dyn-value.hd
 trait Ops:
     fn name(&self) -> string
     fn take[T](&self, a: T) -> T
@@ -2121,7 +2121,7 @@ trait Sink:
 A method that takes `Self` is unavailable, while the rest of the trait
 works:
 
-```text
+```text mixed lang/traits/dynamic-trait-values/dyn-self-parameter-unavailable.hd|lang/traits/dynamic-trait-values/impl-trait-method-dyn-call.hd
 trait Versioned:
     fn version(&self) -> i32
     fn newer_than(self, other: Self) -> bool
@@ -2151,7 +2151,7 @@ See also: [Trait Values And `Any`](04-type-system.md#trait-values-and-any).
 
 A trait value type binds the trait's associated types as a bound does:
 
-```text
+```text complete lang/traits/dynamic-trait-values/trait-value-bound-associated-type.hd
 trait Supplier:
     type Item
     fn get(&self) -> Self::Item
@@ -2183,7 +2183,7 @@ fn run() -> i32:
 7. r[trait.dyn.binding.identity] Two trait value types are the same type when they name the same trait instantiation and bind each associated type to the same type. Order does not matter.
 8. r[trait.dyn.binding.widen.reference-values] Widening to a supertrait value keeps the bindings of the associated types that the supertrait reaches, so `&dyn NamedSupplier[Item = i32]` widens to `&dyn Supplier[Item = i32]`.
 
-```text
+```text mixed lang/traits/dynamic-trait-values/trait-value-unbound-associated-type.hd|lang/traits/dynamic-trait-values/dyn-associated-function-bound.hd
 trait Supplier:
     type Item
     fn get(&self) -> Self::Item
@@ -2214,7 +2214,7 @@ fn with_function(factory: &dyn Factory[Item = i32]) -> i32:
 3. r[trait.dyn.no-narrow] No conversion reverses the widening, so converting back is an error. Error: `type-mismatch`.
 4. r[trait.dyn.recover] Only a value of `Inspectable` or of a trait that extends it can recover its concrete type, through [Runtime Type Identity](#runtime-type-identity).
 
-```hd
+```hd complete
 trait Animal:
     fn name(&self) -> string
 
@@ -2239,7 +2239,7 @@ fn demo(pup: Pup) -> string:
 
 ### Trait Values As Bounds
 
-```text
+```text complete lang/traits/dynamic-trait-values/dynamic-trait-value-satisfies-own-bound.hd
 trait Named < Display:
     fn name(&self) -> string
 
@@ -2273,7 +2273,7 @@ fn describe(named: &dyn Named, shown: &dyn Display) -> string:
 3. r[trait.dyn.type-test] A dynamic trait value supports a type test only when its trait is `Inspectable` or extends it. The test recovers an exact concrete type.
 4. r[trait.dyn.no-trait-test] No test asks whether a value implements another trait.
 
-```hd
+```hd complete
 trait Greet:
     fn greet(&self) -> string
 
@@ -2296,7 +2296,7 @@ value that is a reference: it refers to one object whose type implements
 `Tr`. It is made only from a reference the program writes or already
 holds, as in Rust: `&s`, `&mut s`, `&S { ... }`, or a `&S` value. Bare `dyn Tr` is not a value type.
 
-```hd
+```hd complete
 trait Counter:
     fn bump(&mut self) -> void
     fn total(&self) -> i32
@@ -2339,7 +2339,7 @@ fn demo() -> i32:
 18. r[trait.dyn.ref.counted.member] Through `*dyn Tr`, the methods declared `*self` are available too, and through `*mut dyn Tr` also those declared `*mut self`.
 19. r[trait.dyn.ref.counted.new] Where `*dyn Tr` or `*mut dyn Tr` is expected, a new object is written `box(e)`, as in `box(S { ... })`. A value that is no reference is an error there, as for `&dyn Tr`. Error: `type-mismatch`.
 
-```text
+```text mixed lang/traits/dynamic-trait-values/dyn-ref-mut-method-through-shared.hd|lang/traits/dynamic-trait-values/dyn-ref-mutable-upgrade.hd|lang/traits/dynamic-trait-values/dyn-ref-value-mutable.hd
 trait Counter:
     fn bump(&mut self) -> void
 
@@ -2396,7 +2396,7 @@ See also: [Values And References](13-values-and-references.md),
 5. r[trait.any.optional.reference-values] A reference to an optional value erases to `&dyn Any` like a reference to any other enum value.
 6. r[trait.any.none.reference-values] A bare `.None` still needs an expected optional type: `let value: &dyn Any = &.None` is an error, while `let value: (&dyn Any)? = .None` is valid. Error: `missing-contextual-enum-type`.
 
-```text
+```text mixed lang/types/optional-types/none-to-any.hd
 let invalid: *dyn Any = &.None  # error: missing-contextual-enum-type
 ```
 
@@ -2437,7 +2437,7 @@ compiler and the standard library supply.
 4. r[trait.sealed.no-user-impl] User code cannot implement a sealed trait.
 5. r[trait.sealed.user-impl] An `impl` of a sealed trait outside the standard library is an error, reported on the `impl` line, whatever its target. Error: `sealed-trait-implementation`.
 
-```text
+```text mixed lang/traits/sealed-traits/inspectable-user-implementation.hd|lang/types/trait-values-and-any/user-anyref-implementation.hd|lang/traits/sealed-traits/fn-trait-user-impl.hd
 use std.ops.Fn
 use std.meta.{Inspectable, TypeId}
 
@@ -2466,7 +2466,7 @@ impl Fn[(i32,), i32, $()] for Handle:  # error: sealed-trait-implementation
 7. r[trait.sealed.inherent-ok] An inherent method with the same name is allowed.
 8. r[trait.sealed.inherent-lookup] Ordinary method lookup finds that inherent method on the concrete type, and it changes nothing that the compiler-supplied implementation reports.
 
-```hd
+```hd complete
 use std.meta.Inspectable
 
 struct User:
@@ -2482,7 +2482,7 @@ fn id_of(value: User) -> string:
 2. r[trait.sealed.extend.members] Its implementation writes only the child's members; the sealed supertrait's implementation comes from the compiler.
 3. r[trait.sealed.extend.missing] When the target is not a type the compiler supplies the sealed trait for, the implementation is an error, as for any missing supertrait. Error: `missing-supertrait-implementation`.
 
-```hd
+```hd complete
 use std.meta.Inspectable
 
 trait Named < Inspectable:
@@ -2500,7 +2500,7 @@ impl Named for User:
 `std.num` declares three sealed traits for the primitive number types, so
 generic code can compute over any of them:
 
-```text
+```text complete lang/traits/sealed-traits/num-traits.hd|lang/traits/sealed-traits/num-traits-run.hd
 use std.num.Num
 
 fn sum[T < Num](items: List[T]) -> T:
@@ -2515,7 +2515,7 @@ fn kilo[N < Num](n: N) -> N:
 
 `Num` is declared in this shape:
 
-```text
+```text type-fragment
 pub trait Num < AnyVal & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self] & Mul[Out = Self] & Div[Out = Self] & Rem[Out = Self]:
     fn zero() -> Self
     fn one() -> Self
@@ -2543,7 +2543,7 @@ pub trait Num < AnyVal & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self
 The limit methods are callable as `i32::max_value()` or, through an
 `Integer` bound, as `N::max_value()`; `min_value` follows the same form.
 
-```text
+```text mixed lang/traits/sealed-traits/num-bound-newtype.hd
 use std.num.Num
 
 type Meters(i64)
@@ -2561,7 +2561,7 @@ fn total(items: List[Meters]) -> Meters:
 A library number type implements the operator and comparison traits
 directly, never `Num`:
 
-```text
+```text mixed lang/traits/sealed-traits/num-sealed-user-number.hd
 use std.num.Num
 use std.ops.Add
 
@@ -2599,7 +2599,7 @@ See also: [Operator Traits](05-expressions.md#operator-traits),
 The standard module `std.meta` lets a program erase a value so that its
 concrete type can be recovered later:
 
-```text
+```text illustrative-pseudocode
 trait Inspectable:
     fn runtime_type(&self) -> TypeId
 
@@ -2629,7 +2629,7 @@ impl TypeId:
 9. r[trait.inspect.reference-recorded] For a trait value reference, `runtime_type()` returns the runtime identity of the concrete referent whose reference was erased.
 10. r[trait.inspect.relaxed] `Inspectable` does not imply `Copy` ([`ref.copy.trait.explicit`](13-values-and-references.md#r-ref.copy.trait.explicit)), so a type declared `impl !Copy` is inspectable and has `runtime_type()`.
 
-```hd
+```hd complete
 use std.meta.Inspectable
 
 fn id_of[T < Inspectable](value: T) -> string:
@@ -2647,7 +2647,7 @@ See also: [Trait Values And `Any`](04-type-system.md#trait-values-and-any).
 5. r[trait.typeid.no-ops] `TypeId` has no other operations. It exposes no type arguments, fields, or shape.
 6. r[trait.typeid.no-trait-query] A `TypeId` cannot answer whether a type implements a trait, and nothing can be constructed or called through it.
 
-```hd
+```hd complete
 use std.meta.TypeId
 
 fn same_type() -> bool:
@@ -2674,7 +2674,7 @@ The rules have these consequences:
 
 See also: [Transparent Aliases And Newtypes](04-type-system.md#transparent-aliases-and-newtypes).
 
-```hd
+```hd complete
 use std.meta.TypeId
 
 fn demo() -> bool:
@@ -2705,7 +2705,7 @@ fn demo() -> bool:
 > **Note.** A tag that must persist is an explicit value with its own
 > versioning.
 
-```hd
+```hd complete
 use std.meta.TypeId
 
 fn demo() -> string:
@@ -2733,7 +2733,7 @@ The compiler supplies `Inspectable` for exactly the **inspectable types**:
 3. r[trait.inspectable.fields] What the fields hold does not matter. A struct with a function-typed field, and a newtype over a function type, are inspectable, because identity is the declaration.
 5. r[trait.inspectable.argument-examples.reference-values] `List[*dyn Display]`, `Result[void, FsError]`, and `Map[string, *dyn Any]` are inspectable.
 
-```hd
+```hd complete
 use std.meta.TypeId
 
 fn demo() -> string:
@@ -2758,7 +2758,7 @@ These types are not inspectable, as values or as type arguments:
 > `&dyn Inspectable` would outlive its place. Rust's `Any` requires
 > `'static` for the same reason.
 
-```text
+```text mixed lang/traits/runtime-type-identity/closure-not-inspectable.hd
 use std.meta.Inspectable
 
 fn erase() -> void:
@@ -2780,7 +2780,7 @@ A concrete reference converts to `&dyn Inspectable` by an expected type.
 8. r[trait.erase.widen.reference-values] Widening a dynamic value of a trait that extends `Inspectable` to `Inspectable` is ordinary supertrait widening, by [`trait.dyn.ref.widen`](09-traits.md#r-trait.dyn.ref.widen).
 9. r[trait.erase.keeps] The widened value keeps its recorded concrete type. Nothing is wrapped twice.
 
-```text
+```text complete lang/traits/runtime-type-identity/inspectable-erasure-example.hd
 use std.meta.{Inspectable, TypeId}
 
 struct Box[T]:
@@ -2805,7 +2805,7 @@ returns `true` for it and `read_box` returns `1`. `erase(1)` records
 `erase("one")` records `Box[string]`, and both functions take their other
 branch.
 
-```text
+```text mixed lang/traits/runtime-type-identity/generic-erasure-without-bound.hd
 use std.meta.Inspectable
 
 fn erase[T](value: T) -> *dyn Inspectable:
@@ -2826,7 +2826,7 @@ See also: [Assignability And Coercion](04-type-system.md#assignability-and-coerc
 8. r[trait.downcast.non-copy-target] The target `T` has no `Copy` bound, so a type declared `impl !Copy` is recovered as a reference like any other.
 9. r[trait.downcast.non-copy-copy-out] Copying such a recovered value out with `*found` reads it from behind a reference, which [`ref.move.out-of-place`](13-values-and-references.md#r-ref.move.out-of-place) rejects. Error: `move-out-of-place`.
 
-```hd
+```hd complete
 use std.meta.Inspectable
 
 struct User:
@@ -2860,7 +2860,7 @@ fn number(value: &dyn Inspectable) -> i32:
 10. r[trait.downcast.bound] A target that fails a bound is an error. Error: `unsatisfied-trait-bound`.
 11. r[trait.downcast.concrete-target] The target is the referent's type; a reference-valued referent requires its reference type as the target.
 
-```hd
+```hd complete
 use std.meta.Inspectable
 
 fn get[T < Inspectable](value: &dyn Inspectable) -> (&T)?:
@@ -2870,7 +2870,7 @@ fn get[T < Inspectable](value: &dyn Inspectable) -> (&T)?:
 > **Note.** A counted trait value calls the same method by lending itself as
 > a local reference; recovery never returns a counted reference.
 
-```text
+```text error-fragment lang/references/dependent-results/local-scope/downcast-on-a-local-trait-reference.hd
 fn after_scope(use_inner: bool) -> i32:
     fallback := User { count: 0 }
     let found: &User = &fallback
@@ -2891,7 +2891,7 @@ fn after_scope(use_inner: bool) -> i32:
 4. r[trait.limit.signatures.branch] A function can therefore branch on a value's type only when a parameter type names `Inspectable` or a trait extending it. A parameter bounded by one of them also qualifies.
 5. r[trait.limit.reference-deterministic] **Deterministic.** `runtime_type`, the `TypeId` operations, and `downcast_ref` are pure functions of the build and the value, and call no provider.
 
-```hd
+```hd complete
 use std.meta.Inspectable
 
 struct User:
@@ -2918,7 +2918,7 @@ explicitly, as in `fn label(self) -> string: self.Base.label()`, or with
 required method is therefore `missing-trait-method`, even when an embedded
 type has a matching method:
 
-```text
+```text mixed lang/traits/embedding-and-trait-satisfaction/bodyless-impl-via-promotion.hd
 trait Describe:
     fn describe(&self) -> string
 
@@ -2952,7 +2952,7 @@ states. If `Label` implements `Describe` and `Page` embeds `Label`,
 `page.describe()` never calls `Label`'s implementation, and `Page`
 satisfies no `Describe` bound unless `Page` itself implements `Describe`:
 
-```text
+```text mixed lang/traits/embedding-and-trait-satisfaction/part-trait-method-not-promoted.hd
 trait Describe:
     fn describe(&self) -> string
 
@@ -2982,7 +2982,7 @@ See also: [Member Resolution](03-names-and-scopes.md#member-resolution).
 A trait implementation may delegate the trait to an embedded field of its
 target by naming the field after `by`:
 
-```text
+```text complete lang/traits/trait-delegation/trait-delegation.hd
 trait Describe:
     fn describe(&self) -> string
     fn headline(&self) -> string:
@@ -3017,7 +3017,7 @@ impl Describe for Worker by Logger:
 6. r[trait.by.no-trait] A header without a trait never delegates: `impl C by Structure` declares a [derivation block with no trait](14-annotations.md#derivation-blocks-with-no-trait).
 7. r[trait.by.no-trait.error] `impl C by E` without a trait, where `E` is not `Structure`, is an error, reported on the line of `by`. Error: `invalid-delegation`.
 
-```text
+```text mixed lang/traits/trait-delegation/delegation-to-ordinary-field.hd|lang/traits/trait-delegation/trait-less-delegation.hd
 trait Describe:
     fn describe(&self) -> string
 
@@ -3044,7 +3044,7 @@ impl Service by Logger  # error: invalid-delegation
 
 `impl Describe for Service by Logger` above therefore means:
 
-```text
+```text fragment lang/traits/trait-delegation/trait-delegation-as-written.hd
 impl Describe for Service:
     fn describe(&self) -> string:
         Describe::describe(self.Logger)
@@ -3073,7 +3073,7 @@ See also: [Data Embedding](08-data-and-enums.md#data-embedding),
 2. r[trait.by.assoc-binding] An associated type binding in the body is an error. Error: `invalid-delegation`.
 3. r[trait.by.assoc-fn] Associated functions have no receiver to forward through and are never generated. The body writes each one, as in any implementation, unless the trait gives it a default. A missing one is an error. Error: `missing-trait-method`.
 
-```text
+```text mixed lang/traits/trait-delegation/delegation-associated-function-missing.hd
 trait Named:
     fn name(&self) -> string
     fn kind() -> string
@@ -3098,7 +3098,7 @@ impl Named for Service by Logger  # error: missing-trait-method
 
 1. r[trait.by.ordinary] Otherwise a delegating implementation is an ordinary trait implementation, under every rule for one. Those are [Implementation Ownership](#implementation-ownership), [Overlap](#overlap), trait visibility, bounds, dynamic trait values, and [Method Resolution](#method-resolution).
 
-```hd
+```hd complete
 trait Describe:
     fn describe(&self) -> string
 
@@ -3125,7 +3125,7 @@ dot call of that name ambiguous where both traits are available.
 2. r[trait.conflict.inherent] The type may define an inherent method to provide its ordinary dot-call behavior.
 3. r[trait.conflict.qualified] The caller may instead use `Trait::method(value, ...)` to select one implementation.
 
-```text
+```text mixed lang/traits/default-method-conflicts/ambiguous-default-methods.hd
 trait Named:
     fn label(&self) -> string:
         "named"
@@ -3149,7 +3149,7 @@ fn invalid(user: User) -> string:
 1. r[trait.unsupported.extensions] The language has no specialization, negative implementations other than [`impl !Copy`](13-values-and-references.md#r-ref.copy.opt-out) and [`impl !Clone`](13-values-and-references.md#r-ref.clone.opt-out), implicit structural conformance, trait-to-trait assertions, or type tests other than exact-type recovery from `Inspectable` values.
 2. r[trait.unsupported.abi] Dynamic trait-value representation is an ABI detail and must preserve the dispatch semantics in this chapter.
 
-```text
+```text mixed lang/traits/trait-implementations/comparison-traits/derive-beside-written-impl.hd
 @derive(Eq)  # error: overlapping-impl
 struct Badge:
     text: string

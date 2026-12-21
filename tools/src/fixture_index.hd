@@ -78,7 +78,7 @@ fn case_failures!(
     if rows.get(0).unwrap_or([]).join("\t") != "path\tphase\texpectation\tspecification":
         failures.push("malformed conformance/cases.tsv")
     # cost: one cached text read and constant scans per fixture. Duplicate
-    # manifest rows and example references share the same path cache.
+    # manifest rows share the same path cache.
     for row in rows.iter().skip(1):
         if row.len() != 4 || row.any(fn(field): field.is_empty()):
             failures.push("malformed conformance/cases.tsv")
@@ -178,51 +178,12 @@ fn cli_failures!(
             failures.push("cli case directory $name has no cli-cases.tsv row")
     .Ok(())
 
-fn example_failures!(
-    context: &mut Context,
-    failures: &mut List[string],
-) -> Result[void, ToolError] $ FsRead:
-    examined := ["complete", "known-failure", "fragment", "mixed", "error-fragment"]
-    fragments := [
-        "lexical-inventory",
-        "type-relation",
-        "type-fragment",
-        "pattern-fragment",
-        "expression-fragment",
-        "filesystem-layout",
-        "illustrative-pseudocode",
-    ]
-    for row in rows!(context.conformance.join("examples.tsv"))?.iter().skip(1):
-        specification := row.get(0).unwrap_or("")
-        block := row.get(1).unwrap_or("undefined")
-        classification := row.get(2).unwrap_or("")
-        fixtures := row.get(3).unwrap_or("")
-        if !context.exists!(context.spec.join(specification))?:
-            failures.push("missing example specification $specification")
-        if examined.contains(&classification):
-            if fixtures == "-" && (classification == "mixed" || classification == "error-fragment"):
-                failures.push(
-                    "$classification entry must name its fixtures for $specification block $block",
-                )
-            if fixtures != "-":
-                for path in fixtures.split("|"):
-                    if !context.exists!(context.conformance.join(path))?:
-                        failures.push(
-                            "missing example fixture $path for $specification block $block",
-                        )
-        else if fragments.contains(&classification):
-            if fixtures != "-":
-                failures.push("$classification entry must use '-' for $specification block $block")
-        else:
-            failures.push("unknown example classification '$classification'")
-    .Ok(())
-
 ## Inventory failures and fixture contents available to subsequent checks.
 pub struct Checked:
     pub failures: List[string]
     pub fixtures: Map[string, string?]
 
-## Validate the fixture, CLI and example inventories, retaining original failure order.
+## Validate the fixture and CLI inventories, retaining original failure order.
 pub fn check!(spec: Path) -> Result[Checked, ToolError] $ FsRead:
     let mut context = Context { spec, conformance: spec.join("conformance") }
     let mut indexed: List[Fixture] = []
@@ -267,7 +228,6 @@ pub fn check!(spec: Path) -> Result[Checked, ToolError] $ FsRead:
             )
         failures.extend(duplicate_trees(trees))
     cli_failures!(&mut context, &mut failures)?
-    example_failures!(&mut context, &mut failures)?
     .Ok(Checked { failures, fixtures: context.fixtures })
 
 tests:
@@ -289,7 +249,6 @@ tests:
             ("lang/04-type-system.md", ""),
             ("cli/command-line.md", ""),
             ("conformance/cli-cases.tsv", "case\trules\n"),
-            ("conformance/examples.tsv", "specification\tblock\tclassification\tfixture\n"),
         ]:
             write_text!(Path("/spec").join(path), text).expect("file")
 
