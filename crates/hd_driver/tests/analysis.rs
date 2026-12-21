@@ -122,6 +122,13 @@ impl AnalysisSink for TypedRecorder {
         };
         let facts = module.facts.expect("the recorder requests checked facts");
         let mut events = self.events.lock().unwrap();
+        assert!(!facts.all_uses);
+        for u in &facts.uses {
+            events.push(format!(
+                "use:{}",
+                &src.text[u.span.lo as usize..u.span.hi as usize]
+            ));
+        }
         for comparison in &facts.comparisons {
             events.push(format!(
                 "comparison:{}:{:?}:{:?}",
@@ -216,6 +223,47 @@ fn fetched_debug_event_reuses_dependency_check_entries_without_body_rechecks() {
         assert_eq!(lint.analysis_diags.code, [Code::DbgInDependency]);
         assert!(lint.counters.modules_checked.is_empty());
     }
+}
+
+#[test]
+fn check_and_lint_leave_the_references_index_cold() {
+    let store = MemoryStore::default();
+    let mut sources = MemorySources::default();
+    sources.insert(
+        "src/api.hd",
+        include_str!("programs/analysis/marked_api.hd"),
+    );
+    sources.insert(
+        "src/lib.hd",
+        include_str!("programs/analysis/marked_calls.hd"),
+    );
+    let host = hd_testkit::serial_host(&sources, &store);
+    let sink = TypedRecorder::default();
+    for consumer in [None, Some(&sink as &dyn AnalysisSink)] {
+        let out = build_packages_with_analysis(
+            &host,
+            "app",
+            &Packages::default(),
+            &Goal::Analyze,
+            consumer,
+        );
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        assert_eq!(out.counters.hit("uses") + out.counters.miss("uses"), 0);
+        assert!(
+            store
+                .drain_new()
+                .iter()
+                .all(|(kind, _)| *kind != EntryKind::Uses)
+        );
+    }
+    let uses: Vec<_> = sink
+        .take()
+        .into_iter()
+        .filter(|s| s.starts_with("use:"))
+        .collect();
+    // Resolution and call emission can both report the same token.
+    assert!(!uses.is_empty());
+    assert!(uses.iter().all(|event| event == "use:old"), "{uses:?}");
 }
 
 #[test]

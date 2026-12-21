@@ -66,17 +66,19 @@ there are no code actions.
   with a content stamp, as `DiskSources::set_text` lists a text that
   `hd check --fix` tries (gopls overlays). The base set's identity and its
   last-run record are kept, so every other file is a stamp hit.
-- **References.** `Ask::Uses` resolves the name at the position as a
-  hover does, or, at a declared name, the item, member or field declared
-  there. Then every root module whose text holds the name as a word reads
-  its whole `check` entry, and each of the name's identifiers in it is
-  read as `Run::reference` reads one: through the checked bodies, else
-  the module's scope. A use is an identifier that resolves to the same
-  definition, or for a local, the same binding. The run is not narrowed
-  to the open files, since a use may be in any module; unchanged modules
-  are still cache hits. Struct literal labels count as field uses, while
-  a module's name answers `null`, as gopls' and rust-analyzer's
-  references do from their resolved names, not a text search.
+- **References.** The first `Ask::Uses` collects each root module's
+  resolved names while checking it. The checker includes unmarked
+  targets and bodies with type errors. Lowering supplies headers and
+  imports. A module's `Uses` entry stores declaration paths in the
+  compiler's stable path table and spans relative to code lines. The
+  module's check key invalidates the entry on semantic edits. Blank
+  lines shift the spans without a recheck. Parse failures bypass the
+  cache. Ordinary checks and lint never request this index.
+  Like rust-analyzer's `FindUsages`, a match requires the same
+  declaration. hd reads the stored rows across the package, so a
+  new name needs no text search or second check. A local binding
+  uses only the queried module's checked bodies. A module name
+  answers `null`. The result sorts and deduplicates matching spans.
 - **Driver analysis, on request.** One `build_packages` run with
   `Goal::CheckTests` and the open files as check roots: what
   `hd check FILE...` checks. Its query names the request's file and
@@ -89,8 +91,8 @@ there are no code actions.
   carries the declaration's file and span, a value's type as diagnostics
   print it, and an item's `hd doc` name. A module with check errors
   stores no bodies in its entry, so a query checks again each module
-  whose bodies it reads when that module's entry has errors: the queried
-  module, and for references each module whose text holds the name. The
+  whose bodies it reads when that module's entry has errors. For a
+  references query only the queried module can need local bodies. The
   run's copy keeps every checked body, poison and all
   (`rechecks_queried`).
   The stored entry stays as it is. Every name that resolved still
