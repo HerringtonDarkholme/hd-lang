@@ -1,6 +1,6 @@
 // Small driver primitives shared by the full host and the CLI's import-free
-// startup path. Keep this module dependency-free: loading it is part of every
-// program's fixed cost.
+// startup path. Only the generated message constants are needed at startup.
+import * as messages from "./gen/messages.ts";
 
 export class HostContract extends Error {}
 
@@ -25,7 +25,7 @@ interface WorkerLike {
   once(event: "exit", listener: () => void): unknown;
 }
 
-export const PROGRAM_TIME_LIMIT = "panic: time-limit: the program exceeded its time limit\n";
+export const PROGRAM_TIME_LIMIT = `panic: ${messages.TIME_LIMIT_CATEGORY}: ${messages.TIME_LIMIT}\n`;
 export const CANCEL_STATUS = 130;
 
 // Infinite waits have no timer. A Promise completion cancels a finite
@@ -93,7 +93,7 @@ export function entryCancel(
 }
 
 export const factHead = (fact: string | null | undefined): string =>
-  fact == null ? "" : `fact-evaluation-failed: the facts of \`${fact}\` panicked with `;
+  fact == null ? "" : messages.fact_head(fact);
 
 export const reportIn = (fact: string | null | undefined, report: string): string =>
   `panic: ${factHead(fact)}${report.slice("panic: ".length)}`;

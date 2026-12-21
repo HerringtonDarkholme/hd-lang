@@ -139,8 +139,8 @@ pub fn drive(inst: &mut dyn Instance, max_polls: usize) -> Outcome {
                 let batch = inst.completed();
                 if batch.is_empty() {
                     return Outcome::Panic(PanicReport {
-                        category: "suspension-deadlock".into(),
-                        message: "no pending operation can wake the program".into(),
+                        category: hd_host_abi::messages::DEADLOCK_CATEGORY.into(),
+                        message: hd_host_abi::messages::DEADLOCK.into(),
                         sites: vec![],
                     });
                 }

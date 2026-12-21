@@ -696,7 +696,7 @@ fn split_host<'a>(entry: &'a str) -> (&'a str, EntryPort<'a>) {
 /// (`cli.cap.env.notice`).
 #[must_use]
 pub fn env_notice(name: &str) -> String {
-    format!("hd: env {name} is set but not granted; run with --cap Env={name}")
+    hd_host_abi::messages::env_notice(name)
 }
 
 #[cfg(test)]

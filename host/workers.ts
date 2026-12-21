@@ -5,6 +5,7 @@
 // its reply. Builtins come from `process.getBuiltinModule` (node.ts).
 const { MessageChannel, Worker, receiveMessageOnPort, workerData } =
   process.getBuiltinModule("node:worker_threads");
+import * as messages from "./gen/messages.ts";
 import type { MessagePort } from "node:worker_threads";
 import { Frames, type Link, workerSends } from "./worker-link.ts";
 import { PROGRAM_STACK } from "./run-support.ts";
@@ -192,10 +193,7 @@ async function runThread(thread: {
   } catch (error) {
     if (held && Number(held.value) > 0) {
       if (error instanceof RangeError && /call stack size/i.test(error.message)) {
-        writeSync(
-          2,
-          "panic: stack-exhausted: the call stack ran out; check for recursion that never ends\n",
-        );
+        writeSync(2, `panic: ${messages.STACK_CATEGORY}: ${messages.STACK}\n`);
       } else if (!reported) {
         writeSync(2, `internal error: ${(error as Dynamic).message}\n`);
       }

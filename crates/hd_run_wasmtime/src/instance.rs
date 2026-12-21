@@ -1,3 +1,4 @@
+use hd_host_abi::messages;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::task::Poll;
@@ -379,9 +380,10 @@ impl WasmtimeInstance {
         let host = self.store.data();
         let end = match (outcome, host.panic_report()) {
             (Outcome::Internal(_), _) => return Ok(()),
-            (Outcome::Panic(p), _) if p.category == "time-limit" => return Ok(()),
+            (Outcome::Panic(p), _) if p.category == messages::TIME_LIMIT_CATEGORY => return Ok(()),
             (Outcome::Exit(_), Some(report))
-                if crate::testing::PanicInfo::from_report(report).category == "time-limit" =>
+                if crate::testing::PanicInfo::from_report(report).category
+                    == messages::TIME_LIMIT_CATEGORY =>
             {
                 return Ok(());
             }
@@ -573,7 +575,7 @@ impl WasmtimeInstance {
         }
         self.last_trapped = true;
         self.last_frames.clear();
-        self.store.data_mut().err("cancelled\n");
+        self.store.data_mut().err(messages::CANCELLED);
         self.finish(Control::Trap {
             close: self.close_on_end,
         })
@@ -731,9 +733,9 @@ impl WasmtimeInstance {
                     let abandoned = status != CANCELLED_END;
                     self.cancelled = Some(abandoned);
                     self.store.data_mut().err(if abandoned {
-                        "cancelled, cleanup abandoned\n"
+                        messages::ABANDONED
                     } else {
-                        "cancelled\n"
+                        messages::CANCELLED
                     });
                     return Poll::Ready(self.end(CANCEL_STATUS));
                 }
@@ -864,26 +866,23 @@ pub(crate) fn report_stop(host: &mut Host, e: &wasmtime::Error) -> bool {
     let mut interrupted = false;
     host.flush();
     if limits::is_heap_exhausted(e) {
-        host.report_panic(
-            "heap-exhausted",
-            "the program heap cannot allocate more memory",
-        );
+        host.report_panic(messages::HEAP_CATEGORY, messages::HEAP);
     } else if let Some(error) = e.downcast_ref::<crate::codec::DecodeError>() {
-        host.report_panic("host-contract", &error.to_string());
+        host.report_panic(messages::CONTRACT_CATEGORY, &error.to_string());
     } else if let Some(stop) = e.downcast_ref::<Stop>() {
         match stop {
-            Stop::Contract(m) => host.report_panic("host-contract", m),
-            Stop::Unsupported(m) => host.report_panic("durable-unsupported", m),
+            Stop::Contract(m) => host.report_panic(messages::CONTRACT_CATEGORY, m),
+            Stop::Unsupported(m) => host.report_panic(messages::UNSUPPORTED_CATEGORY, m),
             Stop::Step(report, _) => host.adopt_panic(report),
             // The engine keeps the divergence's message for the
             // embedder's refusal, as `WasmtimeInstance::diverged` says.
             Stop::Resume(_) => host.end_replay(),
             Stop::HeapExhausted => {
-                host.report_panic("heap-exhausted", "the exchange buffer cannot grow");
+                host.report_panic(messages::EXCHANGE_CATEGORY, messages::EXCHANGE);
             }
             Stop::TimeLimit => host.report_time_limit(),
             Stop::Interrupted => {
-                host.err("stopped\n");
+                host.err(messages::STOPPED);
                 interrupted = true;
             }
             Stop::Internal(m) => host.err(&format!("internal error: {m}\n")),
@@ -891,10 +890,7 @@ pub(crate) fn report_stop(host: &mut Host, e: &wasmtime::Error) -> bool {
             Stop::EndCase => unreachable!("handled before panic reporting"),
         }
     } else if let Some(Trap::StackOverflow) = e.downcast_ref::<Trap>() {
-        host.report_panic(
-            "stack-exhausted",
-            "the call stack ran out; check for recursion that never ends",
-        );
+        host.report_panic(messages::STACK_CATEGORY, messages::STACK);
     } else if !host.reported {
         let text = match e.downcast_ref::<Trap>() {
             Some(t) => trap_text(*t),

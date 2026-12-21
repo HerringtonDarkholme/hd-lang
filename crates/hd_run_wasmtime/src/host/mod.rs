@@ -35,6 +35,7 @@
 
 use crate::abi::HostMethod;
 use crate::runtime::reactor::now_ns;
+use hd_host_abi::messages;
 
 pub(crate) mod boundary;
 mod call;
@@ -109,8 +110,8 @@ impl std::fmt::Display for Stop {
             | Stop::Resume(m)
             | Stop::Step(m, _) => f.write_str(m),
             Stop::Deadlock => f.write_str("deadlock"),
-            Stop::HeapExhausted => f.write_str("the exchange buffer cannot grow"),
-            Stop::TimeLimit => f.write_str("the program exceeded its time limit"),
+            Stop::HeapExhausted => f.write_str(messages::EXCHANGE),
+            Stop::TimeLimit => f.write_str(messages::TIME_LIMIT),
             Stop::Interrupted => f.write_str("stopped"),
             Stop::EndCase => f.write_str("the property has no remaining cases"),
             Stop::Diverged => f.write_str("the replay diverged from its record"),
