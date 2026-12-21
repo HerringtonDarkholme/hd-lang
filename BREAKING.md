@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- The tools package now runs isolated metrics with one task. Replace
+  `hd run metrics-allocations -- ROOT ...` with
+  `hd run metrics-native -- allocations ROOT ...` and likewise for each
+  isolated group. The metrics controller command and result JSON are unchanged.
+
 - `Complex` and the imaginary suffix `i` moved into `std.num` (#3324).
   Replace `use std.num.complex.{Complex, i}` with `use std.num.{Complex, i}`.
   The `std.num.complex` submodule has been removed.

@@ -56,7 +56,7 @@ pub fn run!(
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
     timer := Timer::new(keep)?
     cores := usize($.use(Sys).cpu_count().map_err(fn(error): ToolError.Host("$error"))?)
-    counts := if env("HD_METRICS_MAX") == .Some("true"): [4, 16, 64] else: [4, 16]
+    let counts: List[usize] = if env("HD_METRICS_MAX") == .Some("true"): [4, 16, 64] else: [4, 16]
     using! dirs = Directories::new(keep)
     source := dirs.create!("concurrency-source")?
     let mut catalog = Catalog::new(root)?
