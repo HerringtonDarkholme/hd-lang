@@ -27,6 +27,8 @@ fn due(unit_price: Decimal, quantity: i64, tax_rate: Decimal) -> Decimal:
 5. Reuse the panic categories `integer-overflow` and `integer-division-by-zero`? **Recommendation: yes**, rather than add two.
 6. Ship without a literal such as `dec"0.0825"`? **Recommendation: yes**; `Decimal::new(825, 4)` is exact and cannot fail at run time.
 7. Accept a budget of 12 KiB of release Wasm for a program that uses it? **Recommendation: yes**.
+8. Keep C#'s fixed-point range (28 digits, scale 0 to 28) rather than IEEE 754 `decimal128` (34 digits, a floating exponent, NaN and infinities), which the TC39 Decimal draft builds on? **Recommendation: yes**. Both fit in 16 bytes. `decimal128` adds NaN, infinities and a floating exponent that money code does not need.
+9. Add `allocate(ratios, scale)`, which splits a value into parts that sum exactly and spreads the remainder one unit at a time, as Fowler's Money pattern, Dinero.js and moneyphp do? **Recommendation: yes**. The stress test's three-way split of `100.00` needs it, and every caller would otherwise write the remainder loop by hand.
 
 ## Problems it solves
 
@@ -249,6 +251,7 @@ hd takes strings on the wire and explicit division scale, and rejects a global p
 | arbitrary precision | heap, unbounded time, and a copy that is not `Copy`; a package |
 | integer minor units | fine for one currency; no rates or mixed units |
 | `i128`-style coefficient | hd has no `i128`; 38 digits would need a larger value |
+| IEEE `decimal128` (TC39 Decimal, Swift-style floating exponent) | NaN, infinities and cohorts that `==` and `Hash` must define; money needs a fixed scale (question 8) |
 | read JSON fractions through `float` | binary64 rounds `0.1`; reading the text is exact |
 | `round` that only reduces, plus `rescale` | two methods for one need |
 | a literal suffix | a suffix takes `i64` or `f64`, and `f64` is inexact |
