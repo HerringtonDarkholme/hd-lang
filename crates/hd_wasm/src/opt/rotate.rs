@@ -149,6 +149,7 @@ fn guarded(b: &[Ins], s: &Structure, head: usize, visit: &mut impl FnMut()) -> O
                     | Ins::Static(_)
                     | Ins::TableSlot(_)
                     | Ins::Call(..)
+                    | Ins::Count(..)
                     | Ins::CallIndirect(..)
             )
         })

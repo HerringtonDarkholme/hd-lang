@@ -4,7 +4,7 @@
 //! Every write must agree. An offset, load or opaque call breaks the proof.
 //! No identity is inferred from the length or the type of a view.
 
-use crate::module::{EMPTY, Func, Ins, Sym};
+use crate::module::{EMPTY, Func, Ins, Of, Sym};
 use crate::op::Op as I;
 use crate::rt::Helper;
 
@@ -25,7 +25,7 @@ fn allocation(s: &Sym) -> bool {
 /// A count of any address: whether it is a retain.
 fn count(ins: &Ins) -> Option<bool> {
     match ins {
-        Ins::Count(c, _) if !c.known => Some(c.retain),
+        Ins::Count(c, _) if c.of == Of::Address => Some(c.retain),
         _ => None,
     }
 }
@@ -117,8 +117,7 @@ pub fn specialize(f: &mut Func, visit: &mut impl FnMut()) {
             };
             let id = f.intern(Sym::Helper(helper));
             if let Ins::Count(c, _) = &mut f.body[at] {
-                c.known = true;
-                c.fresh = !add;
+                c.of = if add { Of::Known } else { Of::Fresh };
                 c.to = id;
                 changed = true;
             }

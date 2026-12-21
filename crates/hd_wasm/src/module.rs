@@ -1026,6 +1026,25 @@ impl Ins {
             _ => None,
         }
     }
+
+    /// The function a direct call or a count calls.
+    #[must_use]
+    pub fn callee(self) -> Option<SymId> {
+        match self {
+            Self::Call(id, _) | Self::Count(Count { to: id, .. }, _) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Whether this calls a function, directly, as a count or through
+    /// the table.
+    #[must_use]
+    pub const fn is_call(self) -> bool {
+        matches!(
+            self,
+            Self::Call(..) | Self::Count(..) | Self::CallIndirect(..)
+        )
+    }
 }
 
 /// Where a call stands: its panic-frame source location, and whether the
@@ -1043,20 +1062,34 @@ pub struct Site {
     pub fresh_release: bool,
 }
 
-/// A reference count on the address its one operand is (#3301): a
-/// retain or a release, of an address known to be a payload start or of
-/// any address, and for a known release, whether the object was made in
-/// this body, whose last count it usually takes. Its runtime function
-/// `to` is named so the body's edges list it. It stays one instruction
-/// through the count passes, as Swift SIL keeps `strong_retain` and
-/// `strong_release` through its ARC optimizer, until a late step makes
-/// it a call ([`Func::lower_counts`]).
+/// A retain or a release (#3301), of what [`Of`] says its operands are,
+/// by its runtime function or count shim `to`, which the body's edges
+/// list. It stays one instruction through the count passes, as Swift SIL
+/// keeps `strong_retain` and `strong_release` through its ARC optimizer,
+/// until a late step makes it a call ([`Func::lower_counts`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Count {
     pub to: SymId,
+    /// Its operands: 1 but for a shim's value.
+    pub width: u16,
     pub retain: bool,
-    pub known: bool,
-    pub fresh: bool,
+    pub of: Of,
+}
+
+/// What a count's operands are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Of {
+    /// Any address, which std's `retain` and [`Helper::ReleaseRef`] look
+    /// up in the page table.
+    Address,
+    /// A payload start ([`Helper::RetainKnown`], [`Helper::ReleaseKnown`]).
+    Known,
+    /// A payload start of an object this body made, whose last count the
+    /// release usually takes ([`Helper::ReleaseKnown`]).
+    Fresh,
+    /// A value, or the address it lies at, by a count shim that runs no
+    /// `Drop` hook; as many operands as the shim has parameters.
+    Value,
 }
 
 impl Site {
@@ -1500,7 +1533,14 @@ impl Func {
         self.push(Ins::Op(i));
     }
 
+    /// A call of `s`; of a count shim that runs no `Drop` hook, a count
+    /// of its operands.
     pub fn call(&mut self, s: Sym) {
+        if let Sym::Shim(_, retain, width, false) = s
+            && let Ok(width) = u16::try_from(width)
+        {
+            return self.count(retain, (Of::Value, width), s);
+        }
         let id = self.intern(s);
         self.push(Ins::Call(id, Site::at(self.at)));
     }
@@ -1511,35 +1551,32 @@ impl Func {
         self.push(Ins::CallIndirect(id, Site::at(self.at)));
     }
 
-    /// A count of `to`, a runtime count function, on the address on the
-    /// stack: a retain or a release, of a known payload start or not
-    /// ([`Count`]).
-    pub fn count(&mut self, retain: bool, known: bool, to: Sym) {
+    /// A count by `to` of `width` operands of form `of` ([`Count`]).
+    pub fn count(&mut self, retain: bool, (of, width): (Of, u16), to: Sym) {
         let to = self.intern(to);
         let count = Count {
             to,
+            width,
             retain,
-            known,
-            fresh: false,
+            of,
         };
         self.push(Ins::Count(count, Site::at(self.at)));
     }
 
-    /// A plain retain of the address on the stack, by `retain`, std's
-    /// retain.
+    /// A retain of the address on the stack by std's `retain`.
     pub fn retain(&mut self, retain: Sym) {
-        self.count(true, false, retain);
+        self.count(true, (Of::Address, 1), retain);
     }
 
-    /// Makes each count a call of its runtime function, a known fresh
-    /// release's site marked so.
+    /// Makes each count a call of its runtime function, a fresh release's
+    /// site marked so.
     pub fn lower_counts(&mut self) {
         for ins in &mut self.body {
             if let Ins::Count(c, site) = *ins {
                 *ins = Ins::Call(
                     c.to,
                     Site {
-                        fresh_release: c.fresh,
+                        fresh_release: c.of == Of::Fresh,
                         ..site
                     },
                 );
@@ -1584,9 +1621,9 @@ impl Func {
         match h {
             Helper::PanicStr => self.cold_helper(h, vec![Val::I32; 2], vec![]),
             Helper::PanicWith => self.cold_helper(h, vec![Val::I32; 4], vec![]),
-            Helper::RetainKnown => self.count(true, true, Sym::Helper(h)),
-            Helper::ReleaseRef => self.count(false, false, Sym::Helper(h)),
-            Helper::ReleaseKnown => self.count(false, true, Sym::Helper(h)),
+            Helper::RetainKnown => self.count(true, (Of::Known, 1), Sym::Helper(h)),
+            Helper::ReleaseRef => self.count(false, (Of::Address, 1), Sym::Helper(h)),
+            Helper::ReleaseKnown => self.count(false, (Of::Known, 1), Sym::Helper(h)),
             h => self.call(Sym::Helper(h)),
         }
         if diverges {

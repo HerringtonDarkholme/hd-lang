@@ -139,6 +139,14 @@ impl Wire for u32 {
         Some(i.r.u32())
     }
 }
+impl Wire for u16 {
+    fn put(&self, o: &mut Out) {
+        o.w.u32(u32::from(*self));
+    }
+    fn get(i: &mut In<'_>) -> Option<Self> {
+        u16::try_from(i.r.u32()).ok()
+    }
+}
 impl Wire for i32 {
     fn put(&self, o: &mut Out) {
         o.w.u32(self.cast_unsigned());
@@ -575,9 +583,15 @@ wire_struct!(Import {
 wire_struct!(super::DescriptorKey { kind });
 wire_struct!(super::Count {
     to,
+    width,
     retain,
-    known,
-    fresh
+    of
+});
+wire_enum!(super::Of {
+    0 => Address,
+    1 => Known,
+    2 => Fresh,
+    3 => Value,
 });
 wire_struct!(super::Site {
     at,
