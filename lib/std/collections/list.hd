@@ -40,7 +40,7 @@ use std.collections.sort.{DriftOrder, drift_sort, sort_storage, sort_storage_by}
 use std.format.DebugWriter
 use std.ops.FnMut
 use std.hash.Hasher
-use std.iter.{DoubleEndedIterator, Enumerate, ExactSizeIterator, Rev}
+use std.iter.Enumerate
 use std.collections.set.Set
 use std.collections.span.{Span, SpanMut, list_span, list_span_mut}
 use std.num.{Num, Unsigned}
@@ -1906,11 +1906,6 @@ impl[T, I < Iterable[T], 'a] ExactSizeIterator[T] for ListSplice[T, I, 'a]:
     fn len(&self) -> usize:
         self.drain.len()
 
-impl[T, I < Iterable[T], 'a] ListSplice[T, I, 'a]:
-    ## Reverses the removed sequence without changing the replacement order.
-    pub fn rev(self) -> Rev[Self, T]:
-        DoubleEndedIterator::[T]::rev(self)
-
 # The drain's unread range is dropped first. The replacement fills the
 # removed range's room; what is left is gathered, and the tail moves once to
 # make room for it. The drain's own drop then closes the gap. Cost:
@@ -1987,10 +1982,6 @@ impl[T, 'a] ChunksExact[T, 'a]:
     ## Returns the leftover elements that did not fill a whole chunk.
     pub fn remainder(&self) -> Span[T, 'a]:
         self.items.slice(self.tail..self.items.len())
-
-    ## Reverses only the full chunks, preserving their internal element order.
-    pub fn rev(self) -> Rev[Self, Span[T, 'a]]:
-        DoubleEndedIterator::[_]::rev(self)
 
 ## A cursor that borrows a [`List`] and yields its elements by reference.
 pub struct ListIter[T, 'a]:
@@ -2210,11 +2201,6 @@ impl[T, 'a] ExactSizeIterator[(&'a T)] for ListIter[T, 'a]:
     fn len(&self) -> usize:
         self.remaining
 
-impl[T, 'a] ListIter[T, 'a]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, (&'a T)]:
-        DoubleEndedIterator::[_]::rev(self)
-
 impl[T, 'a] DoubleEndedIterator[T] for ListDrain[T, 'a]:
     fn next_back(&mut self) -> T?:
         if self.at >= self.end:
@@ -2229,11 +2215,6 @@ impl[T, 'a] ExactSizeIterator[T] for ListDrain[T, 'a]:
     fn len(&self) -> usize:
         self.end - self.at
 
-impl[T, 'a] ListDrain[T, 'a]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        DoubleEndedIterator::[T]::rev(self)
-
 impl[T] DoubleEndedIterator[T] for ListIntoIter[T]:
     fn next_back(&mut self) -> T?:
         if self.at >= self.end:
@@ -2244,11 +2225,6 @@ impl[T] DoubleEndedIterator[T] for ListIntoIter[T]:
 impl[T] ExactSizeIterator[T] for ListIntoIter[T]:
     fn len(&self) -> usize:
         self.end - self.at
-
-impl[T] ListIntoIter[T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        DoubleEndedIterator::[T]::rev(self)
 
 # A `Send` crossing makes each element or slot in use unique
 # (fn.crossing.mode.unique): the buffer is raw memory, which the type's

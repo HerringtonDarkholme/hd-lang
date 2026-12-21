@@ -1,5 +1,5 @@
 # test: standard noncopy adapter rev methods need no DoubleEndedIterator import
-# Spec std/iter Double Ended Cursors: std-iter.double-ended.concrete-rev.
+# Spec std/iter Double Ended Cursors: std-iter.double-ended.rev.
 
 fn owned(values: List[i32]) -> List[i32]:
     values
@@ -7,7 +7,7 @@ fn owned(values: List[i32]) -> List[i32]:
 tests:
     use std.testing.assert_equal
 
-    it("conditional inherent rev methods accept noncopy produced cursors"):
+    it("conditional rev methods accept noncopy produced cursors"):
         left := Iterable::[i32]::into_iter(owned([+1, 2]))
         chained := left.chain(owned([+3, 4])).rev().collect::[List[i32]]()
         assert_equal(chained, [+4, 3, 2, 1])

@@ -2327,10 +2327,6 @@ impl[T] dyn DoubleEndedIterator[T]:
     pub fn by_ref(*mut self) -> DynDoubleEndedIterator[T]:
         DynDoubleEndedIterator { source: self }
 
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(*mut self) -> Rev[DynDoubleEndedIterator[T], T]:
-        Rev { source: DynDoubleEndedIterator { source: self } }
-
 impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U] DoubleEndedIterator[U] for MapIter[
     I,
     T,
@@ -2501,94 +2497,6 @@ impl[
                 self.part = .None
             return front_item
 
-impl[I] ByRef[I]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev[T](self) -> Rev[Self, T] where I < DoubleEndedIterator[T]:
-        Rev { source: self }
-
-impl[I < DoubleEndedIterator[T], T] Rev[I, T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        Rev { source: self }
-
-impl[T] DynDoubleEndedIterator[T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        Rev { source: self }
-
-impl[I < DoubleEndedIterator[R], R < CopyItem[U], U < Copy] Copied[I, R, U]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, U]:
-        Rev { source: self }
-
-impl[I < DoubleEndedIterator[R], R < CloneItem[U], U < Clone] Cloned[I, R, U]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, U]:
-        Rev { source: self }
-
-impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U] MapIter[I, T, U, F]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, U]:
-        Rev { source: self }
-
-impl[I < DoubleEndedIterator[T], T, F < FnMut(&T) -> bool] Filter[I, T, F]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        Rev { source: self }
-
-impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U?] FilterMap[I, T, U, F]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, U]:
-        Rev { source: self }
-
-impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Take[I, T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        Rev { source: self }
-
-impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Skip[I, T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        Rev { source: self }
-
-impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Enumerate[I, T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, (usize, T)]:
-        Rev { source: self }
-
-impl[
-    I < DoubleEndedIterator[T],
-    T,
-    J < Iterable[T, IntoIter = R],
-    R < DoubleEndedIterator[T],
-] Chain[I, T, J]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        Rev { source: self }
-
-impl[
-    I < DoubleEndedIterator[T] & ExactSizeIterator[T],
-    T,
-    U,
-    J < Iterable[U, IntoIter = R],
-    R < DoubleEndedIterator[U] & ExactSizeIterator[U],
-] Zip[I, T, U, J]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, (T, U)]:
-        Rev { source: self }
-
-impl[
-    I < DoubleEndedIterator[T],
-    T,
-    U,
-    J < Iterable[U, IntoIter = R],
-    R < DoubleEndedIterator[U],
-    F < FnMut(T) -> J,
-] FlatMap[I, T, U, J, F]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, U]:
-        Rev { source: self }
-
 ## A cursor yielding an optional's payload once, if present.
 pub struct OptionIter[T]:
     value: T?
@@ -2629,11 +2537,6 @@ impl[T] DoubleEndedIterator[T] for OptionIter[T]:
 impl[T] ExactSizeIterator[T] for OptionIter[T]:
     fn len(&self) -> usize:
         if self.value.is_some(): 1 else: 0
-
-impl[T] OptionIter[T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        DoubleEndedIterator::[T]::rev(self)
 
 # Rust's String::from_iter<char>: encode scalars into one growing UTF-8 buffer.
 impl FromIterator[char] for string:

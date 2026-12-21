@@ -275,12 +275,6 @@ Yields the start, then every `step`th integer up to the end.
 Panics when `step` is zero.
 
 
-`impl[T < Integer] RangeIter[T]`
-
-<h3 id="RangeIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="RangeFromIter"></a>
 ## `RangeFromIter`
 

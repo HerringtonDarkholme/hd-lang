@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `DoubleEndedIterator` and `ExactSizeIterator` now come from the prelude.
+  Rename a local declaration that uses either name, or import it under an
+  alias. Existing imports of the same std traits still work. Use
+  `cursor.rev()` to call the trait method on a double-ended cursor.
+
 - The tools package now runs isolated metrics with one task. Replace
   `hd run metrics-allocations -- ROOT ...` with
   `hd run metrics-native -- allocations ROOT ...` and likewise for each

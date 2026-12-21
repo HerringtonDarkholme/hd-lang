@@ -306,12 +306,6 @@ pub struct Chars:
 
 The cursor of a string's [`string.chars`]: its characters in order.
 
-`impl Chars`
-
-<h3 id="Chars.rev"><code>pub fn rev(self) -&gt; Rev[Self, char]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="CharIndices"></a>
 ## `CharIndices`
 
@@ -322,12 +316,6 @@ pub struct CharIndices:
 
 The cursor of a string's [`string.char_indices`]: `(byte offset, character)` pairs in order.
 
-`impl CharIndices`
-
-<h3 id="CharIndices.rev"><code>pub fn rev(self) -&gt; Rev[Self, (usize, char)]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="Bytes"></a>
 ## `Bytes`
 
@@ -337,12 +325,6 @@ pub struct Bytes:
 ```
 
 The cursor of a string's [`string.bytes`]: its bytes in order.
-
-`impl Bytes`
-
-<h3 id="Bytes.rev"><code>pub fn rev(self) -&gt; Rev[Self, u8]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="SplitInclusive"></a>
 ## `SplitInclusive`

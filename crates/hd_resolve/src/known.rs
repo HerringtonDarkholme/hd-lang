@@ -892,7 +892,15 @@ pub const PRELUDE: &[(&str, &[&str])] = &[
     (FORMAT_MODULE, &["Display", "Debug", "debug", "dbg"]),
     ("std.cmp", &["Eq", "PartialOrd", "Ord", "Ordering"]),
     ("std.hash", &["Hash"]),
-    ("std.iter", &["Iterator", "Iterable"]),
+    (
+        "std.iter",
+        &[
+            "Iterator",
+            "Iterable",
+            "DoubleEndedIterator",
+            "ExactSizeIterator",
+        ],
+    ),
     ("std.console", &["Console", "ConsoleError", "println"]),
     (TASK_MODULE, &["Suspend"]),
     ("std.ops", &["Copy", "Clone"]),

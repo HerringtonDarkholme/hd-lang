@@ -25,7 +25,6 @@ use std.format.DebugWriter
 use std.meta.inline
 use std.rt
 use std.mem.replace
-use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 use std.iter.FromIterator
 use std.ops.{FnMut, Range}
 use std.rt.{panic_with}
@@ -543,11 +542,6 @@ impl[T] ExactSizeIterator[T] for DequeDrain[T]:
     fn len(&self) -> usize:
         self.items.count
 
-impl[T] DequeDrain[T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        DoubleEndedIterator::[T]::rev(self)
-
 # Front to back; the cursor owns the deque it consumes
 # (r-std-collections.deque.iter, r-std-collections.deque.iter.consume).
 impl[T] Iterable[T] for Deque[T]:
@@ -590,11 +584,6 @@ impl[T, 'a] DoubleEndedIterator[&'a T] for DequeBorrowIter[T, 'a]:
 impl[T, 'a] ExactSizeIterator[&'a T] for DequeBorrowIter[T, 'a]:
     fn len(&self) -> usize:
         self.end - self.at
-
-impl[T, 'a] DequeBorrowIter[T, 'a]:
-    ## Reverses the remaining borrowed elements without buffering them.
-    pub fn rev(self) -> Rev[Self, &'a T]:
-        DoubleEndedIterator::[_]::rev(self)
 
 impl[T, 'a] Iterable[&'a T] for &'a Deque[T]:
     type IntoIter = DequeBorrowIter[T, 'a]
@@ -652,8 +641,3 @@ impl[T] DoubleEndedIterator[T] for DequeIter[T]:
 impl[T] ExactSizeIterator[T] for DequeIter[T]:
     fn len(&self) -> usize:
         self.deque.count
-
-impl[T] DequeIter[T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        DoubleEndedIterator::[T]::rev(self)

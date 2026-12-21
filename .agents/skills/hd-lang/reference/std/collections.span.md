@@ -181,12 +181,6 @@ pub struct SpanIter[T, 'a]:
 
 The cursor of a span's [`Span.iter`]: the span's elements in order, each borrowed from its list.
 
-`impl[T, 'a] SpanIter[T, 'a]`
-
-<h3 id="SpanIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, (&amp;'a T)]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="list_span"></a>
 ## `list_span`
 
