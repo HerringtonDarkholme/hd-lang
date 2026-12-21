@@ -1,4 +1,4 @@
-use std.meta.{inline}
+use std.meta.{inline, annotate}
 
 ## Why a read failed.
 @error
@@ -29,3 +29,9 @@ pub fn route(path: string) -> Route:
 @route("/")
 pub fn home() -> string:
     "home"
+
+## A function's label in the menu.
+@annotate::[F](.Fn)
+pub struct Label[F]:
+    ## The text shown.
+    pub text: string

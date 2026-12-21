@@ -6,6 +6,7 @@
 use hd_base::{FileId, HashMap, TokenIdx};
 use hd_resolve::MarkKind;
 use hd_syntax::{Decl, NodeRef, Parse, SyntaxKind, TokenBuf, TokenKind, doc_text};
+use std::fmt::Write as _;
 use std::ops::Range;
 
 /// One heading of a module page: an item (level 2) or a member (level 3).
@@ -26,6 +27,9 @@ pub(crate) struct Section {
     /// Its other interface annotations as written, one per line
     /// (`Src::annotations`).
     pub annotations: Vec<Signature>,
+    /// A fact type's `@annotate` line, which the page shows as its own
+    /// section rather than above the declaration (`cli.doc.annotations.fact`).
+    pub fact: Option<Signature>,
 }
 
 /// A lifecycle mark as written (`annot.lifecycle.targets`): its kind
@@ -72,10 +76,10 @@ pub(crate) fn lifecycle_marks(text: &str, parse: &Parse, node: NodeRef<'_>) -> V
 /// Decorators a page leaves out of the annotation lines (owner,
 /// 2026-12-21). Build directives change no caller's code. A derive shows as
 /// its implementations, each marked derived, and the lifecycle marks as
-/// labels and notices. Every other line is part of the interface and shows
-/// as written: an attached fact that `facts_of` reads, linked to its
-/// declaration, a fact type's `@annotate` targets, and `@error`, `@from`,
-/// `@must_use`, `@host`.
+/// labels and notices. A fact type's `@annotate` line has a section of its
+/// own (`Section::fact`). Every other line is part of the interface and
+/// shows as written: an attached fact that `facts_of` reads, linked to its
+/// declaration, and `@error`, `@from`, `@must_use`, `@host`.
 const OMITTED: &[&str] = &[
     "derive",
     "inline",
@@ -196,10 +200,12 @@ impl Src<'_> {
     fn marks(&self, node: NodeRef<'_>) -> Vec<Lifecycle> {
         lifecycle_marks(self.text, self.parse, node)
     }
-    /// The node's decorator lines that a reader relies on, as written,
-    /// each with its named types. A decorator is named by the last segment
-    /// of its path, as `@std.meta.inline` is `inline`.
-    fn annotations(&self, node: NodeRef<'_>) -> Vec<Signature> {
+    /// The node's decorators, each with the last segment of its path, as
+    /// `@std.meta.inline` is `inline`.
+    fn decorators<'n>(
+        &'n self,
+        node: NodeRef<'n>,
+    ) -> impl Iterator<Item = (Option<&'n str>, NodeRef<'n>)> + 'n {
         let src = hd_resolve::Src {
             parse: self.parse,
             text: self.text,
@@ -207,29 +213,42 @@ impl Src<'_> {
         };
         node.children()
             .filter(|d| d.kind() == SyntaxKind::Decorator)
-            .filter(|d| {
-                let name = hd_resolve::facts::callee_of(d.children().next().unwrap_or(*d))
+            .map(move |d| {
+                let name = hd_resolve::facts::callee_of(d.children().next().unwrap_or(d))
                     .map(|c| hd_resolve::facts::name_path(&src, c))
                     .and_then(|path| path.last().copied());
-                !name.is_some_and(|n| OMITTED.contains(&n))
+                (name, d)
             })
-            .map(|d| {
-                let lo = self.start(d.first_token());
-                let mut line = self.slice(lo, self.end(d.last_token()));
-                // The fact's own name links to its declaration, as a type
-                // in a signature does; a compiler-known name has no page.
-                let callee = d.children().next().and_then(hd_resolve::facts::callee_of);
-                if let Some(c) = callee
-                    && !line.text.contains('\n')
-                {
-                    let name = self.start(c.first_token()) - lo..self.end(c.last_token()) - lo;
-                    if line.types.first().is_none_or(|t| t.start >= name.end) {
-                        line.types.insert(0, name);
-                    }
-                }
-                line
-            })
+    }
+    /// The node's decorator lines that a reader relies on, as written,
+    /// each with its named types.
+    fn annotations(&self, node: NodeRef<'_>) -> Vec<Signature> {
+        self.decorators(node)
+            .filter(|(name, _)| !name.is_some_and(|n| OMITTED.contains(&n) || n == "annotate"))
+            .map(|(_, d)| self.decorator_line(d))
             .collect()
+    }
+    /// A fact type's `@annotate` line.
+    fn fact(&self, node: NodeRef<'_>) -> Option<Signature> {
+        self.decorators(node)
+            .find(|(name, _)| *name == Some("annotate"))
+            .map(|(_, d)| self.decorator_line(d))
+    }
+    fn decorator_line(&self, d: NodeRef<'_>) -> Signature {
+        let lo = self.start(d.first_token());
+        let mut line = self.slice(lo, self.end(d.last_token()));
+        // The fact's own name links to its declaration, as a type
+        // in a signature does; a compiler-known name has no page.
+        let callee = d.children().next().and_then(hd_resolve::facts::callee_of);
+        if let Some(c) = callee
+            && !line.text.contains('\n')
+        {
+            let name = self.start(c.first_token()) - lo..self.end(c.last_token()) - lo;
+            if line.types.first().is_none_or(|t| t.start >= name.end) {
+                line.types.insert(0, name);
+            }
+        }
+        line
     }
     fn start(&self, t: TokenIdx) -> usize {
         self.toks.start[t.idx()] as usize
@@ -414,6 +433,7 @@ fn collect(
                         method: false,
                         marks: Vec::new(),
                         annotations: Vec::new(),
+                        fact: None,
                     },
                     type_name: Some(owner),
                     members: Vec::new(),
@@ -509,6 +529,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
                 method: m.kind() == SyntaxKind::FnDecl,
                 marks,
                 annotations,
+                fact: None,
             });
         } else {
             sig.inline.push((start..sig.text.len(), member));
@@ -545,6 +566,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             method: false,
             marks: s.marks(node),
             annotations: s.annotations(node),
+            fact: s.fact(node),
         },
         type_name: is_type.then_some(name),
         members: member_sections,
@@ -579,6 +601,7 @@ fn inherent_methods(
                 block: None,
                 marks: s.marks(m),
                 annotations: s.annotations(m),
+                fact: None,
             })
         })
         .collect();
@@ -744,4 +767,124 @@ pub(super) fn written(text: &str, parse: &Parse, module: &str) -> Vec<(String, S
         ));
     }
     result
+}
+
+/// What a fact type's `@annotate` line says, as Markdown: the kinds of
+/// target its values attach to (`annot.target.limit`), and how a target's
+/// type is checked: an inferred parameter (`annot.typed-fact.pattern.trivial`),
+/// a pattern (`annot.typed-fact.pattern`), a concrete type
+/// (`annot.typed-fact.pattern.concrete`), or not at all
+/// (`annot.typed-fact.untyped.reference-values`). `decl` is the fact type's
+/// declaration, for its type parameters.
+pub(crate) fn fact_note(fact: &Signature, decl: &Signature) -> String {
+    let text = fact.text.trim();
+    let rest = text.split_once("annotate").map_or("", |(_, r)| r);
+    let (pattern, rest) = match rest.strip_prefix("::[") {
+        Some(inner) => {
+            let close = closing(inner);
+            (Some(inner[..close].trim()), &inner[close + 1..])
+        }
+        None => (None, rest),
+    };
+    let kinds: Vec<&str> = rest
+        .trim()
+        .strip_prefix('(')
+        .and_then(|r| r.strip_suffix(')'))
+        .unwrap_or("")
+        .split(',')
+        .map(|k| k.trim().trim_start_matches('.'))
+        .filter(|k| !k.is_empty())
+        .map(|k| match k {
+            "Fn" => "functions",
+            "Data" => "structs",
+            "Enum" => "enums",
+            "Newtype" => "newtypes",
+            "Field" => "fields",
+            "Variant" => "variants",
+            "Param" => "parameters",
+            "Trait" => "traits",
+            "Impl" => "`impl` blocks",
+            "Method" => "methods",
+            other => other,
+        })
+        .collect();
+    let targets = match kinds.as_slice() {
+        [] => "any target".to_owned(),
+        [one] => (*one).to_owned(),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+    };
+    let mut out = format!(
+        "A value of this type is a fact: it annotates {targets}, written as a decorator on the target."
+    );
+    let params = type_params(&decl.text);
+    match pattern {
+        None | Some("*dyn Any" | "&dyn Any") => {
+            out.push_str(" Its values are not checked against the target's type.");
+        }
+        Some(p) if params.contains(&p) => {
+            let _ = write!(out, " `{p}` is inferred as the target's type.");
+        }
+        Some(p) if params.iter().any(|q| mentions(p, q)) => {
+            let _ = write!(
+                out,
+                " A target's type must match `{p}`, which infers the parameters it names."
+            );
+        }
+        Some(p) => {
+            let _ = write!(out, " A target's type must be `{p}`.");
+        }
+    }
+    out
+}
+
+/// The index of the `]` that closes a `[` just before `text`.
+fn closing(text: &str) -> usize {
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices() {
+        match c {
+            '[' | '(' => depth += 1,
+            ']' | ')' if depth == 0 => return i,
+            ']' | ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+/// The type parameter names of a declaration's first bracket list, as `F`
+/// in `pub struct NumSuffix[F]` or `T` in `struct Box[T < Hash]`.
+fn type_params(decl: &str) -> Vec<&str> {
+    let Some(open) = decl.lines().next().and_then(|l| l.find('[')) else {
+        return Vec::new();
+    };
+    let inner = &decl[open + 1..];
+    let inner = &inner[..closing(inner)];
+    let mut out = Vec::new();
+    let (mut depth, mut start) = (0usize, 0);
+    for (i, c) in inner.char_indices().chain([(inner.len(), ',')]) {
+        match c {
+            '[' | '(' => depth += 1,
+            ']' | ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                let part = inner[start..i].trim().trim_start_matches('$').trim();
+                let name = part
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .next()
+                    .unwrap_or("");
+                if !name.is_empty() {
+                    out.push(name);
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Whether `pattern` names the identifier `name`.
+fn mentions(pattern: &str, name: &str) -> bool {
+    pattern
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(|word| word == name)
 }

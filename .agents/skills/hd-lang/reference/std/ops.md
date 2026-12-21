@@ -42,17 +42,129 @@ assert_equal((-sum).y, -6)
 ## `NumSuffix`
 
 ```hd
-@annotate::[F](.Fn)
 pub struct NumSuffix[F]
 ```
+
+The marker of a suffix function, written `@num_suffix`: with it, the
+literal `12px` is the call `px(12)`.
+
+A suffix lets a number carry its unit, so `12px` is a `Pixels` and
+`250ms` a `Duration`, with no new syntax. `std.time`'s `ms`, `s`,
+`minutes` and `h` are suffix functions.
+
+### The suffix function
+
+- It takes one number and may return any type.
+- It never suspends, because a literal has no place for a `!`.
+- It may need a requirement row. Each of its literals then needs that
+  row where it is written.
+
+### The literal
+
+- A literal is exactly the call, checked and evaluated where it is
+  written. It infers type arguments and reports argument errors as any
+  call does.
+- A `use` of the suffix function alone makes its literals valid.
+  Neither the marker nor this type needs an import.
+- A minus sign is not part of the literal: `-5px` is `-(5px)`, which
+  needs `Neg` on the result.
+
+### Examples
+
+```hd
+use std.ops.{num_suffix}
+
+struct Pixels:
+    count: i32
+
+@num_suffix
+fn px(count: i32) -> Pixels:
+    Pixels { count: count }
+
+width := 12px
+assert_equal(width.count, 12)
+```
+
+**Fact type.**
+
+```hd
+@annotate::[F](.Fn)
+```
+
+A value of this type is a fact: it annotates functions, written as a decorator on the target. `F` is inferred as the target's type.
 
 <a id="StrPrefix"></a>
 ## `StrPrefix`
 
 ```hd
-@annotate::[F](.Fn)
 pub struct StrPrefix[F]
 ```
+
+The marker of a prefix function, written `@str_prefix`: with it, the
+string `sql"... $id"` is the call `sql(t)`, where `t` is a [`Template`]
+of its text and values.
+
+The prefix function receives the literal's text pieces and its
+interpolated values apart, and nothing joins them first. So it decides
+what each value becomes: a query parameter, an escaped shell word, a
+markup-safe string. `std.text`'s `r` is the standard prefix for raw
+text.
+
+### The literal
+
+- The pieces are the text as written, with every backslash kept.
+- The values are evaluated from left to right before the call.
+
+### The prefix function
+
+As with [`NumSuffix`], it:
+
+- never suspends;
+- may need a requirement row;
+- is enough to `use` alone.
+
+### Examples
+
+```hd
+use std.ops.{Template, str_prefix}
+
+struct Query:
+    text: List[string]
+    params: List[i64]
+
+@str_prefix
+fn sql(t: Template[i64]) -> Query:
+    Query { text: t.raw_parts, params: t.values }
+
+let id: i64 = 7
+query := sql"select * from users where id = $id"
+assert_equal(query.text, ["select * from users where id = ", ""])
+assert_equal(query.params, [7])
+```
+
+A prefix that transforms each value as it joins the pieces:
+
+```hd
+use std.ops.{Template, str_prefix}
+
+@str_prefix
+fn shout(t: Template[string]) -> string:
+    let mut out = t.raw_parts[0]
+    for i in 0..t.values.len():
+        out = out + t.values[i].upper() + t.raw_parts[i + 1]
+    out
+
+name := "ada"
+assert_equal(shout"hi $name!", "hi ADA!")
+```
+
+**Fact type.**
+
+```hd
+@annotate::[F](.Fn)
+```
+
+A value of this type is a fact: it annotates functions, written as a decorator on the target. `F` is inferred as the target's type.
 
 <a id="Template"></a>
 ## `Template`
@@ -315,9 +427,18 @@ The lazy cursor of [`RangeFrom.step_by`], retaining unbounded overflow rules.
 ## `DefaultVariant`
 
 ```hd
-@annotate(.Variant)
 pub struct DefaultVariant
 ```
+
+The `@default` variant marker's fact type: `@default` on a variant attaches `default()`.
+
+**Fact type.**
+
+```hd
+@annotate(.Variant)
+```
+
+A value of this type is a fact: it annotates variants, written as a decorator on the target. Its values are not checked against the target's type.
 
 <a id="Add"></a>
 ## `Add`

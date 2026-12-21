@@ -2455,6 +2455,8 @@ fn a_doubled_tuple_of_strings_lays_out_in_linear_steps() {
         );
         steps
     };
+    // A warm-up build, so std's one-time checks are not counted.
+    steps(19);
     // One step per level, and a few for the bindings' other types.
     for levels in [20, 60, 200] {
         let n = usize::try_from(steps(levels)).expect("steps");
