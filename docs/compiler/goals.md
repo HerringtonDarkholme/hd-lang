@@ -84,7 +84,8 @@ better outcome.
 
 ## Goal Metrics
 
-Each metric is an hd task, `tools/tasks/metrics-*.hd`
+The controller runs each isolated metric group in its own process with
+`tools/tasks/metrics-native.hd`
 ([bench/metrics/README.md](../../bench/metrics/README.md)). The owner's
 rules: every metric is checked by a script, with no AI and no agent run;
 a script only measures and reports, never writes to the repository or the

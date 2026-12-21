@@ -28,10 +28,10 @@ fn native!(
     tasks: &Tasks,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console + Sys:
     match definition.task:
-        .Some("metrics-dead-code") => .Ok(metrics_dead_code.run!(root, hd, builder))
-        .Some("metrics-answer-size") => metrics_answer_size.run!(root, hd, cache, keep)
-        .Some("metrics-conformance") => metrics_conformance.run!(root, suite, keep)
-        .Some("metrics-errors") =>
+        .Some("dead-code") => .Ok(metrics_dead_code.run!(root, hd, builder))
+        .Some("answer-size") => metrics_answer_size.run!(root, hd, cache, keep)
+        .Some("conformance") => metrics_conformance.run!(root, suite, keep)
+        .Some("errors") =>
             using! directory = temp_dir!("hd-metrics-${definition.name}-")
                 .map_err(fn(error): ToolError.Host("$error"))?
             if keep:
@@ -172,7 +172,7 @@ tests:
             assert(
                 write_text!(
                     Path("/repo/bench/metrics/pillars.json"),
-                    "{\"one\":{\"pillar\":1,\"summary\":\"first\",\"task\":\"metrics-new-task\"}}",
+                    "{\"one\":{\"pillar\":1,\"summary\":\"first\",\"task\":\"new-task\"}}",
                 )
                     .is_ok(),
             )
@@ -192,4 +192,5 @@ tests:
         calls := process.spawned()
         assert_equal(calls.len(), 1)
         assert_equal(calls[0].command.program, "/sdk/hd")
-        assert_equal(calls[0].command.args.slice(0, 2), ["run", "metrics-new-task"])
+        assert_equal(calls[0].command.args.slice(0, 2), ["run", "metrics-native"])
+        assert_equal(calls[0].command.args[8], "new-task")
