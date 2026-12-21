@@ -268,7 +268,6 @@ whatever the code under test requires.
 | `Args` | `box(ScriptedArgs::new(program, values))` from `std.cli` | |
 | `Env` | `box(ScriptedEnv::new({"HOME": "/h"}))` from `std.host` | |
 | `Http` | `ScriptedHttp::new()` from `std.http`, then `reply(url, result)` | `http.received()` ([http-api](../scenarios/http-api.md)) |
-| `Process` | `ScriptedProcess::new()` from `std.process`, then `reply(program, result)` | `process.received()` ([run-commands](../scenarios/run-commands.md)) |
 | `Signals` | `ScriptedSignals::new([.Interrupt])` from `std.host` | |
 
 Each `new` returns a shared object, ready to pass to `$.with`, except

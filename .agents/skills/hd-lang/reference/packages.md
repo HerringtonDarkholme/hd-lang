@@ -23,21 +23,6 @@ money/tests/money.hd
 Run commands from inside the package folder: `hd run`, `hd test`,
 `hd check --tests`, `hd fmt`.
 
-### From a template
-
-`-t` (or `--template`) starts the package from a template repository's
-files instead. The template is named and versioned like a dependency:
-
-```sh
-hd new orders -t acme/hd-starter          # its newest release
-hd new orders -t acme/hd-starter@2.4.0    # one release
-hd new web -t acme/templates/web          # a template in a subfolder
-```
-
-`hd new` copies the files, sets `name` in the copied `hd.toml` to the new
-folder's name, and runs no code from the template. It does not combine
-with `--app`, `--lib` or `--pages`.
-
 ## `hd.toml`
 
 ```toml
@@ -96,28 +81,6 @@ module = "main"         # src/main.hd
 name = "dev"
 module = "dev"          # src/dev.hd
 ```
-
-## Dependencies
-
-```sh
-hd add ../money             # a local package
-hd add acme/json            # the newest release of a GitHub repository
-hd add acme/json@2.1        # the newest 2.1 release
-hd add --dev acme/testkit   # for tests only
-hd update                   # move every dependency to its newest compatible release
-hd remove json
-hd fetch                    # download what the cache lacks
-```
-
-`hd add` writes `[dependencies]` and `hd.sum`, the recorded hashes; commit
-both. Code then imports by the key in the manifest:
-
-```text
-use dep.money.{of_cents, show}
-```
-
-A library publishes a version with a git tag, `v2.3.0`. The manifest does
-not state its own version.
 
 ## Workspaces
 

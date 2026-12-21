@@ -82,7 +82,6 @@ For a body or an edge case, read the std source
 | [`std.path_windows_internal`](path_windows_internal.md) | The Windows path prefix and component parser behind `std.path`. |
 | [`std.prelude`](prelude.md) | The prelude: the names every module has without a `use`. |
 | [`std.prelude.testing`](prelude.testing.md) | The prelude names of test code, such as `it`, `assert` and `assert_equal`. |
-| [`std.process`](process.md) | Start other programs and wait for them, and the exit status a program returns. |
 | [`std.random`](random.md) | Generate repeatable random numbers for simulations and tests or draw random bytes from the system. |
 | [`std.regex`](regex.md) | Search, capture, replace and split text with regular expressions. |
 | [`std.regex.unicode`](regex.unicode.md) | The Unicode property and case-folding tables behind `\p{...}` classes and `(?i)` matching in `std.regex`. |
