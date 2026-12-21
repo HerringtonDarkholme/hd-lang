@@ -2224,6 +2224,10 @@ pub struct Module {
     /// without collector hooks and never collect, so `std.rt.cycle` is not
     /// linked (§23.28).
     pub acyclic: bool,
+    /// Set once the link has made each count a call
+    /// ([`Module::lower_counts`]): a function defined after that is
+    /// lowered as it is defined.
+    counts_lowered: bool,
     /// The inits whose calls do nothing once [`crate::opt::constants`]
     /// took their constant stores: the entry helpers leave them out
     /// (#1423, #1719), such as `std.time`'s list of waiting clocks in a
@@ -2349,6 +2353,7 @@ impl Module {
             frame_spills: hd_base::HashMap::default(),
             stored: BTreeMap::default(),
             acyclic: Default::default(),
+            counts_lowered: false,
             quiet_inits: BTreeSet::default(),
             const_inits: BTreeMap::default(),
             const_folded: BTreeSet::default(),
@@ -2522,7 +2527,9 @@ impl Module {
     }
 
     pub fn define(&mut self, s: Sym, mut f: Func) {
-        f.lower_counts();
+        if self.counts_lowered {
+            f.lower_counts();
+        }
         let id = self.symbols.intern(s);
         assert!(
             Arc::ptr_eq(&self.symbols.0, &f.symbols.0),
@@ -3751,14 +3758,9 @@ impl Module {
                 self.null_release_work.1 += 1;
             }
             let nothing = matches!(ins, Ins::Op(Instruction::I32Const(0)))
-                && f.body.get(read + 1).is_some_and(|next| match next {
-                    Ins::Call(callee, _) => matches!(
-                        &*self.symbols.get(*callee),
-                        Sym::Helper(Helper::ReleaseRef | Helper::ReleaseKnown)
-                            | Sym::Shim(_, false, 1, false)
-                    ),
-                    _ => false,
-                });
+                && f.body.get(read + 1).is_some_and(
+                    |next| matches!(next, Ins::Count(c, _) if !c.retain && c.width == 1),
+                );
             if nothing {
                 read += 2;
                 #[cfg(feature = "testing")]
@@ -3884,6 +3886,17 @@ impl Module {
         }
     }
 
+    /// Makes each count of each function a call of its runtime function
+    /// ([`Func::lower_counts`]), and each function defined from here on.
+    fn lower_counts(&mut self) {
+        self.counts_lowered = true;
+        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
+            if let Some(f) = f {
+                f.lower_counts();
+            }
+        });
+    }
+
     /// The arity of each function, by symbol.
     fn arities(&self) -> crate::opt::Arity {
         let mut arity = vec![None; self.symbols.len()];
@@ -3986,6 +3999,7 @@ impl Module {
             }
             self.skip_quiet_inits();
         }
+        self.lower_counts();
         self.symbols.freeze();
         // The per-function work runs in segments between the
         // whole-program steps, and a release link reuses a function's
@@ -4298,6 +4312,7 @@ impl Module {
         if self.optimized() {
             self.optimize(session, folded, &arity, (store, &check))?;
         } else {
+            self.lower_counts();
             // An init the fold emptied is never called, in dev as in
             // release: a module that holds only constants costs a program
             // that imports it no call. The optimized pipeline skips them
