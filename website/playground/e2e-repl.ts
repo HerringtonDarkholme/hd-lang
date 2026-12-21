@@ -179,6 +179,23 @@ export async function replSteps(options: ReplE2e): Promise<void> {
     await page.context().close();
   });
 
+  await step("later inputs find methods on std.net bindings", async () => {
+    const { page, repl } = await openPlayground();
+    try {
+      await enter(repl, "use std.net.{ScriptedNet, ScriptedStream}");
+      await enter(repl, "s := ScriptedStream::new([])");
+      await enter(repl, "s.written().len()");
+      await shows(repl, "out", "0 : usize");
+      await enter(repl, "n := ScriptedNet::new()");
+      await enter(repl, 'n.add_connection("a:1", s)');
+      await enter(repl, "s.written().is_empty()");
+      await shows(repl, "out", "true : bool");
+      assert.equal(await repl.locator(".repl-error").count(), 0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   await step("Try in REPL runs a page's snippet in the docked panel", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const site = await context.newPage();
