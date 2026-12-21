@@ -7,6 +7,7 @@ Status: proposal, 2026-12-21; domain: standard library; not accepted. Addresses 
 Add `std.decimal.Decimal`, a 16-byte base-10 number with a 96-bit coefficient and scale 0 through 28, written in plain hd.
 Arithmetic is exact while the result fits, rounding is named, and JSON carries it as a string.
 It needs no syntax, rule or compiler intrinsic, and a program that does not import it pays nothing.
+Its one change to existing std is a defaulted `Deserializer.number_text`, so JSON numbers such as `12.5` read exactly.
 The checked package has [every signature](decimal/src/decimal.hd) and [money code using each one](decimal/src/examples.hd).
 
 ```text
@@ -20,7 +21,7 @@ fn due(unit_price: Decimal, quantity: i64, tax_rate: Decimal) -> Decimal:
 ## Open questions
 
 1. Fixed 128-bit storage rather than arbitrary precision? **Recommendation: yes**; `BigInt` and big decimals stay packages.
-2. JSON: write a string; read a string or a JSON integer; reject JSON fractions? **Recommendation: yes**.
+2. JSON: write a string; read a string or any JSON number, exactly, from the number's text? **Recommendation: yes**. This adds one defaulted `Deserializer.number_text` method to std, as Go's `json.Number` and serde_json's `arbitrary_precision` do.
 3. Should `round(2)` always give two digits, padding as well as rounding? **Recommendation: yes**, since `${x:.2}` does not apply to a user type.
 4. Should overflow panic in release builds too, where integer operators wrap? **Recommendation: yes**, as `std.time.Duration` constructors and C# `decimal` do.
 5. Reuse the panic categories `integer-overflow` and `integer-division-by-zero`? **Recommendation: yes**, rather than add two.
@@ -96,7 +97,8 @@ It never rounds: a 29th fraction digit or a too-large coefficient is `OutOfRange
 `Display` writes plain decimal text with the stored scale, never an exponent.
 
 `Serialize` writes that text as a string.
-`Deserialize` reads a string or a JSON integer, and rejects `12.5`, which the JSON reader has only as `f64`.
+`Deserialize` reads a string or any JSON number. It parses the number's source text, so `12.5` and `79228162514264337593.54` arrive exact.
+The text comes from a new defaulted method on `Deserializer`, `fn number_text(&mut self, expected: string) -> Result[string, Self::Error]`. The JSON reader returns the lexeme it already scanned; other formats inherit a default that formats their integer or float.
 The impl declares `regular()`; without it a derived record holding it links the slow JSON walk (appendix A).
 
 ### Errors
@@ -126,7 +128,7 @@ Measured with `hd` 0.0.12, `hd build --release --format wasm`, on a scratch prot
 | adding `divide`, `/`, `%`, `>` | +7,356 bytes (+2,972 gzip) |
 | JSON record, against the same record with `i64` | +4,544 bytes (+2,088 gzip) |
 | code removed | none |
-| code added | one std module, about 500 lines and docs |
+| code added | one std module, about 500 lines and docs; one defaulted `Deserializer.number_text` method, which the JSON reader overrides with the scanned lexeme |
 | compile time | one more module, only when imported |
 | runtime | 16 bytes a value, no heap; each operation is bounded by 57 dropped digits |
 | parse and display | linear in the text; one string allocated by display |
@@ -168,9 +170,9 @@ The prototype ran the package's examples and the cases below.
 | `""`, `-`, `.5`, `5.`, `+.5`, ` 5`, `1_000`, `1,5`, `1e3` | errors with a byte position |
 | `007`, `-0` | `7`, `0` |
 | 29 fraction digits, even all zeros | `OutOfRange` |
-| JSON `12.5` | `WrongType`; an API that sends fractions cannot be read (question 2) |
+| JSON `12.5`, `1e-3`, `0.1000` | exact `12.5`, `0.001`, `0.1000`; `1e400` is `OutOfRange` |
 
-What broke: fixed-digit formatting, silent loss at the limits, fraction-number JSON, and the `regular()` size cost.
+What broke: fixed-digit formatting, silent loss at the limits, and the `regular()` size cost (#3334). Reading JSON fractions needed the number's text, which question 2 adds.
 
 ## Appendix B: Prior art
 
@@ -247,7 +249,7 @@ hd takes strings on the wire and explicit division scale, and rejects a global p
 | arbitrary precision | heap, unbounded time, and a copy that is not `Copy`; a package |
 | integer minor units | fine for one currency; no rates or mixed units |
 | `i128`-style coefficient | hd has no `i128`; 38 digits would need a larger value |
-| JSON numbers | serde has no raw number call, and binary64 readers round |
+| read JSON fractions through `float` | binary64 rounds `0.1`; reading the text is exact |
 | `round` that only reduces, plus `rescale` | two methods for one need |
 | a literal suffix | a suffix takes `i64` or `f64`, and `f64` is inexact |
 | an error enum for arithmetic | hd integers panic or return an option |
@@ -272,5 +274,5 @@ The API is stdlib tier: `spec/std/decimal.md`, rules `std-decimal.*`, with fixtu
 | 2. compare, hash, add, subtract | mixed scales, overflow, one rounding |
 | 3. multiply, round, all modes | ties and signs, a table per mode |
 | 4. Algorithm D: `/`, `divide`, `%` | against a slow reference on generated inputs, counted steps |
-| 5. serde, `Sum`, docs | JSON round trip, `--release` overflow |
+| 5. `Deserializer.number_text`, serde, `Sum`, docs | JSON fractions and exponents read exactly, round trip, `--release` overflow |
 | 6. size check | the four programs above, under 12 KiB |
