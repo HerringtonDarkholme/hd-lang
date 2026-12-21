@@ -1,0 +1,7 @@
+:help
+:doc answer()
+fn twice(x: i32) -> i32: x + x
+:doc twice(+3) # ignore this
+:doc missing
+:doc "answer"
+twice(+4)

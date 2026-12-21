@@ -29,6 +29,9 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- REPL `:help` lists the new `:doc EXPR` command. Update scripted
+  transcripts that compare the help text to include the new line.
+
 - `DoubleEndedIterator` and `ExactSizeIterator` now come from the prelude.
   Rename a local declaration that uses either name, or import it under an
   alias. Existing imports of the same std traits still work. Use

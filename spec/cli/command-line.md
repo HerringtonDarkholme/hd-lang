@@ -2150,6 +2150,7 @@ hd> count = count + 1                          # a `let` binding is assigned, no
 2. r[cli.repl.command.help] `:help` lists the commands.
 3. r[cli.repl.command.quit] `:quit`, `:q` and `:exit` end the session, as end of input at an empty prompt does.
 4. r[cli.repl.command.reload] `:reload` reads the package's files again and rebuilds the session by [`cli.repl.rebuild`](#r-cli.repl.rebuild).
+5. r[cli.repl.command.doc] `:doc EXPR` prints the hover for the last identifier in EXPR (`cli.lsp.hover`). If there is no identifier or its hover is `null`, it prints `no documentation for EXPR` with EXPR as typed. The command neither runs EXPR nor adds it to the session.
 
 ### Rebuilding A Session
 

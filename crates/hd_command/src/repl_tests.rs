@@ -1353,7 +1353,7 @@ fn the_word_before_the_cursor_completes_outside_strings_and_comments() {
     assert_eq!(seen[9].1, both);
     assert_eq!(seen[10].1, both);
     assert_eq!(seen[11].1, [":reload"]);
-    assert_eq!(seen[12].1, [":help", ":quit", ":reload"]);
+    assert_eq!(seen[12].1, [":doc", ":help", ":quit", ":reload"]);
     assert_eq!(seen[13], (2, vec![":help".to_owned()]));
     assert!(seen[14].1.is_empty());
 }
@@ -1473,13 +1473,7 @@ fn long_session(mix: bool) {
                     "input {index}"
                 );
                 repl.metadata.add(added.expect("completed input metadata"));
-                repl.inputs.insert(
-                    repl.next,
-                    super::Kept {
-                        text: text.clone(),
-                        joined: true,
-                    },
-                );
+                repl.inputs.insert(repl.next, text.clone());
                 build_sum += build;
                 run_sum += run;
                 if (index + 1) % STEP == 0 {

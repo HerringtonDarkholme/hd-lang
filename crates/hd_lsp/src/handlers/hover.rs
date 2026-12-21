@@ -14,6 +14,23 @@ use crate::text::{Encoding, Lines};
 #[must_use]
 pub fn hover(found: &Found, text: &str, encoding: Encoding) -> Hover {
     let r = &found.reference;
+    let lines = Lines::new(text);
+    Hover {
+        contents: HoverContents::Markup(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: markdown(found),
+        }),
+        range: Some(ls_types::Range {
+            start: lines.at(r.span.0 as usize, encoding),
+            end: lines.at(r.span.1 as usize, encoding),
+        }),
+    }
+}
+
+/// The same signature and documentation for editor hover and REPL `:doc`.
+#[must_use]
+pub fn markdown(found: &Found) -> String {
+    let r = &found.reference;
     // A local's binding is a pattern, which `hd doc` does not show.
     let entry = r
         .declaration
@@ -42,17 +59,7 @@ pub fn hover(found: &Found, text: &str, encoding: Encoding) -> Hover {
             value.push_str(notices.trim_end());
         }
     }
-    let lines = Lines::new(text);
-    Hover {
-        contents: HoverContents::Markup(MarkupContent {
-            kind: MarkupKind::Markdown,
-            value,
-        }),
-        range: Some(ls_types::Range {
-            start: lines.at(r.span.0 as usize, encoding),
-            end: lines.at(r.span.1 as usize, encoding),
-        }),
-    }
+    value
 }
 
 /// What a hover shows for a declaration's `hd doc` entry, as Markdown:

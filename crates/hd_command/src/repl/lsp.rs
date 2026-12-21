@@ -31,7 +31,7 @@ const KEYWORDS: &[&str] = &[
     "true", "type", "use", "while",
 ];
 
-const COMMANDS: &[&str] = &[":help", ":quit", ":reload"];
+const COMMANDS: &[&str] = &[":doc", ":help", ":quit", ":reload"];
 
 /// What the analysis keeps of a session.
 struct State {
