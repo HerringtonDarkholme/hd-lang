@@ -1,19 +1,28 @@
 # Module `std.collections.map`
 
-A table that finds a value by its key.
+Look up values by key, count occurrences and group items.
 
-`Map[K, V]` stores one value per key. Use it for lookups by name or id,
-counting how often things occur, and grouping. Keys must be comparable and
-hashable, as strings, numbers and `char` are. A map keeps its entries in the
-order they were first added, so looping and `keys()` are predictable. If you
-only need to know whether a key is present, use a `Set`; if order by
-position matters, use a `List`. Write an empty map as `{}` with a type, and
-set entries with `m[key] = value`. Reading with `m[&key]` panics when the
-key is missing; use [`Map.get`] to get an `Option`.
+## Choosing a collection
 
-Most code needs [`Map.insert`], [`Map.get`] and [`Map.contains_key`]. Use
-[`Map.get_or_insert`] to build a value in place, and [`Map.most_common`] to
-rank counts.
+A `Map[K, V]` stores one value per key. Use it for lookups by name or ID.
+Keys must be comparable and hashable, as strings, numbers and `char` are.
+
+A loop and `keys()` visit entries in the order you first added them.
+Use a `Set` if you only need membership tests or a `List` for positions.
+
+## Working with entries
+
+Start with `{}` and a map type.
+
+| Goal | Use |
+|---|---|
+| Set an entry | `m[key] = value` or [`Map.insert`] |
+| Check whether a key exists | [`Map.contains_key`] |
+| Read a value that may be missing | [`Map.get`] for an `Option` |
+| Build a value in place | [`Map.get_or_insert`] |
+| Rank counts | [`Map.most_common`] |
+
+Reading with `m[&key]` panics if the key is missing.
 
 ## Examples
 
