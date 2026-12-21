@@ -1,34 +1,20 @@
-//! Node as an `hd_run::Engine` (`f1c55020:future-work/compiler/build-order.md` §22: until wasmtime is an
-//! approved dependency, `hd run` and `hd test` run on V8 through Node).
+//! Node execution for hd run and hd test.
 //! The JS host (`host/*.ts`) is embedded as plain JavaScript, stripped of
 //! its types at build time (`build.rs`), so the binary is relocatable and
 //! no run pays Node's type stripping.
 
+use hd_host_abi::schema::Interface;
+use hd_run::{Grants, HostSetup, Limit, LoadError, RunEnd};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
-use std::task::Poll;
-
-use hd_cache::CacheStore;
-use hd_host_abi::schema::Interface;
-use hd_run::{Engine, Grants, HostSetup, Instance, Limit, LoadError, Outcome, StartError};
 
 use crate::report::quote;
 
 include!(concat!(env!("OUT_DIR"), "/host.rs"));
-
-/// Node as the engine. `trace` receives the Wasm frames of a trap the run
-/// ended in, innermost first, which the caller symbolizes
-/// (`flow.panic.report`).
-#[derive(Default)]
-pub struct NodeEngine {
-    pub trace: Arc<Mutex<Vec<(u32, u32)>>>,
-    pub host_providers: Vec<HostProvider>,
-}
 
 /// A provider selected from the declaring package after root manifest consent.
 #[derive(Clone)]
@@ -341,90 +327,46 @@ pub(crate) fn select(
     }
 }
 
-pub struct NodeModule {
-    wasm: Vec<u8>,
-}
-
-struct NodeInstance {
-    wasm: Vec<u8>,
-    host_providers: Vec<HostProvider>,
-    /// The program's arguments, after the module's path and its
-    /// configuration on Node's command line.
-    args: Vec<String>,
-    /// What its `Args.program` returns.
-    program: String,
-    /// Its capability grant, which the host's providers check
-    /// (`cli.host.default-profile.granted`).
-    grants: Grants,
-    /// Its `--time-limit` in milliseconds (`cli.limit.time`), which the
-    /// host enforces.
-    wall_ms: Option<u64>,
-    done: Option<Outcome>,
-    trace: Arc<Mutex<Vec<(u32, u32)>>>,
-}
-
-impl Engine for NodeEngine {
-    type Module = NodeModule;
-    fn load(&self, wasm: &[u8], _cache: &dyn CacheStore) -> Result<NodeModule, LoadError> {
-        if wasm.get(..4) != Some(b"\0asm") {
-            return Err(LoadError::NotHd("not a Wasm module".into()));
-        }
-        let artifacts =
-            hd_driver::host_artifacts(wasm).map_err(|e| LoadError::Engine(e.to_owned()))?;
-        // The root interfaces by namespace, once (`Contract::validate` keeps
-        // namespaces unique): each provider is one lookup, not a scan.
-        let roots: BTreeMap<&str, &Interface> = artifacts
-            .as_ref()
-            .into_iter()
-            .flat_map(|a| &a.contract.interfaces)
-            .filter(|i| !i.handle)
-            .map(|i| (i.module.as_str(), i))
-            .collect();
-        let mut registered = std::collections::BTreeSet::new();
-        for provider in &self.host_providers {
-            let Some(interface) = roots
-                .get(provider.module.as_str())
-                .filter(|i| i.selectors.contains(&provider.grant_path))
-            else {
-                return Err(LoadError::Engine(
-                    "selected provider names no required package capability".into(),
-                ));
-            };
-            if !registered.insert(&interface.module) {
-                return Err(LoadError::Engine(format!(
-                    "duplicate provider for {}",
-                    interface.identity.trait_path
-                )));
-            }
-        }
-        for interface in roots.into_values() {
-            if !registered.contains(&interface.module) {
-                return Err(LoadError::Engine(format!(
-                    "missing package host provider for {}; grant the trait in the app's `[capabilities]` table",
-                    interface.identity.trait_path
-                )));
-            }
-        }
-        Ok(NodeModule {
-            wasm: wasm.to_vec(),
-        })
+fn validate(wasm: &[u8], providers: &[HostProvider]) -> Result<(), LoadError> {
+    if wasm.get(..4) != Some(b"\0asm") {
+        return Err(LoadError::NotHd("not a Wasm module".into()));
     }
-    fn instantiate(
-        &self,
-        m: &NodeModule,
-        host: &HostSetup,
-    ) -> Result<Box<dyn Instance>, StartError> {
-        Ok(Box::new(NodeInstance {
-            wasm: m.wasm.clone(),
-            host_providers: self.host_providers.clone(),
-            args: host.args.clone(),
-            program: host.program.clone(),
-            grants: host.grants.clone(),
-            wall_ms: host.limits.wall_ms,
-            done: None,
-            trace: Arc::clone(&self.trace),
-        }))
+    let artifacts = hd_driver::host_artifacts(wasm).map_err(|e| LoadError::Engine(e.to_owned()))?;
+    // The root interfaces by namespace, once (`Contract::validate` keeps
+    // namespaces unique): each provider is one lookup, not a scan.
+    let roots: BTreeMap<&str, &Interface> = artifacts
+        .as_ref()
+        .into_iter()
+        .flat_map(|a| &a.contract.interfaces)
+        .filter(|i| !i.handle)
+        .map(|i| (i.module.as_str(), i))
+        .collect();
+    let mut registered = std::collections::BTreeSet::new();
+    for provider in providers {
+        let Some(interface) = roots
+            .get(provider.module.as_str())
+            .filter(|i| i.selectors.contains(&provider.grant_path))
+        else {
+            return Err(LoadError::Engine(
+                "selected provider names no required package capability".into(),
+            ));
+        };
+        if !registered.insert(&interface.module) {
+            return Err(LoadError::Engine(format!(
+                "duplicate provider for {}",
+                interface.identity.trait_path
+            )));
+        }
     }
+    for interface in roots.into_values() {
+        if !registered.contains(&interface.module) {
+            return Err(LoadError::Engine(format!(
+                "missing package host provider for {}; grant the trait in the app's `[capabilities]` table",
+                interface.identity.trait_path
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// A scratch directory with the host scripts and the module, removed on
@@ -463,109 +405,117 @@ impl Drop for Scratch {
     }
 }
 
-impl NodeInstance {
-    /// Runs the whole program in one Node process, with our standard
-    /// streams, so it reads our input (`ConsoleInput`) and writes as it
-    /// goes. Its configuration holds its `Args.program` and its grant.
-    /// A host that cannot exit after a time-limit panic, because a worker
-    /// thread is blocked in a system call, kills its own process; the
-    /// run's status is then in `status.txt`, not in the exit status.
-    fn run(&self) -> Outcome {
-        let dir = match Scratch::new(&self.wasm) {
-            Ok(d) => d,
-            Err(e) => return Outcome::Internal(e),
-        };
-        let config = dir.0.join("config.json");
-        let frames = dir.0.join("frames.json");
-        let killed = dir.0.join("status.txt");
+pub(crate) fn run(
+    wasm: &[u8],
+    host: &HostSetup,
+    providers: &[HostProvider],
+) -> Result<RunEnd, String> {
+    validate(wasm, providers).map_err(|err| format!("load: {err:?}"))?;
+    Ok(execute(wasm, host, providers))
+}
+
+/// Runs the whole program in one Node process, with our standard
+/// streams, so it reads our input (`ConsoleInput`) and writes as it
+/// goes. Its configuration holds its `Args.program` and its grant.
+/// A host that cannot exit after a time-limit panic, because a worker
+/// thread is blocked in a system call, kills its own process; the
+/// run's status is then in `end.json`, not in the exit status.
+fn execute(wasm: &[u8], host: &HostSetup, providers: &[HostProvider]) -> RunEnd {
+    let dir = match Scratch::new(wasm) {
+        Ok(d) => d,
+        Err(e) => return RunEnd::Internal(e),
+    };
+    let config = dir.0.join("config.json");
+    let end = dir.0.join("end.json");
+    #[cfg(unix)]
+    let relay = match SignalRelay::new(dir.0.join("signals.bin")) {
+        Ok(relay) => relay,
+        Err(error) => return RunEnd::Internal(error),
+    };
+    let text = run_config(
+        &host.program,
+        &host.grants,
+        host.limits.wall_ms,
+        Some(&end),
+        providers,
+    );
+    #[cfg(unix)]
+    let text = relay.configure(text);
+    #[cfg(unix)]
+    let groups = ChildGroups(dir.0.join("groups.bin"));
+    #[cfg(unix)]
+    let text = groups.configure(text);
+    if let Err(e) = std::fs::write(&config, text) {
+        return RunEnd::Internal(format!("{}: {e}", config.display()));
+    }
+    let _ = std::io::stdout().flush();
+    // cost: one Node process per program run.
+    let mut command = node_command();
+    command
+        .arg(dir.0.join("run.js"))
+        .arg(dir.0.join("main.wasm"))
+        .arg(&config)
+        .args(&host.args);
+    // cost: one Node process per program run, O(argv/config bytes) setup.
+    let status = crate::node_job::spawn(command, true).and_then(|mut child| {
         #[cfg(unix)]
-        let relay = match SignalRelay::new(dir.0.join("signals.bin")) {
-            Ok(relay) => relay,
-            Err(error) => return Outcome::Internal(error),
-        };
-        let text = run_config(
-            &self.program,
-            &self.grants,
-            self.wall_ms,
-            Some((&frames, &killed)),
-            &self.host_providers,
-        );
-        #[cfg(unix)]
-        let text = relay.configure(text);
-        #[cfg(unix)]
-        let groups = ChildGroups(dir.0.join("groups.bin"));
-        #[cfg(unix)]
-        let text = groups.configure(text);
-        if let Err(e) = std::fs::write(&config, text) {
-            return Outcome::Internal(format!("{}: {e}", config.display()));
+        {
+            relay.attach(&child)?;
+            relay.wait(&mut child)
         }
-        let _ = std::io::stdout().flush();
-        // cost: one Node process per program run.
-        let mut command = node_command();
-        command
-            .arg(dir.0.join("run.js"))
-            .arg(dir.0.join("main.wasm"))
-            .arg(&config)
-            .args(&self.args);
-        // cost: one Node process per program run, O(argv/config bytes) setup.
-        let status = crate::node_job::spawn(command, true).and_then(|mut child| {
+        #[cfg(not(unix))]
+        {
+            child.wait()
+        }
+    });
+    // A blocked worker can force SIGKILL after the supervisor writes
+    // the record. A genuine signal without a record follows the relay.
+    match std::fs::read(&end) {
+        Ok(bytes) => {
+            return serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                RunEnd::Internal(format!("invalid Node run end: {error}"))
+            });
+        }
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            return RunEnd::Internal(format!("{}: {error}", end.display()));
+        }
+        Err(_) => (),
+    }
+    #[cfg(unix)]
+    if let Some(error) = relay.error() {
+        return RunEnd::Internal(error);
+    }
+    match status {
+        Ok(s) if s.success() => RunEnd::Exit(0),
+        // A signal no `Signals` wait took ended Node by its default
+        // action (`signals.ts`), and ends `hd` by the same signal
+        // (`cli.cancel.kill`), its scratch files removed first.
+        Ok(s) if interrupted(s) => {
+            // The status a shell reports for the signal, should its
+            // default action not end `hd`.
             #[cfg(unix)]
-            {
-                relay.attach(&child)?;
-                relay.wait(&mut child)
-            }
+            let code = relay
+                .original(s)
+                .map_or(RunEnd::Cancelled.status(), |kind| {
+                    u8::try_from(128 + kind.os_number()).unwrap_or(1)
+                });
             #[cfg(not(unix))]
-            {
-                child.wait()
-            }
-        });
-        if let Ok(text) = std::fs::read_to_string(&frames)
-            && let Ok(raw) = serde_json::from_str(&text)
-            && let Ok(mut trace) = self.trace.lock()
-        {
-            *trace = raw;
+            let code = RunEnd::Cancelled.status();
+            #[cfg(unix)]
+            groups.kill();
+            drop(dir);
+            #[cfg(unix)]
+            relay.end_as_host(s);
+            RunEnd::Exit(code)
         }
-        if let Ok(text) = std::fs::read_to_string(&killed)
-            && let Ok(code) = text.trim().parse::<u8>()
-        {
-            return Outcome::Exit(code);
-        }
-        #[cfg(unix)]
-        if let Some(error) = relay.error() {
-            return Outcome::Internal(error);
-        }
-        match status {
-            Ok(s) if s.success() => Outcome::Exit(0),
-            // A signal no `Signals` wait took ended Node by its default
-            // action (`signals.ts`), and ends `hd` by the same signal
-            // (`cli.cancel.kill`), its scratch files removed first.
-            Ok(s) if interrupted(s) => {
-                // The status a shell reports for the signal, should its
-                // default action not end `hd`.
-                #[cfg(unix)]
-                let code = relay
-                    .original(s)
-                    .map_or(crate::engine::CANCEL_STATUS, |kind| {
-                        u8::try_from(128 + kind.os_number()).unwrap_or(1)
-                    });
-                #[cfg(not(unix))]
-                let code = crate::engine::CANCEL_STATUS;
-                #[cfg(unix)]
-                groups.kill();
-                drop(dir);
-                #[cfg(unix)]
-                relay.end_as_host(s);
-                Outcome::Exit(code)
-            }
-            Ok(s) => Outcome::Exit(u8::try_from(s.code().unwrap_or(1).clamp(1, 255)).unwrap_or(1)),
-            // Nothing ran: name the engine that is missing, which `hd` may
-            // have chosen for a package host trait
-            // (`cli.host.package.native-cli-no-node`).
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Outcome::Internal(format!(
-                "the Node engine cannot start: no `node` program is on PATH ({e}); install Node.js {NODE_ENGINE} or later"
-            )),
-            Err(e) => Outcome::Internal(format!("node: {e}")),
-        }
+        Ok(s) => RunEnd::Exit(u8::try_from(s.code().unwrap_or(1).clamp(1, 255)).unwrap_or(1)),
+        // Nothing ran: name the engine that is missing, which `hd` may
+        // have chosen for a package host trait
+        // (`cli.host.package.native-cli-no-node`).
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => RunEnd::Internal(format!(
+            "the Node engine cannot start: no `node` program is on PATH ({e}); install Node.js {NODE_ENGINE} or later"
+        )),
+        Err(e) => RunEnd::Internal(format!("node: {e}")),
     }
 }
 
@@ -869,22 +819,6 @@ fn interrupted(status: std::process::ExitStatus) -> bool {
     }
 }
 
-impl Instance for NodeInstance {
-    fn init(&mut self) -> Outcome {
-        let o = self.run();
-        let r = o.clone();
-        self.done = Some(o);
-        r
-    }
-    fn poll(&mut self) -> Poll<Outcome> {
-        Poll::Ready(self.done.clone().unwrap_or(Outcome::Exit(0)))
-    }
-    fn wake(&mut self, _: &[u32]) {}
-    fn completed(&mut self) -> Vec<u32> {
-        Vec::new()
-    }
-}
-
 pub use hd_run::case::{CaseRun, PanicInfo, Snapshot, TestCase};
 
 /// One case as the test host runs it, with its grant and its program.
@@ -1076,24 +1010,18 @@ fn process_launcher() -> String {
 }
 
 /// The run host's configuration (`run.ts`): the program's `Args.program`,
-/// its grant, its time limit in milliseconds, and, for `hd run`, the files
-/// where it writes the frames of a trap and the status of a run whose
-/// process it kills.
+/// its grant, its time limit in milliseconds and the optional run end file.
 fn run_config(
     program: &str,
     grants: &Grants,
     wall_ms: Option<u64>,
-    files: Option<(&Path, &Path)>,
+    end: Option<&Path>,
     providers: &[HostProvider],
 ) -> String {
     let launcher = process_launcher();
     let limit = wall_ms.map_or(String::new(), |ms| format!(",\"timeLimitMs\":{ms}"));
-    let files = files.map_or(String::new(), |(frames, status)| {
-        format!(
-            ",\"framesFile\":{},\"statusFile\":{}",
-            quote(&frames.to_string_lossy()),
-            quote(&status.to_string_lossy())
-        )
+    let files = end.map_or(String::new(), |path| {
+        format!(",\"endFile\":{}", quote(&path.to_string_lossy()))
     });
     let mut text = format!(
         "{{\"program\":{},\"grants\":{}{limit}{files}{launcher}}}",

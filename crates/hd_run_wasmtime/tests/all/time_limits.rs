@@ -5,7 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use hd_cache::MemoryStore;
-use hd_run::{Engine, Grants, HostSetup, Instance, Limits, Outcome};
+use hd_run::{Grants, HostSetup, Instance, Limits, Outcome};
 use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine};
 use wasm_encoder::{
     BlockType, CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection,
@@ -143,9 +143,8 @@ fn run(program: Program, wall_ms: Option<u64>, expected: u8) {
         HostIo::process(),
         &hd_run_wasmtime::RunOptions::default(),
     )
-    .expect("run raw Wasm")
-    .0;
-    assert_eq!(outcome, Outcome::Exit(expected));
+    .expect("run raw Wasm");
+    assert_eq!(outcome.status(), expected);
 }
 
 struct ChildGuard(Child);
@@ -248,11 +247,15 @@ fn retained_instance_keeps_its_deadline_after_the_engine_is_dropped() {
             // The Store's internal Engine clone is not the outer Arc used by
             // the ticker. Keep only the instance, then enter a CPU-only loop.
             let start = Instant::now();
-            assert_eq!(instance.poll(), std::task::Poll::Ready(Outcome::Exit(3)));
+            let first = instance.poll();
+            assert!(matches!(
+                first,
+                std::task::Poll::Ready(Outcome::Panic { .. })
+            ));
             assert!(start.elapsed() < Duration::from_secs(1));
             assert_eq!(
                 instance.poll(),
-                std::task::Poll::Ready(Outcome::Exit(3)),
+                first,
                 "the retained ended instance does not report another panic"
             );
         },
@@ -330,7 +333,7 @@ fn expired_store_does_not_shorten_fresh_or_unlimited_stores() {
             let mut expired = engine
                 .instantiate_with(&busy, &setup(Some(50)), HostIo::process())
                 .unwrap();
-            assert_eq!(expired.init(), Outcome::Exit(3));
+            assert!(matches!(expired.init(), Outcome::Panic { .. }));
             // Keep the expired instance alive: all stores share the same engine
             // and epoch ticker, but neither its wall deadline nor trap leaks.
             for limit in [Some(500), None] {

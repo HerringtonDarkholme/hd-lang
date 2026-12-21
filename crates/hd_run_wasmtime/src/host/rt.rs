@@ -8,7 +8,7 @@ use wasmtime::{Caller, Val};
 use super::kind::{Prim, Rt};
 use super::link::deadlock;
 use super::reply::{Ret, complete, handle, int_arg, text, usize_arg};
-use super::{Control, Host, Stop};
+use super::{Host, Stop};
 
 /// The method of a task's wait for a thread among the reactor's native
 /// calls: no package interface has this index.
@@ -61,7 +61,7 @@ pub(super) fn rt(
         },
         Rt::Abort => {
             let h = int_arg(params, 0)?;
-            caller.data_mut().control(Control::Abort(handle(h)));
+            caller.data_mut().abort(handle(h));
             Ret::void()
         }
         // A read-only host fact, independent of grants or environment.

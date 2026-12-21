@@ -48,7 +48,7 @@ use std::sync::{Arc, OnceLock};
 
 use hd_run::journal::{End, Recorder, SESSION_CAP};
 use hd_run::replay::{Recorded, RecordedInput, Replay, recorded};
-use hd_run::{HostSetup, Instance, Outcome, StartError};
+use hd_run::{HostSetup, Instance, RunEnd, StartError};
 use wasmtime::Linker;
 
 use crate::cache;
@@ -400,7 +400,7 @@ pub struct Ran {
     /// How the new input ended: its outcome, as `hd run` answers it, and
     /// its journal `End`. `None` when no new input was asked for, or an
     /// input was dropped, so it did not run.
-    pub live: Option<(Outcome, End)>,
+    pub live: Option<(RunEnd, End)>,
 }
 
 /// Interrupts the input a `WasmtimeSession` is running. It is `Send +
@@ -1213,7 +1213,7 @@ impl WasmtimeSession {
         number: u32,
         source: &str,
         code: Hash128,
-    ) -> Result<(Outcome, End), String> {
+    ) -> Result<(RunEnd, End), String> {
         let host = self.run.store.data_mut();
         // A panic or standard error of an earlier input does not hide this
         // one's internal error.
@@ -1231,8 +1231,8 @@ impl WasmtimeSession {
         let end = self.ended(&result);
         let live = self.run.store.data().replay.is_none();
         // An input that failed to run is an outcome too.
-        let outcome = result.unwrap_or_else(Outcome::Internal);
-        if outcome != Outcome::Exit(0) {
+        let outcome = result.unwrap_or_else(RunEnd::Internal);
+        if outcome != RunEnd::Exit(0) {
             if live {
                 // The stop is spent when the input ends. Keep a repeated
                 // request from interrupting the runtime reset between
@@ -1253,13 +1253,13 @@ impl WasmtimeSession {
 
     /// How the input that ran ended, as its `End` row says, which this
     /// writes.
-    fn ended(&mut self, result: &Result<Outcome, String>) -> End {
+    fn ended(&mut self, result: &Result<RunEnd, String>) -> End {
         let end = match (result, self.run.halt) {
             (Ok(_), Some(halt)) => halt,
-            (Ok(Outcome::Exit(_)), None) if self.run.last_trapped => End::Trapped,
-            (Ok(Outcome::Exit(status)), None) => End::Exit(*status),
-            (Ok(Outcome::Panic(_)), None) => End::Trapped,
-            (Ok(Outcome::Internal(_)) | Err(_), _) => End::Failed,
+            (Ok(RunEnd::Exit(_)), None) if self.run.last_trapped => End::Trapped,
+            (Ok(RunEnd::Exit(status)), None) => End::Exit(*status),
+            (Ok(RunEnd::Panic { .. } | RunEnd::Stopped | RunEnd::Cancelled), None) => End::Trapped,
+            (Ok(RunEnd::Internal(_) | RunEnd::Diverged) | Err(_), _) => End::Failed,
         };
         if let Some(journal) = self.run.store.data_mut().journal.as_mut() {
             journal.end(end);
@@ -1284,23 +1284,18 @@ impl WasmtimeSession {
         instance: wasmtime::Instance,
         init: &str,
         poll: &str,
-    ) -> Result<Outcome, String> {
+    ) -> Result<RunEnd, String> {
         self.run.enter(instance, init, poll).map_err(|e| match e {
             StartError::Refused(m) | StartError::Engine(m) => m,
         })?;
         let outcome = match self.run.init() {
-            Outcome::Exit(0) => hd_run::drive(&mut self.run, usize::MAX),
+            RunEnd::Exit(0) => hd_run::drive(&mut self.run, usize::MAX),
             other => other,
         };
-        let outcome = match outcome {
-            Outcome::Panic(report) => {
-                let host = self.run.store.data_mut();
-                host.err(&format!("panic: {}: {}\n", report.category, report.message));
-                self.run.last_trapped = true;
-                Outcome::Exit(3)
-            }
-            other => other,
-        };
+        if matches!(outcome, RunEnd::Panic { .. }) {
+            self.run.last_trapped = true;
+            outcome.report(|text| self.run.store.data_mut().err(text))?;
+        }
         self.run.store.data_mut().drain_output();
         Ok(outcome)
     }

@@ -471,20 +471,25 @@ The CLI is a host on this API; the test runner and later embedders are
 others. It lives in `hd_run`:
 
 ```rust
-pub trait Engine: Send + Sync {                       // wasmtime natively; Node through hd_command
-    type Module: Send + Sync;
-    fn load(&self, wasm: &[u8], cache: &dyn CacheStore) -> Result<Self::Module, LoadError>;
-    fn instantiate(&self, m: &Self::Module, host: &HostSetup) -> Result<Box<dyn Instance>, StartError>;
-}
 pub trait Instance {
-    fn init(&mut self) -> Outcome;                    // runs hd.init
-    fn poll(&mut self) -> Poll<Outcome>;              // runs hd.poll
+    fn init(&mut self) -> RunEnd;                    // runs hd.init
+    fn poll(&mut self) -> Poll<RunEnd>;              // runs hd.poll
     fn wake(&mut self, handles: &[u32]);
     fn completed(&mut self) -> Vec<u32>;
 }
 pub struct HostSetup { pub grants: Grants, pub limits: Limits, pub args: Vec<String>, pub program: String }
-pub enum Outcome { Exit(u8), Panic(PanicReport), Internal(String) }
+pub enum RunEnd {
+    Exit(u8),
+    Panic { category: String, message: String, frames: Vec<(u32, u32)>, reported: bool },
+    Cancelled, Stopped, Diverged, Internal(String),
+}
 ```
+
+Wasmtime loads and instantiates the module directly. Node runs the
+whole program in one child and writes the same run end to `end.json`.
+`RunEnd::report` maps the result to a status and writes any pending
+diagnostic. The CLI resolves panic frames to source locations. A guest
+exit retains its meaning even when its code matches a host status.
 
 - `hd run` builds a `HostSetup` from the package's grant. `hd test`
   builds one per test kind (§19.3).

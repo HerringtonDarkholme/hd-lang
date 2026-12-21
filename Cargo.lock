@@ -1027,6 +1027,7 @@ dependencies = [
  "hd_host_abi",
  "nix",
  "rustix",
+ "serde",
  "serde_json",
  "signal-hook",
  "tempfile",

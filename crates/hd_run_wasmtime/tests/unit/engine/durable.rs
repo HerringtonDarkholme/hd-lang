@@ -123,9 +123,8 @@ fn run(wasm: &[u8], profile: RuntimeProfile, engine: &Wrapped) -> (Outcome, Stri
         engine: Some(engine),
         ..RunOptions::default()
     };
-    let (outcome, _) =
-        hd_run_wasmtime::run_wasm(EngineConfig::default(), wasm, &setup, io, &options)
-            .expect("the run");
+    let outcome = hd_run_wasmtime::run_wasm(EngineConfig::default(), wasm, &setup, io, &options)
+        .expect("the run");
     (outcome, String::from_utf8(err.take()).unwrap())
 }
 
@@ -180,7 +179,7 @@ fn a_thread_outside_a_step_ends_the_run_before_it_starts() {
     let imports = [("hd:rt", "thread_spawn".to_owned())];
     let wasm = module(&imports, &[ValType::I32]);
     let (outcome, error) = run(&wasm, RuntimeProfile::Default, &engine);
-    assert_eq!(outcome, Outcome::Exit(3));
+    assert!(matches!(outcome, Outcome::Panic { .. }));
     let message = "a durable run cannot start a thread outside a step (`hd:rt` `thread_spawn`)";
     assert!(
         error.starts_with(&format!("panic: durable-unsupported: {message}")),

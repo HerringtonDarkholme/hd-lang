@@ -83,7 +83,7 @@ async function runOne(
   };
   let status;
   try {
-    status = await runHere({ module: wasm, config: {}, args, sink, stdin: null });
+    status = (await runHere({ module: wasm, config: {}, args, sink, stdin: null })).status;
   } catch (error) {
     stderr += `${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`;
     status = 1;

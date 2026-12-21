@@ -254,9 +254,8 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
         c: std::slice::from_ref(library),
         ..Default::default()
     };
-    let (outcome, _) =
-        hd_run_wasmtime::run_wasm(EngineConfig::default(), &wasm, &setup, io, &options)
-            .expect("the run");
+    let outcome = hd_run_wasmtime::run_wasm(EngineConfig::default(), &wasm, &setup, io, &options)
+        .expect("the run");
     (outcome, String::from_utf8(err.take()).unwrap())
 }
 
@@ -365,7 +364,7 @@ fn a_forged_or_stale_c_handle_calls_no_slot() {
     ];
     for (case, body, message) in cases {
         let (outcome, error) = run(&library, body);
-        assert_eq!(outcome, Outcome::Exit(3), "{case}: {error}");
+        assert!(matches!(outcome, Outcome::Panic { .. }), "{case}: {error}");
         assert!(error.starts_with(message), "{case}: {error}");
     }
     assert_eq!(file.counts().1, 0, "no `next` slot ran");

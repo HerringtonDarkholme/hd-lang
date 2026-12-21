@@ -35,13 +35,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
+use hd_run::HostSetup;
 use hd_run::durable::{End, Tier1};
 use hd_run::runs::{self, Identity, Listed, Os, RunError, Status, Storage};
-use hd_run::{HostSetup, Outcome};
 
 use crate::engine::{self, DurableEngine, EngineKind};
 use crate::report::Reporter;
-use crate::{Flag, Flags, HD_FAILURE, disk};
+use crate::{Flag, Flags, disk};
 
 /// The program a durable run starts from, whose loading selects its
 /// package host providers; a resume loads it again.
@@ -363,12 +363,10 @@ fn resume(root: &Path, id: u128, time_limit: Option<u64>, rep: &mut Reporter) ->
         );
     }
     match ran {
-        Ok((Outcome::Exit(code), _)) => rep.finish(code),
-        Ok((Outcome::Panic(p), _)) => {
-            eprintln!("panic: {}: {}", p.category, p.message);
-            rep.finish(HD_FAILURE)
-        }
-        Ok((Outcome::Internal(e), _)) => rep.fail(&e),
+        Ok(end) => match end.report(|text| eprint!("{text}")) {
+            Ok(code) => rep.finish(code),
+            Err(error) => rep.fail(&error),
+        },
         // A refusal the run reached: its journal.
         Err(e) => refuse(rep, &e),
     }

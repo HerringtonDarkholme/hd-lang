@@ -3,7 +3,7 @@
 //! without it; `engine.rs` picks one and holds the rest of engine
 //! selection.
 
-use hd_run::{HostSetup, Outcome};
+use hd_run::{HostSetup, RunEnd};
 
 use super::{CaseRun, HostCase, ProgramLimits, TestEnv, TestPrograms};
 
@@ -225,14 +225,14 @@ impl Session {
 /// time limit or sampling needs them. The C providers `c` are bound before
 /// the guest starts (`hd_run_wasmtime::RunOptions::c`).
 #[allow(unsafe_code)]
-pub(crate) fn run_program(
+pub(crate) fn run(
     level: hd_driver::OptLevel,
     image: hd_run::artifact::Image<'_>,
     host: &HostSetup,
     c: &[crate::node::CLibrary],
     sampling: Option<&std::path::Path>,
     durable: Option<&super::DurableEngine>,
-) -> Result<(Outcome, Vec<(u32, u32)>), String> {
+) -> Result<RunEnd, String> {
     let _code = match image {
         hd_run::artifact::Image::Wasm(_) => code_cache(),
         hd_run::artifact::Image::Native(_) => None,

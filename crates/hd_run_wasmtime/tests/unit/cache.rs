@@ -2,7 +2,6 @@ mod tests {
     use std::sync::Arc;
 
     use hd_cache::MemoryStore;
-    use hd_run::Engine as _;
     use hd_run_wasmtime::internals::ModuleExt;
     use hd_run_wasmtime::{EngineConfig, WasmtimeEngine};
 

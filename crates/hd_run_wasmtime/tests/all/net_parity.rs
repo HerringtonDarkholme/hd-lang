@@ -9,7 +9,7 @@ use std::sync::{
 use std::time::Duration;
 
 use crate::support::*;
-use hd_run::{Engine, Grants, HostSetup, Instance, Limit, Limits, Outcome};
+use hd_run::{Grants, HostSetup, Instance, Limit, Limits, Outcome};
 use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine};
 use wasm_encoder::{Instruction as I, ValType};
 
@@ -946,10 +946,10 @@ fn retained_instance_stops_socket_owner(trap: bool) {
     };
     let mut instance: Box<dyn Instance> =
         Box::new(engine.instantiate_with(&module, &setup, io).unwrap());
-    assert_eq!(instance.init(), Outcome::Exit(if trap { 3 } else { 0 }));
+    assert_eq!(instance.init().status(), if trap { 3 } else { 0 });
     assert_eq!(
-        hd_run::drive(instance.as_mut(), 5),
-        Outcome::Exit(if trap { 3 } else { 7 })
+        hd_run::drive(instance.as_mut(), 5).status(),
+        if trap { 3 } else { 7 }
     );
     assert_eq!(*errors.0.lock().unwrap(), expected.as_bytes());
     assert_eq!(*output.0.lock().unwrap(), b"core-parity\n");
@@ -1478,8 +1478,7 @@ fn net_backpressured_write_keeps_a_sibling_running_on_both_engines() {
                 },
                 &hd_run_wasmtime::RunOptions::default(),
             )
-            .unwrap()
-            .0;
+            .unwrap();
             assert_eq!(outcome, Outcome::Exit(0));
         } else {
             let scratch = scratch();

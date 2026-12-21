@@ -7,7 +7,7 @@ use wasmtime::{InstanceAllocationStrategy, InstancePre, Linker, PoolingAllocatio
 
 use crate::host::{Host, define_test};
 use crate::{EngineConfig, Module, RuntimeProfile, WasmtimeEngine};
-use hd_run::{Engine, Grants};
+use hd_run::Grants;
 
 /// Test-only providers are explicit, and never accepted by ordinary engines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -148,8 +148,7 @@ fn run_in(
         cancel: cancel.map(|c| (c, std::time::Duration::from_secs(10))),
         ..RunOptions::default()
     };
-    let end = hd_run_wasmtime::run_wasm(EngineConfig::default(), wasm, &setup, io, &options)
-        .map(|(outcome, _)| outcome);
+    let end = hd_run_wasmtime::run_wasm(EngineConfig::default(), wasm, &setup, io, &options);
     let (bytes, replaying, diverged) = {
         let engine = engine.lock().unwrap();
         (
@@ -311,7 +310,7 @@ fn a_resume_whose_program_asks_otherwise_stops_at_that_row() {
     let cut = after_the_first_sleep(&build(ORDER));
     let edited = build(&ORDER.replace("ms(30)", "ms(31)"));
     let (journal, ran, after) = resume(&edited, &cut);
-    assert_eq!(ran.end, Ok(Outcome::Exit(1)), "{}", ran.err);
+    assert_eq!(ran.end, Ok(Outcome::Diverged), "{}", ran.err);
     let ((m, n), request) = match &journal.events()[1] {
         Event::Intent {
             import, request, ..
@@ -355,7 +354,7 @@ fn a_resume_whose_program_ends_before_its_journal_stops_there() {
     let cut = after_the_first_sleep(&build(ORDER));
     let short = build(include_str!("resume/short.hd"));
     let (_, ran, after) = resume(&short, &cut);
-    assert_eq!(ran.end, Ok(Outcome::Exit(1)), "{}", ran.err);
+    assert_eq!(ran.end, Ok(Outcome::Diverged), "{}", ran.err);
     assert_eq!(
         ran.diverged.as_deref(),
         Some(
@@ -700,7 +699,7 @@ fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
     let (cancel, thread) = cancel_soon();
     let (whole, bytes) = run_with(&wasm, fresh(usize::MAX, false), Some(&cancel));
     thread.join().unwrap();
-    assert_eq!(whole.end, Ok(Outcome::Exit(130)), "{}", whole.err);
+    assert_eq!(whole.end, Ok(Outcome::Cancelled), "{}", whole.err);
     assert_eq!(whole.out, "");
     let uninterrupted = durable::read(&bytes, RUN).unwrap();
     assert!(
@@ -743,7 +742,7 @@ fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
             assert_eq!(journal.events().len(), k, "row {k}");
             assert_eq!(
                 second.end,
-                Ok(Outcome::Exit(130)),
+                Ok(Outcome::Cancelled),
                 "row {k}: {}",
                 second.err
             );
