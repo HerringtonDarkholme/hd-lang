@@ -97,6 +97,7 @@ pub struct DiscardedExpression {
 pub struct Member {
     pub name: String,
     pub method: bool,
+    pub deprecated: bool,
     /// A field's type, as diagnostics print it; empty for a method.
     pub detail: String,
     /// The field, or the method a call on the receiver resolves to: an
