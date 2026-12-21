@@ -36,7 +36,6 @@
 
 use std.rt.TextBuilderValue
 use std.core.string_to_bytes
-use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 # std.text: the `string` methods, `join`, and `StringBuilder`
 # (spec/lang/10-modules.md#string-methods for the intrinsics, spec/std/text.md for
 # the methods above them).
@@ -2979,11 +2978,6 @@ impl DoubleEndedIterator[char] for Chars:
         self.end = scalar_start(self.text, self.end)
         char_from_scalar(u32(scalar_at(self.text, self.end)))
 
-impl Chars:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, char]:
-        DoubleEndedIterator::[char]::rev(self)
-
 impl DoubleEndedIterator[(usize, char)] for CharIndices:
     fn next_back(&mut self) -> (usize, char)?:
         if self.at >= self.end:
@@ -2992,11 +2986,6 @@ impl DoubleEndedIterator[(usize, char)] for CharIndices:
         match char_from_scalar(u32(scalar_at(self.text, self.end))):
             .Some(scalar) => .Some((self.end, scalar))
             .None => .None
-
-impl CharIndices:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, (usize, char)]:
-        DoubleEndedIterator::[(usize, char)]::rev(self)
 
 impl DoubleEndedIterator[u8] for Bytes:
     fn next_back(&mut self) -> u8?:
@@ -3008,11 +2997,6 @@ impl DoubleEndedIterator[u8] for Bytes:
 impl ExactSizeIterator[u8] for Bytes:
     fn len(&self) -> usize:
         self.end - self.at
-
-impl Bytes:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, u8]:
-        DoubleEndedIterator::[u8]::rev(self)
 
 # Parsing accepts an optional `+` or `-` and then decimal digits only.
 # Every scalar before the first invalid one is ASCII, so the scalar index

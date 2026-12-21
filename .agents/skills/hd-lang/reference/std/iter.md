@@ -50,12 +50,6 @@ pub struct ByRef[I]:
 
 A cursor that borrows another cursor and shares its progress.
 
-`impl[I] ByRef[I]`
-
-<h3 id="ByRef.rev"><code>pub fn rev[T](self) -&gt; Rev[Self, T] where I &lt; DoubleEndedIterator[T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="Peekable"></a>
 ## `Peekable`
 
@@ -190,12 +184,6 @@ pub struct Copied[I < Iterator[R], R, U < Copy]:
 
 A lazy cursor returning owned copied values from borrowed items.
 
-`impl[I < DoubleEndedIterator[R], R < CopyItem[U], U < Copy] Copied[I, R, U]`
-
-<h3 id="Copied.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="Cloned"></a>
 ## `Cloned`
 
@@ -205,12 +193,6 @@ pub struct Cloned[I < Iterator[R], R, U < Clone]:
 ```
 
 A lazy cursor returning owned cloned values from borrowed items.
-
-`impl[I < DoubleEndedIterator[R], R < CloneItem[U], U < Clone] Cloned[I, R, U]`
-
-<h3 id="Cloned.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="MapIter"></a>
 ## `MapIter`
@@ -222,12 +204,6 @@ pub struct MapIter[I < Iterator[T], T, U, F < FnMut(T) -> U = fn(T) -> U]:
 
 An iterator returned by [`Iterator.map`]: it applies a function to each item.
 
-`impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U] MapIter[I, T, U, F]`
-
-<h3 id="MapIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="FilterMap"></a>
 ## `FilterMap`
 
@@ -237,12 +213,6 @@ pub struct FilterMap[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
 ```
 
 A lazy cursor yielding the present results of a value-consuming callback.
-
-`impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U?] FilterMap[I, T, U, F]`
-
-<h3 id="FilterMap.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="Filter"></a>
 ## `Filter`
@@ -254,12 +224,6 @@ pub struct Filter[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
 
 An iterator returned by [`Iterator.filter`]: it yields the items a test accepts.
 
-`impl[I < DoubleEndedIterator[T], T, F < FnMut(&T) -> bool] Filter[I, T, F]`
-
-<h3 id="Filter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="Take"></a>
 ## `Take`
 
@@ -269,12 +233,6 @@ pub struct Take[I < Iterator[T], T]:
 ```
 
 An iterator returned by [`Iterator.take`]: it yields at most a number of items.
-
-`impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Take[I, T]`
-
-<h3 id="Take.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="Enumerate"></a>
 ## `Enumerate`
@@ -286,12 +244,6 @@ pub struct Enumerate[I < Iterator[T], T]:
 
 An iterator returned by [`Iterator.enumerate`]: it yields each item with its index.
 
-`impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Enumerate[I, T]`
-
-<h3 id="Enumerate.rev"><code>pub fn rev(self) -&gt; Rev[Self, (usize, T)]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="Skip"></a>
 ## `Skip`
 
@@ -301,12 +253,6 @@ pub struct Skip[I < Iterator[T], T]:
 ```
 
 An iterator returned by [`Iterator.skip`]: it drops a number of leading items.
-
-`impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Skip[I, T]`
-
-<h3 id="Skip.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="TakeWhile"></a>
 ## `TakeWhile`
@@ -328,18 +274,6 @@ pub struct Zip[I < Iterator[T], T, U, J < Iterable[U]]:
 
 An iterator returned by [`Iterator.zip`]: it yields pairs from two sources.
 
-`impl[
-    I < DoubleEndedIterator[T] & ExactSizeIterator[T],
-    T,
-    U,
-    J < Iterable[U, IntoIter = R],
-    R < DoubleEndedIterator[U] & ExactSizeIterator[U],
-] Zip[I, T, U, J]`
-
-<h3 id="Zip.rev"><code>pub fn rev(self) -&gt; Rev[Self, (T, U)]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="Chain"></a>
 ## `Chain`
 
@@ -349,17 +283,6 @@ pub struct Chain[I < Iterator[T], T, J < Iterable[T]]:
 ```
 
 An iterator returned by [`Iterator.chain`]: it yields one source and then another.
-
-`impl[
-    I < DoubleEndedIterator[T],
-    T,
-    J < Iterable[T, IntoIter = R],
-    R < DoubleEndedIterator[T],
-] Chain[I, T, J]`
-
-<h3 id="Chain.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="FlatMap"></a>
 ## `FlatMap`
@@ -371,19 +294,6 @@ pub struct FlatMap[I < Iterator[T], T, U, J < Iterable[U], F < FnMut(T) -> J = f
 
 An iterator returned by [`Iterator.flat_map`]: it yields every item of each mapped collection.
 
-`impl[
-    I < DoubleEndedIterator[T],
-    T,
-    U,
-    J < Iterable[U, IntoIter = R],
-    R < DoubleEndedIterator[U],
-    F < FnMut(T) -> J,
-] FlatMap[I, T, U, J, F]`
-
-<h3 id="FlatMap.rev"><code>pub fn rev(self) -&gt; Rev[Self, U]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="Rev"></a>
 ## `Rev`
 
@@ -393,12 +303,6 @@ pub struct Rev[I, T]:
 ```
 
 A lazy reversal of a double-ended cursor.
-
-`impl[I < DoubleEndedIterator[T], T] Rev[I, T]`
-
-<h3 id="Rev.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="DynDoubleEndedIterator"></a>
 ## `DynDoubleEndedIterator`
@@ -410,12 +314,6 @@ pub struct DynDoubleEndedIterator[T]:
 
 An iterator that runs from either end, behind a `dyn` reference.
 
-`impl[T] DynDoubleEndedIterator[T]`
-
-<h3 id="DynDoubleEndedIterator.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="OptionIter"></a>
 ## `OptionIter`
 
@@ -425,12 +323,6 @@ pub struct OptionIter[T]:
 ```
 
 A cursor yielding an optional's payload once, if present.
-
-`impl[T] OptionIter[T]`
-
-<h3 id="OptionIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="Iterator"></a>
 ## `Iterator`

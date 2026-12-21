@@ -1,0 +1,15 @@
+# test: the prelude supplies reverse traversal and exact remaining lengths
+use std.collections.Deque
+
+tests:
+    it("list, text and deque cursors need no iterator imports"):
+        xs := [1, 2, 3]
+        let mut items = xs.iter().rev()
+        assert_equal(items.len(), 3)
+        assert_equal(items.next().copied(), .Some(3))
+        assert_equal(items.len(), 2)
+        assert_equal("aλ".chars().rev().collect::[string](), "λa")
+        let mut deque = Deque::[i32].new()
+        deque.push_back(+1)
+        deque.push_back(+2)
+        assert_equal(deque.into_iter().rev().collect::[List[i32]](), [+2, 1])

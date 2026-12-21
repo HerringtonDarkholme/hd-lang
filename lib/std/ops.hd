@@ -37,7 +37,6 @@
 ## ```
 
 use std.meta.inline
-use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 # std.ops: the operator and index traits, the range types with their
 # slicing and iteration implementations, the stdlib `Default` trait
 # (spec/std/ops.md), and the literal-suffix and string-prefix markers
@@ -1105,11 +1104,6 @@ impl[T < Integer] DoubleEndedIterator[T] for RangeIter[T]:
         else:
             self.end = if self.inclusive: value - T::one() else: value
         .Some(value)
-
-impl[T < Integer] RangeIter[T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        DoubleEndedIterator::[T]::rev(self)
 
 impl ExactSizeIterator[i8] for RangeIter[i8]
 impl ExactSizeIterator[u8] for RangeIter[u8]

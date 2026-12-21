@@ -546,9 +546,8 @@ fn reversed(text: string) -> string:
 3. r[std-iter.double-ended.empty] `next_back` returns `.None` when no remaining item exists.
 4. r[std-iter.double-ended.rev] `DoubleEndedIterator.rev(self) -> Rev[Self, T]` stores its source without advancing, allocating, or buffering items.
 5. r[std-iter.double-ended.rev-next] `Rev[I, T].next` delegates to `I.next_back`, and `Rev[I, T].next_back` delegates to `I.next`.
-6. r[std-iter.double-ended.concrete-rev] Each standard double ended cursor has an inherent `rev` with the same behavior, requiring no trait import.
-7. r[std-iter.double-ended.exact] `std.iter.ExactSizeIterator[T] < Iterator[T]` declares `fn len(&self) -> usize`, returning the exact remaining count in constant time.
-8. r[std-iter.double-ended.roots] The following standard cursors implement `DoubleEndedIterator`, and implement `ExactSizeIterator` where the table states.
+6. r[std-iter.double-ended.exact] `std.iter.ExactSizeIterator[T] < Iterator[T]` declares `fn len(&self) -> usize`, returning the exact remaining count in constant time.
+7. r[std-iter.double-ended.roots] The following standard cursors implement `DoubleEndedIterator`, and implement `ExactSizeIterator` where the table states.
 
 | Cursor | Exact remaining count |
 | --- | --- |
@@ -558,12 +557,12 @@ fn reversed(text: string) -> string:
 | `Chars`, `CharIndices` | no |
 | `RangeIter[T]` for every integer type | only `i8`, `u8`, `i16`, `u16` |
 
-9. r[std-iter.double-ended.range] Range reversal preserves inclusive bounds, handles empty and full-domain ranges, and never steps past a type's minimum or maximum.
-10. r[std-iter.double-ended.text] Text reversal yields Unicode scalars rather than bytes, and `CharIndices` retains offsets in the original string.
-11. r[std-iter.double-ended.drains] A partially consumed drain removes its entire selected range, drops unread owned items, and restores the original unselected tail.
-12. r[std-iter.double-ended.forwarding] `&mut I`, `*mut I`, and `ByRef[I]` forward both traits when `I` implements them, sharing its progress.
-13. r[std-iter.double-ended.erased] `DynDoubleEndedIterator[T]` forwards a mutable erased double ended cursor, whose inherent `by_ref` and `rev` preserve shared progress.
-14. r[std-iter.double-ended.adapters] Adapter implementations follow the table, preserving callback order in the requested direction and never buffering the sequence.
+8. r[std-iter.double-ended.range] Range reversal preserves inclusive bounds, handles empty and full-domain ranges, and never steps past a type's minimum or maximum.
+9. r[std-iter.double-ended.text] Text reversal yields Unicode scalars rather than bytes, and `CharIndices` retains offsets in the original string.
+10. r[std-iter.double-ended.drains] A partially consumed drain removes its entire selected range, drops unread owned items, and restores the original unselected tail.
+11. r[std-iter.double-ended.forwarding] `&mut I`, `*mut I`, and `ByRef[I]` forward both traits when `I` implements them, sharing its progress.
+12. r[std-iter.double-ended.erased] The inherent `by_ref` on a mutable erased double ended cursor returns a forwarding `DynDoubleEndedIterator[T]`. Both `by_ref` and the trait method `rev` share the original cursor’s progress.
+13. r[std-iter.double-ended.adapters] Adapter implementations follow the table, preserving callback order in the requested direction and never buffering the sequence.
 
 | Adapter | Double ended when | Exact when |
 | --- | --- | --- |
@@ -574,12 +573,12 @@ fn reversed(text: string) -> string:
 | `Chain` | both cursors are double ended | never |
 | `FlatMap` | outer and produced cursors are double ended | never |
 
-15. r[std-iter.double-ended.enumerate] Reverse enumeration yields each item's original forward index, including after mixed front and back advancement.
-16. r[std-iter.double-ended.selection] Reversing `Skip`, `Take`, or `Zip` reverses the selected forward sequence, discarding unselected prefixes or tails only when advancement requires it.
-17. r[std-iter.double-ended.flat-map] `FlatMap` retains partially consumed front and back inner cursors, joining them when the outer cursor ends.
-18. r[std-iter.double-ended.cost] Reversal construction uses constant space and time; traversal work is proportional to advanced or discarded source items, with at most four bytes per scalar.
-19. r[std-iter.double-ended.zip-advance] After aligning lengths, `Zip.next_back` calls `next_back` once on each cursor, left before right, even when exhausted.
-20. r[std-iter.double-ended.noncopy-produced] Conditional adapter implementations accept non-copyable source and produced cursor types when they meet the required traits.
+14. r[std-iter.double-ended.enumerate] Reverse enumeration yields each item's original forward index, including after mixed front and back advancement.
+15. r[std-iter.double-ended.selection] Reversing `Skip`, `Take`, or `Zip` reverses the selected forward sequence, discarding unselected prefixes or tails only when advancement requires it.
+16. r[std-iter.double-ended.flat-map] `FlatMap` retains partially consumed front and back inner cursors, joining them when the outer cursor ends.
+17. r[std-iter.double-ended.cost] Reversal construction uses constant space and time; traversal work is proportional to advanced or discarded source items, with at most four bytes per scalar.
+18. r[std-iter.double-ended.zip-advance] After aligning lengths, `Zip.next_back` calls `next_back` once on each cursor, left before right, even when exhausted.
+19. r[std-iter.double-ended.noncopy-produced] Conditional adapter implementations accept non-copyable source and produced cursor types when they meet the required traits.
 
 > **Why.** Rust's `DoubleEndedIterator` shares front and back progress without
 > buffering. Exact counts let `take`, `skip`, and `zip` select the same

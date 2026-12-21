@@ -1268,12 +1268,6 @@ pub struct ListSplice[T, I < Iterable[T], 'a]:
 
 A cursor that drains a list range and, when dropped, puts the replacement items in its place.
 
-`impl[T, I < Iterable[T], 'a] ListSplice[T, I, 'a]`
-
-<h3 id="ListSplice.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the removed sequence without changing the replacement order.
-
 <a id="ChunksExact"></a>
 ## `ChunksExact`
 
@@ -1290,10 +1284,6 @@ A cursor over full-sized spans of a list, with a separate short tail.
 
 Returns the leftover elements that did not fill a whole chunk.
 
-<h3 id="ChunksExact.rev"><code>pub fn rev(self) -&gt; Rev[Self, Span[T, 'a]]</code></h3>
-
-Reverses only the full chunks, preserving their internal element order.
-
 <a id="ListIter"></a>
 ## `ListIter`
 
@@ -1303,12 +1293,6 @@ pub struct ListIter[T, 'a]:
 ```
 
 A cursor that borrows a [`List`] and yields its elements by reference.
-
-`impl[T, 'a] ListIter[T, 'a]`
-
-<h3 id="ListIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, (&amp;'a T)]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="ListIterMut"></a>
 ## `ListIterMut`
@@ -1330,12 +1314,6 @@ pub struct ListDrain[T, 'a]:
 
 A borrowing cursor that moves a list range out and restores the remaining tail on drop.
 
-`impl[T, 'a] ListDrain[T, 'a]`
-
-<h3 id="ListDrain.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="ListIntoIter"></a>
 ## `ListIntoIter`
 
@@ -1345,12 +1323,6 @@ pub struct ListIntoIter[T]:
 ```
 
 The consuming cursor of a [`List`]; it moves the elements out in order.
-
-`impl[T] ListIntoIter[T]`
-
-<h3 id="ListIntoIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
 
 <a id="counts"></a>
 ## `counts`

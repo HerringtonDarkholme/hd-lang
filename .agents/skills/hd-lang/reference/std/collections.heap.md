@@ -216,10 +216,4 @@ pub struct HeapDrain[T]:
 
 The cursor [`Heap.drain`] returns: the removed elements, in an unspecified order.
 
-`impl[T] HeapDrain[T]`
-
-<h3 id="HeapDrain.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 Reference: [std.collections.heap](https://herringtondarkholme.github.io/hd-lang/std/collections.html)

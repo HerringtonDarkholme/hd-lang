@@ -26,7 +26,7 @@ use std.meta.inline
 use std.rt.AsSpan
 use std.mem.{replace, swap}
 use std.format.DebugWriter
-use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
+use std.iter.FromIterator
 
 # A binary max-heap (spec/std/collections.md#heap), as Rust's `BinaryHeap`.
 # `items` holds only live elements in heap order: each parent is at least
@@ -376,11 +376,6 @@ impl[T] DoubleEndedIterator[T] for HeapDrain[T]:
 impl[T] ExactSizeIterator[T] for HeapDrain[T]:
     fn len(&self) -> usize:
         self.items.len()
-
-impl[T] HeapDrain[T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    pub fn rev(self) -> Rev[Self, T]:
-        DoubleEndedIterator::[T]::rev(self)
 
 # Rust BinaryHeap.iter delegates to its backing slice iterator. Reuse the
 # existing borrowed span cursor, keeping prior impl paths and bodies unchanged.

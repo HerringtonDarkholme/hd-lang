@@ -353,12 +353,6 @@ pub struct DequeDrain[T]:
 
 The cursor [`Deque.drain`] returns: the removed elements, front first.
 
-`impl[T] DequeDrain[T]`
-
-<h3 id="DequeDrain.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="DequeIter"></a>
 ## `DequeIter`
 
@@ -369,12 +363,6 @@ pub struct DequeIter[T]:
 
 The cursor of a deque's `into_iter`: its elements front to back.
 
-`impl[T] DequeIter[T]`
-
-<h3 id="DequeIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, T]</code></h3>
-
-Reverses the remaining sequence without advancing or buffering it.
-
 <a id="DequeBorrowIter"></a>
 ## `DequeBorrowIter`
 
@@ -384,11 +372,5 @@ pub struct DequeBorrowIter[T, 'a]:
 ```
 
 A cursor borrowing a deque's elements from front to back.
-
-`impl[T, 'a] DequeBorrowIter[T, 'a]`
-
-<h3 id="DequeBorrowIter.rev"><code>pub fn rev(self) -&gt; Rev[Self, &amp;'a T]</code></h3>
-
-Reverses the remaining borrowed elements without buffering them.
 
 Reference: [std.collections.deque](https://herringtondarkholme.github.io/hd-lang/std/collections.html)
