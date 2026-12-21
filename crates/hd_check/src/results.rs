@@ -1475,7 +1475,7 @@ pub fn take(cx: &BodyCx<'_>, def: DefId) -> Option<(StageResult<Body>, DiagBuf)>
 pub fn module_diags(cx: &BodyCx<'_>) -> DiagBuf {
     let mut r = cx.results.borrow_mut();
     let mut tops: Vec<DefId> = (r.waits.keys())
-        .filter(|d| !r.bodies.contains_key(d))
+        .filter(|d| !r.bodies.contains_key(*d))
         .copied()
         .collect();
     tops.sort_stable_by_key(|d| d.raw());
