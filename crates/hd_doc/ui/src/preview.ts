@@ -307,9 +307,10 @@ export function initPreview(): void {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && tip && !tip.hidden) {
       event.preventDefault();
-      const back = anchor;
+      if (tip.contains(document.activeElement)) {
+        anchor?.focus({ preventScroll: true });
+      }
       closePreview();
-      back?.focus({ preventScroll: true });
     } else if (
       event.key === "Tab" &&
       !event.shiftKey &&

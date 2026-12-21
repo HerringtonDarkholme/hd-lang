@@ -97,7 +97,7 @@ export function initCopy(): void {
 }
 
 interface Panel {
-  openExample(worker: string, input?: string): void;
+  openExample(worker: string, input?: string, trigger?: HTMLButtonElement): void;
 }
 
 let panel: Promise<Panel> | undefined;
@@ -139,7 +139,7 @@ function runButton(
     try {
       const dock = await (panel ??= loadPanel(script));
       if (!signal.aborted) {
-        dock.openExample(worker.href, input);
+        dock.openExample(worker.href, input, button);
       }
       button.title = "Run in REPL";
     } catch {

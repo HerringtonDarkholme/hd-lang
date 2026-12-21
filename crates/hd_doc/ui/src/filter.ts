@@ -56,15 +56,26 @@ function syncLinks(id: string, count: number | null, visible: boolean): void {
   }
 }
 
-function railLink(id: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`.rail a[href="#${CSS.escape(id)}"]`);
-}
-
 /** Matching rows per rail group, so each group shows its own count. */
 class GroupCounts {
   readonly #counts = new Map<HTMLDetailsElement, number>();
 
-  add(link: HTMLElement | null, keep: boolean): void {
+  readonly #links = new Map<string, HTMLAnchorElement>();
+
+  constructor() {
+    for (const group of document.querySelectorAll<HTMLDetailsElement>(".rail details")) {
+      // Marker implementations can have a heading but no method rows.
+      if (!group.querySelector(":scope > a")) {
+        this.#counts.set(group, 0);
+      }
+      for (const link of group.querySelectorAll<HTMLAnchorElement>(":scope > a[href]")) {
+        this.#links.set(link.getAttribute("href")!, link);
+      }
+    }
+  }
+
+  add(href: string, keep: boolean): void {
+    const link = this.#links.get(href);
     if (link) {
       link.hidden = !keep;
       const group = link.closest("details");
@@ -109,7 +120,7 @@ function filterMethods(
       const keep = matches(query, methodCandidate(article, owner, methods?.get(article.id)));
       article.hidden = !keep;
       shown += Number(keep);
-      groups.add(railLink(article.id), keep);
+      groups.add("#" + article.id, keep);
     }
     for (const block of section.querySelectorAll<HTMLElement>(".implBlock")) {
       block.hidden = active && !block.querySelector("article[data-name]:not([hidden])");
@@ -134,7 +145,7 @@ function filterIndex(root: HTMLElement, text: string): number {
       const keep = !active || (row.textContent ?? "").toLowerCase().includes(needle);
       row.hidden = !keep;
       shown += Number(keep);
-      groups.add(railLink(row.id), keep);
+      groups.add(row.getAttribute("href") ?? "", keep);
     }
     // The section that holds the filter stays, so the filter does too.
     section.hidden = active && shown === 0 && !section.contains(input ?? null);
