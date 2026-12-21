@@ -1,19 +1,29 @@
 ## Run waits together, with deadlines, retries and channels.
 ##
-## A function that waits ends in `!`, and everything in this module is about
-## combining such calls. `join!` runs several at once and gives all the
-## results, [`race!`] gives the first and cancels the rest, and [`map_join!`] runs
-## one call for each item of a list with a limit on how many wait at a time.
-## Wrap one call in a policy with [`apply!`]: [`retry`] tries again after a
-## failure, [`timeout`] gives up after a deadline, [`fallback`] tries a backup,
-## [`guarded`] stops calling a service that keeps failing, and [`hedged`] starts a
-## second copy when the first is slow. A [`channel`] hands values from one task
-## to another. Time comes from the [`Clock`], so a test installs `ManualClock`
-## and never really waits. For plain sleeping, use `std.time.sleep`.
+## # Combining calls
 ##
-## Most programs need `join!` to run calls together and [`map_join!`] to run a
-## list of them. Use [`apply!`] with [`retry`] or [`timeout`] for failures and
-## deadlines, and `ManualClock` in tests.
+## A function that waits ends in `!`. Choose how to combine those calls.
+##
+## | Operation | What it does |
+## |---|---|
+## | `join!` | Run calls together and collect every result. |
+## | [`race!`] | Return the first result and cancel the remaining calls. |
+## | [`map_join!`] | Run one call per list item, limiting how many wait at once. |
+## | [`channel`] | Pass values between tasks. |
+##
+## # Handling delays and failures
+##
+## Wrap a call in a policy with [`apply!`]. Start with [`retry`] to try again
+## after a failure or [`timeout`] to give up at a deadline.
+##
+## - [`fallback`] tries a backup.
+## - [`guarded`] stops calling a service that keeps failing.
+## - [`hedged`] starts a second copy when the first is slow.
+##
+## # Time in tests
+##
+## Time comes from [`Clock`]. Install `ManualClock` in a test to avoid waiting
+## in real time. For a simple delay, use `std.time.sleep`.
 ##
 ## # Examples
 ##

@@ -3,29 +3,14 @@
 // result shows the shared preview directly below it. Arrow keys move the
 // selection, Enter opens it, Escape closes and returns focus.
 
-import { groupOf, resolve, symbols, type Sym } from "./data.ts";
+import { groupOf, resolve, searchIndex, symbols, type Sym } from "./data.ts";
 import { closePreview, previewCard } from "./preview.ts";
-import { matches, parseQuery, type Candidate } from "./query.ts";
+import { candidate, matches, parseQuery } from "./query.ts";
 
 const LIMIT = 60;
 
 let dialog: HTMLDialogElement | undefined;
 let returnFocus: Element | null = null;
-
-function candidate(sym: Sym): Candidate {
-  const name = sym.q.split(".").at(-1) ?? sym.q;
-  return {
-    name,
-    qualified: sym.q,
-    sig: sym.k === "function" || sym.k === "method" ? sym.d : undefined,
-    self: sym.o,
-    trait: sym.trait,
-    impl: sym.k === "implementation" ? sym.b : undefined,
-    ...(sym.i ? { suspending: sym.x === 1 } : {}),
-    ...(sym.i ? { inputs: sym.i } : {}),
-    ...(sym.r ? { output: sym.r } : {}),
-  };
-}
 
 /** Exact names first, then prefixes, then the rest; source order within each. */
 function rank(text: string, sym: Sym): number {
@@ -108,26 +93,34 @@ function build(): HTMLDialogElement {
   const run = async (): Promise<void> => {
     const data = location.protocol === "file:" ? {} : await symbols();
     const table = Object.keys(data).length ? data : (local ??= pageSymbols());
+    const index = location.protocol === "file:" ? undefined : await searchIndex();
     const text = input.value.trim();
-    const query = parseQuery(text);
+    const query = parseQuery(text, index?.letters);
     list.replaceChildren();
     if (query.kind === "empty") {
       shown = [];
       return;
     }
-    const lower = text.toLowerCase();
+    const lower = query.kind === "name" ? query.text : "";
     shown = Object.values(table)
       .filter(
         (sym) =>
           (query.kind === "impl") === (sym.k === "implementation") &&
           matches(query, candidate(sym)),
       )
-      .sort((left, right) => (query.kind === "name" ? rank(lower, left) - rank(lower, right) : 0))
+      .sort(
+        (left, right) =>
+          Number(left.dep !== undefined) - Number(right.dep !== undefined) ||
+          (query.kind === "name" ? rank(lower, left) - rank(lower, right) : 0),
+      )
       .slice(0, LIMIT);
     if (!shown.length) {
       const none = document.createElement("p");
       none.className = "none";
-      none.textContent = "No matching declarations.";
+      none.textContent =
+        query.kind === "incomplete"
+          ? "Finish the query to see results."
+          : "No matching declarations.";
       list.append(none);
       return;
     }
@@ -139,10 +132,16 @@ function build(): HTMLDialogElement {
       if (hit instanceof HTMLAnchorElement && sym.u) {
         hit.href = resolve(sym.u);
       }
-      const name = document.createElement("span");
+      const name = document.createElement(sym.dep === undefined ? "span" : "s");
       name.textContent = sym.b && sym.k === "implementation" ? sym.b : sym.q;
       const kind = document.createElement("small");
-      kind.textContent = groupOf(sym);
+      kind.textContent =
+        groupOf(sym) +
+        (sym.dep !== undefined ? " · Deprecated" : "") +
+        (sym.exp !== undefined ? " · Experimental" : "");
+      if (sym.trait) {
+        kind.textContent += " · " + sym.trait.split("[")[0];
+      }
       hit.append(name, kind);
       list.append(hit);
     });

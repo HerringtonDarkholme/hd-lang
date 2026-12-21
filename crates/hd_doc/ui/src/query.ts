@@ -1,45 +1,42 @@
-// The one query parser and matcher (HD_DOC.md I3), shared by global search
-// and the local filters. A plain query matches names. Structural matching
-// starts only with explicit syntax: `impl Trait`, `fn!`, or a top-level
-// `->` between an input pattern and an output pattern.
-//
-// Structural matching uses resolved types when available. It substitutes type
-// variables on both sides: a single capital letter in the query, and a
-// callable's own generics. The owner's parameters (`T` of `List[T]`) are
-// fixed by the receiver, so only a query variable names them. A bounded
-// generic is known only by its bounds, so a pattern must match one of them
-// (`Iterable[T]` matches `I < Iterable[T]`, `List[T]` does not); an
-// unbounded one stands for any concrete type, but not for a structure the
-// query spells out with its own variables. Unification is one substitution
-// with an occurs check. It does not resolve type identities across modules
-// or solve trait obligations.
+import type { Sym } from "./data.ts";
+
+// One grammar for global search and the method filter (HD_DOC.md I3).
+// Only query paths can be abbreviated. Once bound, a variable compares
+// complete compiler identities even when both names end in the same word.
+type Term = { head: string; args?: Term[]; pattern?: boolean } | { v: string };
+type Params = Record<string, string | null>;
 
 export type Query =
-  | { kind: "empty" }
+  | { kind: "empty" | "incomplete" }
   | { kind: "name"; text: string; suspending: boolean }
-  | { kind: "impl"; trait: string }
-  | { kind: "type"; suspending: boolean; input: string; output: string };
+  | { kind: "impl"; trait: Term }
+  | { kind: "type"; suspending: boolean; input?: Term; output?: Term };
 
 export interface Candidate {
-  /** Short name, such as `push`. */
   name: string;
-  /** Qualified name, such as `List.push` or `std.collections.List`. */
   qualified: string;
-  /** Signature text of a callable. */
-  sig?: string;
-  /** The type `self` stands for. */
-  self?: string;
-  /** The implementation header the candidate belongs to or is. */
-  impl?: string;
   trait?: string;
-  /** From the compiler: whether the callable suspends. */
+  params?: Params;
   suspending?: boolean;
-  /** From the compiler: the input types, receiver first, and the result type. */
   inputs?: string[];
   output?: string;
 }
 
-/** The index of the first `->` outside brackets, or -1. */
+export function candidate(sym: Sym): Candidate {
+  const name = sym.q.split(".").at(-1) ?? sym.q;
+  return {
+    name,
+    qualified: sym.q,
+    params: sym.g,
+    trait: sym.trait,
+    ...(sym.i ? { suspending: sym.x === 1 } : {}),
+    ...(sym.i ? { inputs: sym.i } : {}),
+    ...(sym.r ? { output: sym.r } : {}),
+  };
+}
+
+// Only split at a top-level arrow. A callable in input position can be
+// grouped, e.g. (fn(A) -> B) -> B.
 function topArrow(text: string): number {
   let depth = 0;
   for (let i = 0; i < text.length - 1; i++) {
@@ -48,396 +45,305 @@ function topArrow(text: string): number {
       depth++;
     } else if (ch === ")" || ch === "]") {
       depth--;
-    } else if (depth === 0 && ch === "-" && text[i + 1] === ">") {
+    } else if (!depth && ch === "-" && text[i + 1] === ">") {
       return i;
     }
   }
   return -1;
 }
 
-export function parseQuery(input: string): Query {
-  let text = input.trim().replace(/^std\./, "");
+// A bounded descent over a single token stream. Stop at malformed or
+// unusually deep input, including pasted runs of prefixes and suffixes.
+function term(text: string, letters?: string[], params?: Params): Term | undefined {
+  const tokens = text.replace(/'\w+\s*,?/g, "").match(/->|[\w.]+|\S/g) ?? [];
+  let at = 0;
+  const take = (token: string): boolean => {
+    if (tokens[at] !== token) {
+      return false;
+    }
+    at++;
+    return true;
+  };
+  function list(close: string, depth: number): Term[] | undefined {
+    const args: Term[] = [];
+    if (take(close)) {
+      return args;
+    }
+    do {
+      const part = read(depth + 1);
+      if (!part) {
+        return;
+      }
+      args.push(part);
+    } while (take(","));
+    return take(close) ? args : undefined;
+  }
+  function named(depth: number): Term | undefined {
+    const literal = take("`");
+    const head = tokens[at++];
+    if (!head || !/^\w+(?:\.\w+)*$/.test(head) || (literal && !take("`"))) {
+      return;
+    }
+    const pattern = Boolean(letters);
+    if (take("[")) {
+      const args = list("]", depth);
+      if (!args?.length) {
+        return;
+      }
+      return { head, args, pattern };
+    } else if (take("(")) {
+      const args = list(")", depth);
+      if (!args || !take("->")) {
+        return;
+      }
+      const result = read(depth + 1);
+      if (!result) {
+        return;
+      }
+      return { head, args: [...args, result], pattern };
+    }
+    return bare(head, literal);
+  }
+  function bare(head: string, literal: boolean): Term {
+    if (letters && !literal && /^[A-Z]$/.test(head) && !letters.includes(head)) {
+      return { v: "q:" + head };
+    } else if (params && Object.hasOwn(params, head)) {
+      return { v: "c:" + head };
+    } else {
+      return { head, pattern: Boolean(letters) };
+    }
+  }
+  function read(depth: number): Term | undefined {
+    if (depth > 48) {
+      return;
+    }
+    let value: Term;
+    if (take("&") || take("*")) {
+      const head = tokens[at - 1]! + (take("mut") ? "mut" : "");
+      const inner = read(depth + 1);
+      return inner && { head, args: [inner] };
+    }
+    if (take("(")) {
+      const args = list(")", depth);
+      if (!args) {
+        return;
+      }
+      value = args.length === 1 ? args[0]! : { head: "()", args };
+    } else {
+      const path = named(depth);
+      if (!path) {
+        return;
+      }
+      value = path;
+    }
+    while (take("?")) {
+      if (++depth > 48) {
+        return;
+      }
+      value = { head: "?", args: [value] };
+    }
+    return value;
+  }
+  const result = read(0);
+  return at === tokens.length ? result : undefined;
+}
+
+function signature(text: string, arrow: number, suspending: boolean, letters: string[]): Query {
+  const incomplete = { kind: "incomplete" } as const;
+  const before = text
+    .slice(0, arrow)
+    .trim()
+    .replace(/^fn(?=\()/, "");
+  const after = text.slice(arrow + 2).trim();
+  const input = term(before, letters);
+  const output = term(after, letters);
+  if ((!before && !after) || (before && !input) || (after && !output)) {
+    return incomplete;
+  }
+  return { kind: "type", suspending, input, output };
+}
+
+export function parseQuery(input: string, letters: string[] = []): Query {
+  let text = input.trim();
   if (!text) {
     return { kind: "empty" };
   }
-  const impl = /^impl\s+(.+)$/.exec(text);
-  if (impl) {
-    return { kind: "impl", trait: impl[1]!.replace(/\s+/g, "") };
+  const incomplete = { kind: "incomplete" } as const;
+  if (/^impl(?:\s|$)/.test(text)) {
+    const trait = term(text.slice(4), letters);
+    return trait ? { kind: "impl", trait } : incomplete;
   }
-  let suspending = false;
-  if (text.startsWith("fn!")) {
-    suspending = true;
+  const suspending = text.startsWith("fn!");
+  if (suspending) {
     text = text.slice(3).trim();
   }
   const arrow = topArrow(text);
   if (arrow >= 0) {
-    return {
-      kind: "type",
-      suspending,
-      input: text.slice(0, arrow).trim(),
-      output: text.slice(arrow + 2).trim(),
-    };
+    return signature(text, arrow, suspending, letters);
   }
-  if (suspending && !text) {
-    return { kind: "type", suspending, input: "", output: "" };
+  if (!text) {
+    return { kind: "type", suspending };
+  }
+  if (text.startsWith("`") && text.endsWith("`") && text.length > 2) {
+    text = text.slice(1, -1);
+  } else if (/[[\]()&`?>-]/.test(text)) {
+    return incomplete;
   }
   return { kind: "name", text: text.toLowerCase(), suspending };
 }
 
-/** Splits at top-level occurrences of `sep`. */
-function splitTop(text: string, sep = ","): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === "(" || ch === "[") {
-      depth++;
-    } else if (ch === ")" || ch === "]") {
-      depth--;
-    } else if (ch === sep && depth === 0) {
-      out.push(text.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  const last = text.slice(start).trim();
-  if (last) {
-    out.push(last);
-  }
-  return out;
-}
-
-/** The text from `open` to its matching close, exclusive, and the end index. */
-function group(text: string, open: number): [string, number] {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === "(" || ch === "[") {
-      depth++;
-    } else if (ch === ")" || ch === "]") {
-      depth--;
-      if (depth === 0) {
-        return [text.slice(open + 1, i), i + 1];
-      }
-    }
-  }
-  return [text.slice(open + 1), text.length];
-}
-
-interface Shape {
-  inputs: string[];
-  output: string;
-  vars: Vars;
-  suspending: boolean;
-}
-
-/**
- * Each declared type variable: its bounds (empty when unbounded), or
- * "fixed" for the owner's parameters, which the receiver fixes.
- */
-type Vars = Map<string, string[] | "fixed">;
-
-/**
- * A callable's shape. The compiler's inputs, result and suspension flag
- * win over the ones read from the signature's text, which stays the source
- * of its type variables. A suspending callable writes `!` after its name
- * (`fn sleep!(…)`).
- */
-function shape(candidate: Candidate): Shape | undefined {
-  const sig = candidate.sig ?? "";
-  const vars: Vars = new Map();
-  const resolved =
-    candidate.inputs && candidate.output !== undefined
-      ? {
-          inputs: candidate.inputs,
-          output: candidate.output,
-          suspending: candidate.suspending === true,
-          vars,
-        }
-      : undefined;
-  const self = candidate.self ?? "Self";
-  const head = /\bfn(!?)\s+\w+(!?)/.exec(sig);
-  if (!head) {
-    return resolved;
-  }
-  const addVars = (list: string, fixed: boolean): void => {
-    for (const part of splitTop(list)) {
-      const decl = /^([A-Z]\w*)\s*(?:<\s*(.+))?$/.exec(part);
-      if (decl) {
-        const bounds = decl[2] ? splitTop(decl[2], "&") : [];
-        vars.set(decl[1]!, fixed ? "fixed" : bounds);
-      }
-    }
-  };
-  const owner = /\[(.*)\]$/.exec(self);
-  if (owner) {
-    addVars(owner[1]!, true);
-  }
-  let at = head.index + head[0].length;
-  if (sig[at] === "[") {
-    const [generics, end] = group(sig, at);
-    addVars(generics, false);
-    at = end;
-  }
-  if (resolved) {
-    return resolved;
-  }
-  if (sig[at] !== "(") {
-    return undefined;
-  }
-  const [params, end] = group(sig, at);
-  const inputs = splitTop(params).map((param) => {
-    const receiver = /^(&(?:'\w+\s+)?(?:mut\s+)?)?self$/.exec(param);
-    if (receiver) {
-      return (receiver[1] ?? "") + self;
-    }
-    return param
-      .replace(/^(?:mut\s+)?\w+\s*:\s*/, "")
-      .replace(/\s*=.*$/, "")
-      .trim();
-  });
-  const output =
-    sig
-      .slice(end)
-      .trim()
-      .replace(/^->\s*/, "")
-      .replace(/:$/, "") || "void";
-  return {
-    inputs,
-    output,
-    vars,
-    suspending: candidate.suspending ?? (head[1] === "!" || head[2] === "!"),
-  };
-}
-
-function norm(type: string): string {
-  return type
-    .replace(/'\w+\s*/g, "")
-    .replace(/\s+/g, "")
-    .replace(/^std\.\w+\./, "");
-}
-
-/**
- * A type term. `head` is a name, a reference or pointer marker (`&`,
- * `&mut`, `*`, `*mut`), `?` for an option, `()` for a tuple or `fn` for a
- * callable shape (parameters, then the result). `args` is null for a bare
- * name written without brackets, which matches any arguments. A variable is
- * `{ v }`, named `q:T` for a query variable or `c:T` for a declared one.
- */
-type Term = { head: string; args: Term[] | null } | { v: string };
-
-/** Names the variables of one side: `q:` for the query, `c:` for the candidate. */
-type Side = (name: string) => string | undefined;
-
-function parseTerm(text: string, side: Side): Term {
-  const parse = (part: string): Term => parseTerm(part, side);
-  const ref = /^(?:&mut|&|\*mut|\*)/.exec(text);
-  if (ref) {
-    return { head: ref[0], args: [parse(text.slice(ref[0].length))] };
-  }
-  if (text.endsWith("?")) {
-    return { head: "?", args: [parse(text.slice(0, -1))] };
-  }
-  const arrow = topArrow(text);
-  if (arrow >= 0) {
-    // `FnMut(A, B) -> R` and `fn(A) -> R`: the callable's name, then its
-    // parameters and result.
-    const callee = /^[\w.]*/.exec(text)![0];
-    const params = text.slice(callee.length, arrow);
-    const inner = params.startsWith("(") ? group(params, 0)[0] : params;
-    return {
-      head: callee || "fn",
-      args: [...splitTop(inner).map(parse), parse(text.slice(arrow + 2))],
-    };
-  }
-  if (text.startsWith("(")) {
-    const [inner, end] = group(text, 0);
-    if (end === text.length) {
-      const parts = splitTop(inner);
-      return parts.length === 1 ? parse(parts[0]!) : { head: "()", args: parts.map(parse) };
-    }
-  }
-  const open = text.indexOf("[");
-  if (open > 0) {
-    return { head: text.slice(0, open), args: splitTop(group(text, open)[0]).map(parse) };
-  }
-  const name = side(text);
-  return name ? { v: name } : { head: text, args: null };
-}
-
-const querySide: Side = (name) => (/^[A-Z]$/.test(name) ? `q:${name}` : undefined);
-
-/**
- * One unification of a query pattern with a candidate's types: a single
- * substitution over both sides' variables, with an occurs check. A bounded
- * declared variable is known only by its bounds, so it unifies with a
- * pattern only through one of them.
- */
+// A trial is scoped to one input and the result. Follow substitutions
+// without expanding a shared subtree, and reject cycles such as T = T?.
 class Unifier {
   readonly #subst = new Map<string, Term>();
-  readonly #vars: Vars;
-  readonly side: Side;
-
-  constructor(vars: Vars) {
-    this.#vars = vars;
-    this.side = (name) => (vars.has(name) ? `c:${name}` : undefined);
+  readonly #params: Params;
+  constructor(params: Params) {
+    this.#params = params;
+  }
+  #walk(node: Term): Term {
+    while ("v" in node && this.#subst.has(node.v)) {
+      node = this.#subst.get(node.v)!;
+    }
+    return node;
   }
 
-  #walk(term: Term): Term {
-    let at = term;
-    while ("v" in at && this.#subst.has(at.v)) {
-      at = this.#subst.get(at.v)!;
+  #bind(name: string, value: Term): boolean {
+    const bound = name.startsWith("c:") ? this.#params[name.slice(2)] : undefined;
+    const pending = [value];
+    const seen = new Set<Term>();
+    while (pending.length) {
+      const node = this.#walk(pending.pop()!);
+      if (seen.has(node)) {
+        continue;
+      }
+      seen.add(node);
+      if ("v" in node) {
+        if (node.v === name || (bound === null && node.v.startsWith("q:"))) {
+          return false;
+        }
+      } else {
+        for (const arg of node.args ?? []) {
+          pending.push(arg);
+        }
+      }
     }
-    return at;
-  }
-
-  #occurs(name: string, term: Term): boolean {
-    const at = this.#walk(term);
-    if ("v" in at) {
-      return at.v === name;
-    }
-    return (at.args ?? []).some((arg) => this.#occurs(name, arg));
-  }
-
-  #hasQueryVar(term: Term): boolean {
-    const at = this.#walk(term);
-    if ("v" in at) {
-      return at.v.startsWith("q:");
-    }
-    return (at.args ?? []).some((arg) => this.#hasQueryVar(arg));
-  }
-
-  /**
-   * Whether a declared variable may stand for `term`. The owner's
-   * parameters are fixed by the receiver: only a query variable names them.
-   * A bounded one is known only by its bounds. An unbounded one stands for
-   * any concrete type, but does not absorb a structure the query spells out
-   * with its own variables: `List[T]` against a bare `T` says nothing.
-   */
-  #declaredFits(decl: string[] | "fixed", term: Term): boolean {
-    if (decl === "fixed") {
-      return false;
-    }
-    if (decl.length) {
-      return decl.some((bound) => this.unify(term, parseTerm(norm(bound), this.side)));
-    }
-    return !this.#hasQueryVar(term);
-  }
-
-  #bind(name: string, term: Term): boolean {
-    if (this.#occurs(name, term)) {
-      return false;
-    }
-    const decl = name.startsWith("c:") ? this.#vars.get(name.slice(2)) : undefined;
-    if (decl !== undefined && !("v" in term) && !this.#declaredFits(decl, term)) {
-      return false;
-    }
-    this.#subst.set(name, term);
+    this.#subst.set(name, value);
     return true;
   }
 
-  /** Unifies query term `pat` with candidate term `act`. */
-  unify(pat: Term, act: Term): boolean {
-    const left = this.#walk(pat);
-    const right = this.#walk(act);
-    if ("v" in left && "v" in right) {
-      return left.v === right.v || this.#bind(left.v, right);
-    }
-    if ("v" in left) {
-      return this.#bind(left.v, right);
-    }
-    if ("v" in right) {
-      return this.#bind(right.v, left);
-    }
-    if (left.head !== right.head) {
-      return false;
-    }
-    if (left.args === null || right.args === null) {
-      // A bare name matches the outer type, whatever its arguments.
+  #assign(name: string, value: Term, pending: [Term, Term][]): boolean {
+    if ("v" in value && value.v === name) {
       return true;
     }
-    const args = right.args;
-    return (
-      left.args.length === args.length && left.args.every((arg, i) => this.unify(arg, args[i]!))
-    );
+    const bound = name.startsWith("c:") && this.#params[name.slice(2)];
+    if (bound && !("v" in value)) {
+      // A declared bound is searchable as written. Do not follow
+      // chains of obligations, even for a recursive trait bound.
+      const found = bound
+        .split(/\s+&\s+/)
+        .map((part) => term(part))
+        .find((node) => node && "head" in node && sameHead(value, node));
+      if (!found) {
+        return false;
+      }
+      pending.push([value, found]);
+    }
+    return this.#bind(name, value);
+  }
+  fits(pattern: Term, actual: Term): boolean {
+    const pending: [Term, Term][] = [[pattern, actual]];
+    const seen = new Map<Term, Set<Term>>();
+    while (pending.length) {
+      const [first, second] = pending.pop()!;
+      const left = this.#walk(first);
+      const right = this.#walk(second);
+      if ("v" in left) {
+        if (!this.#assign(left.v, right, pending)) {
+          return false;
+        }
+        continue;
+      }
+      if ("v" in right) {
+        if (!this.#assign(right.v, left, pending)) {
+          return false;
+        }
+        continue;
+      }
+      if (!sameHead(left, right)) {
+        return false;
+      }
+      if (!left.args || !right.args) {
+        continue;
+      }
+      if (left.args.length !== right.args.length) {
+        return false;
+      }
+      const paired = seen.get(left) ?? new Set<Term>();
+      if (paired.has(right)) {
+        continue;
+      }
+      paired.add(right);
+      seen.set(left, paired);
+      for (let i = left.args.length - 1; i >= 0; i--) {
+        pending.push([left.args[i]!, right.args[i]!]);
+      }
+    }
+    return true;
   }
 }
 
-const REF = /^(?:&mut|&|\*mut|\*)/;
-
-/** An input pattern without a reference also matches through one. */
-function inputTerms(pattern: string, actual: string, unifier: Unifier): [Term, Term] {
-  const pat = norm(pattern);
-  const act = norm(actual);
-  return [
-    parseTerm(pat, querySide),
-    parseTerm(REF.test(pat) ? act : act.replace(REF, ""), unifier.side),
-  ];
-}
-
-/** The implemented trait of an `impl[...] Trait for Type` header. */
-function implTrait(header: string): string | undefined {
-  let rest = header.replace(/^impl/, "");
-  if (rest.startsWith("[")) {
-    rest = rest.slice(group(rest, 0)[1]);
-  }
-  const found = /^\s*(.+?)\s+for\s+/.exec(rest);
-  return found ? found[1]!.replace(/\s+/g, "") : undefined;
-}
-
-function matchesName(query: { text: string; suspending: boolean }, candidate: Candidate): boolean {
-  const hit =
-    candidate.qualified.toLowerCase().includes(query.text) ||
-    candidate.name.toLowerCase().includes(query.text);
+type Named = Extract<Term, { head: string }>;
+function sameHead(left: Named, right: Named): boolean {
   return (
-    hit && (!query.suspending || (candidate.suspending ?? shape(candidate)?.suspending === true))
+    left.head === right.head ||
+    (Boolean(left.pattern) && right.head.endsWith("." + left.head)) ||
+    (Boolean(right.pattern) && left.head.endsWith("." + right.head))
   );
-}
-
-function matchesImpl(wanted: string, candidate: Candidate): boolean {
-  if (candidate.trait && !wanted.includes("[")) {
-    return candidate.trait === wanted || candidate.trait.endsWith("." + wanted);
-  }
-  const trait = candidate.impl ? implTrait(candidate.impl) : undefined;
-  if (!trait) {
-    return false;
-  }
-  return wanted.includes("[") ? trait === wanted : trait.split("[")[0] === wanted;
-}
-
-function matchesType(
-  query: { suspending: boolean; input: string; output: string },
-  candidate: Candidate,
-): boolean {
-  const sig = shape(candidate);
-  if (!sig || (query.suspending && !sig.suspending)) {
-    return false;
-  }
-  const fitsOutput = (unifier: Unifier): boolean =>
-    !query.output ||
-    unifier.unify(
-      parseTerm(norm(query.output), querySide),
-      parseTerm(norm(sig.output), unifier.side),
-    );
-  if (!query.input) {
-    return fitsOutput(new Unifier(sig.vars));
-  }
-  return sig.inputs.some((actual) => {
-    const unifier = new Unifier(sig.vars);
-    const [pat, act] = inputTerms(query.input, actual, unifier);
-    return unifier.unify(pat, act) && fitsOutput(unifier);
-  });
 }
 
 export function matches(query: Query, candidate: Candidate): boolean {
   switch (query.kind) {
     case "empty":
       return true;
+    case "incomplete":
+      return false;
     case "name":
-      return matchesName(query, candidate);
-    case "impl":
-      return matchesImpl(query.trait, candidate);
-    case "type":
+      return (
+        (!query.suspending || candidate.suspending === true) &&
+        (candidate.qualified.toLowerCase().includes(query.text) ||
+          candidate.name.toLowerCase().includes(query.text))
+      );
+    case "impl": {
+      const trait = candidate.trait && term(candidate.trait);
+      return trait ? new Unifier({}).fits(query.trait, trait) : false;
+    }
+    case "type": {
       return matchesType(query, candidate);
+    }
   }
+}
+function matchesType(query: Extract<Query, { kind: "type" }>, candidate: Candidate): boolean {
+  if (!candidate.inputs || !candidate.output || (query.suspending && !candidate.suspending)) {
+    return false;
+  }
+  const params = candidate.params ?? {};
+  const output = query.output && term(candidate.output, undefined, params);
+  const result = (trial: Unifier): boolean =>
+    !query.output || (output !== undefined && trial.fits(query.output, output));
+  const input = query.input;
+  if (!input) {
+    return result(new Unifier(params));
+  }
+  return candidate.inputs.some((text) => {
+    let actual = term(text, undefined, params);
+    if (!actual) {
+      return false;
+    }
+    const ref = (node: Term): boolean => "head" in node && /^[&*]/.test(node.head);
+    if (!ref(input) && ref(actual) && "args" in actual) {
+      actual = actual.args![0]!;
+    }
+    const trial = new Unifier(params);
+    return trial.fits(input, actual) && result(trial);
+  });
 }

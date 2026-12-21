@@ -190,6 +190,11 @@ try {
     await page.getByPlaceholder("Search declarations and methods").fill("List.len");
     await page.locator("#results a.hit", { hasText: "std.collections.List.len" }).first().waitFor();
     const search = page.getByPlaceholder("Search declarations and methods");
+    await search.fill("List[T] -> T?");
+    await page.locator("#results a.hit", { hasText: "std.collections.List.pop" }).first().waitFor();
+    assert.equal(await page.locator("#results a.hit", { hasText: "List.index_of" }).count(), 0);
+    await search.fill("List[T] -> (");
+    await page.locator("#results .none", { hasText: "Finish the query" }).waitFor();
     await search.fill("impl Display");
     await page
       .locator("#results a.hit", { hasText: "impl Display for ConsoleStream" })
@@ -215,7 +220,14 @@ try {
     assert.equal(await parameter.getAttribute("data-bind"), "T");
     await filter.fill("List -> usize");
     await ready;
+    await page.locator('article[data-name="push"]').waitFor({ state: "hidden" });
     await page.locator('article[data-name="len"]').waitFor();
+    await filter.fill("&mut std.collections.List[T] -> T?");
+    await page.locator('article[id="List.pop"]').waitFor();
+    assert.ok(!(await page.locator('article[id="List.index_of"]').isVisible()));
+    await filter.fill("List[");
+    await page.locator('article[id="List.push"]').waitFor();
+    await filter.fill("List -> usize");
     assert.ok(!(await page.locator('article[data-name="push"]').isVisible()));
     assert.deepEqual(await requests(), ["index.json", "std.collections.json"]);
     await page.context().close();
@@ -421,6 +433,70 @@ try {
       assert.ok(await examples.first().getByRole("button", { name: "Copy code" }).isVisible());
       assert.equal(await examples.last().locator(".run-example").count(), 0);
       assert.ok(await examples.last().getByRole("button", { name: "Copy code" }).isVisible());
+    } finally {
+      await page.close();
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+  await step("lifecycle notices follow marked names in search and previews", async () => {
+    const scratch = await mkdtemp(join(tmpdir(), "hd-doc-marks-"));
+    const root = join(scratch, "shop");
+    const [hd, ...args] = compilerCommand();
+    const page = await browser.newPage();
+    try {
+      // cost: one hd new and one hd doc for the two-module lifecycle fixture.
+      execFileSync(hd!, [...args, "new", "--lib", "--vcs", "none", "shop"], {
+        cwd: scratch,
+        timeout: 120000,
+      });
+      await cp(
+        join(import.meta.dirname, "../crates/hd_doc/tests/fixtures/lifecycle"),
+        join(root, "src"),
+        { recursive: true },
+      );
+      // cost: render this package once, independent of the number of assertions.
+      execFileSync(hd!, [...args, "doc", "--out", "site"], { cwd: root, timeout: 120000 });
+      await page.route("**/std/pkg.html", (route) =>
+        route.fulfill({ path: join(root, "site/pkg.html") }),
+      );
+      await page.route("**/std/data/pkg.json", (route) =>
+        route.fulfill({ path: join(root, "site/data/pkg.json") }),
+      );
+      await page.route("**/std/data/search/*.json", (route) =>
+        route.fulfill({
+          path: join(
+            root,
+            "site/data/search",
+            new URL(route.request().url()).pathname.split("/").at(-1)!,
+          ),
+        }),
+      );
+      await page.goto(origin + PAGES_BASE + "std/pkg.html");
+      await page.locator('a.symbol[data-sym="shop.concat"]').focus();
+      await page.locator("#tip .notice code", { hasText: "join" }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("/");
+      const search = page.getByPlaceholder("Search declarations and methods");
+      await search.fill("shop.");
+      await page.locator("#results .hit s", { hasText: "shop.concat" }).waitFor();
+      const rows = await page.locator("#results .hit").allTextContents();
+      assert.ok(rows.some((row) => row.includes("shop.join")));
+      assert.ok(
+        rows.findIndex((row) => row.includes("shop.join")) <
+          rows.findIndex((row) => row.includes("shop.concat")),
+      );
+      await search.fill("concat");
+      await page.locator("#results .hit small", { hasText: "Deprecated" }).waitFor();
+      await page.locator(".peek .notice code", { hasText: "join" }).waitFor();
+      assert.equal(
+        await page.locator(".peek .notice").textContent(),
+        "Deprecated call join instead",
+      );
+      await search.fill("Draft");
+      await page.locator("#results .hit small", { hasText: "Experimental" }).first().waitFor();
+      await page.locator(".peek .notice", { hasText: "Experimental" }).waitFor();
+      await search.fill("Draft.size");
+      await page.locator(".peek .notice", { hasText: /^Deprecated$/ }).waitFor();
     } finally {
       await page.close();
       await rm(scratch, { recursive: true, force: true });

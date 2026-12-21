@@ -1,21 +1,26 @@
-## Testing: assertions, table tests, property tests, snapshots and test
-## helpers.
+## Write assertions, table tests, property tests and snapshots.
 ##
-## Write a test as `it("name"):` with a body, or one of the generators below.
-## [`assert`] and [`assert_equal`] check a result and fail the test with a clear
-## message. [`it_each`] runs one body for every row of a table. [`it_prop`] runs a
-## body on many generated inputs and shrinks a failure to a small one. Use
-## [`it_prop_with`] and a function over [`Choices`] when the inputs need a shape
-## the type's default does not give. [`snapshot`] compares text with a copy in
-## the source, which `hd test --update` rewrites. [`temp_dir`] gives a test its
-## own scratch directory.
+## # Choosing a test
 ##
-## Most tests need `assert_equal`, and then `it_each` for tables or `it_prop`
-## for properties.
+## Start with `it("name"):` and a body. Use [`assert_equal`] to compare
+## the result with an expected value or [`assert`] to check a condition.
+## Both fail the test with a clear message.
 ##
-## A test body that reads files, the clock or the network declares the
-## capability. A program run by `hd` gets the real one. In a test, install a
-## provider such as `MemoryFs`.
+## | When you need to | Use |
+## |---|---|
+## | Run the same body for each row of a table | [`it_each`] |
+## | Try many generated inputs and shrink a failure to a small example | [`it_prop`] |
+## | Generate inputs with a shape the type's default does not provide | [`it_prop_with`] and a function over [`Choices`] |
+## | Compare text with a copy in the source | [`snapshot`] |
+##
+## Run `hd test --update` to rewrite snapshots in the source.
+##
+## # Files and other effects
+##
+## - Give a test its own scratch directory with [`temp_dir`].
+## - Declare the capability for any files, clock or network access in the
+##   test body. A program run by `hd` gets the real provider. In tests,
+##   install a provider such as `MemoryFs`.
 ##
 ## # Examples
 ##

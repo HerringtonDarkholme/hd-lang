@@ -1,22 +1,28 @@
 # Module `std.time`
 
-Lengths of time, points in time, the clock that reads them, and calendar
-dates.
+Measure elapsed time, read the clock and work with calendar dates.
 
-A [`Duration`] is a length of time such as `250ms` or `1h30min`. A [`Timestamp`]
-is a point on the wall clock (UTC), and an [`Instant`] is a reading of the
-monotonic clock, which only moves forward. Use [`Instant`] and [`Duration`] to
-measure how long something took or to set a delay. Use [`Timestamp`] for a
-time you store, send or show. For a calendar date, use [`Date`] or [`DateTime`].
+## Choosing a time type
 
-The current time comes from the [`Clock`] capability, so a function that reads
-the clock or sleeps declares `$ Clock`. A program run by `hd` gets the real
-clock. In a test, install [`ManualClock`], which moves only when the code
-under test sleeps, so the test is fast and gives the same answer every run.
+| Type | When to use it |
+|---|---|
+| [`Duration`] | Represent a length of time such as `250ms`, `5s` or `1h30min`. |
+| [`Instant`] | Measure elapsed time on the monotonic clock, which only moves forward. |
+| [`Timestamp`] | Store, send or display a point in UTC wall time. |
+| [`Date`], [`DateTime`] | Represent a calendar date, with or without a time. |
 
-Most programs need the duration literals such as `5s`, [`monotonic`] with
-[`elapsed`] to time work, [`sleep`] to wait, and [`now`] with
-[`Timestamp.to_rfc3339`] to show a time.
+## Reading time and waiting
+
+- Call [`monotonic`] before starting work and [`elapsed`] afterwards to get a [`Duration`].
+- Pass a duration to [`sleep`] to wait.
+- Read the wall clock with [`now`] and display it with [`Timestamp.to_rfc3339`].
+
+## Clocks in tests
+
+A function that reads the clock or sleeps declares `$ Clock`. A program
+run by `hd` gets the real [`Clock`]. In a test, install [`ManualClock`].
+It advances only when the code under test sleeps, keeping tests fast and
+repeatable.
 
 ## Examples
 

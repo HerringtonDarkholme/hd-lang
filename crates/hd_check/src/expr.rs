@@ -292,12 +292,24 @@ impl Ck<'_, '_> {
             && let Some(item) = self.cx.lookup.item(def)
             && let ItemData::Struct(fields, _) | ItemData::Enum { shared: fields, .. } = &item.data
         {
+            // Index this receiver's marked fields once for the whole list.
+            let deprecated: hd_base::HashSet<_> = item
+                .marks
+                .iter()
+                .filter_map(|mark| {
+                    let [field] = mark.member.as_slice() else {
+                        return None;
+                    };
+                    (mark.kind == hd_resolve::MarkKind::Deprecated).then_some(*field)
+                })
+                .collect();
             for f in fields {
                 if self.member_visible(def, f.public || f.embedded) {
                     let name = self.cx.names.text(f.name).to_owned();
                     members.push(crate::comparison::Member {
                         def: Some(self.cx.names.member(def, PathKind::Member, &name)),
                         name,
+                        deprecated: deprecated.contains(&f.name),
                         method: false,
                         detail: self.show(f.ty),
                     });
@@ -317,6 +329,12 @@ impl Ck<'_, '_> {
             if let Some(def) = self.applicable_method(t, &name) {
                 members.push(crate::comparison::Member {
                     name,
+                    deprecated: def.get().is_some()
+                        && self
+                            .cx
+                            .lookup
+                            .item(def)
+                            .is_some_and(hd_resolve::Item::is_deprecated),
                     method: true,
                     detail: String::new(),
                     def: def.get().is_some().then_some(def),

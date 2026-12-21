@@ -316,7 +316,7 @@ fn the_page_set() {
         shard.contains("\"d\":\"pub fn new(name: string) -> Line\""),
         "{shard}"
     );
-    assert!(shard.contains("\"r\":\"Line\""), "{shard}");
+    assert!(shard.contains("\"r\":\"shop.Line\""), "{shard}");
     let index = file(&files, "data/search/index.json");
     assert!(
         index.contains("[\"shop.Show\",\"impl Show for Line\",\"shop.Line\"]"),
