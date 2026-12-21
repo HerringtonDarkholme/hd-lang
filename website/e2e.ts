@@ -917,6 +917,52 @@ try {
     await page.context().close();
   });
   await docExampleSteps(step, openPage);
+  await step("soft navigation paints a single reading surface", async () => {
+    const { page } = await openPage("std/collections.html", { width: 1440 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const oldLayer = await page.evaluate(async () => {
+      const root = document.documentElement;
+      const ready = new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("missing page transition")), 4000);
+        document.addEventListener("animationstart", (event) => {
+          if (event.pseudoElement === "::view-transition-new(root)") {
+            clearTimeout(timer);
+            resolve(getComputedStyle(root, "::view-transition-old(root)").display);
+          }
+        });
+      });
+      document
+        .querySelector<HTMLAnchorElement>('a.symbol[href="collections/struct.List.html"]')!
+        .click();
+      return ready;
+    });
+    assert.equal(oldLayer, "none");
+    await page.waitForURL("**/struct.List.html");
+    await page.evaluate(async () => {
+      await Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((animation) =>
+            (animation.effect as KeyframeEffect)?.pseudoElement?.startsWith("::view-transition"),
+          )
+          .map((animation) => animation.finished),
+      );
+    });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goBack();
+    await page.locator('a.symbol[href="collections/struct.List.html"]').waitFor();
+    assert.equal(
+      await page.evaluate(() =>
+        document
+          .getAnimations()
+          .some((animation) =>
+            (animation.effect as KeyframeEffect)?.pseudoElement?.startsWith("::view-transition"),
+          ),
+      ),
+      false,
+    );
+    await page.context().close();
+  });
   await step(
     "an item page has one heavy element, its title, and highlighted inline code",
     async () => {

@@ -916,13 +916,18 @@ pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
   /* The toolbar slides away while reading. */
   .methods { transition: transform var(--motion) var(--ease); }
   /* nav.ts swaps the reading area in a view transition: the header and the
-     tree stay put while the page cross-fades. Full loads must stay
+     tree stay put while the new page settles in. Full loads must stay
      interactive even when scripting is disabled and Chromium cannot finish
      a transition, so only soft navigation starts one. */
   header { view-transition-name: top; }
   .side { view-transition-name: tree; }
+  /* Never blend two sets of glyphs. Keep the incoming page readable
+     throughout, with the same easing as the persistent navigation. */
+  ::view-transition-old(root) { display: none; }
+  ::view-transition-new(root) { animation-name: arrive; mix-blend-mode: normal; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--motion); animation-timing-function: var(--ease); }
 }
 #tip[hidden] { pointer-events: none; }
+@keyframes arrive { from { opacity: 0.82; } }
 @keyframes rise { from { opacity: 0; translate: 0 -6px; scale: 0.98; } }
 @keyframes fade { from { opacity: 0; } }
