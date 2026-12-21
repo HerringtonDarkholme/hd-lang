@@ -85,15 +85,14 @@ function left(code: HTMLElement): number {
 /**
  * Sets the toggle to `open`, moving each line between its two places. Both
  * layouts are measured before anything paints; the omitted lines stay
- * rendered while they move, and the final state applies at the end.
+ * rendered while they move, and the final state applies at the end. The
+ * line blocks last only while the lines move: a block boundary is a line
+ * break of its own to `innerText` and to a selection's copy, so the code
+ * goes back to plain text once they settle.
  * cost: two layouts and one animation per line of this one block.
  */
-function reveal(
-  lines: HTMLElement[],
-  code: HTMLElement,
-  input: HTMLInputElement,
-  open: boolean,
-): void {
+function reveal(code: HTMLElement, input: HTMLInputElement, open: boolean): Promise<void> {
+  const lines = splitLines(code);
   const hidden = lines.filter((line) => line.classList.contains("hid"));
   const shown = lines.filter((line) => !line.classList.contains("hid"));
   input.checked = false;
@@ -118,14 +117,15 @@ function reveal(
       moves.push(line.animate(open ? frames : [...frames].reverse(), { ...TIMING, fill: "both" }));
     }
   }
-  void Promise.allSettled(moves.map((move) => move.finished)).then(() => {
+  return Promise.allSettled(moves.map((move) => move.finished)).then(() => {
     input.checked = open;
     for (const move of moves) {
       move.cancel();
     }
-    for (const line of hidden) {
-      line.style.removeProperty("overflow");
+    for (const line of lines) {
+      line.replaceWith(...line.childNodes);
     }
+    code.normalize();
   });
 }
 
@@ -152,7 +152,6 @@ export function initAllCode(): void {
     }
     label.insertAdjacentHTML("beforeend", ICONS);
     tools.prepend(label);
-    let lines: HTMLElement[] | undefined;
     let moving = false;
     input.addEventListener("click", (event) => {
       if (still.matches || typeof pre.animate !== "function") {
@@ -166,9 +165,9 @@ export function initAllCode(): void {
       }
       moving = true;
       requestAnimationFrame(() => {
-        lines ??= splitLines(code);
-        reveal(lines, code, input, open);
-        setTimeout(() => (moving = false), TIMING.duration as number);
+        void reveal(code, input, open).finally(() => {
+          moving = false;
+        });
       });
     });
   }
