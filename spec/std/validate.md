@@ -9,6 +9,14 @@ environment callers can choose their own field spellings.
 
 ## Values And Errors
 
+```hd complete
+use std.validate.{Problem, Violation}
+
+fn missing_name() -> Violation:
+    problem := Problem { code: "required", message: "Enter a name" }
+    Violation { path: [], problem }
+```
+
 | Rule | Item | Meaning |
 | --- | --- | --- |
 | r[std-validate.problem.decl] `Problem` | `pub struct Problem { pub code: string, pub message: string }` | one stable code and explanation |
@@ -46,6 +54,17 @@ impl Validate for Account by Structure:
 
 ## Rule Facts
 
+```hd complete
+use std.meta.Structure
+use std.validate.{Validate, range}
+
+struct Signup:
+    age: i32
+
+impl Validate for Signup by Structure:
+    age = [range(13, 120, message = "Check your age")]
+```
+
 Every built-in rule is a data-only typed fact on a field. Its target parameter
 is unbounded on the fact declaration; the builder carries the semantic bound.
 The `message` named argument replaces the rule's default message without
@@ -76,6 +95,13 @@ logic.
 
 ## Length And Text Grammars
 
+```hd complete
+use std.validate.HasLength
+
+fn scalar_count() -> usize:
+    "é".length()  # One scalar, two UTF-8 bytes
+```
+
 1. r[std-validate.length.trait] `std.validate` declares `pub trait HasLength { fn length(&self) -> usize }`. Strings count Unicode scalar values, lists count elements, and maps count entries. An optional delegates to its payload and gives zero for `.None`.
 2. r[std-validate.length.bytes] `byte_length` counts the UTF-8 bytes of a string, separately from scalar length.
 3. r[std-validate.pattern.search] `pattern` compiles `source` with `std.regex.Regex::new` and uses `is_match`, so anchors are required for a whole-text constraint.
@@ -84,6 +110,13 @@ logic.
 6. r[std-validate.uuid.syntax] `uuid` accepts five hexadecimal groups of lengths 8, 4, 4, 4, and 12 separated by hyphens, case-insensitively. It does not restrict version or variant bits.
 
 ## Reader Names
+
+```hd complete
+use std.validate.{PathStep, Violation}
+
+fn external_path(issue: Violation) -> string:
+    issue.display_with(fn(step: &PathStep) -> string: ".full_name")
+```
 
 1. r[std-validate.reader.names] Validation stores source `Member` identities, not JSON, CLI, form, query, or environment spellings. A caller renders those spellings with `Violation.display_with`; opaque callers use the source-name display of `ValidationError`.
 2. r[std-validate.reader.boundary] Readers retain their existing decoding and parse errors. Applications call `.validated()` after a successful JSON, HTTP body, CLI, environment, form, or query read; validation errors are not decoding errors.
