@@ -19,8 +19,21 @@ pub struct ItemEntry {
 #[must_use]
 pub fn entry_at(text: &str, offset: usize) -> Option<ItemEntry> {
     let parse = hd_syntax::parse(text.as_bytes());
-    let (signature, doc) = declared_at(text, &parse, offset)?;
+    let (signature, body, marks) = declared_at(text, &parse, offset)?;
+    let mut doc = String::new();
+    crate::write_marks(&mut doc, &marks, str::to_owned);
+    doc.push_str(&body);
     Some(ItemEntry { signature, doc })
+}
+
+/// The module's own marks in hover Markdown. One parse of its source.
+#[must_use]
+pub fn module_notices(text: &str) -> String {
+    let parse = hd_syntax::parse(text.as_bytes());
+    let marks = crate::items::lifecycle_marks(text, &parse, parse.tree.root());
+    let mut out = String::new();
+    crate::write_marks(&mut out, &marks, str::to_owned);
+    out
 }
 
 #[cfg(test)]
