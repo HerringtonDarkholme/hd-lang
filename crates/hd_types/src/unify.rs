@@ -376,6 +376,28 @@ impl InferTable {
         Snapshot(self.trail.len())
     }
 
+    /// The variables bound or rebound since `s` that still are, each by
+    /// its class's root once, with its binding now. A caller substituting
+    /// into the solutions made since `s` visits these. Cost: one step per
+    /// trail entry since `s`.
+    #[must_use]
+    pub fn bound_since(&self, s: Snapshot) -> Vec<(InferVar, Ty)> {
+        let mut seen = HashSet::default();
+        let mut out = Vec::new();
+        for u in &self.trail[s.0.min(self.trail.len())..] {
+            let (Undo::Bind(v) | Undo::Rebind(v, ..)) = *u else {
+                continue;
+            };
+            let r = self.root(v);
+            if seen.insert(r)
+                && let Some(t) = self.binding[r as usize]
+            {
+                out.push((InferVar::from_raw(r), t));
+            }
+        }
+        out
+    }
+
     pub fn rollback(&mut self, s: Snapshot) {
         let from = s.0.min(self.trail.len());
         while self.trail.len() > from {

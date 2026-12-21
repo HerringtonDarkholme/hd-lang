@@ -144,8 +144,8 @@ impl Marked for crate::comparison::SourceFacts {
     }
 }
 
-/// A local function group's rows: the phase it is in rolls back to its
-/// mark. A speculation inside a group leaves the group in its phase.
+/// A local function group's rows roll back to their mark. A speculation
+/// inside a group leaves the group open.
 impl Marked for Option<crate::local_rows::LocalRows> {
     type Mark = Option<crate::local_rows::Mark>;
     fn mark(&self) -> Self::Mark {
@@ -182,15 +182,6 @@ impl<'a, T: Clone> Logged<'a, Vec<T>, VecUndo<T>> {
     pub(crate) fn push(&mut self, x: T) {
         self.v.push(x);
         self.note(|_| VecUndo::Push);
-    }
-
-    pub(crate) fn pop(&mut self) -> Option<T> {
-        let x = self.v.pop()?;
-        if self.logging() {
-            let kept = x.clone();
-            self.note(|_| VecUndo::Pop(kept));
-        }
-        Some(x)
     }
 
     /// Drops the elements from `len` on.
@@ -417,7 +408,6 @@ macro_rules! speculative {
             $($mf(MapUndo<$mk, $mv>),)*
             $($cf(CellUndo<$ct>),)*
             Fact(Fact, DefId),
-            RowBank(usize, crate::rows::RowOrigin),
             Outer(Outer),
         }
 
@@ -486,11 +476,6 @@ macro_rules! speculative {
                     Undo::Fact(which, d) => {
                         self.fact_set(which).remove(&d);
                     }
-                    Undo::RowBank(i, origin) => {
-                        if let Some(bank) = self.v.row_banks.get_mut(i) {
-                            bank.remove(&origin);
-                        }
-                    }
                     Undo::Outer(o) => outer(o),
                 }
             }
@@ -519,8 +504,6 @@ speculative! {
         neg_nodes / neg_nodes_mut: (Ty, NodeIdx),
         global_values / global_values_mut: Ref,
         local_ref_call_targs / local_ref_call_targs_mut: (NodeIdx, Vec<Ty>, usize),
-        row_banks / row_banks_mut: HashMap<crate::rows::RowOrigin, Ty>,
-        row_sources / row_sources_mut: (Ty, crate::rows::RowOrigin),
         crossing_closures / crossing_closures_mut: (u32, DefId),
         guard_bindings / guard_bindings_mut: GuardView,
         match_guards / match_guards_mut: MatchGuard,
@@ -561,6 +544,8 @@ speculative! {
         fn_bounds / fn_bounds_mut: Ty => Ty,
         ref_bound / ref_bound_mut: LocalId => bool,
         local_generics / local_generics_mut: LocalId => crate::local::LocalGeneric,
+        solved_rows / solved_rows_mut: hd_types::RowParamRef => RowId,
+        solved_captures / solved_captures_mut: u32 => hd_types::TyList,
     }
     cell {
         receiver_cause_used / receiver_cause_used_mut: bool,
@@ -688,16 +673,6 @@ impl Speculative {
     pub(crate) fn add_fact(&mut self, which: Fact, d: DefId) {
         if self.fact_set(which).insert(d) && self.open > 0 {
             self.log.push(Undo::Fact(which, d));
-        }
-    }
-
-    /// Records a row variable in bank `i`.
-    pub(crate) fn bank_row(&mut self, i: usize, origin: crate::rows::RowOrigin, v: Ty) {
-        let Some(bank) = self.v.row_banks.get_mut(i) else {
-            return;
-        };
-        if bank.insert(origin.clone(), v).is_none() && self.open > 0 {
-            self.log.push(Undo::RowBank(i, origin));
         }
     }
 

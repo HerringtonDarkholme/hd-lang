@@ -284,19 +284,13 @@ impl Ck<'_, '_> {
         // arguments substituted (`types.generic.default.written`).
         let owner = hd_resolve::params_owner(self.cx.names.known, item);
         let mut args = hd_resolve::fill_type_args(pool, owner, &item.generics, args);
-        self.complete_args(&item.generics, def, &mut args, n);
+        self.complete_args(&item.generics, &mut args);
         args
     }
 
     /// Each parameter of `def` past `args`: a lifetime its one argument
     /// (`ref.lifetime.struct`), any other a fresh variable.
-    fn complete_args(
-        &mut self,
-        generics: &[Generic],
-        def: DefId,
-        args: &mut Vec<Ty>,
-        n: NodeRef<'_>,
-    ) {
+    fn complete_args(&mut self, generics: &[Generic], args: &mut Vec<Ty>) {
         let pool = self.pool();
         while let Some(g) = generics.get(args.len()) {
             args.push(if g.lifetime {
@@ -305,7 +299,6 @@ impl Ck<'_, '_> {
                 self.infer.fresh(pool, VarKind::General)
             });
         }
-        self.row_argument_vars(def, args, n);
     }
 
     /// A written named type, by the lowerer headers share
@@ -1062,11 +1055,7 @@ impl Ck<'_, '_> {
                         None => self.declared_opaque_annotation(n)?,
                     }
                 }
-                SyntaxKind::InferType => {
-                    let v = self.infer.fresh(pool, VarKind::General);
-                    self.row_argument_vars(DefId::NONE, &[v], n);
-                    v
-                }
+                SyntaxKind::InferType => self.infer.fresh(pool, VarKind::General),
                 SyntaxKind::ProjectionType => {
                     let base = first(self, n)?;
                     self.add_projection_clauses(base);
@@ -1270,11 +1259,11 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
         self.in_explicit_targs
     }
 
-    fn complete(&mut self, def: DefId, args: &mut Vec<Ty>, n: NodeRef<'_>) {
+    fn complete(&mut self, def: DefId, args: &mut Vec<Ty>, _: NodeRef<'_>) {
         let Some(item) = self.cx.lookup.item(def) else {
             return;
         };
-        self.complete_args(&item.generics, def, args, n);
+        self.complete_args(&item.generics, args);
     }
 
     fn tops(&mut self) -> std::sync::Arc<hd_resolve::TopBindings> {

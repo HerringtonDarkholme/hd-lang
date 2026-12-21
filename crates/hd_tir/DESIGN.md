@@ -101,6 +101,17 @@ records checked supertrait suppliers without changing row inference.
   (`g[T]` calling `g[List[T]]`). A key nested past depth 32 is not added
   and is `instantiation-too-deep` at the call. A body that stops with
   "not implemented" has the empty row.
+- **Local function groups.** A named local function without a `$`
+  clause starts a group with the local functions inside it. The group is
+  checked once. Each member's row is a fresh row parameter, each call
+  records an equation `row(f) ⊇ uses(f) ∪ subst(row(g)) − minus`, and
+  each check that needs a solved row is deferred: a conversion, an
+  entailment under a written row, an invariant row equality. At the
+  group's end the same monotone pass solves the equations, the solution
+  replaces the parameters in the group's types, and the deferred checks
+  run in source order, as OutsideIn(X) solves implication constraints
+  and Koka solves effect rows. A `Fn` bound on a function value whose
+  row the group decides waits as a stalled goal does.
 - **Cache.** `ModuleFinish` writes each solved row into the module's
   items next to the inferred results. A row never enters a unit
   interface: only private callables infer, so no other module's
