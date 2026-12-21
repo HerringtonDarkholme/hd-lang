@@ -1,19 +1,31 @@
-## Numbers: arithmetic that states what happens on overflow, bit operations,
-## and floating-point math.
+## Work with integer overflow, bit operations and floating-point math.
 ##
-## Integer arithmetic with `+`, `-` and `*` is checked: overflow panics. When
-## you want something else, say so with the method: `checked_add` returns an
-## option, `wrapping_add` wraps around, `saturating_add` stops at the limit,
-## `overflowing_add` returns the wrapped value and a flag. The same four forms
-## exist for subtraction, multiplication and more. Integers also have bit
-## counts, rotations, byte conversions, integer roots and logarithms, and
-## conversion to and from text in any radix. Floats have `sqrt`, rounding,
-## `powi`, trigonometry and the usual classification tests. The traits [`Num`],
-## [`Integer`], [`Unsigned`] and [`Float`] let generic code accept any such number.
-## Use `TryFrom` to narrow a number without a panic.
+## # Choosing how to handle overflow
 ##
-## Most programs need `checked_*` or `saturating_*` where overflow is possible,
-## `abs_diff`, `pow`, and the float rounding methods.
+## Integer `+`, `-` and `*` panic on overflow. When overflow is possible,
+## start with `checked_*` or `saturating_*`. The four forms below also apply
+## to subtraction, multiplication and other operations.
+##
+## | Addition method | On overflow |
+## |---|---|
+## | `checked_add` | Return an empty option. |
+## | `saturating_add` | Stop at the limit. |
+## | `wrapping_add` | Wrap around. |
+## | `overflowing_add` | Return the wrapped value and an overflow flag. |
+##
+## # Common operations
+##
+## - **Integers.** Use `abs_diff` for absolute differences and `pow` for powers.
+##   Integers also support bit counts, rotations, byte conversions, integer
+##   roots and logarithms, and conversion to and from text in any radix.
+## - **Floats.** Use the rounding methods, `sqrt`, `powi`, trigonometric
+##   functions and classification tests.
+## - **Conversions.** Use `TryFrom` to narrow a number without a panic.
+##
+## # Generic code
+##
+## Choose [`Num`], [`Integer`], [`Unsigned`] or [`Float`] to describe the numbers
+## a generic function accepts.
 ##
 ## # Examples
 ##

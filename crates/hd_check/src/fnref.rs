@@ -81,35 +81,63 @@ pub struct Member {
     pub owner: Owner,
 }
 
-/// `t` under the member's instantiation.
-fn inst(pool: hd_types::Types<'_>, m: &Member, t: Ty) -> Ty {
-    let t = pool.subst_owner(t, m.def, &m.vars);
-    match &m.owner {
-        Owner::Item => t,
-        Owner::Impl { def, args } => pool.subst_owner(t, *def, args),
-        Owner::Trait {
-            def, self_ty, args, ..
-        } => {
-            let t = pool.subst_trait_params(t, *def, Some(*self_ty), args);
-            with_assoc_args(pool, t, *def, pool.list(args))
-        }
-    }
-}
-
-/// The member's row under its instantiation.
-fn inst_row(pool: hd_types::Types<'_>, m: &Member, r: RowId) -> RowId {
-    pool.subst_row(r, &|p: ParamRef| {
-        if p.owner == m.def {
-            return m.vars.get(p.index as usize).copied();
-        }
-        match &m.owner {
-            Owner::Impl { def, args } if p.owner == *def => args.get(p.index as usize).copied(),
-            Owner::Trait { def, args, .. } if p.owner == *def && p.index > 0 => {
-                args.get(p.index as usize - 1).copied()
-            }
+impl Member {
+    /// The argument of parameter `p`: the member's own, or its owner's
+    /// (a trait's index 0 is `Self`).
+    fn arg_of(&self, p: ParamRef) -> Option<Ty> {
+        let i = usize::from(p.index);
+        match &self.owner {
+            _ if p.owner == self.def => self.vars.get(i).copied(),
+            Owner::Impl { def, args } if p.owner == *def => args.get(i).copied(),
+            Owner::Trait {
+                def, self_ty, args, ..
+            } if p.owner == *def => match i {
+                0 => Some(*self_ty),
+                _ => args.get(i - 1).copied(),
+            },
             _ => None,
         }
-    })
+    }
+
+    /// `t` under the member's instantiation, its own parameters and its
+    /// owner's replaced at once, so an argument that names a parameter of
+    /// either keeps it.
+    pub(crate) fn inst(&self, pool: hd_types::Types<'_>, t: Ty) -> Ty {
+        let t = pool.subst(t, &|p| self.arg_of(p));
+        match &self.owner {
+            Owner::Trait { def, args, .. } => with_assoc_args(pool, t, *def, pool.list(args)),
+            Owner::Item | Owner::Impl { .. } => t,
+        }
+    }
+
+    /// The member's row under its instantiation.
+    pub(crate) fn inst_row(&self, pool: hd_types::Types<'_>, r: RowId) -> RowId {
+        pool.subst_row(r, &|p| self.arg_of(p))
+    }
+
+    /// The call's type arguments: the owner's (a trait's `Self` first,
+    /// when `with_self`), then the member's own.
+    pub(crate) fn owner_args(&self, with_self: bool) -> Vec<Ty> {
+        let mut all = match &self.owner {
+            Owner::Item => vec![],
+            Owner::Impl { args, .. } => args.clone(),
+            Owner::Trait { self_ty, args, .. } => {
+                let mut v = Vec::from_iter(with_self.then_some(*self_ty));
+                v.extend(args);
+                v
+            }
+        };
+        all.extend(&self.vars);
+        all
+    }
+
+    /// The impl and its arguments, for a member of an impl.
+    pub(crate) fn impl_owner(&self) -> Option<(DefId, &[Ty])> {
+        match &self.owner {
+            Owner::Impl { def, args } => Some((*def, args)),
+            Owner::Item | Owner::Trait { .. } => None,
+        }
+    }
 }
 
 /// The owner of `Owner::name`, as [`Ck::path_owner`] resolves it.
@@ -252,9 +280,7 @@ impl Ck<'_, '_> {
             && self.ref_counted(self.b.ty_of(recv)) == Some(false)
         {
             let lo = self.cx.src.span(base).lo;
-            if self.bound_escapes.insert(lo) {
-                self.log_undo(crate::trial::BodyUndo::BoundEscape(lo));
-            }
+            self.spec.bound_escapes_mut().insert(lo);
             self.local_ref_escapes(base, crate::local_refs::Escape::Capture);
         }
     }
@@ -613,9 +639,9 @@ impl Ck<'_, '_> {
         let row = crate::results::row_now(self.cx, m.def, m.sig.row);
         let mut params = Vec::with_capacity(m.sig.params.len());
         for p in m.sig.params.iter().skip(skip) {
-            params.push(self.normalize_deep(inst(pool, m, p.1))?);
+            params.push(self.normalize_deep(m.inst(pool, p.1))?);
         }
-        let result = self.normalize_deep(inst(pool, m, m.sig.ret))?;
+        let result = self.normalize_deep(m.inst(pool, m.sig.ret))?;
         // A `List` vararg stays a rest element of the inputs
         // (`fn.type.vararg-rest`); a tuple vararg is an ordinary input.
         let list = self.cx.names.known.list;
@@ -625,7 +651,7 @@ impl Ck<'_, '_> {
                 |t| matches!(pool.get(*t), TyData::Adt(AdtId::Declared(def), _) if def == list),
             );
         let params = pool.list(&params);
-        let row = inst_row(pool, m, row);
+        let row = m.inst_row(pool, row);
         let suspends = m.sig.suspends;
         let inputs = if rest { Inputs::Rest } else { Inputs::Fixed };
         let ty = pool
@@ -712,8 +738,8 @@ impl Ck<'_, '_> {
         if let Owner::Impl { def, args } = &m.owner {
             self.impl_bounds_of(*def, args, n)?;
         }
-        let inst = |x: Ty| inst(pool, m, x);
-        self.bounds_of(m.def, &m.sig, &m.vars, &inst, n)
+        let inst = |x: Ty| m.inst(pool, x);
+        self.bounds_of(m.def, &m.sig, &m.vars, (&inst, &[]), n)
     }
 
     /// Records the reference's type variables, decided at the end of the
@@ -727,7 +753,7 @@ impl Ck<'_, '_> {
             Owner::Impl { def, args } => {
                 self.row_argument_vars(*def, args, n);
                 for a in args {
-                    self.ref_params.push((*a, None, n.index()));
+                    self.spec.ref_params_mut().push((*a, None, n.index()));
                 }
             }
             Owner::Trait {
@@ -735,9 +761,9 @@ impl Ck<'_, '_> {
             } => {
                 self.row_argument_vars(*def, args, n);
                 self.row_argument_self(*def, *self_ty, n);
-                self.ref_params.push((*self_ty, None, n.index()));
+                self.spec.ref_params_mut().push((*self_ty, None, n.index()));
                 for a in args {
-                    self.ref_params.push((*a, None, n.index()));
+                    self.spec.ref_params_mut().push((*a, None, n.index()));
                 }
             }
         }
@@ -745,9 +771,11 @@ impl Ck<'_, '_> {
             let default = if g.row {
                 Some(empty_row)
             } else {
-                g.default.map(|d| inst(pool, m, d))
+                g.default.map(|d| m.inst(pool, d))
             };
-            self.ref_params.push((m.vars[i], default, n.index()));
+            self.spec
+                .ref_params_mut()
+                .push((m.vars[i], default, n.index()));
         }
     }
 
@@ -757,11 +785,11 @@ impl Ck<'_, '_> {
     /// A use that already has an error inside it, such as a rejected
     /// argument or a mismatch with its expected type, gets no second error.
     pub(crate) fn close_ref_params(&mut self, start: usize) {
-        if self.ref_params.len() <= start {
+        if self.spec.ref_params.len() <= start {
             return;
         }
         let pool = self.pool();
-        let open = self.ref_params.split_off(start);
+        let open = self.spec.ref_params_mut().split_off(start);
         for (v, d, _) in &open {
             if let Some(d) = d
                 && self.unsolved(*v)
@@ -775,8 +803,8 @@ impl Ck<'_, '_> {
     /// Closes the variables of the call parameters recorded since
     /// `start`, once the body's waiting impls are settled.
     pub(crate) fn close_call_params(&mut self, start: usize) {
-        if self.call_params.len() > start {
-            let open = self.call_params.split_off(start);
+        if self.spec.call_params.len() > start {
+            let open = self.spec.call_params_mut().split_off(start);
             self.close_unsolved(open);
         }
     }
@@ -794,6 +822,7 @@ impl Ck<'_, '_> {
             // end of the body (`types.lct.never.all`).
             let root = self.infer.shallow(pool, v);
             if self
+                .spec
                 .never_args
                 .iter()
                 .any(|&w| self.infer.shallow(pool, w) == root)
@@ -829,7 +858,7 @@ impl Ck<'_, '_> {
     /// the qualified forms, once per call, and then poison, as for
     /// unsolved call parameters.
     pub(crate) fn close_assoc_self(&mut self) {
-        let open = std::mem::take(&mut self.assoc_self);
+        let open = self.spec.assoc_self_mut().take();
         let pool = self.pool();
         for (v, at) in open {
             if !self.unsolved(v) {
@@ -887,16 +916,7 @@ impl Ck<'_, '_> {
         self.fit_expected(ft, want);
         self.member_bounds(&mut m, n)?;
         self.open_ref_params(&m, n);
-        let mut targs = match &m.owner {
-            Owner::Item => vec![],
-            Owner::Impl { args, .. } => args.clone(),
-            Owner::Trait { self_ty, args, .. } => {
-                let mut v = vec![*self_ty];
-                v.extend(args);
-                v
-            }
-        };
-        targs.extend(&m.vars);
+        let targs = m.owner_args(true);
         if self.lowers_call(m.def) || self.tracked_caller(m.def).is_some() {
             return Ok((
                 self.lowered_ref(&m, (function.params, function.result), ft, n),
@@ -905,7 +925,7 @@ impl Ck<'_, '_> {
         }
         // A call-site record names the function (`module.dbg.value.function`).
         let span = self.cx.src.span(n);
-        self.note_named_fn((span.lo, span.hi), m.def);
+        self.spec.named_fns_mut().insert((span.lo, span.hi), m.def);
         let a = self.b.refs_record(&[Ref(m.def.raw())]);
         let l = pool.list(&targs);
         let bw = self.b.refs_record(&[Ref(l.0)]);
@@ -914,37 +934,23 @@ impl Ck<'_, '_> {
 
     /// The callee a reference to member `m` calls, at its owner's
     /// arguments and its own.
-    fn member_callee(&mut self, m: &Member) -> Callee {
+    pub(crate) fn member_callee(&mut self, m: &Member) -> Callee {
         let pool = self.pool();
+        let targs = pool.list(&m.owner_args(false));
         match &m.owner {
-            Owner::Item => Callee::Item {
-                def: m.def,
-                targs: pool.list(&m.vars),
-            },
-            Owner::Impl { args, .. } => {
-                let mut all = args.clone();
-                all.extend(&m.vars);
-                Callee::Item {
-                    def: m.def,
-                    targs: pool.list(&all),
-                }
-            }
+            Owner::Item | Owner::Impl { .. } => Callee::Item { def: m.def, targs },
             Owner::Trait {
                 def,
                 self_ty,
-                args,
                 choice,
-            } => {
-                let mut all = args.clone();
-                all.extend(&m.vars);
-                Callee::TraitMethod {
-                    trait_: *def,
-                    method: m.def,
-                    self_ty: self.infer.resolve(pool, *self_ty),
-                    targs: pool.list(&all),
-                    choice: choice.unwrap_or((ChoiceKind::Builtin, 0)),
-                }
-            }
+                ..
+            } => Callee::TraitMethod {
+                trait_: *def,
+                method: m.def,
+                self_ty: self.infer.resolve(pool, *self_ty),
+                targs,
+                choice: choice.unwrap_or((ChoiceKind::Builtin, 0)),
+            },
         }
     }
 
@@ -1199,7 +1205,7 @@ impl Ck<'_, '_> {
         // `fn.trait.read-only.bound-ref`: a `&mut self` method changes its
         // receiver, so the reference implements only `FnMut`.
         if by_ref == Some((true, false)) {
-            self.note_closure_write(syn, rl);
+            self.spec.closure_writes_mut().insert(syn, rl);
         }
         let ptys = pool.list_items(params).to_vec();
         let locals: Vec<_> = ptys

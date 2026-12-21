@@ -1782,6 +1782,7 @@ fn module_above(table: &ModuleTable, m: usize) -> Option<ModuleId> {
 #[inline(never)]
 fn repl_texts(
     table: &ModuleTable,
+    session: Option<&Session>,
     repl: &ReplInputs,
     text: &mut dyn FnMut(usize) -> Arc<str>,
     files: &skims::FileSkims<'_>,
@@ -1802,7 +1803,14 @@ fn repl_texts(
         }
         texts[m] = text(m);
         let file = files.get(table, m, || Arc::clone(&texts[m]));
-        let s = skim_module(table, m, file, session_uses(table, repl, m));
+        let mut uses = session_uses(table, repl, m);
+        // A retained binding needs its type's impls even if the import
+        // that introduced the type is outside this input's name closure.
+        // cost: one lookup per reached input, one edge per provider.
+        if let Some(entries) = repl.numbers[m].and_then(|n| session?.inputs.get(&n)) {
+            uses.extend(entries.providers.iter().cloned());
+        }
+        let s = skim_module(table, m, file, uses);
         for u in &s.uses {
             if let Some(id) = table.module_of_use(u) {
                 stack.push(id.idx());
@@ -2989,6 +2997,9 @@ struct InputEntries {
     /// out, those its identifiers name. A binding's initializer is not
     /// among them: it ran in its own input's build.
     deps: Vec<u32>,
+    /// A binding can outlive the input that imported its type. Retain
+    /// the defining module for method lookup, without rerunning the initializer.
+    providers: Vec<String>,
     /// Whether its session holds `src/lib.hd` (`cli.repl.package.lib`).
     lib: bool,
     /// The names it binds in the session's scope: what it declares and
@@ -3602,14 +3613,16 @@ fn build_packages_inner(
         texts,
         skims,
         reached,
-    } = repl_texts(&table, &repl_inputs, &mut text, &files).unwrap_or_else(|| {
-        let n = table.modules.len();
-        ModuleTexts {
-            texts: lazy.clone(),
-            skims: (0..n).map(|_| None).collect(),
-            reached: None,
-        }
-    });
+    } = repl_texts(&table, packages.session, &repl_inputs, &mut text, &files).unwrap_or_else(
+        || {
+            let n = table.modules.len();
+            ModuleTexts {
+                texts: lazy.clone(),
+                skims: (0..n).map(|_| None).collect(),
+                reached: None,
+            }
+        },
+    );
     let graph_phase = phase("module graph");
     let (graph, skims, module_cycles) = module_graph(
         &mut table,
@@ -6785,10 +6798,24 @@ impl Run<'_> {
                 hd_types::wire::TableWriter::new(tables.pool, tables.paths, tables.syms);
             for b in self.input_bindings[k].get().into_iter().flatten() {
                 let _ = written.ty(b.ty);
+                // Include each checked binder, even in destructuring patterns.
+                let name = tables
+                    .paths
+                    .segment(hd_base::PathId::from_raw(b.def.raw()))
+                    .to_owned();
+                names.entry(name).or_default().push(number);
             }
             for path in written.paths() {
-                let module = self.module_nodes.get(&path);
-                deps.extend(module.and_then(|m| self.repl_number(m.idx())));
+                let Some(m) = self.module_nodes.get(&path) else {
+                    continue;
+                };
+                if let Some(n) = self.repl_number(m.idx()) {
+                    deps.insert(n);
+                } else {
+                    entries
+                        .providers
+                        .push(self.table.modules[m.idx()].path.clone());
+                }
             }
             deps.remove(&number);
             entries.deps = deps.into_iter().collect();

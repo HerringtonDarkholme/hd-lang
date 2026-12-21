@@ -2,18 +2,26 @@
 
 Open TCP and UDP sockets and look up host names.
 
-Use it for a protocol that is not HTTP: a database wire protocol, a chat
-server, a DNS probe, or a plain TCP line service. [`connect!`] opens a TCP
-stream, [`listen!`] accepts connections, and [`bind_udp!`] sends and
-receives datagrams. For web requests use `std.http`, which handles
-redirects, TLS and bodies for you.
+## Choosing a protocol
 
-Most programs need only [`connect!`] with [`TcpStream.read`] and [`TcpStream.write`] on the
-stream. Bind each socket with `using!` so it closes when the block ends.
+| Task | Use |
+|---|---|
+| Open a TCP stream for a database protocol or line service | [`connect!`] |
+| Accept connections for a server such as a chat service | [`listen!`] |
+| Send and receive datagrams for a DNS probe | [`bind_udp!`] |
+| Make web requests with redirects, TLS and body handling | `std.http` |
 
-A function that opens a socket declares `$ Net`. A program run by `hd` gets
-the real network, limited to the hosts it was granted. In a test, install
-[`ScriptedNet`] with scripted streams, so nothing touches the network.
+## Managing a socket
+
+Bind each socket with `using!` so it closes when the block ends.
+Most TCP clients only need [`connect!`], [`TcpStream.read`] and
+[`TcpStream.write`].
+
+## Network access in tests
+
+A function that opens a socket declares `$ Net`. A program run by `hd`
+can reach only the hosts it was granted. In a test, install
+[`ScriptedNet`] with scripted streams to avoid real network access.
 
 ## Examples
 

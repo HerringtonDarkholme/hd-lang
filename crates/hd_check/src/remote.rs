@@ -177,9 +177,10 @@ impl Ck<'_, '_> {
                 self_ty: s,
                 args: pool.list(&args),
             };
-            let at = self.checkpoint();
-            let fails = matches!(self.solve(tref)?, hd_types::solver::Answer::Fails(_));
-            self.rollback(at);
+            let fails = self.probe(|ck| {
+                ck.solve(tref)
+                    .map(|a| matches!(a, hd_types::solver::Answer::Fails(_)))
+            })?;
             if !fails {
                 return Ok(());
             }

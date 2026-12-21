@@ -1,15 +1,28 @@
-## Methods for `Result[T, E]`: a success value, or an error.
+## Handle a success value or an error with `Result[T, E]`.
 ##
-## Use a `Result` for an operation that can fail in a way the caller should
-## handle: reading a file, parsing input, making a request. A `Result` is
-## `.Ok(value)` or `.Err(error)`. Propagate an error with `?` inside a function
-## that returns a `Result`, so the happy path stays straight. These methods
-## transform the value or the error without a `match`, convert between `Result`
-## and optional, and take the value out. Declare error types with `@error`.
-## [`Result.unwrap`] and [`Result.expect`] panic on `.Err`, so keep them for tests and for cases
-## that cannot fail. Use [`Result.context`] in a script to add a message to any error.
+## # Returning a result
 ##
-## Most code needs only `?`, [`Result.map`], [`Result.map_err`] and [`Result.unwrap_or`].
+## Use a `Result` when the caller should handle a failure, such as a file
+## read, a parse or a network request. Return `.Ok(value)` on success or
+## `.Err(error)` on failure. Declare error types with `@error`.
+##
+## Inside a function that returns a `Result`, use `?` to propagate an
+## error and continue with the value on success.
+##
+## # Working with a result
+##
+## You can convert between a `Result` and an optional value, or work with
+## either side without writing a `match`.
+##
+## | Goal | Use |
+## |---|---|
+## | Transform the success value | [`Result.map`] |
+## | Transform the error | [`Result.map_err`] |
+## | Take the value or use a default | [`Result.unwrap_or`] |
+## | Add a message to an error in a script | [`Result.context`] |
+##
+## [`Result.unwrap`] and [`Result.expect`] panic on `.Err`. Reserve them
+## for tests and operations that cannot fail.
 ##
 ## # Examples
 ##

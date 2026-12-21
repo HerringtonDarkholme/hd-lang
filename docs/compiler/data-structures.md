@@ -395,9 +395,10 @@ a release store; readers acquire `len` and read only slots below it.
   is checked, so a checkpoint is a tuple of lengths. `TirCheckpoint`
   holds the lengths of instructions, `extra`, scratch, locals, captures,
   sub-bodies, labels, constants and strings. The
-  checker's `Checkpoint` (`hd_check/src/trial.rs`) adds the inference
-  trail, the diagnostics' `DiagMark`, pending goals and its own stacks.
-  Undoing a trial truncates them all and unwinds the trail. The local
+  checker's `Snapshot` (`hd_check/src/trial.rs`) adds the inference
+  trail, the diagnostics' `DiagMark` and the mark of its speculative
+  state's undo log. Undoing a speculation truncates them, unwinds the
+  trail and the log. The local
   pool is never truncated.
 - **Writes after the fact** are allowed only as a fixed-size word or a
   column written once: the final type sweep rewrites `ty`; `finish`
@@ -731,7 +732,7 @@ module-level context the bodies share.
   plus `Bind`/`Rebind`), and a rollback restores each one exactly. There
   is deliberately no path compression: `root` is a read, and each
   compressed link would need its own trail entry.
-- **Checkpoint** (§3.9.5): the trail length and variable count
+- **Snapshot** (§3.9.5): the trail length and variable count
   (`TrialMark`), the output lengths and a `TirCheckpoint`. The local pool
   has no length in it: it is never truncated, so an index survives a
   rollback.

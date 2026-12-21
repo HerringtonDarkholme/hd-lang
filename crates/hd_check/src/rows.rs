@@ -10,7 +10,7 @@ use hd_types::{RowData, RowId, RowParamRef, Ty, TyData};
 
 use crate::body::{BodyCx, Ck, RowFrame};
 use crate::results::{RowEdge, RowFacts};
-use crate::trial::BodyUndo;
+use crate::speculative::Outer;
 
 /// A source type argument's identity across checks of the same local
 /// body. Keeping its variable in the closure header also permits context
@@ -39,6 +39,16 @@ pub(crate) struct RowSeed {
 enum RowSeedVar {
     Persistent(Ty),
     Body(RowOrigin, hd_types::VarKind),
+}
+
+/// A seed outlives the rollback it is made for: its rows are encoded and
+/// its persistent variables are older than the speculation.
+impl crate::trial::Outlives for RowSeed {
+    fn names_var_from(&self, pool: hd_types::Types<'_>, first: usize) -> bool {
+        self.encoded.names_var_from(pool, first)
+            || (self.vars.iter())
+                .any(|v| matches!(v, RowSeedVar::Persistent(t) if t.names_var_from(pool, first)))
+    }
 }
 
 /// The strict supertrait keys requirement key `have` supplies beside
@@ -382,7 +392,7 @@ impl Ck<'_, '_> {
     /// Reuse just the body variables that escaped into a recursive row.
     /// Ordinary checking, with no row trial open, adds no bookkeeping.
     pub(crate) fn row_argument_vars(&mut self, owner: hd_base::DefId, vars: &[Ty], n: NodeRef<'_>) {
-        if self.row_banks.is_empty() {
+        if self.spec.row_banks.is_empty() {
             return;
         }
         for (index, &v) in vars.iter().enumerate() {
@@ -401,7 +411,7 @@ impl Ck<'_, '_> {
         v: Ty,
         n: NodeRef<'_>,
     ) {
-        if self.row_banks.is_empty() {
+        if self.spec.row_banks.is_empty() {
             return;
         }
         let origin = RowOrigin::Argument {
@@ -414,6 +424,7 @@ impl Ck<'_, '_> {
 
     fn row_source(&mut self, v: Ty, origin: RowOrigin) {
         if let Some(&persistent) = self
+            .spec
             .row_banks
             .iter()
             .rev()
@@ -421,7 +432,7 @@ impl Ck<'_, '_> {
         {
             self.unify_now(persistent, v);
         }
-        self.row_sources.push((v, origin));
+        self.spec.row_sources_mut().push((v, origin));
     }
     /// Whether the listed key `have` supplies the needed key `want`.
     fn key_supplies(&self, have: Ty, want: Ty) -> bool {
@@ -455,9 +466,9 @@ impl Ck<'_, '_> {
         if vars.is_empty() {
             return false;
         }
-        let mut used = vec![false; want_keys.len()];
+        let used = vec![false; want_keys.len()];
         let mut solutions = Vec::new();
-        self.count_row_matchings(got_keys, want_keys, 0, &mut used, &vars, &mut solutions);
+        self.count_row_matchings(got_keys, want_keys, 0, &used, &vars, &mut solutions);
         solutions.len() >= 2
     }
 
@@ -521,7 +532,7 @@ impl Ck<'_, '_> {
             }
         }
         let mut origins = hd_base::HashMap::default();
-        for (v, origin) in &self.row_sources[sources..] {
+        for (v, origin) in &self.spec.row_sources[sources..] {
             if let Some(class) = self.infer.class_of(pool, *v) {
                 origins.entry(class).or_insert_with(|| origin.clone());
             }
@@ -543,29 +554,28 @@ impl Ck<'_, '_> {
                 }
             })
             .collect();
-        let mut owner = hd_base::DefId::NONE;
-        let mut scopes = hd_base::HashMap::default();
-        let snap = self.infer.snapshot();
-        for ((i, &v), index) in vars.iter().enumerate().zip((0..=u16::MAX).cycle()) {
-            // A parameter index is u16; additional parameter owners keep
-            // that representation from limiting the number of row keys.
-            if i > 0 && index == 0 {
-                owner = self.cx.names.member(
-                    self.gen_owner,
-                    hd_intern::PathKind::Hidden,
-                    &format!("$row-proxy-{}", scopes.len()),
-                );
-                scopes.insert(owner, i);
+        let (encoded, scopes) = self.probe(|ck| {
+            let mut owner = hd_base::DefId::NONE;
+            let mut scopes = hd_base::HashMap::default();
+            for ((i, &v), index) in vars.iter().enumerate().zip((0..=u16::MAX).cycle()) {
+                // A parameter index is u16; additional parameter owners keep
+                // that representation from limiting the number of row keys.
+                if i > 0 && index == 0 {
+                    owner = ck.cx.names.member(
+                        ck.gen_owner,
+                        hd_intern::PathKind::Hidden,
+                        &format!("$row-proxy-{}", scopes.len()),
+                    );
+                    scopes.insert(owner, i);
+                }
+                let p = hd_types::ParamRef { owner, index };
+                ck.infer.rebind(pool, v, pool.intern_ty(&TyData::Param(p)));
             }
-            let p = hd_types::ParamRef { owner, index };
-            self.infer
-                .rebind(pool, v, pool.intern_ty(&TyData::Param(p)));
-        }
-        let encoded = rows
-            .into_iter()
-            .map(|r| self.infer.resolve_row(pool, r))
-            .collect();
-        self.infer.rollback(snap);
+            let encoded: Vec<RowId> = (rows.iter())
+                .map(|&r| ck.infer.resolve_row(pool, r))
+                .collect();
+            (encoded, scopes)
+        });
         RowSeed {
             encoded,
             vars: originals,
@@ -585,6 +595,7 @@ impl Ck<'_, '_> {
                 RowSeedVar::Persistent(t) => t,
                 RowSeedVar::Body(origin, kind) => {
                     if let Some(&v) = self
+                        .spec
                         .row_banks
                         .iter()
                         .rev()
@@ -593,7 +604,7 @@ impl Ck<'_, '_> {
                         return v;
                     }
                     let v = self.infer.fresh(pool, kind);
-                    self.row_banks[bank].insert(origin, v);
+                    self.spec.bank_row(bank, origin, v);
                     v
                 }
             })
@@ -620,7 +631,7 @@ impl Ck<'_, '_> {
         got: &[Ty],
         want: &[Ty],
         index: usize,
-        used: &mut [bool],
+        used: &[bool],
         vars: &[Ty],
         solutions: &mut Vec<Vec<Ty>>,
     ) {
@@ -637,16 +648,21 @@ impl Ck<'_, '_> {
         }
         let pool = self.pool();
         for (j, w) in want.iter().enumerate() {
-            if used[j] {
+            if used[j] || solutions.len() >= 2 {
                 continue;
             }
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, got[index], *w).is_ok() {
+            let known: &[Vec<Ty>] = solutions;
+            let more = self.probe(|ck| {
+                if ck.infer.unify(pool, got[index], *w).is_err() {
+                    return Vec::new();
+                }
+                let mut used = used.to_vec();
                 used[j] = true;
-                self.count_row_matchings(got, want, index + 1, used, vars, solutions);
-                used[j] = false;
-            }
-            self.infer.rollback(snap);
+                let mut found = known.to_vec();
+                ck.count_row_matchings(got, want, index + 1, &used, vars, &mut found);
+                found.split_off(known.len())
+            });
+            solutions.extend(more);
         }
     }
 
@@ -939,7 +955,7 @@ impl Ck<'_, '_> {
                     };
                     if let (Some(h), RowFrame::Profile { used, .. }) = (have, &mut self.rows[i]) {
                         used.keys.push(h);
-                        self.log_undo(BodyUndo::RowKey(i));
+                        self.spec.log_outer(Outer::RowKey(i));
                     }
                     have.is_some()
                 }
@@ -949,7 +965,8 @@ impl Ck<'_, '_> {
                 } => self.row_supplies(*r, need),
                 RowFrame::Closure { written: None, .. } | RowFrame::Inferred { .. } => {
                     if let Need::Key(k) = need
-                        && (!self.row_banks.is_empty() || crate::results::rechecking_rows(self.cx))
+                        && (!self.spec.row_banks.is_empty()
+                            || crate::results::rechecking_rows(self.cx))
                         && crate::results::depth(self.pool(), k, 0) > crate::results::MAX_KEY_DEPTH
                     {
                         // A generic local call's instantiation is the
@@ -964,7 +981,9 @@ impl Ck<'_, '_> {
                                         && callee.children().next().is_some_and(|base| {
                                             base.kind() == SyntaxKind::NameExpr
                                                 && self.find_local(self.sym_of(base)).is_some_and(
-                                                    |(l, _)| self.local_generics.contains_key(&l),
+                                                    |(l, _)| {
+                                                        self.spec.local_generics.contains_key(&l)
+                                                    },
                                                 )
                                         })
                                 })
@@ -985,14 +1004,14 @@ impl Ck<'_, '_> {
                         let undo = match need {
                             Need::Key(k) => {
                                 used.keys.push(k);
-                                BodyUndo::RowKey(i)
+                                Outer::RowKey(i)
                             }
                             Need::Param(p) => {
                                 used.params.push(p);
-                                BodyUndo::RowParam(i)
+                                Outer::RowParam(i)
                             }
                         };
-                        self.log_undo(undo);
+                        self.spec.log_outer(undo);
                     }
                     true
                 }
@@ -1031,7 +1050,7 @@ impl Ck<'_, '_> {
         // takes its default type here, as a method receiver's does
         // (`types.literal.local.method`).
         let key = self.settle_literals_in(key);
-        if !self.row_banks.is_empty() {
+        if !self.spec.row_banks.is_empty() {
             let pool = self.pool();
             let mut work = vec![(self.infer.resolve(pool, key), Vec::new())];
             let mut seen = hd_base::HashSet::default();
@@ -1364,29 +1383,6 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// An inherent method call's row: the method's row under the call's
-    /// type arguments, the implementation's and the method's own, so a
-    /// generic key keeps them (`req.row.entail.generic`).
-    pub(crate) fn inherent_row(
-        &mut self,
-        method: hd_base::DefId,
-        sig: &FnSig,
-        (owner, owner_args): (hd_base::DefId, &[Ty]),
-        vars: &[Ty],
-        n: NodeRef<'_>,
-    ) {
-        let pool = self.pool();
-        let row = self.call_row(method, sig, vars, 0);
-        let row = pool.subst_row(row, &|p| {
-            (p.owner == owner)
-                .then(|| owner_args.get(p.index as usize).copied())
-                .flatten()
-        });
-        let row = self.infer.resolve_row(pool, row);
-        let args = vec![(method, vars.to_vec()), (owner, owner_args.to_vec())];
-        self.callee_row(method, row, args, n);
-    }
-
     /// The row a call of `callee` needs, `row` as its signature shows it
     /// with the call's type arguments `args` (by owner) applied. A written
     /// or solved row is checked here. A private callable's row that is
@@ -1419,7 +1415,7 @@ impl Ck<'_, '_> {
                         minus,
                         at: n.index(),
                     });
-                    self.log_undo(BodyUndo::RowEdge(i));
+                    self.spec.log_outer(Outer::RowEdge(i));
                     return;
                 }
                 RowFrame::Declared(r) => {
@@ -1430,7 +1426,7 @@ impl Ck<'_, '_> {
                         minus,
                         at: n.index(),
                     };
-                    self.row_waits.push((edge, row));
+                    self.spec.row_waits_mut().push((edge, row));
                     return;
                 }
                 RowFrame::Closure { .. } | RowFrame::Profile { .. } => break,
@@ -1478,7 +1474,9 @@ impl Ck<'_, '_> {
     /// The written row's calls of open rows at the body's end, with their
     /// types resolved.
     pub(crate) fn row_waits(&mut self) -> Vec<(RowEdge, RowId)> {
-        std::mem::take(&mut self.row_waits)
+        self.spec
+            .row_waits_mut()
+            .take()
             .into_iter()
             .map(|(e, r)| (self.zonk_edge(e), r))
             .collect()

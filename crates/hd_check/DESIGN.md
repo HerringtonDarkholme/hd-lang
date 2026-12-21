@@ -544,6 +544,25 @@ There is no overloading and no disjunction. One name gives one callee, so
 no step searches alternatives (the Swift lesson). The only choice among
 candidates is section 2.5's instantiation choice.
 
+**One path for every declared callee.** Each call form resolves its callee
+to a `Member`: the declaration, its fresh variables and its owner (a
+module, an impl, or a trait with `Self`, its arguments and its choice).
+`call_member` then runs the steps above for every such form: a function,
+an associated function through its type, an inherent method, and a trait
+member through a bound, a trait value or a path. This follows rustc's
+split, where `confirm_method` instantiates and `check_argument_types`
+checks the arguments of every call. Each form's extras are small hooks
+(`CallForm`). Examples are a test registration's runner, the typed fact
+of a structure handle, dyn availability, and the impl bounds an inherent
+lookup has not proved.
+
+Two call kinds keep their own front. A function value or closure has no
+declaration to instantiate, so it only shares argument checking, as
+rustc's `confirm_builtin_call` does. An operator resolves through its
+trait bound and takes operands already checked, as rustc's
+`check_overloaded_binop` does; it instantiates the trait's `Member` and
+builds its callee as `call_member` does.
+
 ### 2.5 Methods And Operators
 
 **Typed structure facts.** The resolved inherent call `h.fact::[D]()` on
@@ -737,27 +756,43 @@ argument `mutable-upgrade`
 
 ### 3.5 The Trail And The One Rollback Contract
 
-**Rule TC-5. One rollback contract.** A trial takes a `Checkpoint`
-(`trial.rs`) of every piece of body state a check can change, and
-`rollback` restores it exactly:
+**Rule TC-5. One rollback contract.** There are two ways to speculate
+(`trial.rs`), and no other:
+- `probe` tries unification and solving only: it adds no TIR and
+  reports nothing;
+- `trial` runs a full check.
+
+Both undo what they did unless their closure returns `Settle::Keep`.
+Both drop the variables they made. A rollback restores this state
+exactly:
 
 | Class | Rollback | State |
 | --- | --- | --- |
-| **append-only column** | truncated to its length | the builder's columns (`TirCheckpoint`: instructions, locals, sub-bodies, the local pool); diagnostics; pending goals; literal nodes, overflow literals, negations; user locals; pre-inferred arguments; open, reference and call parameters; `:=` bindings; row waits; parameters met only by `never` arguments; structure protocol calls |
-| **trailed** | the inference trail is unwound and the trial's variables dropped (`InferTable::rollback_trial`) | parent, rank, kind, binding |
-| **undo log** | `Joins::rollback`; the body undo log (`BodyUndo`), newest first | join sites and their values; the flags of locals older than the trial; init facts; the possibly-uninitialized set; the keys, row parameters and edges added to row frames; `box(e)` references |
+| **speculative state** | its one undo log, newest first, as rustc's `InferCtxtUndoLogs` (`speculative.rs`) | every body field a speculation may change: columns, sets, maps and cells, each private and written only through a setter that logs the inverse; init facts; the flags of locals older than the speculation; the keys, row parameters and edges added to row frames |
+| **marked part** | its own rollback to the mark taken at the start | the parameter environment; join sites; reported bounds; construction causes; tool facts; a local function group's rows |
+| **own storage** | truncated to its mark | the builder's columns (`TirCheckpoint`: instructions, locals, sub-bodies, the local pool); diagnostics |
+| **trailed** | the inference trail is unwound and the speculation's variables dropped (`InferTable::rollback_trial`) | parent, rank, kind, binding |
 | **balanced stack** | equal depth asserted | scopes, loops, open closures, suspension flags, result types, row frames |
 | **kept on purpose** | never rolled back | fuel; the solver's body memo and its `met` set (rule TS-5); an M1 body checked during a trial, which is final (TC-4) |
 
 Users of trials: the expected-result attempt (section 2.4), the
 instantiation choice (section 2.5) and generic key collision checks
-(section 5.2). Trials nest, within fuel.
+(section 5.2). Speculations nest, within fuel.
 
-No checker state is copied at a checkpoint, so a checkpoint costs the
-same in any body. The body undo log is written only while a checkpoint
-is open (`commit` closes one that is kept) and emptied when none is.
-Replacing the possibly-uninitialized set inside a trial logs the old set,
-whose size the `if` that replaces it already pays.
+No checker state is copied when a speculation opens, so opening one
+costs the same in any body. The log is written only while one is open
+and emptied when none is. Replacing the possibly-uninitialized set
+inside one logs the old set, whose size the `if` that replaces it
+already pays.
+
+Two debug checks keep the contract:
+- Every other field of the checker is named in `restored.rs`, and a
+  rolled-back trial must leave each as it found it. A probe asserts
+  instead that it added no TIR and no diagnostic.
+- A rolled-back speculation hands back nothing that names a variable it
+  made (`Outlives`): a later variable reuses the dropped one's number.
+  A probe's closure is `Fn`, so its result is its only way out. A caller
+  that keeps such a variable makes it outside the speculation.
 
 ### 3.6 Literal Widths
 
