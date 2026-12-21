@@ -131,7 +131,7 @@ impl Pipeline<'_> {
     /// Runs segment `seg` of function `id`, its phases in the table's
     /// order; gives whether it inlined counts (`Quiet`).
     fn run(&self, seg: Seg, id: SymId, f: &mut Func, vtables: &[super::VTable]) -> bool {
-        if seg == Seg::Counts {
+        if seg == Seg::Quiet {
             f.lower_counts();
         }
         let mut inlined = false;
@@ -190,9 +190,8 @@ impl Pipeline<'_> {
                 // Before the count tests: a pair that cancels takes no
                 // test and no inlined count. Its two drops and the static
                 // counts' share one run of the local rules.
-                let paired =
-                    !glue(f, id) && crate::opt::count_pairs::run(f, self.counts.retain, arity);
-                all(crate::opt::static_counts(f, self.counts.retain, arity, params) | paired)
+                let paired = !glue(f, id) && crate::opt::count_pairs::run(f, arity);
+                all(crate::opt::static_counts(f, arity, params) | paired)
             }
             Phase::DropQuietCalls => {
                 let free = |s: SymId| self.free.get(s.idx()).copied().flatten();

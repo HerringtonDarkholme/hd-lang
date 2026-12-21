@@ -5061,22 +5061,13 @@ pub(crate) fn renumber(f: &mut Func) {
 /// loop counter stays unproven. A void call drops each operand; a
 /// collection copy leaves its input as its result. Gives whether
 /// anything changed.
-pub fn static_counts(f: &mut Func, retain: Hash128, arity: &Arity, static_params: &[bool]) -> bool {
+pub fn static_counts(f: &mut Func, arity: &Arity, static_params: &[bool]) -> bool {
     let rewrite = |ins: &Ins| -> Option<(usize, usize)> {
-        let Ins::Call(id, _) = ins else {
+        let Ins::Count(c, _) = ins else {
             return None;
         };
-        let (operands, results) = (*arity.get(id.idx())?)?;
-        match (&*f.symbols.get(*id), operands, results) {
-            (Sym::Inst(k), n, 0) if *k == retain => Some((n, n)),
-            (
-                Sym::Helper(Helper::ReleaseRef | Helper::RetainKnown | Helper::ReleaseKnown)
-                | Sym::Shim(_, _, _, false),
-                n,
-                0,
-            ) => Some((n, n)),
-            _ => None,
-        }
+        let n = usize::from(c.width);
+        Some((n, n))
     };
     if !f.body.iter().any(|i| rewrite(i).is_some()) {
         return false;

@@ -4061,13 +4061,13 @@ impl Module {
         memo.enter(self, &p, memo::Seg::Counts);
         memo.run(self, &p, memo::Seg::Counts);
         check.result()?;
-        // The segment lowered each function's counts.
-        self.counts_lowered = true;
         // A helper the folds above emptied leaves calls that do nothing.
         p.free = crate::opt::quiet_functions(&memo.quiet(self));
         memo.enter(self, &p, memo::Seg::Quiet);
         p.any_inlined = memo.run(self, &p, memo::Seg::Quiet);
         check.result()?;
+        // The segment lowered each function's counts.
+        self.counts_lowered = true;
         if p.any_inlined {
             for f in self.funcs.iter_mut().flatten() {
                 f.rebuild_callees();
