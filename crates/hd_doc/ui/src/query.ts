@@ -8,7 +8,7 @@ type Params = Record<string, string | null>;
 
 export type Query =
   | { kind: "empty" | "incomplete" }
-  | { kind: "name"; text: string; suspending: boolean }
+  | { kind: "name"; spelling: string; text: string; suspending: boolean }
   | { kind: "impl"; trait: Term }
   | { kind: "type"; suspending: boolean; input?: Term; output?: Term };
 
@@ -189,7 +189,7 @@ export function parseQuery(input: string, letters: string[] = []): Query {
   } else if (/[[\]()&`?>-]/.test(text)) {
     return incomplete;
   }
-  return { kind: "name", text: text.toLowerCase(), suspending };
+  return { kind: "name", spelling: text, text: text.toLowerCase(), suspending };
 }
 
 // A trial is scoped to one input and the result. Follow substitutions

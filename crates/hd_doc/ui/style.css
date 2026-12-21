@@ -787,7 +787,7 @@ pre > .tools { width: max-content; position: absolute; top: 9px; right: 9px; dis
 .tools > button:hover, .tools > .allcode:hover { color: var(--text); background-color: var(--accent-soft); }
 .tools > .allcode:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tools .allcode input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.tools .allcode .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tools .allcode .name, #search [role="status"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tools .allcode .fold, .tools .allcode:has(input:checked) .unfold { display: none; }
 .tools .allcode:has(input:checked) .fold { display: block; }
 .tools .allcode:has(input:checked) { color: var(--accent); }
