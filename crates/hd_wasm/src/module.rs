@@ -4066,8 +4066,6 @@ impl Module {
         memo.enter(self, &p, memo::Seg::Quiet);
         p.any_inlined = memo.run(self, &p, memo::Seg::Quiet);
         check.result()?;
-        // The segment lowered each function's counts.
-        self.counts_lowered = true;
         if p.any_inlined {
             for f in self.funcs.iter_mut().flatten() {
                 f.rebuild_callees();
@@ -4081,6 +4079,8 @@ impl Module {
         memo.enter(self, &p, memo::Seg::Tests);
         memo.run(self, &p, memo::Seg::Tests);
         check.result()?;
+        // The segment lowered each function's counts.
+        self.counts_lowered = true;
         memo.callees(self, memo::Seg::Tests);
         self.reach();
         memo.enter(self, &p, memo::Seg::Rules);

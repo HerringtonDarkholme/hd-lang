@@ -5390,9 +5390,11 @@ pub(crate) fn drop_quiet_calls(f: &mut Func, free: &dyn Fn(SymId) -> Option<usiz
 pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     use crate::module::{HEAP, Val, mem};
     use wasm_encoder::BlockType;
-    if !f.body.iter().any(|i| {
-        matches!(i, Ins::Call(id, site) if !site.fresh_release && matches!(&*f.symbol(*id), Sym::Helper(Helper::RetainKnown | Helper::ReleaseKnown)))
-    }) {
+    let known = |ins: &Ins| match ins {
+        Ins::Count(c, _) if c.of == crate::module::Of::Known => Some(c.retain),
+        _ => None,
+    };
+    if !f.body.iter().any(|i| known(i).is_some()) {
         return false;
     }
     let [t, b, c] = f.locals([Val::I32, Val::I32, Val::I32]);
@@ -5413,15 +5415,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     };
     f.replay(|f, _, ins| {
         f.at = ins.call_anchor();
-        let known = match ins {
-            Ins::Call(id, site) if !site.fresh_release => match &*f.symbol(id) {
-                Sym::Helper(Helper::RetainKnown) => Some(true),
-                Sym::Helper(Helper::ReleaseKnown) => Some(false),
-                _ => None,
-            },
-            _ => None,
-        };
-        match known {
+        match known(&ins) {
             Some(true) => {
                 header(f);
                 f.op(I::I32Eqz);
@@ -5464,7 +5458,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
                 }
                 f.op(I::If(BlockType::Empty));
                 f.get(t);
-                f.call(Sym::Helper(Helper::ReleaseKnown));
+                f.helper(Helper::ReleaseKnown);
                 f.op(I::End);
                 f.op(I::End);
                 f.op(I::End);

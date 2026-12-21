@@ -197,14 +197,15 @@ mod origin_tests {
         f.at = Some(37);
         f.helper(Helper::ReleaseKnown);
         f.at = Some(85);
-        f.lower_counts();
         assert!(inline_counts(&mut f, false));
         assert_eq!(f.at, Some(85));
         let calls: Vec<_> = f
             .body
             .iter()
             .filter_map(|ins| match ins {
-                Ins::Call(_, site) | Ins::CallIndirect(_, site) => Some(site.at),
+                Ins::Call(_, site) | Ins::Count(_, site) | Ins::CallIndirect(_, site) => {
+                    Some(site.at)
+                }
                 _ => None,
             })
             .collect();

@@ -131,7 +131,7 @@ impl Pipeline<'_> {
     /// Runs segment `seg` of function `id`, its phases in the table's
     /// order; gives whether it inlined counts (`Quiet`).
     fn run(&self, seg: Seg, id: SymId, f: &mut Func, vtables: &[super::VTable]) -> bool {
-        if seg == Seg::Quiet {
+        if seg == Seg::Tests {
             f.lower_counts();
         }
         let mut inlined = false;
