@@ -78,8 +78,15 @@ records checked supertrait suppliers without changing row inference.
   a callee whose row is open records an edge (`RowEdge`): the callee, the
   call's type arguments by owner, and the keys of the `$.with` blocks
   around the call. Under a written row, the call records a deferred
-  entailment check instead. A closure call or function value of a group
-  member still being checked is a structured "not implemented".
+  entailment check instead. A closure call or function value of a
+  callable not checked yet waits: the reading body is checked again
+  after it. One whose row waits only on the bodies being checked, its
+  own group's, is an open read: a row parameter of the reading body
+  that stands for the edge's row. Its requirements are edges or
+  deferred checks, a conversion or row comparison naming it is deferred,
+  and the body takes the solved rows in its types and conversion kinds
+  when the body stage takes it (`results::take`), as GHC zonks a binding
+  group after solving it.
 - **Strongly connected groups.** When a body finishes, its row waits if
   an edge reaches a callable not yet checked, directly or through a
   waiting row. Otherwise it is solved with every other ready waiting
@@ -93,8 +100,9 @@ records checked supertrait suppliers without changing row inference.
   stops at a row with an edge to a callable not done. Each solved group
   then seeds a search from its callers. A settle costs the rows and
   edges it visits, not every waiting row. Then the
-  deferred checks whose callees are solved run, `missing-requirement` at
-  the call. The sweep checks every registered body, so every row is
+  deferred checks whose rows are solved run: an entailment under a
+  written row, `missing-requirement` at the call, and a function value's
+  row or an invariant row equality, `type-mismatch`. The sweep checks every registered body, so every row is
   solved before the body stage reads one.
 - **Termination.** The solve only adds keys, and keys come from a finite
   set unless a generic member calls itself at a growing argument

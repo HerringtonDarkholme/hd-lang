@@ -68,6 +68,11 @@ classified! {
         bound_methods,
         // Scratch a conversion fills and empties within one call.
         row_pairs,
+        // Open reads: a trial's read stands for the same row, and one
+        // its types no longer name adds nothing.
+        open_reads,
+        // Filled at the body's end, after every trial.
+        late_conversions,
     },
     checked: {
         scopes, loops, annotation_origin, initializer_origin, report_site, receiver_cause,

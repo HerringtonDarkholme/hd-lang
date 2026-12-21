@@ -9,7 +9,7 @@ use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::{RowData, RowId, RowParamRef, Ty, TyData};
 
 use crate::body::{BodyCx, Ck, RowFrame};
-use crate::results::{RowEdge, RowFacts};
+use crate::results::{RowEdge, RowFacts, Wait};
 use crate::speculative::Outer;
 
 /// The strict supertrait keys requirement key `have` supplies beside
@@ -472,18 +472,13 @@ impl Ck<'_, '_> {
         if a == b {
             return true;
         }
-        // A row of the open local function group is known once the group
-        // is solved: the conversion asking defers the comparison.
-        if self.local_row_open(a) || self.local_row_open(b) {
+        // A row known once a group is solved: the conversion asking defers
+        // the comparison.
+        if self.row_later(a) || self.row_later(b) {
             self.row_pairs.borrow_mut().push((a, b));
             return true;
         }
-        let (da, db) = (pool.row_data(a), pool.row_data(b));
-        let within = |x: &hd_types::RowData, y: &hd_types::RowData| {
-            let have = KeyIndex::new(self.cx, pool, &y.keys);
-            x.keys.iter().all(|k| have.supplies(pool, *k))
-        };
-        da.params == db.params && within(&da, &db) && within(&db, &da)
+        crate::results::rows_equal(self.cx, pool, a, b)
     }
 
     /// Solves the row variables of the function types that `got` and
@@ -763,8 +758,7 @@ impl Ck<'_, '_> {
                 } => self.row_supplies(*r, need),
                 RowFrame::Closure { written: None, .. } | RowFrame::Inferred { .. } => {
                     if let Need::Key(k) = need
-                        && (self.spec.local_rows.is_some()
-                            || crate::results::rechecking_rows(self.cx))
+                        && self.spec.local_rows.is_some()
                         && crate::results::depth(self.pool(), k, 0) > crate::results::MAX_KEY_DEPTH
                     {
                         // A generic local call's instantiation is the
@@ -789,11 +783,7 @@ impl Ck<'_, '_> {
                         } else {
                             n
                         };
-                        self.err(
-                            Code::InstantiationTooDeep,
-                            at,
-                            "this recursive call grows an inferred requirement key past the instantiation depth limit; write the function's `$` clause",
-                        );
+                        self.err(Code::InstantiationTooDeep, at, crate::results::KEY_TOO_DEEP);
                         return true;
                     }
                     if let RowFrame::Closure { used, .. } | RowFrame::Inferred { used, .. } =
@@ -949,7 +939,7 @@ impl Ck<'_, '_> {
         };
         d.params.sort_stable_by_cached_key(&name_of);
         for p in d.params {
-            if self.local_row_requirement(p, n) {
+            if self.local_row_requirement(p, n) || self.open_read_requirement(p, n) {
                 continue;
             }
             // Only this body's own row parameters reach here substituted;
@@ -1074,15 +1064,7 @@ impl Ck<'_, '_> {
         }
         missing.sort_stable();
         if let Some(k) = missing.first() {
-            let mut msg = format!(
-                "in {what}: the function's row lists `{k}`, which the expected row does not"
-            );
-            if what == "result" {
-                msg.push_str(
-                    "; `(fn(...) -> T $ Row)` keeps a returned function's row inside its type",
-                );
-            }
-            self.err(Code::TypeMismatch, n, &msg);
+            self.err(Code::TypeMismatch, n, &fit_message(what, k));
         }
     }
 
@@ -1161,11 +1143,8 @@ impl Ck<'_, '_> {
     /// The row a call of `callee` needs, `row` as its signature shows it
     /// with the call's type arguments `args` (by owner) applied. A written
     /// or solved row is checked here. A private callable's row that is
-    /// still open (`crates/hd_tir/DESIGN.md` "M3: inferred rows") is recorded
-    /// instead: an inferred row takes an edge to it, and a written row
-    /// checks it once it is solved, each without the keys of the `$.with`
-    /// blocks around the call. A closure or a test case needs the row now,
-    /// so the callee's body is checked first.
+    /// still open (`crates/hd_tir/DESIGN.md` "M3: inferred rows") is an
+    /// edge of the call instead ([`Ck::require_edge`]).
     pub(crate) fn callee_row(
         &mut self,
         callee: hd_base::DefId,
@@ -1177,45 +1156,134 @@ impl Ck<'_, '_> {
             self.check_row(row, n);
             return;
         }
+        let edge = RowEdge {
+            callee,
+            args,
+            minus: Vec::new(),
+            at: n.index(),
+        };
+        self.require_edge(edge, None, n);
+    }
+
+    /// What a call at `n` of an open row, edge `e`, needs of the frames
+    /// around it, less the keys of the `$.with` blocks between: an
+    /// inferred row takes the edge, and a written row checks it once the
+    /// callee's row is solved (`Wait::Call`). A closure with an omitted
+    /// row needs the row now: the solved one, else the open read `read` of
+    /// it (or one less those keys), which the closure's row lists.
+    fn require_edge(&mut self, mut e: RowEdge, read: Option<RowParamRef>, n: NodeRef<'_>) {
         let pool = self.pool();
-        let mut minus = Vec::new();
+        let before = e.minus.len();
+        e.at = n.index();
         for i in (0..self.rows.len()).rev() {
-            match &mut self.rows[i] {
-                RowFrame::With(r) => minus.extend(pool.row_data(*r).keys),
+            let written = match &mut self.rows[i] {
+                RowFrame::With(r) => {
+                    e.minus.extend(pool.row_data(*r).keys);
+                    continue;
+                }
                 RowFrame::Any => return,
                 RowFrame::Inferred { edges, .. } => {
-                    edges.push(RowEdge {
-                        callee,
-                        args,
-                        minus,
-                        at: n.index(),
-                    });
+                    edges.push(e);
                     self.spec.log_outer(Outer::RowEdge(i));
                     return;
                 }
                 RowFrame::Declared(r) => {
-                    let row = *r;
-                    let edge = RowEdge {
-                        callee,
-                        args,
-                        minus,
-                        at: n.index(),
-                    };
-                    self.spec.row_waits_mut().push((edge, row));
+                    let written = *r;
+                    self.spec
+                        .row_waits_mut()
+                        .push(Wait::Call { edge: e, written });
                     return;
                 }
-                RowFrame::Closure { .. } | RowFrame::Profile { .. } => break,
+                RowFrame::Profile { row, .. } => Some(*row),
+                RowFrame::Closure { written, .. } => *written,
+            };
+            let now = (read.is_none())
+                .then(|| crate::results::row_now(self.cx, e.callee, RowId::EMPTY))
+                .flatten();
+            if let Some(solved) = now {
+                let row = pool.subst_row(solved, &|p| {
+                    (e.args.iter())
+                        .find(|(o, _)| *o == p.owner)
+                        .and_then(|(_, a)| a.get(p.index as usize).copied())
+                });
+                let row = self.infer.resolve_row(pool, row);
+                self.check_row(row, n);
+            } else if let Some(written) = written {
+                // ruled out for a test case: no body calls it, so no row
+                // it reads waits on the bodies being checked.
+                self.spec
+                    .row_waits_mut()
+                    .push(Wait::Call { edge: e, written });
+            } else {
+                let param = match read {
+                    Some(p) if e.minus.len() == before => p,
+                    _ => self.open_read(e.callee, e.args, e.minus),
+                };
+                if let RowFrame::Closure { used, .. } = &mut self.rows[i] {
+                    used.params.push(param);
+                    self.spec.log_outer(Outer::RowParam(i));
+                }
             }
+            return;
         }
-        // This path has an omitted clause; its written row is empty.
-        let solved = crate::results::row_now(self.cx, callee, RowId::EMPTY);
-        let row = pool.subst_row(solved, &|p| {
-            args.iter()
-                .find(|(o, _)| *o == p.owner)
-                .and_then(|(_, a)| a.get(p.index as usize).copied())
-        });
-        let row = self.infer.resolve_row(pool, row);
-        self.check_row(row, n);
+    }
+
+    /// The row of `callee`, open in this body's own recursive group, read
+    /// at the type arguments `args` (by owner), less the keys `minus`: a
+    /// row parameter of this body that stands for the row the edge adds,
+    /// known once the group is solved. Its requirements are edges and
+    /// waits ([`Ck::require_edge`]), and the body's types take its row
+    /// when the body is taken, as GHC zonks a binding group after solving
+    /// it.
+    pub(crate) fn open_read(
+        &mut self,
+        callee: hd_base::DefId,
+        args: Vec<(hd_base::DefId, Vec<Ty>)>,
+        minus: Vec<Ty>,
+    ) -> RowParamRef {
+        let k = self.open_reads.len();
+        // More than 65536 reads use another owner, as local rows do.
+        let owner = self.cx.names.member(
+            self.b.body().item,
+            hd_intern::PathKind::Hidden,
+            &format!("$open-row-{}", k >> 16),
+        );
+        let param = RowParamRef {
+            owner,
+            // ruled out: `k & 0xFFFF` fits a u16.
+            index: u16::try_from(k & 0xFFFF).unwrap_or(u16::MAX),
+        };
+        let edge = RowEdge {
+            callee,
+            args,
+            minus,
+            at: hd_base::NodeIdx::NONE,
+        };
+        self.open_reads.push((param, edge));
+        param
+    }
+
+    /// Whether `row` names an open read of this body.
+    pub(crate) fn names_open_read(&self, row: RowId) -> bool {
+        !self.open_reads.is_empty()
+            && (self.pool().row_data(row).params.iter())
+                .any(|p| self.open_reads.iter().any(|(q, _)| q == p))
+    }
+
+    /// Whether `row` is known only once a group is solved: the open local
+    /// function group's, or this body's recursive group's.
+    pub(crate) fn row_later(&self, row: RowId) -> bool {
+        self.local_row_open(row) || self.names_open_read(row)
+    }
+
+    /// A requirement of the open read `p` at `n` ([`Ck::require_edge`]).
+    fn open_read_requirement(&mut self, p: RowParamRef, n: NodeRef<'_>) -> bool {
+        let Some((_, e)) = self.open_reads.iter().find(|(q, _)| *q == p) else {
+            return false;
+        };
+        let e = e.clone();
+        self.require_edge(e, Some(p), n);
+        true
     }
 
     /// The body's row facts at its end, with their types resolved: the
@@ -1249,15 +1317,55 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// The written row's calls of open rows at the body's end, with their
-    /// types resolved.
-    pub(crate) fn row_waits(&mut self) -> Vec<(RowEdge, RowId)> {
-        self.spec
-            .row_waits_mut()
-            .take()
+    /// What the body leaves to the solved rows at its end, with its types
+    /// resolved ([`crate::results::add_waits`]).
+    pub(crate) fn open_rows(&mut self, conversions: Vec<(u32, Ty, Ty)>) -> Open {
+        let reads = std::mem::take(&mut self.open_reads);
+        let reads = reads
             .into_iter()
-            .map(|(e, r)| (self.zonk_edge(e), r))
-            .collect()
+            .map(|(p, e)| (p, self.zonk_edge(e)))
+            .collect();
+        let waits = self.spec.row_waits_mut().take();
+        let waits = waits
+            .into_iter()
+            .map(|w| match w {
+                Wait::Call { edge, written } => Wait::Call {
+                    edge: self.zonk_edge(edge),
+                    written,
+                },
+                Wait::Fit {
+                    got,
+                    want,
+                    at,
+                    what,
+                } => Wait::Fit {
+                    got: self.zonk_row(got),
+                    want: self.zonk_row(want),
+                    at,
+                    what,
+                },
+                Wait::Equal {
+                    pairs,
+                    got,
+                    want,
+                    at,
+                    what,
+                } => Wait::Equal {
+                    pairs: (pairs.into_iter())
+                        .map(|(a, b)| (self.zonk_row(a), self.zonk_row(b)))
+                        .collect(),
+                    got: self.zonk(got),
+                    want: self.zonk(want),
+                    at,
+                    what,
+                },
+            })
+            .collect();
+        Open {
+            reads,
+            waits,
+            conversions,
+        }
     }
 
     fn zonk_edge(&mut self, mut e: RowEdge) -> RowEdge {
@@ -1271,4 +1379,23 @@ impl Ck<'_, '_> {
         }
         e
     }
+}
+
+/// What a body leaves to the solved rows: its open reads, the checks they
+/// decide, and the conversions whose kind they decide.
+pub(crate) struct Open {
+    pub reads: Vec<(RowParamRef, RowEdge)>,
+    pub waits: Vec<Wait>,
+    pub conversions: Vec<(u32, Ty, Ty)>,
+}
+
+/// The `type-mismatch` of a function value whose row lists `k`, which the
+/// expected row of `what` does not (`req.row.subsume`).
+pub(crate) fn fit_message(what: &str, k: &str) -> String {
+    let mut msg =
+        format!("in {what}: the function's row lists `{k}`, which the expected row does not");
+    if what == "result" {
+        msg.push_str("; `(fn(...) -> T $ Row)` keeps a returned function's row inside its type");
+    }
+    msg
 }

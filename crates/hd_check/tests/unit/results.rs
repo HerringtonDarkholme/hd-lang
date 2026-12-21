@@ -1,7 +1,6 @@
-use hd_base::{DefId, NodeIdx};
-use hd_check::results::Results;
-use hd_check::testing::{MAX_KEY_DEPTH, row_changed, row_key_depth};
-use hd_types::{AdtId, RowData, RowId, Ty, TyData};
+use hd_base::DefId;
+use hd_check::testing::{MAX_KEY_DEPTH, row_key_depth};
+use hd_types::{AdtId, RowData, Ty, TyData};
 
 #[test]
 fn row_key_depth_at_1000_fits_a_small_stack() {
@@ -111,39 +110,6 @@ fn row_key_depth_at_1000_fits_a_small_stack() {
         .expect("thread")
         .join()
         .expect("no stack overflow");
-}
-
-#[test]
-fn an_empty_row_solution_keeps_the_initial_approximation() {
-    let row_changed = std::hint::black_box(row_changed);
-    assert!(!row_changed(None, Some(RowId::EMPTY)));
-    assert!(!row_changed(Some(RowId::EMPTY), None));
-    assert!(row_changed(None, Some(RowId(1))));
-    assert!(row_changed(Some(RowId(1)), Some(RowId::EMPTY)));
-}
-
-#[test]
-fn a_signature_change_visits_only_its_readers() {
-    for unrelated in [100, 1000] {
-        let mut r = Results::default();
-        for i in 0..unrelated {
-            let def = DefId::from_raw(i);
-            let position = usize::try_from(i).expect("position");
-            r.solved_row(def, NodeIdx::from_raw(i), position);
-            r.read_signature(def, def);
-        }
-        let def = DefId::from_raw(2);
-        r.read_signature(def, DefId::from_raw(3));
-        assert_eq!(r.signature_changed(def), 2, "unrelated state: {unrelated}");
-        assert_eq!(
-            r.dirty().iter().map(|d| d.raw()).collect::<Vec<_>>(),
-            [2, 3]
-        );
-        // Several signature updates before checking still schedule
-        // each affected body once.
-        assert_eq!(r.signature_changed(def), 2);
-        assert_eq!(r.dirty().len(), 2);
-    }
 }
 
 #[test]

@@ -569,6 +569,12 @@ pub(crate) struct Ck<'a, 'c> {
     /// open local function group decides them ([`Ck::rows_equal`]). The
     /// conversion that asked defers their check ([`Ck::defer_equal`]).
     pub row_pairs: std::cell::RefCell<Vec<(RowId, RowId)>>,
+    /// The rows this body read open in its own recursive group
+    /// ([`Ck::open_read`]).
+    pub open_reads: Vec<(hd_types::RowParamRef, crate::results::RowEdge)>,
+    /// The open conversions whose kind those reads decide, settled when
+    /// the body is taken ([`crate::results::take`]).
+    pub late_conversions: Vec<(u32, Ty, Ty)>,
     /// Each closure expression whose parameter annotations write a
     /// lifetime: the lifetime each local reference slot of its inputs
     /// writes, in [`hd_types::Types::ref_slots`] order, 0 where none, `k`
@@ -990,6 +996,8 @@ pub(crate) fn new_ck<'a, 'c>(
         run_loans: None,
         local_capture_argument: None,
         row_pairs: std::cell::RefCell::default(),
+        open_reads: Vec::new(),
+        late_conversions: Vec::new(),
         closure_lifetimes: HashMap::default(),
         static_values: Vec::new(),
         static_annotation: Vec::new(),
@@ -1505,7 +1513,6 @@ pub fn check_tuple_template_method(
 pub(crate) struct Infer {
     pub ret: bool,
     pub row: bool,
-    pub budget: Option<u64>,
 }
 
 /// Checks one function body and returns its TIR, its result type and its
@@ -1550,7 +1557,7 @@ fn check_fn_body_as(
     };
     let result = fn_body_steps(cx, def, node, diags, hooks, infer, inferred);
     crate::work::item_body(cx, def, node.index(), || {
-        let budget = infer.budget.unwrap_or(cx.fuel);
+        let budget = cx.fuel;
         match &result {
             Ok((_, _, facts)) => budget - facts.fuel_left.unwrap_or(budget),
             Err(e) if is_out_of_fuel(e) => budget,
@@ -1644,9 +1651,6 @@ fn fn_body_steps(
         });
     }
     ck.auto_closing_function = item.fn_attrs().is_some_and(|a| a.auto_closing);
-    if let Some(budget) = infer.budget {
-        ck.fuel = Fuel::new(budget);
-    }
     if let Some(o) = opt_in {
         ck.enter_opt_in(o);
     }
@@ -2970,7 +2974,7 @@ impl Ck<'_, '_> {
                 pool.get(self.infer.resolve(pool, ws)),
             )
         {
-            open_rows |= self.local_row_open(gr) || self.local_row_open(wr);
+            open_rows |= self.row_later(gr) || self.row_later(wr);
             self.fit_row(gr, wr, n, what);
         }
         // An accepted conversion whose types still differ is explicit
@@ -6755,7 +6759,7 @@ impl Ck<'_, '_> {
 
     /// The explicit conversion between two different settled types: a
     /// wider function row, else declared variance (Rule TC-6).
-    fn conversion_kind(pool: hd_types::Types<'_>, got: Ty, want: Ty) -> Coercion {
+    pub(crate) fn conversion_kind(pool: hd_types::Types<'_>, got: Ty, want: Ty) -> Coercion {
         match (pool.get(got), pool.get(want)) {
             (TyData::Fn { .. }, TyData::Fn { .. }) => Coercion::RowSubsume,
             _ => Coercion::Variance,
@@ -6771,6 +6775,10 @@ impl Ck<'_, '_> {
         for (c, got, want) in self.spec.open_coercions_mut().take() {
             let (got, want) = (self.zonk(got), self.zonk(want));
             if got == want || pool.has_poison(got) || pool.has_poison(want) {
+                continue;
+            }
+            if !self.open_reads.is_empty() && (pool.has_param(got) || pool.has_param(want)) {
+                self.late_conversions.push((c.0, got, want));
                 continue;
             }
             let kind = Self::conversion_kind(pool, got, want);
@@ -7441,11 +7449,10 @@ impl Ck<'_, '_> {
             modes
         };
         let facts = self.row_facts();
-        let waits = self.row_waits();
-        if !waits.is_empty() {
-            let item = self.b.body_mut().item;
-            crate::results::add_waits(self.cx, item, waits);
-        }
+        let late = std::mem::take(&mut self.late_conversions);
+        let open = self.open_rows(late);
+        let item = self.b.body_mut().item;
+        crate::results::add_waits(self.cx, item, open);
         // A reported mismatch may leave a value of another type behind
         // (`crates/hd_tir/DESIGN.md` §4.13.11, invariant 4).
         // A poisoned name carries an earlier module diagnostic rather than

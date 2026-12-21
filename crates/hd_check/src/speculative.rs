@@ -515,7 +515,7 @@ speculative! {
         call_params / call_params_mut: (Ty, NodeRefIdx),
         assoc_self / assoc_self_mut: (Ty, NodeRefIdx),
         structure_calls / structure_calls_mut: (DefId, Ty),
-        row_waits / row_waits_mut: (crate::results::RowEdge, RowId),
+        row_waits / row_waits_mut: crate::results::Wait,
     }
     locals {
         using_locals / using_locals_mut,

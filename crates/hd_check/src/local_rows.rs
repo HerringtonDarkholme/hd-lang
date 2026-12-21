@@ -498,17 +498,27 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         what: &str,
     ) -> bool {
-        if !self.local_row_open(got) && !self.local_row_open(want) {
+        let (at, what) = (n.index(), what.to_owned());
+        if self.local_row_open(got) || self.local_row_open(want) {
+            if let Some(d) = self.spec.local_rows_mut() {
+                d.deferred.push(Deferred::Fit {
+                    got,
+                    want,
+                    at,
+                    what,
+                });
+            }
+            return true;
+        }
+        if !self.names_open_read(got) && !self.names_open_read(want) {
             return false;
         }
-        if let Some(d) = self.spec.local_rows_mut() {
-            d.deferred.push(Deferred::Fit {
-                got,
-                want,
-                at: n.index(),
-                what: what.to_owned(),
-            });
-        }
+        (self.spec.row_waits_mut()).push(crate::results::Wait::Fit {
+            got,
+            want,
+            at,
+            what,
+        });
         true
     }
 
@@ -522,14 +532,22 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         what: &str,
     ) {
-        if let Some(d) = self.spec.local_rows_mut() {
-            d.deferred.push(Deferred::Equal {
+        let (at, what) = (n.index(), what.to_owned());
+        match self.spec.local_rows_mut() {
+            Some(d) => d.deferred.push(Deferred::Equal {
                 pairs,
                 got,
                 want,
-                at: n.index(),
-                what: what.to_owned(),
-            });
+                at,
+                what,
+            }),
+            None => self.spec.row_waits_mut().push(crate::results::Wait::Equal {
+                pairs,
+                got,
+                want,
+                at,
+                what,
+            }),
         }
     }
 
@@ -692,8 +710,11 @@ impl Ck<'_, '_> {
             let n = self.cx.src.parse.tree.node(at);
             let span = self.cx.src.span(n);
             if reported.insert((span.file, span.lo, span.hi)) {
-                self.err(hd_diag::Code::InstantiationTooDeep, n,
-                    "this recursive call grows an inferred requirement key past the instantiation depth limit; write the function's `$` clause");
+                self.err(
+                    hd_diag::Code::InstantiationTooDeep,
+                    n,
+                    crate::results::KEY_TOO_DEEP,
+                );
             }
         }
         Ok(())
@@ -798,14 +819,19 @@ impl Ck<'_, '_> {
                 at,
                 what,
             } => {
-                if pairs
-                    .iter()
-                    .all(|&(a, b)| self.rows_equal(self.settle_row(a), self.settle_row(b)))
-                {
-                    return;
-                }
                 let n = self.cx.src.parse.tree.node(at);
                 let (got, want) = (self.settle_ty(got), self.settle_ty(want));
+                self.row_pairs.get_mut().clear();
+                let equal = (pairs.iter())
+                    .all(|&(a, b)| self.rows_equal(self.settle_row(a), self.settle_row(b)));
+                // Rows the recursive group decides compare once it is solved.
+                let later = std::mem::take(self.row_pairs.get_mut());
+                if equal && !later.is_empty() {
+                    self.defer_equal(later, (got, want), n, &what);
+                }
+                if equal {
+                    return;
+                }
                 let (want_s, got_s) = self.show_pair(want, got);
                 let msg = format!(
                     "in {what}: expected {want_s}, found {got_s}; convert the value explicitly"
