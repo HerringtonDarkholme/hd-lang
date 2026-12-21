@@ -852,7 +852,10 @@ try {
   await step("mobile package link has a name with the wordmark hidden", async () => {
     const { page } = await openPage("std/index.html", { width: 390 });
     assert.ok(
-      await page.locator("header").getByRole("link", { name: "std", exact: true }).isVisible(),
+      await page
+        .locator("header")
+        .getByRole("link", { name: "std index", exact: true })
+        .isVisible(),
     );
     await page.context().close();
   });
