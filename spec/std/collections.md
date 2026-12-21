@@ -128,8 +128,8 @@ fn positive_stock() -> Map[string, i32]:
 12. r[std-collections.map.borrowed-index-places] `Map[K, V]` implements `Index[&K]` and `IndexMut[&K]` for every supported `V`, with `Out = V`; a missing key panics. Panic: `index-out-of-bounds`.
 13. r[std-collections.map.index-set] Its `IndexSet[K, V]` implementation inserts or replaces the key's value, moving `V` and dropping any previous value.
 14. r[std-collections.map.pinned-bulk] `drain`, `retain`, and `reserve` hold the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
-15. r[std-collections.map.pinned-insert] `insert`, `get_or_insert`, `extend`, and the `IndexSet` implementation (`map[key] = value`) can rehash the map's buffer, so each holds the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
-16. r[std-collections.map.clone-members] For `K < Clone` and `V < Clone`, `Map[K, V]` implements [`Clone`](../lang/13-values-and-references.md#clone): `clone` returns a map with the same entries, iteration order, capacity and seed, each key and value cloned, without rehashing a key.
+15. r[std-collections.map.pinned-insert] `insert`, `get_or_insert`, `extend` and `IndexSet` (`map[key] = value`) can rehash the buffer. Each holds the whole map under [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Invoking any of these through an alias panics while an entry reference is live. Panic: `borrow-conflict`.
+16. r[std-collections.map.clone-members] For `K < Clone` and `V < Clone`, `Map[K, V]` implements [`Clone`](../lang/13-values-and-references.md#clone). It clones each key and value without rehashing keys. The new map preserves the entries, iteration order, capacity and seed.
 
 > Note: the collection extensions consume `Iterable` sources; [`flow.for.iterator.iterable-not-implied`](../lang/06-control-flow.md#r-flow.for.iterator.iterable-not-implied) keeps cursors distinct from iterables.
 
@@ -147,14 +147,19 @@ fn joined(first: List[i32], second: List[i32]) -> List[i32]:
 
 1. r[std-collections.value.receiver] A `std` method that changes a list or a map, as `extend` does, needs its receiver in a writable place, as `push` does ([`types.coll.writable`](../lang/04-type-system.md#r-types.coll.writable)).
 2. r[std-collections.value.own-copy] Binding or passing a list or map by value moves it, and `clone()` explicitly makes an independent copy when supported.
-3. r[std-collections.value.results] A method that returns a list or a map, as `keys`, `filter`, and `chunks` do, returns a new value, which the caller may bind with `let mut` and change.
-4. r[std-collections.value.ref-receiver] Each changing method takes `&mut self`. On a map value or a list element, as in `groups[key].extend(more)`, it changes the collection where it is stored, as [`types.coll.nested`](../lang/04-type-system.md#r-types.coll.nested) states for every change through a path.
+3. r[std-collections.value.results] Methods returning lists or maps, such as `keys`, `filter` and `chunks`, produce new values. Callers can bind these with `let mut` and change them.
+4. r[std-collections.value.ref-receiver] Each changing method takes `&mut self`. On a map value or list element, the method changes the collection in place, as in `groups[key].extend(more)`. This follows [`types.coll.nested`](../lang/04-type-system.md#r-types.coll.nested) for changes through a path.
 5. r[std-collections.list.literal] A list literal builds one list in source order, consuming each spread in turn, with amortized linear work in the resulting length.
 6. r[std-collections.map.literal] A map literal inserts entries in source order, replacing earlier values for equal keys, with expected linear work in the entry count.
 7. r[std-collections.value.iter-borrow] A constant-time `iter()` borrows the collection and yields `&T` for lists or `(&K, &V)` for maps.
 8. r[std-collections.value.iter-consume] A constant-time `into_iter()` on an owned collection moves it into a cursor yielding `T` or `(K, V)` respectively.
 
 ## Core List And Map Methods
+
+```hd complete
+fn add(items: &mut List[i32]) -> void:
+    items.push(3)
+```
 
 `std.collections.list` and `std.collections.map` declare the core methods
 of `List[T]` and `Map[K, V]`.
@@ -186,9 +191,8 @@ of `List[T]` and `Map[K, V]`.
 
 > **Why.** The name follows Rust's `Vec::remove`: indexed removal returns the removed element and preserves the remaining order.
 
-> **Note.** `push`, `insert`, `remove`, `pop` and `clear` change the
-> list, not an iterator taken from it before the change, which iterates
-> the list as `into_iter()` found it
+> **Note.** `push`, `insert`, `remove`, `pop` and `clear` change the list.
+> An existing iterator still sees the list as `into_iter()` found it
 > ([`flow.for.cursor.owns`](../lang/06-control-flow.md#r-flow.for.cursor.owns)).
 
 ## List Methods
@@ -201,7 +205,7 @@ of `List[T]` and `Map[K, V]`.
 
 1. r[std-collections.list.chunks.views] Only the final span of `chunks(size)` may contain fewer than `size` elements.
 2. r[std-collections.list.chunks.size] A `size` below 1 panics. Panic: `explicit-panic`.
-3. r[std-collections.list.window-borrow] The spans returned by `chunks` and `windows` are shared borrows of the source list for their lifetimes, so a change to the list while one lives is an error, by [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
+3. r[std-collections.list.window-borrow] Each span returned by `chunks` or `windows` borrows the source list for its lifetime. Modifying the list while such a span lives violates [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
 4. r[std-collections.list.window-cost] Both methods create one result list of spans and copy no element.
 
 ```text complete std/collections/list-methods/list-chunks.hd
@@ -217,6 +221,12 @@ fn pairs['a](items: &'a List[i32]) -> List[Span[i32, 'a]]:
 > ([Slicing](../lang/05-expressions.md#slicing)).
 
 ### List Capacity And Bulk Changes
+
+```hd complete
+fn grow(items: &mut List[i32]) -> void:
+    items.reserve(2)
+    items.extend([3, 4])
+```
 
 These methods use the existing list primitives:
 
@@ -236,7 +246,7 @@ These methods use the existing list primitives:
 5. r[std-collections.list.split-off] `split_off(at)` removes the suffix beginning at `at` and returns it as a new list in the original order.
 6. r[std-collections.list.split-off-bounds] A split index greater than the length panics. Panic: `index-out-of-bounds`.
 7. r[std-collections.list.append] `append(other)` appends the elements of `other` in order and empties `other`.
-8. r[std-collections.list.resize.clone-elements] For `T < Clone`, `resize(len, value)` shortens the list by truncation or appends independent elements until its length is `len`, cloning `value` except when moving it into the final new slot.
+8. r[std-collections.list.resize.clone-elements] For `T < Clone`, `resize(len, value)` truncates a longer list or appends independent elements until the length reaches `len`. It clones `value` for all new slots except the last, into which it moves `value`.
 9. r[std-collections.list.fill.clone-elements] For `T < Clone`, `fill(value)` replaces each element without changing the length, cloning `value` except when moving it into the final slot.
 10. r[std-collections.list.reverse] `reverse()` reverses the elements in place, without changing the length.
 11. r[std-collections.list.binary-search] On an ascending sorted list, `binary_search(value)` returns `.Ok(index)` for an equal element or `.Err(index)` for its sorted insertion position.
@@ -249,12 +259,17 @@ These methods use the existing list primitives:
 18. r[std-collections.list.shrink-empty] Shrinking an empty list releases its storage and gives capacity zero.
 
 > **Note.** `drain` takes `Range[usize]`, including inclusive bounds, as
-> in `drain(1..=3)`; write `0..items.len()` for the whole list.
-> Unlike Rust's exclusive borrow, hd's mutable borrow can have aliases;
-> `append` reads its source before clearing it, so two box aliases
-> naming the same list leave that list empty.
+> in `drain(1..=3)`. Write `0..items.len()` for the whole list.
+> hd permits aliases of mutable borrows, unlike Rust's exclusive borrow.
+> `append` reads the source before clearing it.
+> Two box aliases naming the same list therefore leave it empty.
 
 ### List Search And Range Helpers
+
+```hd complete
+fn sorted(items: &List[i32]) -> bool:
+    items.is_sorted()
+```
 
 These methods follow the borrowing callback conventions of `List`:
 
@@ -312,7 +327,12 @@ These methods follow the borrowing callback conventions of `List`:
 
 ### List Slices
 
-`List.slice` builds a new value from explicit element offsets:
+`List.slice` builds a new value from explicit element offsets.
+
+```hd complete
+fn middle() -> List[i32]:
+    [1, 2, 3].slice(1, 2)  # [2]
+```
 
 | Rule | Signature |
 | --- | --- |
@@ -368,7 +388,7 @@ fn middle['a](items: &'a List[i32]) -> Span[i32, 'a]:
 15. r[std-collections.span.iter] `iter()` returns a cursor that yields each element in span order as `&'a T`.
 16. r[std-collections.span.cursor] A span's cursor type is `SpanIter[T, 'a]`, which `std.collections` declares with private fields.
 17. r[std-collections.span.iter-lifetime] A span cursor retains the span's borrow for `'a`, so it cannot outlive the borrowed list. Error: `local-reference-outlives-local`.
-18. r[std-collections.span.index-of-span] `index_of_span(needle)` returns `.Some` of the smallest relative index at which the span's elements equal `needle`'s, element by element with `Eq`, and `.None` when there is none. The span may hold any bytes, valid UTF-8 or not.
+18. r[std-collections.span.index-of-span] `index_of_span(needle)` compares elements with `Eq`. It returns `.Some` of the smallest relative index where all elements of `needle` match, or `.None` if none match. The span may hold arbitrary bytes, including invalid UTF-8.
 19. r[std-collections.span.index-of-span.empty] An empty needle is at `.Some(0)`, as in `string.find`, even in an empty span.
 20. r[std-collections.span.index-of-span.longer] A needle longer than the span gives `.None`.
 21. r[std-collections.span.index-of-span.cost] The search makes at most a number of comparisons linear in the span's length plus the needle's.
@@ -380,6 +400,12 @@ fn middle['a](items: &'a List[i32]) -> Span[i32, 'a]:
 
 `span_mut` gives an exclusive mutable view of a list. Its indices remain
 relative to the view, and every mutation preserves the list's length.
+
+```hd complete
+fn fill_zero(items: &mut List[i32]) -> void:
+    let mut view = items.span_mut()
+    view.fill(0)
+```
 
 | Operation | Signature or trait |
 | --- | --- |
@@ -407,12 +433,12 @@ relative to the view, and every mutation preserves the list's length.
 11. r[std-collections.span-mut.slice] `slice_mut(start..end)` returns the elements at relative indices `start` up to, not including, `end`.
 12. r[std-collections.span-mut.slice-inclusive] `slice_mut(start..=end)` includes the element at relative index `end`.
 13. r[std-collections.span-mut.slice-range] An invalid mutable slice range is a checked runtime panic. Panic: `index-out-of-bounds`.
-14. r[std-collections.span-mut.slice-borrow] Mutable slicing reborrows the span for `'b` and returns another span over the same list, so the original span is unusable while the slice is live. Error: `conflicting-access`.
+14. r[std-collections.span-mut.slice-borrow] Mutable slicing reborrows the span for `'b` and returns another span over the same list. The original span is unusable while the slice is live. Error: `conflicting-access`.
 15. r[std-collections.span-mut.swap] `swap(left, right)` exchanges two indexed elements without changing the list's length.
 16. r[std-collections.span-mut.swap-range] An out-of-range `swap` index is a checked runtime panic. Panic: `index-out-of-bounds`.
 17. r[std-collections.span-mut.fill.clone-elements] For `T < Clone`, `fill(value)` replaces every element in the mutable span, cloning `value` except when moving it into the final slot.
 18. r[std-collections.span-mut.lifetime] A mutable span cannot outlive its list. Error: `local-reference-escapes`.
-19. r[std-collections.span-mut.receivers] `len`, `get`, `get_mut`, `slice_mut`, `swap` and `fill` borrow the span, with `&self` or `&mut self` as the table shows, so one span serves any number of calls in a row.
+19. r[std-collections.span-mut.receivers] `len`, `get`, `get_mut`, `slice_mut`, `swap` and `fill` borrow the span through `&self` or `&mut self` as shown in the table. One span can therefore serve any number of successive calls.
 20. r[std-collections.span-mut.exclusive] While a mutable span is live, its source list may be used only through that span. Error: `conflicting-access`.
 21. r[std-collections.span-mut.index-mut] `SpanMut` implements `IndexMut[usize]` and lends the indexed element mutably, with the same bounds check.
 
@@ -425,7 +451,12 @@ These methods borrow their receiver, while the free function `counts` consumes i
 Costs count each callback, comparison, hash, and element copy as one operation.
 Here `n` is the list length.
 
-For example, `[3, 1, 3].unique()` gives `[3, 1]`.
+For `unique`, first occurrences determine the order.
+
+```hd complete
+fn distinct() -> List[i32]:
+    [3, 1, 3].unique()  # [3, 1]
+```
 
 1. r[std-collections.list.map] `map(f)` calls `f` on each borrowed element in order and builds a list of the results in linear time.
 2. r[std-collections.list.filter.clone-elements] For `T < Clone`, `filter(keep)` makes one linear pass, cloning matching elements in order.
@@ -508,11 +539,11 @@ fn owners(tasks: List[Task]) -> List[string]:
 14. r[std-collections.helper.windows.short] A list with fewer than `size` elements gives `[]`.
 15. r[std-collections.helper.windows.size] A `size` below 1 panics, as it does for `chunks`. Panic: `explicit-panic`.
 16. r[std-collections.helper.contains-borrowed] `contains(value: &T)` is true when an element equals the borrowed value by `Eq`. `index_of(value)` returns the index of the first such element in `.Some`, or `.None`.
-17. r[std-collections.helper.min-max.copy-ties] `min` returns a copy of the first smallest element and `max` one of the last largest by `Ord`, each in `.Some`, as Rust's `Iterator::min` and `Iterator::max` do. An empty list gives `.None`.
+17. r[std-collections.helper.min-max.copy-ties] Under `Ord`, `min` returns a copy of the first smallest element and `max` a copy of the last largest. Both use `.Some`, matching Rust's `Iterator::min` and `Iterator::max`. An empty list gives `.None`.
 18. r[std-collections.helper.sum] `sum` returns the total of the elements, added with `+` in list order from 0 of type `T`, so an empty list gives 0.
 19. r[std-collections.helper.sum.overflow] An integer total that leaves the range of `T` panics, as `+` does. Panic: `integer-overflow`.
 20. r[std-collections.helper.sum.iterator] `items.sum()` returns what `items.into_iter().sum()` returns.
-21. r[std-collections.helper.by-key.copy-ties] `min_by_key(key)` returns a copy of the first element whose `key` is smallest by `Ord`. `max_by_key(key)` returns a copy of the last whose `key` is largest. Each returns `.Some`, so equal keys give the earlier element for `min_by_key` and the later one for `max_by_key`, as `min` and `max` do and as Rust's `Iterator::min_by_key` and `Iterator::max_by_key` do. An empty list gives `.None`.
+21. r[std-collections.helper.by-key.copy-ties] `min_by_key(key)` copies the first element with the smallest key under `Ord`. `max_by_key(key)` copies the last element with the largest key. Each returns the copy in `.Some` or gives `.None` for an empty list. Ties follow `min` and `max`, as in Rust's `Iterator::min_by_key` and `Iterator::max_by_key`.
 22. r[std-collections.helper.dedup-in-place] `dedup(&mut self) -> void` removes consecutive equal elements in place, keeping the first in each run, as Rust's `Vec::dedup` does.
 23. r[std-collections.helper.unique] `unique` returns the list without each element that equals an earlier element, so every distinct element stays once, at its first position.
 24. r[std-collections.helper.callback-generic-ref] Each List closure parameter is generic over `F < FnMut(...)`, with borrowed `&T` elements and two borrowed elements for comparators. Each receiver is `&self`, or `&mut self` for a method that changes the list.
@@ -615,7 +646,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
     found
 ```
 
-1. r[std-collections.map.get-borrowed] `get(key: &K)` returns a shared reference to the stored value in `.Some`, or `.None` when the map has no equal key. The reference lives for the receiver borrow. Neither key nor value needs `Copy`.
+1. r[std-collections.map.get-borrowed] `get(key: &K)` returns `.Some` of a shared reference to the stored value or `.None` if no key compares equal. The map's receiver borrow determines the reference lifetime. The lookup requires `Copy` on neither `K` nor `V`.
 2. r[std-collections.map.get-or-insert] `get_or_insert(key, default)` returns a mutable reference to the stored value when the map has an equal key, and drops `default` without replacing the value.
 3. r[std-collections.map.get-or-insert.missing] When the map has no equal key, `get_or_insert` inserts `(key, default)` and returns a mutable reference to the inserted value.
 4. r[std-collections.map.get-or-insert.reference] The reference that `get_or_insert` returns is dependent on its receiver by [`ref.dep.elide`](../lang/13-values-and-references.md#r-ref.dep.elide).
@@ -623,7 +654,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
 6. r[std-collections.map.contains-key] `contains_key(key)` is true exactly when the map has an entry whose key equals `key`.
 7. r[std-collections.map.keys.ref-cursor] `keys()` borrows the map and returns a `MapKeys[K, V, 'a]` cursor yielding shared references to the map's keys in its [iteration order](../lang/04-type-system.md#r-types.map.order.deterministic).
 8. r[std-collections.map.values.cursor] `values()` borrows the map and returns a `MapValues[K, V, 'a]` cursor yielding a `&'a V` for each value, in the same order.
-9. r[std-collections.map.cursor.borrow] Each returned cursor is a shared borrow of the map while it lives, so a change to the map while one lives is an error, by [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
+9. r[std-collections.map.cursor.borrow] Each returned cursor holds a shared borrow of the map. Changing the map while any cursor lives violates [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
 10. r[std-collections.map.is-empty] `is_empty` is true exactly when `len()` is 0.
 11. r[std-collections.map.entries.clone-elements] For `V < Clone`, `entries` returns the map's `(key, value)` pairs in its [iteration order](../lang/04-type-system.md#r-types.map.order.deterministic), which is the order of `keys` and `values`, as a new list.
 12. r[std-collections.map.most-common] `most_common(n)` returns the `n` pairs of the map with the largest values, largest first, or every pair when `n` is at least `len()`. An `n` of 0 gives `[]`.
@@ -651,6 +682,11 @@ fn tally(words: List[string]) -> Map[string, usize]:
 
 ### Map Bulk Changes
 
+```hd complete
+fn add_entry(values: &mut Map[string, i32]) -> void:
+    values.extend([("one", 1)])
+```
+
 | Item | Signature |
 | --- | --- |
 | retaining | `retain[F < FnMut(&K, &mut V) -> bool](&mut self, keep: F) -> void` |
@@ -669,9 +705,9 @@ See also: [Map Key Types](../lang/04-type-system.md#map-key-types).
 
 ## Set, Deque, And Heap Values
 
-`Set[T]`, `Deque[T]`, and `Heap[T]` are structs over a list or a map, so
-each one is a unique value, as a list is: binding, assigning or passing
-one moves it, and `.clone()` copies a set or a deque:
+`Set[T]`, `Deque[T]` and `Heap[T]` are structs over a list or map.
+Each is a unique value. Binding, assigning or passing one moves it.
+Use `.clone()` to copy a set or deque.
 
 ```text complete std/collections/set-deque-and-heap-values/collection-structs-copy-and-share.hd
 use std.collections.Deque
@@ -692,7 +728,7 @@ fn both(queue: Deque[string]) -> (Deque[string], Deque[string]):
 2. r[std-collections.struct.cost] Moving one of these collections transfers its storage in constant time.
 3. r[std-collections.struct.clone] `clone()` returns an independent copy of a `Set` or a `Deque` whose elements implement `Clone`, as [`types.coll.clone`](../lang/04-type-system.md#r-types.coll.clone) states for a list.
 4. r[std-collections.struct.receiver-mut] Methods that change a collection, such as `push_back`, `insert`, and `pop`, take `&mut self`.
-5. r[std-collections.struct.lend-or-box] A function that changes the caller's set, deque, or heap takes `&mut Set[T]`, `&mut Deque[T]`, or `&mut Heap[T]`, and a change through it changes the place it refers to. A collection that two holders keep is boxed, as `box(queue)`, which gives a `*mut Deque[T]`.
+5. r[std-collections.struct.lend-or-box] To change the caller's collection, a function takes `&mut Set[T]`, `&mut Deque[T]` or `&mut Heap[T]`. Changes through that reference affect the original place. For two holders, box the collection. For example, `box(queue)` gives a `*mut Deque[T]`.
 
 > **Why.** These types were shared objects. As values they follow the
 > collection they wrap, so a move transfers ownership and a borrow permits temporary access.
@@ -746,7 +782,7 @@ fn distinct(words: List[string]) -> Set[string]:
 6. r[std-collections.set.remove] `remove(value)` removes the element equal to `value` and returns `true`. When there is none, it changes nothing and returns `false`.
 7. r[std-collections.set.iter] Iterating a set yields its elements in the order that a map's keys would have after the same inserts and removes, by [`types.map.order.deterministic`](../lang/04-type-system.md#r-types.map.order.deterministic).
 8. r[std-collections.set.ref-cursor] `SetIter[T, 'a]` implements `Iterator[&'a T]`; `SetIntoIter[T]` implements `Iterator[T]`.
-9. r[std-collections.set.cursor.borrow] A borrowing cursor, from `iter()` or `&set`, is a shared borrow of the set while it lives, so a change to the set while one lives is an error, by [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). To change the set during a traversal, iterate a clone. Error: `conflicting-access`.
+9. r[std-collections.set.cursor.borrow] The cursor from `iter()` or `&set` borrows the set shared for its lifetime. Mutating the set during this borrow violates [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). To change the set during traversal, iterate a clone. Error: `conflicting-access`.
 10. r[std-collections.set.eq] Two sets are equal when each element of one equals an element of the other, in any order.
 11. r[std-collections.set.collect-distinct] A set implements `FromIterator[T]`. The collected set holds each distinct item once, and an empty iterator gives an empty set.
 12. r[std-collections.set.with-capacity] `with_capacity(capacity)` returns an empty set whose first `capacity` distinct insertions need no growth.
@@ -824,7 +860,7 @@ fn rotate(items: List[i32]) -> List[i32]:
 
 1. r[std-collections.deque.collect-surface] `std.collections` declares `Deque[T]` with private fields, the surface in the table above, and no other method or trait implementation. Code imports it, as in `use std.collections.Deque`.
 2. r[std-collections.deque.order] A deque holds a sequence of elements from its front to its back. `new` returns an empty deque.
-3. r[std-collections.deque.len] `len` returns the number of elements, and `is_empty` is true exactly when that number is 0.
+3. r[std-collections.deque.len] `len` counts the elements in the deque. `is_empty` reports whether the deque holds zero elements.
 4. r[std-collections.deque.push] `push_front(value)` adds `value` before the front, and `push_back(value)` adds it after the back.
 5. r[std-collections.deque.pop] `pop_front` removes the front element and returns it in `.Some`, and `pop_back` does the same at the back. On an empty deque, each returns `.None` and changes nothing.
 6. r[std-collections.deque.ends-copy.clone-elements] For `T < Clone`, `front` and `back` return a clone of the front and the back element without removing it, or `.None` when the deque is empty.
@@ -834,7 +870,7 @@ fn rotate(items: List[i32]) -> List[i32]:
 10. r[std-collections.deque.iter.borrow.cost] Constructing or advancing this borrowed cursor takes constant time, without copying, retaining or releasing the deque.
 11. r[std-collections.deque.iter.borrow.iterable] A borrowed `&'a Deque[T]` implements `Iterable[&'a T]` with `DequeBorrowIter[T, 'a]` as its cursor.
 12. r[std-collections.deque.cursor] A deque's cursor type is `DequeIter[T]`, which `std.collections` declares with private fields.
-13. r[std-collections.deque.iter.consume] A loop over a deque value consumes it: `into_iter` moves the deque into its `DequeIter[T]`, which owns the elements and yields them front first, as [`flow.for.consume`](../lang/06-control-flow.md#r-flow.for.consume) states for a list. A `DequeBorrowIter` is a shared borrow of the deque while it lives, so a change to the deque while one lives is an error, by [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
+13. r[std-collections.deque.iter.consume] A loop over a deque value consumes it. As for lists ([`flow.for.consume`](../lang/06-control-flow.md#r-flow.for.consume)), `into_iter` moves the deque into its `DequeIter[T]`. The iterator owns the elements and yields them front first. A `DequeBorrowIter` holds a shared borrow, so changing the deque while it lives violates [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
 14. r[std-collections.deque.eq] Two deques are equal when they have the same length and equal elements in the same order from the front, as two lists are.
 15. r[std-collections.deque.collect] A deque implements `FromIterator[T]`, collecting every element in source order.
 16. r[std-collections.deque.with-capacity] `with_capacity(capacity)` returns an empty `Deque` whose first `capacity` pushes need no growth.
@@ -849,8 +885,8 @@ fn rotate(items: List[i32]) -> List[i32]:
 25. r[std-collections.deque.split-off] `split_off(at)` returns a new deque of the elements from `at` on, front first, and keeps the first `at`. An `at` greater than `len` panics with `index-out-of-bounds`.
 26. r[std-collections.deque.resize.clone-elements] For `T < Clone`, `resize(len, value)` truncates to a shorter `len` or appends until `len`, cloning `value` except when moving it into the final slot.
 27. r[std-collections.deque.retain] `retain(keep)` keeps, in their order, the elements for which `keep` returns true, and removes the rest. `keep` runs once per element, from the front.
-28. r[std-collections.deque.swap] `swap(a, b)` exchanges the elements at `a` and `b`. Either index that is not less than `len` panics with `index-out-of-bounds`.
-29. r[std-collections.deque.drain] `drain(range)` removes the elements at the indices in `range`, closing the gap, and returns a `DequeDrain[T]` cursor, which `std.collections` declares with private fields, that yields them front first; it is double-ended and knows its length. They are removed at the call, whether or not the cursor runs. A range whose start is past its end, or whose end is past `len`, panics with `index-out-of-bounds`.
+28. r[std-collections.deque.swap] `swap(a, b)` exchanges the deque elements at `a` and `b`. If either index reaches or exceeds the deque length, the call panics with `index-out-of-bounds`.
+29. r[std-collections.deque.drain] `drain(range)` removes the indexed elements immediately and closes the gap, even if the cursor never runs. It returns a `DequeDrain[T]` cursor declared by `std.collections` with private fields. This double-ended cursor knows its length and yields elements front first. A start past the end or an end past `len` panics with `index-out-of-bounds`.
 30. r[std-collections.deque.contains] `contains(value)` is true exactly when an element equals `value` by `Eq`.
 
 ```text mixed std/collections/deque/a-deque-or-set-loop-owns-or-clones-its-collection.hd|std/collections/deque/a-push-to-a-deque-while-its-borrowing-cursor-lives-conflicts.hd
@@ -866,9 +902,9 @@ fn grow(queue: &mut Deque[i32]) -> void:
 > **Note.** `lib/std` builds a deque as a ring buffer over a `List[T?]`.
 > A push into a full buffer first copies the elements into a buffer
 > twice its size. So each push and pop takes amortized constant time,
-> and `get` takes constant time. `insert`, `remove` and `drain` move the
-> elements on the shorter side of the change, as Rust's `VecDeque` does,
-> so a change near either end is cheap.
+> and `get` takes constant time.
+> Like Rust's `VecDeque`, `insert`, `remove` and `drain` move the shorter side of the change.
+> Changes near either end are therefore cheap.
 
 > **Why.** `get` returns an optional, as Rust's `VecDeque::get` does: a
 > queue's length changes often, so a missing element is an expected
@@ -918,7 +954,7 @@ fn smallest(items: List[i32]) -> i32?:
 | `collect` | `FromIterator[T]` |
 
 1. r[std-collections.heap.surface-borrowed] `std.collections` declares `Heap[T < Ord]` with private fields, the surface in the table above, and no other method or trait implementation. Code imports it, as in `use std.collections.Heap`.
-2. r[std-collections.heap.len] `new` returns an empty heap. `len` returns the number of elements, and `is_empty` is true exactly when that number is 0.
+2. r[std-collections.heap.len] `new` creates an empty heap. The heap's `len` counts its elements and `is_empty` tests whether this count is zero.
 3. r[std-collections.heap.push] `push(value)` adds `value` to the heap.
 4. r[std-collections.heap.pop] `pop` removes a largest element by `Ord` and returns it in `.Some`. On an empty heap, it returns `.None`.
 5. r[std-collections.heap.peek-ref] `peek` returns a local reference to a largest element without removing it, or `.None` when the heap is empty.
@@ -928,14 +964,14 @@ fn smallest(items: List[i32]) -> i32?:
 9. r[std-collections.heap.collect] A heap implements `FromIterator[T]`, collecting every element into a max-heap.
 10. r[std-collections.heap.collect.linear] Heapification of `n` collected elements performs O(n) comparisons, by sifting non-leaves from the bottom up.
 11. r[std-collections.heap.with-capacity] `with_capacity(capacity)` returns an empty `Heap` whose first `capacity` pushes need no growth.
-12. r[std-collections.heap.reserve] `reserve(additional)` preserves elements and their order, and makes room for at least `additional` further pushes.
-13. r[std-collections.heap.capacity] `capacity()` returns the number of elements the current storage can hold without growing.
-14. r[std-collections.heap.clear] `clear()` removes every element, so `len()` is 0 after it, and keeps the capacity.
+12. r[std-collections.heap.reserve] `reserve(additional)` makes room for at least `additional` more heap pushes without disturbing the elements or their order.
+13. r[std-collections.heap.capacity] The heap's `capacity()` gives the maximum element count its current storage supports without growth.
+14. r[std-collections.heap.clear] `clear()` empties the heap while preserving its capacity. Its resulting `len()` is zero.
 15. r[std-collections.heap.extend] `extend(other)` adds each element of `other` to the heap, as `push` does.
-16. r[std-collections.heap.extend.cost] `extend` and `append` restore heap order with the fewer comparisons of two ways: sifting each added element up, O(k log n) for `k` added to `n`, or rebuilding the whole heap, O(n + k).
+16. r[std-collections.heap.extend.cost] `extend` and `append` restore heap order using the strategy with fewer comparisons. Adding `k` elements to `n` by sifting each up costs O(k log n). Rebuilding the heap costs O(n + k).
 17. r[std-collections.heap.append] `append(other)` adds every element of `other` to the heap and leaves `other` empty.
 18. r[std-collections.heap.retain] `retain(keep)` keeps the elements for which `keep` returns true and removes the rest. `keep` runs once per element, in an unspecified order.
-19. r[std-collections.heap.drain] `drain()` removes every element, keeps the capacity, and returns a `HeapDrain[T]` cursor, which `std.collections` declares with private fields, that yields them in an unspecified order; it is double-ended and knows its length. They are removed at the call, whether or not the cursor runs.
+19. r[std-collections.heap.drain] `drain()` empties the heap immediately, even if nobody advances the returned cursor. Capacity stays unchanged. The `HeapDrain[T]` cursor has private fields declared by `std.collections`. It is double-ended, knows its length and yields the elements in unspecified order.
 20. r[std-collections.heap.into-list] `into_list()` returns a list of every element, in an unspecified order, as Rust's `into_vec` does.
 
 21. r[std-collections.heap.iter.borrowed] `iter` yields read-only references; the cursor and each yielded reference keep the heap read-borrowed for their lifetimes.
@@ -948,12 +984,10 @@ fn smallest(items: List[i32]) -> i32?:
 > `iter` borrows that list through a [span cursor](#r-std-collections.span.cursor);
 > construction and advancing take constant time, with no sorting or element copies.
 
-> **Why.** `to_sorted_list` copies, as `sorted_by` does, and its ascending
-> order is that of Rust's `into_sorted_vec`; `into_list` takes the heap,
-> as Rust's `into_vec` does, so it does not copy. A heap has no `Eq`:
-> two heaps with the same elements may hold them in different orders.
-> Iteration exposes that storage order, so replaying the same operations
-> keeps the same order without sorting.
+> **Why.** `to_sorted_list` copies like `sorted_by` and uses the ascending order of Rust's `into_sorted_vec`.
+> Like Rust's `into_vec`, `into_list` consumes the heap without copying.
+> Heaps lack `Eq` because equal elements can occupy different storage orders.
+> Iteration exposes storage order, so replaying the same operations reproduces the order without sorting.
 
 See also: [Reverse](cmp.md#reverse), [Debug For Standard Types](format.md#debug-for-standard-types).
 
@@ -985,7 +1019,7 @@ fn merged(head: List[i32], tail: List[i32]) -> List[i32]:
 | `List[T]`, changing | `extend(&mut self, other: List[T]) -> void`; `retain[F < FnMut(&T) -> bool](&mut self, keep: F) -> void`; `sort_by[F < FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void`; `sort_by_key[K < Ord, F < FnMut(&T) -> K](&mut self, key: F) -> void`; `swap(&mut self, a: usize, b: usize) -> void` |
 
 1. r[std-collections.access.get-copy.clone-elements] For `T < Clone`, `get(index)` returns `.Some` of a clone of the element at `index`, or `.None` when `index` is not less than `len()`. It never panics.
-2. r[std-collections.access.is-empty] `is_empty` is true exactly when `len()` is 0.
+2. r[std-collections.access.is-empty] A list's `is_empty` returns true exactly when its `len()` is zero.
 3. r[std-collections.access.first-last-copy.clone-elements] For `T < Clone`, `first` returns a clone of the element at index 0 and `last` one of the element at index `len() - 1`, each in `.Some`. An empty list gives `.None`.
 4. r[std-collections.access.take.clone-elements] For `T < Clone`, `take(count)` returns a new list of the first `count` elements, or of every element when `count` is at least `len()`.
 5. r[std-collections.access.filter.clone-elements] For `T < Clone`, `filter(keep)` returns a new list of the elements for which `keep` is true, in list order.
@@ -1052,7 +1086,7 @@ fn combined(left: &Set[i32], right: &Set[i32]) -> Set[i32]:
 2. r[std-collections.set.intersection.value] `Set[T].intersection['a](&'a self, other: &'a Set[T]) -> Intersection[T, 'a]` yields each element common to both inputs.
 3. r[std-collections.set.union.ref-type] `std.collections` declares `Union[T < Eq & Hash, 'a]`, with private fields, implementing `Iterator[&'a T]`.
 4. r[std-collections.set.intersection.ref-type] `std.collections` declares `Intersection[T < Eq & Hash, 'a]`, with private fields, implementing `Iterator[&'a T]`.
-5. r[std-collections.set.operations.borrow] Both returned cursors are shared borrows of both inputs while they live, so a change to either input while one lives is an error, by [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
+5. r[std-collections.set.operations.borrow] Both cursors borrow both inputs shared throughout their lifetimes. Changing either input while either cursor lives violates [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
 6. r[std-collections.set.operations.lazy] Construction advances no cursor and performs no membership lookup.
 7. r[std-collections.set.union.order] Union visits the larger set first, left on ties, then the smaller's unseen elements, preserving each set's iteration order.
 8. r[std-collections.set.intersection.order] Intersection visits the smaller set, left on ties, and yields that set's representative of each common element, in its iteration order.
