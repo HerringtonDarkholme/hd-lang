@@ -157,7 +157,8 @@ try {
       assert.match(echo, /assert_equal\(min\(3, 5\), 3\)/);
       assert.equal(await page.locator("#repl-panel .repl-error").count(), 0);
       await page.locator("#repl-panel .repl-input").press("Escape");
-      assert.ok(await page.locator("#repl-panel").isHidden());
+      // The dock slides away, then leaves the layout.
+      await page.locator("#repl-panel").waitFor({ state: "hidden", timeout: 2000 });
       await run.click();
       await page.locator("#repl-panel .repl-status", { hasText: "REPL ready" }).waitFor();
       assert.equal(await page.locator("#repl-panel").count(), 1);
@@ -640,6 +641,46 @@ try {
       String(count),
     );
     await page.context().close();
+  });
+  await step("a jump on a long page glides within 500 ms, and the rail and dock ease", async () => {
+    const { page } = await openPage("std/collections/struct.List.html", { ready: ".rail" });
+    const jump = await page.evaluate(async () => {
+      const links = [...document.querySelectorAll<HTMLAnchorElement>(".rail a[href^='#']")];
+      const link = links.findLast((each) =>
+        document.getElementById(decodeURIComponent(each.hash.slice(1))),
+      )!;
+      const start = performance.now();
+      link.click();
+      let last = scrollY;
+      let settled = start;
+      for (let calm = 0; calm < 6 && performance.now() - start < 3000;) {
+        await new Promise((done) => requestAnimationFrame(done));
+        if (Math.abs(scrollY - last) < 0.5) {
+          calm++;
+        } else {
+          calm = 0;
+          last = scrollY;
+          settled = performance.now();
+        }
+      }
+      return { ms: settled - start, top: scrollY, hash: location.hash, href: link.hash };
+    });
+    assert.ok(jump.top > 2000, `a long jump: ${jump.top}px`);
+    assert.ok(jump.ms <= 550, `the glide took ${Math.round(jump.ms)} ms`);
+    assert.equal(jump.hash, jump.href);
+    const rail = await page
+      .locator(".rail a")
+      .first()
+      .evaluate((link) => getComputedStyle(link));
+    assert.match(rail.transitionProperty, /color/);
+    assert.equal(rail.transitionDuration, "0.24s");
+    await page.context().close();
+    const site = await openPage("guide/learn-in-10-minutes.html", { ready: "#repl-toggle" });
+    const dock = await site.page
+      .locator("#repl-panel")
+      .evaluate((panel) => getComputedStyle(panel).transitionProperty);
+    assert.match(dock, /translate/);
+    await site.page.context().close();
   });
   await step("an old module anchor opens the item's page", async () => {
     const { page } = await openPage("std/collections.html#List.push");

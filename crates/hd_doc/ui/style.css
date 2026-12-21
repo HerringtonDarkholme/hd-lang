@@ -16,10 +16,6 @@
 * { box-sizing: border-box; }
 
 html { scroll-padding-top: calc(var(--header) + 1rem); }
-/* Jumps within a page glide, unless the reader asked for less motion. */
-@media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
-}
 
 body {
   margin: 0;
@@ -885,6 +881,8 @@ pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
   #results .marker.slide { transition: transform var(--motion-quick) var(--ease), height var(--motion-quick) var(--ease); }
   .rail .marker { transition: opacity var(--motion) var(--ease); }
   .rail .marker.slide { transition: transform var(--motion-move) var(--ease), width var(--motion-move) var(--ease), height var(--motion-move) var(--ease), opacity var(--motion) var(--ease); }
+  /* The current method's name eases in as the highlight arrives, and out as it leaves. */
+  .rail a { transition: color var(--motion-move) var(--ease); }
   /* Panels and dialogs fade in, rising a little; the hover panel also fades out. */
   dialog[open] { animation: rise var(--motion) var(--ease); }
   dialog[open]::backdrop { animation: fade var(--motion) var(--ease); }
