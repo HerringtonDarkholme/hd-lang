@@ -1036,6 +1036,16 @@ impl Ins {
         }
     }
 
+    /// The call of its runtime function a count makes; any other
+    /// instruction, itself.
+    #[must_use]
+    pub const fn lowered(self) -> Self {
+        match self {
+            Self::Count(c, site) => Self::Call(c.to, site),
+            ins => ins,
+        }
+    }
+
     /// Whether this calls a function, directly, as a count or through
     /// the table.
     #[must_use]
@@ -1057,9 +1067,6 @@ impl Ins {
 pub struct Site {
     pub at: Option<u32>,
     pub tail: bool,
-    /// A release sourced from a local allocation usually takes the last
-    /// count. Keep the call compact instead of inlining the shared path.
-    pub fresh_release: bool,
 }
 
 /// A retain or a release (#3301), of what [`Of`] says its operands are,
@@ -1096,11 +1103,7 @@ impl Site {
     /// An unmarked call at `at`.
     #[must_use]
     pub const fn at(at: Option<u32>) -> Self {
-        Self {
-            at,
-            tail: false,
-            fresh_release: false,
-        }
+        Self { at, tail: false }
     }
 }
 
@@ -1568,19 +1571,11 @@ impl Func {
         self.count(true, (Of::Address, 1), retain);
     }
 
-    /// Makes each count a call of its runtime function, a fresh release's
-    /// site marked so.
+    /// Makes each count a call of its runtime function
+    /// ([`Ins::lowered`]).
     pub fn lower_counts(&mut self) {
         for ins in &mut self.body {
-            if let Ins::Count(c, site) = *ins {
-                *ins = Ins::Call(
-                    c.to,
-                    Site {
-                        fresh_release: c.of == Of::Fresh,
-                        ..site
-                    },
-                );
-            }
+            *ins = ins.lowered();
         }
     }
 
@@ -4015,7 +4010,6 @@ impl Module {
             check,
             arity,
             counts: crate::count_tests::Counts {
-                retain: r.retain,
                 acyclic: self.acyclic,
                 known_inlined: inline,
                 skipped: r.checked.map(|c| c.skipped_test),
@@ -4079,13 +4073,13 @@ impl Module {
         memo.enter(self, &p, memo::Seg::Tests);
         memo.run(self, &p, memo::Seg::Tests);
         check.result()?;
-        // The segment lowered each function's counts.
-        self.counts_lowered = true;
         memo.callees(self, memo::Seg::Tests);
         self.reach();
         memo.enter(self, &p, memo::Seg::Rules);
         memo.run(self, &p, memo::Seg::Rules);
         check.result()?;
+        // The segment lowered each function's counts.
+        self.counts_lowered = true;
         memo.finish(self, &p, closed);
         check.result()
     }

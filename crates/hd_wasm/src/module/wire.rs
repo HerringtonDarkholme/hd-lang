@@ -593,11 +593,7 @@ wire_enum!(super::Of {
     2 => Fresh,
     3 => Value,
 });
-wire_struct!(super::Site {
-    at,
-    tail,
-    fresh_release
-});
+wire_struct!(super::Site { at, tail });
 wire_enum!(Global {
     0 => Forbid,
     1 => HeapTop,

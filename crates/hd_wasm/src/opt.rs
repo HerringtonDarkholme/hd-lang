@@ -1223,15 +1223,8 @@ fn pushes_zero_constant(ins: &Ins) -> bool {
 /// blocks from `cfg`, or makes them there, and empties `cfg` when it edits
 /// the body.
 pub fn zero_releases(f: &mut Func, cfg: &mut Option<Cfg>, visit: &mut dyn FnMut()) -> bool {
-    let symbols = f.symbols.clone();
     let release_width = |ins: &Ins| match ins {
         Ins::Count(c, _) if !c.retain => Some(usize::from(c.width)),
-        // gap: #3301. A count the link lowered before this pass.
-        Ins::Call(id, _) => match &*symbols.get(*id) {
-            Sym::Helper(Helper::ReleaseRef | Helper::ReleaseKnown) => Some(1),
-            Sym::Shim(_, false, width, false) => usize::try_from(*width).ok(),
-            _ => None,
-        },
         _ => None,
     };
     // A store of zero is redundant in a local known zero, with or without a

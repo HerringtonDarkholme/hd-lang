@@ -220,22 +220,23 @@ mod origin_tests {
         f.at = Some(37);
         f.helper(Helper::RetainKnown);
         f.at = Some(85);
-        f.lower_counts();
         assert!(hd_wasm::testing::count_tests::lower(
             &mut f,
             hd_wasm::testing::count_tests::Counts {
-                retain: Hash128(1),
                 acyclic: false,
                 known_inlined: false,
                 skipped: Some(Hash128(2)),
-            }
+            },
+            true
         ));
         assert_eq!(f.at, Some(85));
         let calls: Vec<_> = f
             .body
             .iter()
             .filter_map(|ins| match ins {
-                Ins::Call(_, site) | Ins::CallIndirect(_, site) => Some(site.at),
+                Ins::Call(_, site) | Ins::Count(_, site) | Ins::CallIndirect(_, site) => {
+                    Some(site.at)
+                }
                 _ => None,
             })
             .collect();

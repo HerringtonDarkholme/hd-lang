@@ -118,7 +118,6 @@ impl Pipeline<'_> {
         let mut h = StableHasher::new("finish-memo");
         h.u32(VERSION);
         h.hash(fingerprint);
-        h.hash(c.retain);
         h.u8(u8::from(c.acyclic));
         h.u8(u8::from(c.known_inlined));
         h.hash(c.skipped.unwrap_or_default());
@@ -131,15 +130,17 @@ impl Pipeline<'_> {
     /// Runs segment `seg` of function `id`, its phases in the table's
     /// order; gives whether it inlined counts (`Quiet`).
     fn run(&self, seg: Seg, id: SymId, f: &mut Func, vtables: &[super::VTable]) -> bool {
-        if seg == Seg::Tests {
-            f.lower_counts();
-        }
         let mut inlined = false;
         for phase in Phase::of(seg.segment()) {
             if self.gates.runs_phase(phase) {
                 let changed = self.apply(phase, f, &mut |p, f| self.step(p, id, f, vtables));
                 inlined |= phase == Phase::InlineCounts && changed;
             }
+        }
+        // The one step that lowers counts (#3301): after the last pass
+        // that reads them, each is a call.
+        if seg == Seg::Rules {
+            f.lower_counts();
         }
         inlined
     }
@@ -175,6 +176,7 @@ impl Pipeline<'_> {
     /// after it, one bit each ([`all`]).
     fn step(&self, phase: Phase, id: SymId, f: &mut Func, vtables: &[super::VTable]) -> u8 {
         let arity = self.arity;
+        let plain = plain_counts(f, id);
         match phase {
             Phase::FoldLocals => all(crate::opt::fold_local_constants(
                 f,
@@ -190,7 +192,7 @@ impl Pipeline<'_> {
                 // Before the count tests: a pair that cancels takes no
                 // test and no inlined count. Its two drops and the static
                 // counts' share one run of the local rules.
-                let paired = !glue(f, id) && crate::opt::count_pairs::run(f, arity);
+                let paired = !plain && crate::opt::count_pairs::run(f, arity);
                 all(crate::opt::static_counts(f, arity, params) | paired)
             }
             Phase::DropQuietCalls => {
@@ -209,7 +211,7 @@ impl Pipeline<'_> {
                 // interns at most one new symbol (the checked build's
                 // `skipped`) and one new global (`Global::Tracing`), so
                 // each table's ids end the same at any thread count.
-                all(!glue(f, id) && crate::count_tests::lower(f, self.counts))
+                all(crate::count_tests::lower(f, self.counts, !plain))
             }
             Phase::Blocks => all(crate::opt::blocks(f, arity)),
             Phase::FoldStatic => {
@@ -255,11 +257,12 @@ impl Pipeline<'_> {
     }
 }
 
-/// Whether function `id` is glue, a helper, a count shim or a cell's
-/// release glue, which keeps its counts plain calls and keeps its pairs:
-/// under the collector's trace a release there hands its reference to
-/// `visit`.
-fn glue(f: &Func, id: SymId) -> bool {
+/// Whether function `id` keeps its counts plain calls and keeps its
+/// pairs: glue, a helper, a count shim or a cell's release glue. Under
+/// the collector's trace a release there hands its reference to `visit`,
+/// and a helper walks the fields of an object it holds, whose counts a
+/// test would not skip (`count_tests`).
+fn plain_counts(f: &Func, id: SymId) -> bool {
     matches!(
         &*f.symbol(id),
         Sym::Helper(_) | Sym::Shim(..) | Sym::CellDrop(_)

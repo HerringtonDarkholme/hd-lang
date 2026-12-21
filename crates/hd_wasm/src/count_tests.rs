@@ -30,17 +30,14 @@
 //! not the test: with the test, 384 against 403 ms at the default tier, 388
 //! against 355 with `--liftoff-only`, 454 against 456 with `--no-liftoff`.
 
-use crate::module::{Func, Global, HEAP, Ins, Sym, Val, mem};
+use crate::module::{Func, Global, HEAP, Ins, Of, Sym, Val, mem};
 use crate::op::Op as I;
-use crate::rt::Helper;
 use hd_base::Hash128;
 use wasm_encoder::BlockType;
 
-/// What the link knows about a module's count calls.
+/// What the link knows about a module's counts.
 #[derive(Clone, Copy)]
 pub struct Counts {
-    /// The runtime's `retain`, called directly.
-    pub retain: Hash128,
     /// No object takes part in cycle collection (§23.28).
     pub acyclic: bool,
     /// `inline_counts` has already lowered the known forms.
@@ -56,35 +53,39 @@ enum Kind {
     Other,
 }
 
-fn kind(f: &Func, ins: &Ins, c: Counts) -> Option<Kind> {
-    let Ins::Call(id, site) = ins else {
+/// The test count `ins` takes, if any: a count of an address, unless the
+/// fast path of a known one is already inlined (the count left is its
+/// slow path); a shim's count of a value tests nothing.
+fn kind(ins: &Ins, c: Counts) -> Option<Kind> {
+    let Ins::Count(count, _) = ins else {
         return None;
     };
-    match &*f.symbol(*id) {
-        Sym::Helper(Helper::RetainKnown) if !c.known_inlined => Some(Kind::KnownRetain),
+    match count.of {
+        Of::Known if count.retain && !c.known_inlined => Some(Kind::KnownRetain),
+        Of::Known if !c.known_inlined => Some(Kind::KnownRelease),
         // A locally allocated buffer can only join null or EMPTY below
         // HeapFloor. Keep its original cheap guard and let the known
         // helper read the count just once, including on the last release.
-        Sym::Helper(Helper::ReleaseKnown) if site.fresh_release => Some(Kind::Other),
-        Sym::Helper(Helper::ReleaseKnown) if !c.known_inlined => Some(Kind::KnownRelease),
-        Sym::Helper(Helper::ReleaseRef) => Some(Kind::Other),
-        Sym::Inst(i) if *i == c.retain => Some(Kind::Other),
-        _ => None,
+        Of::Fresh | Of::Address => Some(Kind::Other),
+        Of::Known | Of::Value => None,
     }
 }
 
-/// Puts each count call of `f` behind its test. Gives whether any changed.
-pub fn lower(f: &mut Func, c: Counts) -> bool {
-    lower_with_work(f, c, &mut || {})
+/// Puts each count of `f` behind its test ([`kind`]), unless `f` keeps
+/// plain counts (`tests` false). Gives whether a test went in.
+pub fn lower(f: &mut Func, c: Counts, tests: bool) -> bool {
+    lower_with_work(f, c, tests, &mut || {})
 }
 
 // At most two visits per input instruction; guards add a fixed number of
 // instructions. State is one producer local, independent of control depth.
-pub fn lower_with_work(f: &mut Func, c: Counts, visit: &mut impl FnMut()) -> bool {
-    if !f.body.iter().any(|i| {
-        visit();
-        kind(f, i, c).is_some()
-    }) {
+pub fn lower_with_work(f: &mut Func, c: Counts, tests: bool, visit: &mut impl FnMut()) -> bool {
+    if !tests
+        || !f.body.iter().any(|i| {
+            visit();
+            kind(i, c).is_some()
+        })
+    {
         return false;
     }
     let outer_anchor = f.at;
@@ -106,8 +107,8 @@ pub fn lower_with_work(f: &mut Func, c: Counts, visit: &mut impl FnMut()) -> boo
         // keep reporting skipped calls at the original site.
         let direct = c.known_inlined
             && loop_depth != 0
-            && matches!(ins, Ins::Call(_, site) if site.fresh_release);
-        let Some(form) = kind(f, &ins, c).filter(|_| !direct) else {
+            && matches!(ins, Ins::Count(count, _) if count.of == Of::Fresh);
+        let Some(form) = kind(&ins, c).filter(|_| !direct) else {
             match &ins {
                 Ins::Op(I::Loop(_)) => {
                     loop_depth += 1;
