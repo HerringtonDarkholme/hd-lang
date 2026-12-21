@@ -460,7 +460,7 @@ fn items_signatures_members_impls_and_examples() {
         "{html}"
     );
     assert!(
-        html.contains("<span class=\"omitted\"><span class=\"tok kw\">use</span> pkg.{<span class=\"tok ty\">Line</span>}"),
+        html.contains("<span class=\"omitted\"><span class=\"line\" style=\"--i:0ch;--short:0ch\"><span class=\"tok kw\">use</span> pkg.{<span class=\"tok ty\">Line</span>}"),
         "{html}"
     );
     // The item page's outline lists its members.

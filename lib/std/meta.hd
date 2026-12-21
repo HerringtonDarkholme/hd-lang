@@ -332,7 +332,8 @@ pub enum SelfRef:
 # A member's handle: a shared, read-only reference to the member's
 # record, which the compiler builds once per instance in static data, so a
 # handle is one address that no count changes.
-## A member's handle: a reference to its [`FieldRecord`], which holds its [`Member`] information plus the calls a template needs.
+## A handle to one member of a type. Use `field.get(value)` to borrow
+## that member from `value`. The [`FieldRecord`] holds its [`Member`] information.
 pub type Field[HdS, HdF] = *FieldRecord[HdS, HdF]
 
 ## What a member's handle refers to: its [`Member`] information plus the calls a template needs.

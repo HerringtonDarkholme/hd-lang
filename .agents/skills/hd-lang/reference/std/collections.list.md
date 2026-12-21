@@ -385,10 +385,8 @@ assert_equal(stack.pop(), .None)
 Inserts `value` so that it ends up at `index`, moving the later elements
 one place toward the end.
 
-Takes O(n) time, because every later element shifts by one. To add at
-the end use [`List.push`]; for a queue, use `std.collections.Deque`.
-
-Inserting near the front of a long list is slow; consider a `Deque`.
+Takes O(n) time in the worst case. Use [`List.push`] to append.
+For frequent insertions at the front, use [`Deque`].
 
 #### Panics
 

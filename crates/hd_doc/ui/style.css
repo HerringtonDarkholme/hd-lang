@@ -324,8 +324,22 @@ pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 
 /* Show all code (S7): only supplemental source hides behind it. */
 .example:not(:has(.allcode input:checked)) .omitted { display: none; }
-/* Show all code moves line by line, so the script gives each line a block. */
-.example code > .line { display: block; }
+/* Keep the literal newlines for selection, copying and compiler offsets.
+   Each line supplies its own height, including through Show all code. */
+.example pre > code { display: block; white-space: pre; line-height: 0; }
+.example pre .line {
+  display: inline-block;
+  vertical-align: top;
+  width: 100%;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  --indent: var(--i);
+  padding-inline-start: calc(var(--indent) + 4ch);
+  text-indent: calc(-1 * (var(--indent) + 4ch));
+}
+.example:not(:has(.allcode input:checked)) .line { --indent: var(--short); }
+.example pre .line:empty { height: 1lh; }
+.tok.op { white-space: nowrap; }
 .allcode { display: inline-flex; gap: 5px; align-items: center; color: var(--accent); font: 13px var(--font-body); cursor: pointer; margin: 0 14px 12px 0; }
 .allcode input { margin: 0; accent-color: var(--accent); }
 
@@ -803,6 +817,19 @@ pre > .tools { width: max-content; position: absolute; top: 9px; right: 9px; dis
 pre:has(> .tools) { padding-right: 48px; }
 pre:has(> .tools :is(.allcode, .run-example)) { padding-right: 80px; }
 pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
+/* In narrow columns a permanent button gutter can cost a third of the
+   code width. Give the tools their own row and wrap between short tokens. */
+@container column (max-width: 540px) {
+  .reading .example pre:has(> .tools) { padding: 43px 14px 15px; }
+  .example .line :is(.tok.ty, .tok.call, .tok.kw, .tok.str) {
+    display: inline-block;
+    max-width: 100%;
+    text-indent: 0;
+    vertical-align: top;
+  }
+}
+.example .run-reason { margin: -5px 0 14px; color: var(--text-soft); font-size: 0.875rem; overflow-wrap: anywhere; }
+.example .run-reason summary { cursor: pointer; }
 .tools .run-example:disabled { opacity: 0.5; cursor: progress; }
 
 @media (max-width: 800px) {
@@ -900,13 +927,18 @@ pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
   /* The toolbar slides away while reading. */
   .methods { transition: transform var(--motion) var(--ease); }
   /* nav.ts swaps the reading area in a view transition: the header and the
-     tree stay put while the page cross-fades. Full loads must stay
+     tree stay put while the new page settles in. Full loads must stay
      interactive even when scripting is disabled and Chromium cannot finish
      a transition, so only soft navigation starts one. */
   header { view-transition-name: top; }
   .side { view-transition-name: tree; }
+  /* Never blend two sets of glyphs. Keep the incoming page readable
+     throughout, with the same easing as the persistent navigation. */
+  ::view-transition-old(root) { display: none; }
+  ::view-transition-new(root) { animation-name: arrive; mix-blend-mode: normal; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--motion); animation-timing-function: var(--ease); }
 }
 #tip[hidden] { pointer-events: none; }
+@keyframes arrive { from { opacity: 0.82; } }
 @keyframes rise { from { opacity: 0; translate: 0 -6px; scale: 0.98; } }
 @keyframes fade { from { opacity: 0; } }

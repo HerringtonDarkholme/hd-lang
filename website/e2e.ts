@@ -22,6 +22,7 @@ import { chromium, type Page } from "playwright-core";
 import { PAGES_BASE as DEFAULT_BASE } from "./build.ts";
 import { exampleChecker } from "./src/doc-examples.ts";
 import { siteNav } from "./src/layout.ts";
+import { docExampleSteps } from "./doc-examples-e2e.ts";
 import { docGolden } from "./doc-golden.ts";
 import { compilerCommand } from "./src/learn-check.ts";
 import { playgroundSteps } from "./playground/e2e.ts";
@@ -120,7 +121,7 @@ try {
       // Copy takes the code on screen, so the imports come with Show all code.
       await example.getByRole("checkbox", { name: "Show all code" }).press("Space");
       await example.locator(".allcode input:checked").waitFor({ state: "attached" });
-      await example.getByRole("button", { name: "Copy code" }).press("Enter");
+      await example.getByRole("button", { name: "Copy code with setup" }).press("Enter");
       await example.getByRole("button", { name: "Copied" }).waitFor();
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), full);
       const run = example.getByRole("button", { name: "Run in REPL" });
@@ -270,7 +271,10 @@ try {
           if (!javaScriptEnabled) {
             return;
           }
-          const button = example.getByRole("button", { name: "Copy code", exact: true });
+          const button = example.getByRole("button", {
+            name: expected === full ? "Copy code with setup" : "Copy visible code",
+            exact: true,
+          });
           const copy = await button.elementHandle();
           await button.press("Enter");
           await page.waitForFunction((el) => el?.getAttribute("data-state") === "done", copy);
@@ -435,7 +439,12 @@ try {
       );
       assert.equal(await pure.locator("pre code").textContent(), facts.examples[1].source);
       assert.equal(await examples.first().locator(".run-example").count(), 0);
-      assert.ok(await examples.first().getByRole("button", { name: "Copy code" }).isVisible());
+      assert.ok(
+        await examples
+          .first()
+          .getByRole("button", { name: /^Copy (visible )?code/ })
+          .isVisible(),
+      );
       const runButton = examples.nth(2).getByRole("button", { name: "Run in REPL" });
       const panel = page.locator("#repl-panel");
       const echo = panel.locator(".repl-echo");
@@ -453,7 +462,12 @@ try {
         assert.equal(await panel.locator(".repl-error").count(), 0);
       }
       assert.equal(await examples.last().locator(".run-example").count(), 0);
-      assert.ok(await examples.last().getByRole("button", { name: "Copy code" }).isVisible());
+      assert.ok(
+        await examples
+          .last()
+          .getByRole("button", { name: /^Copy (visible )?code/ })
+          .isVisible(),
+      );
     } finally {
       await page.close();
       await rm(scratch, { recursive: true, force: true });
@@ -873,6 +887,83 @@ try {
         .waitFor();
       assert.ok((await page.getAttribute("#result-0", "href"))?.endsWith(href));
     }
+    await page.context().close();
+  });
+  await step("sleep distinguishes this task's deadline from the earliest wake-up", async () => {
+    const { page } = await openPage("std/time/fn.sleep.html");
+    assert.match(
+      await page.locator(".reading").innerText(),
+      /earliest\s+pending deadline.*own\s+deadline/s,
+    );
+    await page.context().close();
+  });
+  await step("Iterator explains how flat_map handles empty inputs", async () => {
+    const { page } = await openPage("std/iter/trait.Iterator.html");
+    const method = page.locator('article[id="Iterator.flat_map"]');
+    assert.match(await method.innerText(), /empty iterables/i);
+    assert.match(await method.locator(".example").innerText(), /assert_equal/);
+    await method.getByRole("button", { name: "Run in REPL" }).press("Enter");
+    await page.locator("#repl-panel .repl-echo", { hasText: "flat_map" }).waitFor();
+    await page.locator("#repl-panel .repl-status", { hasText: "REPL ready" }).waitFor();
+    assert.equal(await page.locator("#repl-panel .repl-error").count(), 0);
+    await page.context().close();
+  });
+  await step("List.insert gives queue advice once", async () => {
+    const { page } = await openPage("std/collections/struct.List.html");
+    const insert = await page.locator('article[id="List.insert"]').innerText();
+    assert.equal(insert.match(/Deque/g)?.length, 1);
+    await page.context().close();
+  });
+  await step("Field shows how to borrow the member", async () => {
+    const { page } = await openPage("std/meta/type.Field.html");
+    assert.match(await page.locator(".reading").innerText(), /field\.get\(value\)/);
+    await page.context().close();
+  });
+  await docExampleSteps(step, openPage);
+  await step("soft navigation paints a single reading surface", async () => {
+    const { page } = await openPage("std/collections.html", { width: 1440 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const oldLayer = await page.evaluate(async () => {
+      const root = document.documentElement;
+      const ready = new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("missing page transition")), 4000);
+        document.addEventListener("animationstart", (event) => {
+          if (event.pseudoElement === "::view-transition-new(root)") {
+            clearTimeout(timer);
+            resolve(getComputedStyle(root, "::view-transition-old(root)").display);
+          }
+        });
+      });
+      document
+        .querySelector<HTMLAnchorElement>('a.symbol[href="collections/struct.List.html"]')!
+        .click();
+      return ready;
+    });
+    assert.equal(oldLayer, "none");
+    await page.waitForURL("**/struct.List.html");
+    await page.evaluate(async () => {
+      await Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((animation) =>
+            (animation.effect as KeyframeEffect)?.pseudoElement?.startsWith("::view-transition"),
+          )
+          .map((animation) => animation.finished),
+      );
+    });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goBack();
+    await page.locator('a.symbol[href="collections/struct.List.html"]').waitFor();
+    assert.equal(
+      await page.evaluate(() =>
+        document
+          .getAnimations()
+          .some((animation) =>
+            (animation.effect as KeyframeEffect)?.pseudoElement?.startsWith("::view-transition"),
+          ),
+      ),
+      false,
+    );
     await page.context().close();
   });
   await step(
