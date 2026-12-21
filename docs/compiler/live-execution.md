@@ -24,7 +24,6 @@ not redeclare an earlier input's name (`cli.repl.redeclare.*`).
 | Where is it recorded? | At the host call sites. No compiled hooks, so the same debug or release binary can be recorded and replayed |
 | When does the REPL replay? | Only to rebuild: a browser Stop of a busy input, a share link, `:reload` after package files change, and restoring a checkpoint's active tail |
 | What if a rebuild diverges? | It keeps the longest prefix of inputs that check and replay identically; the first divergent input and every later one are dropped and reported. Host calls are never repeated live |
-| Later | Notebooks, simulation testing, metered stops |
 
 ## 1. Prior Art
 
@@ -115,7 +114,7 @@ One Wasm module per input, in one `Store`:
 repl#1.wasm       owns the memories, table and allocator; defines global prices, exports it
 repl#2.wasm       imports prices;           defines price, exports it
 repl#3.wasm       imports prices, Map.insert instance
-repl#4.wasm       imports price, dbg_text[u32]
+repl#4.wasm       imports price, debug_texts[u32]
 ```
 
 One `Store` links every input, so a value built in input 1 flows into
@@ -197,8 +196,7 @@ a torn tail is cut at the last valid row.
 The reader, writer, recorder and replayer live in `hd_run` and
 `host/journal.ts`. The terminal REPL keeps the journal in memory for the
 session; the browser keeps it in the page's memory for the session. Nothing
-is saved across a page reload, and Clear ends the session (owner,
-2026-12-21).
+is saved across a page reload, and Clear ends the session (owner).
 
 ### 4.6 Size And Growth
 
@@ -238,7 +236,7 @@ method, other arguments, a poll where the journal has a wake, or a run that
 ends before its `End` row.
 
 ```text
-error[replay-divergence]: input 4 called Clock.now_ms, but the record has FsRead.read_text("prices.csv")
+error[replay-divergence]: input 4 called Clock.now, but the record has FsRead.read_text("prices.csv")
   --> repl#4:2:5
 note: the session kept inputs 1 to 3; inputs 4 to 9 were dropped and are in the history
 ```
@@ -310,9 +308,7 @@ survives) or by terminating the worker in the browser after 250 ms (the
 session is rebuilt). A stop happens at an arbitrary instruction that no row
 marks, so a rebuild skips stopped inputs and says so; their changes are not
 restored, and a later input that depended on them will most likely diverge
-and be dropped. The `--time-limit` panic is the same kind of stop. Metering
-loop headers so stops land on journaled host calls is Later; it is also
-the fuel simulation testing needs.
+and be dropped. The `--time-limit` panic is the same kind of stop. 
 
 ### 7.4 Interaction Summary
 
