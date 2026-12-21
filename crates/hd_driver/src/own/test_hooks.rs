@@ -34,6 +34,9 @@ pub(crate) struct Armed {
     reworded: Mutex<Vec<String>>,
     link_layouts: AtomicBool,
     relaid: Mutex<Vec<String>>,
+    /// The read kinds left out of every record, one bit each by wire
+    /// order ([`forget_reads`]).
+    forget: std::sync::atomic::AtomicU16,
     #[cfg(not(target_arch = "wasm32"))]
     metadata: metadata::State,
 }
@@ -103,6 +106,22 @@ pub fn nested_owning_keeps_assumptions() -> bool {
     drop(outer);
     let after_outer = !OWNING.get() && task.assumed(member).is_none();
     inner_fresh && after_inner && unwound && after_panic && after_outer
+}
+
+pub use super::reuse::Kind as ReadKind;
+
+/// Leaves read kind `kind` out of every record the next builds on this
+/// thread store, or none with `None`: as if each read of it went
+/// unrecorded. A build that rechecks its cache hits then finds the
+/// stale reuse an edit to such a read's answer leaves (#3303).
+pub fn forget_reads(kind: Option<ReadKind>) {
+    let bits = kind.map_or(0, |k| 1u16 << (k as u8));
+    ARMED.with(|a| a.forget.store(bits, Ordering::Relaxed));
+}
+
+/// Whether a run's records leave out read kind `kind` ([`forget_reads`]).
+pub(crate) fn forgets(run: &Run<'_>, kind: ReadKind) -> bool {
+    run.armed.forget.load(Ordering::Relaxed) & (1 << (kind as u8)) != 0
 }
 
 /// Verifies each body that the next builds on this thread take from the

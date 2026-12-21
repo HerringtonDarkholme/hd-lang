@@ -1,0 +1,9 @@
+use std.meta.inline
+
+pub struct Counter:
+    pub n: i64
+    pub seen: string
+
+@inline(.Never)
+pub fn note(c: &Counter) -> i64:
+    c.n + 1

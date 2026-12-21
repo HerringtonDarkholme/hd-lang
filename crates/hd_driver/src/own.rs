@@ -5092,15 +5092,16 @@ impl Env<'_> {
         let _span = super::phase("collect: own passes");
         let node = (body.item, args);
         self.run.register(node);
-        let path = self.run.names().path(body.item);
-        let mut counters = lock(&self.run.counters);
-        let owned = if args == TyList::EMPTY {
-            &mut counters.bodies_owned
-        } else {
-            &mut counters.instances_owned
-        };
-        owned.push(path);
-        drop(counters);
+        if !self.task.rechecks() {
+            let path = self.run.names().path(body.item);
+            let mut counters = lock(&self.run.counters);
+            let owned = if args == TyList::EMPTY {
+                &mut counters.bodies_owned
+            } else {
+                &mut counters.instances_owned
+            };
+            owned.push(path);
+        }
         self.mark_instance(&mut body, args);
         #[cfg(feature = "testing")]
         test_hooks::observe_call_effects(self, &body);
@@ -5132,7 +5133,9 @@ impl Env<'_> {
             let Passed {
                 body: excl, relies, ..
             } = self.own_passes(plain, false)?;
-            lock(&self.run.counters).uncached_owned += 1;
+            if !self.task.rechecks() {
+                lock(&self.run.counters).uncached_owned += 1;
+            }
             let relies = relies | self.forwarded_relies(&excl);
             if relies != 0 {
                 let copy = std::sync::Arc::new(excl);
@@ -5560,9 +5563,17 @@ impl Drop for OwnWork {
 #[derive(Default)]
 pub(super) struct OwnTask {
     assume: std::sync::Mutex<HashMap<Node, u64>>,
+    /// Whether the passes recheck a stored component ([`Recheck`]).
+    recheck: std::sync::atomic::AtomicBool,
 }
 
 impl OwnTask {
+    /// Whether the passes recheck a stored component: the counters,
+    /// which report what a build had to own, leave them out.
+    fn rechecks(&self) -> bool {
+        self.recheck.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Member `node`'s assumed borrows, while its component is owned.
     fn assumed(&self, node: Node) -> Option<u64> {
         lock(&self.assume).get(&node).copied()
@@ -5576,6 +5587,26 @@ impl OwnTask {
     /// Lowers member `node`'s assumed borrows to `m`.
     fn assume_member(&self, node: Node, m: u64) {
         lock(&self.assume).insert(node, m);
+    }
+}
+
+/// The passes on a task recheck a stored component until dropped, panic
+/// or not ([`OwnTask::rechecks`]).
+struct Recheck<'t>(&'t OwnTask, bool);
+
+impl<'t> Recheck<'t> {
+    fn enter(task: &'t OwnTask) -> Self {
+        Self(
+            task,
+            task.recheck
+                .swap(true, std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+}
+
+impl Drop for Recheck<'_> {
+    fn drop(&mut self) {
+        (self.0.recheck).store(self.1, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -5779,12 +5810,22 @@ impl Run<'_> {
             let mut bodies = Inlined::default();
             bodies.insert(n, (walk::Form::Body(Box::new(body)), hash, None));
             let key = self.component_key(env, &[n], false, &bodies);
-            if let Some(key) = key
-                && let Some(mut stored) = self.reuse_component(p, env, key, &[n])
-                && let Some((_, body, hash, _)) = stored.pop()
-            {
-                return Ok((body, hash));
-            }
+            let hit = key.and_then(|key| self.stored_component(p, env, key, &[n]));
+            // A build that rechecks its cache hits owns it again and
+            // compares, as `Run::own_component` does.
+            let hit = match hit {
+                Some(hit) if !self.verifies_cache_hits() => {
+                    let Some((_, body, hash, _)) = self.reuse_component(&[n], hit).pop() else {
+                        return Err(NotImplemented::bug(
+                            Stage::Collect,
+                            "a stored component has no member",
+                        ));
+                    };
+                    return Ok((body, hash));
+                }
+                hit => hit,
+            };
+            let _recheck = hit.as_ref().map(|_| Recheck::enter(env.task));
             let Some((walk::Form::Body(body), hash, _)) = bodies.remove(&n) else {
                 return Err(NotImplemented::bug(
                     Stage::Collect,
@@ -5799,6 +5840,10 @@ impl Run<'_> {
                 }
                 owned = Some(made);
             });
+            if let (Some(hit), Some(Ok((_, hash)))) = (&hit, &owned) {
+                let owned = std::iter::once((n, *hash)).collect();
+                self.recheck_component(p, &[n], hit, &owned);
+            }
             owned.unwrap_or_else(|| {
                 Err(NotImplemented::bug(
                     Stage::Collect,
@@ -6696,14 +6741,22 @@ impl Run<'_> {
         // passes read answers the same (`reuse`).
         let key = (self.summaries.as_ref())
             .and_then(|_| self.component_key(env, &members, recursive, &bodies));
-        if let Some(key) = key
-            && let Some(stored) = self.reuse_component(p, env, key, &members)
-        {
-            for (m, body, hash, named) in stored {
-                self.keep_owned(p, m, body, hash, named);
+        let hit = key.and_then(|key| self.stored_component(p, env, key, &members));
+        // A build that rechecks its cache hits runs the passes on a hit
+        // too, uncounted, and compares what they write with the entry
+        // (rustc's `-Z incremental-verify-ich`): a read the passes made
+        // that the record misses fails it (#3303).
+        let hit = match hit {
+            Some(hit) if !self.verifies_cache_hits() => {
+                for (m, body, hash, named) in self.reuse_component(&members, hit) {
+                    self.keep_owned(p, m, body, hash, named);
+                }
+                return;
             }
-            return;
-        }
+            hit => hit,
+        };
+        let _recheck = hit.as_ref().map(|_| Recheck::enter(env.task));
+        let mut owned_hashes = HashMap::default();
         // The passes run: each stored inlined body is decoded now.
         let mut bodies: Decoded = bodies
             .into_iter()
@@ -6711,7 +6764,7 @@ impl Run<'_> {
                 let body = match form {
                     walk::Form::Body(body) => *body,
                     walk::Form::Stored(wire) => self
-                        .decoded(m, &wire)
+                        .decoded(m, &wire, hit.is_none())
                         .or_else(|| env.inlined_instance(m).ok().flatten().map(|(body, _)| body))?,
                 };
                 Some((m, (body, hash, store)))
@@ -6737,6 +6790,7 @@ impl Run<'_> {
                 };
                 if let Some((body, hash)) = &owned {
                     keep(m, body, *hash);
+                    owned_hashes.insert(m, *hash);
                 }
                 if m.1 != TyList::EMPTY {
                     let owned = owned.map(|(body, _)| std::sync::Arc::new(body));
@@ -6752,6 +6806,9 @@ impl Run<'_> {
                 }
             }
         });
+        if let Some(hit) = &hit {
+            self.recheck_component(p, &members, hit, &owned_hashes);
+        }
     }
 }
 

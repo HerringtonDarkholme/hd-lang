@@ -28,6 +28,17 @@
 //! induction over the walk's order, which no hit changes. So a warm build
 //! writes what a cold build of the same program writes.
 //!
+//! A read is recorded by construction (#3303): the summary maps are
+//! private to [`Recorded`], whose accessors record a read and give its
+//! answer in one call, so code that reads one without recording does not
+//! compile. The open records are a stack on the thread, as rustc keeps
+//! the running task's reads in its implicit context: the link runs its
+//! steps on any thread through one shared `Env`. A build that rechecks
+//! its cache hits, a debug or checked one, makes each reused component
+//! and inlined body again and compares (rustc's
+//! `-Z incremental-verify-ich`), so a read missing from a record fails
+//! it rather than leaving a stale form.
+//!
 //! The walk's inlined bodies are stored the same way ([`Run::inline_recorded`]):
 //! a node's entry holds its inlined body and what inlining it read, the
 //! checked bodies and summaries. The inliner's memo answers a copy, a
@@ -55,8 +66,10 @@ pub(super) use recorded::Recorded;
 
 /// What a recorded summary query asked: one map's entry of a node, by
 /// [`Run::stable_id`], and a parameter where the answer is per parameter.
+/// Public for the test that leaves each kind out of the records
+/// (`testing::forget_reads`); the crate does not export it otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) enum Kind {
+pub enum Kind {
     /// `call_writes`'s `memory` entry.
     Memory,
     /// `param_fields`'s row of parameter `k`.
@@ -86,7 +99,8 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    const ALL: [Kind; 10] = [
+    /// Every kind, in its wire order.
+    pub const ALL: [Kind; 10] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
@@ -193,6 +207,16 @@ pub(crate) fn absorb(reads: Option<&[u8]>) {
     });
 }
 
+/// Runs `f` in a frame of its own, whose reads are dropped: a recheck's,
+/// which the hit it rechecks recorded already.
+fn unrecorded<T>(f: impl FnOnce() -> T) -> T {
+    open_frame();
+    let out = f();
+    LOGS.with_borrow_mut(Vec::pop);
+    super::close_reading();
+    out
+}
+
 /// Opens a frame of what a step reads ([`Run::close_frame`]), within the
 /// frame open on this thread, whose members it keeps.
 pub(crate) fn open_frame() {
@@ -209,7 +233,14 @@ pub(crate) fn open_frame() {
     super::open_reading();
 }
 
-fn write_asks(w: &mut Writer, asks: &[(Ask, Hash128)]) {
+fn write_asks(run: &Run<'_>, w: &mut Writer, asks: &[(Ask, Hash128)]) {
+    #[cfg(feature = "testing")]
+    let asks: &[_] = &(asks.iter())
+        .filter(|(ask, _)| !super::test_hooks::forgets(run, ask.kind))
+        .copied()
+        .collect::<Vec<_>>();
+    #[cfg(not(feature = "testing"))]
+    let _ = run;
     w.len_of(asks);
     for (ask, answer) in asks {
         w.u8(ask.kind as u8);
@@ -481,8 +512,13 @@ struct Fresh {
     asks: Vec<(Ask, Hash128)>,
 }
 
+/// A release component's stored entry whose recorded reads all answer
+/// the same ([`Run::stored_component`]).
+pub(super) struct Hit(Fresh);
+
 /// What the passes over a component wrote of one member, besides its
 /// owned body: the entries a hit replays.
+#[derive(PartialEq)]
 struct Wrote {
     hash: Hash128,
     summary: Option<Summary>,
@@ -620,24 +656,38 @@ impl Run<'_> {
         Some(k.finish())
     }
 
-    /// Release component `members` from the store when its entry's
-    /// recorded reads and answers are unchanged: each member's summary
-    /// entries and its readers' `read` inserts are replayed, and each
-    /// member's owned form and hash given back for the caller to keep.
-    pub(super) fn reuse_component(
+    /// Release component `members`' stored entry under `key`, while its
+    /// recorded reads and answers are unchanged.
+    pub(super) fn stored_component(
         &self,
         p: &ProgramTables,
         env: &Env<'_>,
         key: Hash128,
         members: &[Node],
-    ) -> Option<Vec<(Node, Body, Hash128, Named)>> {
+    ) -> Option<Hit> {
         let all = self.summaries.as_ref()?;
         let sections = self.lookup(hd_cache::EntryKind::Owned, key)?;
+        self.fresh_component(p, env, all, &sections, members)
+            .map(Hit)
+    }
+
+    /// Release component `members` from its stored entry `hit`: each
+    /// member's summary entries and its readers' `read` inserts are
+    /// replayed, and each member's owned form and hash given back for the
+    /// caller to keep.
+    pub(super) fn reuse_component(
+        &self,
+        members: &[Node],
+        Hit(fresh): Hit,
+    ) -> Vec<(Node, Body, Hash128, Named)> {
+        let Some(all) = self.summaries.as_ref() else {
+            return Vec::new();
+        };
         let Fresh {
             wrote,
             bodies,
             asks,
-        } = self.fresh_component(p, env, all, &sections, members)?;
+        } = fresh;
         let mut out = Vec::with_capacity(members.len());
         for ((&m, wrote), (body, exclusive)) in members.iter().zip(wrote).zip(bodies) {
             self.register(m);
@@ -663,7 +713,48 @@ impl Run<'_> {
                 all.recorded.replay_read(ask.id, ask.k, answer.0 & 1 != 0);
             }
         }
-        Some(out)
+        out
+    }
+
+    /// In a build that rechecks its cache hits, compares what the passes
+    /// just wrote of each member of a component whose stored entry `hit`
+    /// was unchanged, its owned hash in `owned`, with what the entry holds.
+    /// A difference means the passes read something their record does
+    /// not hold, so a later build would reuse a stale form: `Collect`
+    /// fails, as it does on a stored body the verifier refuses.
+    pub(super) fn recheck_component(
+        &self,
+        p: &ProgramTables,
+        members: &[Node],
+        Hit(fresh): &Hit,
+        owned: &HashMap<Node, Hash128>,
+    ) {
+        let Some(all) = self.summaries.as_ref() else {
+            return;
+        };
+        for (m, stored) in members.iter().zip(&fresh.wrote) {
+            let (fields, exclusive, lent) = all.recorded.wrote(*m);
+            let again = Wrote {
+                hash: owned.get(m).copied().unwrap_or_default(),
+                summary: lock(&all.by_item).get(m).copied(),
+                fields,
+                exclusive: exclusive.as_ref().map(|e| e.0),
+                lent,
+            };
+            if again != *stored {
+                self.stale(p, "owned form", *m);
+            }
+        }
+    }
+
+    /// Notes, for `Collect` to fail with, that the stored `what` of node
+    /// `n` differs from making it again.
+    fn stale(&self, p: &ProgramTables, what: &str, n: Node) {
+        let text = format!(
+            "the stored {what} of `{}` differs from making it again: a read it made is not in its record",
+            self.names().path(n.0)
+        );
+        lock(&p.bodies.own_error).get_or_insert(text);
     }
 
     /// Component `members`' entry `sections`, while every read it
@@ -749,7 +840,7 @@ impl Run<'_> {
             asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0, ask.k));
             asks.dedup_by_key(|&mut (ask, _)| ask);
             let mut w = Writer::default();
-            write_asks(&mut w, &asks);
+            write_asks(self, &mut w, &asks);
             w.bytes
         });
         absorb(encoded.as_deref());
@@ -807,6 +898,14 @@ impl Run<'_> {
             && let Some(facts) = self.read_facts(facts)
         {
             let hash = Hash128(u128::from_le_bytes(hash));
+            // A build that rechecks its cache hits inlines again and
+            // compares, as it owns a component again on a hit.
+            if self.verifies_cache_hits()
+                && let Ok(Some((_, again))) = unrecorded(inline)
+                && again != hash
+            {
+                self.stale(p, "inlined form", n);
+            }
             return Ok(Some((walk::Form::Stored(wire.clone()), hash, facts)));
         }
         open_frame();
@@ -929,7 +1028,7 @@ impl Run<'_> {
             meta.hash(path);
             meta.hash(then);
         }
-        write_asks(&mut meta, &asks);
+        write_asks(self, &mut meta, &asks);
         let mut all_sections: Vec<&[u8]> = vec![&meta.bytes];
         all_sections.extend(sections.iter().map(Vec::as_slice));
         self.put(hd_cache::EntryKind::Owned, key, &all_sections);
@@ -944,6 +1043,10 @@ impl Run<'_> {
         members: &[Node],
         mut reads: Vec<hd_base::DefId>,
     ) -> Vec<(Hash128, Hash128)> {
+        #[cfg(feature = "testing")]
+        if super::test_hooks::forgets(self, Kind::Body) {
+            reads.clear();
+        }
         let std = self.table.packages.len() - 1;
         reads.sort_stable_by_key(|d| d.raw());
         reads.dedup();
