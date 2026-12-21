@@ -115,8 +115,8 @@ pub struct Results {
     /// Per body that read an open row: its conversions whose kind the
     /// solved rows decide, settled when the body is taken.
     late: HashMap<DefId, Vec<(u32, Ty, Ty)>>,
-    /// The checks solved rows decide: the body, and the check.
-    waits: Vec<(DefId, Wait)>,
+    /// The checks solved rows decide, by body, run when it is taken.
+    waits: HashMap<DefId, Vec<Wait>>,
     /// The callables in source order.
     order: Vec<DefId>,
     /// The callable being checked: at most one, since a body never
@@ -192,9 +192,9 @@ impl Results {
     }
 
     /// A copy for a forked context, taken after M1: every callable is
-    /// done, so no body is copied, and nothing waits.
+    /// done, so no body is copied, and no check waits for a body taken.
     pub(crate) fn fork(&self) -> Results {
-        debug_assert!(self.waits.is_empty() && self.active.is_empty() && self.chain.is_empty());
+        debug_assert!(self.active.is_empty() && self.chain.is_empty());
         Results {
             state: self.state.clone(),
             bodies: HashMap::default(),
@@ -202,7 +202,7 @@ impl Results {
             rows: self.rows.clone(),
             open_reads: HashMap::default(),
             late: HashMap::default(),
-            waits: Vec::new(),
+            waits: HashMap::default(),
             order: self.order.clone(),
             active: Vec::new(),
             blocked: Vec::new(),
@@ -352,10 +352,9 @@ impl Results {
     }
 
     /// After a body is checked: solves the rows that no longer wait on a
-    /// body, then checks the written rows that waited on them.
+    /// body.
     fn settle(&mut self, cx: &BodyCx<'_>) {
         self.solve_ready(cx);
-        self.check_waits(cx);
     }
 
     /// Solves every waiting row whose edges reach only checked callables:
@@ -578,21 +577,6 @@ impl Results {
         )
     }
 
-    /// Whether `row` still names an open read whose callee is not solved.
-    fn unsettled(&self, cx: &BodyCx<'_>, row: RowId) -> bool {
-        let pool = cx.names.pool.types();
-        pool.row_data(row).params.iter().any(|p| {
-            self.open_reads
-                .get(p)
-                .is_some_and(|e| !matches!(self.rows.get(&e.callee), Some(RowState::Solved(_))))
-        })
-    }
-
-    /// Runs each check whose rows are solved, into its body's diagnostics:
-    /// a written row entails a call's solved row (`req.row.set.call`,
-    /// `missing-requirement`), a function value's row fits the expected
-    /// one (`req.row.subsume`), and invariant rows are equal, each a
-    /// `type-mismatch` otherwise.
     /// `def`'s body with its open reads settled, once every row is solved:
     /// its types, and the kinds of the conversions they decide, as the
     /// body's own end settles its open conversions.
@@ -618,25 +602,14 @@ impl Results {
         }
     }
 
-    fn check_waits(&mut self, cx: &BodyCx<'_>) {
+    /// Runs `owner`'s checks on the solved rows, into its diagnostics: a
+    /// written row entails a call's solved row (`req.row.set.call`,
+    /// `missing-requirement`), a function value's row fits the expected
+    /// one (`req.row.subsume`), and invariant rows are equal, each a
+    /// `type-mismatch` otherwise.
+    fn check_waits(&mut self, cx: &BodyCx<'_>, owner: DefId) {
         let pool = cx.names.pool.types();
-        let waits = std::mem::take(&mut self.waits);
-        for (owner, w) in waits {
-            let ready = match &w {
-                Wait::Call { edge, .. } => {
-                    matches!(self.rows.get(&edge.callee), Some(RowState::Solved(_)))
-                }
-                Wait::Fit { got, want, .. } => {
-                    !self.unsettled(cx, *got) && !self.unsettled(cx, *want)
-                }
-                Wait::Equal { pairs, .. } => pairs
-                    .iter()
-                    .all(|&(a, b)| !self.unsettled(cx, a) && !self.unsettled(cx, b)),
-            };
-            if !ready {
-                self.waits.push((owner, w));
-                continue;
-            }
+        for w in self.waits.remove(&owner).unwrap_or_default() {
             let (at, code, msgs): (NodeIdx, Code, Vec<String>) = match w {
                 Wait::Call { edge, written } => {
                     let Some(RowState::Solved(r)) = self.rows.get(&edge.callee) else {
@@ -1476,16 +1449,18 @@ pub(crate) fn add_waits(cx: &BodyCx<'_>, owner: DefId, open: crate::rows::Open) 
         r.open_reads.extend(open.reads);
         r.late.entry(owner).or_default().extend(open.conversions);
     }
-    r.waits.extend(open.waits.into_iter().map(|w| (owner, w)));
-    r.check_waits(cx);
+    r.waits.entry(owner).or_default().extend(open.waits);
 }
 
 /// The body M1 checked for `def` and its diagnostics, once.
 pub fn take(cx: &BodyCx<'_>, def: DefId) -> Option<(StageResult<Body>, DiagBuf)> {
-    let (mut checked, diags) = *cx.results.borrow_mut().bodies.remove(&def)?;
+    let mut r = cx.results.borrow_mut();
+    r.check_waits(cx, def);
+    let (mut checked, diags) = *r.bodies.remove(&def)?;
     if let Ok(body) = &mut checked {
-        cx.results.borrow_mut().settle_body(cx, def, body);
+        r.settle_body(cx, def, body);
     }
+    drop(r);
     let checked = match checked {
         Ok(mut body) if !diags.has_errors() => {
             crate::providers::finalize(cx, &mut body).map(|()| body)
@@ -1498,7 +1473,16 @@ pub fn take(cx: &BodyCx<'_>, def: DefId) -> Option<(StageResult<Body>, DiagBuf)>
 /// The module-level reports, once: the cycles, and the top-level
 /// statements' calls whose solved rows they do not entail.
 pub fn module_diags(cx: &BodyCx<'_>) -> DiagBuf {
-    std::mem::take(&mut cx.results.borrow_mut().module_diags)
+    let mut r = cx.results.borrow_mut();
+    let mut tops: Vec<DefId> = (r.waits.keys())
+        .filter(|d| !r.bodies.contains_key(d))
+        .copied()
+        .collect();
+    tops.sort_stable_by_key(|d| d.raw());
+    for owner in tops {
+        r.check_waits(cx, owner);
+    }
+    std::mem::take(&mut r.module_diags)
 }
 
 /// One callable's inferred parts: what the module's items carry as its
