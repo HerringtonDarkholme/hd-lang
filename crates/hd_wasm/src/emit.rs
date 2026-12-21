@@ -1721,8 +1721,7 @@ impl Em<'_, '_, '_> {
     /// runtime modules, whose arithmetic stays in range by construction
     /// and which only std may use (`module.rt.std-only`).
     fn wraps(&self) -> bool {
-        let p = (self.input.path)(self.item);
-        self.input.release() || p.starts_with("std/rt.") || p.starts_with("std/rt/")
+        self.input.release() || crate::runtime_item(&(self.input.path)(self.item))
     }
 
     fn vals(&self, t: Ty) -> StageResult<Vec<Val>> {
