@@ -216,6 +216,9 @@ pub mod opt {
             ACCESSES_IN_BOUNDS, VECTORS_OPAQUE, clobbers, facts, op_facts, stack,
         };
     }
+    pub mod operands {
+        pub use crate::opt::operands::{Producers, Source, Starts};
+    }
     pub mod peel {
         pub use crate::opt::peel::run;
     }

@@ -36,10 +36,10 @@
 //! Cost: O(N) time and O(N + L) space over N instructions and L locals:
 //! one walk for the innermost loops, which share no instruction, then in
 //! each one scan of its writes and reads and one of its accesses, each
-//! access's operands found by [`operand_start`]'s walk, which
-//! `OPERAND_REACH` bounds; one rebuild. No fixpoint.
+//! access's operands found by one lookup in the body's operand runs
+//! ([`super::operands`]), scanned once; one rebuild. No fixpoint.
 
-use super::{Arity, Func, I, Ins, Remap, operand_start};
+use super::{Arity, Func, I, Ins, OPERAND_REACH, Remap, operands};
 use crate::module::{HEAP, Val};
 use wasm_encoder::MemArg;
 
@@ -77,6 +77,7 @@ pub fn run(f: &mut Func, arity: &Arity) -> bool {
     // instruction, the base a read or an access of it takes, or `NONE`.
     let mut taken: Vec<(usize, u32, u32)> = Vec::new();
     let mut edit = vec![NONE; f.body.len()];
+    let ops = operands::Lazy::new(&f.body, arity, &f.symbols);
     for &(at, end) in &loops {
         for i in &f.body[at + 1..end] {
             if let Ins::Op(I::LocalSet(x) | I::LocalTee(x)) = i {
@@ -100,7 +101,7 @@ pub fn run(f: &mut Func, arity: &Arity) -> bool {
             // The address's last instruction: for a load, the one before
             // it; for a store, the one before the value's run.
             let sum = if is_store(op) {
-                operand_start(&f.body, p, arity, &f.symbols).and_then(|v| v.checked_sub(1))
+                ops.start(p, OPERAND_REACH).and_then(|v| v.checked_sub(1))
             } else {
                 p.checked_sub(1)
             };
@@ -112,7 +113,8 @@ pub fn run(f: &mut Func, arity: &Arity) -> bool {
             }
             // Either operand of the sum may be the base.
             let top = sum - 1;
-            let under = operand_start(&f.body, sum, arity, &f.symbols)
+            let under = ops
+                .start(sum, OPERAND_REACH)
                 .and_then(|s| s.checked_sub(1))
                 .filter(|&s| s > at);
             for g in [Some(top), under].into_iter().flatten() {

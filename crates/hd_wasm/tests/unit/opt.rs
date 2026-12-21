@@ -9,6 +9,7 @@ mod facts;
 mod live_set;
 mod minmax;
 mod narrow;
+mod operands;
 mod peel;
 mod rotate;
 mod shrink_wrap;

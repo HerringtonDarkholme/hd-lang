@@ -168,6 +168,7 @@ pub(crate) mod count_pairs;
 pub(crate) mod empty_loops;
 pub(crate) mod facts;
 pub(crate) mod live_set;
+pub(crate) mod operands;
 
 /// Skip a byte-search loop ahead 16 bytes at a time in SIMD128 (#2921).
 pub fn byte_searches(f: &mut Func) -> bool {
@@ -282,6 +283,7 @@ pub fn constants(
             continue;
         }
         let init = init_of(id);
+        let ops = init.then(|| operands::Producers::new(&f.body, arity, symbols));
         for (k, i) in f.body.iter().enumerate() {
             if let Ins::GlobalSet(g) = i {
                 let global = symbols.global(*g);
@@ -290,9 +292,9 @@ pub fn constants(
                 }
                 let e = sets.entry(global).or_insert((0, None));
                 e.0 += 1;
-                e.1 = if init {
-                    producer(&f.body, k, 0, arity, symbols).and_then(|(p, result)| {
-                        match f.body[p] {
+                e.1 = if let Some(ops) = &ops {
+                    ops.at(k, 0, PRODUCER_REACH)
+                        .and_then(|(p, result)| match f.body[p] {
                             c @ (Ins::Op(
                                 I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_),
                             )
@@ -306,8 +308,7 @@ pub fn constants(
                                 Some((id, k, p, c))
                             }
                             _ => None,
-                        }
-                    })
+                        })
                 } else {
                     None
                 };
@@ -502,8 +503,10 @@ impl Values {
 /// [`static_values`]'s summary of `f` ([`Values`]).
 pub(crate) fn values(f: &Func, arity: &Arity) -> Values {
     let joins = constant_joins(&f.body);
+    let ops = operands::Producers::new(&f.body, arity, &f.symbols);
     let produced = |at: usize, depth: usize| Produced {
-        atom: producer(&f.body, at, depth, arity, &f.symbols)
+        atom: ops
+            .at(at, depth, PRODUCER_REACH)
             .map_or(Atom::Never, |(p, result)| Atom::of(&f.body[p], result)),
         proved: false,
     };
@@ -512,7 +515,7 @@ pub(crate) fn values(f: &Func, arity: &Arity) -> Values {
         locals: f.locals.len(),
         results: f.results.len(),
         len: f.body.len(),
-        writes: Writes::new(f, arity, &joins),
+        writes: Writes::new(f, &ops, &joins),
         ..Values::default()
     };
     let mut writes_read = BTreeSet::new();
@@ -3026,6 +3029,7 @@ pub fn live_once(
 ) -> Option<(Vec<bool>, Vec<usize>)> {
     crate::work::liveness(f.body.len());
     let body = &f.body;
+    let ops = operands::Lazy::new(body, arity, &f.symbols);
     let mut origins = Remap::new(f.origins.as_deref());
     let mut out = Vec::with_capacity(body.len());
     let dead_write =
@@ -3096,13 +3100,14 @@ pub fn live_once(
             }
         }
         let last = dead[j];
-        let Some(level) = single_use(body, k, j, arity, &f.symbols) else {
+        // A panic guard counts as straight line.
+        let Some(level) = ops.level(k, j, SINGLE_USE_REACH) else {
             continue;
         };
         if let Some(p) = if tee {
             k.checked_sub(1)
         } else {
-            matching_push(body, k)
+            matching_push(body, &ops, row, k)
         } && last
             && facts::facts(&body[p]).pure_push()
             && !gone[p]
@@ -3269,49 +3274,18 @@ pub fn live_once(
     Some((dead_after, touched))
 }
 
-/// The pure push that the `local.set` at `k` takes its value from, when
-/// a row of pure pushes and then a row of sets ends at `k`: the sets
-/// take the pushes back in reverse, as a multi-value copy does.
-fn matching_push(b: &[Ins], k: usize) -> Option<usize> {
-    let mut i = k;
-    while i > 0 && matches!(b[i - 1], Ins::Op(I::LocalSet(_))) {
-        i -= 1;
-    }
-    let p = i.checked_sub(1 + (k - i))?;
-    b[p..i]
-        .iter()
-        .all(|i| facts::facts(i).pure_push())
+/// The pure push that the `local.set` at `k`, of the row of sets from
+/// `row`, takes its value from, when a row of pure pushes ends at `row`:
+/// the sets take the pushes back in reverse, as a multi-value copy does.
+fn matching_push(b: &[Ins], ops: &operands::Lazy, row: usize, k: usize) -> Option<usize> {
+    // A pure push pushes the value it starts.
+    let p = ops.start(k, usize::MAX)?;
+    (row.checked_sub(p)? == k - row + 1 && b[p..row].iter().all(|i| facts::facts(i).pure_push()))
         .then_some(p)
 }
 
-/// Whether the read at `j` is in the same straight-line run as the write
-/// at `k` (a panic guard counts as straight line), and if so, whether
-/// the run between leaves the stack as it found it without reaching
-/// below.
-fn single_use(b: &[Ins], k: usize, j: usize, arity: &Arity, symbols: &Symbols) -> Option<bool> {
-    // Bounds the scan, so the rule stays linear in the body.
-    const REACH: usize = 128;
-    if j - k > REACH {
-        return None;
-    }
-    let (mut depth, mut low) = (0usize, false);
-    let mut at = k + 1;
-    while at < j {
-        let i = &b[at];
-        let (pops, pushes) = match i {
-            Ins::Op(I::If(wasm_encoder::BlockType::Empty)) => {
-                at = guard_end(b, at)?;
-                (1, 0)
-            }
-            _ if facts::facts(i).ends_run() => return None,
-            _ => facts::stack(i, arity, symbols)?,
-        };
-        low |= pops > depth;
-        depth = depth.saturating_sub(pops) + pushes;
-        at += 1;
-    }
-    (at == j).then_some(depth == 0 && !low)
-}
+/// How far a write's one read may stand from it for rule 13.
+const SINGLE_USE_REACH: usize = 128;
 
 /// The `end` of the `if` at `at` when its one arm touches no local,
 /// branches nowhere and ends in `unreachable`, as a bounds or overflow
@@ -4603,60 +4577,9 @@ fn short_circuit(arm: &[Ins]) -> Option<u32> {
     }
 }
 
-/// How far [`operand_start`] walks back.
+/// How far back the start of an operand's run may stand
+/// ([`operands::Starts::start`]).
 pub const OPERAND_REACH: usize = 128;
-
-/// The start of the run of instructions before `at`, in `at`'s block,
-/// that pushes the one operand `at` pops and reaches no stack value
-/// below: the place a block can open around both. Nested blocks count as
-/// one instruction each; a branch at the run's own level ends the walk.
-fn operand_start(b: &[Ins], at: usize, arity: &Arity, symbols: &Symbols) -> Option<usize> {
-    use wasm_encoder::BlockType;
-    let results = |bt: &BlockType| match bt {
-        BlockType::Empty => Some(0),
-        BlockType::Result(_) => Some(1),
-        BlockType::FunctionType(_) => None,
-    };
-    let mut need = 1usize;
-    let mut k = at;
-    let mut steps = 0;
-    while need > 0 {
-        steps += 1;
-        if steps > OPERAND_REACH {
-            return None;
-        }
-        k = k.checked_sub(1)?;
-        let (pops, pushes) = match &b[k] {
-            Ins::Op(I::End) => {
-                // Back to the block's start, an instruction of `results`;
-                // an `if` pops its test too.
-                let mut nested = 0u32;
-                loop {
-                    steps += 1;
-                    if steps > OPERAND_REACH {
-                        return None;
-                    }
-                    k = k.checked_sub(1)?;
-                    if let Ins::Op(I::End) = b[k] {
-                        nested += 1;
-                    } else if let Ins::Op(I::Block(bt) | I::Loop(bt) | I::If(bt)) = b[k] {
-                        if nested == 0 {
-                            let test = usize::from(matches!(b[k], Ins::Op(I::If(_))));
-                            break (test, results(&bt)?);
-                        }
-                        nested -= 1;
-                    }
-                }
-            }
-            i => facts::stack(i, arity, symbols)?,
-        };
-        if pushes > need {
-            return None;
-        }
-        need = need - pushes + pops;
-    }
-    Some(k)
-}
 
 /// Share one snapshot across the shape rules until one edits the body.
 pub struct Ifs {
@@ -4762,7 +4685,8 @@ pub fn static_counts(f: &mut Func, arity: &Arity, static_params: &[bool]) -> boo
         return false;
     }
     let joins = constant_joins(&f.body);
-    let writes = Writes::new(f, arity, &joins);
+    let ops = operands::Producers::new(&f.body, arity, &f.symbols);
+    let writes = Writes::new(f, &ops, &joins);
     let fixed = fixed_locals(f.params.len(), f.locals.len(), static_params, &[], &writes);
     let mut found = Vec::new();
     let gone: Vec<(usize, usize)> = f
@@ -4774,7 +4698,7 @@ pub fn static_counts(f: &mut Func, arity: &Arity, static_params: &[bool]) -> boo
             (0..operands)
                 .all(|d| {
                     found.clear();
-                    sources(f, (k, d), arity, &joins, &mut found)
+                    sources(&ops, (k, d), &joins, &mut found)
                         && found
                             .iter()
                             .all(|&(p, r)| Atom::of(&f.body[p], r).holds(&fixed, &[]))
@@ -4795,48 +4719,9 @@ pub fn static_counts(f: &mut Func, arity: &Arity, static_params: &[bool]) -> boo
     true
 }
 
-/// The instruction and its result index that produced the value `depth`
-/// places below the stack top before `at`, within one straight-line run.
+/// How far back a value's producer may stand from its taker
+/// ([`operands::Producers::producer`]).
 const PRODUCER_REACH: usize = 128;
-
-fn producer(
-    body: &[Ins],
-    at: usize,
-    depth: usize,
-    arity: &Arity,
-    symbols: &Symbols,
-) -> Option<(usize, usize)> {
-    producer_with(body, at, depth, arity, symbols, |_, _| false)
-}
-
-/// One backward walk shared by straight-line queries and scalar joins.
-/// A join callback stops the walk after recording the arms to visit.
-fn producer_with(
-    body: &[Ins],
-    at: usize,
-    depth: usize,
-    arity: &Arity,
-    symbols: &Symbols,
-    mut join: impl FnMut(usize, usize) -> bool,
-) -> Option<(usize, usize)> {
-    let mut above = depth;
-    for j in (at.saturating_sub(PRODUCER_REACH)..at).rev() {
-        if join(j, above) {
-            return None;
-        }
-        let (pops, pushes) = facts::stack(&body[j], arity, symbols)?;
-        if above >= pushes {
-            above = above - pushes + pops;
-        } else if matches!(body[j], Ins::Op(I::LocalTee(_))) {
-            // ruled out: a nonzero depth here; LocalTee pushes one and
-            // this branch requires above < pushes.
-            above = 0;
-        } else {
-            return Some((j, pushes - 1 - above));
-        }
-    }
-    None
-}
 
 // A scalar if with an else and no branch/return into or out of its arms
 // yields one of those arms' values. Loops and arbitrary block exits remain
@@ -4884,30 +4769,23 @@ pub(crate) fn constant_joins(body: &[Ins]) -> Vec<Option<usize>> {
 /// over the facts walks each value once, as SCCP builds its def-use
 /// graph once and iterates only the lattice.
 fn sources(
-    f: &Func,
+    ops: &operands::Producers,
     (at, depth): (usize, usize),
-    arity: &Arity,
     joins: &[Option<usize>],
     out: &mut Vec<(usize, usize)>,
 ) -> bool {
     let start = out.len();
     let mut work = vec![(at, depth)];
     while let Some((at, depth)) = work.pop() {
-        let mut joined = false;
-        let found = producer_with(&f.body, at, depth, arity, &f.symbols, |p, above| {
-            if above == 0
-                && let Some(Some(otherwise)) = joins.get(p)
-            {
-                work.extend([(*otherwise, 0), (p, 0)]);
-                joined = true;
+        match ops.producer(at, depth, PRODUCER_REACH) {
+            Some(operands::Source::At(p, r)) => out.push((p, r)),
+            Some(operands::Source::Join(e)) if let Some(Some(otherwise)) = joins.get(e) => {
+                work.extend([(*otherwise, 0), (e, 0)]);
             }
-            joined
-        });
-        if let Some(found) = found {
-            out.push(found);
-        } else if !joined {
-            out.truncate(start);
-            return false;
+            _ => {
+                out.truncate(start);
+                return false;
+            }
         }
     }
     true
@@ -4922,14 +4800,14 @@ pub(crate) struct Writes {
 }
 
 impl Writes {
-    fn new(f: &Func, arity: &Arity, joins: &[Option<usize>]) -> Self {
+    fn new(f: &Func, ops: &operands::Producers, joins: &[Option<usize>]) -> Self {
         let mut me = Self::default();
         let mut found = Vec::new();
         for (k, ins) in f.body.iter().enumerate() {
             if let Ins::Op(I::LocalSet(l) | I::LocalTee(l)) = ins {
                 found.clear();
                 let start = me.sources.len();
-                let known = sources(f, (k, 0), arity, joins, &mut found);
+                let known = sources(ops, (k, 0), joins, &mut found);
                 (me.sources).extend(found.iter().map(|&(p, r)| Atom::of(&f.body[p], r)));
                 me.writes
                     .push((*l as usize, known.then_some(start..me.sources.len())));

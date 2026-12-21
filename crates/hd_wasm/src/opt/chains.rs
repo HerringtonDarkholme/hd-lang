@@ -27,13 +27,13 @@
 //! feeding it, and then the inner one feeds it too, in the next round. A
 //! site inside another's waits a round.
 //!
-//! Cost: one pass to name targets, one test per site (the block form walks
-//! back over `T`, at most `OPERAND_REACH` instructions), a sort of the
+//! Cost: one pass to name targets, one test per site (the block form
+//! looks up where `T` starts, [`super::operands`]), a sort of the
 //! sites taken, one rebuild and one pass to name depths: linear in the
 //! body per round. Rewriting one site per pass over the body was
 //! quadratic in a body's branch-feeding values.
 
-use super::{Arity, Func, I, Ins, Remap, operand_start, short_circuit};
+use super::{Arity, Func, I, Ins, OPERAND_REACH, Remap, operands, short_circuit};
 use hd_base::SliceSort as _;
 use wasm_encoder::{BlockType, ValType};
 
@@ -118,7 +118,7 @@ fn plan(
     (s, e, n, targeted): (usize, Option<usize>, usize, bool),
     at_start: &[u32],
     sites: &[(usize, Option<usize>, usize, bool)],
-    arity: &Arity,
+    ops: &operands::Lazy,
 ) -> Option<Plan> {
     let b = &f.body;
     let (Ins::Op(I::If(BlockType::Result(ValType::I32))), Some(e)) = (b[s], e) else {
@@ -163,7 +163,7 @@ fn plan(
             if empty(outer) {
                 Form::Nested { c, cn, inner, k }
             } else {
-                let j = operand_start(b, s, arity, &f.symbols)?;
+                let j = ops.start(s, OPERAND_REACH)?;
                 Form::Block {
                     j,
                     c,
@@ -322,11 +322,12 @@ pub(super) fn run(f: &mut Func, group: &super::Ifs, arity: &Arity) -> bool {
     for (k, &(s, ..)) in sites.iter().enumerate() {
         at_start[s] = word(k);
     }
+    let ops = operands::Lazy::new(&f.body, arity, &f.symbols);
     let mut plans: Vec<Plan> = sites
         .iter()
         .filter_map(|&site| {
             crate::work::control(1);
-            plan(f, names, site, &at_start, sites, arity)
+            plan(f, names, site, &at_start, sites, &ops)
         })
         .collect();
     if plans.is_empty() {

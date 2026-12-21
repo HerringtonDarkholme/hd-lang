@@ -40,12 +40,12 @@
 //! has the shape, one pass to name targets, one for the locals' writes and
 //! one for the openers' ends. Each arm walks its own top level, skipping a
 //! nested block in one step, so an instruction is walked for one site
-//! only; the condition's start walks back at most `OPERAND_REACH`
-//! instructions. One rebuild and one pass to name depths: linear in the
+//! only; the condition's start is one lookup in the body's operand runs
+//! ([`super::operands`]). One rebuild and one pass to name depths: linear in the
 //! body per round. A site inside another's waits a round, as in rule 19.
 
 use super::chains::{NONE, Out, takes_values, word};
-use super::{Arity, Func, I, Ins, counts, operand_start};
+use super::{Arity, Func, I, Ins, OPERAND_REACH, counts, operands};
 use crate::module::Symbols;
 use hd_base::SliceSort as _;
 use wasm_encoder::{BlockType, ValType};
@@ -275,6 +275,7 @@ pub fn run(f: &mut Func, group: &super::Ifs, arity: &Arity) -> bool {
     }
     let names = &group.names;
     let (_, writes) = counts(f);
+    let ops = operands::Lazy::new(&f.body, arity, &f.symbols);
     let ends = &names.end;
     let mut plans: Vec<Plan> = candidates
         .into_iter()
@@ -318,7 +319,7 @@ pub fn run(f: &mut Func, group: &super::Ifs, arity: &Arity) -> bool {
             let (then, otherwise) = (pick(then)?, pick(otherwise)?);
             // The producer moves into the openers: its condition with it.
             let j = if tail.get > tail.openers {
-                operand_start(b, s, arity, &f.symbols)?
+                ops.start(s, OPERAND_REACH)?
             } else {
                 s
             };
