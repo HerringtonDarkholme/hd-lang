@@ -828,8 +828,10 @@ pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
 
 .site-nav { align-items: center; }
 .site-nav .site-brand { display: flex; align-items: center; gap: 8px; }
+/* A site's own brand stands for the package's; the repository icon stays
+   on the right (owner, 2026-12-21). */
 @media (width > 1100px) {
-  header:has(.site-nav) .brand, header:has(.site-nav) [aria-label="GitHub"] { display: none; }
+  header:has(.site-nav) .brand { display: none; }
 }
 
 /* Motion (owner, 2026-12-20): every disclosure opens and closes by
