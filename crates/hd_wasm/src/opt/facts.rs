@@ -4,10 +4,10 @@
 //! threads, or moves control. Each question a rule asks of an
 //! instruction is a query on these facts, as Binaryen's
 //! `EffectAnalyzer` and Cranelift's opcode flags answer theirs from one
-//! table; [`ACCESSES_IN_BOUNDS`] is the one policy that is no fact of
-//! Wasm.
-use super::{I, Ins};
-use crate::module::GlobalId;
+//! table; [`ACCESSES_IN_BOUNDS`] and [`VECTORS_OPAQUE`] are the
+//! policies that are no fact of Wasm.
+use super::{Arity, I, Ins};
+use crate::module::{Count, GlobalId, Sym, Symbols};
 use crate::op::simd;
 
 /// Emitted code loads and stores only at a place it holds or an index it
@@ -15,12 +15,19 @@ use crate::op::simd;
 /// goes out of bounds, so none traps here (rule 15).
 pub const ACCESSES_IN_BOUNDS: bool = true;
 
+/// The straight-line rules read no stack effect of a SIMD128
+/// instruction ([`stack`]), and so leave vector code and the scalar
+/// code of its function as emission wrote them: their rewrites of it
+/// made `kostya-base64` 10% slower on Wasmtime (#3302). The verifier
+/// reads the whole table.
+pub const VECTORS_OPAQUE: bool = true;
+
 /// One instruction's facts ([`facts`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Facts {
     flags: u16,
     /// What it pops and pushes when it falls through; `None` for a call,
-    /// whose callee says, and for control.
+    /// whose callee says ([`stack`]), and for control.
     stack: Option<(u8, u8)>,
     control: Control,
     /// The local or global it reads or writes; `None` for a call's any
@@ -70,6 +77,8 @@ const CALLS: u16 = 1 << 10;
 const SYNC: u16 = 1 << 11;
 /// Pushes an `i32` that is 0 or 1.
 const BOOL: u16 = 1 << 12;
+/// A SIMD128 instruction ([`VECTORS_OPAQUE`]).
+const VECTOR: u16 = 1 << 13;
 
 /// Everything a call may do outside its frame.
 const OUTSIDE: u16 = READS_GLOBAL
@@ -141,6 +150,13 @@ impl Facts {
         }
     }
 
+    /// Whether it pushes one value and does nothing else, from no operand
+    /// and from no memory: only a write of its local or global, which
+    /// [`clobbers`] names, changes what it pushes.
+    pub fn pure_push(self) -> bool {
+        self.pure() == Some(0) && !self.has(READS_MEMORY | READS_SIZE) && !self.opaque()
+    }
+
     /// Whether it has no effect outside its frame: it writes no global
     /// and no memory, calls nothing, cannot trap and does not loop.
     pub fn frame_only(self) -> bool {
@@ -164,14 +180,35 @@ impl Facts {
         self.has(WRITES_MEMORY)
     }
 
+    /// Whether it loads one value from one address and does nothing else.
+    pub fn loads(self) -> bool {
+        self.stack == Some((1, 1))
+            && self.has(READS_MEMORY)
+            && !self.has(WRITES_MEMORY | SYNC)
+            && !self.opaque()
+    }
+
+    /// Whether the straight-line rules leave it as written
+    /// ([`VECTORS_OPAQUE`]).
+    const fn opaque(self) -> bool {
+        self.has(VECTOR) && VECTORS_OPAQUE
+    }
+
     /// Whether it pushes an `i32` that is 0 or 1: a comparison or a zero
     /// check.
     pub const fn pushes_bool(self) -> bool {
         self.has(BOOL)
     }
+
+    /// Whether, in a panic guard's arm, it touches no local and moves no
+    /// control but to trap: the code around the guard sees nothing of it.
+    pub fn in_guard(self) -> bool {
+        matches!(self.control, Control::Next | Control::Unreachable)
+            && !self.has(READS_LOCAL | WRITES_LOCAL)
+    }
 }
 
-/// Whether `i` may change what `p`, a push of no operand and no memory, pushes: a write
+/// Whether `i` may change what `p`, a [`Facts::pure_push`], pushes: a write
 /// of its local or global, or a call when it reads a global.
 #[must_use]
 pub fn clobbers(p: Facts, i: Facts) -> bool {
@@ -216,9 +253,46 @@ pub fn facts(ins: &Ins) -> Facts {
     }
 }
 
+/// What straight-line instruction `ins` pops and pushes, a call's by its
+/// callee; `None` for control, for a callee of no known arity, and for
+/// a SIMD128 instruction ([`VECTORS_OPAQUE`]).
+#[must_use]
+pub fn stack(ins: &Ins, arity: &Arity, symbols: &Symbols) -> Option<(usize, usize)> {
+    match ins {
+        Ins::Call(id, _) | Ins::Count(Count { to: id, .. }, _) => match &*symbols.get(*id) {
+            Sym::Import(im) => Some((im.params.len(), im.results.len())),
+            _ => *arity.get(id.idx())?,
+        },
+        Ins::CallIndirect(id, _) => {
+            let signature = symbols.signature(*id);
+            Some((signature.0.len() + 1, signature.1.len()))
+        }
+        _ => {
+            let f = facts(ins);
+            if f.opaque() { None } else { f.pops_pushes() }
+        }
+    }
+}
+
 /// What plain instruction `op` does.
 #[must_use]
 pub const fn op_facts(op: I) -> Facts {
+    let f = scalar_facts(op);
+    if matches!(
+        op,
+        I::Simd(..) | I::SimdMem(..) | I::V128Const(..) | I::I8x16Shuffle(..)
+    ) {
+        Facts {
+            flags: f.flags | VECTOR,
+            ..f
+        }
+    } else {
+        f
+    }
+}
+
+/// [`op_facts`] but for [`VECTOR`].
+const fn scalar_facts(op: I) -> Facts {
     use Control as C;
     match op {
         I::Block(_) => Facts::control(C::Block, 0),

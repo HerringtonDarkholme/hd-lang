@@ -235,7 +235,6 @@
     local.get $a.1
     local.get $b.1
     i32.add
-    local.set $c
     i32.const 0
     local.get $b.0
     i32.ge_u
@@ -250,13 +249,10 @@
     end
     local.get $d.1
     i32.load $heap offset=4
-    local.set $a.0
     local.get $d.1
     local.get $d.0
     local.get $b.0
     call $rt:release_spilled
-    local.get $c
-    local.get $a.0
     i32.add
   )
   (func $nested (param $c i32) (param $d i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $e.0 i32) (param $e.1 i32) (result i32)

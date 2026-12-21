@@ -1316,12 +1316,10 @@
     else
       call $skipped_test
     end
-    i32.const 7
-    local.set $t1
     local.get $t0
     i32.const 8
     i32.add
-    local.get $t1
+    i32.const 7
     local.get $seen
     call $"total_of[sum_bumped#closure1]"
     local.set $t3

@@ -249,7 +249,6 @@
       local.get $s.0
       call $retain
     end
-    i32.const 5
     global.get $forbid
     i32.const 1
     i32.add
@@ -272,6 +271,7 @@
     i32.const -1
     i32.add
     global.set $forbid
+    i32.const 5
     local.get $log
     local.get $s.0
     local.get $s.1

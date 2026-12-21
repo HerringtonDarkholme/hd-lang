@@ -48,74 +48,59 @@
     i32.store $heap offset=4
     local.get $s
     call $"impl['s] Scope['s].spawn[bool]"
-    local.set $env
+    local.tee $env
+    local.tee $s
+    i32.const 16
+    i32.add
+    i32.atomic.load $heap
+    local.set $ctx
     block
-      block
-        local.get $env
+      loop
+        local.get $ctx
+        i32.const 1
+        i32.and
+        br_if 1
+        local.get $s
+        i32.const 16
+        i32.add
+        local.get $ctx
+        i64.const -1
+        memory.atomic.wait32 $heap
+        drop
+        local.get $s
         i32.const 16
         i32.add
         i32.atomic.load $heap
-        local.set $s
-        block
-          loop
-            local.get $s
-            i32.const 1
-            i32.and
-            br_if 1
-            local.get $env
-            i32.const 16
-            i32.add
-            local.get $s
-            i64.const -1
-            memory.atomic.wait32 $heap
-            drop
-            local.get $env
-            i32.const 16
-            i32.add
-            i32.atomic.load $heap
-            local.set $s
-            br 0
-          end
-        end
-        local.get $s
-        i32.const 2
-        i32.and
-        i32.eqz
-        local.set $s
+        local.set $ctx
         br 0
       end
-      local.get $s
-      i32.eqz
-      if
-        i32.const 387 ;; &"thread-stopped"
-        i32.const 14
-        i32.const 483 ;; &"a thread stopped before its closure returned"
-        i32.const 44
-        i32.const 2
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      block
-        local.get $env
-        i32.const 32
-        i32.add
-        i32.const 0
-        i32.atomic.rmw.xchg
-        call $adopt
-        drop
-        local.get $env
-        i32.const 3
-        i32.store $heap offset=28
-        local.get $env
-        i32.load8_u $heap offset=48
-        local.set $s
-        br 0
-      end
-      br 0
+    end
+    local.get $ctx
+    i32.const 2
+    i32.and
+    if
+      i32.const 387 ;; &"thread-stopped"
+      i32.const 14
+      i32.const 483 ;; &"a thread stopped before its closure returned"
+      i32.const 44
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
     end
     local.get $env
+    i32.const 32
+    i32.add
+    i32.const 0
+    i32.atomic.rmw.xchg
+    call $adopt
+    drop
+    local.get $env
+    i32.const 3
+    i32.store $heap offset=28
+    local.get $env
+    i32.load8_u $heap offset=48
+    local.get $env
     call $rt:release_spilled
-    local.get $s
   )
   (func $rt:free_class_loaded (param $t2 i32) (param $t1 i32) (param $t0 i32)
     ;; (no span)

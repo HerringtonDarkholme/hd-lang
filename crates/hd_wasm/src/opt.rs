@@ -3104,7 +3104,7 @@ pub fn live_once(
         } else {
             matching_push(body, k)
         } && last
-            && pure_push(&body[p])
+            && facts::facts(&body[p]).pure_push()
             && !gone[p]
             && moved[p] == NONE
             && open.last().is_none_or(|&(s, _)| s <= p)
@@ -3278,7 +3278,10 @@ fn matching_push(b: &[Ins], k: usize) -> Option<usize> {
         i -= 1;
     }
     let p = i.checked_sub(1 + (k - i))?;
-    b[p..i].iter().all(pure_push).then_some(p)
+    b[p..i]
+        .iter()
+        .all(|i| facts::facts(i).pure_push())
+        .then_some(p)
 }
 
 /// Whether the read at `j` is in the same straight-line run as the write
@@ -3301,7 +3304,7 @@ fn single_use(b: &[Ins], k: usize, j: usize, arity: &Arity, symbols: &Symbols) -
                 (1, 0)
             }
             _ if facts::facts(i).ends_run() => return None,
-            _ => effect(i, arity, symbols)?,
+            _ => facts::stack(i, arity, symbols)?,
         };
         low |= pops > depth;
         depth = depth.saturating_sub(pops) + pushes;
@@ -3310,33 +3313,19 @@ fn single_use(b: &[Ins], k: usize, j: usize, arity: &Arity, symbols: &Symbols) -
     (at == j).then_some(depth == 0 && !low)
 }
 
-/// The `end` of the `if` at `at` when its one arm calls with constant
-/// arguments and ends in `unreachable`, as a bounds or overflow check's
-/// panic does: no local, branch or stack value of the code around it.
+/// The `end` of the `if` at `at` when its one arm touches no local,
+/// branches nowhere and ends in `unreachable`, as a bounds or overflow
+/// check's panic does, directly or through the table: no local, branch
+/// or stack value of the code around it ([`facts::Facts::in_guard`]).
 fn guard_end(b: &[Ins], at: usize) -> Option<usize> {
     for (j, i) in b.iter().enumerate().skip(at + 1) {
         match i {
             Ins::Op(I::End) => return matches!(b[j - 1], Ins::Op(I::Unreachable)).then_some(j),
-            Ins::Op(I::Unreachable | I::I32Const(_) | I::I64Const(_))
-            | Ins::Static(_)
-            | Ins::Static64(_)
-            | Ins::Call(_, _)
-            | Ins::Count(..) => {}
+            _ if facts::facts(i).in_guard() => {}
             _ => return None,
         }
     }
     None
-}
-
-/// An instruction that pushes one value and has no other effect.
-fn pure_push(i: &Ins) -> bool {
-    matches!(
-        i,
-        Ins::Op(I::LocalGet(_) | I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_))
-            | Ins::GlobalGet(_)
-            | Ins::Static(_)
-            | Ins::Static64(_)
-    )
 }
 
 /// Rule 4: moves each copy into a local read once to its read.
@@ -3676,7 +3665,7 @@ pub fn fold(f: &mut Func) -> bool {
                 changed = true;
             }
             (Some(Ins::Op(I::I32Const(c))), Some(Ins::Op(I::I32Add)), Some(Ins::Op(load)), _)
-                if *c >= 0 && is_load(load) =>
+                if *c >= 0 && facts::op_facts(*load).loads() =>
             {
                 // cost: one checked offset calculation per candidate in the
                 // existing window walk; a failed rewrite advances unchanged.
@@ -3948,7 +3937,7 @@ fn schedule_locals(f: &mut Func, np: u32, arity: &Arity, visit: &mut impl FnMut(
         } else if f.body[i].is_call() {
             call = Some(i);
         }
-        stack.advance(i, effect(&f.body[i], arity, &f.symbols), visit);
+        stack.advance(i, facts::stack(&f.body[i], arity, &f.symbols), visit);
         i += 1;
     }
     let Some(order) = order else {
@@ -3972,7 +3961,7 @@ fn schedule_stores(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> boo
     let mut order = None;
     for i in 0..f.body.len() {
         visit();
-        let Some((pops, pushes)) = effect(&f.body[i], arity, &f.symbols) else {
+        let Some((pops, pushes)) = facts::stack(&f.body[i], arity, &f.symbols) else {
             depth = 0;
             active.clear();
             continue;
@@ -4021,7 +4010,11 @@ fn schedule_stores(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> boo
         } else if let Ins::Op(mut op) = f.body[i]
             && with_offset(&op, 0).is_some()
         {
-            let mut address = if is_load(&op) { top } else { address };
+            let mut address = if facts::op_facts(op).loads() {
+                top
+            } else {
+                address
+            };
             while let Some(id) = address {
                 visit();
                 let StoreOffset { at, addend, parent } = offsets[id];
@@ -4051,169 +4044,6 @@ fn schedule_stores(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> boo
     };
     order.finish(f, visit);
     true
-}
-
-/// What straight-line instruction `i` pops and pushes; `None` for control
-/// and for anything this table does not know.
-fn effect(i: &Ins, arity: &Arity, symbols: &Symbols) -> Option<(usize, usize)> {
-    Some(match i {
-        Ins::GlobalGet(_) | Ins::TableSlot(_) | Ins::Glue(_) | Ins::VTable(_) => (0, 1),
-        Ins::Descriptor(..) | Ins::Static(_) | Ins::Static64(_) => (0, 1),
-        Ins::GlobalSet(_) => (1, 0),
-        Ins::Call(id, _) | Ins::Count(crate::module::Count { to: id, .. }, _) => {
-            match &*symbols.get(*id) {
-                Sym::Import(im) => (im.params.len(), im.results.len()),
-                _ => (*arity.get(id.idx())?)?,
-            }
-        }
-        Ins::CallIndirect(id, _) => {
-            let signature = symbols.signature(*id);
-            (signature.0.len() + 1, signature.1.len())
-        }
-        Ins::Op(op) => op_effect(op)?,
-        _ => return None,
-    })
-}
-
-/// What plain instruction `op` pops and pushes; `None` for control and
-/// for anything this table does not know.
-pub(crate) fn op_effect(op: &I) -> Option<(usize, usize)> {
-    Some(match op {
-        I::LocalGet(_) | I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_) => {
-            (0, 1)
-        }
-        I::LocalTee(_) => (1, 1),
-        I::LocalSet(_) | I::Drop => (1, 0),
-        I::Select => (3, 1),
-        I::I32Eqz
-        | I::I64Eqz
-        | I::I32WrapI64
-        | I::I64ExtendI32S
-        | I::I64ExtendI32U
-        | I::I32Clz
-        | I::I64Clz
-        | I::I32Ctz
-        | I::I64Ctz
-        | I::I32Popcnt
-        | I::I64Popcnt
-        | I::I32Extend8S
-        | I::I32Extend16S
-        | I::I32ReinterpretF32
-        | I::I64ReinterpretF64
-        | I::F32ReinterpretI32
-        | I::F64ReinterpretI64
-        | I::I32TruncSatF32S
-        | I::I32TruncSatF32U
-        | I::I32TruncSatF64S
-        | I::I32TruncSatF64U
-        | I::I64TruncSatF32S
-        | I::I64TruncSatF32U
-        | I::I64TruncSatF64S
-        | I::I64TruncSatF64U
-        | I::F32ConvertI32S
-        | I::F32ConvertI32U
-        | I::F32ConvertI64S
-        | I::F32ConvertI64U
-        | I::F64ConvertI32S
-        | I::F64ConvertI32U
-        | I::F64ConvertI64S
-        | I::F64ConvertI64U
-        | I::F32DemoteF64
-        | I::F64PromoteF32
-        | I::F32Neg
-        | I::F64Neg
-        | I::F32Abs
-        | I::F64Abs
-        | I::F32Trunc
-        | I::F64Trunc
-        | I::F32Floor
-        | I::F64Floor
-        | I::F32Ceil
-        | I::F64Ceil
-        | I::F32Nearest
-        | I::F64Nearest
-        | I::F32Sqrt
-        | I::F64Sqrt
-        | I::MemoryGrow(_) => (1, 1),
-        I::I64MulWideU => (2, 2),
-        I::MemorySize(_) => (0, 1),
-        I::MemoryCopy { .. } | I::MemoryFill(_) => (3, 0),
-        I::I32Add
-        | I::I32Sub
-        | I::I32Mul
-        | I::I32And
-        | I::I32Or
-        | I::I32Xor
-        | I::I32Shl
-        | I::I32ShrU
-        | I::I32ShrS
-        | I::I32Rotl
-        | I::I32Rotr
-        | I::I32Eq
-        | I::I32Ne
-        | I::I32LtU
-        | I::I32LtS
-        | I::I32GtU
-        | I::I32GtS
-        | I::I32LeU
-        | I::I32LeS
-        | I::I32GeU
-        | I::I32GeS
-        | I::I64Add
-        | I::I64Sub
-        | I::I64Mul
-        | I::I64And
-        | I::I64Or
-        | I::I64Xor
-        | I::I64Shl
-        | I::I64ShrU
-        | I::I64ShrS
-        | I::I64Rotl
-        | I::I64Rotr
-        | I::I64Eq
-        | I::I64Ne
-        | I::I64LtU
-        | I::I64LtS
-        | I::I64GtU
-        | I::I64GtS
-        | I::I64LeU
-        | I::I64LeS
-        | I::I64GeU
-        | I::I64GeS
-        | I::I32DivS
-        | I::I32DivU
-        | I::I32RemS
-        | I::I32RemU
-        | I::I64DivS
-        | I::I64DivU
-        | I::I64RemS
-        | I::I64RemU
-        | I::F32Add
-        | I::F32Sub
-        | I::F32Mul
-        | I::F32Div
-        | I::F32Copysign
-        | I::F32Eq
-        | I::F32Ne
-        | I::F32Lt
-        | I::F32Gt
-        | I::F32Le
-        | I::F32Ge
-        | I::F64Add
-        | I::F64Sub
-        | I::F64Mul
-        | I::F64Div
-        | I::F64Copysign
-        | I::F64Eq
-        | I::F64Ne
-        | I::F64Lt
-        | I::F64Gt
-        | I::F64Le
-        | I::F64Ge => (2, 1),
-        other if is_load(other) => (1, 1),
-        other if with_offset(other, 0).is_some() => (2, 0),
-        _ => return None,
-    })
 }
 
 /// Rule 17: each `br` to the function's exit block, after the sets of the
@@ -4291,21 +4121,6 @@ pub fn exits(f: &mut Func) -> bool {
         }
     });
     true
-}
-
-/// Whether memory instruction `i` loads.
-fn is_load(i: &I) -> bool {
-    matches!(
-        i,
-        I::I32Load(_)
-            | I::I64Load(_)
-            | I::F32Load(_)
-            | I::F64Load(_)
-            | I::I32Load8S(_)
-            | I::I32Load8U(_)
-            | I::I32Load16S(_)
-            | I::I32Load16U(_)
-    )
 }
 
 /// Load or store `i` with `by` more on its offset; `None` for any other
@@ -4510,7 +4325,7 @@ fn no_op_controls(
                 }
                 Ins::DrainGlue(_) => {}
                 other => {
-                    let (pops, pushes) = effect(other, arity, &f.symbols)?;
+                    let (pops, pushes) = facts::stack(other, arity, &f.symbols)?;
                     pop(&mut height, top, pops);
                     height += pushes;
                 }
@@ -4833,7 +4648,7 @@ fn operand_start(b: &[Ins], at: usize, arity: &Arity, symbols: &Symbols) -> Opti
                     }
                 }
             }
-            i => effect(i, arity, symbols)?,
+            i => facts::stack(i, arity, symbols)?,
         };
         if pushes > need {
             return None;
@@ -5009,7 +4824,7 @@ fn producer_with(
         if join(j, above) {
             return None;
         }
-        let (pops, pushes) = effect(&body[j], arity, symbols)?;
+        let (pops, pushes) = facts::stack(&body[j], arity, symbols)?;
         if above >= pushes {
             above = above - pushes + pops;
         } else if matches!(body[j], Ins::Op(I::LocalTee(_))) {

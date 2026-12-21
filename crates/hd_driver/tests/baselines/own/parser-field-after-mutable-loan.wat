@@ -260,6 +260,9 @@
     local.get $size
     i32.le_u
     if
+      local.get $t0
+      i32.const 8
+      i32.add
       i32.const 1
       i32.const -1
       local.get $size
@@ -274,9 +277,6 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $t0
-      i32.const 8
-      i32.add
       local.get $size
       i32.const 1
       i32.add

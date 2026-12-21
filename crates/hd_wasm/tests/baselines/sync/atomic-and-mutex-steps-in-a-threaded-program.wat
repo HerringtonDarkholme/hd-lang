@@ -15,31 +15,13 @@
   (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main#2 (param $env i32) (param $ctx i32) (result i64) (local $t0 i64) (local $bits i64)
+  (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     call $bump
-    local.set $t0
-    block
-      block
-        block
-          i32.const 16 ;; &FLAG
-          i32.atomic.load $heap
-          i64.extend_i32_u
-          local.set $bits
-          br 0
-        end
-        block
-          local.get $bits
-          i32.wrap_i64
-          local.set $env
-          br 0
-        end
-        br 0
-      end
-      br 0
-    end
-    local.get $t0
-    local.get $env
+    i32.const 16 ;; &FLAG
+    i32.atomic.load $heap
+    i64.extend_i32_u
+    i32.wrap_i64
     i64.extend_i32_u
     i64.add
     i64.const 2
@@ -122,7 +104,7 @@
     i64.const 0
     i64.store $heap
   )
-  (func $add (param $n i64) (result i64) (local $t0 i32)
+  (func $add (param $n i64) (result i64) (local $t0 i32) (local $at i32)
     ;; 29 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     global.get $stack
     global.get $stack_limit
@@ -147,46 +129,41 @@
     local.get $t0
     local.get $n
     i64.store $heap offset=16
-    block
+    i32.const 32
+    local.tee $at
+    i32.const 0
+    i32.const 1
+    i32.atomic.rmw.cmpxchg
+    if
       i32.const 32
-      i32.const 0
-      i32.const 1
-      i32.atomic.rmw.cmpxchg
-      if
-        i32.const 32
-        i32.const 8
-        call_indirect $table0 (param i32)
-      end
-      global.get $held_locks
-      i32.const 1
-      i32.add
-      global.set $held_locks
-      local.get $t0
       i32.const 8
-      i32.add
-      i32.const 24 ;; &TOTAL
-      i32.const 0
-      call $add#1
-      local.set $n
-      block
-        global.get $held_locks
-        i32.const -1
-        i32.add
-        global.set $held_locks
-        i32.const 32
-        i32.const 0
-        i32.atomic.rmw.xchg
-        i32.const 2
-        i32.eq
-        if
-          i32.const 32
-          i32.const 1
-          memory.atomic.notify $heap
-          drop
-        end
-        br 0
-      end
-      br 0
+      call_indirect $table0 (param i32)
+    end
+    global.get $held_locks
+    i32.const 1
+    i32.add
+    global.set $held_locks
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 24 ;; &TOTAL
+    i32.const 0
+    call $add#1
+    local.set $n
+    local.get $at
+    global.get $held_locks
+    i32.const -1
+    i32.add
+    global.set $held_locks
+    i32.const 0
+    i32.atomic.rmw.xchg
+    i32.const 2
+    i32.eq
+    if
+      i32.const 32
+      i32.const 1
+      memory.atomic.notify $heap
+      drop
     end
     local.get $t0
     i32.load $heap
@@ -218,114 +195,69 @@
     local.get $t
     i64.load $heap
   )
-  (func $bump (result i64) (local $value i64) (local $t0 i32)
+  (func $bump (result i64)
     ;; 23 |     HITS.fetch_add(1, .Relaxed)
+    i32.const 40 ;; &HITS
     i64.const 1
-    local.set $value
-    block
-      block
-        block
-          br 0
-        end
-        block
-          i32.const 1
-          local.set $t0
-          br 0
-        end
-        local.get $t0
-        if (result i64)
-          i32.const 40 ;; &HITS
-          local.get $value
-          i64.atomic.rmw.add
-        else
-          i32.const 40 ;; &HITS
-          i32.const 1
-          i32.atomic.rmw.add
-          i64.extend_i32_u
-        end
-        local.set $value
-        block
-          br 0
-        end
-        br 0
-      end
-      local.get $value
-      return
-    end
-    i64.const 0
+    i64.atomic.rmw.add
   )
-  (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64) (local $t0 i64)
+  (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
     i32.const 720 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
-    local.set $env
+    local.tee $env
+    local.tee $s
+    i32.const 16
+    i32.add
+    i32.atomic.load $heap
+    local.set $ctx
     block
-      block
-        local.get $env
+      loop
+        local.get $ctx
+        i32.const 1
+        i32.and
+        br_if 1
+        local.get $s
+        i32.const 16
+        i32.add
+        local.get $ctx
+        i64.const -1
+        memory.atomic.wait32 $heap
+        drop
+        local.get $s
         i32.const 16
         i32.add
         i32.atomic.load $heap
-        local.set $s
-        block
-          loop
-            local.get $s
-            i32.const 1
-            i32.and
-            br_if 1
-            local.get $env
-            i32.const 16
-            i32.add
-            local.get $s
-            i64.const -1
-            memory.atomic.wait32 $heap
-            drop
-            local.get $env
-            i32.const 16
-            i32.add
-            i32.atomic.load $heap
-            local.set $s
-            br 0
-          end
-        end
-        local.get $s
-        i32.const 2
-        i32.and
-        i32.eqz
-        local.set $s
+        local.set $ctx
         br 0
       end
-      local.get $s
-      i32.eqz
-      if
-        i32.const 145 ;; &"thread-stopped"
-        i32.const 14
-        i32.const 728 ;; &"a thread stopped before its closure returned"
-        i32.const 44
-        i32.const 5
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      block
-        local.get $env
-        i32.const 32
-        i32.add
-        i32.const 0
-        i32.atomic.rmw.xchg
-        call $adopt
-        drop
-        local.get $env
-        i32.const 3
-        i32.store $heap offset=28
-        local.get $env
-        i64.load $heap offset=48
-        local.set $t0
-        br 0
-      end
-      br 0
+    end
+    local.get $ctx
+    i32.const 2
+    i32.and
+    if
+      i32.const 145 ;; &"thread-stopped"
+      i32.const 14
+      i32.const 728 ;; &"a thread stopped before its closure returned"
+      i32.const 44
+      i32.const 5
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
     end
     local.get $env
+    i32.const 32
+    i32.add
+    i32.const 0
+    i32.atomic.rmw.xchg
+    call $adopt
+    drop
+    local.get $env
+    i32.const 3
+    i32.store $heap offset=28
+    local.get $env
+    i64.load $heap offset=48
+    local.get $env
     call $rt:release_spilled
-    local.get $t0
   )
 )

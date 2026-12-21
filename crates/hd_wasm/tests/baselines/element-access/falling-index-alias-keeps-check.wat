@@ -5,6 +5,7 @@
   (func $total (param $items i32) (param $other i32) (param $start i32) (result i32) (local $t0 i32) (local $sum i32) (local $size i32) (local $key i32)
     ;; ...
     ;; 10 |     while j > 0:
+    local.set $items
     block
       loop
         local.get $start

@@ -49,7 +49,7 @@
 //! (a counting sort lists each local's sets); one compaction.
 //! O(instructions + locals).
 
-use super::{Arity, effect};
+use super::Arity;
 use crate::module::{Func, Ins};
 use crate::op::Op as I;
 use crate::origins::Remap;
@@ -91,8 +91,13 @@ pub fn run(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool {
     // ruled out: a function body's length and local count fit u32 (Wasm
     // code section limits), so neither conversion saturates.
     let index = |k: usize| u32::try_from(k).unwrap_or(KEPT);
+    // Past the panic guard being skipped.
+    let mut resume = 0;
     for k in 0..n {
         visit();
+        if k < resume {
+            continue;
+        }
         let ins = &f.body[k];
         if matches!(ins, Ins::Op(I::Drop)) {
             if let Some(p) = stack.pop().filter(|&p| p != KEPT) {
@@ -114,7 +119,16 @@ pub fn run(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool {
         {
             *r += 1;
         }
-        let Some((pops, pushes)) = effect(ins, arity, &f.symbols) else {
+        // A panic guard's arm touches no local and leaves the run's stack
+        // as it found it: the run goes on past it, its test taken.
+        if let Ins::Op(I::If(wasm_encoder::BlockType::Empty)) = ins
+            && let Some(end) = super::guard_end(&f.body, k)
+        {
+            stack.pop();
+            resume = end + 1;
+            continue;
+        }
+        let Some((pops, pushes)) = super::facts::stack(ins, arity, &f.symbols) else {
             // Control: a new run, whose stack this pass does not know.
             stack.clear();
             continue;

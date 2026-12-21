@@ -497,7 +497,6 @@
     local.get $t0
     i32.load $heap offset=32
     i32.load8_u $heap
-    local.set $n
     i32.const 0
     local.get $t0
     i32.load $heap offset=104
@@ -511,7 +510,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $n
     local.get $t0
     i32.load $heap offset=96
     i32.load8_u $heap

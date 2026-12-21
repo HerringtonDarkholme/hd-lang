@@ -111,7 +111,6 @@
     ;; 64 |             sum += 1
         i32.add
     ;; 65 |         sum += xs[(head + i) & (xs.len() - 1)]
-        local.set $sum
         local.get $head
         local.get $value
         i32.add
@@ -119,7 +118,7 @@
         i32.const 1
         i32.sub
         i32.and
-        local.tee $value
+        local.tee $sum
         local.get $t1
         i32.ge_u
         if
@@ -131,9 +130,8 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $sum
         local.get $xs
-        local.get $value
+        local.get $sum
         i32.const 4
         i32.mul
         i32.add

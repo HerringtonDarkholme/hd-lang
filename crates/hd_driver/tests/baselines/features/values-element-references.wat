@@ -126,6 +126,7 @@
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $players.buffer.ptr
     ;; 17 |     reward(&mut out[best], 10)
     local.get $best
     local.get $players.len
@@ -139,7 +140,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $players.buffer.ptr
     local.get $best
     i32.const 12
     i32.mul

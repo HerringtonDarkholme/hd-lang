@@ -1,7 +1,9 @@
 //! One table answers what each rule asks of an instruction (#3302).
 use hd_wasm::testing::module::{HEAP, Ins, mem};
 use hd_wasm::testing::op::Op as I;
-use hd_wasm::testing::opt::facts::{ACCESSES_IN_BOUNDS, clobbers, facts, op_facts};
+use hd_wasm::testing::opt::facts::{
+    ACCESSES_IN_BOUNDS, VECTORS_OPAQUE, clobbers, facts, op_facts, stack,
+};
 
 /// A load is rule 15's to take back, under the named policy, but no
 /// retain and release pair across it (rule 25): it reads what a count
@@ -61,4 +63,27 @@ fn control_has_no_straight_line_effect() {
     assert!(op_facts(I::Br(0)).frame_only());
     assert!(op_facts(I::I32LtU).pushes_bool());
     assert_eq!(op_facts(I::I64MulWideU).pops_pushes(), Some((2, 2)));
+}
+
+/// A panic guard's arm may call through the table, and a table slot is
+/// a push of no operand that no write changes. An atomic access has a
+/// stack effect the straight-line rules read; a SIMD128 instruction has
+/// none for them, under the named policy, though the verifier reads it.
+#[test]
+fn a_guard_calls_through_the_table_and_vectors_stay_opaque() {
+    const { assert!(VECTORS_OPAQUE) };
+    let slot = Ins::TableSlot(hd_wasm::testing::module::SymId(0));
+    assert!(facts(&slot).in_guard() && facts(&slot).pure_push());
+    assert!(!op_facts(I::LocalGet(0)).in_guard());
+    assert!(!op_facts(I::Br(0)).in_guard());
+    assert!(op_facts(I::Unreachable).in_guard());
+    let symbols = hd_wasm::testing::module::Symbols::default();
+    let arity = symbols.call_arities(&[]);
+    let rmw = Ins::Op(I::I32AtomicRmwAdd(mem(HEAP, 0, 2)));
+    assert_eq!(stack(&rmw, &arity, &symbols), Some((2, 1)));
+    let vector = I::Simd(0x6e, 0);
+    assert_eq!(op_facts(vector).pops_pushes(), Some((2, 1)));
+    assert_eq!(stack(&Ins::Op(vector), &arity, &symbols), None);
+    assert!(!op_facts(I::SimdMem(0, mem(HEAP, 0, 4))).loads());
+    assert!(op_facts(I::I64Load(mem(HEAP, 0, 3))).loads());
 }

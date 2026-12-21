@@ -212,7 +212,9 @@ pub mod opt {
         pub use crate::opt::count_pairs::{run, run_with};
     }
     pub mod facts {
-        pub use crate::opt::facts::{ACCESSES_IN_BOUNDS, clobbers, facts, op_facts};
+        pub use crate::opt::facts::{
+            ACCESSES_IN_BOUNDS, VECTORS_OPAQUE, clobbers, facts, op_facts, stack,
+        };
     }
     pub mod peel {
         pub use crate::opt::peel::run;

@@ -16,7 +16,7 @@
     i32.load $heap
     return_call_indirect $table0 (param i32 i32) (result i32)
   )
-  (func $escaping_captured_record (param $delta i32) (param $consume i32) (result i32) (local $record i32) (local $t0 i32)
+  (func $escaping_captured_record (param $delta i32) (param $consume i32) (result i32) (local $record i32)
     ;; 28 |     let mut record = Record { enabled: true, value: delta }
     i32.const 8
     i32.const 0
@@ -39,34 +39,34 @@
         call $retain_known
       end
     end
-    i32.const 1
     ;; 31 |     consume(change)
-    local.set $delta
+    local.get $consume
     i32.const 8
     i32.const 32770
     call $rt:new/class-1
-    local.tee $t0
-    local.get $delta
+    local.tee $delta
+    ;; 29 |     let mut change = fn() -> void:
+    i32.const 1
+    ;; 31 |     consume(change)
     i32.store $heap
-    local.get $t0
+    local.get $delta
     ;; 29 |     let mut change = fn() -> void:
     local.get $record
     ;; 31 |     consume(change)
     i32.store $heap offset=4
-    local.get $consume
-    local.get $t0
+    local.get $delta
     i32.const 0
     local.get $consume
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32)
-    local.get $t0
+    local.get $delta
     if
-      local.get $t0
+      local.get $delta
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $delta
         call $rt:release_ref
       end
     end

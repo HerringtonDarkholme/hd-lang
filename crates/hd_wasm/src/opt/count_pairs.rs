@@ -148,7 +148,7 @@ pub fn run_with(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> bool {
                 n.write(x, Some(v));
                 n.stack.push(Some(v));
             }
-            _ => match (what, super::effect(&ins, arity, &symbols)) {
+            _ => match (what, super::facts::stack(&ins, arity, &symbols)) {
                 (Kind::Retain, _) => open = n.pop().map(|v| (k, v)),
                 (Kind::Release, _) => {
                     let v = n.pop();

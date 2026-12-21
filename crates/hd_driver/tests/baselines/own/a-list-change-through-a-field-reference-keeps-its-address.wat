@@ -122,7 +122,7 @@
     i64.extend_i32_u
     local.tee $remaining'1
     call $unsigned_width
-    local.set $block
+    local.tee $block
     i32.const 1
     local.get $t0
     i32.load $heap offset=40
@@ -153,37 +153,37 @@
     local.tee $remaining'3
     call $unsigned_width
     local.set $local.items.buffer.capacity
-    local.get $block
-    i32.const 1
-    i32.add
     local.tee $local.items.buffer.ptr
-    local.get $local.items.len
+    i32.const 1
     i32.add
     local.tee $t1
-    i32.const 1
+    local.get $local.items.len
     i32.add
     local.tee $t2
-    local.get $local.items.buffer.capacity
+    i32.const 1
     i32.add
     local.tee $t3
+    local.get $local.items.buffer.capacity
+    i32.add
+    local.tee $t4
     i32.const 16
-    local.set $t4
+    local.set $t5
     if
-      local.get $t3
+      local.get $t4
       call $rt:str
-      local.set $t4
+      local.set $t5
     end
-    local.get $t4
-    local.tee $t5
+    local.get $t5
+    local.tee $at
     local.get $block
     i32.add
-    local.set $at
+    local.set $block
     block
       loop
-        local.get $at
+        local.get $block
         i32.const 1
         i32.sub
-        local.tee $at
+        local.tee $block
         local.get $remaining'1
         i64.const 10
         i64.rem_u
@@ -203,13 +203,13 @@
         br 0
       end
     end
-    local.get $t5
-    local.get $block
+    local.get $at
+    local.get $local.items.buffer.ptr
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $local.items.buffer.ptr
+    local.get $at
+    local.get $t1
     i32.add
     local.get $local.items.len
     i32.add
@@ -239,13 +239,13 @@
         br 0
       end
     end
-    local.get $t5
-    local.get $t1
+    local.get $at
+    local.get $t2
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $t2
+    local.get $at
+    local.get $t3
     i32.add
     local.get $local.items.buffer.capacity
     i32.add
@@ -275,16 +275,16 @@
         br 0
       end
     end
+    local.get $t5
     local.get $t4
-    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t4
+    local.get $t5
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t4
+      local.get $t5
       call $rt:release_ref
     end
     ;; 34 |     local := local_field(5)
@@ -293,7 +293,7 @@
     local.set $block
     local.set $local.items.len
     local.set $local.items.buffer.capacity
-    local.set $local.items.buffer.ptr
+    local.tee $local.items.buffer.ptr
     ;; 35 |     println("${local.items.len()} ${local.items[0]} ${local.items[1]}")
     local.get $local.items.len
     i64.extend_i32_u
@@ -312,7 +312,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $local.items.buffer.ptr
     i32.load $heap
     i64.extend_i32_u
     local.tee $remaining'2
@@ -640,6 +639,9 @@
     local.get $block
     i32.le_u
     if
+      local.get $t0
+      i32.const 32
+      i32.add
       i32.const 1
       i32.const -1
       local.get $block
@@ -654,9 +656,6 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $t0
-      i32.const 32
-      i32.add
       local.get $block
       i32.const 1
       i32.add

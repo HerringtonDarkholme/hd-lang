@@ -67,7 +67,7 @@
     i64.const 0
     i64.const 0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $other.items.buffer.capacity i32) (local $other.items.buffer.ptr i32) (local $other.a i64) (local $other.b i64) (local $other.c i64) (local $other.d i64) (local $t1 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $other.items.buffer.capacity i32) (local $other.items.buffer.ptr i32) (local $other.a i64) (local $other.b i64) (local $other.c i64) (local $other.d i64)
     ;; 14 |     row := Row { a: 1, b: 2, items: [3], c: 4, d: 5 }
     global.get $stack
     global.get $stack_limit
@@ -184,7 +184,7 @@
     local.set $other.items.buffer.capacity
     local.set $other.items.buffer.ptr
     local.set $other.b
-    local.set $other.a
+    local.tee $other.a
     ;; 16 |     other.items[0] += 10
     i32.const 0
     local.get $block
@@ -229,10 +229,8 @@
     i32.add
     call $"release_value[Row]"
     ;; 18 |     println(other.a + other.b + other.items[0] + other.c + other.d)
-    local.get $other.a
     local.get $other.b
     i64.add
-    local.set $t1
     i32.const 0
     local.get $block
     i32.ge_u
@@ -245,7 +243,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $t1
     local.get $other.items.buffer.ptr
     i64.load $heap
     i64.add

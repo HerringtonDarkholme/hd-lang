@@ -419,7 +419,7 @@
     local.get $provider0.vtable
     return_call $"println[i32]"
   )
-  (func $middle'2 (param $callback i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $middle'2 (param $callback i32) (result i32) (local $t0 i32)
     ;; 12 |     work := fn() -> i32:
     global.get $stack
     global.get $stack_limit
@@ -435,10 +435,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 6
-    ;; 15 |     invoke(work)
-    local.set $t1
     local.get $callback
+    ;; 15 |     invoke(work)
     if
       local.get $callback
       i32.const 8
@@ -453,7 +451,9 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    ;; 12 |     work := fn() -> i32:
+    i32.const 6
+    ;; 15 |     invoke(work)
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -538,7 +538,7 @@
     ;; 18 |     println(middle(fn() -> i32: +7))
     i32.const 7
   )
-  (func $middle'1 (param $callback i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $middle'1 (param $callback i32) (result i32) (local $t0 i32)
     ;; 12 |     work := fn() -> i32:
     global.get $stack
     global.get $stack_limit
@@ -554,10 +554,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 9
-    ;; 15 |     invoke(work)
-    local.set $t1
     local.get $callback
+    ;; 15 |     invoke(work)
     if
       local.get $callback
       i32.const 8
@@ -572,7 +570,9 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    ;; 12 |     work := fn() -> i32:
+    i32.const 9
+    ;; 15 |     invoke(work)
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -735,7 +735,7 @@
     local.get $provider0.vtable
     return_call $"println[i32]"
   )
-  (func $middle'2 (param $callback i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $middle'2 (param $callback i32) (result i32) (local $t0 i32)
     ;; 12 |     work := fn() -> i32:
     global.get $stack
     global.get $stack_limit
@@ -751,10 +751,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 6
-    ;; 15 |     invoke(work)
-    local.set $t1
     local.get $callback
+    ;; 15 |     invoke(work)
     if
       local.get $callback
       i32.const 8
@@ -773,7 +771,9 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    ;; 12 |     work := fn() -> i32:
+    i32.const 6
+    ;; 15 |     invoke(work)
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -866,7 +866,7 @@
     ;; 18 |     println(middle(fn() -> i32: +7))
     i32.const 7
   )
-  (func $middle'1 (param $callback i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $middle'1 (param $callback i32) (result i32) (local $t0 i32)
     ;; 12 |     work := fn() -> i32:
     global.get $stack
     global.get $stack_limit
@@ -882,10 +882,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 8
-    ;; 15 |     invoke(work)
-    local.set $t1
     local.get $callback
+    ;; 15 |     invoke(work)
     if
       local.get $callback
       i32.const 8
@@ -904,7 +902,9 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    ;; 12 |     work := fn() -> i32:
+    i32.const 8
+    ;; 15 |     invoke(work)
     i32.store $heap offset=8
     local.get $t0
     local.get $callback

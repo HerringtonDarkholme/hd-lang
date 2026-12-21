@@ -320,7 +320,7 @@
     i32.load $heap offset=16
     local.set $block
     local.set $cells.buffer.capacity
-    local.set $cells.buffer.ptr
+    local.tee $cells.buffer.ptr
     i32.const 1
     local.get $block
     i32.ge_u
@@ -333,7 +333,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $cells.buffer.ptr
     i32.const 4
     i32.add
     local.tee $t1
@@ -342,6 +341,7 @@
     i32.const 3
     i32.add
     i32.store $heap
+    local.get $cells.buffer.ptr
     i32.const 1
     local.get $block
     i32.ge_u
@@ -354,7 +354,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $cells.buffer.ptr
     i32.load $heap offset=4
     local.get $provider0
     local.get $provider0.vtable

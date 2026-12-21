@@ -112,7 +112,7 @@
     call $escaping
     local.set $xs.len
     local.set $xs.buffer.capacity
-    local.set $xs.buffer.ptr
+    local.tee $xs.buffer.ptr
     ;; 25 |     println("${xs.len()} ${xs[0]} ${xs[3]}")
     local.get $xs.len
     i64.extend_i32_u
@@ -131,7 +131,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $xs.buffer.ptr
     i32.load $heap
     i64.extend_i32_u
     local.tee $remaining'2

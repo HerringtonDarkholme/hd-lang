@@ -692,9 +692,7 @@
               i32.const 1
               i32.add
               local.set $capacity
-    ;; 29 |     for i in 0..n:
               local.get $sum
-    ;; 30 |         sum += xs[i]
               local.get $t0
               i32.load $heap offset=8
               local.get $t1
@@ -736,9 +734,7 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-    ;; 29 |     for i in 0..n:
           local.get $sum
-    ;; 30 |         sum += xs[i]
           local.get $t0
           i32.load $heap offset=8
           local.get $t1

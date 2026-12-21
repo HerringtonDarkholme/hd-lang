@@ -16,116 +16,87 @@
   (import "fixture" "wake_cap" (global $wake_cap (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (import "fixture" "table0" (table $table0 6 funcref))
-  (func $"impl['s] Scope['s].spawn[bool]" (param $t2 i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t3 i32)
+  (func $"impl['s] Scope['s].spawn[bool]" (param $t1 i32) (param $t0 i32) (result i32) (local $t2 i32)
     ;; (no span)
     local.get $t0
     call $"started[bool]"
     local.tee $t0
-    local.set $t1
-    block
-      local.get $t1
-      i32.const 16
-      i32.add
-      i32.const 4
-      i32.atomic.rmw.add
-      drop
-      br 0
-    end
-    block
-      block
-        local.get $t2
-        i32.load $heap offset=8
-        local.set $t1
-        br 0
-      end
-      block
-        local.get $t2
-        i32.load $heap offset=4
-        local.set $t3
-        br 0
-      end
-      local.get $t3
-      local.get $t1
-      i32.le_u
-      if
-        block
-          i32.const 1
-          i32.const -1
-          local.get $t1
-          i32.sub
-          i32.gt_u
-          if
-            i32.const 256 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 305 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 3
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $t1
-          i32.const 1
-          i32.add
-          local.set $t3
-          br 0
-        end
-        local.get $t2
-        local.get $t3
-        call $"impl[T] List[T].reserve_for[usize]"
-      end
-      block
-        local.get $t2
-        i32.load $heap
-        local.get $t1
-        i32.const 4
-        i32.mul
-        i32.add
-        local.set $t3
-        br 0
-      end
-      local.get $t3
-      local.get $t0
-      i32.store $heap
+    i32.const 16
+    i32.add
+    i32.const 4
+    i32.atomic.rmw.add
+    drop
+    local.get $t1
+    i32.load $heap offset=8
+    local.set $t2
+    local.get $t1
+    i32.load $heap offset=4
+    local.get $t2
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
       local.get $t2
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 256 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 305 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 3
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
       local.get $t1
+      local.get $t2
       i32.const 1
       i32.add
-      i32.store $heap offset=8
-      br 0
+      call $"impl[T] List[T].reserve_for[usize]"
     end
+    local.get $t1
+    i32.load $heap
+    local.get $t2
+    i32.const 4
+    i32.mul
+    i32.add
+    local.get $t0
+    i32.store $heap
+    local.get $t1
+    local.get $t2
+    i32.const 1
+    i32.add
+    i32.store $heap offset=8
     local.get $t0
   )
   (func $"run[bool]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    block
     ;; (no span)
-      local.get $t0
-      i32.load $heap offset=20
-      local.get $t0
-      i32.const 48
-      i32.add
-      local.set $t1
-      local.tee $t2
-      i32.const 0
+    local.get $t0
+    i32.load $heap offset=20
+    local.get $t0
+    i32.const 48
+    i32.add
+    local.set $t1
+    local.tee $t2
+    i32.const 0
+    local.get $t2
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.set $t3
+    local.get $t2
+    if
       local.get $t2
+      i32.const 8
+      i32.sub
       i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.set $t3
-      local.get $t2
       if
         local.get $t2
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t2
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
-      local.get $t1
-      local.get $t3
-      i32.store8 $heap
-      br 0
     end
+    local.get $t1
+    local.get $t3
+    i32.store8 $heap
     local.get $t0
     i32.const 28
     i32.add
@@ -174,74 +145,59 @@
     local.get $s
     i32.const 252 ;; &vtable[run#2]
     call $"impl['s] Scope['s].spawn[bool]"
-    local.set $env
+    local.tee $env
+    local.tee $s
+    i32.const 16
+    i32.add
+    i32.atomic.load $heap
+    local.set $ctx
     block
-      block
-        local.get $env
+      loop
+        local.get $ctx
+        i32.const 1
+        i32.and
+        br_if 1
+        local.get $s
+        i32.const 16
+        i32.add
+        local.get $ctx
+        i64.const -1
+        memory.atomic.wait32 $heap
+        drop
+        local.get $s
         i32.const 16
         i32.add
         i32.atomic.load $heap
-        local.set $s
-        block
-          loop
-            local.get $s
-            i32.const 1
-            i32.and
-            br_if 1
-            local.get $env
-            i32.const 16
-            i32.add
-            local.get $s
-            i64.const -1
-            memory.atomic.wait32 $heap
-            drop
-            local.get $env
-            i32.const 16
-            i32.add
-            i32.atomic.load $heap
-            local.set $s
-            br 0
-          end
-        end
-        local.get $s
-        i32.const 2
-        i32.and
-        i32.eqz
-        local.set $s
+        local.set $ctx
         br 0
       end
-      local.get $s
-      i32.eqz
-      if
-        i32.const 429 ;; &"thread-stopped"
-        i32.const 14
-        i32.const 495 ;; &"a thread stopped before its closure returned"
-        i32.const 44
-        i32.const 3
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      block
-        local.get $env
-        i32.const 32
-        i32.add
-        i32.const 0
-        i32.atomic.rmw.xchg
-        call $adopt
-        drop
-        local.get $env
-        i32.const 3
-        i32.store $heap offset=28
-        local.get $env
-        i32.load8_u $heap offset=48
-        local.set $s
-        br 0
-      end
-      br 0
+    end
+    local.get $ctx
+    i32.const 2
+    i32.and
+    if
+      i32.const 429 ;; &"thread-stopped"
+      i32.const 14
+      i32.const 495 ;; &"a thread stopped before its closure returned"
+      i32.const 44
+      i32.const 3
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
     end
     local.get $env
+    i32.const 32
+    i32.add
+    i32.const 0
+    i32.atomic.rmw.xchg
+    call $adopt
+    drop
+    local.get $env
+    i32.const 3
+    i32.store $heap offset=28
+    local.get $env
+    i32.load8_u $heap offset=48
+    local.get $env
     call $rt:release_spilled
-    local.get $s
   )
   (func $rt:thread_start (param $t1 i32) (param $t0 i32)
     ;; (no span)

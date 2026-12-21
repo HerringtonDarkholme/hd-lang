@@ -12,7 +12,7 @@
     local.get $needle.end
     return_call $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]"
   )
-  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t7 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t19 i32) (local $t18 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t17 i32) (local $t15 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t12 i32) (local $t13 v128) (local $t14 i32)
+  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t19 i32) (local $t18 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t17 i32) (local $t15 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t12 i32) (local $t13 v128) (local $t14 i32)
     block
     ;; (no span)
       local.get $t0
@@ -45,8 +45,7 @@
       i32.load $heap
       local.set $t0
       local.get $t4
-      local.tee $t6
-      local.get $t7
+      local.get $t6
       i32.load $heap offset=8
       i32.ge_u
       if
@@ -58,11 +57,11 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $t7
-      i32.load $heap
       local.get $t6
+      i32.load $heap
+      local.get $t4
       i32.add
-      local.set $t6
+      local.set $t7
       local.get $t2
       local.get $t5
       i32.sub
@@ -122,7 +121,7 @@
                 local.get $t10
                 i32.add
                 i32.load8_u $heap
-                local.get $t6
+                local.get $t7
                 i32.load8_u $heap
                 i32.eq
                 br_if 1
@@ -135,7 +134,7 @@
                 local.get $t11
                 i32.add
                 i32.load8_u $heap
-                local.get $t6
+                local.get $t7
                 i32.load8_u $heap
                 i32.eq
                 if
@@ -154,7 +153,7 @@
                 local.get $t11
                 i32.add
                 i32.load8_u $heap
-                local.get $t6
+                local.get $t7
                 i32.load8_u $heap
                 i32.eq
                 if
@@ -173,7 +172,7 @@
                 local.get $t11
                 i32.add
                 i32.load8_u $heap
-                local.get $t6
+                local.get $t7
                 i32.load8_u $heap
                 i32.eq
                 if
@@ -218,7 +217,7 @@
                 local.get $t10
                 i32.add
                 i32.load8_u $heap
-                local.get $t6
+                local.get $t7
                 i32.load8_u $heap
                 i32.eq
                 br_if 1
@@ -243,7 +242,7 @@
                 local.get $t11
                 i32.add
                 i32.load8_u $heap
-                local.get $t6
+                local.get $t7
                 i32.load8_u $heap
                 i32.eq
                 if
@@ -274,7 +273,7 @@
                 local.get $t11
                 i32.add
                 i32.load8_u $heap
-                local.get $t6
+                local.get $t7
                 i32.load8_u $heap
                 i32.eq
                 if
@@ -305,7 +304,7 @@
                 local.get $t11
                 i32.add
                 i32.load8_u $heap
-                local.get $t6
+                local.get $t7
                 i32.load8_u $heap
                 i32.eq
                 if
@@ -348,7 +347,7 @@
               local.get $t10
               i32.add
               i32.load8_u $heap
-              local.get $t6
+              local.get $t7
               i32.load8_u $heap
               i32.eq
               br_if 1
@@ -377,7 +376,7 @@
                 i32.lt_u
                 select
                 local.set $t11
-                local.get $t6
+                local.get $t7
                 i32.load8_u $heap
                 local.tee $t12
                 i32.const 255
@@ -458,12 +457,11 @@
           i32.load $heap
           local.get $t10
           i32.add
-          local.set $t12
           local.get $t4
           local.get $t11
           i32.add
-          local.tee $t14
-          local.get $t7
+          local.tee $t12
+          local.get $t6
           i32.load $heap offset=8
           i32.ge_u
           if
@@ -475,14 +473,13 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t7
+          local.get $t6
           i32.load $heap
-          local.get $t14
-          i32.add
-          local.set $t14
           local.get $t12
+          i32.add
+          local.set $t12
           i32.load8_u $heap
-          local.get $t14
+          local.get $t12
           i32.load8_u $heap
           i32.eq
           if
@@ -506,7 +503,7 @@
               local.get $t15
               i32.eqz
               if
-                local.get $t7
+                local.get $t6
                 local.get $t4
                 local.get $t3
                 call $"borders[u8]"

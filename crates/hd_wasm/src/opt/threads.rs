@@ -45,7 +45,7 @@
 //! body per round. A site inside another's waits a round, as in rule 19.
 
 use super::chains::{NONE, Out, takes_values, word};
-use super::{Arity, Func, I, Ins, counts, effect, operand_start};
+use super::{Arity, Func, I, Ins, counts, operand_start};
 use crate::module::Symbols;
 use hd_base::SliceSort as _;
 use wasm_encoder::{BlockType, ValType};
@@ -128,7 +128,7 @@ fn tail(b: &[Ins], result: bool, n: usize, arity: &Arity, symbols: &Symbols) -> 
         }
         // A control instruction has no effect here: `R` ends before it.
         let i = b.get(at)?;
-        let (pops, pushes) = effect(i, arity, symbols)?;
+        let (pops, pushes) = super::facts::stack(i, arity, symbols)?;
         if result && x.is_none() && pops >= depth {
             let (Ins::Op(I::LocalSet(l)), 1) = (i, depth) else {
                 return None;
@@ -218,7 +218,7 @@ fn arm(
                 return Some(Falls::Never);
             }
             Ins::Op(I::BrIf(_)) => pops = 1,
-            i => (pops, pushes) = effect(i, arity, symbols)?,
+            i => (pops, pushes) = super::facts::stack(i, arity, symbols)?,
         }
         stack.truncate(stack.len().checked_sub(pops)?);
         stack.extend(std::iter::repeat_n(None, pushes));
