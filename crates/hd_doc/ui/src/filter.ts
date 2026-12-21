@@ -144,6 +144,11 @@ function filterIndex(root: HTMLElement, text: string): number {
   return total;
 }
 
+const DENSITY_TIMING: KeyframeAnimationOptions = {
+  duration: 240,
+  easing: "cubic-bezier(0.2, 0, 0, 1)",
+};
+
 function densityButton(body: HTMLElement): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
@@ -156,21 +161,67 @@ function densityButton(body: HTMLElement): HTMLButtonElement {
     button.setAttribute("aria-pressed", String(compact));
     button.innerHTML = compact ? CODE_ICON : LIST_ICON;
   };
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let moves: Animation[] = [];
   button.addEventListener("click", () => {
-    // Keep the method being read at the same place on screen.
+    for (const move of moves) {
+      move.finish();
+    }
+    // Keep the method being read at the same place on screen. The anchor
+    // below does it; the browser's own scroll anchoring would chase a node
+    // inside a method that changes, from the first layout on.
+    const root = document.documentElement;
+    root.style.overflowAnchor = "none";
     const line = document.querySelector("#toolbar")?.getBoundingClientRect().bottom ?? 0;
-    const anchor = [...body.querySelectorAll<HTMLElement>("article:not([hidden])")].find(
-      (article) => article.getBoundingClientRect().bottom > line,
-    );
+    const shown = [...body.querySelectorAll<HTMLElement>("article:not([hidden])")];
+    const anchor = shown.find((article) => article.getBoundingClientRect().bottom > line);
     const before = anchor?.getBoundingClientRect().top;
-    body.classList.toggle("compact");
+    // Only the methods on screen move (owner, 2026-12-21); the rest switch.
+    const seen = shown.filter((article) => {
+      const box = article.getBoundingClientRect();
+      return box.bottom > line && box.top < innerHeight;
+    });
+    const from = seen.map((article) => article.getBoundingClientRect().height);
+    const compact = body.classList.toggle("compact");
     render();
+    const to = seen.map((article) => article.getBoundingClientRect().height);
+    // Leaving prose stays rendered while its method closes over it.
+    for (const article of compact ? seen : []) {
+      article.classList.add("leaving");
+    }
     if (anchor && before !== undefined) {
       scrollBy({
         top: anchor.getBoundingClientRect().top - before,
         behavior: "instant",
       });
     }
+    if (still.matches || typeof body.animate !== "function") {
+      for (const article of seen) {
+        article.classList.remove("leaving");
+      }
+      root.style.removeProperty("overflow-anchor");
+      return;
+    }
+    moves = seen.flatMap((article, i) => {
+      const height = (px: number) => ({
+        height: `${px}px`,
+        boxSizing: "border-box",
+        overflow: "hidden",
+      });
+      const prose = [{ opacity: compact ? 1 : 0 }, { opacity: compact ? 0 : 1 }];
+      return [
+        article.animate([height(from[i]!), height(to[i]!)], DENSITY_TIMING),
+        ...[...article.children]
+          .filter((child) => !child.classList.contains("signature"))
+          .map((child) => child.animate(prose, DENSITY_TIMING)),
+      ];
+    });
+    void Promise.allSettled(moves.map((move) => move.finished)).then(() => {
+      for (const article of seen) {
+        article.classList.remove("leaving");
+      }
+      root.style.removeProperty("overflow-anchor");
+    });
   });
   render();
   return button;
