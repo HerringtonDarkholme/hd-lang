@@ -1,5 +1,5 @@
 use pkg.doc_files.ToolError
-use pkg.spec_rules.{group, pattern}
+use pkg.spec_rules.{panic_categories_pattern, group, pattern}
 use std.regex.Regex
 use std.text.r
 
@@ -16,11 +16,11 @@ impl Patterns:
                     r"^\| (Error[^|]*|Warning|Lint finding[^|]*|Boundary failure) \| (.*) \|$",
                 )?,
                 names: pattern(r"`([a-z0-9-]+)`")?,
-                panics: pattern(r"Stable panic categories are exactly([\s\S]*?)\.\s")?,
+                panics: panic_categories_pattern()?,
             },
         )
 
-## Read the same normative diagnostic tables and first panic-category list as the TS tools.
+## Read the normative diagnostic tables and the panic category rule.
 pub fn codes(readme: string, flow: string, patterns: &Patterns) -> Map[string, bool]:
     let mut found: Map[string, bool] = {}
     for line in readme.split("\n"):

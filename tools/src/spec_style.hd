@@ -2,6 +2,7 @@ use pkg.doc_files.{ToolError, chapter_prefixes_path}
 use pkg.prose_inline.{spans, without_code}
 use pkg.removed_forms.preview
 use pkg.spec_rules.{
+    panic_categories_pattern,
     Block,
     Kind,
     ProsePatterns,
@@ -46,7 +47,7 @@ impl Patterns:
                 category: pattern(
                     r"(?m)^\| (Error[^|]*|Warning|Lint finding[^|]*|Boundary failure) \| (.*) \|$",
                 )?,
-                panics: pattern(r"Stable panic categories are exactly([\s\S]*?)\.\s")?,
+                panics: panic_categories_pattern()?,
             },
         )
 

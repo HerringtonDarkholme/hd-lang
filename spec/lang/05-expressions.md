@@ -51,13 +51,13 @@ calls through a callable value that accepts a store:
 
 1. r[expr.place.local] A reassignable local introduced by `let` is a core place expression.
 2. r[expr.place.index] An index operation whose receiver and indexing protocol expose mutable storage is a core place expression.
-3. r[expr.place.receiver] The receiver of a field or index place may be any expression of a writable reference type, `*mut T` or `&mut T`, including a call that returns a `*mut T`.
+3. r[expr.place.receiver] The receiver of a field or index place may be any expression of a writable reference type, `*mut T` or `&mut T`. This includes a call that returns a `*mut T`.
 4. r[expr.place.call-update] A call is a place only when its callee's type implements `Update`, as [Callable Values](#callable-values) defines.
 5. r[expr.place.value-forms] `:=` bindings, literals, other calls, arithmetic, and temporary values are not places.
 6. r[expr.place.tuple-field] A tuple element selection such as `pair._0` is a place, as a struct field is. It is writable when the tuple is in a writable place, as [Writable Places](04-type-system.md#writable-places) defines.
 7. r[expr.place.enum-shared-field] A shared enum field such as `status.phrase` is a read-only place: enum values never change once built. `&` and a `&self` receiver refer to the variant's shared data itself, as [`data.shared.no-place`](08-data-and-enums.md#r-data.shared.no-place) defines.
 8. r[expr.place.struct-field] A field of a struct value is a place when the struct is in a writable place, as [Writable Places](04-type-system.md#writable-places) defines.
-9. r[expr.place.deref] `*r` with a writable reference `r`, `*mut` or `&mut`, is a place, and so is a field read through one, such as `r.x`, as [Writing Through A Reference](13-values-and-references.md#writing-through-a-reference) defines.
+9. r[expr.place.deref] `*r` with a writable reference `r`, `*mut` or `&mut`, is a place. So is a field read through one, such as `r.x`, as [Writing Through A Reference](13-values-and-references.md#writing-through-a-reference) defines.
 
 ```hd complete
 fn demo() -> void:
@@ -161,7 +161,7 @@ fn record(tally: &mut Tally, hits: List[i64]) -> Meters:
 6. r[expr.assign.compound.primitive] When the place and the right operand have primitive types, `p op= e` computes `p op e` by the built-in rules and stores the result in the place. The store follows the rules of `p = p op e`, so a name must be a reassignable local.
 7. r[expr.assign.compound.operator] Otherwise the operator follows [Operator Traits](#operator-traits), so the place's type needs the operator's trait. Without a fitting implementation, the statement is an error. Error: `type-mismatch`.
 8. r[expr.assign.compound.store-rules] The store follows the rules of assignment. So the place must be a reassignable local, a field of a writable place, or an index place that accepts a store. A call place also qualifies.
-9. r[expr.assign.compound.index-place] A compound indexed assignment `r[k] op= e` reads and writes through the reference that `IndexMut.index_mut` returns, as [Index Traits](#index-traits) defines, for a `List` or a `Map` as for any other type. By [`expr.assign.compound.once`](#r-expr.assign.compound.once) the receiver, the index, and then `e` are evaluated before `index_mut` is called, so `e` may read the collection: `xs[i] += xs[j]` is valid. A receiver that is itself an index place calls its own `index_mut` after `e` too: the place's keys are evaluated left to right, then `e`, then each `index_mut` on the place's path, so `rows[i].cells[0] += rows[i].cells[1]` is valid.
+9. r[expr.assign.compound.index-place] A compound indexed assignment `r[k] op= e` reads and writes through the reference that `IndexMut.index_mut` returns. [Index Traits](#index-traits) applies equally to `List`, `Map` and other types. By [`expr.assign.compound.once`](#r-expr.assign.compound.once) the receiver, the index, and then `e` are evaluated before `index_mut` is called. Thus `e` may read the collection: `xs[i] += xs[j]` is valid. A receiver that is itself an index place calls its own `index_mut` after `e` too. The place's keys are evaluated left to right, then `e`, then each `index_mut` on the place's path. Thus `rows[i].cells[0] += rows[i].cells[1]` is valid.
 10. r[expr.assign.compound.call-once] On a call place `v() op= e`, the callee `v` is evaluated once, then `e`.
 11. r[expr.assign.compound.call-read-write] On a call place, the read is `v()` and the store is `v() = x`. So the callee's type needs both `Apply` and `Update`, as [Callable Values](#callable-values) defines.
 12. r[expr.assign.compound.call-read-apply] A call place must also be readable through `Apply`. When the callee's type implements `Update` but not `Apply`, the read `v()` is an error, as in [`expr.call.apply.not-callable`](#r-expr.call.apply.not-callable). Error: `not-callable`.
@@ -289,7 +289,7 @@ trait Display:
 5. r[expr.interp.builder.sized] A value interpolation gathers its pieces before allocating the result buffer, whose capacity must cover their combined byte length.
 6. r[expr.interp.write.measured] Each segment uses its type's `Display.write` text; each override runs once and may have its output retained for assembly.
 7. r[expr.interp.write.order] A segment's `write` runs after its expression is evaluated and before the next segment's expression.
-8. r[expr.interp.builder.push] When the string is the one argument of `StringBuilder.push`, the receiver may serve as the string's builder. Its pieces and values are then pushed and written to the receiver itself, but not before every value that is not a name or a field path has been evaluated.
+8. r[expr.interp.builder.push] When the string is the one argument of `StringBuilder.push`, the receiver may serve as the string's builder. First evaluate every value other than names and field paths. Only then push the pieces and write the values directly to the receiver.
 9. r[expr.interp.display.ref] `Display.write` takes the value by reference, so `"$x"` calls `Display::write(&x, out)`. An embedded expression that is a place, a list element or a map value included, passes its address, as a `&self` receiver does by [`fn.method.auto-address`](07-functions.md#r-fn.method.auto-address). Any other expression is held in a new local that the call refers to. So interpolation never moves its values.
 10. r[expr.interp.no-display] An embedded expression whose type does not implement `Display` is an error. Error: `unsatisfied-trait-bound`.
 11. r[expr.interp.no-fallback] There is no fallback conversion through `Any`, runtime reflection, or debug output.
@@ -309,7 +309,7 @@ trait Display:
 23. r[expr.interp.value-width] Sizing includes literal bytes, string lengths, and exact formatted numeric widths, rather than maximum numeric widths.
 24. r[expr.interp.value-snapshot] Each piece retains the text or primitive value it had at its segment position, despite later expressions changing its source.
 25. r[expr.interp.builder.push.destination] When the string is pushed onto a builder, a `write` call may receive that destination builder, which may already hold text.
-26. r[expr.interp.to-string] A value written as `x.to_string()` with no format spec, or the one argument `x.to_string()` of `StringBuilder.push`, may write `x` itself when that call is the standard `Display.to_string` of a printable primitive or `string`. No string is then made for it.
+26. r[expr.interp.to-string] Suppose `x.to_string()` calls the standard `Display.to_string` of a printable primitive or `string`. An interpolation without a format spec may write `x` directly. So may `StringBuilder.push` when `x.to_string()` is its sole argument. Neither shortcut creates a string.
 
 > **Why.** Measuring before assembly avoids a second allocation and copy
 > for short literals containing numbers. Retaining a custom writer's output
@@ -715,7 +715,7 @@ scores := {"Ada": 10, "Grace": 12}
 8. r[expr.list.spread.expected] With an expected `List[T]`, `U` must be assignable to `T`.
 9. r[expr.list.spread.inferred] Without an expected `List[T]`, a spread contributes `U` to the least common type of the elements.
 10. r[expr.list.spread.convert] Each element a spread inserts converts to the literal's element type exactly as an element written at its position would. So `[xs...]` with `xs: List[*Sq]` and an expected `List[*dyn Shape]` converts each `*Sq` to `*dyn Shape`.
-11. r[expr.list.builder] A list literal whose expected type `C`, or `C?`, is not a `List` and implements `std.iter.FromListLiteral[T]` produces a `C`. It is `C`'s `literal_with_capacity(n)` for its `n` written elements, then in element order `literal_push` of each written element and `literal_extend` of each spread's operand, on that value. Each element is that call's argument, checked against `T`, and a spread's operand implements `Iterable[T]`.
+11. r[expr.list.builder] A list literal whose expected type `C`, or `C?`, is not a `List` and implements `std.iter.FromListLiteral[T]` produces a `C`. It is `C`'s `literal_with_capacity(n)` for its `n` written elements. In element order, call `literal_push` for each written element and `literal_extend` for each spread's operand on that value. Each element is that call's argument, checked against `T`, and a spread's operand implements `Iterable[T]`.
 12. r[expr.list.builder.default] A list literal with no expected type, or with one inference has not decided, is the `FromListLiteral` implementation that [`@literal_default`](14-annotations.md#r-annot.literal-default.use) marks, std's `List[T]`.
 
 ```hd complete
@@ -807,7 +807,7 @@ renamed := User {
 3. r[expr.update.spread-first] The spread expression is evaluated first.
 4. r[expr.update.copy-time] Each field not explicitly replaced is read from the spread value when the spread is evaluated, before any explicit field expression runs.
 5. r[expr.update.exact-type] The spread expression must have the exact struct type being constructed.
-6. r[expr.update.copy-fields] Copy-update is shallow: each field not explicitly replaced is a copy of the spread value's field. A reference field's copy refers to the same object as the source's field. A kept field whose type is not copied moves out of the spread value instead, as [`ref.move.field`](13-values-and-references.md#r-ref.move.field) moves a field, so a spread binding is partly moved after it.
+6. r[expr.update.copy-fields] Copy-update is shallow: each field not explicitly replaced is a copy of the spread value's field. A reference field's copy refers to the same object as the source's field. A kept field whose type is not copied moves out of the spread value instead ([`ref.move.field`](13-values-and-references.md#r-ref.move.field)). This leaves a spread binding partly moved.
 
 See also: [Copy-Update Literals](08-data-and-enums.md#copy-update-literals).
 
@@ -826,7 +826,7 @@ fn demo(items: List[i32]) -> usize:
 
 1. r[expr.member.select-identifier] `value.member` selects a member named by an identifier, and `tuple._0` selects a tuple element.
 2. r[expr.member.field-read] Without an argument clause, `value.name` reads a field. A field the type does not declare is an error. Error: `unknown-field`.
-3. r[expr.member.field-read.method] When a read or write names an undeclared field and the type has a method of that name, `unknown-field` says so and shows the call, as in `` `contains` is a method: call it as `contains(…)` ``. A read of a method that needs no argument has an exact fix-it that adds `()`. Error: `unknown-field`.
+3. r[expr.member.field-read.method] When a read or write names an undeclared field and the type has a method of that name, `unknown-field` says so and shows the call. For example, `` `contains` is a method: call it as `contains(…)` ``. A read of a method that needs no argument has an exact fix-it that adds `()`. Error: `unknown-field`.
 4. r[expr.member.field-read.unknown-receiver] A field read whose receiver type is unknown there is an error, even if later context fixes it. Error: `cannot-infer-type`.
 5. r[expr.member.lookup] [Member Resolution](03-names-and-scopes.md#member-resolution) defines field and method lookup, including promoted members and the declaration-time check `ambiguous-promoted-member`.
 6. r[expr.member.enum-variant] `Enum.Variant` is not member access: it names an enum variant.
@@ -954,7 +954,7 @@ fn invalid(text: string, i: i32) -> void:
 1. r[expr.index.string.byte] For `string`, `text[index]` reads the byte at that byte offset, as a `u8`, in constant time.
 2. r[expr.index.string.offset] The index counts bytes, not scalar values, so `"é"[0]` is `0xC3`, the first byte of its encoding.
 3. r[expr.index.string.raw-byte] The read does not check for a scalar boundary: `text[index]` yields the raw byte, so `"é"[1]` is `0xA9`, a continuation byte.
-4. r[expr.index.string.unsigned] The index must have an unsigned integer type, such as `usize`. A signed index is an error. Error: `type-mismatch`.
+4. r[expr.index.string.unsigned] A string index must have an unsigned integer type, such as `usize`. A signed string index is an error. Error: `type-mismatch`.
 5. r[expr.index.string.range] The index must be non-negative and less than the string's length in bytes.
 6. r[expr.index.string.panic] A failed check causes the standard checked runtime panic, as a failed list index does.
 7. r[expr.index.string.no-assign] A string is immutable, so `text[index]` is not a place. Assigning to it is an error. Error: `invalid-assignment-target`.
@@ -1068,10 +1068,10 @@ pub trait IndexSet[K, V]:
 14. r[expr.index.trait.mut-ref] Since `index_set` takes `&mut self`, the receiver must be a writable place or a `&mut` reference. A store into any other receiver, such as a `:=` binding, a value parameter, or a read-only reference, is an error. Error: `not-writable`.
 15. r[expr.index.trait.store-required] A whole-element assignment with no fitting `IndexSet` implementation is an error. Error: `invalid-assignment-target`.
 16. r[expr.index.trait.no-read] Reading `r[k]` when the receiver's type has no fitting `Index` implementation is an error. Error: `type-mismatch`.
-17. r[expr.index.trait.builtin-direct] A receiver whose type is `string` keeps the built-in indexing above, even though it implements `Index`. A `List` or `Map` receiver indexes through these traits like any other type, and the list and map rules above state what their implementations do ([Built-In Implementations](#built-in-implementations)).
+17. r[expr.index.trait.builtin-direct] A receiver whose type is `string` keeps the built-in indexing above, even though it implements `Index`. A `List` or `Map` receiver indexes through these traits like any other type. The list and map rules above state what their implementations do ([Built-In Implementations](#built-in-implementations)).
 18. r[expr.index.trait.independent-set] `IndexSet` is independent of `Index` and `IndexMut`, so a type may implement whole-value stores alone.
 19. r[expr.index.trait.once] Each access evaluates its receiver and key once, including when it borrows or changes the element.
-20. r[expr.index.trait.nested] The receiver `r` may itself be a trait-indexed place, or a field of one, as in `grid[i][j]` and `rows[i].cells[j] = v`. The inner access lends its place through `index` for a read and through `index_mut` for a change, so no element is copied or moved, and a change needs a writable outer receiver by [`expr.index.trait.mutable-receiver`](#r-expr.index.trait.mutable-receiver).
+20. r[expr.index.trait.nested] The receiver `r` may itself be a trait-indexed place, or a field of one, as in `grid[i][j]` and `rows[i].cells[j] = v`. The inner access lends its place through `index` for a read and through `index_mut` for a change. No element is copied or moved. A change needs a writable outer receiver by [`expr.index.trait.mutable-receiver`](#r-expr.index.trait.mutable-receiver).
 
 ```text mixed lang/expressions/postfix-expressions/indexing/index-set-missing.hd|lang/expressions/postfix-expressions/indexing/index-missing.hd
 use std.ops.Index
@@ -1149,7 +1149,7 @@ resize(640, height=480)
 1. r[expr.call.order] A call evaluates the callable first, then arguments from left to right.
 2. r[expr.call.callable] The callable may be any expression of function type, including a parenthesized field read such as `(handler.callback)(event)`.
 3. r[expr.call.positional-first] Positional arguments must precede named arguments.
-4. r[expr.call.callee-unknown] A call does not infer its callee's type. A callee whose type is not known where the call stands is an error, as `f(+1)` after `f := make()` for a generic `fn make[T]() -> T` that nothing else instantiates. Error: `cannot-infer-type`.
+4. r[expr.call.callee-unknown] A call does not infer its callee's type. A callee whose type is not known where the call stands is an error. Consider `f(+1)` after `f := make()` for a generic `fn make[T]() -> T` that nothing else instantiates. Error: `cannot-infer-type`.
 
 #### Named Arguments
 
@@ -1304,7 +1304,7 @@ pub trait Update[V]:
 3. r[expr.call.apply.read] When the callee's type is not a function type and implements `Apply`, a type parameter included, the call `v()` is the call `Apply::apply(v)`.
 4. r[expr.call.apply.read-type] The type of `v()` is that implementation's `Out`.
 5. r[expr.call.apply.arguments] A call that passes a callable value any argument, positional or named, is an error. Error: `argument-count`.
-6. r[expr.call.apply.write-ref] Assigning `v() = x` is the call `Update::[V]::update(&mut v, x)`, which takes the address of the place `v`, or passes `v` when it is a `&mut` reference, as an index store does by [`expr.index.trait.write-ref`](#r-expr.index.trait.write-ref).
+6. r[expr.call.apply.write-ref] Assigning `v() = x` is the call `Update::[V]::update(&mut v, x)`. This takes the address of the place `v`, or passes `v` when it is a `&mut` reference. Index stores follow the same rule in [`expr.index.trait.write-ref`](#r-expr.index.trait.write-ref).
 7. r[expr.call.apply.choice] The `Update` implementation is chosen by the callee's type, then by the type of `x`, as an index store's is. Error: `unsatisfied-trait-bound`.
 8. r[expr.call.apply.no-use] Neither call needs a `use` of the trait.
 9. r[expr.call.apply.place] `v()` is a place only when the callee's type implements `Update`. Assigning to any other call, including a function call, is an error. Error: `invalid-assignment-target`.
@@ -1352,9 +1352,9 @@ fn invalid(count: Cell[i32]) -> void:
 > function that stores into its caller's cell takes it as `&mut Cell[i32]`.
 
 > **Why.** Keyed reads have one syntax, `[]`, so `Apply` and `Update` take
-> no keys, and a grid keeps `g[(0, 1)]`. `update` takes `&mut self`, so a
+> no keys, and a grid keeps `g[(0, 1)]`. `update` takes `&mut self`. A
 > store through a cell changes a writable place or what a `&mut`
-> reference refers to, as every other `&mut self` call does.
+> reference refers to. Other `&mut self` calls behave the same way.
 
 See also: [Index Traits](#index-traits),
 [Compound Assignment](#compound-assignment),
@@ -1422,7 +1422,7 @@ fn run() -> void:
 The steps are:
 
 1. r[expr.try.convert.assignable] **Assignability.** If `E` is assignable to `F` by one rule of [Assignability And Coercion](04-type-system.md#assignability-and-coercion), the returned error is the error converted by that rule.
-2. r[expr.try.convert.erased-reference] An error implementing the referent trait propagates into a trait value reference error type by sharing an existing reference or copying a value into a new object. This step does not perform optional injection.
+2. r[expr.try.convert.erased-reference] An error implementing the referent trait propagates into a trait value reference error type . Propagation works by sharing an existing reference or copying a value into a new object. This step does not perform optional injection.
 3. r[expr.try.convert.from] **Conversion.** Otherwise, if `F` implements `From[E]`, the returned error is the result of that implementation's `from` applied to the error.
 4. r[expr.try.convert.none] Otherwise the `?` is an error. Error: `invalid-result-propagation`.
 
@@ -1633,7 +1633,7 @@ fn same_name(a: &string, b: &mut string) -> bool:
 ```
 
 1. r[expr.op.ref-read] An operand of type `&T` or `&mut T` of an arithmetic, bitwise, shift, equality, or ordering operator reads the `T` value it refers to. So with `x: &i32`, `x * 2` means `*x * 2`.
-2. r[expr.op.ref-read.forms] The rule covers binary `+`, `-`, `*`, `/`, `%`, `**`, `&`, `|`, `^`, `<<`, `>>`, `==`, `!=`, `<`, `<=`, `>`, and `>=`, and unary `+`, `-`, and `~`.
+2. r[expr.op.ref-read.forms] The rule covers binary `+`, `-`, `*`, `/`, `%`, `**`, `&`, `|`, `^`, `<<`, `>>`, `==`, `!=`, `<`, `<=`, `>`, and `>=`. It also covers unary `+`, `-`, and `~`.
 3. r[expr.op.ref-read.mixed] Either operand may be a reference, or both: `x + 1`, `1 + x`, and `x + y` each read every reference operand.
 4. r[expr.op.ref-read.compare] When a comparison calls `Eq.eq` or `PartialOrd.partial_cmp`, a reference operand is passed as the address that [`expr.eq.trait.ref`](#r-expr.eq.trait.ref) takes, so its value is not copied.
 5. r[expr.op.ref-read.equal-values] So `==` and `!=` between two local references compare the values they refer to.
@@ -1819,7 +1819,7 @@ fn neither() -> bool:
 ### Ordering
 
 1. r[expr.ord.partial-cmp] `<`, `<=`, `>`, and `>=` use `PartialOrd.partial_cmp`.
-2. r[expr.ord.trait.ref] `PartialOrd.partial_cmp` takes both operands by reference, so `a < b` tests `PartialOrd::partial_cmp(&a, &b)`. Operands pass as they do to `Eq.eq` by [`expr.eq.trait.ref`](#r-expr.eq.trait.ref): a place, a list element or a map value included, passes its address, and any other operand is held in a new local. So the relational operators never move their operands.
+2. r[expr.ord.trait.ref] `PartialOrd.partial_cmp` takes both operands by reference, so `a < b` tests `PartialOrd::partial_cmp(&a, &b)`. Operands pass as they do to `Eq.eq` by [`expr.eq.trait.ref`](#r-expr.eq.trait.ref). A place, a list element or a map value included, passes its address, and any other operand is held in a new local. So the relational operators never move their operands.
 3. r[expr.ord.std] The standard library implements `PartialOrd.partial_cmp` for compatible numeric values, characters, strings, tuples, lists, and optionals.
 4. r[expr.ord.std.char-scalar] Characters are ordered by Unicode scalar value.
 5. r[expr.ord.std.string-bytes] Strings are ordered lexicographically by byte, which for valid UTF-8 is the order by scalar value.
@@ -2378,9 +2378,9 @@ pairs := [for x in xs for y in ys if x.id == y.owner_id => (x, y)]
 1. r[expr.comp.list] A list comprehension evaluates clauses from left to right and appends one result for every path that reaches `=>`.
 2. r[expr.comp.shape] A comprehension is equivalent in iteration shape to nested loops, with an `if` clause filtering at the exact point where it appears.
 3. r[expr.comp.visibility] Names introduced by earlier clauses are visible to later clauses and the result.
-4. r[expr.comp.capacity.source-hint] A list comprehension with exactly one `for` clause and no `if` clause obtains its initial capacity from the lower bound returned by the source cursor's `Iterator.size_hint(&cursor)`.
-5. r[expr.comp.capacity.hint-order] For that comprehension, the source is evaluated once, `into_iter` is called once when the source is iterable, and `size_hint` is called once on the resulting cursor before its first `next` call.
-6. r[expr.comp.capacity.hint-builder] The comprehension constructs its result once with `literal_with_capacity` of that lower bound, after the `size_hint` call and before the first `next` call, including when a custom expected result type implements `FromListLiteral[T]`.
+4. r[expr.comp.capacity.source-hint] For a list comprehension with exactly one `for` and no `if`, the source cursor determines initial capacity. Use the lower bound from `Iterator.size_hint(&cursor)`.
+5. r[expr.comp.capacity.hint-order] For that comprehension, the source is evaluated once. Then `into_iter` is called once when the source is iterable. Next `size_hint` is called once on the resulting cursor before its first `next` call.
+6. r[expr.comp.capacity.hint-builder] The comprehension constructs its result once with `literal_with_capacity` of that lower bound, after the `size_hint` call and before the first `next` call. This also applies when a custom expected result type implements `FromListLiteral[T]`.
 7. r[expr.comp.capacity.filtered-zero] A list comprehension with an `if` clause or more than one `for` clause constructs its result with initial capacity zero.
 
 > **Why.** A size hint guides allocation. Each yielded item still goes through the builder.

@@ -62,7 +62,7 @@ trait Named:
 2. r[trait.default.visible] Through `self` and `Self`, the body sees only the members of the trait and of its transitive supertraits.
 3. r[trait.default.no-self-members] The fields and inherent methods of an implementing type are not accessible there, even when every implementing type declares them. Naming one there is an error. Error: `unknown-method`.
 4. r[trait.default.no-self-members.error] A call there of a method that neither the trait nor a supertrait declares is an error. Error: `unknown-method`.
-5. r[trait.default.not-per-impl] A default body is not checked again for an implementation, so a bound that an implementation's method adds does not make a call in the default fail, as in [`annot.walk.rest.default`](14-annotations.md#r-annot.walk.rest.default).
+5. r[trait.default.not-per-impl] A default body is not checked again for an implementation. Thus a bound that an implementation's method adds does not make a call in the default fail, as in [`annot.walk.rest.default`](14-annotations.md#r-annot.walk.rest.default).
 
 ```text mixed lang/traits/trait-declarations/default-body-inherent-method.hd|lang/traits/trait-declarations/default-body-supertrait-member.hd|lang/traits/trait-declarations/default-body-self-field.hd
 trait Greeter:
@@ -422,7 +422,7 @@ impl Eq for Session:
 4. r[trait.derive.newtype.requires.error] A base type that does not implement a derived trait is an error at the base type. The message names the trait and the base type. Error: `derive-field-missing-trait`.
 5. r[trait.derive.newtype.not-inherited] A newtype still inherits no implementation it does not derive or implement.
 6. r[trait.derive.newtype.templated] A trait with a template also derives through the base type: the newtype gets no `Structure`, and the base type's implementation is rewrapped.
-7. r[trait.derive.newtype.self-positions] Forwarding is allowed only where the trait's methods use `Self` as the receiver, as plain `Self`, as a parameter of type `&Self`, or inside `Self?` or `Result[Self, E]`.
+7. r[trait.derive.newtype.self-positions] Forwarding restricts every use of `Self` in trait methods. Allowed positions are the receiver, plain `Self`, a `&Self` parameter and occurrences inside `Self?` or `Result[Self, E]`.
 8. r[trait.derive.newtype.self-error] Any other position, such as `List[Self]`, `Map[Self, V]`, `Map[string, Self]`, or a tuple holding `Self`, is an error at the `@derive` line that names the trait method. Error: `newtype-derivation-self`.
 
 ```text complete lang/traits/trait-implementations/comparison-traits/derived-newtype.hd
@@ -621,6 +621,15 @@ See also: [Propagation](05-expressions.md#propagation),
 
 ### Display Trait
 
+```hd complete
+struct Label:
+    text: string
+
+impl Display for Label:
+    fn to_string(&self) -> string:
+        self.text
+```
+
 `Display` is the trait of a value's user-facing text, which string
 interpolation writes. [String Interpolation](05-expressions.md#string-interpolation)
 shows its declaration.
@@ -725,6 +734,18 @@ impl Named for Admin:
 ```
 
 #### Opaque Method Results
+
+```hd complete
+trait Caption:
+    fn caption(&self) -> impl Display
+
+struct Page:
+    title: string
+
+impl Caption for Page:
+    fn caption(&self) -> string:
+        self.title
+```
 
 A trait method may hide its result behind an `impl Trait` bound.
 
@@ -865,7 +886,7 @@ impl[N < Num] Add for N:
 3. r[trait.impl.intrinsic.operation] Each intrinsic method computes one primitive operation, such as integer addition, for every type that its implementation covers.
 4. r[trait.impl.intrinsic.rules] Every other rule for implementation methods applies to an intrinsic method, including its exact signature.
 5. r[trait.impl.intrinsic.inline] An implementation may compile a call of an intrinsic method to inline code, such as the machine addition for `a + b` on two `i32` operands. This is an optimization and never changes a result.
-6. r[trait.impl.intrinsic.shape] A standard library declaration may take a body that the implementation supplies by name, as the reference implementation's `@intrinsic("name")` line does. The name must be one the implementation supplies. The signature must have a shape the implementation gives that body: its parameter count, each parameter's kind, its number of type parameters, and its result's kind. Error: `invalid-intrinsic`.
+6. r[trait.impl.intrinsic.shape] A standard library declaration may take a body that the implementation supplies by name, as the reference implementation's `@intrinsic("name")` line does. The name must be one the implementation supplies. The signature must have a shape the implementation gives that body. The shape covers its parameter count, each parameter's kind, its number of type parameters, and its result's kind. Error: `invalid-intrinsic`.
 
 ```text mixed lang/traits/trait-implementations/implementation-declarations/intrinsic-method-user.hd
 use std.ops.Add
@@ -917,7 +938,7 @@ constructor.
 16. r[trait.target.sealed-blanket.set] The first such bound in the written order is the blanket's **sealed bound**. Its **set** is the types the bound's trait lists, or for `Fn[I, O, $R]` and `FnMut[I, O, $R]` the function types with those inputs, output and row. [Overlap](#overlap) reads the set.
 17. r[trait.target.sealed-blanket.other] A bare parameter target with no such bound is still `bare-parameter-impl-target`, whatever its bounds, `Copy`, `Any` and the other sealed traits included.
 18. r[trait.target.sealed-blanket.parameter-methods] A value of a type parameter that meets a sealed blanket's bounds has the blanket trait's methods, as a value of a concrete type does. A bound of the parameter that declares the method name is found first.
-19. r[trait.target.sealed-blanket.closure] A closure literal passed for a type parameter bounded by a trait takes its parameter types from a callable sealed blanket's bound when that blanket is the trait's one implementation a function type may meet. It takes them as it would from the same bound written on the parameter.
+19. r[trait.target.sealed-blanket.closure] Suppose only one implementation of a trait can match a function type, a callable sealed blanket. A closure literal passed for a type parameter bounded by that trait takes its parameter types from the blanket's bound. This works as if the bound appeared directly on the parameter.
 14. r[trait.target.function-type.valid] A function type is an ordinary target under the ownership and overlap rules below, so `impl Marker for fn(i32) -> i32` is valid in the package that declares `Marker`.
 15. r[trait.target.row-argument] A row argument in an implementation head, such as a function type's row, is a row parameter or a concrete row.
 16. r[trait.target.row-argument.extension] A row argument that lists a row parameter beside other keys, as in `Fn[(), i32, $ R + Log]`, is an error in an implementation head. Error: `invalid-impl-target`.
@@ -996,16 +1017,16 @@ impl[N < Integer] Size for N:  # error: overlapping-impl
 
 > **Why.** Only the compiler and the standard library implement a sealed
 > trait ([`trait.sealed.no-user-impl`](#r-trait.sealed.no-user-impl)).
-> So a sealed blanket's set is closed: no implementation written elsewhere
+> So a sealed blanket's set is closed. No implementation written elsewhere
 > can add a type to it, and the overlap answer never changes later. Rust
 > gets the same guarantee for its `Fn` traits by marking them
-> `#[fundamental]`, which lets the `regex` crate implement `Replacer` for
+> `#[fundamental]`. This lets the `regex` crate implement `Replacer` for
 > strings beside a blanket over `FnMut(&Captures) -> String`.
 
 > **Why.** A blanket over an open trait such as `Display` would overlap
 > according to implementations anywhere in the program, so it stays an
 > error. The structural sealed traits (`Copy`, `Send`, `Inspectable` and
-> the rest) are left out too: their sets follow the fields of user types,
+> the rest) are left out too. Their sets follow the fields of user types,
 > and `Any`'s is every type.
 
 #### Derived Tuple Implementations
@@ -1039,6 +1060,11 @@ fn index(counts: Map[(i32, string), i32]) -> i32:
 > and its rest's items are hashable.
 
 #### Union Trait Templates
+
+```hd complete
+fn show(value: i32 | string) -> string:
+    value.to_string()  # the payload's text, without a case name
+```
 
 1. r[trait.target.union.conditional] A union implements `Eq`, `Debug`, `Hash`, `Serialize`, or `Deserialize` exactly when every member implements that trait.
 2. r[trait.target.union.enum-shape] Those implementations act as for an enum with positional single-payload cases `_0`, `_1`, and so on, in member order.
@@ -1301,7 +1327,7 @@ impl[T, U, F < Fn() -> T] Run for Soon[F]:  # error: unconstrained-impl-paramete
 > **Why.** Once `I` is known, its `Item` is known, so `T` has one value,
 > as Rust's E0207 rule allows. A callable type has one `Fn`
 > instantiation ([`fn.trait.bound.infer-instantiation`](07-functions.md#r-fn.trait.bound.infer-instantiation)),
-> so `F` fixes its bound's inputs, output and row the same way; Rust's
+> so `F` fixes its bound's inputs, output and row the same way. Rust's
 > `F: Fn() -> T` is such a binding of `Output`. A projection in a head runs the other way.
 > Two types `I` may share one `Item`, so such a head can be neither
 > matched nor checked for overlap.
@@ -1828,14 +1854,14 @@ fn ranks(cards: Cards, words: Words) -> i32:
     cards.top_rank()
 ```
 
-1. r[trait.where.clause] A method of a trait or of an implementation may write, after its result and before its requirement clause, `where` and one or more bounds separated by `,`. Each bound is a type parameter's name, `<`, and traits joined by `&`, as in `where T < Ord & Hash, U < Display`.
+1. r[trait.where.clause] A trait or implementation method may put a `where` clause after its result and before its requirement clause. The keyword introduces one or more comma-separated bounds. Each names a type parameter followed by `<` and traits joined by `&`, as in `where T < Ord & Hash, U < Display`.
 2. r[trait.where.subject] Each bound names a type parameter of the enclosing trait or implementation.
-3. r[trait.where.subject.error] A `where` bound that names the method's own type parameter, `Self`, or any other name is an error, and so is a `where` clause on a function outside a trait or implementation. The method's own parameter takes its bound inline, as in `fn pick[T < Ord](self, value: T)`. Error: `syntax-error`.
+3. r[trait.where.subject.error] A `where` bound that names the method's own type parameter, `Self`, or any other name is an error. So is a `where` clause on a function outside a trait or implementation. The method's own parameter takes its bound inline, as in `fn pick[T < Ord](self, value: T)`. Error: `syntax-error`.
 4. r[trait.where.call] A call of the method requires each of its `where` bounds, with the parameters the call instantiates. A type that does not satisfy one is an error, reported at the call. Error: `unsatisfied-trait-bound`.
 5. r[trait.where.implements] A `where` bound does not limit which types implement the trait, or which types the implementation applies to.
 6. r[trait.where.body] The method's body may rely on its `where` bounds as it relies on the bounds of the declaration around it. This holds for a default body in the trait and for the body in an implementation.
 7. r[trait.where.impl.repeat] An implementation method repeats the trait method's `where` bounds, each with the trait's parameters replaced by the implementation's trait arguments, in the same order.
-8. r[trait.where.impl.concrete] A bound whose subject is then not one of the implementation's type parameters is not written, and the implementation method's body does not rely on it.
+8. r[trait.where.impl.concrete] A bound whose subject is then not one of the implementation's type parameters is not written. The implementation method's body does not rely on it.
 9. r[trait.where.impl.error] An extra, missing, reordered or different `where` bound on an implementation method is an error. Error: `trait-method-signature`.
 10. r[trait.where.dyn] A method with a `where` clause is unavailable on a `dyn` value, as [`trait.dyn.member.where`](#r-trait.dyn.member.where) states.
 
@@ -1861,9 +1887,8 @@ impl[T] Deck[T]:
 ```
 
 > **Why.** As Rust's method `where` clauses do, the bound stays on the
-> method that needs it. A trait over items of any type keeps methods that
-> need more of those items, such as a largest item for ordered ones,
-> without requiring every implementation to supply what they need.
+> method that needs it. A trait over arbitrary items can offer a method to find the largest item.
+> Only that method needs ordered items.
 
 See also: rustc's `compare_method_predicate_entailment`
 (`compiler/rustc_hir_analysis/src/check/compare_impl_item.rs`), which
@@ -1999,7 +2024,7 @@ fn double[T < Summable & Copy](value: T) -> T:
 5. r[trait.binding.super.names] The rules of [Binding Names](#binding-names) apply to a supertrait list as to a generic parameter list.
 6. r[trait.binding.super.merge] When two supertrait paths of a trait bind the same associated type to the same type, the bindings merge into one.
 7. r[trait.binding.super.conflict] When the two paths bind it to different types, the trait declaration is an error. The diagnostic is reported at the declaring trait and names both paths. Error: `duplicate-associated-binding`.
-8. r[trait.binding.super.conflict.bound] The bounds of one generic parameter follow the same two rules, as in `T < Numbers & Words`. A conflict there is reported on that parameter's bound list. A binding written in one bound that names a different type from the one the bound's own supertraits fix is the same conflict, as in `T < Prices[Item = string]` under `trait Prices < Source[Item = i32]`. Error: `duplicate-associated-binding`.
+8. r[trait.binding.super.conflict.bound] The bounds of one generic parameter follow the same two rules, as in `T < Numbers & Words`. A conflict there is reported on that parameter's bound list. The same conflict arises when a binding disagrees with the type fixed by that bound's supertraits. Consider `T < Prices[Item = string]` under `trait Prices < Source[Item = i32]`. Error: `duplicate-associated-binding`.
 
 ```text mixed lang/traits/generic-bounds-and-static-dispatch/supertrait-binding-diamond-merge.hd|lang/traits/generic-bounds-and-static-dispatch/supertrait-binding-conflict.hd
 trait Source:
@@ -2059,7 +2084,7 @@ fn print_display(value: &dyn Display) -> void $ Console:
 6. r[trait.dyn.referent-descriptor] The descriptor `dyn Tr` is valid as the immediate referent of `&`, `&mut`, `*`, or `*mut`, optionally grouped, or as an inherent implementation target.
 7. r[trait.dyn.reference-no-bare-read] Explicitly dereferencing a trait value reference would produce an unsized bare value and is an error. Error: `trait-used-as-type`.
 8. r[trait.dyn.keyword.positions] The type positions include parameter, result, field, payload, and local annotation types, type arguments, and associated type bindings.
-9. r[trait.dyn.keyword.bare] A trait stays bare where a trait, not a type, is named: a bound, a supertrait list, an implementation header's trait, a requirement key, and a trait-qualified call.
+9. r[trait.dyn.keyword.bare] A trait stays bare where a trait, not a type, is named. This includes a bound, a supertrait list, an implementation header's trait, a requirement key, and a trait-qualified call.
 10. r[trait.dyn.value-methods] The available methods of the trait and of its transitive supertraits, and the methods of an [inherent `impl dyn` block](#inherent-methods-on-dyn-types), may be called through the value. The concrete type's inherent methods may not.
 
 ```text mixed lang/types/trait-values-and-any/parameter-bare-trait.hd
@@ -2331,7 +2356,7 @@ fn demo() -> i32:
 10. r[trait.dyn.ref.member.mut] Calling a `&mut self` method through `&dyn Tr` is an error. Its fix-it writes `&mut dyn` in the declared type of the receiver binding. Error: `not-writable`.
 11. r[trait.dyn.ref.member.other.reference-values] Other members follow [Dyn Types](#dyn-types).
 12. r[trait.dyn.ref.write-ref-receiver] A method declared `&mut self` or `*mut self`, called through a trait value reference, changes the object the reference refers to. Through a reference converted from `&mut s`, that object is `s` itself.
-13. r[trait.dyn.ref.by-value-self] A method declared `self` or `mut self` takes the object by value. Calling one through a trait value reference is an error, as the object cannot move out from behind the reference, and its type, unknown there, may not be `Copy`. The message suggests declaring the method `&self`, or calling it on the concrete value. Error: `move-out-of-place`.
+13. r[trait.dyn.ref.by-value-self] A method declared `self` or `mut self` takes the object by value. Calling one through a trait value reference is an error. The object cannot move out from behind the reference. Its type, unknown there, may not be `Copy`. The message suggests declaring the method `&self`, or calling it on the concrete value. Error: `move-out-of-place`.
 14. r[trait.dyn.ref.identity] `is` on two trait value references compares the places they refer to, by [`ref.identity.same-place`](13-values-and-references.md#r-ref.identity.same-place). Two conversions of one `&s` refer to one place, and two conversions of `&e` on a value refer to two new objects.
 15. r[trait.dyn.ref.no-store] `*r = v` and `*r op= v` with a trait value reference `r` are errors, since `r` does not know the type of what it refers to. Error: `type-mismatch`.
 16. r[trait.dyn.ref.counted] `*dyn Tr` and `*mut dyn Tr` are counted trait value references. Each rule of this section holds for them with `*` in place of `&` on both sides of a conversion, so `*mut S` converts to `*mut dyn Tr`.
@@ -2374,9 +2399,11 @@ fn demo() -> i32:
 
 > **Why.** A trait value reference is how a callee changes what the
 > caller holds. A conversion that made a new object for a value would
-> drop the callee's writes, so the program writes the `&` that says which
+> drop the callee's writes. The program writes the `&` that says which
 > object it means, as Rust requires. Writing `&mut` says that methods
-> called through it may change the object. A `self` method would move
+> called through it may change the object.
+>
+> A `self` method would move
 > an object of unknown type out from behind the reference, which Rust
 > also refuses. A generic bound still calls it on the concrete value. A method call's receiver
 > still takes its address, by
@@ -3146,7 +3173,7 @@ fn invalid(user: User) -> string:
 
 ## Unsupported Trait Extensions
 
-1. r[trait.unsupported.extensions] The language has no specialization, negative implementations other than [`impl !Copy`](13-values-and-references.md#r-ref.copy.opt-out) and [`impl !Clone`](13-values-and-references.md#r-ref.clone.opt-out), implicit structural conformance, trait-to-trait assertions, or type tests other than exact-type recovery from `Inspectable` values.
+1. r[trait.unsupported.extensions] The language has no specialization, implicit structural conformance or trait-to-trait assertions. Only [`impl !Copy`](13-values-and-references.md#r-ref.copy.opt-out) and [`impl !Clone`](13-values-and-references.md#r-ref.clone.opt-out) are negative implementations. The only type test recovers an exact type from an `Inspectable` value.
 2. r[trait.unsupported.abi] Dynamic trait-value representation is an ABI detail and must preserve the dispatch semantics in this chapter.
 
 ```text mixed lang/traits/trait-implementations/comparison-traits/derive-beside-written-impl.hd
