@@ -52,31 +52,16 @@ fn u32_of(x: usize) -> u32 {
 pub(super) mod strides;
 
 fn innermost(f: &Func) -> Vec<(usize, usize)> {
-    // Innermost loops: a `loop` with no `loop` before its `end`. `open`
-    // holds each open construct and whether it is a loop with none
-    // inside yet; `outer` the open loops' places in it.
-    let mut open: Vec<(usize, bool)> = Vec::new();
-    let mut outer: Vec<usize> = Vec::new();
-    let mut loops: Vec<(usize, usize)> = Vec::new();
-    for (k, i) in f.body.iter().enumerate() {
-        if let Ins::Op(I::Loop(_)) = i {
-            if let Some(&j) = outer.last() {
-                open[j].1 = false;
-            }
-            outer.push(open.len());
-            open.push((k, true));
-        } else if let Ins::Op(I::Block(_) | I::If(_)) = i {
-            open.push((k, false));
-        } else if let Ins::Op(I::End) = i {
-            if outer.last() == Some(&open.len().wrapping_sub(1)) {
-                outer.pop();
-            }
-            if let Some((at, true)) = open.pop() {
-                loops.push((at, k));
-            }
-        }
-    }
-    loops
+    let s = super::Structure::of(f);
+    f.body
+        .iter()
+        .enumerate()
+        .filter_map(|(at, ins)| {
+            let end = s.end[at];
+            (matches!(ins, Ins::Op(I::Loop(_))) && end < f.body.len() && !s.nested[at])
+                .then_some((at, end))
+        })
+        .collect()
 }
 
 pub fn run(f: &mut Func, arity: &Arity) -> bool {

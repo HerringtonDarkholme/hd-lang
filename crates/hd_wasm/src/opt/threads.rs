@@ -44,7 +44,7 @@
 //! instructions. One rebuild and one pass to name depths: linear in the
 //! body per round. A site inside another's waits a round, as in rule 19.
 
-use super::chains::{NONE, Names, Out, names, takes_values, word};
+use super::chains::{NONE, Out, takes_values, word};
 use super::{Arity, Func, I, Ins, counts, effect, operand_start};
 use crate::module::Symbols;
 use hd_base::SliceSort as _;
@@ -178,7 +178,7 @@ fn eqz_end(b: &[Ins], mut at: usize) -> usize {
 /// `wrote`; a nested one is the caller's to rule out by count.
 fn arm(
     b: &[Ins],
-    ends: &[u32],
+    ends: &[usize],
     (from, to): (usize, usize),
     x: Option<u32>,
     wrote: &mut u32,
@@ -212,7 +212,7 @@ fn arm(
                     BlockType::Result(_) => 1,
                     BlockType::FunctionType(_) => return None,
                 };
-                at = ends[at] as usize;
+                at = ends[at];
             }
             Ins::Op(I::Br(_) | I::BrTable(..) | I::Return | I::Unreachable) => {
                 return Some(Falls::Never);
@@ -236,7 +236,7 @@ fn arm(
 
 /// The label name the test at `test`, after `eqz` flips, picks for `c`;
 /// `None` when it falls through.
-fn target(b: &[Ins], names: &Names, test: usize, eqz: usize, c: i32) -> Option<u32> {
+fn target(b: &[Ins], names: &super::Structure, test: usize, eqz: usize, c: i32) -> Option<u32> {
     let v = match eqz {
         0 => c,
         k => i32::from((c == 0) == (k % 2 == 1)),
@@ -252,8 +252,9 @@ fn target(b: &[Ins], names: &Names, test: usize, eqz: usize, c: i32) -> Option<u
 
 /// Rule 24 at every site of `sites` whose instructions overlap no other
 /// taken site's, outermost first, in one rebuild. Whether it rewrote one.
-pub fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize, bool)], arity: &Arity) -> bool {
+pub fn run(f: &mut Func, group: &super::Ifs, arity: &Arity) -> bool {
     let b = &f.body;
+    let sites = &group.items;
     let candidates: Vec<_> = sites
         .iter()
         .filter_map(|&(s, e, n, targeted)| {
@@ -272,20 +273,9 @@ pub fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize, bool)], arity: &
     if candidates.is_empty() {
         return false;
     }
-    let names = names(f);
+    let names = &group.names;
     let (_, writes) = counts(f);
-    // Each opener's `end`.
-    let mut ends = vec![0u32; b.len()];
-    let mut open = Vec::new();
-    for (at, ins) in b.iter().enumerate() {
-        crate::work::control(1);
-        if let Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) = ins {
-            open.push(at);
-        } else if let (Ins::Op(I::End), Some(start)) = (ins, open.last()) {
-            ends[*start] = word(at);
-            open.pop();
-        }
-    }
+    let ends = &names.end;
     let mut plans: Vec<Plan> = candidates
         .into_iter()
         .filter_map(|(s, e, n, result, tail)| {
@@ -305,8 +295,8 @@ pub fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize, bool)], arity: &
             // The arms write the tested local; an `if (result i32)` leaves
             // the constant as its result instead.
             let tested = if result { None } else { tail.x };
-            let then = arm(b, &ends, (s + 1, e), tested, &mut wrote, arity, &f.symbols)?;
-            let otherwise = arm(b, &ends, (e + 1, n), tested, &mut wrote, arity, &f.symbols)?;
+            let then = arm(b, ends, (s + 1, e), tested, &mut wrote, arity, &f.symbols)?;
+            let otherwise = arm(b, ends, (e + 1, n), tested, &mut wrote, arity, &f.symbols)?;
             // The arms' top-level writes are the tag's only ones; for an
             // `if (result i32)`, the set in `R` is.
             let only = if result { 1 } else { wrote };
@@ -317,10 +307,10 @@ pub fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize, bool)], arity: &
             let pick = |falls: Falls| match falls {
                 Falls::Never => Some((falls, None)),
                 Falls::With(c) => {
-                    let t = target(b, &names, tail.test, eqz, c);
+                    let t = target(b, names, tail.test, eqz, c);
                     // Inside the `if`, a branch reaches no stack values.
                     match t {
-                        Some(t) if takes_values(f, &names, t) => None,
+                        Some(t) if takes_values(f, t) => None,
                         t => Some((falls, t)),
                     }
                 }
@@ -356,7 +346,7 @@ pub fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize, bool)], arity: &
         }
     }
     let body = std::mem::take(&mut f.body);
-    let mut out = Out::new(&body, &names, f, 2 * taken.len());
+    let mut out = Out::new(&body, names, f, 2 * taken.len());
     let mut at = 0;
     for p in taken {
         let Plan {
