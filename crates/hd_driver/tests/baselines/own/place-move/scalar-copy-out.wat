@@ -378,7 +378,7 @@
     local.get $t1
     i64.store $heap offset=8
   )
-  (func $aliasing_write (param $xs i32) (param $i i32) (param $j i32) (local $t0 i32) (local $c.a i64) (local $c.b i64) (local $c.c i64) (local $c.d i64)
+  (func $aliasing_write (param $xs i32) (param $i i32) (param $j i32) (local $t0 i32) (local $c.b i64) (local $c.c i64) (local $c.d i64) (local $value.a i64)
     ;; 64 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -413,7 +413,6 @@
     ;; 65 |     c.a += 1
     i64.const 1
     i64.add
-    local.set $c.a
     ;; 66 |     xs[j].a = 7
     local.get $j
     local.get $xs
@@ -437,6 +436,7 @@
     i64.const 7
     i64.store $heap
     ;; 67 |     xs[i] = c
+    local.set $value.a
     local.get $i
     local.get $xs
     i32.load $heap offset=8
@@ -457,7 +457,7 @@
     i32.mul
     i32.add
     local.tee $xs
-    local.get $c.a
+    local.get $value.a
     i64.store $heap
     local.get $xs
     local.get $c.b

@@ -3,7 +3,7 @@
   (import "fixture" "depth" (func $depth (param i64) (result i64)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $total (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $i i32)
+  (func $total (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $i i32) (local $self i32)
     ;; 16 |     while i < r.len():
     block
       loop
@@ -20,11 +20,11 @@
         i64.add
     ;; 18 |         r = ys
         local.get $ys
-        local.set $xs
+        local.tee $xs
     ;; 19 |         s = s + r[i]
-        local.set $s
+        local.set $self
         local.get $i
-        local.get $xs
+        local.get $self
         i32.load $heap offset=8
         i32.ge_u
         if
@@ -36,8 +36,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $s
-        local.get $xs
+        local.get $self
         i32.load $heap
         local.get $i
         i32.const 8

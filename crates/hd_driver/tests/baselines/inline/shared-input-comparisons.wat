@@ -419,7 +419,6 @@
           i32.const 8
           i32.mul
           i32.add
-          local.set $key
           local.get $value
           local.get $points.len
           i32.ge_u
@@ -432,7 +431,6 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $key
           local.get $points.buffer.ptr
           local.get $value
           i32.const 8
@@ -520,7 +518,6 @@
           i32.const 8
           i32.mul
           i32.add
-          local.set $value
           i32.const 0
           local.get $points.len
           i32.ge_u
@@ -533,7 +530,6 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $value
           local.get $points.buffer.ptr
           call $"derive Ord for Point.cmp"
           local.set $value
@@ -665,13 +661,13 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $key
         local.get $points.buffer.ptr
         local.get $value
         i32.const 8
         i32.mul
         i32.add
         local.set $value
+        local.tee $key
         i32.load $heap
         local.get $value
         i32.load $heap
@@ -1110,14 +1106,14 @@
           i32.add
           local.get $points.buffer.ptr
           call $"derive Ord for Point.cmp"
-          local.set $value
+          local.set $n
     ;; 35 |     for i in 1..points.len():
           local.get $t0
           i64.const 0
           i64.store $heap offset=32
           local.get $t0
     ;; 38 |         if points[i].cmp(&points[0]) == .Greater:
-          local.get $value
+          local.get $n
     ;; 35 |     for i in 1..points.len():
           i32.store8 $heap offset=40
           local.get $t0
@@ -1176,7 +1172,6 @@
           i32.const 8
           i32.mul
           i32.add
-          local.set $key
           local.get $value
           local.get $points.len
           i32.ge_u
@@ -1189,7 +1184,6 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $key
           local.get $points.buffer.ptr
           local.get $value
           i32.const 8
@@ -1226,14 +1220,12 @@
           call $"derive Eq for Ordering.eq"
     ;; 37 |             n += 1
           i32.add
-          local.set $n
     ;; 38 |         if points[i].cmp(&points[0]) == .Greater:
           local.get $points.buffer.ptr
           local.get $value
           i32.const 8
           i32.mul
           i32.add
-          local.set $value
           i32.const 0
           local.get $points.len
           i32.ge_u
@@ -1246,17 +1238,16 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $value
           local.get $points.buffer.ptr
           call $"derive Ord for Point.cmp"
-          local.set $value
+          local.set $n
     ;; 35 |     for i in 1..points.len():
           local.get $t0
           i64.const 0
           i64.store $heap offset=32
           local.get $t0
     ;; 38 |         if points[i].cmp(&points[0]) == .Greater:
-          local.get $value
+          local.get $n
     ;; 35 |     for i in 1..points.len():
           i32.store8 $heap offset=40
           local.get $t0
@@ -1267,8 +1258,6 @@
           i32.const 2
     ;; 35 |     for i in 1..points.len():
           i32.store8 $heap offset=56
-    ;; 39 |             n += 1
-          local.get $n
     ;; 38 |         if points[i].cmp(&points[0]) == .Greater:
           local.get $t0
           i32.const 40
@@ -1334,13 +1323,13 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $key
         local.get $points.buffer.ptr
         local.get $value
         i32.const 8
         i32.mul
         i32.add
         local.set $value
+        local.tee $key
         i32.load $heap
         local.get $value
         i32.load $heap

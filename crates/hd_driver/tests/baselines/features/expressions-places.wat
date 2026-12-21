@@ -9,6 +9,7 @@
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $call_receiver (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32) (local $t1 i32)
     ;; 19 |     pick(xs, 0).name = s
+    local.get $xs.buffer.ptr
     i32.const 0
     local.get $xs.len
     i32.ge_u
@@ -21,7 +22,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $xs.buffer.ptr
     i32.load $heap
     local.tee $t0
     if

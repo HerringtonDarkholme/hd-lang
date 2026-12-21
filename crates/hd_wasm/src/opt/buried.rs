@@ -13,10 +13,10 @@
 //! a load that may trap.
 //!
 //! This pass reads each run's stack once: per value, the instruction that
-//! pushed it when that instruction has no effect but its value (rule 15's
-//! [`super::pure_operands`], and the pushes of static addresses and
-//! globals). A `drop` of such a value deletes the drop, the instruction,
-//! and each operand's pusher of the same kind; an operand pushed by
+//! pushed it when that instruction has no effect but its value (rule
+//! 15's [`super::facts::Facts::pure`]). A `drop` of such a value deletes
+//! the drop, the instruction, and each operand's pusher of the same
+//! kind; an operand pushed by
 //! anything else gets a `drop` where the deleted instruction was. Every
 //! value between the pusher and its `drop` was pushed and taken above it,
 //! so deleting both leaves every other instruction its operands.
@@ -49,7 +49,7 @@
 //! (a counting sort lists each local's sets); one compaction.
 //! O(instructions + locals).
 
-use super::{Arity, effect, pure_operands};
+use super::Arity;
 use crate::module::{Func, Ins};
 use crate::op::Op as I;
 use crate::origins::Remap;
@@ -57,21 +57,6 @@ use crate::origins::Remap;
 /// No pusher this pass can delete: a value from before the run, or from
 /// an instruction with an effect.
 const KEPT: u32 = u32::MAX;
-
-/// Whether `ins` pushes one value and does nothing else, and how many
-/// operands it takes.
-fn inert(ins: &Ins) -> Option<usize> {
-    match ins {
-        Ins::Op(i) => pure_operands(i),
-        Ins::Static(_)
-        | Ins::Static64(_)
-        | Ins::GlobalGet(_)
-        | Ins::TableSlot(_)
-        | Ins::Glue(_)
-        | Ins::VTable(_) => Some(0),
-        _ => None,
-    }
-}
 
 /// What [`run`]'s worklist deletes.
 enum Gone {
@@ -106,8 +91,13 @@ pub fn run(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool {
     // ruled out: a function body's length and local count fit u32 (Wasm
     // code section limits), so neither conversion saturates.
     let index = |k: usize| u32::try_from(k).unwrap_or(KEPT);
+    // Past the panic guard being skipped.
+    let mut resume = 0;
     for k in 0..n {
         visit();
+        if k < resume {
+            continue;
+        }
         let ins = &f.body[k];
         if matches!(ins, Ins::Op(I::Drop)) {
             if let Some(p) = stack.pop().filter(|&p| p != KEPT) {
@@ -129,13 +119,22 @@ pub fn run(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool {
         {
             *r += 1;
         }
-        let Some((pops, pushes)) = effect(ins, arity, &f.symbols) else {
+        // A panic guard's arm touches no local and leaves the run's stack
+        // as it found it: the run goes on past it, its test taken.
+        if let Ins::Op(I::If(wasm_encoder::BlockType::Empty)) = ins
+            && let Some(end) = super::guard_end(&f.body, k)
+        {
+            stack.pop();
+            resume = end + 1;
+            continue;
+        }
+        let Some((pops, pushes)) = super::facts::stack(ins, arity, &f.symbols) else {
             // Control: a new run, whose stack this pass does not know.
             stack.clear();
             continue;
         };
         let at = stack.len().saturating_sub(pops);
-        match inert(ins) {
+        match super::facts::facts(ins).pure() {
             Some(m) if pushes == 1 && m == pops && stack.len() >= pops => {
                 first[k] = index(operands.len());
                 operands.extend(stack.drain(at..));
@@ -189,7 +188,7 @@ pub fn run(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool {
                         work.push(Gone::Local(l));
                     }
                 }
-                let m = inert(&f.body[p]).unwrap_or(0);
+                let m = super::facts::facts(&f.body[p]).pure().unwrap_or(0);
                 let start = first[p] as usize;
                 for &q in &operands[start..start + m] {
                     visit();

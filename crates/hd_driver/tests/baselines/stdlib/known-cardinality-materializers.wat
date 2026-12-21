@@ -1010,7 +1010,6 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t5
         local.get $t8
         local.get $t3
         i32.load $heap offset=8
@@ -1024,7 +1023,6 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t5
         local.get $t3
         i32.load $heap
         local.get $t8
@@ -2288,7 +2286,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Clone] List[T] #2.zip[i32, i32]" (param $t1 i32) (param $t3 i32) (result i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t10 i32) (local $t0 i32)
+  (func $"impl[T < Clone] List[T] #2.zip[i32, i32]" (param $t1 i32) (param $t3 i32) (result i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t6 i32) (local $t8 i32) (local $t7 i32) (local $t10 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -2349,7 +2347,6 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t7
         local.get $t6
         local.get $t3
         i32.load $heap offset=8
@@ -2363,7 +2360,6 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t7
         local.get $t3
         i32.load $heap
         local.get $t6

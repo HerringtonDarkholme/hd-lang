@@ -55,14 +55,7 @@ fn kind(ins: &Ins) -> Kind {
     match ins {
         Ins::Count(c, _) if c.of != Of::Value && c.retain => Kind::Retain,
         Ins::Count(c, _) if c.of != Of::Value => Kind::Release,
-        Ins::Op(I::LocalGet(_) | I::LocalSet(_) | I::LocalTee(_) | I::Drop) => Kind::Pure,
-        Ins::Op(op) if super::pure_operands(op).is_some() && !super::is_load(op) => Kind::Pure,
-        Ins::Static(_)
-        | Ins::Static64(_)
-        | Ins::GlobalGet(_)
-        | Ins::TableSlot(_)
-        | Ins::Glue(_)
-        | Ins::VTable(_) => Kind::Pure,
+        _ if super::facts::facts(ins).keeps_counts() => Kind::Pure,
         _ => Kind::Barrier,
     }
 }
@@ -155,7 +148,7 @@ pub fn run_with(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> bool {
                 n.write(x, Some(v));
                 n.stack.push(Some(v));
             }
-            _ => match (what, super::effect(&ins, arity, &symbols)) {
+            _ => match (what, super::facts::stack(&ins, arity, &symbols)) {
                 (Kind::Retain, _) => open = n.pop().map(|v| (k, v)),
                 (Kind::Release, _) => {
                     let v = n.pop();

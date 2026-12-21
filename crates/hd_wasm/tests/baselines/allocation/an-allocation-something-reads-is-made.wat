@@ -82,7 +82,7 @@
     i32.load $heap offset=16
     local.set $block
     local.set $xs.buffer.capacity
-    local.set $xs.buffer.ptr
+    local.tee $xs.buffer.ptr
     ;; 21 |     xs[0] + xs[1]
     i32.const 0
     local.get $block
@@ -96,9 +96,7 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $xs.buffer.ptr
     i64.load $heap
-    local.set $x
     i32.const 1
     local.get $block
     i32.ge_u
@@ -111,7 +109,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $x
     local.get $xs.buffer.ptr
     i64.load $heap offset=8
     i64.add

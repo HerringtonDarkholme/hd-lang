@@ -1936,7 +1936,7 @@
     call $decode'1
     local.set $decoded.len
     local.set $decoded.buffer.capacity
-    local.set $decoded.buffer.ptr
+    local.tee $decoded.buffer.ptr
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
     local.get $decoded.len
     i64.extend_i32_u
@@ -1955,7 +1955,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $decoded.buffer.ptr
     i32.load8_u $heap offset=2
     i64.extend_i32_u
     local.tee $remaining'2
@@ -2063,7 +2062,7 @@
     call $decode'1
     local.set $decoded.len
     local.set $decoded.buffer.capacity
-    local.set $decoded.buffer.ptr
+    local.tee $decoded.buffer.ptr
     i32.const 1
     local.get $decoded.len
     i32.ge_u
@@ -2076,7 +2075,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $decoded.buffer.ptr
     i32.load8_u $heap offset=1
     i64.extend_i32_u
     local.tee $remaining'1
@@ -2281,7 +2279,7 @@
     local.get $text
     call $rt:release_spilled
   )
-  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $out i32)
+  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -2359,11 +2357,10 @@
               local.get $byte
               i32.add
               i32.load8_u $heap
-              local.set $byte
               local.get $at
               i32.const 2
               i32.add
-              local.tee $key
+              local.tee $byte
               local.get $text.0
               i32.ge_u
               if
@@ -2375,9 +2372,8 @@
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
-              local.get $byte
               local.get $bytes.buffer.ptr
-              local.get $key
+              local.get $byte
               i32.add
               i32.load8_u $heap
               i32.add
@@ -2403,7 +2399,7 @@
                 local.get $out.len
                 i32.const 1
                 i32.add
-                local.set $key
+                local.set $t0
                 local.get $out
                 local.get $alignment
                 i32.store $heap
@@ -2414,7 +2410,7 @@
                 local.get $out.len
                 i32.store $heap offset=8
                 local.get $out
-                local.get $key
+                local.get $t0
                 call $"impl[T] List[T].reserve_for[u8]"
                 local.get $out
                 i32.load $heap
@@ -2463,7 +2459,7 @@
             local.get $out.len
             i32.const 1
             i32.add
-            local.set $key
+            local.set $t0
             local.get $out
             local.get $alignment
             i32.store $heap offset=16
@@ -2476,7 +2472,7 @@
             local.get $out
             i32.const 16
             i32.add
-            local.get $key
+            local.get $t0
             call $"impl[T] List[T].reserve_for[u8]"
             local.get $out
             i32.load $heap offset=16
@@ -2519,7 +2515,7 @@
     i32.add
     global.set $stack
   )
-  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $out i32)
+  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -2599,11 +2595,10 @@
               local.get $byte
               i32.add
               i32.load8_u $heap
-              local.set $byte
               local.get $at
               i32.const 2
               i32.add
-              local.tee $key
+              local.tee $byte
               local.get $text
               i32.ge_u
               if
@@ -2615,9 +2610,8 @@
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
-              local.get $byte
               local.get $bytes.buffer.ptr
-              local.get $key
+              local.get $byte
               i32.add
               i32.load8_u $heap
               i32.add
@@ -2643,7 +2637,7 @@
                 local.get $out.len
                 i32.const 1
                 i32.add
-                local.set $key
+                local.set $t0
                 local.get $out
                 local.get $alignment
                 i32.store $heap
@@ -2654,7 +2648,7 @@
                 local.get $out.len
                 i32.store $heap offset=8
                 local.get $out
-                local.get $key
+                local.get $t0
                 call $"impl[T] List[T].reserve_for[u8]"
                 local.get $out
                 i32.load $heap
@@ -2703,7 +2697,7 @@
             local.get $out.len
             i32.const 1
             i32.add
-            local.set $key
+            local.set $t0
             local.get $out
             local.get $alignment
             i32.store $heap offset=16
@@ -2716,7 +2710,7 @@
             local.get $out
             i32.const 16
             i32.add
-            local.get $key
+            local.get $t0
             call $"impl[T] List[T].reserve_for[u8]"
             local.get $out
             i32.load $heap offset=16
@@ -2785,7 +2779,7 @@
     call $decode'1
     local.set $decoded.len
     local.set $decoded.buffer.capacity
-    local.set $decoded.buffer.ptr
+    local.tee $decoded.buffer.ptr
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
     local.get $decoded.len
     i64.extend_i32_u
@@ -2804,7 +2798,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $decoded.buffer.ptr
     i32.load8_u $heap offset=2
     i64.extend_i32_u
     local.tee $remaining'2
@@ -2914,7 +2907,7 @@
     call $decode'1
     local.set $decoded.len
     local.set $decoded.buffer.capacity
-    local.set $decoded.buffer.ptr
+    local.tee $decoded.buffer.ptr
     i32.const 1
     local.get $decoded.len
     i32.ge_u
@@ -2927,7 +2920,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $decoded.buffer.ptr
     i32.load8_u $heap offset=1
     i64.extend_i32_u
     local.tee $remaining'1
@@ -3136,7 +3128,7 @@
     local.get $text
     call $rt:release_spilled
   )
-  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $out i32)
+  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -3212,11 +3204,10 @@
               local.get $byte
               i32.add
               i32.load8_u $heap
-              local.set $byte
               local.get $at
               i32.const 2
               i32.add
-              local.tee $key
+              local.tee $byte
               local.get $text.0
               i32.ge_u
               if
@@ -3228,9 +3219,8 @@
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
-              local.get $byte
               local.get $bytes.buffer.ptr
-              local.get $key
+              local.get $byte
               i32.add
               i32.load8_u $heap
               i32.add
@@ -3256,7 +3246,7 @@
                 local.get $out.len
                 i32.const 1
                 i32.add
-                local.set $key
+                local.set $t0
                 local.get $out
                 local.get $out.buffer.ptr
                 i32.store $heap
@@ -3267,7 +3257,7 @@
                 local.get $out.len
                 i32.store $heap offset=8
                 local.get $out
-                local.get $key
+                local.get $t0
                 call $"impl[T] List[T].reserve_for[u8]"
                 local.get $out
                 i32.load $heap
@@ -3316,7 +3306,7 @@
             local.get $out.len
             i32.const 1
             i32.add
-            local.set $key
+            local.set $t0
             local.get $out
             local.get $out.buffer.ptr
             i32.store $heap offset=16
@@ -3329,7 +3319,7 @@
             local.get $out
             i32.const 16
             i32.add
-            local.get $key
+            local.get $t0
             call $"impl[T] List[T].reserve_for[u8]"
             local.get $out
             i32.load $heap offset=16
@@ -3372,7 +3362,7 @@
     i32.add
     global.set $stack
   )
-  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $out i32)
+  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -3450,11 +3440,10 @@
               local.get $byte
               i32.add
               i32.load8_u $heap
-              local.set $byte
               local.get $at
               i32.const 2
               i32.add
-              local.tee $key
+              local.tee $byte
               local.get $text
               i32.ge_u
               if
@@ -3466,9 +3455,8 @@
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
-              local.get $byte
               local.get $bytes.buffer.ptr
-              local.get $key
+              local.get $byte
               i32.add
               i32.load8_u $heap
               i32.add
@@ -3494,7 +3482,7 @@
                 local.get $out.len
                 i32.const 1
                 i32.add
-                local.set $key
+                local.set $t0
                 local.get $out
                 local.get $out.buffer.ptr
                 i32.store $heap
@@ -3505,7 +3493,7 @@
                 local.get $out.len
                 i32.store $heap offset=8
                 local.get $out
-                local.get $key
+                local.get $t0
                 call $"impl[T] List[T].reserve_for[u8]"
                 local.get $out
                 i32.load $heap
@@ -3554,7 +3542,7 @@
             local.get $out.len
             i32.const 1
             i32.add
-            local.set $key
+            local.set $t0
             local.get $out
             local.get $out.buffer.ptr
             i32.store $heap offset=16
@@ -3567,7 +3555,7 @@
             local.get $out
             i32.const 16
             i32.add
-            local.get $key
+            local.get $t0
             call $"impl[T] List[T].reserve_for[u8]"
             local.get $out
             i32.load $heap offset=16

@@ -457,7 +457,8 @@ fn plan(f: &Func, s: &Structure, loop_at: usize, visit: &mut impl FnMut()) -> Op
     let mut quiet = true;
     for at in loop_at + 1..loop_end {
         visit();
-        quiet &= !writes_memory(&body[at]) || matches!(op(body, at + 1), Some(I::Unreachable));
+        quiet &= !super::facts::facts(&body[at]).writes_memory()
+            || matches!(op(body, at + 1), Some(I::Unreachable));
         let inner = s.depth[at] - s.depth[start];
         if !labels_fit(f, &body[at], inner, visit) {
             return None;
@@ -640,7 +641,7 @@ fn loaded_limit(
     let mut written = HashSet::default();
     for at in (0..start).rev() {
         visit();
-        if writes_memory(&body[at]) {
+        if super::facts::facts(&body[at]).writes_memory() {
             return None;
         }
         let ins = op(body, at)?;
@@ -766,51 +767,6 @@ fn guard_term(out: &mut Vec<Ins>, limit: Limit, t: Term) {
         ops.extend([I::Else, I::I32Const(0), I::End]);
     }
     out.extend(ops.into_iter().map(Ins::Op));
-}
-
-/// Whether `ins` can write memory: a store, a bulk or atomic write, or a
-/// call.
-pub(super) fn writes_memory(ins: &Ins) -> bool {
-    let Ins::Op(op) = ins else {
-        return ins.is_call();
-    };
-    match *op {
-        I::SimdMem(code, _) => matches!(
-            code,
-            crate::op::simd::STORE
-                | crate::op::simd::STORE8_LANE
-                | crate::op::simd::STORE16_LANE
-                | crate::op::simd::STORE32_LANE
-                | crate::op::simd::STORE64_LANE
-        ),
-        I::F32Store(_)
-        | I::F64Store(_)
-        | I::I32Store(_)
-        | I::I32Store8(_)
-        | I::I32Store16(_)
-        | I::I64Store(_)
-        | I::I32AtomicStore(_)
-        | I::I64AtomicStore(_)
-        | I::I32AtomicRmwAdd(_)
-        | I::I32AtomicRmwCmpxchg(_)
-        | I::I32AtomicRmwSub(_)
-        | I::I32AtomicRmwAnd(_)
-        | I::I32AtomicRmwOr(_)
-        | I::I32AtomicRmwXchg(_)
-        | I::I32AtomicRmwXor(_)
-        | I::I64AtomicRmwAdd(_)
-        | I::I64AtomicRmwAnd(_)
-        | I::I64AtomicRmwCmpxchg(_)
-        | I::I64AtomicRmwOr(_)
-        | I::I64AtomicRmwSub(_)
-        | I::I64AtomicRmwXchg(_)
-        | I::I64AtomicRmwXor(_)
-        | I::MemoryCopy { .. }
-        | I::MemoryFill(_)
-        | I::MemoryAtomicNotify(_)
-        | I::MemoryAtomicWait32(_) => true,
-        _ => false,
-    }
 }
 
 #[cfg(feature = "testing")]

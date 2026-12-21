@@ -149,7 +149,7 @@
     call $"impl[T < Clone] Clone for List[T].clone[i64]"
     local.set $t0
     local.set $value'1
-    local.set $s.items.buffer.ptr
+    local.tee $s.items.buffer.ptr
     ;; 35 |     s.put(9)
     i32.const 0
     local.get $t0
@@ -163,7 +163,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $s.items.buffer.ptr
     i64.const 9
     i64.store $heap
     ;; 36 |     println("${h.buckets[1]} ${s.items[0]} ${START[0]}")

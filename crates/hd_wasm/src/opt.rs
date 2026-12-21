@@ -64,10 +64,11 @@
 //!     with it, a load or another operation that cannot trap becomes the
 //!     drop of its operands, and `local.tee t; drop` is `local.set t`. A
 //!     load cannot trap here: emitted code loads only from a place it
-//!     holds or an index it checked. An `if` with nothing in it drops its
-//!     test. The instruction may also stand earlier in the `drop`'s
-//!     straight-line run, under values sets took off since, as a struct
-//!     read's unread leaves do ([`buried`], #2928);
+//!     holds or an index it checked ([`facts::ACCESSES_IN_BOUNDS`]; what
+//!     an instruction does is one table, [`facts`]). An `if` with nothing
+//!     in it drops its test. The instruction may also stand earlier in the
+//!     `drop`'s straight-line run, under values sets took off since, as a
+//!     struct read's unread leaves do ([`buried`], #2928);
 //! 16. a count whose every operand is a constant, pushed directly, held
 //!     in a local that only constants are written to, or received by a
 //!     closed-world function at only constant call sites, goes
@@ -165,7 +166,9 @@ pub fn version_loop_bounds(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()
 pub(crate) mod constant;
 pub(crate) mod count_pairs;
 pub(crate) mod empty_loops;
+pub(crate) mod facts;
 pub(crate) mod live_set;
+pub(crate) mod operands;
 
 /// Skip a byte-search loop ahead 16 bytes at a time in SIMD128 (#2921).
 pub fn byte_searches(f: &mut Func) -> bool {
@@ -280,6 +283,7 @@ pub fn constants(
             continue;
         }
         let init = init_of(id);
+        let ops = init.then(|| operands::Producers::new(&f.body, arity, symbols));
         for (k, i) in f.body.iter().enumerate() {
             if let Ins::GlobalSet(g) = i {
                 let global = symbols.global(*g);
@@ -288,9 +292,9 @@ pub fn constants(
                 }
                 let e = sets.entry(global).or_insert((0, None));
                 e.0 += 1;
-                e.1 = if init {
-                    producer(&f.body, k, 0, arity, symbols).and_then(|(p, result)| {
-                        match f.body[p] {
+                e.1 = if let Some(ops) = &ops {
+                    ops.at(k, 0, PRODUCER_REACH)
+                        .and_then(|(p, result)| match f.body[p] {
                             c @ (Ins::Op(
                                 I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_),
                             )
@@ -304,8 +308,7 @@ pub fn constants(
                                 Some((id, k, p, c))
                             }
                             _ => None,
-                        }
-                    })
+                        })
                 } else {
                     None
                 };
@@ -380,38 +383,15 @@ pub fn constants(
     folded
 }
 
-/// Whether `ins` only reads and writes locals, tests an `i32` or
-/// branches forward: code made of these has no effect outside its frame.
-fn local_only(ins: &Ins) -> bool {
-    use wasm_encoder::BlockType;
-    matches!(
-        ins,
-        Ins::Op(
-            I::LocalGet(_)
-                | I::LocalSet(_)
-                | I::LocalTee(_)
-                | I::Drop
-                | I::If(BlockType::Empty)
-                | I::Block(BlockType::Empty)
-                | I::Else
-                | I::End
-                | I::Br(_)
-                | I::BrIf(_)
-                | I::Return
-                | I::I32Const(_)
-                | I::I32Eqz
-                | I::I32Eq
-                | I::I32Ne,
-        ) | Ins::Static(_)
-    )
-}
-
 /// Whether a call of `f` does nothing: it takes and gives no values, and
-/// its body has no effect outside its frame ([`local_only`]). An init whose
+/// its body has no effect outside its frame ([`facts::Facts::frame_only`]). An init whose
 /// constant stores [`constants`] took is one.
 #[must_use]
 pub fn does_nothing(f: &Func) -> bool {
-    f.raw.is_none() && f.params.is_empty() && f.results.is_empty() && f.body.iter().all(local_only)
+    f.raw.is_none()
+        && f.params.is_empty()
+        && f.results.is_empty()
+        && f.body.iter().all(|i| facts::facts(i).frame_only())
 }
 
 /// A binding's one write when an init stores a constant: the function,
@@ -523,8 +503,10 @@ impl Values {
 /// [`static_values`]'s summary of `f` ([`Values`]).
 pub(crate) fn values(f: &Func, arity: &Arity) -> Values {
     let joins = constant_joins(&f.body);
+    let ops = operands::Producers::new(&f.body, arity, &f.symbols);
     let produced = |at: usize, depth: usize| Produced {
-        atom: producer(&f.body, at, depth, arity, &f.symbols)
+        atom: ops
+            .at(at, depth, PRODUCER_REACH)
             .map_or(Atom::Never, |(p, result)| Atom::of(&f.body[p], result)),
         proved: false,
     };
@@ -533,7 +515,7 @@ pub(crate) fn values(f: &Func, arity: &Arity) -> Values {
         locals: f.locals.len(),
         results: f.results.len(),
         len: f.body.len(),
-        writes: Writes::new(f, arity, &joins),
+        writes: Writes::new(f, &ops, &joins),
         ..Values::default()
     };
     let mut writes_read = BTreeSet::new();
@@ -3047,6 +3029,7 @@ pub fn live_once(
 ) -> Option<(Vec<bool>, Vec<usize>)> {
     crate::work::liveness(f.body.len());
     let body = &f.body;
+    let ops = operands::Lazy::new(body, arity, &f.symbols);
     let mut origins = Remap::new(f.origins.as_deref());
     let mut out = Vec::with_capacity(body.len());
     let dead_write =
@@ -3117,19 +3100,22 @@ pub fn live_once(
             }
         }
         let last = dead[j];
-        let Some(level) = single_use(body, k, j, arity, &f.symbols) else {
+        // A panic guard counts as straight line.
+        let Some(level) = ops.level(k, j, SINGLE_USE_REACH) else {
             continue;
         };
         if let Some(p) = if tee {
             k.checked_sub(1)
         } else {
-            matching_push(body, k)
+            matching_push(body, &ops, row, k)
         } && last
-            && pure_push(&body[p])
+            && facts::facts(&body[p]).pure_push()
             && !gone[p]
             && moved[p] == NONE
             && open.last().is_none_or(|&(s, _)| s <= p)
-            && !body[p + 1..j].iter().any(|i| clobbers(&body[p], i))
+            && !body[p + 1..j]
+                .iter()
+                .any(|i| facts::clobbers(facts::facts(&body[p]), facts::facts(i)))
         {
             // A tee's push stays where it is, and the get reads it again.
             gone[p] = !tee;
@@ -3288,74 +3274,32 @@ pub fn live_once(
     Some((dead_after, touched))
 }
 
-/// The pure push that the `local.set` at `k` takes its value from, when
-/// a row of pure pushes and then a row of sets ends at `k`: the sets
-/// take the pushes back in reverse, as a multi-value copy does.
-fn matching_push(b: &[Ins], k: usize) -> Option<usize> {
-    let mut i = k;
-    while i > 0 && matches!(b[i - 1], Ins::Op(I::LocalSet(_))) {
-        i -= 1;
-    }
-    let p = i.checked_sub(1 + (k - i))?;
-    b[p..i].iter().all(pure_push).then_some(p)
+/// The pure push that the `local.set` at `k`, of the row of sets from
+/// `row`, takes its value from, when a row of pure pushes ends at `row`:
+/// the sets take the pushes back in reverse, as a multi-value copy does.
+fn matching_push(b: &[Ins], ops: &operands::Lazy, row: usize, k: usize) -> Option<usize> {
+    // A pure push pushes the value it starts.
+    let p = ops.start(k, usize::MAX)?;
+    (row.checked_sub(p)? == k - row + 1 && b[p..row].iter().all(|i| facts::facts(i).pure_push()))
+        .then_some(p)
 }
 
-/// Whether the read at `j` is in the same straight-line run as the write
-/// at `k` (a panic guard counts as straight line), and if so, whether
-/// the run between leaves the stack as it found it without reaching
-/// below.
-fn single_use(b: &[Ins], k: usize, j: usize, arity: &Arity, symbols: &Symbols) -> Option<bool> {
-    // Bounds the scan, so the rule stays linear in the body.
-    const REACH: usize = 128;
-    if j - k > REACH {
-        return None;
-    }
-    let (mut depth, mut low) = (0usize, false);
-    let mut at = k + 1;
-    while at < j {
-        let i = &b[at];
-        let (pops, pushes) = match i {
-            Ins::Op(I::If(wasm_encoder::BlockType::Empty)) => {
-                at = guard_end(b, at)?;
-                (1, 0)
-            }
-            _ if ends_run(i) => return None,
-            _ => effect(i, arity, symbols)?,
-        };
-        low |= pops > depth;
-        depth = depth.saturating_sub(pops) + pushes;
-        at += 1;
-    }
-    (at == j).then_some(depth == 0 && !low)
-}
+/// How far a write's one read may stand from it for rule 13.
+const SINGLE_USE_REACH: usize = 128;
 
-/// The `end` of the `if` at `at` when its one arm calls with constant
-/// arguments and ends in `unreachable`, as a bounds or overflow check's
-/// panic does: no local, branch or stack value of the code around it.
+/// The `end` of the `if` at `at` when its one arm touches no local,
+/// branches nowhere and ends in `unreachable`, as a bounds or overflow
+/// check's panic does, directly or through the table: no local, branch
+/// or stack value of the code around it ([`facts::Facts::in_guard`]).
 fn guard_end(b: &[Ins], at: usize) -> Option<usize> {
     for (j, i) in b.iter().enumerate().skip(at + 1) {
         match i {
             Ins::Op(I::End) => return matches!(b[j - 1], Ins::Op(I::Unreachable)).then_some(j),
-            Ins::Op(I::Unreachable | I::I32Const(_) | I::I64Const(_))
-            | Ins::Static(_)
-            | Ins::Static64(_)
-            | Ins::Call(_, _)
-            | Ins::Count(..) => {}
+            _ if facts::facts(i).in_guard() => {}
             _ => return None,
         }
     }
     None
-}
-
-/// An instruction that pushes one value and has no other effect.
-fn pure_push(i: &Ins) -> bool {
-    matches!(
-        i,
-        Ins::Op(I::LocalGet(_) | I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_))
-            | Ins::GlobalGet(_)
-            | Ins::Static(_)
-            | Ins::Static64(_)
-    )
 }
 
 /// Rule 4: moves each copy into a local read once to its read.
@@ -3398,7 +3342,7 @@ pub fn forward_with(f: &mut Func, np: u32, mut visit: impl FnMut()) -> bool {
         if p.is_call() {
             call = k;
         }
-        if ends_run(&p) {
+        if facts::facts(&p).ends_run() {
             boundary = k;
             if matches!(p, Ins::Op(I::Block(wasm_encoder::BlockType::Empty))) {
                 empty_block = k;
@@ -3555,7 +3499,8 @@ pub fn fold(f: &mut Func) -> bool {
                     Some(Ins::Op(op)) if let Some(inv) = inverse_compare(op) => *op = inv,
                     _ => out.push(Ins::Op(I::I32Eqz)),
                 }
-            } else if !matches!(out.last(), Some(Ins::Op(op)) if pushes_bool(op)) {
+            } else if !matches!(out.last(), Some(Ins::Op(op)) if facts::op_facts(*op).pushes_bool())
+            {
                 out.extend([Ins::Op(I::I32Const(0)), Ins::Op(I::I32Ne)]);
             }
             k += 5;
@@ -3567,7 +3512,7 @@ pub fn fold(f: &mut Func) -> bool {
         // i1 b), 0` to `b`): left by the fold above once a local that held
         // the comparison is forwarded.
         if let (Some(Ins::Op(I::I32Const(0))), Some(Ins::Op(I::I32Ne))) = (at(0), at(1))
-            && matches!(out.last(), Some(Ins::Op(op)) if pushes_bool(op))
+            && matches!(out.last(), Some(Ins::Op(op)) if facts::op_facts(*op).pushes_bool())
         {
             k += 2;
             changed = true;
@@ -3694,7 +3639,7 @@ pub fn fold(f: &mut Func) -> bool {
                 changed = true;
             }
             (Some(Ins::Op(I::I32Const(c))), Some(Ins::Op(I::I32Add)), Some(Ins::Op(load)), _)
-                if *c >= 0 && is_load(load) =>
+                if *c >= 0 && facts::op_facts(*load).loads() =>
             {
                 // cost: one checked offset calculation per candidate in the
                 // existing window walk; a failed rewrite advances unchanged.
@@ -3777,17 +3722,10 @@ pub fn drops(f: &mut Func) -> bool {
                     changed = true;
                     break;
                 }
-                Ins::Op(i) => match pure_operands(i) {
+                other => match facts::facts(other).pure() {
                     Some(m) => m,
                     None => break,
                 },
-                Ins::Static(_)
-                | Ins::Static64(_)
-                | Ins::GlobalGet(_)
-                | Ins::TableSlot(_)
-                | Ins::Glue(_)
-                | Ins::VTable(_) => 0,
-                _ => break,
             };
             out.pop();
             origins.pop();
@@ -3802,29 +3740,6 @@ pub fn drops(f: &mut Func) -> bool {
     f.body = out;
     origins.finish(f);
     changed
-}
-
-/// How many operands `i` takes when it pushes one value and does nothing
-/// else (it cannot trap, a load aside, which rule 15 covers); `None` for
-/// any other instruction.
-fn pure_operands(i: &I) -> Option<usize> {
-    let traps_or_writes = matches!(
-        i,
-        I::I32DivS
-            | I::I32DivU
-            | I::I32RemS
-            | I::I32RemU
-            | I::I64DivS
-            | I::I64DivU
-            | I::I64RemS
-            | I::I64RemU
-            | I::LocalTee(_)
-            | I::MemoryGrow(_)
-    );
-    match op_effect(i)? {
-        (pops, 1) if !traps_or_writes => Some(pops),
-        _ => None,
-    }
 }
 
 /// Rules 8 and 9 operate on straight-line stack effects. Schedule the
@@ -3996,7 +3911,7 @@ fn schedule_locals(f: &mut Func, np: u32, arity: &Arity, visit: &mut impl FnMut(
         } else if f.body[i].is_call() {
             call = Some(i);
         }
-        stack.advance(i, effect(&f.body[i], arity, &f.symbols), visit);
+        stack.advance(i, facts::stack(&f.body[i], arity, &f.symbols), visit);
         i += 1;
     }
     let Some(order) = order else {
@@ -4020,7 +3935,7 @@ fn schedule_stores(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> boo
     let mut order = None;
     for i in 0..f.body.len() {
         visit();
-        let Some((pops, pushes)) = effect(&f.body[i], arity, &f.symbols) else {
+        let Some((pops, pushes)) = facts::stack(&f.body[i], arity, &f.symbols) else {
             depth = 0;
             active.clear();
             continue;
@@ -4069,7 +3984,11 @@ fn schedule_stores(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> boo
         } else if let Ins::Op(mut op) = f.body[i]
             && with_offset(&op, 0).is_some()
         {
-            let mut address = if is_load(&op) { top } else { address };
+            let mut address = if facts::op_facts(op).loads() {
+                top
+            } else {
+                address
+            };
             while let Some(id) = address {
                 visit();
                 let StoreOffset { at, addend, parent } = offsets[id];
@@ -4099,211 +4018,6 @@ fn schedule_stores(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> boo
     };
     order.finish(f, visit);
     true
-}
-
-/// What straight-line instruction `i` pops and pushes; `None` for control
-/// and for anything this table does not know.
-fn effect(i: &Ins, arity: &Arity, symbols: &Symbols) -> Option<(usize, usize)> {
-    Some(match i {
-        Ins::GlobalGet(_) | Ins::TableSlot(_) | Ins::Glue(_) | Ins::VTable(_) => (0, 1),
-        Ins::Descriptor(..) | Ins::Static(_) | Ins::Static64(_) => (0, 1),
-        Ins::GlobalSet(_) => (1, 0),
-        Ins::Call(id, _) | Ins::Count(crate::module::Count { to: id, .. }, _) => {
-            match &*symbols.get(*id) {
-                Sym::Import(im) => (im.params.len(), im.results.len()),
-                _ => (*arity.get(id.idx())?)?,
-            }
-        }
-        Ins::CallIndirect(id, _) => {
-            let signature = symbols.signature(*id);
-            (signature.0.len() + 1, signature.1.len())
-        }
-        Ins::Op(op) => op_effect(op)?,
-        _ => return None,
-    })
-}
-
-/// What plain instruction `op` pops and pushes; `None` for control and
-/// for anything this table does not know.
-pub(crate) fn op_effect(op: &I) -> Option<(usize, usize)> {
-    Some(match op {
-        I::LocalGet(_) | I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_) => {
-            (0, 1)
-        }
-        I::LocalTee(_) => (1, 1),
-        I::LocalSet(_) | I::Drop => (1, 0),
-        I::Select => (3, 1),
-        I::I32Eqz
-        | I::I64Eqz
-        | I::I32WrapI64
-        | I::I64ExtendI32S
-        | I::I64ExtendI32U
-        | I::I32Clz
-        | I::I64Clz
-        | I::I32Ctz
-        | I::I64Ctz
-        | I::I32Popcnt
-        | I::I64Popcnt
-        | I::I32Extend8S
-        | I::I32Extend16S
-        | I::I32ReinterpretF32
-        | I::I64ReinterpretF64
-        | I::F32ReinterpretI32
-        | I::F64ReinterpretI64
-        | I::I32TruncSatF32S
-        | I::I32TruncSatF32U
-        | I::I32TruncSatF64S
-        | I::I32TruncSatF64U
-        | I::I64TruncSatF32S
-        | I::I64TruncSatF32U
-        | I::I64TruncSatF64S
-        | I::I64TruncSatF64U
-        | I::F32ConvertI32S
-        | I::F32ConvertI32U
-        | I::F32ConvertI64S
-        | I::F32ConvertI64U
-        | I::F64ConvertI32S
-        | I::F64ConvertI32U
-        | I::F64ConvertI64S
-        | I::F64ConvertI64U
-        | I::F32DemoteF64
-        | I::F64PromoteF32
-        | I::F32Neg
-        | I::F64Neg
-        | I::F32Abs
-        | I::F64Abs
-        | I::F32Trunc
-        | I::F64Trunc
-        | I::F32Floor
-        | I::F64Floor
-        | I::F32Ceil
-        | I::F64Ceil
-        | I::F32Nearest
-        | I::F64Nearest
-        | I::F32Sqrt
-        | I::F64Sqrt
-        | I::MemoryGrow(_) => (1, 1),
-        I::I64MulWideU => (2, 2),
-        I::MemorySize(_) => (0, 1),
-        I::MemoryCopy { .. } | I::MemoryFill(_) => (3, 0),
-        I::I32Add
-        | I::I32Sub
-        | I::I32Mul
-        | I::I32And
-        | I::I32Or
-        | I::I32Xor
-        | I::I32Shl
-        | I::I32ShrU
-        | I::I32ShrS
-        | I::I32Rotl
-        | I::I32Rotr
-        | I::I32Eq
-        | I::I32Ne
-        | I::I32LtU
-        | I::I32LtS
-        | I::I32GtU
-        | I::I32GtS
-        | I::I32LeU
-        | I::I32LeS
-        | I::I32GeU
-        | I::I32GeS
-        | I::I64Add
-        | I::I64Sub
-        | I::I64Mul
-        | I::I64And
-        | I::I64Or
-        | I::I64Xor
-        | I::I64Shl
-        | I::I64ShrU
-        | I::I64ShrS
-        | I::I64Rotl
-        | I::I64Rotr
-        | I::I64Eq
-        | I::I64Ne
-        | I::I64LtU
-        | I::I64LtS
-        | I::I64GtU
-        | I::I64GtS
-        | I::I64LeU
-        | I::I64LeS
-        | I::I64GeU
-        | I::I64GeS
-        | I::I32DivS
-        | I::I32DivU
-        | I::I32RemS
-        | I::I32RemU
-        | I::I64DivS
-        | I::I64DivU
-        | I::I64RemS
-        | I::I64RemU
-        | I::F32Add
-        | I::F32Sub
-        | I::F32Mul
-        | I::F32Div
-        | I::F32Copysign
-        | I::F32Eq
-        | I::F32Ne
-        | I::F32Lt
-        | I::F32Gt
-        | I::F32Le
-        | I::F32Ge
-        | I::F64Add
-        | I::F64Sub
-        | I::F64Mul
-        | I::F64Div
-        | I::F64Copysign
-        | I::F64Eq
-        | I::F64Ne
-        | I::F64Lt
-        | I::F64Gt
-        | I::F64Le
-        | I::F64Ge => (2, 1),
-        other if is_load(other) => (1, 1),
-        other if with_offset(other, 0).is_some() => (2, 0),
-        _ => return None,
-    })
-}
-
-/// Whether `op` pushes an `i32` that is 0 or 1: a comparison or a zero
-/// check.
-fn pushes_bool(op: &I) -> bool {
-    matches!(
-        op,
-        I::I32Eqz
-            | I::I32Eq
-            | I::I32Ne
-            | I::I32LtS
-            | I::I32LtU
-            | I::I32GtS
-            | I::I32GtU
-            | I::I32LeS
-            | I::I32LeU
-            | I::I32GeS
-            | I::I32GeU
-            | I::I64Eqz
-            | I::I64Eq
-            | I::I64Ne
-            | I::I64LtS
-            | I::I64LtU
-            | I::I64GtS
-            | I::I64GtU
-            | I::I64LeS
-            | I::I64LeU
-            | I::I64GeS
-            | I::I64GeU
-            | I::F32Eq
-            | I::F32Ne
-            | I::F32Lt
-            | I::F32Gt
-            | I::F32Le
-            | I::F32Ge
-            | I::F64Eq
-            | I::F64Ne
-            | I::F64Lt
-            | I::F64Gt
-            | I::F64Le
-            | I::F64Ge
-    )
 }
 
 /// Rule 17: each `br` to the function's exit block, after the sets of the
@@ -4381,21 +4095,6 @@ pub fn exits(f: &mut Func) -> bool {
         }
     });
     true
-}
-
-/// Whether memory instruction `i` loads.
-fn is_load(i: &I) -> bool {
-    matches!(
-        i,
-        I::I32Load(_)
-            | I::I64Load(_)
-            | I::F32Load(_)
-            | I::F64Load(_)
-            | I::I32Load8S(_)
-            | I::I32Load8U(_)
-            | I::I32Load16S(_)
-            | I::I32Load16U(_)
-    )
 }
 
 /// Load or store `i` with `by` more on its offset; `None` for any other
@@ -4600,7 +4299,7 @@ fn no_op_controls(
                 }
                 Ins::DrainGlue(_) => {}
                 other => {
-                    let (pops, pushes) = effect(other, arity, &f.symbols)?;
+                    let (pops, pushes) = facts::stack(other, arity, &f.symbols)?;
                     pop(&mut height, top, pops);
                     height += pushes;
                 }
@@ -4878,60 +4577,9 @@ fn short_circuit(arm: &[Ins]) -> Option<u32> {
     }
 }
 
-/// How far [`operand_start`] walks back.
+/// How far back the start of an operand's run may stand
+/// ([`operands::Starts::start`]).
 pub const OPERAND_REACH: usize = 128;
-
-/// The start of the run of instructions before `at`, in `at`'s block,
-/// that pushes the one operand `at` pops and reaches no stack value
-/// below: the place a block can open around both. Nested blocks count as
-/// one instruction each; a branch at the run's own level ends the walk.
-fn operand_start(b: &[Ins], at: usize, arity: &Arity, symbols: &Symbols) -> Option<usize> {
-    use wasm_encoder::BlockType;
-    let results = |bt: &BlockType| match bt {
-        BlockType::Empty => Some(0),
-        BlockType::Result(_) => Some(1),
-        BlockType::FunctionType(_) => None,
-    };
-    let mut need = 1usize;
-    let mut k = at;
-    let mut steps = 0;
-    while need > 0 {
-        steps += 1;
-        if steps > OPERAND_REACH {
-            return None;
-        }
-        k = k.checked_sub(1)?;
-        let (pops, pushes) = match &b[k] {
-            Ins::Op(I::End) => {
-                // Back to the block's start, an instruction of `results`;
-                // an `if` pops its test too.
-                let mut nested = 0u32;
-                loop {
-                    steps += 1;
-                    if steps > OPERAND_REACH {
-                        return None;
-                    }
-                    k = k.checked_sub(1)?;
-                    if let Ins::Op(I::End) = b[k] {
-                        nested += 1;
-                    } else if let Ins::Op(I::Block(bt) | I::Loop(bt) | I::If(bt)) = b[k] {
-                        if nested == 0 {
-                            let test = usize::from(matches!(b[k], Ins::Op(I::If(_))));
-                            break (test, results(&bt)?);
-                        }
-                        nested -= 1;
-                    }
-                }
-            }
-            i => effect(i, arity, symbols)?,
-        };
-        if pushes > need {
-            return None;
-        }
-        need = need - pushes + pops;
-    }
-    Some(k)
-}
 
 /// Share one snapshot across the shape rules until one edits the body.
 pub struct Ifs {
@@ -4949,35 +4597,6 @@ pub fn ifs(f: &Func) -> Ifs {
         }
     }
     Ifs { names, items }
-}
-
-/// Whether `i` may change what pure push `p` pushes.
-fn clobbers(p: &Ins, i: &Ins) -> bool {
-    match (p, i) {
-        (Ins::Op(I::LocalGet(a)), Ins::Op(I::LocalSet(b) | I::LocalTee(b))) => a == b,
-        (Ins::GlobalGet(g), Ins::GlobalSet(h)) => g == h,
-        (Ins::GlobalGet(_), i) if i.is_call() => true,
-        _ => false,
-    }
-}
-
-/// Whether `i` ends a straight-line run: a branch, or a block's edge.
-fn ends_run(i: &Ins) -> bool {
-    matches!(
-        i,
-        Ins::Op(
-            I::Block(_)
-                | I::Loop(_)
-                | I::If(_)
-                | I::Else
-                | I::End
-                | I::Br(_)
-                | I::BrIf(_)
-                | I::BrTable(..)
-                | I::Return
-                | I::Unreachable
-        )
-    )
 }
 
 /// Each local's reads and writes; a `local.tee` is a write.
@@ -5066,7 +4685,8 @@ pub fn static_counts(f: &mut Func, arity: &Arity, static_params: &[bool]) -> boo
         return false;
     }
     let joins = constant_joins(&f.body);
-    let writes = Writes::new(f, arity, &joins);
+    let ops = operands::Producers::new(&f.body, arity, &f.symbols);
+    let writes = Writes::new(f, &ops, &joins);
     let fixed = fixed_locals(f.params.len(), f.locals.len(), static_params, &[], &writes);
     let mut found = Vec::new();
     let gone: Vec<(usize, usize)> = f
@@ -5078,7 +4698,7 @@ pub fn static_counts(f: &mut Func, arity: &Arity, static_params: &[bool]) -> boo
             (0..operands)
                 .all(|d| {
                     found.clear();
-                    sources(f, (k, d), arity, &joins, &mut found)
+                    sources(&ops, (k, d), &joins, &mut found)
                         && found
                             .iter()
                             .all(|&(p, r)| Atom::of(&f.body[p], r).holds(&fixed, &[]))
@@ -5099,48 +4719,9 @@ pub fn static_counts(f: &mut Func, arity: &Arity, static_params: &[bool]) -> boo
     true
 }
 
-/// The instruction and its result index that produced the value `depth`
-/// places below the stack top before `at`, within one straight-line run.
+/// How far back a value's producer may stand from its taker
+/// ([`operands::Producers::producer`]).
 const PRODUCER_REACH: usize = 128;
-
-fn producer(
-    body: &[Ins],
-    at: usize,
-    depth: usize,
-    arity: &Arity,
-    symbols: &Symbols,
-) -> Option<(usize, usize)> {
-    producer_with(body, at, depth, arity, symbols, |_, _| false)
-}
-
-/// One backward walk shared by straight-line queries and scalar joins.
-/// A join callback stops the walk after recording the arms to visit.
-fn producer_with(
-    body: &[Ins],
-    at: usize,
-    depth: usize,
-    arity: &Arity,
-    symbols: &Symbols,
-    mut join: impl FnMut(usize, usize) -> bool,
-) -> Option<(usize, usize)> {
-    let mut above = depth;
-    for j in (at.saturating_sub(PRODUCER_REACH)..at).rev() {
-        if join(j, above) {
-            return None;
-        }
-        let (pops, pushes) = effect(&body[j], arity, symbols)?;
-        if above >= pushes {
-            above = above - pushes + pops;
-        } else if matches!(body[j], Ins::Op(I::LocalTee(_))) {
-            // ruled out: a nonzero depth here; LocalTee pushes one and
-            // this branch requires above < pushes.
-            above = 0;
-        } else {
-            return Some((j, pushes - 1 - above));
-        }
-    }
-    None
-}
 
 // A scalar if with an else and no branch/return into or out of its arms
 // yields one of those arms' values. Loops and arbitrary block exits remain
@@ -5188,30 +4769,23 @@ pub(crate) fn constant_joins(body: &[Ins]) -> Vec<Option<usize>> {
 /// over the facts walks each value once, as SCCP builds its def-use
 /// graph once and iterates only the lattice.
 fn sources(
-    f: &Func,
+    ops: &operands::Producers,
     (at, depth): (usize, usize),
-    arity: &Arity,
     joins: &[Option<usize>],
     out: &mut Vec<(usize, usize)>,
 ) -> bool {
     let start = out.len();
     let mut work = vec![(at, depth)];
     while let Some((at, depth)) = work.pop() {
-        let mut joined = false;
-        let found = producer_with(&f.body, at, depth, arity, &f.symbols, |p, above| {
-            if above == 0
-                && let Some(Some(otherwise)) = joins.get(p)
-            {
-                work.extend([(*otherwise, 0), (p, 0)]);
-                joined = true;
+        match ops.producer(at, depth, PRODUCER_REACH) {
+            Some(operands::Source::At(p, r)) => out.push((p, r)),
+            Some(operands::Source::Join(e)) if let Some(Some(otherwise)) = joins.get(e) => {
+                work.extend([(*otherwise, 0), (e, 0)]);
             }
-            joined
-        });
-        if let Some(found) = found {
-            out.push(found);
-        } else if !joined {
-            out.truncate(start);
-            return false;
+            _ => {
+                out.truncate(start);
+                return false;
+            }
         }
     }
     true
@@ -5226,14 +4800,14 @@ pub(crate) struct Writes {
 }
 
 impl Writes {
-    fn new(f: &Func, arity: &Arity, joins: &[Option<usize>]) -> Self {
+    fn new(f: &Func, ops: &operands::Producers, joins: &[Option<usize>]) -> Self {
         let mut me = Self::default();
         let mut found = Vec::new();
         for (k, ins) in f.body.iter().enumerate() {
             if let Ins::Op(I::LocalSet(l) | I::LocalTee(l)) = ins {
                 found.clear();
                 let start = me.sources.len();
-                let known = sources(f, (k, 0), arity, joins, &mut found);
+                let known = sources(ops, (k, 0), joins, &mut found);
                 (me.sources).extend(found.iter().map(|&(p, r)| Atom::of(&f.body[p], r)));
                 me.writes
                     .push((*l as usize, known.then_some(start..me.sources.len())));
@@ -5284,7 +4858,8 @@ fn fixed_locals(
 /// What [`quiet_functions`] reads of one function, without its body:
 /// whether it may be quiet at all (a runtime helper, a count shim or a
 /// cell's drop glue, with no result and a body of its own), its parameter
-/// count, whether every instruction but its calls is [`local_only`], and
+/// count, whether every instruction but its calls has no effect outside
+/// its frame ([`facts::Facts::frame_only`]), and
 /// the functions it calls.
 #[derive(Clone, Default)]
 pub(crate) struct Quiet {
@@ -5314,7 +4889,7 @@ pub(crate) fn quiet(sym: &Sym, f: &Func) -> Quiet {
             Some(id) => {
                 calls.insert(id);
             }
-            None => only &= local_only(ins),
+            None => only &= facts::facts(ins).frame_only(),
         }
     }
     Quiet {

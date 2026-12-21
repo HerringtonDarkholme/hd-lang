@@ -31,7 +31,7 @@
     call $copied
     local.set $xs.len
     local.set $xs.buffer.capacity
-    local.set $xs.buffer.ptr
+    local.tee $xs.buffer.ptr
     ;; 33 |     println("${xs.len()} ${xs[2]} ${xs[3]}")
     local.get $xs.len
     i64.extend_i32_u
@@ -50,7 +50,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $xs.buffer.ptr
     i32.load $heap offset=8
     i64.extend_i32_u
     local.tee $remaining'2
@@ -305,6 +304,9 @@
     local.get $size
     i32.le_u
     if
+      local.get $t0
+      i32.const 32
+      i32.add
       i32.const 1
       i32.const -1
       local.get $size
@@ -319,9 +321,6 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $t0
-      i32.const 32
-      i32.add
       local.get $size
       i32.const 1
       i32.add
@@ -357,6 +356,9 @@
     local.get $count
     i32.le_u
     if
+      local.get $t0
+      i32.const 32
+      i32.add
       i32.const 1
       i32.const -1
       local.get $count
@@ -371,9 +373,6 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $t0
-      i32.const 32
-      i32.add
       local.get $count
       i32.const 1
       i32.add
@@ -487,6 +486,9 @@
     local.get $size
     i32.le_u
     if
+      local.get $t0
+      i32.const 8
+      i32.add
       i32.const 1
       i32.const -1
       local.get $size
@@ -501,9 +503,6 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $t0
-      i32.const 8
-      i32.add
       local.get $size
       i32.const 1
       i32.add
@@ -559,6 +558,9 @@
     local.get $block
     i32.le_u
     if
+      local.get $t0
+      i32.const 8
+      i32.add
       i32.const 1
       i32.const -1
       local.get $block
@@ -573,9 +575,6 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $t0
-      i32.const 8
-      i32.add
       local.get $block
       i32.const 1
       i32.add
@@ -599,7 +598,6 @@
     i32.load $heap offset=16
     i32.const 10
     i32.mul
-    local.set $count
     i32.const 3
     local.get $t0
     i32.load $heap offset=16
@@ -613,7 +611,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $count
     local.get $t0
     i32.load $heap offset=8
     i32.load $heap offset=12

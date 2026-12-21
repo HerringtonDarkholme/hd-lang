@@ -16,11 +16,11 @@
 //! forward-only trap chains once per function.
 //!
 //! Innermost loops are disjoint. Three scans of each, one rebuild. Each
-//! expression walk is bounded by `OPERAND_REACH`. No retry or nesting
+//! load's address is one lookup in the body's operand runs
+//! ([`super::operands`]), scanned once. No retry or nesting
 //! multiplier. O(instructions + branch targets + locals) time and space.
 use super::{
-    Arity, Func, I, Ins, Remap, Structure, ZeroEdges, bounds::writes_memory, indexed_edges,
-    operand_start,
+    Arity, Func, I, Ins, OPERAND_REACH, Remap, Structure, ZeroEdges, indexed_edges, operands,
 };
 use crate::module::{HEAP, Val};
 use hd_base::HashSet;
@@ -40,7 +40,7 @@ struct Peel {
 
 fn plan(
     f: &Func,
-    arity: &Arity,
+    ops: &operands::Lazy,
     s: &Structure,
     edges: &[ZeroEdges],
     traps: &[bool],
@@ -81,7 +81,10 @@ fn plan(
                 }
                 false
             }
-            ins => writes_memory(&ins) && !matches!(b[i + 1], Ins::Op(I::Unreachable)),
+            ins => {
+                super::facts::facts(&ins).writes_memory()
+                    && !matches!(b[i + 1], Ins::Op(I::Unreachable))
+            }
         };
         if blocked {
             return None;
@@ -142,7 +145,7 @@ fn plan(
             Ins::Op(I::F64Load(m)) if m.memory_index == HEAP => Some(Val::F64),
             _ => continue,
         };
-        let Some(first) = operand_start(b, i, arity, &f.symbols) else {
+        let Some(first) = ops.start(i, OPERAND_REACH) else {
             continue;
         };
         if first <= start
@@ -201,6 +204,7 @@ pub(super) fn remaining(
         };
     }
     let mut plans = Vec::new();
+    let ops = operands::Lazy::new(&f.body, arity, &f.symbols);
     let mut cold = fallbacks.iter().copied().peekable();
     for (at, ins) in f.body.iter().enumerate() {
         visit();
@@ -208,7 +212,7 @@ pub(super) fn remaining(
             continue;
         }
         if matches!(ins, Ins::Op(I::Loop(Empty)))
-            && let Some(p) = plan(f, arity, &s, &edges, &traps, at, visit)
+            && let Some(p) = plan(f, &ops, &s, &edges, &traps, at, visit)
         {
             plans.push(p);
         }

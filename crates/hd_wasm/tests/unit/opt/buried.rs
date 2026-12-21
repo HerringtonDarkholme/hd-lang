@@ -51,6 +51,45 @@ mod tests {
         assert_eq!(f.origins, Some(vec![Some(8), Some(9), Some(10)]));
     }
 
+    /// A panic guard between a load and its `drop` touches no local and
+    /// leaves the stack as it found it: the load goes, its guard stays.
+    /// Any other block ends the run, and the load stays.
+    #[test]
+    fn a_dropped_load_goes_across_a_panic_guard() {
+        let symbols = Symbols::default();
+        let panic = Ins::Call(symbols.intern(Sym::Helper(Helper::Alloc)), Site::default());
+        let guard = |bt| {
+            vec![
+                Ins::Op(I::LocalGet(0)),
+                Ins::Op(I::I32Eqz),
+                Ins::Op(bt),
+                Ins::Op(I::I32Const(8)),
+                panic,
+                Ins::Op(I::Unreachable),
+                Ins::Op(I::End),
+            ]
+        };
+        let mut body: Vec<Ins> = load(0, 8).into();
+        body.extend(guard(I::If(wasm_encoder::BlockType::Empty)));
+        body.push(Ins::Op(I::Drop));
+        let mut f = function(&symbols, 0, body);
+        assert!(run(&mut f, &arity(&symbols), || {}));
+        assert_eq!(
+            format!("{:?}", f.body),
+            format!("{:?}", guard(I::If(wasm_encoder::BlockType::Empty)))
+        );
+        // The same arm as a `block`: no guard.
+        let mut body: Vec<Ins> = load(0, 8).into();
+        body.extend(
+            guard(I::Block(wasm_encoder::BlockType::Empty))[2..]
+                .iter()
+                .copied(),
+        );
+        body.push(Ins::Op(I::Drop));
+        let mut f = function(&symbols, 0, body);
+        assert!(!run(&mut f, &arity(&symbols), || {}));
+    }
+
     /// A call's result is no inert value: the drop of a load it took
     /// stays a drop of the call, and a count's operand stays loaded.
     #[test]

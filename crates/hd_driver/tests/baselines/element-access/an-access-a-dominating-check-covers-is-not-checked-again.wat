@@ -50,7 +50,7 @@
     local.get $xs.len
     call $rt:release_spilled
   )
-  (func $read_write (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i64)
+  (func $read_write (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64)
     ;; 13 |     c := ys[j]
     local.get $j
     local.get $xs.len
@@ -79,7 +79,6 @@
     i64.const 0
     i64.store $heap
     ;; 15 |     c + ys[0]
-    local.set $t0
     i32.const 0
     local.get $xs.len
     i32.ge_u
@@ -92,7 +91,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $t0
     local.get $xs.buffer.ptr
     i64.load $heap
     i64.add
@@ -138,7 +136,9 @@
     i32.const 8
     i32.mul
     i32.add
+    ;; 45 |     v := ys.get(j).unwrap_or(0)
     local.get $value
+    ;; 46 |     ys[j] = v
     i64.store $heap
     ;; 47 |     ys[0]
     i32.const 0

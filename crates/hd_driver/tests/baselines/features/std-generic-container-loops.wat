@@ -22,7 +22,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $self.0 i64) (param $size i32) (local $t0 i32) (local $left i32) (local $larger i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $self.0 i64) (param $size i32) (local $t0 i32) (local $left i32) (local $larger i32) (local $t1 i32)
     ;; 19 |         size := self.items.len()
     global.get $stack
     global.get $stack_limit
@@ -96,11 +96,10 @@
           i32.const 16
           i32.mul
           i32.add
-          local.set $t1
           local.get $left
           i32.const 1
           i32.add
-          local.tee $t2
+          local.tee $t1
           local.get $self
           i32.load $heap offset=8
           i32.ge_u
@@ -113,10 +112,9 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t1
           local.get $self
           i32.load $heap
-          local.get $t2
+          local.get $t1
           i32.const 16
           i32.mul
           i32.add
@@ -272,7 +270,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Copy & Ord] Queue[T].settle[i64]" (param $self'1 i32) (param $start i32) (param $value i64) (local $size i32) (local $left i32) (local $larger i32) (local $t0 i32) (local $t1 i32) (local $self'2 i64)
+  (func $"impl[T < Copy & Ord] Queue[T].settle[i64]" (param $self'1 i32) (param $start i32) (param $value i64) (local $size i32) (local $left i32) (local $larger i32) (local $t0 i32) (local $self'2 i64)
     ;; 19 |         size := self.items.len()
     local.get $self'1
     i32.load $heap offset=8
@@ -326,11 +324,10 @@
           i32.const 8
           i32.mul
           i32.add
-          local.set $t0
           local.get $left
           i32.const 1
           i32.add
-          local.tee $t1
+          local.tee $t0
           local.get $self'1
           i32.load $heap offset=8
           i32.ge_u
@@ -345,14 +342,13 @@
           end
           local.get $self'1
           i32.load $heap
-          local.get $t1
+          local.get $t0
           i32.const 8
           i32.mul
           i32.add
-          local.set $t1
-          local.get $t0
+          local.set $t0
           i64.load $heap
-          local.get $t1
+          local.get $t0
           i64.load $heap
           i64.lt_s
           local.set $t0
@@ -445,7 +441,9 @@
         end
         local.get $self'1
         i32.load $heap
+    ;; 31 |             self.items[parent] = self.items[larger]
         local.get $start
+    ;; 21 |         while parent < size / 2:
         i32.const 8
         i32.mul
         i32.add
@@ -474,7 +472,9 @@
     end
     local.get $self'1
     i32.load $heap
+    ;; 19 |         size := self.items.len()
     local.get $start
+    ;; (no span)
     i32.const 8
     i32.mul
     i32.add
@@ -555,7 +555,7 @@
     call $"impl[T < Clone] Clone for List[T].clone[string]"
     local.set $a.0
     local.set $a.1
-    local.set $b.0
+    local.tee $b.0
     ;; 49 |     q.settle(0, "z")
     local.get $t0
     i32.const 8
@@ -598,7 +598,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $b.0
     i32.load $heap offset=4
     local.set $alignment
     local.get $b.0
@@ -665,11 +664,10 @@
           i32.const 8
           i32.mul
           i32.add
-          local.set $t0
           local.get $left
           i32.const 1
           i32.add
-          local.tee $t1
+          local.tee $t0
           local.get $self
           i32.load $heap offset=8
           i32.ge_u
@@ -684,18 +682,18 @@
           end
           local.get $self
           i32.load $heap
-          local.get $t1
+          local.get $t0
           i32.const 8
           i32.mul
           i32.add
-          local.set $t1
-          local.get $t0
+          local.set $t0
+          local.tee $t1
           i32.load $heap
-          local.get $t0
+          local.get $t1
           i32.load $heap offset=4
-          local.get $t1
+          local.get $t0
           i32.load $heap
-          local.get $t1
+          local.get $t0
           i32.load $heap offset=4
           call $string_order
           local.set $t0
@@ -980,7 +978,6 @@
     local.get $t0
     i32.load $heap offset=8
     i64.load $heap
-    local.set $a
     i32.const 0
     local.get $alignment
     i32.ge_u
@@ -993,7 +990,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $a
     local.get $saved.buffer.ptr
     i64.load $heap
     i64.add
@@ -1111,7 +1107,6 @@
     local.get $t0
     i32.load $heap offset=8
     i64.load $heap
-    local.set $a
     i32.const 0
     local.get $alignment
     i32.ge_u
@@ -1124,7 +1119,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $a
     local.get $saved.buffer.ptr
     i64.load $heap
     i64.add

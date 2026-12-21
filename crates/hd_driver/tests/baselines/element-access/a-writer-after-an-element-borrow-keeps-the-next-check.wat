@@ -357,7 +357,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $store_after_writer (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t0 i32) (local $before i64)
+  (func $store_after_writer (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t0 i32)
     ;; 22 |     let mut items = values
     global.get $stack
     global.get $stack_limit
@@ -421,7 +421,6 @@
     i32.mul
     i32.add
     call $inspect
-    local.set $before
     ;; 24 |     shorten(&mut items)
     local.get $t0
     i32.const 8
@@ -457,8 +456,6 @@
     i32.const 8
     i32.add
     call $"release_value[List[Pair]]"
-    ;; 26 |     before
-    local.get $before
     ;; 22 |     let mut items = values
     local.get $t0
     i32.const 40
@@ -476,7 +473,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $store_after_writer (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t0 i32) (local $before i64)
+  (func $store_after_writer (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t0 i32)
     ;; 22 |     let mut items = values
     global.get $stack
     global.get $stack_limit
@@ -540,7 +537,6 @@
     i32.mul
     i32.add
     call $inspect
-    local.set $before
     ;; 24 |     shorten(&mut items)
     local.get $t0
     i32.const 8
@@ -576,8 +572,6 @@
     i32.const 8
     i32.add
     call $"release_value[List[Pair]]"
-    ;; 26 |     before
-    local.get $before
     ;; 22 |     let mut items = values
     local.get $t0
     i32.const 40

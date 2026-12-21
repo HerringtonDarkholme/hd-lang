@@ -4382,7 +4382,6 @@
         local.get $t8
         i64.const 10
         i64.mul
-        local.set $t8
         local.get $t4
         local.get $t5
         i32.ge_u
@@ -4395,7 +4394,6 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t8
         local.get $t7
         local.get $t4
         i32.const 4

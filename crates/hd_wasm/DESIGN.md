@@ -2230,6 +2230,24 @@ references, and open values.
   each count the call of its runtime function; a dev link does so
   before its own steps. One predicate says which functions keep plain
   counts and their pairs: helpers, shims and cell glue.
+- **One effect table** (`opt::facts`, #3302). Every rule asks one
+  table what an instruction does: its pops and pushes, the locals,
+  globals and memory it reads and writes, whether it may trap or calls,
+  and its control, as Binaryen's `EffectAnalyzer` and Cranelift's opcode
+  flags do. Two named policies stand in it. A load or store never traps,
+  since emitted code only reads what it holds or checked. A SIMD128
+  instruction has no stack effect for the straight-line rules, though
+  the verifier reads the whole table: taking them made kostya-base64
+  10% slower on Wasmtime.
+- **One operand index** (`opt::operands`, #3302). A forward scan of a
+  body records, per position, where the operand on top starts and
+  whether a stretch keeps the stack level (`Starts`); another records
+  which instruction pushed each value (`Producers`). This is how the
+  block-structure index records where each label goes. Block
+  conditions, chained branches, rule 13's single use and every value's
+  producer are lookups in them, and a rule scans only what it asks. Each
+  query keeps the bound its backward walk had, 128 instructions, so
+  code is unchanged.
 - **Counts on constants** (`opt::static_counts`). A count
   whose every operand is a constant goes at link, in every pipeline. A
   constant address is null or static data, which no runtime counts:

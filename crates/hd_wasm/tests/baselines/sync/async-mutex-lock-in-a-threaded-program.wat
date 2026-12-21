@@ -87,7 +87,6 @@
           local.get $frame
           i32.load $heap offset=8
           local.set $t5
-        else
         end
         block
           block
@@ -128,7 +127,6 @@
                     global.set $held_locks
                     i32.const 1
                     local.set $t3
-                    br 0
                   end
                   local.get $t3
                   i32.eqz

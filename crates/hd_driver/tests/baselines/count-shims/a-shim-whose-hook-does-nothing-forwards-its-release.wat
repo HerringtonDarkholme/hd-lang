@@ -46,7 +46,6 @@
         local.get $v.buffer.ptr
         f64.load $heap
         f64.add
-        local.set $total
         i32.const 1
         local.get $value
         i32.ge_u
@@ -59,7 +58,6 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $total
         local.get $v.buffer.ptr
         f64.load $heap offset=8
         f64.add
@@ -235,7 +233,6 @@
         local.get $v.buffer.ptr
         f64.load $heap
         f64.add
-        local.set $total
         i32.const 1
         local.get $value
         i32.ge_u
@@ -248,7 +245,6 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $total
         local.get $v.buffer.ptr
         f64.load $heap offset=8
         f64.add

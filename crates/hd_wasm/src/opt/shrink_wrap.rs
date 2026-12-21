@@ -44,7 +44,7 @@
 //! pass over the prefix for skipping branches; one flow pass over the
 //! region with a reachability walk of its edges; one rebuild.
 
-use super::{Arity, Func, I, Ins, Remap, effect, is_load, with_offset};
+use super::{Arity, Func, I, Ins, Remap, with_offset};
 use crate::module::{Global, GlobalId, Val};
 use wasm_encoder::BlockType;
 
@@ -322,7 +322,7 @@ fn region(
                 Ins::Op(I::Br(_) | I::BrTable(..) | I::Return | I::Unreachable) => (height, 0),
                 Ins::Op(I::BrIf(_)) => (1, 0),
                 Ins::DrainGlue(_) => (0, 0),
-                ins => effect(ins, arity, &f.symbols)?,
+                ins => super::facts::stack(ins, arity, &f.symbols)?,
             };
             height = height.saturating_sub(pops) + pushes;
             at = shape.after(body, at);
@@ -594,7 +594,7 @@ fn flows(
                     word: true,
                 });
             }
-            Ins::Op(op) if is_load(op) => {
+            Ins::Op(op) if super::facts::op_facts(*op).loads() => {
                 let address = pop!();
                 let v = fresh();
                 edges.push((address, v));
@@ -610,7 +610,7 @@ fn flows(
                 });
             }
             ins => {
-                let (takes, gives) = effect(ins, arity, &f.symbols)?;
+                let (takes, gives) = super::facts::stack(ins, arity, &f.symbols)?;
                 let call = matches!(ins, Ins::Call(..) | Ins::CallIndirect(..));
                 // Operands flow to results: one node between.
                 let mid = fresh();
