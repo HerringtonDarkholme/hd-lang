@@ -2213,9 +2213,9 @@ hd lsp --stdio   # the same; editor clients pass the transport's name
 | A name that refers to | Its hover |
 | --- | --- |
 | an item | its signature as `hd doc` prints it, private or not, in an `hd` code block, then its doc comment if it has one |
-| a method or field | its own declaration line (a method's signature, a field's `NAME: TYPE`) in an `hd` code block, then its doc comment if it has one |
+| a method, field or variant | its own declaration line (a method's signature, a field's `NAME: TYPE`, a variant's `NAME` or `NAME(FIELDS)`) in an `hd` code block, then its doc comment if it has one |
 | a parameter or local binding | `let NAME: TYPE` in an `hd` code block |
-| an item or member whose source the run did not read | its name, after its module path for an item, then `: TYPE` when it has a value, in an `hd` code block |
+| an item or member whose source the run did not read | its name, after its module path for an item and after its module path and enum for a variant (`std.core.Option.Some`), then `: TYPE` when it has a value, in an `hd` code block |
 | a module | `use PATH` in an `hd` code block |
 
 | At the position | The items | Their `kind` |

@@ -859,3 +859,87 @@ fn references_find_variants_of_another_module_and_of_std() {
     // `Option` is built in (`types.option.decl`): no source declares it.
     assert_eq!(references(&mut server, &disk, (17, 9), true), some);
 }
+
+/// Hover and definition on a variant: a contextual `.Red` as a value and
+/// in a pattern, `Color.Green(n)` in a pattern and `Color.Green(2)` as a
+/// value each show the variant's line and go to its declaration.
+#[test]
+fn hover_and_definition_find_a_variant() {
+    let text = include_str!("tests/variants.hd");
+    let disk = Memory::new(&[("src/lib.hd", text)]);
+    let mut server = opened(&disk, text);
+    for (from, line, shown) in [
+        ((10, 5), 1, "Red"),
+        ((6, 9), 1, "Red"),
+        ((7, 14), 2, "Green(i32)"),
+        ((13, 10), 2, "Green(i32)"),
+    ] {
+        let hovered = hover(&mut server, &disk, from.0, from.1);
+        let hovered = hovered.unwrap_or_else(|| panic!("no hover at {from:?}"));
+        assert_eq!(parts(&hovered).0, shown, "{from:?}");
+        let (uri, start) = definition(&mut server, &disk, from.0, from.1).expect("definition");
+        assert_eq!(uri, "file:///p/src/lib.hd", "{from:?}");
+        assert_eq!((start.line, start.character), (line, 4), "{from:?}");
+    }
+}
+
+/// Hover and definition on a variant of another module's enum, written
+/// qualified, through the imported enum and in context, and on
+/// `Option`'s `.Some`, which is built in: a hover and no source to go to.
+#[test]
+fn hover_and_definition_find_a_variant_of_another_module_and_of_std() {
+    let user = include_str!("tests/shade_user.hd");
+    let disk = Memory::new(&[
+        ("src/lib.hd", user),
+        ("src/shade.hd", include_str!("tests/shade.hd")),
+    ]);
+    let mut server = opened(&disk, user);
+    for (from, line, shown) in [
+        ((4, 16), 1, "Light"),
+        ((8, 9), 1, "Light"),
+        ((9, 14), 2, "Dark"),
+        ((10, 9), 3, "Rgb(r: i32, g: i32)"),
+        ((13, 10), 3, "Rgb(r: i32, g: i32)"),
+    ] {
+        let hovered = hover(&mut server, &disk, from.0, from.1);
+        let hovered = hovered.unwrap_or_else(|| panic!("no hover at {from:?}"));
+        assert_eq!(parts(&hovered).0, shown, "{from:?}");
+        let (uri, start) = definition(&mut server, &disk, from.0, from.1).expect("definition");
+        assert_eq!(uri, "file:///p/src/shade.hd", "{from:?}");
+        assert_eq!((start.line, start.character), (line, 4), "{from:?}");
+    }
+    for from in [(17, 9), (17, 21), (18, 18)] {
+        let shown = hover(&mut server, &disk, from.0, from.1).expect("hover");
+        assert_eq!(parts(&shown).0, "std.core.Option.Some", "{from:?}");
+        assert_eq!(
+            definition(&mut server, &disk, from.0, from.1),
+            None,
+            "{from:?}"
+        );
+    }
+}
+
+/// Hover and definition on a variant a sub-pattern tests: in a payload,
+/// in each row after the first and in a tuple's elements.
+#[test]
+fn hover_and_definition_find_a_variant_in_a_sub_pattern() {
+    let text = include_str!("tests/nested_variants.hd");
+    let disk = Memory::new(&[("src/lib.hd", text)]);
+    let mut server = opened(&disk, text);
+    for (from, line, shown) in [
+        ((6, 15), 1, "Red"),
+        ((7, 20), 2, "Green(i32)"),
+        ((8, 15), 2, "Green(i32)"),
+        ((13, 10), 1, "Red"),
+        ((13, 16), 1, "Red"),
+        ((14, 13), 2, "Green(i32)"),
+    ] {
+        let hovered = hover(&mut server, &disk, from.0, from.1);
+        let hovered = hovered.unwrap_or_else(|| panic!("no hover at {from:?}"));
+        assert_eq!(parts(&hovered).0, shown, "{from:?}");
+        let (_, start) = definition(&mut server, &disk, from.0, from.1).expect("definition");
+        assert_eq!((start.line, start.character), (line, 4), "{from:?}");
+    }
+    let shown = hover(&mut server, &disk, 8, 9).expect("hover");
+    assert_eq!(parts(&shown).0, "std.core.Option.Some");
+}

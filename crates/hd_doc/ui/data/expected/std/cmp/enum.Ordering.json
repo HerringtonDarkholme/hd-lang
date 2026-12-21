@@ -4,9 +4,9 @@
   "self": "Ordering",
   "v": 1,
   "code": {
-    "0100e110": {"b":[{"d":[22,31],"k":"local","n":"by_length","t":"Ordering"}],"t":[[12,20,"std.cmp.Ordering"],[22,31,0],[46,49,"std.cmp.Ord.cmp"],[63,75,"std.testing.assert_equal"],[76,85,0],[86,90,"std.cmp.Ordering.then"],[96,99,"std.cmp.Ord.cmp"],[109,117,"std.cmp.Ordering"],[127,139,"std.testing.assert_equal"],[140,148,"std.cmp.Ordering"],[154,158,"std.cmp.Ordering.then"],[159,167,"std.cmp.Ordering"],[178,186,"std.cmp.Ordering"]]},
+    "0100e110": {"b":[{"d":[22,31],"k":"local","n":"by_length","t":"Ordering"}],"t":[[12,20,"std.cmp.Ordering"],[22,31,0],[46,49,"std.cmp.Ord.cmp"],[63,75,"std.testing.assert_equal"],[76,85,0],[86,90,"std.cmp.Ordering.then"],[96,99,"std.cmp.Ord.cmp"],[109,117,"std.cmp.Ordering"],[118,125,"std.cmp.Ordering.Greater"],[127,139,"std.testing.assert_equal"],[140,148,"std.cmp.Ordering"],[149,153,"std.cmp.Ordering.Less"],[154,158,"std.cmp.Ordering.then"],[159,167,"std.cmp.Ordering"],[168,175,"std.cmp.Ordering.Greater"],[178,186,"std.cmp.Ordering"],[187,191,"std.cmp.Ordering.Less"]]},
     "099c2081": {"t":[[5,10,"std.format.Debug"],[15,23,"std.cmp.Ordering"]]},
-    "2f04bd65": {"t":[[12,20,"std.cmp.Ordering"],[22,34,"std.testing.assert_equal"],[37,40,"std.cmp.Ord.cmp"],[46,54,"std.cmp.Ordering"],[61,73,"std.testing.assert_equal"],[78,81,"std.cmp.Ord.cmp"],[89,97,"std.cmp.Ordering"],[107,119,"std.testing.assert_equal"],[122,125,"std.cmp.Ord.cmp"],[131,139,"std.cmp.Ordering"]]},
+    "2f04bd65": {"t":[[12,20,"std.cmp.Ordering"],[22,34,"std.testing.assert_equal"],[37,40,"std.cmp.Ord.cmp"],[46,54,"std.cmp.Ordering"],[55,59,"std.cmp.Ordering.Less"],[61,73,"std.testing.assert_equal"],[78,81,"std.cmp.Ord.cmp"],[89,97,"std.cmp.Ordering"],[98,105,"std.cmp.Ordering.Greater"],[107,119,"std.testing.assert_equal"],[122,125,"std.cmp.Ord.cmp"],[131,139,"std.cmp.Ordering"],[140,145,"std.cmp.Ordering.Equal"]]},
     "513e6331": {"t":[[5,13,"std.cmp.Ordering"]]},
     "8f325778": {"t":[[26,37,"std.format.DebugWriter"]]},
     "a1458c00": {"t":[[9,17,"std.cmp.Ordering"]]},

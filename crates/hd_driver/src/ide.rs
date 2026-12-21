@@ -3,7 +3,8 @@
 //! (`hd_lsp`, issue #3265). The run answers it while it
 //! still holds its interners ([`Packages::query`]): the queried module's
 //! checked bodies name the local, item, method or field each expression
-//! reads, and its scope names what a type or `use` path does. A hover
+//! reads and the variant each builds or tests, and its scope names what a
+//! type or `use` path does. A hover
 //! checks nothing again; the queried module reads its whole `check` entry
 //! instead of the compact row a warm check takes. A references query
 //! checks again each root module that may name the target, recording what
@@ -189,7 +190,8 @@ pub struct Reference {
     pub kind: Kind,
     /// The type of a local, field or value, as diagnostics print types.
     pub ty: Option<String>,
-    /// A declared item's module path and its declared name.
+    /// A declared item's module path and its name below the module:
+    /// `Option.Some` for a variant.
     pub item: Option<(String, String)>,
     /// Where it is declared: an output file index and the declaration's
     /// byte span; `None` for a built-in with no source.
@@ -577,9 +579,7 @@ impl Run<'_> {
     pub(crate) fn reference(&self) -> Option<Reference> {
         let (_, name, (lo, hi), hit) = self.target()?;
         let names = self.names();
-        let item = hit
-            .def
-            .map(|d| (names.module_of(d), names.display_name(d).to_owned()));
+        let item = hit.def.map(|d| (names.module_of(d), self.member_path(d)));
         let declaration = hit.declaration.or_else(|| self.declared_at(hit.def?));
         Some(Reference {
             name,
@@ -1127,8 +1127,9 @@ impl Run<'_> {
 
     /// Each of the name's `spans` in module `m` (sorted, disjoint) as the
     /// module's checked bodies read it: the innermost instruction over it
-    /// that names a local, item, method or field, or the binding that
-    /// declares a local there; `None` where no body reads it.
+    /// that names a local, item, method or field, the variant a value is
+    /// built as or a pattern tests, or the binding that declares a local
+    /// there; `None` where no body reads it.
     fn hits_in_bodies(&self, m: usize, spans: &[(u32, u32)], name: &str) -> Vec<Option<Hit>> {
         let mut best: Vec<Option<(u32, Hit)>> = vec![None; spans.len()];
         let Some(entry) = self.check[m]
@@ -1192,6 +1193,13 @@ impl Run<'_> {
                     }
                 }
             }
+            // The variants the body's patterns test: `.Red` and
+            // `Color.Green(n)` of a match's arms.
+            for (at, width, hit) in self.tested_variants(&body, &src, name) {
+                if let Ok(k) = spans.binary_search(&at) {
+                    offer(k, width, &hit);
+                }
+            }
             for i in 0..body.len() {
                 let Some(node) = body.syn.get(i).and_then(|&n| span_of(n)) else {
                     continue;
@@ -1227,6 +1235,19 @@ impl Run<'_> {
                     continue;
                 }
                 let ty = body.ty.get(i).copied();
+                // The variant a value is built as: `Red` of `.Red`,
+                // `Green` of `Color.Green(2)`.
+                if body.tags[i] == hd_tir::Tag::NewVariant {
+                    let at = variant_token(&src, src.parse.tree.node(body.syn[i]));
+                    if let Some(at) =
+                        at.filter(|&at| src.text.get(at.0 as usize..at.1 as usize) == Some(name))
+                        && let Some(hit) = ty.and_then(|t| self.variant_hit(t, name))
+                        && let Ok(k) = spans.binary_search(&at)
+                    {
+                        offer(k, width, &hit);
+                    }
+                    continue;
+                }
                 // A field's label in a struct literal: `x` of `P { x: 1 }`.
                 if matches!(
                     body.tags[i],
@@ -1318,6 +1339,141 @@ impl Run<'_> {
             }
         }
         best.into_iter().map(|b| b.map(|(_, hit)| hit)).collect()
+    }
+
+    /// Variant `name` of enum type `t`, or of the enum `t` refers to.
+    fn variant_hit(&self, t: Ty, name: &str) -> Option<Hit> {
+        let types = self.pool.types();
+        let t = match types.get(t) {
+            hd_types::TyData::Ref { inner, .. } => inner,
+            _ => t,
+        };
+        let (e, _) = types.adt(t)?;
+        let v = self
+            .paths
+            .find(hd_base::PathId::from_raw(e.raw()), PathKind::Variant, name)?;
+        Some(Hit {
+            kind: Kind::Item,
+            ty: None,
+            def: Some(DefId::from_raw(v.raw())),
+            declaration: None,
+        })
+    }
+
+    /// The variant patterns of `body` that name `name`: each one's name
+    /// token, width and variant. A match's own patterns test its value's
+    /// type. A sub-pattern tests the type of the payload, element or field
+    /// it matches, which the decision records on the read of its column,
+    /// once for the first row that reads it; later rows' sub-patterns at
+    /// the same position of the same type take that row's type. The body
+    /// records no type per pattern; this recovers each one's without
+    /// checking again. Cost: one pass over the body's instructions, then
+    /// one over each match's pattern nodes.
+    fn tested_variants(
+        &self,
+        body: &hd_tir::Body,
+        src: &hd_resolve::Src<'_>,
+        name: &str,
+    ) -> Vec<((u32, u32), u32, Hit)> {
+        use hd_syntax::SyntaxKind as S;
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        enum At<'s> {
+            Position(usize),
+            Label(&'s str),
+        }
+        let tree = &src.parse.tree;
+        let node = |n: NodeIdx| (n != NodeIdx::NONE && n.idx() < tree.len()).then(|| tree.node(n));
+        let types = self.pool.types();
+        let deref = |t: Ty| match types.get(t) {
+            hd_types::TyData::Ref { inner, .. } => inner,
+            _ => t,
+        };
+        let matches: Vec<usize> = (0..body.len())
+            .filter(|&i| body.tags[i] == hd_tir::Tag::Match)
+            .collect();
+        if matches.is_empty() {
+            return Vec::new();
+        }
+        // The type of the value each read sub-pattern matches.
+        let mut read: hd_base::HashMap<NodeIdx, Ty> = hd_base::HashMap::default();
+        for i in 0..body.len() {
+            if matches!(body.tags[i], hd_tir::Tag::Read | hd_tir::Tag::Ref)
+                && let (Some(&n), Some(&t)) = (body.syn.get(i), body.ty.get(i))
+                && node(n).is_some_and(|p| is_pattern(p.kind()))
+            {
+                read.entry(n).or_insert(deref(t));
+            }
+        }
+        let ident = |t: hd_base::TokenIdx| {
+            matches!(src.tkind(t), Some(TokenKind::Ident | TokenKind::RawIdent))
+        };
+        let mut out = Vec::new();
+        for i in matches {
+            let (Some(n), Some(t)) = (node(body.syn[i]), body.value_ty(body.data[i][0])) else {
+                continue;
+            };
+            let tops: Vec<_> = if n.kind() == S::MatchExpr {
+                n.children()
+                    .filter(|a| a.kind() == S::MatchArm)
+                    .filter_map(|a| a.children().next())
+                    .collect()
+            } else {
+                n.children().filter(|c| is_pattern(c.kind())).collect()
+            };
+            let mut level: Vec<_> = tops.into_iter().map(|p| (p, Some(deref(t)))).collect();
+            while !level.is_empty() {
+                // Each sub-pattern, by its parent's type, variant and position.
+                let mut next = Vec::new();
+                for (p, t) in level {
+                    let (variant, list) = match p.kind() {
+                        S::VariantPattern => {
+                            let tok = p.direct_tokens().filter(|&k| ident(k)).last();
+                            let text = tok.map(|k| src.text(k));
+                            let hit = t.zip(text).and_then(|(t, v)| self.variant_hit(t, v));
+                            if let (Some(k), Some(hit)) = (tok, &hit)
+                                && text == Some(name)
+                            {
+                                let span = src.span(p);
+                                let at = src.token_span(k);
+                                out.push(((at.lo, at.hi), span.hi - span.lo, hit.clone()));
+                            }
+                            let variant = hit.and_then(|h| h.def);
+                            (variant, p.child(S::PatternArgumentList))
+                        }
+                        S::TuplePattern | S::DataPattern => (None, Some(p)),
+                        _ => continue,
+                    };
+                    let Some(list) = list else { continue };
+                    for (k, c) in list.children().enumerate() {
+                        let (at, sub) = match c.kind() {
+                            S::NamedPattern | S::DataPatternField => {
+                                let label = c.direct_tokens().find(|&k| ident(k));
+                                let sub = c.children().find(|s| is_pattern(s.kind()));
+                                (At::Label(label.map_or("", |k| src.text(k))), sub)
+                            }
+                            _ => (At::Position(k), Some(c)),
+                        };
+                        if let Some(sub) = sub {
+                            next.push((sub, t.map(|t| (t, variant, at))));
+                        }
+                    }
+                }
+                let mut known = hd_base::HashMap::default();
+                for (sub, key) in &next {
+                    if let (Some(key), Some(&t)) = (key, read.get(&sub.index())) {
+                        known.entry(*key).or_insert(t);
+                    }
+                }
+                level = next
+                    .into_iter()
+                    .map(|(sub, key)| {
+                        let t = read.get(&sub.index()).or_else(|| known.get(&key?));
+                        (sub, t.copied())
+                    })
+                    .collect();
+            }
+        }
+        out
     }
 
     /// The type that declares the field a one-step place projects: its
@@ -1554,4 +1710,41 @@ impl Run<'_> {
             }
         }
     }
+}
+
+/// Whether syntax of kind `k` is a pattern.
+fn is_pattern(k: hd_syntax::SyntaxKind) -> bool {
+    use hd_syntax::SyntaxKind as S;
+    matches!(
+        k,
+        S::WildcardPattern
+            | S::BindingPattern
+            | S::LiteralPattern
+            | S::VariantPattern
+            | S::DataPattern
+            | S::TuplePattern
+            | S::SpreadPattern
+            | S::RangePattern
+    )
+}
+
+/// The token naming the variant an expression builds: `Red` of `.Red`
+/// and of `Color.Red`, `Green` of `Color.Green(2)`.
+fn variant_token(src: &hd_resolve::Src<'_>, n: hd_syntax::NodeRef<'_>) -> Option<(u32, u32)> {
+    use hd_syntax::SyntaxKind as S;
+    let n = match n.kind() {
+        S::CallExpr => n.children().next()?,
+        _ => n,
+    };
+    if !matches!(
+        n.kind(),
+        S::VariantExpr | S::FieldExpr | S::PathExpr | S::NameExpr
+    ) {
+        return None;
+    }
+    let t = n.last_token();
+    matches!(src.tkind(t), Some(TokenKind::Ident | TokenKind::RawIdent)).then(|| {
+        let at = src.token_span(t);
+        (at.lo, at.hi)
+    })
 }
