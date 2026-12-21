@@ -278,8 +278,8 @@ fn guard(id: i32) -> Guard:
     Guard { id: id }
 ```
 
-1. r[annot.auto-closing.compiler-decorator] `auto_closing` is a compiler-known prefix decorator. It is not a value, needs no import, and attaches no fact.
-2. r[annot.auto-closing.target] A bare `@auto_closing` line, without value or type arguments, precedes only a module-level function. Any other spelling or target is an error. Error: `decorator-target-kind`.
+1. r[annot.auto-closing.compiler-decorator] `auto_closing` is a compiler-known prefix decorator. `auto_closing` is not a value, needs no import, and attaches no fact.
+2. r[annot.auto-closing.target] A bare `@auto_closing` line, without value or type arguments, precedes only a module-level function. Any other spelling or target for `@auto_closing` is an error. Error: `decorator-target-kind`.
 3. r[annot.auto-closing.duplicate] A module-level function has at most one `@auto_closing` line. Error: `duplicate-fact`.
 4. r[annot.auto-closing.result] The function's result type must implement `std.ops.AutoClosing`. Error: `unsatisfied-trait-bound`.
 5. r[annot.auto-closing.registration] The decorator does not wrap or run the function. A direct statement call registers its result by [Auto-Closing Calls](06-control-flow.md#auto-closing-calls).
@@ -312,7 +312,7 @@ fn demo() -> i32:
     area(2, 3)
 ```
 
-1. r[annot.must-use.compiler-decorator] `must_use` is a compiler-known prefix decorator. It is not a value, needs no import, and attaches no fact.
+1. r[annot.must-use.compiler-decorator] `must_use` is a compiler-known prefix decorator. `must_use` is not a value, needs no import, and attaches no fact.
 2. r[annot.must-use.target] A `@must_use` line precedes only a module-level function, a struct, or an enum. Before any other item or member it is an error. Error: `decorator-target-kind`.
 3. r[annot.must-use.argument] A `@must_use` line is bare or has one argument, a string literal without interpolation: its message. Any other spelling is an error. Error: `decorator-target-kind`.
 4. r[annot.must-use.duplicate] A declaration has at most one `@must_use` line. Error: `duplicate-fact`.
@@ -329,7 +329,7 @@ struct Response:
 ```
 
 > **Why.** As in Rust, the type that must be used and the function whose
-> result must be used each declare it, so std's `Result` gets the rule from
+> result must be used each declare it. Thus std's `Result` gets the rule from
 > its declaration like any user type.
 
 #### Lifecycle Marks
@@ -365,10 +365,10 @@ pub let LIMIT: i32 = 10
 ```
 
 1. r[annot.lifecycle.compiler-decorator] `deprecated` and `experimental` are compiler-known prefix decorators. They are not values, need no import, and attach no fact.
-2. r[annot.lifecycle.targets] A `@deprecated` or `@experimental` line may precede a module-level function, struct, enum, newtype, transparent alias, trait, or `let` binding. It may also precede a method, an enum variant, and a field of a struct or a variant. Before any other item or member it is an error. Error: `decorator-target-kind`.
+2. r[annot.lifecycle.targets] A `@deprecated` or `@experimental` line may precede a module-level function, struct, enum, newtype, transparent alias, trait, or `let` binding. It may also precede a method, an enum variant, and a field of a struct or a variant. Placing either lifecycle decorator on any other item or member is an error. Error: `decorator-target-kind`.
 3. r[annot.lifecycle.trait-impl] A method of a trait implementation takes no lifecycle mark, because a call reaches the trait's method. A mark there is an error. Error: `decorator-target-kind`.
 4. r[annot.lifecycle.module] A `@deprecated` or `@experimental` line that is the first line of a module's source file marks the module. It is never a decorator of the declaration after it.
-5. r[annot.lifecycle.argument] A lifecycle line is bare or has one argument, a string literal without interpolation: its message. Any other spelling is an error. Error: `decorator-target-kind`.
+5. r[annot.lifecycle.argument] A lifecycle line is bare or has one argument, a string literal without interpolation: its message. Any other lifecycle line spelling is an error. Error: `decorator-target-kind`.
 6. r[annot.lifecycle.duplicate] A target has at most one `@deprecated` line and at most one `@experimental` line. Error: `duplicate-fact`.
 7. r[annot.lifecycle.alias] A mark on a transparent alias marks the alias's name, not its target type. The two stay one type.
 8. r[annot.lifecycle.own] A mark covers only its own target. The members of a marked type or trait, the items of a marked module, and the implementations of a marked trait are not marked.
@@ -412,7 +412,7 @@ which reports each use of a `@deprecated` target.
 #### Literal Defaults
 
 `@literal_default` marks the implementation whose target a type takes when
-a trait is all that is known of it. std marks `List` and `Map`, so a list
+a trait is all that is known of it. The standard library marks `List` and `Map`, so a list
 or map literal with no expected type is one:
 
 ```hd complete
@@ -438,12 +438,12 @@ fn demo() -> i32:
     measure(Shape.make())  # a `Square`: only `Shape` is known
 ```
 
-1. r[annot.literal-default.compiler-decorator] `literal_default` is a compiler-known prefix decorator. It is not a value, needs no import, and attaches no fact.
-2. r[annot.literal-default.target] A `@literal_default` line precedes only a trait implementation. Before any other item or member it is an error. Error: `decorator-target-kind`.
+1. r[annot.literal-default.compiler-decorator] `literal_default` is a compiler-known prefix decorator. `literal_default` is not a value, needs no import, and attaches no fact.
+2. r[annot.literal-default.target] A `@literal_default` line precedes only a trait implementation. Using `@literal_default` on any other item or member is an error. Error: `decorator-target-kind`.
 3. r[annot.literal-default.form] The line is bare, and the implementation is a written one, not a template, derivation or delegation. Error: `invalid-literal-default`.
 4. r[annot.literal-default.module] The implementation is in the module that declares its trait, so a trait's owner chooses its default. Error: `invalid-literal-default`.
 5. r[annot.literal-default.one] A trait has at most one `@literal_default` implementation. Error: `invalid-literal-default`.
-6. r[annot.literal-default.fallback] When inference has decided nothing else of a type that waiting trait bounds name, and the traits among them with a `@literal_default` implementation all name the same one, the type is that implementation's target, its parameters left to inference. The type takes it at the end of the body, or earlier where a member of a value of the type is selected. Traits that name different defaults decide nothing: `cannot-infer-type`.
+6. r[annot.literal-default.fallback] Suppose inference has only pending trait bounds for a type. Consider the traits among them with a `@literal_default` implementation. If these traits name a single default, use its target and infer its parameters. This happens at the end of the body or earlier upon member selection on a value of that type. Different defaults decide nothing. Error: `cannot-infer-type`.
 7. r[annot.literal-default.use] A [list](05-expressions.md#r-expr.list.builder.default) or [map](05-expressions.md#r-expr.map.builder.default) literal with no expected type is its literal trait's default at once.
 
 ```text mixed lang/annotations/literal-defaults/a-literal-default-with-an-argument.hd
@@ -476,7 +476,7 @@ fn require[F < Fn() -> bool](condition: F) -> void:
     pass
 ```
 
-1. r[annot.cfg.compiler-decorator] `cfg` is a compiler-known prefix decorator. It is not a value, needs no import, and attaches no fact.
+1. r[annot.cfg.compiler-decorator] `cfg` is a compiler-known prefix decorator. `cfg` is not a value, needs no import, and attaches no fact.
 2. r[annot.cfg.target] A `@cfg` line precedes only a module-level function or a method with a body. Error: `invalid-cfg-declaration`.
 3. r[annot.cfg.argument] A `@cfg` line takes exactly one argument, `.Debug` or `.Release`, and a declaration has one such line. Error: `invalid-cfg-declaration`.
 4. r[annot.cfg.pair] If one callable declaration of a name has `@cfg`, that callable has exactly two declarations in the same scope: one `.Debug` and one `.Release`. A missing variant, a repeated profile, or an ordinary declaration beside a configured one is an error at a declaration. Error: `invalid-cfg-declaration`.
@@ -512,11 +512,11 @@ fn total!(order: string) -> i64:
 2. r[annot.step.function] A module-level function or a method with an `@step` line is a **step function**. The line attaches its `std.durable.Step` value as any decorator does.
 3. r[annot.step.suspends] A step function must be a `!` function. Error: `invalid-step-function`.
 4. r[annot.step.body-own] A step function must have a body of its own. An `@step` line before a trait requirement without a default body, or before an `@intrinsic` declaration, is an error. Error: `invalid-step-function`.
-5. r[annot.step.body] A step function's body is checked and runs as the call `std.durable.step_do!(NAME): BODY`, where `NAME` is its name and `BODY` its written body as a trailing block. So every call of the function runs the step, a call through a function value or a generic bound included.
+5. r[annot.step.body] A step function's body is checked and runs as the call `std.durable.step_do!(NAME): BODY`. Here `NAME` is its name and `BODY` its written body as a trailing block. So every call of the function runs the step, a call through a function value or a generic bound included.
 6. r[annot.step.return] `return` and `?` in the body leave that block, by [`fn.trailing.return`](07-functions.md#r-fn.trailing.return), and its value is the function's result.
 7. r[annot.step.name] A step function's name joins with `.` its module's path, for a method its type's or trait's name, and its own name. The module's path is spelled as its declarations print, by [`trait.typeid.name.package`](09-traits.md#r-trait.typeid.name.package) and [`trait.typeid.name.single-file`](09-traits.md#r-trait.typeid.name.single-file). A method `charge` of `Cart` in module `orders` of package `shop` is named `shop.orders.Cart.charge`.
 8. r[annot.step.wire] Each parameter of a step function, its receiver included, and its result type must implement `Wire`, whether the body uses the parameter or not. A parameter that does not is an error at the parameter, and a result type that does not is an error at the `@step` line. Error: `unsatisfied-trait-bound`.
-9. r[annot.step.captures] The body is a `Wire` crossing closure whose captures are the parameters, so [Capture Mode](07-functions.md#capture-mode) applies: a body that assigns a parameter, or changes one in place, is an error. Error: `crossing-capture-written`.
+9. r[annot.step.captures] The body is a `Wire` crossing closure whose captures are the parameters, so [Capture Mode](07-functions.md#capture-mode) applies. A body that assigns a parameter, or changes one in place, is an error. Error: `crossing-capture-written`.
 
 ```text mixed lang/annotations/two-annotate-forms/step-on-requirement.hd|lang/annotations/two-annotate-forms/step-not-suspending.hd|lang/annotations/two-annotate-forms/step-parameter-not-wire.hd|lang/annotations/two-annotate-forms/step-writes-parameter.hd
 use std.durable.step
@@ -583,7 +583,7 @@ fn users_path() -> string:
 2. r[annot.facts-of.target] A use of `facts_of` must be a direct call whose one argument names a module-level function declaration. The name may go through a module qualifier or a `use` import. The argument is not evaluated.
 3. r[annot.facts-of.result.compiler-decorators.v2] The call returns a `Facts` that holds the values attached to that function, in source order. Missing or extra arguments follow the ordinary call rules. Compiler decorators attach no value, so the result leaves out `@derive`, `@error`, `@from`, `@source`, `@intrinsic`, `@annotate`, `@num_suffix`, `@str_prefix`, `@inline`, `@cold`, `@auto_closing`, and `@cfg` lines.
 4. r[annot.facts-of.target.error] Any other argument is an error. That covers a closure, a local binding, a parameter, a method, a field access, a call, a type, and a non-function binding. So is `facts_of` used as a value. Error: `invalid-facts-of-target`. `invalid-facts-of-target` covers only an argument that resolves to something other than a module-level function.
-5. r[annot.facts-of.target.unresolved] An argument that names nothing reports the error that the same name reports anywhere else, because name resolution fails first. A name that is not defined is `unknown-name`, a module member that its module does not declare is `unknown-import` by [`expr.name.qualified.missing`](05-expressions.md#r-expr.name.qualified.missing), and `Type::name` where the type has no member `name` is `unknown-method`.
+5. r[annot.facts-of.target.unresolved] An argument that names nothing reports the error that the same name reports anywhere else, because name resolution fails first. A name that is not defined is `unknown-name`, a module member that its module does not declare is `unknown-import` by [`expr.name.qualified.missing`](05-expressions.md#r-expr.name.qualified.missing). Using `Type::name` where the type has no member `name` is `unknown-method`.
 
 ```text mixed lang/annotations/two-annotate-forms/facts-of-local-binding.hd|lang/annotations/two-annotate-forms/facts-of-closure.hd|lang/annotations/two-annotate-forms/facts-of-an-unknown-name-is-unknown.hd
 use std.meta.facts_of
@@ -622,7 +622,7 @@ A derivation block with no trait writes metadata for a struct's fields
 or an enum's variants. A function has no derivation block, so parameter metadata is
 written only with `@value` on the parameter.
 
-1. r[annot.metadata.places] A field's or variant's metadata is written with `@value` lines on it and with member lines of a derivation block with no trait for its type.
+1. r[annot.metadata.places] Write field or variant metadata with `@value` lines on the member and member lines in the type's traitless derivation block.
 2. r[annot.metadata.params-at-only] Parameter metadata, including a payload parameter's, is written only with `@value` lines on the parameter.
 3. r[annot.metadata.reference-storage] Member metadata and parameter metadata are stored as shared references in `List[*dyn Inspectable]`.
 4. r[annot.metadata.value] Any value that a global may hold may be attached to any item or member; no marker trait is required. Only a fact type's [target kinds](#target-kinds) limit where it goes.
@@ -829,7 +829,7 @@ The check has three steps:
 16. r[annot.typed-fact.infer.mismatch] A target whose type does not fit the pattern is an error, as an `i32` field or a two-parameter function is under `fn(T) -> R`. Error: `type-mismatch`.
 17. r[annot.typed-fact.check.bounds] An inferred argument that breaks the bound of its parameter, as `string` breaks `F < Integer` in `Positive[F < Integer]`, is an error, by [`trait.bound.unsatisfied`](09-traits.md#r-trait.bound.unsatisfied). Error: `unsatisfied-trait-bound`.
 18. r[annot.typed-fact.check] A decorator or member-line element `v` whose type constructor is a typed fact type `D` then checks like `let f: D[A] = v`. `A` holds, in the order of `D`'s type parameters, the inferred arguments and a `_` for each parameter the pattern does not mention. Error: `type-mismatch`.
-19. r[annot.typed-fact.check.optional-payload] On a field whose declared type is `T?`, a typed fact value whose type is determined without the field's expected type may match the payload `T` when that match produces the value's fact type. Otherwise the fact matches the whole `T?` as usual. Thus a value already typed `D[i32]` may annotate `i32?`, while a builder whose type parameter comes only from its field context keeps the whole optional type. This payload alternative does not apply to function targets.
+19. r[annot.typed-fact.check.optional-payload] Suppose a field has type `T?` and a typed fact value gets its type independently of the field's expected type. The fact may match the payload `T` when that match produces the value's fact type. Otherwise it matches the whole `T?` as usual. A value already typed `D[i32]` can therefore annotate `i32?`. A builder whose type parameter comes only from its field context keeps the whole optional type. This payload alternative excludes function targets.
 20. r[annot.typed-fact.check.other-params] Each type parameter of `D` that the pattern does not mention is inferred from `v` as a `_` slot is, by [`fn.generic.placeholder.solve`](07-functions.md#r-fn.generic.placeholder.solve), [`.default`](07-functions.md#r-fn.generic.placeholder.default), and [`.unsolved`](07-functions.md#r-fn.generic.placeholder.unsolved). Error: `cannot-infer-type`.
 21. r[annot.typed-fact.check.inferred] Type arguments in `v` are inferred from that expected type, by [`fn.type.generic.argument.sources`](07-functions.md#r-fn.type.generic.argument.sources), as in any such binding.
 22. r[annot.typed-fact.check.reported] Every error of the inference and the check is reported on the decorator or member line.
@@ -1275,7 +1275,7 @@ impl[T] Encode for T by Structure:
 
 1. r[annot.template.form] `impl[T] Trait for T by Structure:` declares the **template** of `Trait`.
 2. r[annot.template.not-impl] A template is not an implementation. It never applies by itself and claims no `(trait, concrete target)` pair, so it never overlaps a hand-written implementation.
-3. r[annot.template.module] A template must be declared in the module that declares its trait, or in a module of the same package that re-exports the trait with `pub use`. One declared anywhere else is an error. Error: `misplaced-derivation`.
+3. r[annot.template.module] Declare a template in its trait's module or a same-package module that re-exports the trait with `pub use`. A declaration elsewhere is an error. Error: `misplaced-derivation`.
 4. r[annot.template.unique] A trait has at most one template. A second one is an error. Error: `overlapping-impl`.
 5. r[annot.template.structure] Inside a template, `T` implements `Structure`. Its bodies may call `Structure::walk(self, w)`, `T::describe(d)`, `T::build(s)`, and `T::facts()`.
 6. r[annot.template.qualified-self] Inside a template, a call qualified by `Structure` or by the derived trait, `Structure::f(args)` or `Trait::f(args)`, has the template's `T` as its `Self`. This replaces the `Self` that [`trait.assoc-call.trait`](09-traits.md#r-trait.assoc-call.trait) infers.
@@ -1297,7 +1297,7 @@ impl[T] Tagged for T by Structure  # error: marker-template
 ```
 
 > **Why.** Only the trait's package may declare the template, in the trait's
-> module or a module that re-exports it, so a trait has one derivation and a
+> module or a module that re-exports it. Thus a trait has one derivation and a
 > reader finds it beside the trait. A marker template
 > would derive a trait without reading one member.
 
@@ -1371,7 +1371,7 @@ impl Encode for Order by Structure:
 ```
 
 1. r[annot.block.form] `impl Trait for X by Structure:` is a **derivation block**: it applies the template of `Trait` to `X`.
-2. r[annot.block.template] `Trait` must have a template. A block for a trait without one is an error, and so is a block for `Eq`, `PartialOrd`, `Ord`, or `Hash`, whose templates only `@derive` instantiates. Error: `underivable-trait`.
+2. r[annot.block.template] `Trait` must have a template. A block for a trait without one is an error. So is a block for `Eq`, `PartialOrd`, `Ord`, or `Hash`, whose templates only `@derive` instantiates. Error: `underivable-trait`.
 3. r[annot.block.module] A derivation block must be declared in the module that declares `X`. One declared elsewhere is an error. Error: `misplaced-derivation`.
 4. r[annot.block.structure-use] In an implementation header, `Structure` after `by` must name `std.meta.Structure`, imported with `use std.meta.Structure` like any other name. Without that import, `Structure` is unknown. Error: `unknown-trait`.
 5. r[annot.block.not-delegation] `by Structure` is never a delegation, as [`trait.by.structure`](09-traits.md#r-trait.by.structure) also states.
@@ -1418,7 +1418,7 @@ lines to write shared metadata, as
 | r[annot.line.omit] Omit | `f = pass` | `f` is left out of `walk`, `describe`, and `build` |
 | r[annot.line.self] Type-level | `Self += [facts]`, `Self = [facts]` | the type-level facts, extended or replaced |
 
-1. r[annot.line.name] The name on the left of a member line must be a direct member of the target, or `Self`. Any other name is an error. Error: `unknown-annotation-member`.
+1. r[annot.line.name] The name on the left of a member line must be a direct member of the target, or `Self`. Any other member line name is an error. Error: `unknown-annotation-member`.
 2. r[annot.line.enum] In an enum's block, a member line names a whole variant or `Self`. A line that names a payload member is an error. Error: `unknown-annotation-member`.
 3. r[annot.line.right-typed] The right side must be an expression of a list type, or `pass` after a member name and `=`. A named list, as in `name = shared_list`, needs no spread. A top-level list that is not `Copy` is read with `.clone()`, as in `name = shared_list.clone()` ([`ref.move.out-of-place.global`](13-values-and-references.md#r-ref.move.out-of-place.global)); the line runs once.
 4. r[annot.line.right.error] Any other line is an error. That includes `f += pass`, `Self = pass`, and `pass` for a whole variant, such as `Busy = pass`. Error: `invalid-member-line`.
@@ -1702,7 +1702,7 @@ the data hooks, while an enum and a tuple use the variant hooks.
 3. r[annot.walk.enum-members] Generated `walk` calls `w.member(h, value)` for each member of an enum or tuple variant, in declaration order.
 4. r[annot.walk.data-member-hook] For a struct, generated `walk` calls `w.data_member(h, value)` for each member in declaration order.
 5. r[annot.walk.borrowed-member] A walked member declared `F` is lent from `self` as `&F`, without copying it.
-6. r[annot.walk.lifetime] `walk` lends each member at the walked value's lifetime `'s`, which `Walker[S, 's]` names. So a walker that implements `Walker[S, 's]` may keep a member's reference for as long as the value lives, and one kept past it is an error. A walker that keeps no reference implements `Walker[S]`, whose `'s` takes the trait's default. Error: `local-reference-outlives-local`.
+6. r[annot.walk.lifetime] `walk` lends each member at the walked value's lifetime `'s`, which `Walker[S, 's]` names. So a walker that implements `Walker[S, 's]` may keep a member's reference for as long as the value lives. One kept past it is an error. A walker that keeps no reference implements `Walker[S]`, whose `'s` takes the trait's default. Error: `local-reference-outlives-local`.
 7. r[annot.walk.error] The first `.Err` that `variant` or `member` returns ends the walk, and `walk` returns it. Otherwise `walk` returns `.Ok(())`.
 8. r[annot.walk.borrowed-nested] A member is passed as one reference; its own members are reached only through its type's implementations.
 9. r[annot.walk.rest] For a [rest member](#r-annot.tuple.rest), generated `walk` calls `w.rest(h, items)` in place of `w.member`, with the rest element's list as `items`.
@@ -1761,7 +1761,7 @@ fn demo() -> List[string]:
 
 #### Build
 
-1. r[annot.build.enum-variant] Generated `build` first calls `s.variant(choices)` once for an enum or tuple, where `choices` borrows the type's variant directory: a list of every variant in declaration order.
+1. r[annot.build.enum-variant] Generated `build` first calls `s.variant(choices)` once for an enum or tuple, where `choices` borrows the type's variant directory. This is a list of every variant in declaration order.
 2. r[annot.build.variant-directory] A type's variant directory is built once and lives as long as the program, as a member directory does ([`annot.structure.members.key-entry`](#r-annot.structure.members.key-entry)). Every `build` of the type borrows the same directory, and none copies it.
 3. r[annot.build.data-variant-hook] For a struct, generated `build` first calls `s.data_variant(choice)` with its one variant.
 4. r[annot.build.next-option] It then calls `s.next(members)` with the chosen variant's members, repeatedly, until the source returns `.Ok(.None)`.
@@ -2025,7 +2025,7 @@ impl[S] Walker[S] for Encoder:
 5. r[annot.walker.obligation] Every member that a derivation walks, describes, or builds must satisfy the strengthened bounds of the walker, describer, or source that the template passes.
 6. r[annot.walker.obligation.rest] For a rest member, a walker that implements `rest` puts the obligation on the item type `T`, by `rest`'s bound. Otherwise the obligation is on `List[T]`, by `member`'s bound.
 7. r[annot.walker.obligation.error] The obligation is checked at the opt-in. A member that fails it is an error, reported at the opt-in and naming the member. Error: `member-not-derivable`.
-8. r[annot.walker.generic-member-hook-call] A member hook whose generic parameter stands for the walked member's type may be called through a generic walker, describer, or source type only by generated code or a protocol default body. Any other such call is an error. Error: `generic-member-call`.
+8. r[annot.walker.generic-member-hook-call] Consider a member hook whose generic parameter represents the walked member's type. Only generated code or a protocol default body may call it through a generic walker, describer or source type. Any other such call is an error. Error: `generic-member-call`.
 9. r[annot.walker.generic-missing] Code outside generated code may call `missing` through a generic source type.
 10. r[annot.walker.concrete-call] A call on a concrete walker, describer, or source type applies that type's own bounds.
 
@@ -2110,15 +2110,15 @@ A template that passes `Writing` never sees a member marked `@skip()`, so
 that member's type need not implement `Write`.
 
 6. r[annot.impl-fact.skips.decl] `std.meta` declares the fact type `Skips[F]`, limited to implementations by `@annotate(.Impl)`, and `skips[F]() -> Skips[F]`. The compiler recognizes `std.meta.skips` by its qualified name and reads its type argument.
-7. r[annot.impl-fact.skips] When a template passes a walker, describer, or source whose implementation carries `skips::[F]()`, a member whose known facts hold a value of type `F` is omitted. It is omitted as `= pass` omits it, by [`annot.omit.skip`](#r-annot.omit.skip) and [`annot.omit.default`](#r-annot.omit.default).
+7. r[annot.impl-fact.skips] Suppose a template passes a walker, describer, or source whose implementation carries `skips::[F]()`. A member whose known facts hold a value of type `F` is omitted. It is omitted as `= pass` omits it, by [`annot.omit.skip`](#r-annot.omit.skip) and [`annot.omit.default`](#r-annot.omit.default).
 8. r[annot.impl-fact.skips.known] A member's **known facts** are its decorators' values and the elements of the list literals its member lines write. A fact that a named list or a spread brings is not known, as [`annot.line.duplicate`](#r-annot.line.duplicate) states.
 9. r[annot.impl-fact.skips.exempt] An omitted member's type need not satisfy any bound of that derivation's walkers, describers, or sources.
-10. r[annot.impl-fact.skips.scope] The omission changes only that derivation. Every other derivation of the type still walks, describes, and builds the member.
+10. r[annot.impl-fact.skips.scope] The omission affects only this derivation. Other derivations keep the member as in [the scope rule for defaults](#r-annot.impl-fact.fills-defaults.scope).
 11. r[annot.impl-fact.skips.no-default] In a derivation whose template calls `build`, an omitted member that declares no default is an error, reported at the opt-in and naming the member. Error: `omitted-member-without-default`.
 
 > **Note.** Derived serde deserialization gives a skipped positional payload
-> the separate type-level [`Default` rule](../std/serde.md#r-std-serde.skip.positional-read-default);
-> named members and other derivation protocols still use the declared-member
+> the separate type-level [`Default` rule](../std/serde.md#r-std-serde.skip.positional-read-default).
+> Named members and other derivation protocols still use the declared-member
 > rule above.
 
 > **Why.** The source knows that it would answer a defaulted member with
@@ -2221,9 +2221,8 @@ implementation must not guess them:
 
 ## Serialization
 
-A type opts into serialization for every format at once, to write its
-values or to build them, private members included, by deriving or
-implementing two traits of `std.encoding`:
+A type opts into serialization for all formats by deriving or implementing
+two `std.encoding` traits. They write and build values, including private members.
 
 ```text complete std/json/typed-json/json-serde-private-round-trip.hd
 use std.encoding.{Serialize, Deserialize}
@@ -2255,7 +2254,7 @@ struct Account:
     secret: Secret
 ```
 
-> **Why.** Rust's serde and Swift's `Codable` work this way: a type
+> **Why.** Rust's serde and Swift's `Codable` work this way. A type
 > opts in once, and each format is a writer or reader that the type's
 > implementation drives. Adding a format then needs no change to any type.
 
@@ -2275,7 +2274,7 @@ See also: [Boundary Encoding](10-modules.md#boundary-encoding),
 
 The module `std.encoding` declares the two serialization traits and the format
 protocol they drive. The block below is abridged: it shows the core of each
-trait, and [Serde](../std/serde.md) lists every method, with the data-type,
+trait. [Serde](../std/serde.md) lists every method, with the data-type,
 variant-form, keyed-reading and `skip` hooks it leaves out.
 
 ```text type-fragment
