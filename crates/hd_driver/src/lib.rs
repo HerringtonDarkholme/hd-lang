@@ -2335,7 +2335,7 @@ impl HostTargets<WasmFeatures> {
         key.finish()
     }
 
-    fn hash_into(self, key: &mut hd_base::StableHasher) {
+    pub(crate) fn hash_into(self, key: &mut hd_base::StableHasher) {
         for features in [self.default, self.native, self.external] {
             key.u8(features.bits());
         }
@@ -2605,6 +2605,11 @@ impl Reuse {
             }),
             allow_package_result: self.allow_package_result,
         })
+    }
+
+    /// Whether a run with this reuse may take a stored package result.
+    pub(crate) fn allows_package_result(&self) -> bool {
+        self.allow_package_result
     }
 }
 
@@ -4038,7 +4043,9 @@ fn run_output(
 /// The output of a run that took its stored package result
 /// ([`package_result`]): the stored check's diagnostics, findings, entry
 /// rows and FILE closure, with the table's files and lazy texts, and no
-/// file skimmed, parsed or checked this run.
+/// file skimmed, parsed or checked this run. Each output left empty is one
+/// a run that takes a stored result does not want
+/// (`package_result::Wants::stored_result_satisfies`).
 fn stored_output(
     table: &ModuleTable,
     texts: &Texts<'_>,
