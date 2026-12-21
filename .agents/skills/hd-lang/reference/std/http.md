@@ -1841,8 +1841,11 @@ assert_equal(HeaderName.Authorization.wire_name(), "authorization")
 ## `HeaderError`
 
 ```hd
+@error
 pub enum HeaderError:
+    @error("invalid header name ${name}")
     InvalidName(name: string)
+    @error("invalid value for header ${name}")
     InvalidValue(name: string)
 ```
 
@@ -1856,12 +1859,19 @@ Invalid headers are reported when the message is sent, as an [`HttpError`].
 ## `BodyError`
 
 ```hd
+@error
 pub enum BodyError:
+    @error("the body was already read")
     Used
+    @error("invalid JSON body: $error")
     Json(error: JsonError)
+    @error("cannot write JSON body: $error")
     JsonWrite(error: JsonWriteError)
+    @error("invalid form body: $error")
     Form(error: FormError)
+    @error("the body is longer than $limit bytes; read it with reader()")
     TooLarge(limit: usize)
+    @error("the body is still streaming; read it with reader()")
     Streamed
 ```
 
@@ -1871,16 +1881,27 @@ A typed message-body read failure.
 ## `MultipartError`
 
 ```hd
+@error
 pub enum MultipartError:
+    @error("multipart body: $error")
     Body(error: BodyError)
+    @error("missing multipart Content-Type")
     MissingContentType
+    @error("expected multipart/form-data, got $value")
     WrongContentType(value: string)
+    @error("missing multipart boundary")
     MissingBoundary
+    @error("invalid multipart boundary $value")
     InvalidBoundary(value: string)
+    @error("invalid multipart part name $name")
     InvalidName(name: string)
+    @error("invalid multipart filename $filename")
     InvalidFilename(filename: string)
+    @error("invalid multipart header: $error")
     Header(error: HeaderError)
+    @error("malformed multipart body at byte $position")
     Malformed(position: usize)
+    @error("multipart part $name was already read")
     UsedPart(name: string)
 ```
 
@@ -1928,20 +1949,37 @@ assert_equal(Method.Other("PURGE"), Method.Other("PURGE"))
 ## `HttpError`
 
 ```hd
+@error
 pub enum HttpError:
+    @error("http access to ${host} is not granted")
     NotGranted(host: string)
+    @error("${url_invalid_message(&url)}")
     InvalidUrl(url: string)
+    @error("cannot resolve host ${host}")
     Dns(host: string)
+    @error("$message")
     Connect(message: string)
+    @error("TLS failed: ${message}")
     Tls(message: string)
+    @error("the request timed out")
     Timeout
+    @error("too many redirects; the last went to ${url}")
     TooManyRedirects(url: string)
+    @error("$message")
     Other(message: string)
+    @error(
+        "HTTP status ${response.status.code()} for ${status_url(response.url.as_ref().map(fn(url): url.to_string()).unwrap_or(""))}"
+    )
     Status(response: Response)
+    @error("invalid header ${name}")
     InvalidHeader(name: string)
+    @error("$error")
     Body(error: BodyError)
+    @error("invalid HTTP content encoding ${encoding}")
     InvalidContentEncoding(encoding: string)
+    @error("the decoded HTTP response exceeds 64 MiB")
     OutputTooLarge
+    @error("HTTP setting is not supported by this host: ${name}")
     UnsupportedSetting(name: string)
 ```
 
@@ -1983,9 +2021,13 @@ assert(!HttpError.Status(Response::status(.NotFound)).is_transient())
 ## `HttpConfigError`
 
 ```hd
+@error
 pub enum HttpConfigError:
+    @error("invalid DNS server: ${server}")
     InvalidDnsServer(server: string)
+    @error("invalid PEM certificate")
     InvalidCertificate
+    @error("invalid PEM client identity")
     InvalidIdentity
 ```
 
@@ -2018,11 +2060,17 @@ A host transport failure, including its typed payload.
 ## `ServerError`
 
 ```hd
+@error
 pub enum ServerError:
+    @error("cannot listen on $address: $message")
     Listen(address: string, message: string)
+    @error("listening on $address is not granted")
     NotGranted(address: string)
+    @error("the server is closed")
     Closed
+    @error("the request lease expired")
     Expired
+    @error("$message")
     Other(message: string)
 ```
 
@@ -2116,6 +2164,7 @@ A new provider that bounds reading the whole response body on each redirect hop.
 ## `WireHttp`
 
 ```hd
+@host
 pub trait WireHttp:
     fn send!(&mut self, request: WireRequest) -> Result[WireResponse, WireHttpError]
 ```
@@ -2201,6 +2250,7 @@ Runs `work` beside the response; the request stays open until it ends, at most `
 ## `WireServer`
 
 ```hd
+@host
 pub trait WireServer:
     fn start!(&mut self, limits: ServerLimits) -> Result[ServerLimits, ServerError]
     fn accept!(&mut self) -> Result[WireIncoming?, ServerError]

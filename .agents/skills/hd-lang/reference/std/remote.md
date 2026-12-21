@@ -98,10 +98,15 @@ production.
 ## `CrossError`
 
 ```hd
+@error
 pub enum CrossError:
+    @error("unreachable")
     Unreachable
+    @error("no answer")
     Unknown
+    @error("another build")
     OtherBuild
+    @error("not served here")
     WrongHome
 ```
 
@@ -117,6 +122,7 @@ means the object is not served there.
 ### `CrossError.Unreachable`
 
 ```hd
+@error("unreachable")
 Unreachable
 ```
 
@@ -126,6 +132,7 @@ The call never left.
 ### `CrossError.Unknown`
 
 ```hd
+@error("no answer")
 Unknown
 ```
 
@@ -135,6 +142,7 @@ It left and no answer came, or the answer does not decode; it may have run.
 ### `CrossError.OtherBuild`
 
 ```hd
+@error("another build")
 OtherBuild
 ```
 
@@ -144,6 +152,7 @@ The destination runs another build and refused.
 ### `CrossError.WrongHome`
 
 ```hd
+@error("not served here")
 WrongHome
 ```
 
@@ -229,6 +238,7 @@ The result is `Result[T, E | CrossError]`: `E` is the function's own error.
 ## `Workers`
 
 ```hd
+@host
 pub trait Workers:
     fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 ```
@@ -248,6 +258,7 @@ Sends one crossing's frame to a worker and returns its encoded reply.
 ## `WorkerPort`
 
 ```hd
+@host
 pub trait WorkerPort:
     fn next(&mut self) -> List[u8]?
     fn reply(&mut self, frame: List[u8]) -> void

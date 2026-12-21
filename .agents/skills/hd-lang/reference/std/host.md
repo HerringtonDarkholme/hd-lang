@@ -116,11 +116,17 @@ A portable operating-system notification: `Interrupt` (Ctrl-C), `Terminate` or `
 ## `HostError`
 
 ```hd
+@error
 pub enum HostError:
+    @error("sys access to ${subject} is not granted")
     NotGranted(subject: string)
+    @error("sys access to ${name} is not supported")
     Unsupported(name: string)
+    @error("$message")
     Other(message: string)
+    @error("invalid value for ${name}: ${reason}")
     InvalidValue(name: string, reason: string)
+    @error("missing environment variable $name")
     Missing(name: string)
 ```
 

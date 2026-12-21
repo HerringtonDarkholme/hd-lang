@@ -204,12 +204,19 @@ What a tar entry is: a file, directory, symlink or hard link, or another kind by
 ## `TarError`
 
 ```hd
+@error
 pub enum TarError:
+    @error("invalid tar header at byte $offset")
     InvalidHeader(offset: u64)
+    @error("tar stream ends early")
     UnexpectedEnd
+    @error("entry `$name` would be written outside the destination")
     InsecurePath(name: string)
+    @error("entry `$name` body is not $expected bytes")
     SizeMismatch(name: string, expected: u64)
+    @error("$error")
     Io(@from error: IoError)
+    @error("$error")
     Fs(@from error: FsError)
 ```
 

@@ -282,12 +282,19 @@ Decoding `Gzip` reads every member of a concatenated file.
 ## `CompressError`
 
 ```hd
+@error
 pub enum CompressError:
+    @error("invalid ${format} header")
     InvalidHeader(format: string)
+    @error("corrupt compressed data at byte $offset")
     Corrupt(offset: u64)
+    @error("checksum mismatch")
     ChecksumMismatch
+    @error("compressed data ends early")
     UnexpectedEnd
+    @error("decompressed data exceeds $limit bytes")
     TooLarge(limit: usize)
+    @error("$error")
     Io(@from error: IoError)
 ```
 

@@ -42,6 +42,7 @@ assert_equal((-sum).y, -6)
 ## `NumSuffix`
 
 ```hd
+@annotate::[F](.Fn)
 pub struct NumSuffix[F]
 ```
 
@@ -49,6 +50,7 @@ pub struct NumSuffix[F]
 ## `StrPrefix`
 
 ```hd
+@annotate::[F](.Fn)
 pub struct StrPrefix[F]
 ```
 
@@ -61,7 +63,15 @@ pub struct Template[T]:
     pub values: List[T]
 ```
 
-The pieces of a string prefix's literal: the raw parts and the values between them, which the compiler recognizes by its qualified name.
+The argument of a prefix function: a prefixed string's text pieces and
+the values interpolated between them.
+
+`raw_parts` always has one more piece than `values`. The first piece is
+the text before the first value and the last the text after the last
+value; a piece is `""` where two values touch or where one starts or
+ends the string. So `x"a $b c"` passes the pieces `["a ", " c"]` and the
+values `[b]`, and `x"text"` passes `["text"]` and no values. See
+[`StrPrefix`] for how to write a prefix function.
 
 <a id="Template.raw_parts"></a>
 ### `Template.raw_parts`
@@ -311,6 +321,7 @@ The lazy cursor of [`RangeFrom.step_by`], retaining unbounded overflow rules.
 ## `DefaultVariant`
 
 ```hd
+@annotate(.Variant)
 pub struct DefaultVariant
 ```
 
@@ -861,6 +872,13 @@ pub fn num_suffix[N < Num, R, $ Q]() -> NumSuffix[fn(N) -> R $ Q]
 
 Returns the `@num_suffix` marker for a suffix function of that signature.
 
+Write it as `@num_suffix` before the function. The marker checks like a
+typed value: `@num_suffix` before `fn px(count: i32) -> Pixels` checks
+like `let f: NumSuffix[fn(i32) -> Pixels] = num_suffix()`. So a suffix
+function has exactly one parameter, of a [`Num`] type, and does not
+suspend; any other shape is an error at the decorator. The one
+parameter may have a default, which a literal never uses.
+
 <a id="str_prefix"></a>
 ## `str_prefix`
 
@@ -870,10 +888,17 @@ pub fn str_prefix[T, R, $ Q]() -> StrPrefix[fn(Template[T]) -> R $ Q]
 
 Returns the `@str_prefix` marker for a prefix function of that signature.
 
+Write it as `@str_prefix` before the function. The marker checks like a
+typed value: `@str_prefix` before `fn sql(t: Template[i64]) -> Query`
+checks like `let f: StrPrefix[fn(Template[i64]) -> Query] = str_prefix()`.
+So a prefix function has exactly one parameter, a [`Template`], and does
+not suspend; any other shape is an error at the decorator.
+
 <a id="defer"></a>
 ## `defer`
 
 ```hd
+@auto_closing
 pub fn defer[F < FnMut() -> void $ R & 'a, $ R, 'a](action: F) -> DeferGuard[F, $ R, 'a]
 ```
 

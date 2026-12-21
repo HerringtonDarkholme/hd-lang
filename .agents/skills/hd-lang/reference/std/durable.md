@@ -26,6 +26,7 @@ assert_equal(total, 5)
 ## `Step`
 
 ```hd
+@annotate(.Fn, .Method)
 pub struct Step
 ```
 

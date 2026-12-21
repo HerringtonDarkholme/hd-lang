@@ -188,10 +188,15 @@ The stream keeps its place between calls, so data can arrive in pieces.
 ## `CipherError`
 
 ```hd
+@error
 pub enum CipherError:
+    @error("GCM requires a 16-byte block cipher; got $size")
     InvalidBlockSize(size: usize)
+    @error("GCM nonce size must be positive; got $size")
     InvalidNonceSize(size: usize)
+    @error("GCM tag size must be between 12 and 16 bytes; got $size")
     InvalidTagSize(size: usize)
+    @error("GCM authentication failed")
     AuthenticationFailed
 ```
 

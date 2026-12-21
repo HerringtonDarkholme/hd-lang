@@ -1131,12 +1131,19 @@ assert_equal(&records[0].ended, &ChildEnd.Waited)
 ## `ProcessError`
 
 ```hd
+@error
 pub enum ProcessError:
+    @error("program not found: ${program}")
     NotFound(program: string)
+    @error("permission denied: ${program}")
     PermissionDenied(program: string)
+    @error("program not granted")
     NotGranted
+    @error("$message")
     Other(message: string)
+    @error("${exited_message(output)}")
     Exited(output: ProcessOutput)
+    @error("output path not granted: ${path}")
     OutputNotGranted(path: string)
 ```
 

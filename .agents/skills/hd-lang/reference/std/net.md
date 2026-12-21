@@ -561,13 +561,21 @@ assert_equal(net.received(), ["h.test"])
 ## `NetError`
 
 ```hd
+@error
 pub enum NetError:
+    @error("net access to ${address} is not granted")
     NotGranted(address: string)
+    @error("invalid net address: ${address}")
     InvalidAddress(address: string)
+    @error("net lookup of ${host} failed")
     Dns(host: string)
+    @error("net connection to ${address} refused")
     Refused(address: string)
+    @error("the net operation timed out")
     Timeout
+    @error("the socket is closed")
     Closed
+    @error("$message")
     Other(message: string)
 ```
 

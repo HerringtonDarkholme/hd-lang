@@ -1211,9 +1211,13 @@ assert_equal(d.weekday(), Weekday.Saturday)
 ## `TimeError`
 
 ```hd
+@error
 pub enum TimeError:
+    @error("invalid time field $field")
     InvalidField(field: string)
+    @error("the value is outside the supported range")
     OutOfRange
+    @error("$message")
     Other(message: string)
 ```
 
@@ -1234,13 +1238,21 @@ assert_equal(Date::from_ordinal(2023, 400), .Err(TimeError.InvalidField("ordinal
 ## `ParseTimeError`
 
 ```hd
+@error
 pub enum ParseTimeError:
+    @error("invalid character at position $position")
     InvalidCharacter(position: usize)
+    @error("value out of range at position $position")
     OutOfRange(position: usize)
+    @error("the text ends at position $position, before the value is complete")
     TooShort(position: usize)
+    @error("missing unit at position $position")
     MissingUnit(position: usize)
+    @error("unknown unit at position $position")
     UnknownUnit(position: usize)
+    @error("not a whole number of nanoseconds at position $position")
     Inexact(position: usize)
+    @error("$message")
     Other(message: string)
 ```
 
@@ -1297,6 +1309,7 @@ $.with(Clock=clock):
 ## `ms`
 
 ```hd
+@num_suffix
 pub fn ms(count: i64) -> Duration
 ```
 
@@ -1314,6 +1327,7 @@ assert_equal(1000ms, 1s)
 ## `s`
 
 ```hd
+@num_suffix
 pub fn s(count: i64) -> Duration
 ```
 
@@ -1330,6 +1344,7 @@ assert_equal(5s, 5000ms)
 ## `minutes`
 
 ```hd
+@num_suffix
 pub fn minutes(count: i64) -> Duration
 ```
 
@@ -1346,6 +1361,7 @@ assert_equal(2minutes, 120s)
 ## `h`
 
 ```hd
+@num_suffix
 pub fn h(count: i64) -> Duration
 ```
 

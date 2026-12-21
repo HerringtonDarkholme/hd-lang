@@ -6,6 +6,7 @@ The fact that a derived `Arbitrary` reads.
 ## `With`
 
 ```hd
+@annotate::[F](.Field)
 pub struct With[F]:
     pub gen: fn(&mut Choices) -> F
 ```
