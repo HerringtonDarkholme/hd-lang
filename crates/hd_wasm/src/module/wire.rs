@@ -573,6 +573,12 @@ wire_struct!(Import {
     results
 });
 wire_struct!(super::DescriptorKey { kind });
+wire_struct!(super::Count {
+    to,
+    retain,
+    known,
+    fresh
+});
 wire_struct!(super::Site {
     at,
     tail,
@@ -632,6 +638,7 @@ wire_enum!(Ins {
     9 => CallIndirect(a, b),
     10 => VTable(a),
     13 => Static64(a),
+    14 => Count(a, b),
 }
 // Emission expands them before `Module::define`, which the verifier
 // checks (`crate::verify`): no stored function or unit holds one.
@@ -1090,7 +1097,7 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 28;
+const VERSION: u32 = 29;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

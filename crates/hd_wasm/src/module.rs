@@ -396,6 +396,7 @@ impl Remap {
             | Ins::Glue(s)
             | Ins::DrainGlue(s)
             | Ins::Descriptor(s, _) => *s = self.sym(*s),
+            Ins::Count(c, _) => c.to = self.sym(c.to),
             Ins::GlobalGet(g) | Ins::GlobalSet(g) => *g = remapped(&self.globals, g.0, *g),
             Ins::CallIndirect(sig, _) => *sig = remapped(&self.signatures, sig.0, *sig),
             Ins::Static(at) => *at = self.addr(*at),
@@ -984,6 +985,9 @@ pub enum Ins {
     Static64([DataAddr; 2]),
     /// Target and site; optimization ignores the site.
     Call(SymId, Site),
+    /// A reference count on the one operand, a call of its runtime
+    /// function until one late step lowers it (#3301, [`Count`]).
+    Count(Count, Site),
     GlobalGet(GlobalId),
     GlobalSet(GlobalId),
     /// `i32.const` of the function's slot in the function table.
@@ -1018,7 +1022,7 @@ impl Ins {
     #[must_use]
     pub fn call_anchor(self) -> Option<u32> {
         match self {
-            Self::Call(_, site) | Self::CallIndirect(_, site) => site.at,
+            Self::Call(_, site) | Self::Count(_, site) | Self::CallIndirect(_, site) => site.at,
             _ => None,
         }
     }
@@ -1037,6 +1041,22 @@ pub struct Site {
     /// A release sourced from a local allocation usually takes the last
     /// count. Keep the call compact instead of inlining the shared path.
     pub fresh_release: bool,
+}
+
+/// A reference count on the address its one operand is (#3301): a
+/// retain or a release, of an address known to be a payload start or of
+/// any address, and for a known release, whether the object was made in
+/// this body, whose last count it usually takes. Its runtime function
+/// `to` is named so the body's edges list it. It stays one instruction
+/// through the count passes, as Swift SIL keeps `strong_retain` and
+/// `strong_release` through its ARC optimizer, until a late step makes
+/// it a call ([`Func::lower_counts`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Count {
+    pub to: SymId,
+    pub retain: bool,
+    pub known: bool,
+    pub fresh: bool,
 }
 
 impl Site {
@@ -1204,6 +1224,7 @@ impl Func {
             Ins::Call(s, _) | Ins::TableSlot(s) | Ins::Glue(s) | Ins::DrainGlue(s) => {
                 Some(Edge::Function(s))
             }
+            Ins::Count(c, _) => Some(Edge::Function(c.to)),
             Ins::Descriptor(s, _) => Some(Edge::Function(s)),
             Ins::VTable(k) => Some(Edge::VTable(k)),
             _ => None,
@@ -1440,18 +1461,16 @@ impl Func {
             assert_eq!(origins.len(), self.body.len());
             origins.push(self.origin_at);
         }
-        if cfg!(not(target_arch = "wasm32"))
-            && self.names_counts
-            && let Ins::Call(s, _) = &ins
-            && crate::views::helper_count_action(&self.symbols.get(*s)).is_some()
-        {
+        let action = |f: &Self| match &ins {
+            Ins::Call(s, _) => crate::views::helper_count_action(&f.symbols.get(*s)),
+            Ins::Count(c, _) => crate::views::helper_count_action(&f.symbols.get(c.to)),
+            _ => None,
+        };
+        if cfg!(not(target_arch = "wasm32")) && self.names_counts && action(self).is_some() {
             self.assert_named();
         }
         let action = if self.origins.is_some() {
-            match &ins {
-                Ins::Call(s, _) => crate::views::helper_count_action(&self.symbols.get(*s)),
-                _ => None,
-            }
+            action(self)
         } else {
             None
         };
@@ -1492,6 +1511,42 @@ impl Func {
         self.push(Ins::CallIndirect(id, Site::at(self.at)));
     }
 
+    /// A count of `to`, a runtime count function, on the address on the
+    /// stack: a retain or a release, of a known payload start or not
+    /// ([`Count`]).
+    pub fn count(&mut self, retain: bool, known: bool, to: Sym) {
+        let to = self.intern(to);
+        let count = Count {
+            to,
+            retain,
+            known,
+            fresh: false,
+        };
+        self.push(Ins::Count(count, Site::at(self.at)));
+    }
+
+    /// A plain retain of the address on the stack, by `retain`, std's
+    /// retain.
+    pub fn retain(&mut self, retain: Sym) {
+        self.count(true, false, retain);
+    }
+
+    /// Makes each count a call of its runtime function, a known fresh
+    /// release's site marked so.
+    pub fn lower_counts(&mut self) {
+        for ins in &mut self.body {
+            if let Ins::Count(c, site) = *ins {
+                *ins = Ins::Call(
+                    c.to,
+                    Site {
+                        fresh_release: c.fresh,
+                        ..site
+                    },
+                );
+            }
+        }
+    }
+
     /// A call of runtime count function `s`, labeled as [`Func::push`]
     /// labels a count helper's.
     pub fn count_call(&mut self, s: Sym, action: crate::views::CountAction) {
@@ -1499,7 +1554,10 @@ impl Func {
             self.assert_named();
         }
         let start = self.body.len();
-        self.call(s);
+        match (action, s) {
+            (crate::views::CountAction::Retain, s @ Sym::Inst(_)) => self.retain(s),
+            (_, s) => self.call(s),
+        }
         if let (Some(base), Some(origin)) = (self.count_origin_base, self.origin_at)
             && self.count_origin(origin).is_none()
         {
@@ -1526,6 +1584,9 @@ impl Func {
         match h {
             Helper::PanicStr => self.cold_helper(h, vec![Val::I32; 2], vec![]),
             Helper::PanicWith => self.cold_helper(h, vec![Val::I32; 4], vec![]),
+            Helper::RetainKnown => self.count(true, true, Sym::Helper(h)),
+            Helper::ReleaseRef => self.count(false, false, Sym::Helper(h)),
+            Helper::ReleaseKnown => self.count(false, true, Sym::Helper(h)),
             h => self.call(Sym::Helper(h)),
         }
         if diverges {
@@ -2423,7 +2484,8 @@ impl Module {
         key
     }
 
-    pub fn define(&mut self, s: Sym, f: Func) {
+    pub fn define(&mut self, s: Sym, mut f: Func) {
+        f.lower_counts();
         let id = self.symbols.intern(s);
         assert!(
             Arc::ptr_eq(&self.symbols.0, &f.symbols.0),
@@ -3206,6 +3268,7 @@ impl Module {
                     Ins::Call(id, _) | Ins::TableSlot(id) | Ins::Glue(id) | Ins::DrainGlue(id) => {
                         rewrite(id);
                     }
+                    Ins::Count(c, _) => rewrite(&mut c.to),
                     Ins::Descriptor(id, _) => rewrite(id),
                     Ins::Op(_)
                     | Ins::Static(_)
@@ -4359,6 +4422,7 @@ impl Module {
             for i in &f.body {
                 match i {
                     Ins::Call(id, _)
+                    | Ins::Count(Count { to: id, .. }, _)
                     | Ins::TableSlot(id)
                     | Ins::Glue(id)
                     | Ins::DrainGlue(id)
@@ -4908,7 +4972,7 @@ impl Module {
                             body.instruction(&WasmInstruction::I32Const(at.cast_signed()))
                         }
                     }
-                    Ins::Call(c, site) => {
+                    Ins::Call(c, site) | Ins::Count(Count { to: c, .. }, site) => {
                         let callee = *index.get(*c).ok_or_else(|| undefined(c))?;
                         body.instruction(&if site.tail {
                             WasmInstruction::ReturnCall(callee)
@@ -5486,6 +5550,7 @@ fn function_origin(
             | Ins::Static(_)
             | Ins::Static64(_)
             | Ins::Call(..)
+            | Ins::Count(..)
             | Ins::TableSlot(_)
             | Ins::Glue(_)
             | Ins::DrainGlue(_)

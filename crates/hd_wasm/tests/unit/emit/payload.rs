@@ -14,14 +14,14 @@ fn fresh(f: &mut Func) {
 
 fn check_pair(f: &mut Func, local: u32, known: bool) {
     f.get(local);
-    f.call(Sym::Inst(RETAIN));
+    f.retain(Sym::Inst(RETAIN));
     f.get(local);
     f.helper(Helper::ReleaseRef);
     let mut work = 0;
-    specialize(f, RETAIN, &mut || work += 1);
+    specialize(f, &mut || work += 1);
     assert!(work <= 6 * (f.body.len() + f.locals.len() + 1));
     let n = f.body.len();
-    let calls = |ins: Ins, expected: Sym, compact: bool| matches!(ins, Ins::Call(id, site) if *f.symbol(id) == expected && site.fresh_release == compact);
+    let calls = |ins: Ins, expected: Sym, fresh: bool| matches!(ins, Ins::Count(c, _) if *f.symbol(c.to) == expected && c.fresh == fresh);
     if known {
         assert!(calls(
             f.body[n - 3],

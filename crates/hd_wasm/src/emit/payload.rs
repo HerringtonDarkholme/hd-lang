@@ -7,7 +7,6 @@
 use crate::module::{EMPTY, Func, Ins, Sym};
 use crate::op::Op as I;
 use crate::rt::Helper;
-use hd_base::Hash128;
 
 // Three roots, then the function's locals, then one node per join.
 // Unknown wins over fresh, which wins over the initial null/empty value.
@@ -23,10 +22,10 @@ fn allocation(s: &Sym) -> bool {
     )
 }
 
-fn count(s: &Sym, retain: Hash128) -> Option<bool> {
-    match s {
-        Sym::Inst(k) if *k == retain => Some(true),
-        Sym::Helper(Helper::ReleaseRef) => Some(false),
+/// A count of any address: whether it is a retain.
+fn count(ins: &Ins) -> Option<bool> {
+    match ins {
+        Ins::Count(c, _) if !c.known => Some(c.retain),
         _ => None,
     }
 }
@@ -35,16 +34,15 @@ fn count(s: &Sym, retain: Hash128) -> Option<bool> {
 /// write, two per scalar join. Flood from unknown inputs first, then
 /// from fresh buffers. A vertex leaves the worklist at most once, even
 /// for a loop-carried cycle of copies.
-pub fn specialize(f: &mut Func, retain: Hash128, visit: &mut impl FnMut()) {
+pub fn specialize(f: &mut Func, visit: &mut impl FnMut()) {
     let mut allocates = false;
     let mut counts_refs = false;
     if !f.body.iter().any(|ins| {
         visit();
         if let Ins::Call(id, _) = ins {
-            let s = f.symbol(*id);
-            allocates |= allocation(&s);
-            counts_refs |= count(&s, retain).is_some();
+            allocates |= allocation(&f.symbol(*id));
         }
+        counts_refs |= count(ins).is_some();
         allocates && counts_refs
     }) {
         return;
@@ -90,13 +88,15 @@ pub fn specialize(f: &mut Func, retain: Hash128, visit: &mut impl FnMut()) {
                 edges[rhs].push(merged);
                 stack.push(merged);
             }
-            Ins::Call(id, _) => {
-                let sym = f.symbol(id);
-                if let Some(add) = count(&sym, retain) {
+            Ins::Count(..) => {
+                if let Some(add) = count(ins) {
                     counts.push((at, stack.pop().unwrap_or(UNKNOWN), add));
                 }
                 stack.clear();
-                if allocation(&sym) {
+            }
+            Ins::Call(id, _) => {
+                stack.clear();
+                if allocation(&f.symbol(id)) {
                     stack.push(FRESH);
                 }
             }
@@ -116,9 +116,10 @@ pub fn specialize(f: &mut Func, retain: Hash128, visit: &mut impl FnMut()) {
                 Helper::ReleaseKnown
             };
             let id = f.intern(Sym::Helper(helper));
-            if let Ins::Call(target, site) = &mut f.body[at] {
-                site.fresh_release = !add;
-                *target = id;
+            if let Ins::Count(c, _) = &mut f.body[at] {
+                c.known = true;
+                c.fresh = !add;
+                c.to = id;
                 changed = true;
             }
         }

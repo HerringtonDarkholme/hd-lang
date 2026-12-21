@@ -2096,7 +2096,7 @@ pub(super) fn finish(
         }
     }
 
-    super::payload::specialize(&mut body, em.input.runtime.retain, &mut || {});
+    super::payload::specialize(&mut body, &mut || {});
     if ready {
         direct_body(&mut body);
     }

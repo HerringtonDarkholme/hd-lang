@@ -24,7 +24,7 @@ use hd_opt::steps::Gates;
 use hd_opt::steps::phases::{Order, Phase, prop};
 use wasm_encoder::BlockType;
 
-use crate::module::{Func, Ins, Sym, SymId, Symbols};
+use crate::module::{Count, Func, Ins, Sym, SymId, Symbols};
 use crate::op::{Op as I, simd};
 
 /// The arity of each function the link has, by symbol, where known.
@@ -263,7 +263,7 @@ fn step(
 ) -> Result<(), String> {
     let (pops, pushes) = match *ins {
         Ins::LoadAll | Ins::SpillBase => return Err("an emission marker left".into()),
-        Ins::Call(id, site) => {
+        Ins::Call(id, site) | Ins::Count(Count { to: id, .. }, site) => {
             let Some((params, results)) = callee(&f.symbols, funcs, id) else {
                 // An instance defined later: from here its frame's
                 // heights are not known.

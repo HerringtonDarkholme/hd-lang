@@ -56,7 +56,7 @@ use hd_opt::steps::Gates;
 use hd_opt::steps::phases::{Phase, Segment};
 
 /// The version of an entry's form: an entry of another is a miss.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// The segments of a function's optimization, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,6 +269,7 @@ fn named(f: &Func) -> BTreeSet<SymId> {
     (f.body.iter())
         .filter_map(|ins| match *ins {
             Ins::Call(s, _)
+            | Ins::Count(super::Count { to: s, .. }, _)
             | Ins::TableSlot(s)
             | Ins::Glue(s)
             | Ins::DrainGlue(s)
@@ -611,6 +612,7 @@ impl Local {
             | Ins::Glue(s)
             | Ins::DrainGlue(s)
             | Ins::Descriptor(s, _) => *s = self.sym(*s),
+            Ins::Count(c, _) => c.to = self.sym(c.to),
             Ins::GlobalGet(g) | Ins::GlobalSet(g) => {
                 *g = GlobalId(local_of(&mut self.globals, &mut self.global_at, *g));
             }

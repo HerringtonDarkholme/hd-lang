@@ -177,6 +177,7 @@ mod origin_tests {
         f.at = Some(37);
         f.helper(Helper::ReleaseKnown);
         f.at = Some(85);
+        f.lower_counts();
         assert!(inline_counts(&mut f, false));
         assert_eq!(f.at, Some(85));
         let calls: Vec<_> = f
@@ -198,6 +199,7 @@ mod origin_tests {
         f.at = Some(37);
         f.helper(Helper::RetainKnown);
         f.at = Some(85);
+        f.lower_counts();
         assert!(hd_wasm::testing::count_tests::lower(
             &mut f,
             hd_wasm::testing::count_tests::Counts {
