@@ -25,7 +25,7 @@ The language tier keeps what the compiler knows by name
 
 `std.result` gives every `Result[T, E]` these methods:
 
-```text
+```text complete std/result/result-methods/result-and-then.hd
 use std.num.{ParseNumberError}
 
 enum ConfigError:
@@ -56,7 +56,7 @@ fn port(settings: Map[string, string]) -> i32:
 4. r[std-result.and-then.same-error] `and_then` keeps the error type `E`, and converts no error. A `transform` whose result has another error type is an error. Error: `type-mismatch`.
 5. r[std-result.methods.non-suspending] No method suspends. Each `transform` callback is a plain function type with the empty row.
 
-```text
+```text mixed std/result/result-methods/result-and-then-error-type.hd
 use std.num.{ParseNumberError}
 
 enum ConfigError:
@@ -91,7 +91,7 @@ fn port(settings: Map[string, string]) -> Result[i32, ConfigError]:
 `map` transforms the value of `.Ok`, as `map` on `T?` transforms the
 value of `.Some`:
 
-```text
+```text complete std/result/mapping-the-value/result-map.hd
 use std.num.{ParseNumberError}
 
 fn doubled(text: string) -> Result[i32, ParseNumberError]:
@@ -115,7 +115,7 @@ fn doubled(text: string) -> Result[i32, ParseNumberError]:
 `std.result` also gives every `Result[T, E]` five methods that test the
 variant, or turn it into a value:
 
-```text
+```text complete std/result/variant-tests-and-conversions/result-tests-conversions.hd
 
 fn port(text: string) -> i32?:
     text.parse::[i32]().ok()
@@ -154,7 +154,7 @@ See also: [Option](option.md), [Error Context](error.md#error-context), [List An
 
 Lazy error fallbacks consume an error only when the result is `.Err`.
 
-```text
+```text complete std/result/lazy-error-fallbacks/result-lazy-methods.hd
 fn value_or_default(value: Result[i32, string]) -> i32:
     value.unwrap_or_else(fn(error: string) -> i32: 0)
 ```
@@ -176,7 +176,7 @@ fn value_or_default(value: Result[i32, string]) -> i32:
 
 `unwrap` extracts a successful payload and includes an error's debug text in its standard panic message.
 
-```text
+```text complete std/result/unwrapping-without-a-message/result-unwrap-err.hd
 fn required(value: Result[i32, string]) -> i32:
     value.unwrap()
 ```
@@ -191,7 +191,7 @@ fn required(value: Result[i32, string]) -> i32:
 
 `as_ref` lends either payload without moving the result.
 
-```text
+```text complete std/result/borrowed-payloads/result-as-ref-copy-payloads.hd
 fn positive(value: &Result[i32, string]) -> bool:
     match value.as_ref():
         .Ok(number) => *number > 0
@@ -211,7 +211,7 @@ fn positive(value: &Result[i32, string]) -> bool:
 
 `as_mut` lends either payload for writing without moving the result.
 
-```text
+```text complete std/result/borrowed-payloads/result-as-mut-copy-payloads.hd
 fn increment(value: &mut Result[i32, i32]):
     match value.as_mut():
         .Ok(number) => *number += 1
@@ -232,7 +232,7 @@ fn increment(value: &mut Result[i32, i32]):
 These methods test or map a payload, observe it, or give a fallback, as
 Rust's `Result` methods of the same names do:
 
-```text
+```text complete std/result/predicates-mapping-and-inspection/result-mapped-methods.hd
 fn width(text: Result[string, string]) -> usize:
     text.map_or_else(fn(error: string) -> usize: error.len(), fn(value: string) -> usize: value.len())
 ```
@@ -258,7 +258,7 @@ fn width(text: Result[string, string]) -> usize:
 `unwrap_err` and `expect_err` return the error of an `.Err`, and panic for
 an `.Ok`:
 
-```text
+```text complete std/result/unwrapping-the-error/result-error-unwrap.hd
 fn failure(attempt: Result[i32, string]) -> string:
     attempt.expect_err("the attempt should fail")
 ```
@@ -276,7 +276,7 @@ fn failure(attempt: Result[i32, string]) -> string:
 
 These methods combine two results, or reshape a nested one:
 
-```text
+```text complete std/result/combining-results/result-combine.hd
 fn both(first: Result[i32, string], second: Result[i32, string]) -> Result[i32, string]:
     first.and(second)
 ```

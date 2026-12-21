@@ -61,7 +61,7 @@ A decorator may precede any item or member, and attaches its value to it.
 Items are functions, structs, enums, traits, implementations, and
 newtypes. Members are fields, variants, value parameters, and methods:
 
-```text
+```text complete lang/annotations/two-annotate-forms/decorator-targets.hd
 struct Tool:
     name: string
 
@@ -98,7 +98,7 @@ type ToolId(i64)
 9. r[annot.decorator.facts-of] Code reads a value attached to a module-level function `f` through `facts_of(f).find::[M]()`, as [Function Facts](#function-facts) defines.
 10. r[annot.decorator.no-listing] No operation lists the declarations that carry a value, so code cannot enumerate every function with a given decorator.
 
-```text
+```text mixed lang/annotations/two-annotate-forms/derive-before-function.hd|lang/annotations/two-annotate-forms/derive-before-trait.hd|lang/annotations/two-annotate-forms/duplicate-function-fact.hd
 @derive(Eq)  # error: decorator-not-annotator
 fn same(value: i32) -> i32:
     value
@@ -116,7 +116,7 @@ fn twice() -> void:
 A decorator that names a function whose parameters all have defaults calls
 it, so a marker is written without parentheses:
 
-```text
+```text complete lang/annotations/two-annotate-forms/bare-marker-decorator.hd
 use std.meta.facts_of
 
 struct Hidden: pass
@@ -160,7 +160,7 @@ An `@value` prefix on a parameter of a module-level named function attaches
 parameter metadata. The prefix may be inline or occupy its own line in a
 multiline parameter clause:
 
-```text
+```text fragment lang/annotations/two-annotate-forms/parameter-decorator.hd
 fn get_user(
     @description("User identifier")
     id: UserId,
@@ -185,7 +185,7 @@ checks and generates each requested implementation.
 `@inline` and `@cold` choose how the compiler compiles calls of a function.
 They never change what a program does:
 
-```text
+```text complete lang/annotations/two-annotate-forms/inline-and-cold.hd
 use std.meta.{cold, inline}
 
 # Runs only on bad input: never copy it, and keep the engine from copying it.
@@ -224,7 +224,7 @@ fn first(input: &List[u8]) -> u8:
 13. r[annot.inline.always] In every build and package, `@inline(.Always)` copies every statically known call. The body's size and reference parameters do not limit the copy.
 14. r[annot.inline.always-copyable.v3] A function marked `@inline(.Always)` must not suspend, register cleanup, make a closure, have a requirement row, or contain `with`. Functions marked `@inline(.Always)` must not form a cycle consisting only of such functions. Error: `inline-always-uncopyable`.
 
-```text
+```text mixed lang/annotations/two-annotate-forms/inline-on-requirement.hd|lang/annotations/two-annotate-forms/inline-unknown-argument.hd|lang/annotations/two-annotate-forms/inline-with-cold.hd|lang/annotations/two-annotate-forms/inline-twice.hd
 use std.meta.{cold, inline}
 
 trait Step:
@@ -260,7 +260,7 @@ An `@inline` or `@cold` line before any other target, such as a struct, is a
 `@auto_closing` marks a function whose direct statement calls register their
 results for cleanup:
 
-```text
+```text complete lang/control-flow/auto-closing-calls/auto-closing-lifo.hd
 use std.ops.{AutoClosing, Disposable}
 
 struct Guard:
@@ -284,7 +284,7 @@ fn guard(id: i32) -> Guard:
 4. r[annot.auto-closing.result] The function's result type must implement `std.ops.AutoClosing`. Error: `unsatisfied-trait-bound`.
 5. r[annot.auto-closing.registration] The decorator does not wrap or run the function. A direct statement call registers its result by [Auto-Closing Calls](06-control-flow.md#auto-closing-calls).
 
-```text
+```text mixed lang/annotations/two-annotate-forms/auto-closing-result-not-marker.hd
 @auto_closing
 fn count() -> i32:  # error: unsatisfied-trait-bound
     1
@@ -298,7 +298,7 @@ fn count() -> i32:  # error: unsatisfied-trait-bound
 `@must_use` marks a type whose values, or a function whose results, must
 not be discarded, optionally with a message for the diagnostic:
 
-```text
+```text complete lang/annotations/two-annotate-forms/must-use-declarations.hd
 @must_use("add it to the scene with add(...)")
 struct Node:
     id: i32
@@ -318,7 +318,7 @@ fn demo() -> i32:
 4. r[annot.must-use.duplicate] A declaration has at most one `@must_use` line. Error: `duplicate-fact`.
 5. r[annot.must-use.meaning] Discarding a value of a `@must_use` type, or the result of a call of a `@must_use` function, is an error by [Must-Use Values](06-control-flow.md#must-use-values).
 
-```text
+```text mixed lang/annotations/two-annotate-forms/must-use-on-a-trait.hd|lang/annotations/two-annotate-forms/must-use-with-a-non-string-argument.hd
 @must_use  # error: decorator-target-kind
 trait Shape:
     fn area(&self) -> i32
@@ -337,7 +337,7 @@ struct Response:
 `@deprecated` marks an API that is going away and `@experimental` one that
 may still change, each optionally with a message:
 
-```text
+```text complete lang/annotations/two-annotate-forms/lifecycle-marks.hd
 @deprecated("use pkg.text2")
 
 ## Text helpers.
@@ -375,7 +375,7 @@ pub let LIMIT: i32 = 10
 9. r[annot.lifecycle.meaning] A mark changes neither a program's typing nor its behavior.
 10. r[annot.lifecycle.interface] A mark and its message are part of its target's declaration, which other packages read.
 
-```text
+```text mixed lang/annotations/two-annotate-forms/lifecycle-on-an-implementation.hd|lang/annotations/two-annotate-forms/lifecycle-on-a-trait-implementation-method.hd|lang/annotations/two-annotate-forms/lifecycle-with-a-number.hd|lang/annotations/two-annotate-forms/lifecycle-twice.hd
 struct Tool:
     name: string
 
@@ -415,7 +415,7 @@ which reports each use of a `@deprecated` target.
 a trait is all that is known of it. std marks `List` and `Map`, so a list
 or map literal with no expected type is one:
 
-```hd
+```hd complete
 trait Shape:
     fn make() -> Self
     fn area(&self) -> i32
@@ -446,7 +446,7 @@ fn demo() -> i32:
 6. r[annot.literal-default.fallback] When inference has decided nothing else of a type that waiting trait bounds name, and the traits among them with a `@literal_default` implementation all name the same one, the type is that implementation's target, its parameters left to inference. The type takes it at the end of the body, or earlier where a member of a value of the type is selected. Traits that name different defaults decide nothing: `cannot-infer-type`.
 7. r[annot.literal-default.use] A [list](05-expressions.md#r-expr.list.builder.default) or [map](05-expressions.md#r-expr.map.builder.default) literal with no expected type is its literal trait's default at once.
 
-```text
+```text mixed lang/annotations/literal-defaults/a-literal-default-with-an-argument.hd
 trait Unit:
     fn unit() -> Self
 
@@ -465,7 +465,7 @@ impl Unit for i32:
 
 `@cfg(.Debug)` and `@cfg(.Release)` give one callable two checked bodies:
 
-```text
+```text mixed lang/annotations/two-annotate-forms/cfg-pair.hd|lang/annotations/two-annotate-forms/cfg-missing-profile.hd|lang/annotations/two-annotate-forms/cfg-ordinary-beside-configured.hd|lang/annotations/two-annotate-forms/cfg-duplicate-profile.hd|lang/annotations/two-annotate-forms/cfg-signature-mismatch.hd|lang/annotations/two-annotate-forms/cfg-inactive-body-checked.hd
 @cfg(.Debug)
 fn require[F < Fn() -> bool](condition: F) -> void:
     if !condition():
@@ -493,7 +493,7 @@ optimization removes calls and values that the selected body does not use.
 `@step` makes each call of a `!` function one durable step, whichever way
 the call reaches the function:
 
-```hd
+```hd complete lang/annotations/two-annotate-forms/step-function-call-forms.hd
 use std.durable.step
 
 struct Receipt:
@@ -518,7 +518,7 @@ fn total!(order: string) -> i64:
 8. r[annot.step.wire] Each parameter of a step function, its receiver included, and its result type must implement `Wire`, whether the body uses the parameter or not. A parameter that does not is an error at the parameter, and a result type that does not is an error at the `@step` line. Error: `unsatisfied-trait-bound`.
 9. r[annot.step.captures] The body is a `Wire` crossing closure whose captures are the parameters, so [Capture Mode](07-functions.md#capture-mode) applies: a body that assigns a parameter, or changes one in place, is an error. Error: `crossing-capture-written`.
 
-```text
+```text mixed lang/annotations/two-annotate-forms/step-on-requirement.hd|lang/annotations/two-annotate-forms/step-not-suspending.hd|lang/annotations/two-annotate-forms/step-parameter-not-wire.hd|lang/annotations/two-annotate-forms/step-writes-parameter.hd
 use std.durable.step
 
 struct Pen:
@@ -560,7 +560,7 @@ in and out of a durable run.
 module-level function `f`, as a [`Facts`](#r-annot.structure.reference-facts)
 value:
 
-```text
+```text complete lang/annotations/two-annotate-forms/facts-of-read.hd
 use std.meta.facts_of
 
 struct Route:
@@ -585,7 +585,7 @@ fn users_path() -> string:
 4. r[annot.facts-of.target.error] Any other argument is an error. That covers a closure, a local binding, a parameter, a method, a field access, a call, a type, and a non-function binding. So is `facts_of` used as a value. Error: `invalid-facts-of-target`. `invalid-facts-of-target` covers only an argument that resolves to something other than a module-level function.
 5. r[annot.facts-of.target.unresolved] An argument that names nothing reports the error that the same name reports anywhere else, because name resolution fails first. A name that is not defined is `unknown-name`, a module member that its module does not declare is `unknown-import` by [`expr.name.qualified.missing`](05-expressions.md#r-expr.name.qualified.missing), and `Type::name` where the type has no member `name` is `unknown-method`.
 
-```text
+```text mixed lang/annotations/two-annotate-forms/facts-of-local-binding.hd|lang/annotations/two-annotate-forms/facts-of-closure.hd|lang/annotations/two-annotate-forms/facts-of-an-unknown-name-is-unknown.hd
 use std.meta.facts_of
 
 fn get_user(id: string) -> string: id
@@ -608,7 +608,7 @@ Member metadata is written on the member with `@value` lines, or away
 from the declaration in a
 [derivation block with no trait](#derivation-blocks-with-no-trait):
 
-```text
+```text fragment lang/annotations/two-annotate-forms/annotations.hd
 use std.meta.Structure
 
 struct User:
@@ -635,7 +635,7 @@ concrete type.
 Metadata objects are ordinary values. Constructors and helper functions are
 equivalent ways to make them:
 
-```text
+```text complete lang/annotations/two-annotate-forms/annotations.hd
 struct MaxLen:
     value: i32
 
@@ -653,7 +653,7 @@ Otherwise the code that reads the value checks it.
 
 Reusable compositions are ordinary values or lists, not new language syntax:
 
-```text
+```text fragment lang/annotations/two-annotate-forms/annotations.hd
 use std.meta.Inspectable
 
 let email_metadata: List[*dyn Inspectable] = [
@@ -672,7 +672,7 @@ since its right side is [any list-typed expression](#r-annot.line.right-typed).
 A fact type may limit the kinds of target that its values attach to, with
 the standard `@annotate` decorator:
 
-```text
+```text mixed lang/annotations/two-annotate-forms/decorator-target-kind.hd
 use std.meta.annotate
 
 @annotate(.Field)
@@ -693,7 +693,7 @@ fn greet() -> string:
 
 `std.meta` declares the kinds and the limiting fact type:
 
-```text
+```text type-fragment
 pub enum Target:
     Fn
     Data
@@ -759,7 +759,7 @@ own type parameters. The simplest pattern is one parameter alone, which
 stands for the whole target type. Each value is then checked against the
 fact type at that target's type:
 
-```text
+```text mixed lang/annotations/two-annotate-forms/typed-fact-bound.hd|lang/annotations/two-annotate-forms/typed-fact-value-mismatch.hd|lang/annotations/two-annotate-forms/typed-fact-generic-owner.hd
 use std.meta.annotate
 use std.num.Integer
 
@@ -845,7 +845,7 @@ binding at `Range[i32, G]`, with `G` solved from the value as `string`.
 `Port`'s pattern `i32` mentions no parameter, so a `Port` value attaches
 only to an `i32` target:
 
-```text
+```text mixed lang/annotations/two-annotate-forms/typed-fact-other-params.hd|lang/annotations/two-annotate-forms/typed-fact-concrete-pattern.hd|lang/annotations/two-annotate-forms/typed-fact-concrete-pattern-mismatch.hd
 use std.meta.annotate
 
 @annotate::[F](.Field)
@@ -879,7 +879,7 @@ A function target checks against its signature's function type. In this
 example, `@handler` on `count` checks like
 `let f: Handler[fn(i64) -> i64] = handler()`:
 
-```text
+```text mixed lang/annotations/two-annotate-forms/typed-fact-function.hd|lang/annotations/two-annotate-forms/typed-fact-function-suspending.hd
 use std.meta.annotate
 
 @annotate::[F](.Fn)
@@ -917,7 +917,7 @@ on `ms` infers `T = i32` and `R = Duration`, as a call
 `infer(ms)` would for `fn infer[T < Num, R](annotatee: fn(T) -> R)`. The
 value then checks like `let f: FnFact[i32, Duration] = fn_fact()`:
 
-```text
+```text mixed lang/annotations/two-annotate-forms/typed-fact-fn-pattern.hd|lang/annotations/two-annotate-forms/typed-fact-fn-pattern-arity.hd|lang/annotations/two-annotate-forms/typed-fact-fn-pattern-bound.hd|lang/annotations/two-annotate-forms/typed-fact-fn-pattern-suspending.hd|lang/annotations/two-annotate-forms/typed-fact-fn-pattern-field.hd
 use std.meta.annotate
 use std.num.Num
 
@@ -999,7 +999,7 @@ from the type's members. The library writes the implementation once, as a
 template over the compiler-generated `Structure` trait. A type opts in with
 `@derive`, and configures the result with facts.
 
-```text
+```text fragment lang/annotations/typed-derivation/typed-derivation.hd
 @derive(Encode, Keys)
 @style(prefix="user_")
 struct User:
@@ -1033,7 +1033,7 @@ See also: [Derived Implementations](09-traits.md#derived-implementations).
 8. r[annot.derive.overlap] Listing a trait in `@derive` and also writing a derivation block for it on the same type is an error, reported on the block. Error: `overlapping-impl`.
 9. r[annot.derive.unknown] A name in a `@derive` list that resolves to nothing is an error, reported on the `@derive` line. Error: `unknown-trait`.
 
-```text
+```text error-fragment lang/annotations/typed-derivation/opting-in/derive-error-trait.hd|lang/annotations/typed-derivation/opting-in/derive-and-block-overlap.hd|lang/annotations/typed-derivation/opting-in/derive-unknown-trait.hd
 use std.error.Error
 use std.meta.Structure
 
@@ -1061,7 +1061,7 @@ impl Show for Point by Structure:  # error: overlapping-impl
 The module `std.meta` declares the derivation protocol. The compiler
 supplies every body written `pass`:
 
-```text
+```text type-fragment
 pub trait Structure:
     fn facts() -> Facts
     fn name() -> string
@@ -1173,7 +1173,7 @@ pub trait Source[S]:
 14. r[annot.structure.self-ref-field] The compiler computes the `self_ref` field of every `Member` and `VariantInfo` value it supplies.
 15. r[annot.structure.opaque] `FieldRecord`, `VariantRecord`, `MembersRecord`, and `KeyRecord` are opaque outside `std.meta`: they have private fields that the declarations above omit. A literal of one, or a copy-update of one, in another module is an error. Error: `private-member`.
 
-```text
+```text mixed lang/annotations/typed-derivation/the-stdmeta-module/facts-find-generic-key.hd|lang/annotations/typed-derivation/the-stdmeta-module/facts-find-unbounded-key.hd
 use std.meta.Inspectable
 use std.meta.Facts
 
@@ -1225,7 +1225,7 @@ fn first_or[M < Copy](facts: Facts, fallback: M) -> M:
 > **Why.** Reading a non-copyable value must leave its ownership in place.
 > Borrowed fields let standard derivations inspect it without acquiring it.
 
-```text
+```text mixed lang/annotations/typed-derivation/the-structure-trait/structure-outside-template.hd
 use std.meta.Structure
 
 struct Point:
@@ -1263,7 +1263,7 @@ For `struct Box[T]` declared in the module `shapes`, `T::name()` is
 A template is a trait's one derived implementation, written over
 `Structure`:
 
-```text
+```text fragment lang/annotations/typed-derivation/typed-derivation.hd
 use std.meta.Structure
 
 impl[T] Encode for T by Structure:
@@ -1286,7 +1286,7 @@ impl[T] Encode for T by Structure:
 11. r[annot.template.no-families] A template never derives an implementation family, a new type, or a builder: it implements the existing trait exactly once per derivation.
 12. r[annot.template.checked] The instantiated implementation is type-checked at its opt-in, where the member types and the walker's bounds are both known.
 
-```text
+```text mixed lang/annotations/typed-derivation/templates/marker-template.hd
 use std.meta.Structure
 
 trait Tagged:
@@ -1328,7 +1328,7 @@ impl[T] Tagged for T by Structure  # error: marker-template
 A **tuple template** derives a trait for every tuple type, at every size,
 through the tuple's [Structure](#tuple-structure):
 
-```text
+```text fragment lang/annotations/typed-derivation/templates/tuple-template.hd
 use std.ops.Tuple
 use std.meta.Structure
 
@@ -1356,7 +1356,7 @@ impl[T < Tuple] Encode for T by Structure:
 
 A derivation block applies one template to one type and may configure it:
 
-```text
+```text fragment lang/annotations/typed-derivation/typed-derivation.hd
 use std.meta.Structure
 
 struct Order:
@@ -1382,7 +1382,7 @@ impl Encode for Order by Structure:
 10. r[annot.block.newtype] The target of a derivation block must not be a newtype. A newtype derives only through its base type, with `@derive`, as [Derived Newtypes](09-traits.md#derived-newtypes) defines.
 11. r[annot.block.newtype.error] A derivation block whose target is a newtype is an error, reported on the block. Error: `misplaced-derivation`.
 
-```text
+```text error-fragment lang/annotations/typed-derivation/derivation-blocks/newtype-derivation-block.hd
 use std.meta.Structure
 
 type Meters(i64)
@@ -1393,7 +1393,7 @@ impl Show for Meters by Structure  # error: misplaced-derivation
 A module that writes `by Structure` without importing `Structure` gets the
 ordinary unknown-trait error:
 
-```text
+```text mixed lang/annotations/typed-derivation/derivation-blocks/structure-without-use.hd
 struct Point:
     x: i64
 
@@ -1428,7 +1428,7 @@ lines to write shared metadata, as
 8. r[annot.line.unchanged] A member without a line keeps its declaration facts.
 9. r[annot.line.placement-blocks] A member line anywhere other than a derivation block, with or without a trait, including in a template or an ordinary implementation, is an error. Error: `misplaced-derivation`.
 
-```text
+```text error-fragment lang/annotations/typed-derivation/derivation-blocks/duplicate-fact.hd|lang/annotations/typed-derivation/derivation-blocks/member-line-payload-member.hd|lang/annotations/typed-derivation/derivation-blocks/invalid-member-line.hd|lang/annotations/typed-derivation/derivation-blocks/member-line-not-list.hd
 use std.meta.Structure
 
 struct Pair:
@@ -1461,7 +1461,7 @@ impl Show for Reply by Structure:
 4. r[annot.omit.exempt] An omitted member's type need not satisfy any walker's, describer's, or source's bound.
 5. r[annot.omit.only-code] `= pass` is the only member line that changes generated code. Every other line changes only facts.
 
-```text
+```text error-fragment lang/annotations/typed-derivation/derivation-blocks/omitted-member-without-default.hd|lang/annotations/typed-derivation/derivation-blocks/omitted-embedded-part.hd
 use std.meta.Structure
 
 struct Audit:
@@ -1487,7 +1487,7 @@ so omitting one, as `Audit = pass` above, is always this error.
 2. r[annot.line.drift.lint.derive] A block beside another same-package trait’s `@derive` produces the same lint finding when it contains any member line. Warning: `derivation-line-drift`.
 3. r[annot.line.drift.legal] Different member lines stay legal: configuration may differ per direction, such as encoding and decoding.
 
-```hd
+```hd complete
 use std.encoding.{Deserialize, Serialize}
 use std.meta.Structure
 
@@ -1511,7 +1511,7 @@ impl Deserialize for Session by Structure:
 A derivation block with no trait writes shared metadata for one type,
 away from its declaration. It names no trait and derives nothing:
 
-```text
+```text fragment lang/annotations/typed-derivation/derivation-blocks/trait-less-derivation-block.hd
 use std.meta.Structure
 
 struct User:
@@ -1549,7 +1549,7 @@ change the type of a member.
 15. r[annot.no-trait.generic.error] Any other header, such as `impl Box[i32] by Structure:` or `impl[T < Hash] Box[T] by Structure:`, is an error, reported on the block. Error: `misplaced-derivation`.
 16. r[annot.no-trait.unique] A type has at most one derivation block with no trait. A second one is an error, reported on the second block. Error: `overlapping-impl`.
 
-```text
+```text mixed lang/annotations/typed-derivation/derivation-blocks/trait-less-block-omit.hd|lang/annotations/typed-derivation/derivation-blocks/trait-less-block-method.hd|lang/annotations/typed-derivation/derivation-blocks/trait-less-block-newtype.hd|lang/annotations/typed-derivation/derivation-blocks/trait-less-block-generic-argument.hd|lang/annotations/typed-derivation/derivation-blocks/trait-less-block-second.hd
 use std.meta.Structure
 
 struct Token:
@@ -1588,7 +1588,7 @@ See also: [Member Metadata](#member-metadata), [Facts](#facts).
 A **fact** is an ordinary value attached to a type, member, or variant for
 derivations to read:
 
-```text
+```text fragment lang/annotations/typed-derivation/typed-derivation.hd
 fn key_for(style: Style, m: Member) -> string:
     match m.facts.find::[Rename]():
         .Some(r) => r.name
@@ -1613,7 +1613,7 @@ fn key_for(style: Style, m: Member) -> string:
 16. r[annot.fact.unused-block-decorator.fix] The warning offers a fix-it that moves the value into the block as a `Self += [...]` member line.
 17. r[annot.fact.duplicate-decorator] Two decorators before one declaration whose type-level facts have one concrete type are an error, reported on the later decorator. Error: `duplicate-fact`.
 
-```text
+```text error-fragment lang/annotations/typed-derivation/facts/type-level-fact-without-template.hd|lang/annotations/typed-derivation/derivation-blocks/trait-less-self-line-fact.hd|cli/lint-fix-derivation-fact/src/lib.hd|lang/annotations/typed-derivation/facts/duplicate-type-level-fact.hd
 use std.meta.Structure
 
 @style(prefix="p_")
@@ -1653,7 +1653,7 @@ struct Twice:
 17. r[annot.fact.block-on.direct-call] A call of `std.task.block_on` written directly in a fact or metadata expression is an error. Error: `suspension-forbidden-context`.
 18. r[annot.fact.block-on.indirect] Such a call reached through another call while the expression is evaluated panics, as [`req.drive.block-on.indirect`](11-requirements-and-suspension.md#r-req.drive.block-on.indirect) says. Panic: `suspension-forbidden-context`.
 
-```text
+```text mixed lang/annotations/typed-derivation/facts/block-on-in-fact.hd
 use std.task.block_on
 
 struct Style:
@@ -1710,7 +1710,7 @@ the data hooks, while an enum and a tuple use the variant hooks.
 11. r[annot.walk.data-hook-defaults] `Walker`'s default `data_variant` calls `self.variant(v)`, and its default `data_member` calls `self.member(h, value)`.
 12. r[annot.walk.data-hook-error] The first `.Err` that `data_variant` or `data_member` returns ends the walk, and `walk` returns it.
 
-```hd
+```hd complete
 @derive(Debug)
 struct Point:
     x: i32
@@ -1726,7 +1726,7 @@ fn show(p: Point) -> string:
 2. r[annot.describe.no-value] `describe` holds no value.
 3. r[annot.describe.error] The first `.Err` ends the traversal and is returned, as for `walk`.
 
-```hd
+```hd complete
 use std.meta.{Describer, Field, Structure, Variant}
 
 struct NameList:
@@ -1774,7 +1774,7 @@ fn demo() -> List[string]:
 11. r[annot.build.shared] `build` never reads shared constructor data: the chosen variant's `->` expression fixes it.
 12. r[annot.build.data-hook-defaults] `Source`'s default `data_variant` calls `self.variant(&[choice])`, borrowing a list of its one variant, and its default `data_member` calls `self.member(h, previous)`.
 
-```hd
+```hd complete
 use std.ops.Default
 
 @derive(Default)
@@ -1808,7 +1808,7 @@ fn demo() -> Config:
 18. r[annot.variant.included-positional] `VariantInfo.included_positional` is the number of positional payload members that this derivation's view includes.
 19. r[annot.variant.included-positional-default] A manually constructed `VariantInfo` defaults `included_positional` to `0`.
 
-```hd
+```hd complete
 use std.meta.{Describer, Field, Structure, Variant}
 
 struct Info:
@@ -1854,7 +1854,7 @@ See also: [Data Embedding](08-data-and-enums.md#data-embedding),
 A tuple type has a `Structure` for its [tuple templates](#tuple-templates).
 It is traversed as a struct whose members are its elements:
 
-```text
+```text complete lang/traits/trait-implementations/debug-trait/debug-tuple-rest.hd
 fn show(t: (i32, i32, List[i32]...)) -> string:
     debug(t)
 ```
@@ -1904,7 +1904,7 @@ alone, by the rules below.
 15. r[annot.self-ref.variant.empty] A variant with no members has `self_ref` `.Absent`.
 16. r[annot.self-ref.variant.omitted] A variant's `self_ref` also counts every member that the derivation omits with `= pass`, so it reflects the declaration rather than one derivation's view.
 
-```text
+```text complete lang/annotations/typed-derivation/self-references/structure-self-ref.hd|lang/annotations/typed-derivation/self-references/structure-self-ref-enum.hd
 enum Expr:
     Num(value: i32)
     Add(left: *Expr, right: *Expr)
@@ -1968,7 +1968,7 @@ variant of a derivation's target.
 15. r[annot.handle.fact.key] The type parameters that `D[A]` mentions follow [`annot.structure.find-key`](#r-annot.structure.find-key), except the handle's own `F`, which needs no runtime identity. Error: `unsatisfied-trait-bound`.
 16. r[annot.handle.shared-target] Traversals using the same `Structure` at the same concrete target type share its constant handles.
 
-```text
+```text illustrative-pseudocode
 struct Counter:
     count: i64
 
@@ -2004,7 +2004,7 @@ impl[S] Source[S] for CopySource[S]:  # variant, next, and missing elided
 A walker, describer, or source is an ordinary type that implements
 `Walker`, `Describer`, or `Source`:
 
-```text
+```text fragment lang/annotations/typed-derivation/typed-derivation.hd
 impl[S] Walker[S] for Encoder:
     type Error = never
 
@@ -2029,7 +2029,7 @@ impl[S] Walker[S] for Encoder:
 9. r[annot.walker.generic-missing] Code outside generated code may call `missing` through a generic source type.
 10. r[annot.walker.concrete-call] A call on a concrete walker, describer, or source type applies that type's own bounds.
 
-```text
+```text error-fragment lang/annotations/typed-derivation/walkers-describers-and-sources/derive-member-not-derivable.hd|lang/annotations/typed-derivation/walkers-describers-and-sources/generic-member-call.hd|lang/annotations/typed-derivation/walkers-describers-and-sources/generic-missing-call.hd|lang/annotations/typed-derivation/walkers-describers-and-sources/strengthened-missing-bound.hd
 @derive(Show)  # error: member-not-derivable
 struct Label:
     text: string
@@ -2057,7 +2057,7 @@ impl[S] Source[S] for Strict:  # variant, next, and member elided
 A fact on a source implementation tells generated `build` which members
 the source never receives:
 
-```hd
+```hd fragment lang/annotations/typed-derivation/walkers-describers-and-sources/source-fills-defaults.hd
 use std.meta.{Source, Variant, Field, Members, Key, fills_defaults}
 
 trait Zero:
@@ -2087,7 +2087,7 @@ not implement `Zero`.
 A walker, describer, or source may also name a field fact whose members it
 never receives:
 
-```hd
+```hd fragment lang/annotations/typed-derivation/walkers-describers-and-sources/walker-skips-fact.hd
 use std.meta.annotate
 use std.meta.{Walker, Variant, Field, skips}
 
@@ -2136,7 +2136,7 @@ See also: [Omitted Members](#omitted-members).
 5. r[annot.bound.recursive.flag] A **flag method** is a static method with no parameters, no requirement row, and a `bool` result. A call of a flag method made while the same instance is still evaluating evaluates to `true`, in every build mode. So a cycle of flag calls joined by `&&` and `||` evaluates to its greatest fixpoint.
 6. r[annot.bound.more] When a member needs more than `T < Trait`, as a `Map[T, V]` member needs `T < Hash`, the error suggests a derivation block whose header states the bounds. Error: `member-not-derivable`.
 
-```hd
+```hd complete
 @derive(Eq, Debug)
 struct Box[T]:
     value: T
@@ -2145,7 +2145,7 @@ fn same(a: Box[i32], b: Box[i32]) -> bool:
     a == b   # the derived implementation has T < Eq, and i32 meets it
 ```
 
-```hd
+```hd complete lang/annotations/typed-derivation/derived-bounds/a-cycle-of-flag-calls-is-its-greatest-fixpoint.hd
 trait Fast:
     fn regular() -> bool
 
@@ -2186,7 +2186,7 @@ See also: [`trait.derive.bounds`](09-traits.md#r-trait.derive.bounds),
 2. r[annot.limit.interfaces] A package interface carries each template's body, the walker, describer, and source bodies it names, and the functions its facts call.
 3. r[annot.limit.specialize] Each (target, walker) pair is one specialization of the generated traversal.
 
-```hd
+```hd complete
 use std.ops.Default
 
 @derive(Default)
@@ -2225,7 +2225,7 @@ A type opts into serialization for every format at once, to write its
 values or to build them, private members included, by deriving or
 implementing two traits of `std.encoding`:
 
-```text
+```text complete std/json/typed-json/json-serde-private-round-trip.hd
 use std.encoding.{Serialize, Deserialize}
 
 @derive(Serialize, Deserialize)
@@ -2243,7 +2243,7 @@ struct Session:
 6. r[annot.serde.by-hand] A type may implement either trait by hand instead. A written implementation opts in too.
 7. r[annot.serde.no-dyn] No format selects a type from the data: deserialization never constructs a polymorphic or `dyn` value from a payload. A payload that names its own type is data, not instructions: Java's gadget chains show where trusting it leads.
 
-```text
+```text mixed lang/annotations/serialization/serde-derive-member-not-serialize.hd
 use std.encoding.Serialize
 
 struct Secret:
@@ -2278,7 +2278,7 @@ protocol they drive. The block below is abridged: it shows the core of each
 trait, and [Serde](../std/serde.md) lists every method, with the data-type,
 variant-form, keyed-reading and `skip` hooks it leaves out.
 
-```text
+```text type-fragment
 pub trait Serialize:
     fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]
     fn is_absent(&self) -> bool:
@@ -2359,7 +2359,7 @@ pub trait Deserializer:
 for an error type from its `@error` lines. It is Rust's `thiserror` in hd:
 messages, `@from`, `@source`, and transparent errors.
 
-```text
+```text complete lang/annotations/error-derivation/error-derivation.hd
 use std.error.Error
 
 struct YamlError:
@@ -2435,7 +2435,7 @@ The forms are:
 15. r[annot.error.marker.outside] Outside an error type, `@from` and `@source` have no special meaning: each is an ordinary decorator.
 16. r[annot.error.no-use] Writing `@error`, `@from`, or `@source` needs no `use std.error.Error`, as [`annot.derive.no-use`](#r-annot.derive.no-use) needs none for `Structure`. Code that names `Error` itself still imports it, as [`trait.error.import`](09-traits.md#r-trait.error.import) states.
 
-```text
+```text mixed lang/annotations/error-derivation/error-hand-written-display.hd|lang/annotations/error-derivation/error-marker-outside.hd|lang/annotations/error-derivation/error-before-function.hd|lang/annotations/error-derivation/error-argument-identifier.hd|lang/annotations/error-derivation/error-from-marker-argument.hd
 @error
 enum ReadError:
     @error("closed")
@@ -2482,7 +2482,7 @@ enum WriteError:
 10. r[annot.error.message.eval] The generated `to_string` evaluates the value's message each time it is called, with the value's members bound.
 11. r[annot.error.message.absent] A variant without a message displays as its variant name, as `FsError.Busy` displays as `Busy`.
 
-```text
+```text mixed lang/annotations/error-derivation/error-message-unknown-name.hd|lang/annotations/error-derivation/error-message-not-display.hd|lang/annotations/error-derivation/error-message-self.hd|lang/annotations/error-derivation/error-message-shared-unnamed.hd
 struct Span:
     start: i64
 
@@ -2520,7 +2520,7 @@ status code, so `Missing` has no `_0` in scope.
 7. r[annot.error.cause.optional] A `@source` member may instead have the type `E?`, where `E` implements `Error`. A `.None` member gives no cause.
 8. r[annot.error.cause.lent] The generated `source` lends the cause member from `self` as `&dyn Error`, by [`trait.error.reference-source`](09-traits.md#r-trait.error.reference-source). It never copies or moves the member, so a cause need not be `Copy`.
 
-```text
+```text mixed lang/annotations/error-derivation/error-derivation.hd|lang/annotations/error-derivation/error-second-cause.hd|lang/annotations/error-derivation/error-cause-not-error.hd
 @error("disk full")
 struct DiskError:
     free: i64
@@ -2545,7 +2545,7 @@ enum SaveError:
 4. r[annot.error.from.same-type] Two `@from` members of one type `P` generate overlapping implementations of `From[P]`. The later one is an error, reported on its member. Error: `overlapping-impl`.
 5. r[annot.error.from.type-parameter] A `@from` member whose type is a bare type parameter is an error. Error: `invalid-error-marker`.
 
-```text
+```text mixed lang/annotations/error-derivation/error-from-same-type.hd|lang/annotations/error-derivation/error-from-type-parameter.hd
 @error("bad yaml")
 struct YamlError:
     line: i64
@@ -2573,7 +2573,7 @@ enum AppError[E]:
 2. r[annot.error.transparent.source] Its `source` returns that member's own `source`, so a chain does not repeat the inner message.
 3. r[annot.error.transparent.type] The member's type must implement `Error`. Error: `unsatisfied-trait-bound`.
 
-```text
+```text complete lang/annotations/error-derivation/error-derivation.hd
 @error
 enum RepoError:
     @error("missing $_0")
@@ -2600,7 +2600,7 @@ converts a `RepoError` into it.
 5. r[annot.error.bound.carried] The generated `Error` gets `P < Inspectable` for each type parameter `P` that is only carried. Such a `P` is the type of no interpolated, transparent, `@from`, or `@source` member.
 6. r[annot.error.bound.interpolated] The generated `Error` gets `P < Display & Inspectable` for each type parameter `P` that only interpolated members have as their type. That is, an interpolated member has the type `P`, and no transparent, `@from`, or `@source` member does.
 
-```text
+```text complete lang/annotations/error-derivation/error-generated-bounds.hd|lang/annotations/error-derivation/error-interpolated-bound.hd
 @error
 enum TaskError[E, T]:
     @error("task $name failed")

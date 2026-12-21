@@ -20,7 +20,7 @@ program's arguments, `Args`, are read in `std.cli`
 
 `Env` reads environment variables:
 
-```text
+```text type-fragment
 pub trait Env:
     fn get(&self, name: string) -> string?
     fn names(&self) -> List[string]
@@ -45,14 +45,14 @@ pub trait Env:
 `env_as` reads a variable as any type that implements
 [`Parse`](text.md#parsing-text):
 
-```text
+```text complete std/host/environment/host-env-as.hd
 use std.host.{Env, HostError, env_as}
 
 fn workers() -> Result[usize, HostError] $ Env:
     .Ok(env_as::[usize]("WORKERS")?.unwrap_or(4))
 ```
 
-```text
+```text type-fragment
 pub enum HostError:
     NotGranted(subject: string)
     Unsupported(name: string)
@@ -83,7 +83,7 @@ pub enum HostError:
 `env_decode` reads a record through the existing
 [`Deserialize`](serde.md#reading) protocol.
 
-```text
+```text complete std/host/environment/env-decode-record.hd
 use std.host.{Env, HostError, env_decode}
 use std.encoding.Deserialize
 
@@ -124,7 +124,7 @@ For example, `port` reads `PORT` by default and `APP_PORT` with `prefix="APP_"`.
 
 1. r[std-host.plain-reads] Every method of `Env`, and the helper `env`, are plain calls, not bang calls.
 
-```text
+```text complete std/host/plain-reads/host-args-env.hd
 use std.host.{Env, env}
 use std.cli.{Args, args}
 
@@ -145,7 +145,7 @@ fn greeting() -> string $ Args + Env:
 with `$.with`, here beside `std.cli`'s
 [`ScriptedArgs`](cli.md#r-std-cli.scripted-args.decl):
 
-```text
+```text complete std/host/map-providers/map-args-env.hd
 use std.host.{Env, ScriptedEnv, env}
 use std.cli.{Args, ScriptedArgs, args}
 fn greeting() -> string $ Args + Env:
@@ -178,7 +178,7 @@ tests:
 `Sys` reads system facts and instance locations, like Go's runtime facts
 and Rust's `current_dir` and `current_exe`:
 
-```text
+```text type-fragment
 pub trait Sys:
     fn os(&self) -> Result[string, HostError]
     fn arch(&self) -> Result[string, HostError]
@@ -221,7 +221,7 @@ pub trait Sys:
 `ScriptedSys` is the deterministic `Sys` provider. A test supplies it with
 `$.with`:
 
-```text
+```text complete std/host/map-sys/map-sys.hd
 use std.host.{ScriptedSys, Sys, HostError}
 fn platform() -> string $ Sys:
     match $.use(Sys).os():
@@ -257,7 +257,7 @@ A host operation is a bang method call that the host completes, such as
 `send!` on the host's `Http` provider. While one waits, the instance runs
 its other tasks:
 
-```hd
+```hd complete
 use std.http.{Http, HttpError, Response, get}
 use std.task.join
 
@@ -290,7 +290,7 @@ See also: [Program Arguments](../cli/command-line.md#program-arguments),
 `Signals` lets a program await an operating-system notification, for example
 before closing a server's listeners.
 
-```text
+```text type-fragment
 pub enum Signal:
     Interrupt
     Terminate
@@ -318,7 +318,7 @@ pub trait Signals:
 
 ## User Directories
 
-```hd
+```hd complete
 use std.host.{Env, Sys, HostError, config_dir}
 use std.path.Path
 

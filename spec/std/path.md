@@ -14,7 +14,7 @@ over the language tier:
 
 A `Path` is a newtype over the text of a file system path:
 
-```text
+```text complete std/path/paths/path-newtype.hd
 use std.path.Path
 
 fn notes() -> Path:
@@ -41,7 +41,7 @@ See also: [Fs](fs.md).
 
 A `Path` uses the runtime host’s lexical dialect, while explicit dialect functions remain host-independent:
 
-```text
+```text complete std/path/path-operations/path-operations.hd
 use std.path.Path
 
 fn config_file(home: Path) -> Path:
@@ -157,7 +157,7 @@ The tables below show the POSIX results.
 
 Unlike the lexical methods, absolute resolution uses the covering Sys provider:
 
-```text
+```text complete
 use std.host.{Sys, HostError}
 use std.path.{Path, absolute}
 
@@ -179,7 +179,7 @@ fn output_path(path: Path) -> Result[Path, HostError] $ Sys:
 
 Explicit dialect modules operate on a `Path` without consulting the host:
 
-```text
+```text complete std/path/pure-path-dialects/pure-path-example.hd
 use std.path.Path
 use std.path.posix
 use std.path.windows
@@ -261,7 +261,7 @@ Each module declares the following functions:
 
 The two explicit dialects return the same cursor types as the default methods.
 
-```text
+```text complete
 use std.path.{Path, Component}
 use std.path.posix
 use std.iter.Iterator
@@ -341,7 +341,7 @@ fn parents(path: Path) -> List[Path]:
 
 ## Separators
 
-```text
+```text complete
 use std.path.{main_separator, is_separator}
 
 fn separator() -> char:

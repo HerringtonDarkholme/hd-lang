@@ -25,7 +25,7 @@ those items by name:
 
 `Default` gives a type's default value:
 
-```text
+```text complete std/ops/default-trait/default-trait.hd
 use std.ops.Default
 
 fn fresh[T < Default]() -> T:
@@ -59,7 +59,7 @@ fn start() -> (i32, string, bool):
 2. r[std-ops.default.std.rest-any] A rest tuple's `T` need not implement `Default`, since its default rest holds no items.
 3. r[std-ops.default.std.missing-element] A tuple with an element that does not implement `Default` does not implement `Default`. Using it where `Default` is required is an error. Error: `unsatisfied-trait-bound`.
 
-```text
+```text mixed std/ops/default-trait/default-tuple-element-without-default.hd
 use std.ops.Default
 
 struct Secret:
@@ -88,7 +88,7 @@ See also: [Associated Function Calls](../lang/09-traits.md#associated-function-c
 members' defaults. A member's declared default wins over its type's. An
 enum marks its default variant with `@default`:
 
-```text
+```text complete std/ops/derived-default/derived-default-declared.hd|std/ops/derived-default/derived-default-data.hd|std/ops/derived-default/derived-default-enum.hd
 use std.ops.{Default, default}
 
 @derive(Default)
@@ -112,7 +112,7 @@ and `Shape::default()` is `.Square(0.0, "")`.
 
 `std.ops` declares the marker:
 
-```text
+```text type-fragment
 @annotate(.Variant)
 pub struct DefaultVariant: pass
 
@@ -131,7 +131,7 @@ pub fn default() -> DefaultVariant
 10. r[std-ops.default.derive.one-variant] A derived enum must mark exactly one variant `@default`. An enum with no marked variant is an error, reported on the `@derive` line. Error: `invalid-default-variant`.
 11. r[std-ops.default.derive.one-variant.several] An enum with several marked variants is the same error, reported on the second `@default`. Error: `invalid-default-variant`.
 
-```text
+```text mixed std/ops/derived-default/derived-default-no-variant.hd|std/ops/derived-default/derived-default-several-variants.hd
 use std.ops.{Default, default}
 
 @derive(Default)  # error: invalid-default-variant
@@ -147,7 +147,7 @@ enum Level:
     High
 ```
 
-```text
+```text mixed std/ops/derived-default/derived-default-member-not-default.hd
 use std.ops.Default
 
 struct Secret:
@@ -158,7 +158,7 @@ struct Vault:
     secret: Secret
 ```
 
-```text
+```text complete std/ops/derived-default/derived-default-declared-no-bound.hd
 use std.ops.Default
 
 struct Secret:
@@ -190,7 +190,7 @@ See also: [Derived Implementations](../lang/09-traits.md#derived-implementations
 `on_exit` turns a synchronous callback into a value whose `using` cleanup
 runs the callback:
 
-```text
+```text complete std/ops/scope-guards/scope-guard-row.hd|std/ops/scope-guards/scope-guard-captures.hd
 use std.ops.on_exit
 
 fn finish() -> void $ Console:
@@ -234,7 +234,7 @@ The `defer` function packages a callback as an auto-closing cleanup registered b
 
 The range types compare field by field:
 
-```text
+```text complete std/ops/range-equality/range-eq.hd
 use std.ops.Range
 
 fn same_span(left: Range[i32], right: Range[i32]) -> bool:

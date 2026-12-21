@@ -28,7 +28,7 @@ The language tier keeps what the compiler knows by name:
 `chain` lists an error, then its source, then that source's source. It is an
 inherent method of `&dyn Error`:
 
-```text
+```text complete std/error/cause-chain/error-chain.hd
 use std.error.Error
 
 @error("disk full")
@@ -70,7 +70,7 @@ returns `["cannot save notes.txt", "disk full"]`.
 The `&dyn Error` methods `root_cause` and `find` walk the list that `chain`
 returns:
 
-```text
+```text complete std/error/root-cause-and-find/error-root-cause.hd|std/error/root-cause-and-find/error-find-erased.hd
 use std.error.Error
 
 @error("disk full")
@@ -102,7 +102,7 @@ returns `"disk full"`, and `free_space` returns `.Some(0)`.
 6. r[std-error.find.concrete-exact] The target is a concrete error type and matches exactly, without a supertrait search.
 7. r[std-error.find.bound] `T` must implement `Error`, so a target such as `i32` is an error. Error: `unsatisfied-trait-bound`.
 
-```text
+```text mixed std/error/root-cause-and-find/error-find-non-error.hd
 use std.error.Error
 
 fn code(failure: *dyn Error) -> i32?:
@@ -118,7 +118,7 @@ fn code(failure: *dyn Error) -> i32?:
 An `ErrorReport` is a boundary-safe snapshot of an error's message and the
 messages of its sources:
 
-```text
+```text complete std/error/error-reports/error-report.hd
 use std.error.{ErrorReport, report_of}
 
 @error("disk full")
@@ -157,7 +157,7 @@ fn summary() -> string:
 `message` makes an error from a text, as Go's `errors.New` and Rust's
 `anyhow!` do, so a script that wants to fail needs no error type:
 
-```text
+```text complete std/error/one-off-errors/error-message.hd
 use std.error.{Error, message}
 
 fn parse_port(text: string) -> Result[i32, *dyn Error]:
@@ -182,7 +182,7 @@ For `parse_port("")`, the error displays as `empty port`.
 `context` adds a message to an error on its way up, as Rust's
 `anyhow::Context` does:
 
-```text
+```text complete std/error/error-context/error-context.hd
 use std.error.{Error, report_of}
 
 @error("not found: $path")
@@ -222,7 +222,7 @@ fn summary() -> string:
 
 Every std error type implements `Error`, so `?` and `context` accept it:
 
-```text
+```text complete std/error/standard-error-types/std-errors-erased.hd|std/error/standard-error-types/std-errors-erased-codecs.hd
 use std.error.Error
 
 fn count(text: string) -> Result[i32, *dyn Error]:

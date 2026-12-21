@@ -210,12 +210,11 @@ A reject or panic case that cites a heading rather than a rule cites one
 whose section names its code. `bash scripts/hd-tools.sh check-spec` enforces
 this, with no exceptions.
 
-`examples.tsv` inventories every `hd` and `text` code fence in the
-numbered, stdlib, and CLI chapters, with the classifications that
-[Examples](../STYLE.md#examples) defines. `bash scripts/hd-tools.sh check-spec` verifies that
-every named fixture is indexed. The repository's conformance harness
-verifies that every fence has exactly one inventory entry, and that every
-example is checked as its classification says.
+Each `hd` and `text` fence in the numbered, stdlib, and CLI chapters
+carries its classification and any fixture paths on the opening line.
+[Examples](../STYLE.md#examples) defines the format. The spec check
+validates the classification, fixture paths and identifier overlap.
+The conformance harness checks each example as its classification requires.
 
 ## Tiers
 

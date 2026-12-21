@@ -20,7 +20,7 @@ boundary reads the implementation's output, not the field tree
 
 A format sees one value as a tree of calls on its writer:
 
-```text
+```text complete std/serde/derived-implementations/serde-derive-call-order.hd
 use std.encoding.{Serialize, Serializer}
 
 fn write_pair[W < Serializer](out: &mut W, name: string, count: i64) -> Result[void, W::Error]:
@@ -107,7 +107,7 @@ A `Deserializer` reads the same tree, one call per value:
 10. r[std-serde.read.data-retained] A format that keeps borrowed data metadata clones it itself.
 11. r[std-serde.read.data-default] The default `begin_data` calls `begin_variant(facts, [(*v).clone()])`, offering one owned variant to the existing variant entry point.
 
-```text
+```text type-fragment
 use std.encoding.Deserializer
 
 fn read_text_or_empty[R < Deserializer](input: &mut R) -> Result[string, R::Error]:
@@ -144,7 +144,7 @@ writer or reader with a value's members. For the `Session` of
 9. r[std-serde.derive.omitted] A member omitted with `= pass` is not written. Reading fills it with its declared default, as [`annot.omit.default`](../lang/14-annotations.md#r-annot.omit.default) states.
 10. r[std-serde.derive.shared] Shared constructor data is not a member, so it is neither written nor read.
 
-```text
+```text complete std/serde/derived-implementations/serde-derive-call-order.hd
 use std.encoding.{Serialize, Deserialize}
 use std.meta.Structure
 
@@ -302,7 +302,7 @@ Use a newtype for a different type-level representation.
 
 `MapKey` converts a map key to and from a format-neutral scalar:
 
-```text
+```text complete std/serde/map-keys/serde-map-key-round-trip.hd
 use std.encoding.{MapKey, MapKeyValue}
 
 struct Language:
@@ -382,7 +382,7 @@ For example, `@skip()` on `cached: usize = 0` leaves the cache out of documents.
 A format can write a value directly when it knows the walk ahead of time.
 `Serialize.regular()` says so for a type:
 
-```text
+```text mixed std/serde/map-keys/serde-regular-answers-per-type.hd
 use std.encoding.json.encode
 
 @derive(Serialize)
@@ -450,7 +450,7 @@ A handwritten leaf calls `read_parsed(input, "Port")` from `deserialize`.
 7. r[std-serde.std.reference.static] The reference implementations bound `T` by `'static`, since reading one keeps the value in a new object ([Generic Locality](../lang/13-values-and-references.md#generic-locality)).
 8. r[std-serde.std.map-key-missing] Using a map key without `MapKey` where a serde trait is required is an error. Error: `unsatisfied-trait-bound`.
 
-```text
+```text mixed std/serde/standard-implementations/serde-map-key-not-implemented.hd
 use std.encoding.Serialize
 
 @derive(Eq, Hash)

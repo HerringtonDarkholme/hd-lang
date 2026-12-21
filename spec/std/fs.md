@@ -22,7 +22,7 @@ tier ([Host Capabilities](../cli/command-line.md#host-capabilities)).
 
 Every file system operation reports one error enum:
 
-```text
+```text type-fragment
 pub enum FsError:
     NotFound(path: Path)
     PermissionDenied(path: Path)
@@ -107,7 +107,7 @@ pub struct Entry:
 
 ## Reading
 
-```text
+```text type-fragment
 pub trait FsRead:
     fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]
     fn read_text!(&self, path: Path) -> Result[string, FsError]
@@ -132,7 +132,7 @@ pub trait FsRead:
 
 ## Writing
 
-```text
+```text type-fragment
 pub trait FsWrite:
     fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
@@ -199,7 +199,7 @@ pub trait FsWrite:
 
 A **temporary directory** is an owned tree registered with `using!` for cleanup.
 
-```hd
+```hd complete std/fs/temporary-directories/temporary-directories.hd
 use std.fs.{FsError, FsWrite, temp_dir, write_text}
 
 fn prepare!() -> Result[void, FsError] $ FsWrite:
@@ -268,7 +268,7 @@ See also: [temporary-directory grants](../cli/command-line.md#temporary-director
 
 `copy_dir_all!` copies a tree into a fresh destination without following its symbolic links.
 
-```hd
+```hd complete std/fs/copying-trees/copy-tree.hd
 use std.fs.{CopyTreeError, FsRead, FsWrite, copy_dir_all}
 use std.path.Path
 
@@ -300,7 +300,7 @@ fn prepare!() -> Result[void, CopyTreeError] $ FsRead + FsWrite:
 `write_atomic!` replaces a file so that a reader never sees it half
 written:
 
-```text
+```text complete std/fs/atomic-writes/write-atomic.hd
 use std.fs.{FsError, FsWrite, write_atomic}
 use std.path.Path
 
@@ -322,7 +322,7 @@ fn save_config!(text: string) -> Result[void, FsError] $ FsWrite:
 2. r[std-fs.special-file] A read of a special file, such as a FIFO, a device, or a named pipe, lets other tasks run while it waits, by [`std-host.op.wait`](host.md#r-std-host.op.wait).
 3. r[std-fs.special-file.deadline] Such a read has no other deadline guarantee.
 
-```text
+```text complete std/fs/file-helpers/fs-helpers.hd
 use std.fs.FsRead
 use std.path.Path
 
@@ -338,7 +338,7 @@ fn show!(path: Path) -> string $ FsRead:
 
 ## File Helpers
 
-```text
+```text complete std/fs/file-helpers/fs-helpers.hd
 use std.fs.{FsError, FsRead, FsWrite, read_text, write_text}
 use std.path.Path
 
@@ -360,7 +360,7 @@ fn copy_notes!() -> Result[void, FsError] $ FsRead + FsWrite:
 11. r[std-fs.helper.rename] `std.fs` declares `pub fn rename!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite`, which calls `rename!(from, to)` on the covering `FsWrite` provider.
 12. r[std-fs.helper.row] A helper's row names exactly the capability of the method it calls: `FsRead` for `read_text!`, `read_bytes!`, `list_dir!`, and `stat!`, and `FsWrite` for the others.
 
-```text
+```text type-fragment
 use std.fs.{FsError, append_text, list_dir, stat}
 use std.fs.{EntryKind, FsRead, FsWrite}
 use std.path.Path
@@ -389,7 +389,7 @@ fn count_files!(dir: Path) -> Result[usize, FsError] $ FsRead:
 `open!` opens a file to read it a chunk at a time, so a filter holds one
 chunk and can stop before the end:
 
-```text
+```text complete
 use std.fs.{FsError, FsRead, open}
 use std.io.Read
 use std.path.Path
@@ -399,7 +399,7 @@ fn first_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
     .Ok(file.read!(16).unwrap_or([]))
 ```
 
-```text
+```text type-fragment
 use std.fs.{Entry, FileTimes, FsError, FsRead}
 use std.io.{IoError, Read, ReadAt, Seek, Write}
 use std.ops.AsyncDisposable
@@ -436,7 +436,7 @@ pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead
 `create!` opens a file to write it a chunk at a time, so a program
 streams output to a file without holding all of it:
 
-```text
+```text complete std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd
 use std.fs.{FsError, FsWrite, create}
 use std.io.Write
 use std.path.Path
@@ -448,7 +448,7 @@ fn save_lines!(path: Path, lines: List[string]) -> Result[void, FsError] $ FsWri
     .Ok(())
 ```
 
-```text
+```text type-fragment
 use std.io.Write
 use std.ops.AsyncDisposable
 
@@ -476,7 +476,7 @@ pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite
 `OpenOptions` selects access and creation flags for one file through the
 covering `FsWrite` provider. `open! $ FsRead` remains the read-only convenience.
 
-```text
+```text complete
 use std.fs.{FsError, FsWrite, OpenOptions}
 use std.io.Write
 use std.path.Path
@@ -531,7 +531,7 @@ fn append_record!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrit
 A **symlink** is an entry that names another path, its target. Most
 operations follow it; a few act on the link itself:
 
-```text
+```text complete std/fs/symbolic-links/links-on-the-host-and-memory-fs.hd
 use std.fs.{EntryKind, FsError, FsRead, FsWrite, lstat, stat, symlink}
 use std.path.Path
 
@@ -560,7 +560,7 @@ fn link_latest!(release: Path) -> Result[void, FsError] $ FsWrite:
 `Entry.mode` holds an entry's permission bits, `set_permissions!` sets
 them, and `canonicalize!` names the file a path reaches:
 
-```text
+```text complete std/fs/permissions-and-real-paths/modes-and-canonicalize.hd
 use std.fs.{FsError, FsRead, FsWrite, canonicalize, set_permissions, stat}
 use std.path.Path
 
@@ -588,7 +588,7 @@ fn same_file!(a: Path, b: Path) -> Result[bool, FsError] $ FsRead:
 
 ## Walking And Globbing
 
-```text
+```text complete std/fs/walking-and-globbing/fs-walk.hd|std/fs/walking-and-globbing/fs-glob.hd
 use std.fs.{EntryKind, FsError, FsRead, glob, walk}
 use std.path.Path
 
@@ -652,7 +652,7 @@ pattern. Both read only through `list_dir!` and `lstat!` of the covering
 `MemoryFs` is the deterministic provider of `FsRead` and `FsWrite`. It
 holds its files in memory, and a test supplies it with `$.with`:
 
-```text
+```text complete std/fs/memory-file-system/memory-fs.hd
 use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, write_text}
 use std.path.Path
 fn copy_notes!() -> Result[void, FsError] $ FsRead + FsWrite:
@@ -760,7 +760,7 @@ See also: [Path](path.md), [Mutable Providers](../lang/11-requirements-and-suspe
 
 Call [`keep`](#r-std-fs.temp-dir.keep) after successful work to retain the tree.
 
-```hd
+```hd complete
 use std.fs.{FsError, FsWrite, temp_dir, write_text}
 use std.path.Path
 
@@ -812,7 +812,7 @@ Metadata describes the opened file even when its original path changes.
 
 `FileTimes` changes selected timestamps and preserves every unset field.
 
-```text
+```text type-fragment
 pub struct FileTimes:
     pass
 

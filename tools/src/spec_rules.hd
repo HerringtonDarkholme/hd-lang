@@ -27,6 +27,7 @@ pub struct Block:
     pub kind: Kind
     pub line: usize
     pub info: string = ""
+    pub arguments: string = ""
 
 struct OpenBlock:
     parts: List[string] = []
@@ -102,10 +103,6 @@ pub fn prose_blocks(text: string, patterns: &ProsePatterns, detailed: bool = fal
                 open.flush(&mut blocks)
                 mark := group(&marker, 2)
                 start := index + 1
-                info := [for split_piece in group(&marker, 3)
-                    .trim()
-                    .split_whitespace() => split_piece].get(0)
-                    .unwrap_or("")
                 let mut body: List[string] = []
                 index += 1
                 while index < lines.len():
@@ -124,7 +121,18 @@ pub fn prose_blocks(text: string, patterns: &ProsePatterns, detailed: bool = fal
                         body.push(raw)
                     index += 1
                 if detailed:
-                    blocks.push(Block { text: body.join("\n"), kind: .Code, line: start, info })
+                    opening := group(&marker, 3).trim()
+                    info := [for word in opening.split_whitespace().take(1) => word].get(0)
+                        .unwrap_or("")
+                    blocks.push(
+                        Block {
+                            text: body.join("\n"),
+                            kind: .Code,
+                            line: start,
+                            info,
+                            arguments: opening.strip_prefix(info).unwrap_or("").trim(),
+                        },
+                    )
                 index += 1
                 continue
             .None => pass
@@ -342,6 +350,7 @@ r[flow.continuation] Not a block opening.
         assert(blocks[3].kind == .Code)
         assert_equal(blocks[3].line, 7)
         assert_equal(blocks[3].info, "hd")
+        assert_equal(blocks[3].arguments, "title")
         assert_equal(blocks[3].text, "raw code")
 
 pub fn ascii_boundary_before(bytes: &List[u8], at: usize) -> bool:

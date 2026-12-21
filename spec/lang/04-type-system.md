@@ -9,7 +9,7 @@ generics, and variance.
 2. r[types.no-execute] A program with a type error must not execute.
 3. r[types.local-inference] Local inference removes redundant annotations; public and aggregate boundaries remain explicit.
 
-```hd
+```hd complete
 fn demo(x: i32) -> i32:
     x + 1   # every expression has a compile-time type
 ```
@@ -40,7 +40,7 @@ See also: [Type Inference Boundaries](#type-inference-boundaries).
 
 1. r[types.suspend] `Suspend[T]` is the dynamic one-shot computation protocol.
 
-```hd
+```hd complete
 fn demo() -> (List[i32], string?):
     ([+1, +2], .Some("a"))   # a tuple of a list and an optional
 ```
@@ -57,7 +57,7 @@ See also: [Requirements and Suspension](11-requirements-and-suspension.md).
 6. r[types.never.fits] Each of them therefore fits any expected type, as in a match arm `.None => continue` or a branch `else: break`.
 7. r[types.never.not-structural] Only a value of type `never` itself fits any type. A composite type with a `never` part, such as `(never, i32)`, converts only as its own type does: `t := (panic("x"), +0)` gives `t` the type `(never, i32)`, and returning `t` as an `(i32, i32)` is an error. An expected type still reaches each element, so `let t: (i32, i32) = (panic("x"), +0)` checks. Error: `type-mismatch`.
 
-```text
+```text complete lang/types/type-forms/never-break-continue.hd
 fn total(entries: List[i32?]) -> i32:
     let sum: i32 = 0
     for entry in entries:
@@ -90,7 +90,7 @@ r[types.prim.set] The primitive types are:
 4. r[types.prim.by-value] Primitive values are passed and returned by value.
 5. r[types.prim.no-mut.self] A `mut self` receiver in an impl whose `Self` is primitive is valid: it is not a primitive type written with `mut`.
 
-```text
+```text complete lang/types/primitive-types/mut-self-primitive-impl.hd
 trait Counter:
     fn reset(mut self) -> void
 
@@ -105,7 +105,7 @@ impl Counter for i32:
 6. r[types.prim.no-mut.self-type] In such a method the `mut` is dropped, because a primitive has no `mut` form: `self` has the plain type `Self`, as in `i32`.
 7. r[types.prim.no-mut.self-call] A call of such a method therefore needs no writable place as its receiver.
 
-```text
+```text complete lang/types/primitive-types/mut-self-primitive-arithmetic.hd
 trait Step:
     fn next(mut self) -> i32
 
@@ -119,7 +119,7 @@ fn advance(start: i32) -> i32: start.next()  # valid
 
 `usize` is the type of sizes: lengths, indices, counts, and byte offsets:
 
-```text
+```text complete lang/types/primitive-types/usize-type.hd
 fn last(items: List[string]) -> string:
     items[items.len() - 1]  # in a debug or test build, panics with integer-overflow when items is empty
 
@@ -134,7 +134,7 @@ fn middle(items: List[i32]) -> usize:
 5. r[types.usize.sizes] Every length, index, count, and byte offset that the language defines has type `usize`.
 6. r[types.usize.convert] A `usize` and a `u32` convert only by a written cast, as `usize(limit)` or `u32(size)`, by [`types.num.no-implicit`](#r-types.num.no-implicit). A value of one where the other is expected is an error. Error: `type-mismatch`.
 
-```text
+```text mixed lang/types/primitive-types/usize-u32-operand.hd|lang/types/numeric-conversions/usize-to-u32-argument.hd
 fn take_count(count: u32) -> u32:
     count
 
@@ -170,7 +170,7 @@ See also: [Numeric Conversions](#numeric-conversions), [Numeric Casts](#numeric-
 3. r[types.void.role] A function that produces no useful value returns `()`, and its result type is usually spelled `-> void`.
 4. r[types.unit.role] `()` is a tuple value and tuple type.
 
-```text
+```text complete lang/types/primitive-types/void-unit-alias.hd
 fn log_start() -> void:
     pass
 
@@ -186,7 +186,7 @@ fn same() -> ():
 A `string` is an immutable sequence of bytes that is always valid UTF-8. Its
 length and its index count bytes:
 
-```text
+```text complete lang/types/primitive-types/string-bytes.hd
 fn initial(name: string) -> u8:
     name[0]
 
@@ -229,7 +229,7 @@ holds it. It comes from an expected type, from the typed parts of that
 expression, or else from its own form, as [Open Literal Width](#open-literal-width)
 states:
 
-```text
+```text complete lang/types/numeric-conversions/newtypes-and-widening.hd
 x := 1   # usize
 y := -1  # i32
 ```
@@ -240,7 +240,7 @@ y := -1  # i32
 2. r[types.literal.int-no-widen] An integer literal does not automatically choose a wider type.
 3. r[types.literal.int-range] When an integer literal has an expected integer type, the compiler checks the literal against that type's range. A literal outside it is an error. Error: `integer-literal-range`.
 
-```text
+```text mixed lang/types/numeric-conversions/newtypes-and-widening.hd|lang/types/literal-types/integer-literal-range.hd|lang/types/literal-types/literal-integer-into-float.hd
 let small: i8 = 1    # valid
 let bad: u8 = 300    # error: integer-literal-range
 let ratio: f64 = 1   # error: type-mismatch
@@ -257,7 +257,7 @@ let ratio: f64 = 1   # error: type-mismatch
 3. r[types.literal.negation.unsigned] A negated literal for an unsigned expected type is an error. Error: `type-mismatch`.
 4. r[types.literal.negation.below-minimum] Values below the signed minimum remain errors.
 
-```hd
+```hd complete
 fn demo() -> i8:
     -128   # valid: checked as a unit against i8
 ```
@@ -268,7 +268,7 @@ fn demo() -> i8:
 2. r[types.literal.float-expected] When an expected `f32` or `f64` type is available, the literal is converted directly to that type.
 3. r[types.literal.float-finite] The converted literal must be representable as a finite value under that type's IEEE 754 rounding rules. Error: `float-literal-range`.
 
-```hd
+```hd complete
 fn demo() -> f64:
     1.5
 ```
@@ -279,7 +279,7 @@ A literal's width is settled within the one expression that holds it. An
 expected type decides it; otherwise the typed parts of the expression do;
 otherwise the literal's own form does:
 
-```text
+```text complete lang/types/literal-types/sign-fallback-signed.hd|lang/types/literal-types/literal-first-use-generic-join.hd|lang/types/numeric-conversions/numeric-literal-left-operand.hd
 fn biggest[T < Ord](left: T, right: T) -> T:
     match left.cmp(&right):
         .Less => right
@@ -306,7 +306,7 @@ fn total(price: i64, items: List[string]) -> i64:
 11. r[types.literal.local.obligation.single] When such a bound is a bound of the callee's generic parameter and exactly one implementation can satisfy it, its types decide the open classes and the unknown parts of the argument's type, as in `generic(&[1, 2])` for `fn generic[L < Like[i32]](x: &L)` and the one `impl[T] Like[T] for List[T]`. A signed literal takes no unsigned type this way. A method call's receiver and an opaque result type take no type this way. With no such implementation or several, or when a bound of the enclosing generic function may satisfy it, the bound waits by [`types.literal.local.obligation`](#r-types.literal.local.obligation).
 12. r[types.literal.local.block] A block of two or more statements inside an expression is not part of it. A branch, arm, or closure body that is one expression is part of it.
 
-```text
+```text mixed lang/types/literal-types/literal-first-use-conflict.hd
 fn take(n: i32) -> i32:
     n
 
@@ -326,7 +326,7 @@ fn later() -> i64:
 
 Two literal classes in one statement take their widths apart:
 
-```hd
+```hd complete
 fn pick[T](first: T, second: T) -> T:
     first
 
@@ -357,7 +357,7 @@ The expression forms in which literals meet typed parts:
 15. r[types.literal.local.erased.reference-values] A literal addressed and converted to a trait value reference has its class's default type. So `let x: &dyn Any = &42` refers to a `usize`.
 16. r[types.literal.local.instantiation] Two or more instantiations of one generic trait may fit a call only because a literal argument could take several widths. Then the literal keeps its default type. With no instantiation for that type, the call is an error. Error: `type-mismatch`.
 
-```text
+```text mixed lang/types/literal-types/literal-fallback-hint.hd|lang/traits/method-resolution/sign-fallback-no-instantiation.hd
 use std.ops.Add
 
 struct Money:
@@ -420,7 +420,7 @@ of its own. Its unit names a suffix function in scope, and the literal has
 that function's result type. So a library with its own time type can
 declare its own `ms`:
 
-```text
+```text complete
 use std.ops.num_suffix
 
 struct Time:
@@ -443,7 +443,7 @@ fn fade() -> Time:
 A primitive suffix fixes a numeric literal's type. A user suffix has the
 type that its suffix function returns:
 
-```text
+```text complete lang/types/literal-types/literal-suffix-result-type.hd
 use std.ops.num_suffix
 
 struct Millis:
@@ -465,7 +465,7 @@ fn delay() -> Millis:
 6. r[types.literal.primitive.float-range] A primitive-suffixed floating-point literal must be finite under its suffixed type's rounding rules. Error: `float-literal-range`.
 7. r[types.literal.primitive.negation] Unary `-` directly on a primitive-suffixed signed integer literal checks the negated value, so `-128i8` is valid.
 
-```text
+```text mixed lang/types/literal-types/literal-suffix-float-into-integer.hd
 use std.ops.num_suffix
 
 @num_suffix
@@ -491,7 +491,7 @@ See also: [Literal Suffixes](05-expressions.md#literal-suffixes).
 A prefixed string has the type that its prefix function returns, and each
 interpolated value is checked like an argument:
 
-```text
+```text mixed lang/types/literal-types/string-prefix-value-mismatch.hd|lang/types/literal-types/string-prefix-value-narrowing.hd
 use std.ops.{Template, str_prefix}
 
 @str_prefix
@@ -519,7 +519,7 @@ See also: [Prefixed Strings](05-expressions.md#prefixed-strings).
 2. r[types.literal.string] A string literal has type `string`, and a character literal has type `char`.
 3. r[types.literal.no-absent] There is no literal for an absent optional; it is the enum variant `.None`.
 
-```hd
+```hd complete
 fn demo() -> (bool, string, char):
     (true, "a", 'b')
 ```
@@ -530,7 +530,7 @@ See also: [Optional Types](#optional-types).
 
 Each `struct` and `enum` declaration introduces a distinct nominal type:
 
-```text
+```text complete lang/grammar/declarations/declarations.hd
 struct UserId:
     value: string
 
@@ -556,7 +556,7 @@ states.
 3. r[types.tuple.one-element] One-element tuples require a trailing comma.
 4. r[types.tuple.empty] `()` is the empty tuple.
 
-```hd
+```hd complete
 fn swap(pair: (i32, string)) -> (string, i32):
     (pair._1, pair._0)   # (i32, string) is the same type wherever it is written
 ```
@@ -569,7 +569,7 @@ which rejects a tuple type written with `mut`.
 A tuple type may end in a **rest element** `List[T]...`, which stands for
 any number of trailing `T` values:
 
-```text
+```text complete lang/expressions/primary-expressions/tuple-rest-literal.hd
 fn tail(values: (string, List[i32]...)) -> usize:
     values._1.len()
 
@@ -583,7 +583,7 @@ fn main() -> usize:
 4. r[types.tuple.rest.same] Two tuple types are the same type only when both or neither end in a rest element, so `(i32, List[i32]...)` and `(i32, List[i32])` differ. With rest elements, the fixed elements and the rest elements must each be pairwise equal.
 5. r[types.tuple.rest.assign] No conversion adds, removes, or changes a rest element: a tuple type with a rest element converts only to an identical one. Error: `type-mismatch`.
 
-```text
+```text mixed lang/types/nominal-and-structural-types/tuple-rest-assign.hd
 fn plain(values: (i32, List[i32]...)) -> (i32, List[i32]):
     values  # error: type-mismatch
 ```
@@ -602,7 +602,7 @@ See also: [Vararg Inputs](07-functions.md#vararg-inputs),
 2. r[types.fn.same] Two function types are the same type when they apply the same constructor to the same inputs. The output and the normalized requirement row must also be the same.
 3. r[types.fn.declared-variance] Function types convert only by the declared variance of their constructor, as [Readonly Outer Views](#readonly-outer-views) states.
 
-```hd
+```hd complete
 fn apply(f: fn(i32) -> i32, x: i32) -> i32:
     f(x)
 ```
@@ -614,7 +614,7 @@ See also: [Function Type Constructors](07-functions.md#function-type-constructor
 
 A transparent alias introduces another name for the same type:
 
-```text
+```text complete lang/grammar/declarations/declarations.hd
 type UserName = string
 ```
 
@@ -626,13 +626,13 @@ type UserName = string
 6. r[types.alias.target-unknown] A name on an alias's right side that resolves to nothing is an error at the alias declaration, whether or not anything uses the alias. Error: `unknown-type`.
 7. r[types.alias.target-unknown.key] A key after `$` on a row alias's right side that resolves to no trait is likewise an error at the alias declaration. Error: `unknown-trait`.
 
-```text
+```text mixed lang/types/transparent-aliases-and-newtypes/alias-cycle.hd
 type Left = List[Right]  # error: alias-cycle
 
 type Right = Left?
 ```
 
-```text
+```text mixed lang/types/transparent-aliases-and-newtypes/alias-unknown-target.hd|lang/types/transparent-aliases-and-newtypes/row-alias-unknown-key.hd
 type Owner = Account  # error: unknown-type
 type AppRow = $ Ledger  # error: unknown-trait
 ```
@@ -646,7 +646,7 @@ See also: [Lifetime Aliases](13-values-and-references.md#lifetime-aliases).
 
 A parenthesized type declaration creates a nominal single-field newtype:
 
-```text
+```text complete lang/types/numeric-conversions/newtypes-and-widening.hd
 type Mile(i32)
 ```
 
@@ -654,7 +654,7 @@ type Mile(i32)
 2. r[types.newtype.distinct] `Mile` is distinct from `i32`.
 3. r[types.newtype.construct] Constructor syntax creates the newtype, and the base type constructor unwraps it:
 
-```text
+```text fragment lang/types/numeric-conversions/newtypes-and-widening.hd
 m := Mile(10)
 n := i32(m)
 ```
@@ -669,7 +669,7 @@ n := i32(m)
 11. r[types.newtype.no-recursion.group] Newtypes, structs, and enums that contain one another, each through the next, are one `recursive-value-type` error. It is reported at a struct or enum among them, as [`data.enum.no-recursion.group`](08-data-and-enums.md#r-data.enum.no-recursion.group) says. With no struct or enum among them, it is reported at one of the newtypes.
 12. r[types.newtype.no-recursion.fix] The error at a newtype has a fix-it that writes `*` before its base type.
 
-```text
+```text mixed lang/types/transparent-aliases-and-newtypes/a-newtype-that-holds-itself-is-recursive.hd|lang/types/transparent-aliases-and-newtypes/newtypes-that-hold-each-other-are-one-error.hd
 type Loop(Loop)  # error: recursive-value-type
 
 type Left(Right)  # error: recursive-value-type
@@ -689,7 +689,7 @@ See also: [Map Key Types](#map-key-types).
 
 The prelude declares the ordinary generic enum `Option`:
 
-```text
+```text type-fragment
 enum Option[T]:
     Some(value: T)
     None
@@ -709,7 +709,7 @@ enum Option[T]:
 4. r[types.option.none-context] In particular, `.None` without an expected optional type is an error. Error: `missing-contextual-enum-type`.
 5. r[types.option.patterns] Optionals are matched with ordinary enum patterns, `.Some(pattern)`, `.None`, and their `Option.`-qualified forms.
 
-```text
+```text mixed lang/types/optional-types/bare-none-is-unknown-name.hd|lang/types/optional-types/none-without-expected-type.hd
 let value: i32? = None  # error: unknown-name
 missing := .None        # error: missing-contextual-enum-type
 ```
@@ -728,7 +728,7 @@ See also: [Enum Declarations](08-data-and-enums.md#enum-declarations),
 7. r[types.option.nest.explicit] The inner layer needs an explicit `.Some(...)`, as in `let nested: i32?? = .Some(1)`.
 8. r[types.option.nest.none] `.None` with an expected `T??` is the outer absent value, and `.Some(.None)` is a present outer value holding an absent inner value.
 
-```hd
+```hd complete
 fn demo(flag: bool) -> i32?:
     if flag: +1 else: .None
 ```
@@ -741,7 +741,7 @@ fn demo(flag: bool) -> i32?:
 4. r[types.option.propagate.one-layer] Postfix `?` removes and propagates one optional layer at a time.
 5. r[types.option.propagate.permission] A present value keeps the optional's declared contained type `T`, including `*mut U` when `T = *mut U`; unwrapping does not weaken that generic argument.
 
-```hd
+```hd complete
 fn first(items: List[i32]) -> i32?:
     if items.len() == 0: .None
     else: .Some(items[0])
@@ -759,7 +759,7 @@ fn demo(items: List[i32]) -> i32?:
 5. r[types.option.invariant] `Option` declares its parameter unmarked, so an optional is invariant in its contained type, as every unmarked parameter is.
 6. r[types.option.invariant.result] `Result[T, E]` likewise declares both parameters unmarked, so it is invariant in both `T` and `E`.
 
-```text
+```text mixed lang/types/optional-types/option-invariant.hd|lang/types/optional-types/result-invariant.hd|lang/types/optional-types/covariant-optional-field.hd
 struct User:
     name: string
 
@@ -793,7 +793,7 @@ Recoverable errors use the prelude enum `Result`.
 5. r[types.result.bare-variant] A bare `Ok(value)` or `Err(error)` expression resolves like any other identifier. It is an error unless a declaration in scope supplies that name. Error: `unknown-name`.
 6. r[types.result.patterns] Results are matched with the patterns `.Ok(pattern)`, `.Err(pattern)`, and their `Result.`-qualified forms.
 
-```text
+```text mixed lang/types/result-types/bare-ok-is-unknown-name.hd
 fn parse() -> Result[i32, string]:
     Ok(1)  # error: unknown-name
 ```
@@ -808,7 +808,7 @@ See also: [Enum Declarations](08-data-and-enums.md#enum-declarations),
 3. r[types.result.no-ok-pass] `.Ok(pass)` is not the source spelling for this case.
 4. r[types.result.unit-pattern] A match names that success with the [unit pattern](06-control-flow.md#unit-pattern), as in `.Ok(()) => ...`, so construction and matching read alike.
 
-```text
+```text mixed lang/types/result-types/result-ok-without-unit.hd|lang/types/result-types/result-ok-unit.hd
 fn save(ready: bool) -> Result[void, string]:
     if ready:
         return .Ok(())
@@ -825,7 +825,7 @@ fn save(ready: bool) -> Result[void, string]:
 6. r[types.result.propagate.permission] The success value retains its declared generic type `T`, including `*mut U` when `T = *mut U`.
 7. r[types.result.no-effects] The core language does not use effect syntax for recoverable errors.
 
-```hd
+```hd complete
 fn get(items: List[i32]) -> Result[i32, string]:
     if items.len() == 0: .Err("empty")
     else: .Ok(items[0])
@@ -842,7 +842,7 @@ and its diagnostic, and [Conversion Trait](09-traits.md#conversion-trait).
 No numeric value changes type implicitly. Every change of width is a
 written [cast](#numeric-casts), and a literal takes the type it needs:
 
-```text
+```text mixed lang/types/numeric-conversions/no-widening-assignment.hd|lang/types/numeric-conversions/numeric-literal-adopts-width.hd
 fn total(small: i16, large: i64) -> i64:
     let wide: i64 = small  # error: type-mismatch
     i64(small) + large + 1
@@ -850,7 +850,7 @@ fn total(small: i16, large: i64) -> i64:
 
 The numeric types form three families, each ordered from narrower to wider:
 
-```text
+```text type-fragment
 i8, i16, i32, i64
 u8, u16, u32, usize, u64
 f32, f64
@@ -882,7 +882,7 @@ f32, f64
 6. r[types.num.binary.no-mix] Signed and unsigned integers do not mix implicitly, and integers do not mix implicitly with floating-point values. A signed and an unsigned operand are an error. Error: `mixed-signedness`.
 7. r[types.num.binary.cast] The user must cast one operand explicitly in those cases.
 
-```text
+```text mixed lang/types/numeric-conversions/no-widening-operator.hd|lang/types/numeric-conversions/no-widening-float.hd|lang/types/numeric-conversions/numeric-literal-adopts-width.hd|lang/types/numeric-conversions/numeric-literal-left-operand.hd
 fn add(small: i16, large: i64, ratio: f32, scale: f64) -> f64:
     let count: i64 = small + large  # error: type-mismatch
     let mixed: f64 = ratio * scale  # error: type-mismatch
@@ -895,7 +895,7 @@ fn add(small: i16, large: i64, ratio: f32, scale: f64) -> f64:
 
 Explicit numeric conversion uses constructor-style casts:
 
-```text
+```text complete lang/types/numeric-conversions/newtypes-and-widening.hd
 let wide: i64 = 9000
 narrow := i16(wide)
 ```
@@ -908,7 +908,7 @@ narrow := i16(wide)
 6. r[types.cast.literal-range] A cast's argument may be an unsuffixed integer literal, alone or under unary `-` or `+`. Then the literal is checked with the target type as its expected type, by [Integer Literals](#integer-literals). An out-of-range literal is an error, as Go reports a constant overflow. A primitively suffixed literal is already typed and follows the ordinary value cast rules. Error: `integer-literal-range`.
 7. r[types.cast.fallible] Libraries may provide separate fallible conversion functions returning `Result`.
 
-```text
+```text mixed lang/types/numeric-conversions/narrowing-cast-wraps.hd|lang/types/numeric-conversions/cast-literal-out-of-range.hd|lang/types/numeric-conversions/a-cast-rejects-a-written-spread-argument.hd
 fn narrow(wide: i64) -> u8:
     u8(wide)          # wraps: 300 gives 44
 fn fixed() -> u8:
@@ -918,7 +918,7 @@ fn spread() -> i64:
     i64(values...)   # error: argument-count
 ```
 
-```text
+```text complete lang/types/numeric-conversions/numeric-parameter-casts-use-concrete-types.hd
 use std.num.Integer
 
 fn cast[S < Integer, T < Integer](value: S) -> T:
@@ -928,7 +928,7 @@ fn one[T < Integer]() -> T:
     T(1)
 ```
 
-```text
+```text mixed lang/types/numeric-conversions/integer-parameter-literal-fits-every-signed-width.hd|lang/types/numeric-conversions/integer-parameter-literal-fits-unsigned-types.hd
 use std.num.Integer
 
 fn too_large[T < Integer]() -> T:
@@ -976,7 +976,7 @@ A program is built under one of three **build profiles**: debug, release, or tes
 11. r[types.arith.min-division] For every signed width, `MIN / -1` panics with `integer-overflow` in every build.
 12. r[types.arith.min-remainder] For every signed width, `MIN % -1` produces zero.
 
-```text
+```text mixed lang/types/numeric-conversions/integer-add-overflow.hd|lang/types/numeric-conversions/signed-min-division-overflow.hd
 let result: i32 = 2147483647 + 1  # panics in a debug or test build, gives -2147483648 in a release build
 
 fn overflow() -> i32:
@@ -1003,7 +1003,7 @@ See also: [Runtime Panics](06-control-flow.md#runtime-panics).
 8. r[types.display.nan-canonical] Before hashing, boundary serialization, or `Display`, every NaN is replaced with the one canonical quiet-NaN value for its width.
 9. r[types.display.nan-compare] NaN comparison continues to follow IEEE 754.
 
-```hd
+```hd complete
 fn demo() -> string:
     "${1.5}"   # "1.5": shortest round-trip digits
 ```
@@ -1023,7 +1023,7 @@ r[types.assign] An expression of type `S` is assignable to a location of type `T
 8. r[types.assign.never] `S` is `never`, as [`types.never.assignable`](#r-types.never.assignable) states.
 9. r[types.assign.trait-value.ref] `T` is a trait value reference, such as `&dyn Trait` or `*mut dyn Trait`, and `S` converts to it by [Trait Value References](09-traits.md#trait-value-references).
 
-```text
+```text complete lang/types/assignability-and-coercion/mut-trait-value-from-mut.hd
 trait Counter:
     fn bump(&mut self) -> void
 
@@ -1053,7 +1053,7 @@ See also: [Inspectable Types](09-traits.md#inspectable-types).
 2. r[types.assign.binding-type] Assignment never changes the declared or inferred type of a binding.
 3. r[types.assign.let-declared] In particular, later assignment to a `let` binding must remain assignable to the type established at its declaration. A literal initializer's width is the type its class settles to, by [`types.literal.local.statement`](#r-types.literal.local.statement).
 
-```hd
+```hd complete
 fn demo() -> i32:
     let x = +1
     x = +2   # still i32: assignment never changes the binding's type
@@ -1069,7 +1069,7 @@ not, and never gains that permission.
 2. r[types.mut.no-upgrade.v2] A `*T` or `&T` must never be upgraded to `*mut T` or `&mut T`. An upgrade is an error. Error: `mutable-upgrade`.
 3. r[types.mut.no-upgrade.inference] The error includes an upgrade that generic inference would produce. Given `keep[T](value: T) -> T`, binding `keep(user)` with `user: *User` to a `*mut User` declaration is rejected rather than inferring `T` as `*mut User`.
 
-```text
+```text mixed lang/references/conversions/reference-shared-to-mut-argument.hd|lang/types/assignability-and-coercion/inferred-mutable-from-mutable.hd
 struct User:
     name: string
 
@@ -1088,7 +1088,7 @@ See also: [Conversions](13-values-and-references.md#conversions).
 A **value type** has values without identity: binding a value copies or
 moves it, and nothing shares it. A struct type is a value type.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -1106,7 +1106,7 @@ fn moved(p: Point) -> Point:
 5. r[types.value.field-type] A field read through a struct value has the field's declared type, whatever holds the struct.
 6. r[types.value.anyval] A struct type implements `AnyVal`, so `is` with a struct operand is an error. Error: `identity-requires-references`.
 
-```text
+```text mixed lang/types/value-types/struct-identity.hd
 struct Point:
     x: i32
     y: i32
@@ -1140,7 +1140,7 @@ by what holds the struct:
 | r[types.value.write.other-holder] Other value | a call result, an element of a list or a value of a map that is no writable place, an unwrapped value, or a pattern binding | `not-writable` |
 | r[types.value.write.shared-ref] Read-only reference | a value reached through a `&T` reference | `not-writable` |
 
-```text
+```text mixed lang/types/value-types/struct-field-write-parameter.hd|lang/types/value-types/struct-field-write-short-binding.hd|lang/types/value-types/struct-field-write-plain-let.hd
 struct Point:
     x: i32
     y: i32
@@ -1166,7 +1166,7 @@ Every other write to a place that is not writable has one code:
 
 6. r[types.path.store.not-writable.v2] A write to a place that is not writable is an error. A write is an assignment or compound assignment, an element store, or a call of a `&mut self` method on the place. A field write takes the code that the table above gives. Error: `not-writable`.
 
-```text
+```text mixed lang/types/value-types/readonly-edge-mut-self-call.hd|lang/references/writing-through-a-reference/readonly-mutation.hd
 struct Child:
     name: string
 
@@ -1199,13 +1199,13 @@ value may change in place.
 1. r[types.view.non-reassignable] A binding is **non-reassignable** when its name cannot be rebound, as a `:=` binding and a parameter that is not `mut` cannot.
 2. r[types.bind.let-rebind] A `let` binding without `mut` may still be reassigned as a whole; only a change in place through it is rejected.
 
-```text
+```text fragment lang/types/value-types/let-readonly-rebind.hd
 fn rename(other: User) -> void:
     let user = User { name: "Ada" }  # User
     user = other                     # valid: reassignment
 ```
 
-```text
+```text mixed lang/types/value-types/let-readonly-fresh-literal.hd
 struct User:
     name: string
 
@@ -1220,7 +1220,7 @@ fn invalid() -> void:
 6. r[types.bind.let-mut-primitive.hint] The diagnostic says that a plain `let` is already reassignable.
 7. r[types.bind.let-mut-tuple-valid] `let mut` on a name whose type is a tuple, as in `let mut pair = (1, 2)`, is valid.
 
-```text
+```text mixed cli/lint-binding-patterns/src/main.hd
 fn count_up() -> void:
     let mut count = 0      # warning: redundant-let-mut
     let mut n: i32 = 0     # warning: redundant-let-mut
@@ -1230,7 +1230,7 @@ fn count_up() -> void:
 8. r[types.bind.let-pattern-mut] A name written `mut` in a `let` pattern is a writable binding, as in a `match` arm; a name without `mut` is not. In `let (mut log, db) = pair`, `log` is writable and `db` is not.
 9. r[types.bind.let-pattern-mut.data-field] The same holds in a struct or variant pattern. In `let Profile { mut tags, name } = profile`, `tags` is a writable binding that takes the field.
 
-```text
+```text mixed lang/types/value-types/let-mut-pattern.hd|lang/types/value-types/let-mut-pattern-readonly-name.hd
 struct User:
     name: string
 
@@ -1243,7 +1243,7 @@ fn edit() -> void:
     second.name = "Kay"  # error: not-writable
 ```
 
-```text
+```text complete lang/types/value-types/let-pattern-mut.hd
 struct Profile:
     name: string
     tags: List[string]
@@ -1262,7 +1262,7 @@ fn tag(profile: Profile) -> string:
 
 10. r[types.bind.never] A binding without a type annotation whose initializer has type `never` is an error. Error: `uninhabited-binding`.
 
-```text
+```text mixed lang/types/value-types/uninhabited-binding.hd
 fn first_even(values: List[i32]) -> i32:
     found := panic("no even value")  # error: uninhabited-binding
     found
@@ -1277,7 +1277,7 @@ fn first_even(values: List[i32]) -> i32:
 Binding, passing, or returning one moves it. `.clone()` copies it,
 `*mut List[T]` shares it, and `&List[T]` lends it.
 
-```text
+```text complete lang/types/collection-values/collection-value-tagged.hd
 fn tagged(names: List[string]) -> (List[string], List[string]):
     let mut copy = names.clone()  # an independent copy
     copy.push("new")              # names is unchanged
@@ -1296,7 +1296,7 @@ fn tagged(names: List[string]) -> (List[string], List[string]):
 10. r[types.coll.nested] A change through a path, such as `m[k].push(x)`, `team.members.push(x)`, or `xs[i].name = n`, changes the inner value where it is stored. A `mut self` method called on such a path takes the inner value by value: a copy when its type is `Copy`, and otherwise a move out of the place, which is an error by [`types.coll.element-bounds`](#r-types.coll.element-bounds).
 11. r[types.coll.shared] A list or a map that several places share is written `*mut List[T]` or `*mut Map[K, V]`, or `*List[T]` or `*Map[K, V]` when the sharers only read it. `&mut List[T]` and `&List[T]` lend one to a call or a local without moving it. A change through a reference changes the place it refers to.
 
-```text
+```text mixed lang/types/collection-values/list-push-short-binding.hd|lang/types/collection-values/list-store-plain-let.hd|lang/types/collection-values/collection-identity.hd
 fn names() -> usize:
     found := ["ada"]
     found.push("grace")  # error: not-writable
@@ -1334,7 +1334,7 @@ A value of a map is a place, as an element of a list is.
 3. r[types.coll.map-value.missing] A field write or a changing method call through `m[k]`, when the map holds no equal key, is a checked runtime panic, as a read of `m[k]` is. Panic: `index-out-of-bounds`.
 4. r[types.coll.map-value.element-reference] `&m[k]` and `&mut m[k]` are element references, which are local reference values as [Element References](13-values-and-references.md#element-references) states.
 
-```text
+```text complete lang/types/collection-values/map-value-field-write.hd|lang/types/collection-values/map-value-reference.hd
 struct Stock:
     count: i32
 
@@ -1361,7 +1361,7 @@ This section defines generic parameters, bounds, arguments, and their compile-ti
 4. r[types.limit.generic-params] An implementation may limit how many generic parameters a declaration has in scope: those of its own list and those it takes from around it, such as an implementation's lifetime parameters in its methods. Lifetime parameters are counted apart from the others. The limit is implementation-defined: `hd` allows 1,024 lifetime parameters and 1,024 others, a trait's `Self` among them.
 5. r[types.limit.generic-params.error] A declaration over that limit is an error, reported on the first parameter past it. Error: `too-many-generic-parameters`.
 
-```hd
+```hd complete
 fn first[T](items: List[T]) -> T?:
     items.into_iter().next()
 ```
@@ -1376,7 +1376,7 @@ fn first[T](items: List[T]) -> T?:
 6. r[types.generic.const.no-runtime-value] Declaring a const parameter does not declare a runtime value with that name.
 7. r[types.generic.const.no-symbolic-arithmetic] Stage 1 has no symbolic const arithmetic, so a use such as `Buffer[T, N + 1]` is an error. Error: `nonconstant-generic-argument`.
 
-```hd
+```hd complete
 struct Buffer[T, N < const usize]:
     value: T
 
@@ -1393,7 +1393,7 @@ fn keep[T, N < const usize](value: Buffer[T, N]) -> Buffer[T, N]:
 A bound may name a later parameter of its list, and two bounds may name
 each other:
 
-```text
+```text complete lang/types/generics/bound-order/generic-mutual-bounds.hd
 trait Source[T]:
     fn take(self) -> T
 
@@ -1450,7 +1450,7 @@ See also: [Function And Closure Scopes](03-names-and-scopes.md#function-and-clos
 6. r[types.generic.placeholder.local] In a `let` annotation and in an expression's explicit type-argument list, `_` may stand for a type argument at any depth, as in `let names: List[_] = words.into_iter().collect()`. Each `_` is inferred from the initializer, the expected type and the bounds of the call. A type argument that the expected type leaves partly open takes the rest from a bound its trait satisfies in exactly one way. A parameter named only in bounds is inferred the same way ([`types.generic.infer.bound`](#r-types.generic.infer.bound)). One left unsolved is an error. Error: `cannot-infer-type`.
 7. r[types.generic.too-long] A type-argument list with more positional arguments than its declaration has generic parameters is an error, in an expression and in a written type alike. A primitive type, `never`, `void`, `Self` and a type parameter declare none, so any list after one is too long. Error: `argument-count`.
 
-```text
+```text mixed lang/types/generics/generic-arguments/written-type-too-many-arguments.hd|lang/types/generics/const-generic-parameters/const-generic-scalar-types-and-identity.hd|lang/types/generics/const-generic-arguments/const-generic-identity-mismatch.hd|lang/types/generics/const-generic-arguments/const-generic-runtime-dependent-argument.hd|lang/types/generics/const-generic-parameters/const-generic-symbolic-arithmetic.hd
 fn count(names: List[string, i32]) -> i32:  # error: argument-count
     0
 
@@ -1502,7 +1502,7 @@ For example, `Byte[127i8 + 1i8]`, `Byte[1i8 / 0i8]`, and
 `Byte[1i8 << 8i8]` report `const-evaluation-failed` for overflow, division
 by zero, and an invalid shift, respectively.
 
-```hd
+```hd complete
 struct Fixed[N < const usize]:
     value: i32
 
@@ -1512,7 +1512,7 @@ fn canonical(value: Fixed[WIDTH]) -> Fixed[4]:
     value
 ```
 
-```text
+```text mixed lang/types/generics/const-generic-arguments/a-trait-name-in-a-body-const-slot-is-a-kind-error.hd
 trait Marker
 
 struct Fixed[N < const usize]: pass
@@ -1540,7 +1540,7 @@ arguments' types may differ only in an outer `mut`:
 7. r[types.generic.infer.join.not-lct] This join is narrower than the [least common type](#least-common-type), and is not one of that section's constructs.
 8. r[types.generic.infer.no-bare-dyn] Call inference never solves a type parameter to a bare `dyn Tr` descriptor, so a `&dyn Tr` argument for a `&T` parameter, or a `*dyn Tr` argument for a `*T` parameter, is an error. A `T` parameter takes the trait value reference itself, as [`trait.dyn.bound.reference`](09-traits.md#r-trait.dyn.bound.reference) allows, and an explicit reference type argument, as in `pair::[&dyn Named](&named, &user)`, converts by the rule above. Error: `cannot-infer-type`.
 
-```text
+```text mixed lang/types/generics/inference-from-several-arguments/generic-inference-numeric-widening.hd|lang/types/generics/inference-from-several-arguments/generic-inference-trait-value.hd
 struct User:
     name: string
 
@@ -1559,7 +1559,7 @@ fn same(user: User, label: *dyn Display) -> bool:
     cmp(user, label)  # error: no-common-type
 ```
 
-```text
+```text complete lang/types/generics/inference-from-several-arguments/generic-inference-explicit-conversions.hd|lang/types/generics/inference-from-several-arguments/generic-inference-literal-any-position.hd
 struct User:
     name: string
 
@@ -1597,7 +1597,7 @@ fn same(user: User, label: *dyn Display) -> bool:
 A call solves a type parameter that only a bound names from the bounded
 argument's implementation of that bound's trait:
 
-```text
+```text complete lang/types/generics/inference-through-a-bound/bound-inference-user-trait.hd
 trait Source[T]:
     fn take(self) -> T
 
@@ -1633,7 +1633,7 @@ fn name(label: Label) -> string:
 15. r[types.generic.infer.bound.placeholder] An explicit list may mix written arguments with `_` slots, as in `read::[string, _](both)`; each `_` slot is inferred by the steps above.
 16. r[types.generic.infer.bound.call-site] This step is call-site inference only. A declaration's generic parameters and signature are never inferred, as [`types.infer.explicit`](#r-types.infer.explicit) requires.
 
-```text
+```text error-fragment lang/types/generics/inference-through-a-bound/bound-inference-several-impls.hd|lang/types/generics/inference-through-a-bound/bound-inference-no-impl.hd
 struct Both:
     count: i32
 
@@ -1658,7 +1658,7 @@ fn none(plain: Plain) -> void:
 A written argument or an expected type picks one of `Both`'s
 instantiations, and a chain of bounds is solved outermost first:
 
-```text
+```text fragment lang/types/generics/inference-through-a-bound/bound-inference-explicit.hd|lang/types/generics/inference-through-a-bound/bound-inference-chain.hd
 fn label(both: Both) -> string:
     text := read::[string, _](both)  # U is string; S is Both
     text
@@ -1681,7 +1681,7 @@ fn first_name(teams: List[List[string]]) -> string?:
 A default fills a parameter named only in bounds that several
 instantiations leave open. The bound of `S` names the later `U`, so only `U` needs a default:
 
-```text
+```text fragment lang/types/generics/inference-through-a-bound/bound-inference-default.hd|lang/types/generics/bound-order/generic-forward-bound-explicit-first-slot.hd
 fn read_or_text[S < Source[U], U = string](source: S) -> U:
     source.take()
 
@@ -1696,7 +1696,7 @@ fn label_of_both(both: Both) -> string:
 
 Two bounds that name one parameter must agree on it:
 
-```text
+```text error-fragment lang/types/generics/inference-through-a-bound/bound-inference-two-bounds.hd|lang/types/generics/inference-through-a-bound/bound-inference-bounds-disagree.hd|lang/types/generics/inference-through-a-bound/bound-inference-mixed-several-impls.hd
 struct Note:
     text: string
 
@@ -1735,7 +1735,7 @@ See also: [Explicit Type Arguments](07-functions.md#explicit-type-arguments),
 An argument solves a type parameter that its parameter type names beside a
 projection of that parameter, and the projection is then checked:
 
-```text
+```text complete lang/types/generics/inference-through-a-projection/an-argument-infers-a-parameter-named-beside-its-projection.hd
 trait Feed:
     type Item
     fn next(self) -> Self::Item
@@ -1762,7 +1762,7 @@ fn three(p: Pair[Nums, i32]) -> i32:
 1. r[types.generic.infer.projection] A projection of a type parameter in a parameter type, such as `G::Item`, waits until the call solves that parameter, from this argument or another.
 2. r[types.generic.infer.projection.check] The argument's type at the projection must then equal the projection's normal form. A different type is an error. Error: `type-mismatch`.
 
-```text
+```text error-fragment lang/types/generics/inference-through-a-projection/an-argument-differs-from-its-parameter-projection.hd
 fn same(p: Pair[Nums, string]) -> i32:
     first(p)  # error: type-mismatch
 ```
@@ -1775,7 +1775,7 @@ A generic parameter may declare a **type-argument default**, written with
 `=` after its bound. It fills the parameter when a use site leaves it
 unsolved or a written type omits it:
 
-```text
+```text complete lang/types/generics/type-argument-defaults/type-default-calls.hd
 struct AppError:
     message: string
 
@@ -1817,7 +1817,7 @@ How a use site treats a defaulted parameter:
 13. r[types.generic.default.bare] A name written in a type without a list, or with bindings only, omits every positional slot. So `impl Same for Money` is valid for `trait Same[Other = Self]`.
 14. r[types.generic.default.written-missing] A written type that omits a slot without a default is an error. Error: `partial-generic-arguments`.
 
-```text
+```text mixed lang/types/generics/type-argument-defaults/type-default-later-parameter.hd|lang/types/generics/type-argument-defaults/type-default-order.hd|lang/types/generics/type-argument-defaults/partial-generic-arguments.hd
 fn swap[A = B, B = i32](value: B) -> A:  # error: binding-not-yet-visible
     panic("unreachable")
 
@@ -1864,12 +1864,12 @@ See also: [Type-Argument Default Syntax](02-grammar.md#type-argument-default-syn
 19. r[types.generic.const.runtime] A const generic argument contributes to compile-time identity and specialization keys but does not add a runtime parameter by itself.
 20. r[types.generic.const.interfaces] Package interfaces preserve const parameter declarations, evaluated const arguments, and generic bodies needed by downstream compilation.
 
-```hd
+```hd complete
 fn first[T](items: List[T]) -> T?:
     items.into_iter().next()   # shared or specialized: unobservable either way
 ```
 
-```text
+```text mixed lang/types/generics/generic-representation/polymorphic-recursion-tuple.hd
 fn nest[T](value: T, depth: i32) -> i32:
     if depth == 0: return depth
     nest((value, value), depth - 1)  # error: instantiation-too-deep
@@ -1898,7 +1898,7 @@ describes the reference strategy.
 1. r[types.generic.identity] Identity comparison `is` on a type parameter is permitted only with the sealed `T < AnyRef` bound. Without it, the comparison is an error. Error: `identity-requires-references`.
 2. r[types.generic.identity.primitive] An unconstrained type parameter may be a value type after substitution, such as a primitive or an enum, and therefore cannot be used with `is`.
 
-```hd
+```hd complete
 fn same[T < AnyRef](a: T, b: T) -> bool:
     a is b
 ```
@@ -1907,7 +1907,7 @@ fn same[T < AnyRef](a: T, b: T) -> bool:
 
 A **lifetime parameter** `'name` is a generic parameter that names a lifetime of local references, not a type:
 
-```text
+```text error-fragment lang/types/generics/lifetime-parameters/lifetime-after-type-parameters.hd|lang/types/generics/lifetime-parameters/lifetime-before-type-parameter.hd|lang/types/generics/lifetime-parameters/lifetime-unknown.hd|lang/types/generics/lifetime-parameters/static-lifetime-declared.hd
 struct User:
     name: string
 
@@ -1952,7 +1952,7 @@ See also: [Lifetime Variables](13-values-and-references.md#lifetime-variables),
 Generic type declarations mark covariance with `+T`, contravariance with `-T`,
 and invariance by leaving `T` unmarked:
 
-```text
+```text complete lang/types/variance/variance-contravariant-target-parameter.hd
 struct Box[+T]:
     value: T
 
@@ -1969,7 +1969,7 @@ struct Cell[T]:
 4. r[types.variance.trait-impl] A separate trait implementation does not alter the nominal type declaration's variance; its own instantiated signatures must still type-check.
 5. r[types.variance.trait-params] A trait's generic parameters are invariant. A variance marker on one is an error. Error: `invalid-variance`.
 
-```text
+```text mixed lang/types/variance/covariant-private-method-parameter.hd
 struct Box[+T]:
     value: T
 
@@ -1987,7 +1987,7 @@ A `mut self`, `&self`, or `&mut self` method is on that surface too:
 
 1. r[types.variance.surface.mut-self] An inherent method with a `mut self`, `&self`, or `&mut self` receiver counts toward declared variance, as a method with a `self` receiver does.
 
-```text
+```text mixed lang/types/variance/covariant-mut-self-method-parameter.hd
 struct Box[+T]:
     value: T
 
@@ -2000,7 +2000,7 @@ An associated function with no receiver is not on that surface:
 
 1. r[types.variance.surface.no-receiver] An inherent associated function with no `self` receiver does not count toward declared variance. Only instance methods do, whatever their receiver.
 
-```text
+```text complete lang/types/variance/variance-receiverless-function.hd
 struct Box[+T]:
     value: T
 
@@ -2027,7 +2027,7 @@ r[types.polarity] Polarity is computed as follows:
 2. r[types.variance.contravariant-check] A declared `-T` is rejected if any occurrence is positive or invariant. Error: `invalid-variance`.
 3. r[types.variance.unmarked] An unmarked invariant parameter may occur in any position.
 
-```hd
+```hd complete
 struct Box[+T]:
     value: T
 ```
@@ -2040,7 +2040,7 @@ An inherent implementation whose target is not the bare declared
 parameters checks its methods by the variance each `impl` parameter has
 in the target:
 
-```text
+```text complete lang/types/variance/variance-contravariant-target-parameter.hd
 struct Box[+T]:
     value: T
 
@@ -2058,7 +2058,7 @@ impl[U] Box[Consumer[U]]:
 4. r[types.variance.target.check] Each method signature of that implementation is checked as if `U` were declared with its derived variance: covariant `U` by `types.variance.covariant-check`, contravariant `U` by `types.variance.contravariant-check`. Error: `invalid-variance`.
 5. r[types.variance.target.invariant] An invariant `U`, as in `impl[U] Box[U?]`, may occur in any position, as `types.variance.unmarked` allows.
 
-```text
+```text error-fragment lang/types/variance/variance-contravariant-target-result.hd
 impl[U] Box[Consumer[U]]:
     pub fn make(self, factory: fn() -> U) -> U:  # error: invalid-variance
         factory()
@@ -2091,7 +2091,7 @@ See also: [Polarity](#polarity), [`types.option.invariant`](#r-types.option.inva
 > by [row subsumption](11-requirements-and-suspension.md#row-subsumption),
 > which may adapt the value.
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -2113,7 +2113,7 @@ fn demo(boxed: *Box[*mut User]) -> *Box[*User]:
    - optional injection `U -> U?`.
 5. r[types.variance.no-insertion] Variance never inserts element wrappers, metadata rewrapping, boxing, copies, or per-access conversions. A variance conversion that would need one is an error. Error: `variance-representation-change`.
 
-```hd
+```hd complete
 fn demo(items: *mut List[i32]) -> *List[i32]:
     items   # weakening *mut U to *U keeps the representation
 ```
@@ -2129,7 +2129,7 @@ This section defines trait conformance, dynamic trait values, written
 2. r[types.trait.no-shape] Matching method shape alone does not make a type implement a trait.
 3. r[types.trait.static] A generic bound such as `T < Display` uses static dispatch and preserves the concrete type.
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -2148,7 +2148,7 @@ fn demo(user: User) -> *dyn Any:
 7. r[types.trait.value.not-target] A dynamic trait value type is still not an implementation target.
 8. r[types.trait.value.ref-written] A trait value reference, `&dyn Trait` or `&mut dyn Trait`, is a trait value that is a reference. A converted `&S` or `&mut S` is shared, and a value that is no reference does not convert, as [Trait Value References](09-traits.md#trait-value-references) states.
 
-```hd
+```hd complete
 trait Greet:
     fn greet(&self) -> string
 
@@ -2156,7 +2156,7 @@ fn demo(g: &dyn Greet) -> string:
     g.greet()
 ```
 
-```text
+```text mixed lang/types/trait-values-and-any/parameter-bare-trait.hd
 trait Greet:
     fn greet(&self) -> string
 
@@ -2177,7 +2177,7 @@ gives the rule.
 4. r[types.trait.dyn.method-type-param] A method with a method-level type or row parameter is unavailable on a `dyn` value, whatever the parameter's bounds. A generic bound on the caller reaches it.
 5. r[types.trait.dyn.trait-generic] Trait declaration generic parameters are permitted.
 
-```text
+```text mixed lang/traits/dynamic-trait-values/dyn-self-parameter-unavailable.hd
 trait Versioned:
     fn version(&self) -> i32
     fn newer_than(self, other: Self) -> bool
@@ -2200,7 +2200,7 @@ fn audit(record: &dyn Versioned) -> bool:
 3. r[types.trait.child.one-way] That conversion discards access to child-only methods and cannot be reversed by a conversion; only `Inspectable` values recover a concrete type.
 4. r[types.trait.child.repr] This direct widening may rewrap dispatch metadata and is therefore not representation-preserving for a variance conversion.
 
-```hd
+```hd complete
 trait Animal:
     fn name(&self) -> string
 
@@ -2234,7 +2234,7 @@ See also: [Runtime Type Identity](09-traits.md#runtime-type-identity).
 5. r[types.any.one-way] `Any` erasure is one-way.
 6. r[types.any.inspectable] A value erased to the sealed trait `std.meta.Inspectable` instead keeps a runtime record of its concrete type, which `downcast` compares exactly.
 
-```hd
+```hd complete
 fn demo(value: &dyn Any) -> string:
     "got one"   # Any erases the concrete type
 ```
@@ -2259,7 +2259,7 @@ See also: [Runtime Type Identity](09-traits.md#runtime-type-identity).
 8. r[types.sealed.bounds] `T < AnyVal` accepts only `AnyVal` types, and `T < AnyRef` accepts only `AnyRef` types. Error: `unsatisfied-trait-bound`.
 9. r[types.sealed.local-reference] A local reference `&T` or `&mut T` has identity too, so it implements `AnyRef`, and `T < AnyRef` accepts one as a type argument ([Generic Calls](13-values-and-references.md#generic-calls)).
 
-```text
+```text mixed lang/types/trait-values-and-any/user-anyref-implementation.hd|lang/types/trait-values-and-any/user-anyval-implementation.hd
 struct Handle: pass
 
 impl AnyRef for Handle  # error: sealed-trait-implementation
@@ -2280,7 +2280,7 @@ This section defines which types may be map keys, and how keys behave.
 8. r[types.map-key.no-map-hash] Consequently maps have no built-in hash and impose no order-independent map-hash obligation.
 9. r[types.map-key.reference] A reference type implements `Eq` and `Hash` when the type it refers to does, so `*T` may be a key, compared and hashed by value. A map keyed by place uses [`Id[T]`](../std/cmp.md#identity-keys).
 
-```text
+```text mixed lang/types/map-key-types/user-map-key-bound.hd
 struct UserId:
     value: string
 
@@ -2304,7 +2304,7 @@ fn setup() -> void:
 6. r[types.map.replace.in-place] Replacing the value for an existing key does not change the map's iteration order.
 7. r[types.map.semantics] Hash values remain outside map value semantics, and map equality remains independent of insertion order.
 
-```hd
+```hd complete
 fn demo() -> List[string]:
     m := {"b": +1, "a": +2}
     let mut keys: List[string] = []
@@ -2324,7 +2324,7 @@ fn demo() -> List[string]:
 3. r[types.map.no-repair] Such mutation does not trigger a compile-time error or an automatic repair.
 4. r[types.map.reference-key] A key that holds a `*mut` reference, at any depth, changes when the value the reference refers to is written through any path. Its entry then becomes a stale entry.
 
-```hd
+```hd complete
 use std.hash.Hash
 
 @derive(Eq, Hash)
@@ -2363,7 +2363,7 @@ r[types.lct.sites] Several constructs infer one type from several values when no
 10. r[types.lct.never.all] When every value has type `never`, the least common type is `never`.
 11. r[types.lct.never.infer] A type parameter that only values of type `never` meet is inferred as `never`, as for `id(panic("x"))` with `fn id[T](x: T) -> T`.
 
-```text
+```text mixed lang/types/least-common-type/lct-drops-never.hd|lang/types/least-common-type/lct-optional-injection.hd|lang/types/least-common-type/lct-optional-two-layers.hd
 fn first(values: List[i32]) -> i32?:
     let ok = values.len() > 0
     value := if ok: values[0] else: return .None
@@ -2396,7 +2396,7 @@ arguments uses a narrower join, permission weakening only
 6. r[types.lct.contextual.error] `[1, .None]` or `if c: 1 else: .None` without an expected type is an error. Error: `missing-contextual-enum-type`.
 7. r[types.lct.contextual.expected] `let values: List[i32?] = [1, .None]` supplies the type.
 
-```text
+```text mixed lang/types/least-common-type/none-beside-values-needs-expected-type.hd|lang/types/least-common-type/none-branch-needs-expected-type.hd
 fn pick(flag: bool) -> void:
     values := [1, .None]             # error: missing-contextual-enum-type
     value := if flag: 1 else: .None  # error: missing-contextual-enum-type
@@ -2410,7 +2410,7 @@ fn pick(flag: bool) -> void:
 1. r[types.lct.fail] If no unique least type exists, inference fails and the user must add an expected type.
 2. r[types.lct.no-common] When the values have no common type, the failure is an error. Error: `no-common-type`.
 
-```text
+```text mixed lang/types/least-common-type/least-common-type-supertrait-widening.hd
 trait Shown:
     fn show(&self) -> string
 
@@ -2443,7 +2443,7 @@ r[types.infer.explicit] The following declarations require explicit types:
 
 r[types.infer.body-result-private] Any other named function, inherent method, or local `fn` may infer its result from its body, as [Parameter And Result Types](07-functions.md#parameter-and-result-types) states.
 
-```hd
+```hd complete
 fn demo() -> i32:
     x := +1   # inferred: no annotation needed for a local
     x
@@ -2457,7 +2457,7 @@ r[types.infer.named-fn] For a named function, inference covers only its result t
 2. r[types.infer.ambiguous] If inference has multiple valid solutions, compilation fails and the diagnostic must identify an annotation site that disambiguates the program.
 3. r[types.infer.ambiguous.code] That error is distinct from `cannot-infer-type`, which a rule names when no solution exists. Error: `ambiguous-type`.
 
-```text
+```text mixed lang/types/type-inference-boundaries/ambiguous-requirement-key-solution.hd|lang/types/type-inference-boundaries/ambiguous-requirement-key-annotated.hd
 trait Repo[T]:
     fn number(&self) -> i32
 
@@ -2619,7 +2619,7 @@ injection do not, which is why [Variance](#variance) excludes them.
 5. r[types.union.no-member-injection] A union member is not assignable to its union without an explicit positional constructor. Error: `type-mismatch`.
 6. r[types.union.diagnostic] A diagnostic renders a union with ` | ` and the parentheses needed to preserve nested identity.
 
-```text
+```text complete lang/types/union-type-identity/union-type-identity-and-aliases.hd
 type Choice = i32 | string
 type SameChoice = i32 | string
 
@@ -2643,7 +2643,7 @@ fn relay(value: SameChoice) -> Choice:
 9. r[types.union.representation.nested] A nested union member keeps its own discriminant and payload, so nested and flat unions remain different at runtime.
 10. r[types.union.ownership] Copying, moving, borrowing, and dropping a union acts on its active payload exactly as for an enum variant payload.
 
-```text
+```text mixed lang/types/union-construction-and-matching/union-construction-and-match.hd|lang/types/union-construction-and-matching/union-constructor-without-result-context.hd
 type Choice = i32 | string
 
 fn choose(value: i32) -> Choice:
@@ -2709,7 +2709,7 @@ its concrete result type in the defining body.
 8. r[types.opaque.codegen] An opaque result does not introduce a trait value or dynamic trait dispatch.
 9. r[types.opaque.recursive] A hidden result type that recursively contains itself is an error. Error: `recursive-value-type`.
 
-```hd
+```hd complete
 fn answer() -> impl Display:
     +42
 
@@ -2717,7 +2717,7 @@ pub fn main() -> void $ Console:
     println("${answer()}")
 ```
 
-```text
+```text mixed lang/types/opaque-result-types/impl-trait-recursive.hd
 fn recursive() -> impl Display:  # error: recursive-value-type
     recursive()
 ```
@@ -2730,7 +2730,7 @@ fn recursive() -> impl Display:  # error: recursive-value-type
 
 An opaque result may hide a local reference that it borrows from its function's parameters, so a caller treats it as a [dependent result](13-values-and-references.md#dependent-results), whatever its hidden type is.
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -2753,7 +2753,7 @@ pub fn main() -> void $ Console:
 6. r[types.opaque.borrows.call] At a call, an opaque value that borrows depends on the arguments in its lifetime's positions, by [`ref.lifetime.call`](13-values-and-references.md#r-ref.lifetime.call). Every rule of [Local References](13-values-and-references.md#local-references) applies to it.
 7. r[types.opaque.static] An opaque type never meets `'static`, since a caller does not see its hidden type ([Generic Locality](13-values-and-references.md#generic-locality)).
 
-```text
+```text mixed lang/types/opaque-result-types/impl-trait-borrows-nothing.hd|lang/types/opaque-result-types/impl-trait-borrow-outlives-local.hd|lang/types/opaque-result-types/impl-trait-borrow-box.hd
 struct User:
     name: string
 
@@ -2785,7 +2785,7 @@ See also: [Opaque Results](07-functions.md#opaque-results).
 one `bool` per lane. Their operations are the stdlib chapter
 [`std.simd`](../std/simd.md).
 
-```text
+```text complete lang/types/simd-types/simd-types-every-lane-count-names-a-vector.hd
 use std.simd.{Mask, Simd}
 
 type Bytes16 = Simd[u8, 16]
@@ -2806,7 +2806,7 @@ A vector's **lane count** `N` is a `usize` const argument.
 2. r[types.simd.lane-count.type] A written vector type whose lane count is a closed const expression outside those is an error, reported on the count. Error: `simd-lane-count`.
 3. r[types.simd.lane-count.instance] A lane count may be a const parameter. When building the program lays out a vector type whose instantiated count is outside those, it is an error. Error: `simd-lane-count`.
 
-```text
+```text mixed lang/types/simd-types/simd-types-a-lane-count-of-24-is-rejected.hd|lang/types/simd-types/simd-types-a-zero-lane-count-is-rejected.hd
 use std.simd.{Mask, Simd}
 
 type Bytes16 = Simd[u8, 16]

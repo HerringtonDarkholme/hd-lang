@@ -20,7 +20,7 @@ For HTTP, [`std.http`](http.md) needs no socket.
 
 Every failure of a lookup or a socket is one error enum:
 
-```text
+```text type-fragment
 pub enum NetError:
     NotGranted(address: string)
     InvalidAddress(address: string)
@@ -54,7 +54,7 @@ pub enum NetError:
 `Net` resolves names and opens sockets. Each socket is a handle, which the
 call returns behind a trait value reference:
 
-```text
+```text type-fragment
 pub trait Net:
     fn lookup!(&mut self, host: string) -> Result[List[string], NetError]
     fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]
@@ -97,7 +97,7 @@ For example, `lookup!("example.test")` starts a lookup without an explicit
 A stream, a listener, and a UDP socket are closable handles, which a
 `using!` binding disposes:
 
-```text
+```text type-fragment
 use std.ops.AsyncDisposable
 use std.time.Duration
 
@@ -155,7 +155,7 @@ pub trait UdpSocket < AsyncDisposable:
 A timeout bounds each wait for the peer. `set_timeout` sets it on a
 handle, and `apply!(timeout(...))` bounds a connect:
 
-```text
+```text complete std/net/timeouts/net-timeouts.hd
 use std.net.{Net, NetError}
 use std.task.{apply, timeout}
 use std.time.{Clock, s}
@@ -192,7 +192,7 @@ fn banner!(host: string, port: u16) -> Result[string, NetError] $ Net + Clock:
 
 A `TcpStream` has two options, set on the handle once it exists:
 
-```text
+```text complete std/net/socket-options/net-socket-options.hd
 use std.net.{Net, NetError}
 use std.time.s
 
@@ -227,7 +227,7 @@ fn open_chat!(host: string, port: u16) -> Result[void, NetError] $ Net:
 A listener or a UDP socket reports the address it is bound to, such as
 the port the system picked for port 0:
 
-```text
+```text complete std/net/local-address/net-local-address.hd
 use std.net.{Net, NetError}
 
 fn start_server!() -> Result[u16, NetError] $ Net:
@@ -252,7 +252,7 @@ A unit test binds the deterministic provider [`ScriptedNet`](#scripted-net)
 with `$.with`. A test that needs other behavior declares its own provider,
 as `NoNetwork` does:
 
-```text
+```text complete std/net/net-providers/net-own-provider.hd
 use std.net.{Net, NetError, TcpListener, TcpStream, UdpSocket}
 struct NoNetwork: pass
 
@@ -288,7 +288,7 @@ tests:
 socket handle, adds it to the provider, and keeps it to check what the
 code under test did:
 
-```text
+```text complete std/net/scripted-net/net-scripted-stream.hd
 use std.net.{Net, NetError, ScriptedNet, ScriptedStream}
 
 fn text_of(bytes: List[u8]) -> string:
@@ -373,7 +373,7 @@ tests:
 A server accepts a scripted peer, and a client retries a refused
 connection and pings over UDP:
 
-```text
+```text complete std/net/scripted-net/net-scripted-servers.hd
 use std.net.{Datagram, Net, NetError, ScriptedListener, ScriptedNet, ScriptedStream, ScriptedUdp}
 
 fn serve_one!() -> Result[usize, NetError] $ Net:

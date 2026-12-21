@@ -301,7 +301,7 @@ tests:
                 cite("spec/conformance/parse/pass.hd", "lex.one"),
                 cite("spec/conformance/cases.tsv", "lex.two", "typing/fail.hd\ttype\taccept"),
                 cite("spec/conformance/cli-cases.tsv", "lex.three", "build-ok\tlex.three"),
-                cite("spec/conformance/examples.tsv", "lex.four", "parse/pass.hd\tlex.four"),
+                cite("spec/conformance/notes.tsv", "lex.four", "parse/pass.hd\tlex.four"),
                 cite("spec/conformance/notes.md", "lex.five"),
             ],
             &.Some(passes),

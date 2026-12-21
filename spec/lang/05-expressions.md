@@ -7,7 +7,7 @@ This chapter defines expressions, which compute values.
 1. r[expr.static-type] Every expression has a static type.
 2. r[expr.evaluated] Every expression is evaluated according to the order defined here and in the relevant feature chapter.
 
-```hd
+```hd complete
 fn demo(x: i32) -> i32:
     x * 2 + 1
 ```
@@ -21,7 +21,7 @@ This section defines the default order in which subexpressions are evaluated.
 3. r[expr.order.conditional] `&&`, `||`, `if`, `match`, loops, optional or result propagation with `?`, and comprehension filters evaluate conditionally as described below.
 4. r[expr.order.reorder] A compiler may reorder only when it can prove that the program's observable behavior is unchanged.
 
-```hd
+```hd complete
 fn demo() -> string:
     let mut log: List[string] = []
     fn mark(s: string) -> string:
@@ -38,7 +38,7 @@ This section defines value expressions and place expressions.
 1. r[expr.category.value] A **value expression** produces a value.
 2. r[expr.category.place] A **place expression** identifies a storage location and may be read or, when it is writable, assigned.
 
-```hd
+```hd complete
 fn demo() -> void:
     let x = +1   # x is a place expression; x * 2 is a value expression
     _ := x * 2
@@ -59,7 +59,7 @@ calls through a callable value that accepts a store:
 8. r[expr.place.struct-field] A field of a struct value is a place when the struct is in a writable place, as [Writable Places](04-type-system.md#writable-places) defines.
 9. r[expr.place.deref] `*r` with a writable reference `r`, `*mut` or `&mut`, is a place, and so is a field read through one, such as `r.x`, as [Writing Through A Reference](13-values-and-references.md#writing-through-a-reference) defines.
 
-```hd
+```hd complete
 fn demo() -> void:
     let x = +1
     x = x + 1   # x is a place: a reassignable local
@@ -76,7 +76,7 @@ fn demo() -> void:
 7. r[expr.assign.order.call] An assignment through a call evaluates the callee, then the right-hand expression.
 8. r[expr.assign.abrupt] If any step completes abruptly, no store occurs.
 
-```text
+```text mixed lang/expressions/expression-categories/assignment-to-non-place.hd
 fn invalid() -> i32:
     let count = +0
     count + 1 = 2  # error: invalid-assignment-target
@@ -88,7 +88,7 @@ fn invalid() -> i32:
 A **tuple assignment** `(p, q) = e` stores the elements of a tuple in
 several places in one statement:
 
-```hd
+```hd complete lang/expressions/expression-categories/tuple-assignment-places.hd
 fn swap(xs: &mut List[string], i: usize, j: usize) -> void:
     (xs[i], xs[j]) = (xs[j], xs[i])
 
@@ -108,7 +108,7 @@ fn halves(total: i32) -> (i32, i32):
 7. r[expr.assign.tuple.skip] `_` stores nothing: its element is evaluated with the right side and dropped.
 8. r[expr.assign.tuple.no-compound] A compound assignment takes no tuple on its left side. Error: `invalid-assignment-target`.
 
-```text
+```text mixed lang/expressions/expression-categories/tuple-assignment-not-place.hd|lang/expressions/expression-categories/tuple-assignment-element-mismatch.hd|lang/expressions/expression-categories/tuple-assignment-arity.hd|lang/expressions/expression-categories/tuple-assignment-compound.hd
 fn label() -> string: "x"
 
 fn invalid() -> void:
@@ -130,7 +130,7 @@ fn invalid() -> void:
 A **compound assignment** `place op= value` combines an operator with a
 store. For every type, `p op= e` means `p = p op e`:
 
-```text
+```text complete lang/expressions/expression-categories/compound-assignment.hd|lang/expressions/expression-categories/compound-assignment-alias.hd
 use std.ops.Add
 
 type Meters(i64)
@@ -170,7 +170,7 @@ fn record(tally: &mut Tally, hits: List[i64]) -> Meters:
 15. r[expr.assign.compound.ref-read] A right side of type `&T` or `&mut T` reads its `T` by [`expr.op.ref-read`](#r-expr.op.ref-read), so `total += x` with `x: &i32` adds the value `x` refers to.
 16. r[expr.assign.compound.ref-place] The place is not read through, so with `r: &mut i32`, `r += 1` applies `+` to the reference itself. That is an error; `*r += 1` changes the value. Error: `type-mismatch`.
 
-```text
+```text mixed lang/expressions/expression-categories/compound-assign-readonly.hd|lang/expressions/expression-categories/compound-assign-data-no-operator.hd|lang/expressions/expression-categories/compound-assign-not-place.hd|lang/expressions/expression-categories/reference-operand-mut-compound-place.hd
 struct Tally:
     count: i64
 
@@ -188,7 +188,7 @@ fn invalid(tally: &Tally, bonus: Score, count: &mut i64) -> void:
     r += 1            # error: type-mismatch
 ```
 
-```text
+```text mixed lang/expressions/postfix-expressions/indexing/compound-assign-map-missing-key.hd|lang/expressions/postfix-expressions/indexing/compound-assign-map-run.hd
 fn tally(counts: &mut Map[string, i32], word: string) -> void:
     counts[word] += 1  # panics with index-out-of-bounds when `word` is absent
 ```
@@ -226,7 +226,7 @@ This section defines identifier, qualified, and contextual variant names.
 11. r[expr.name.union.function] `Union._k` without an argument clause is a function value only when its expected function result fixes the union type.
 12. r[expr.name.union.no-result] If that result does not fix a union type, the constructor cannot be inferred. Error: `cannot-infer-type`.
 
-```text
+```text mixed lang/expressions/primary-expressions/contextual-variant-without-type.hd
 enum Status:
     Queued
 
@@ -235,7 +235,7 @@ fn invalid() -> void:
     pass
 ```
 
-```text
+```text error-fragment lang/expressions/primary-expressions/module-path-private-member.hd|lang/expressions/primary-expressions/module-path-missing-member.hd
 use pkg.words
 
 fn shout(word: string) -> string:
@@ -259,7 +259,7 @@ See also: [Enum Declarations](08-data-and-enums.md#enum-declarations),
 2. r[expr.literal.call] A suffixed literal or prefixed string is a call, as [Literal Suffixes](#literal-suffixes) specifies.
 4. r[expr.literal.pass] `pass` is the no-op expression. It has type `void` and performs no operation.
 
-```hd
+```hd complete
 use std.time.s
 
 fn demo() -> void:
@@ -272,7 +272,7 @@ An interpreted string may embed expressions, which are written through the
 `Display` trait ([Display Trait](09-traits.md#display-trait)). The canonical
 declaration is:
 
-```text
+```text fragment lang/traits/trait-implementations/display-trait/display-write-noncopy.hd
 use std.text.StringBuilder
 
 trait Display:
@@ -327,7 +327,7 @@ trait Display:
 > at its value's position, into text of its own when a later value runs
 > code. Only `write` sees which builder it writes to.
 
-```text
+```text mixed lang/expressions/primary-expressions/interpolation-without-display.hd
 struct Secret:
     value: i32
 
@@ -341,7 +341,7 @@ A format spec after a value, `${x:>8.2}`, sets how that value's text is
 padded and how a number is written. Its grammar is in
 [Format Specs](01-lexical-structure.md#format-specs).
 
-```hd
+```hd complete
 fn report(name: string, width: usize, mean_ms: f64, bytes: u64) -> string:
     "${name:<$width} ${mean_ms:>8.2} ms ${bytes:>14,} B"
 ```
@@ -371,7 +371,7 @@ fn report(name: string, width: usize, mean_ms: f64, bytes: u64) -> string:
 15. r[expr.interp.spec.plain] A value without a spec is written as if no spec existed in the language.
 16. r[expr.interp.spec.no-debug] A spec has no `?` form, and no function formats by a spec at run time. Debug text pads as `${debug(x):<20}`.
 
-```text
+```text mixed lang/expressions/format-specs/a-precision-on-an-integer-is-a-type-error.hd|lang/expressions/format-specs/a-radix-letter-on-a-float-is-a-type-error.hd|lang/expressions/format-specs/a-sign-on-a-string-is-a-type-error.hd|lang/expressions/format-specs/a-width-binding-must-be-usize.hd
 fn shown(n: i64, x: f64, s: string, w: i32) -> string:
     "${n:.2}"  # error: format-spec-type
     "${x:x}"  # error: format-spec-type
@@ -394,7 +394,7 @@ suffix, or
 then the suffix rules; [Prefixed Strings](#prefixed-strings) adds the
 template.
 
-```text
+```text complete lang/expressions/primary-expressions/literal-suffix-user.hd|lang/expressions/primary-expressions/literal-suffix-call.hd
 use std.ops.num_suffix
 
 struct Pixels:
@@ -411,7 +411,7 @@ fn indent() -> Pixels:
 `std.ops` declares the marker as a
 [typed fact type](14-annotations.md#member-typed-facts):
 
-```text
+```text type-fragment
 use std.meta.annotate
 use std.num.Num
 
@@ -458,7 +458,7 @@ Rules for suffixes:
 
 7. r[expr.suffix.user-call] A user-suffixed literal `Nx` calls its suffix function `x(N)` with the numeric literal as its only argument.
 
-```text
+```text mixed lang/expressions/primary-expressions/literal-suffix-unmarked.hd|lang/annotations/two-annotate-forms/literal-suffix-parameter-type.hd|lang/annotations/two-annotate-forms/literal-suffix-suspending.hd|lang/annotations/two-annotate-forms/literal-suffix-extra-parameter.hd|lang/expressions/primary-expressions/a-suffix-function-requirement-joins-the-callers-row.hd|lang/annotations/two-annotate-forms/literal-suffix-generic-unbounded.hd
 use std.ops.num_suffix
 
 pub struct Pixels:
@@ -508,7 +508,7 @@ pub fn layout() -> Pixels:
 A suffixed literal in shared enum data is a call there, as the position
 rules say:
 
-```text
+```text complete lang/expressions/primary-expressions/literal-suffix-compile-time.hd
 use std.ops.num_suffix
 
 struct Millis:
@@ -549,7 +549,7 @@ A [prefixed string](01-lexical-structure.md#prefixed-strings) is a call of
 its prefix function, a function marked `@str_prefix`, with a template of its
 text and values:
 
-```text
+```text complete lang/expressions/primary-expressions/string-prefix-user.hd
 use std.ops.{Template, str_prefix}
 
 struct Query:
@@ -566,7 +566,7 @@ fn by_id(id: i64) -> Query:
 
 `std.ops` declares the marker and the template:
 
-```text
+```text type-fragment
 use std.meta.annotate
 
 @annotate::[F](.Fn)
@@ -591,7 +591,7 @@ and its row parameter `Q` takes the empty row. The rules for prefixes:
 4. r[expr.prefix.raw-parts] Each piece is the text exactly as written, with every backslash kept, as [`lex.prefix.raw-text`](01-lexical-structure.md#r-lex.prefix.raw-text) says.
 5. r[expr.prefix.order] The interpolated expressions are evaluated from left to right before the call, as arguments are.
 
-```text
+```text mixed lang/expressions/primary-expressions/string-prefix-unmarked.hd|lang/annotations/two-annotate-forms/string-prefix-parameter-type.hd|lang/annotations/two-annotate-forms/string-prefix-suspending.hd|lang/annotations/two-annotate-forms/string-prefix-extra-parameter.hd|lang/expressions/primary-expressions/a-prefix-function-requirement-joins-the-callers-row.hd
 use std.ops.{Template, str_prefix}
 
 fn plain(t: Template[string]) -> string:
@@ -635,11 +635,11 @@ See also: [Prefixed Strings](04-type-system.md#prefixed-strings),
 
 Parentheses group an expression, and a comma constructs a tuple:
 
-```text
+```text fragment lang/traits/traits.hd
 value := (a + b) * c
 ```
 
-```text
+```text complete lang/expressions/comprehensions/collections.hd
 empty := ()
 single := (1,)
 point := (10, 20)
@@ -664,7 +664,7 @@ A tuple expression fills a [rest element](04-type-system.md#rest-elements)
 as a call fills a vararg: it collects separate elements, or it spreads a
 list:
 
-```text
+```text complete lang/expressions/primary-expressions/tuple-rest-literal.hd
 fn total(values: (usize, usize, List[i32]...)) -> usize:
     values._0 + values._1 + values._2.len()
 
@@ -678,7 +678,7 @@ fn run(xs: List[i32]) -> usize:
 3. r[expr.tuple.rest.spread.list] The spread operand must be a `List[T]`, which gives the rest element `List[T]...`. A tuple or any other operand is an error. Error: `type-mismatch`.
 4. r[expr.tuple.rest.value] The resulting tuple's rest element is a `List[T]` that holds the collected elements in order, or the spread operand's list.
 
-```text
+```text mixed lang/expressions/primary-expressions/tuple-rest-literal-short.hd|lang/expressions/primary-expressions/tuple-spread-tuple-operand.hd
 fn short() -> (i32, i32, List[i32]...):
     (1,)  # error: type-mismatch
 
@@ -695,11 +695,11 @@ fn joined(pair: (i32, i32)) -> (i32, i32, i32):
 
 A list literal produces a list, and a map literal produces a map:
 
-```text
+```text complete lang/expressions/comprehensions/collections.hd
 names := ["Ada", "Grace"]
 ```
 
-```text
+```text complete lang/expressions/comprehensions/collections.hd
 scores := {"Ada": 10, "Grace": 12}
 ```
 
@@ -718,7 +718,7 @@ scores := {"Ada": 10, "Grace": 12}
 11. r[expr.list.builder] A list literal whose expected type `C`, or `C?`, is not a `List` and implements `std.iter.FromListLiteral[T]` produces a `C`. It is `C`'s `literal_with_capacity(n)` for its `n` written elements, then in element order `literal_push` of each written element and `literal_extend` of each spread's operand, on that value. Each element is that call's argument, checked against `T`, and a spread's operand implements `Iterable[T]`.
 12. r[expr.list.builder.default] A list literal with no expected type, or with one inference has not decided, is the `FromListLiteral` implementation that [`@literal_default`](14-annotations.md#r-annot.literal-default.use) marks, std's `List[T]`.
 
-```hd
+```hd complete
 use std.iter.FromListLiteral
 
 struct Total:
@@ -735,7 +735,7 @@ fn demo(more: List[i32]) -> Total:
     [1, 2, more...]
 ```
 
-```text
+```text mixed lang/expressions/primary-expressions/list-spread-non-list.hd
 fn numbers(count: i32) -> List[i32]:
     [0, count...]  # error: type-mismatch
 ```
@@ -750,7 +750,7 @@ fn numbers(count: i32) -> List[i32]:
 6. r[expr.map.builder] A map literal whose expected type `C`, or `C?`, is not a `Map` and implements `std.iter.FromMapLiteral[K, V]` produces a `C`. It is `C`'s `literal_with_capacity(n)` for its `n` entries, then `literal_insert(key, value)` of each entry in order, on that value. Each key and value is that call's argument, checked against `K` and `V`.
 7. r[expr.map.builder.default] A map literal with no expected type, or with one inference has not decided, is the `FromMapLiteral` implementation that [`@literal_default`](14-annotations.md#r-annot.literal-default.use) marks, std's `Map[K, V]`.
 
-```hd
+```hd complete
 fn demo() -> Map[string, i32]:
     {"a": +1, "b": +2}
 ```
@@ -763,7 +763,7 @@ fn demo() -> Map[string, i32]:
 4. r[expr.collection.inferred] Without an expected type, a list's element type is the [least common type](04-type-system.md#least-common-type) of its elements. A map's key type and value type are the least common types of its keys and of its values.
 5. r[expr.collection.inferred.rows] Function values with different rows take the union of their rows first, as [Row Union In Literals](11-requirements-and-suspension.md#row-union-in-literals) states.
 
-```text
+```text mixed lang/expressions/primary-expressions/empty-list-without-context.hd|lang/expressions/primary-expressions/empty-map-without-context.hd
 fn main() -> void:
     values := []  # error: cannot-infer-type
     others := {}  # error: cannot-infer-type
@@ -776,7 +776,7 @@ fn main() -> void:
 
 A data expression builds a struct value. It names its struct type and provides every required field:
 
-```text
+```text fragment lang/data/construction-and-access/data-types.hd
 user := User {
     id: "user_123",
     email: "ada@example.com",
@@ -795,7 +795,7 @@ unknown fields, and [Data Embedding](08-data-and-enums.md#data-embedding).
 
 Copy-update syntax begins with one spread followed by explicit replacements:
 
-```text
+```text fragment lang/data/construction-and-access/data-types.hd
 renamed := User {
     ...user,
     display_name: "Ada",
@@ -815,7 +815,7 @@ See also: [Copy-Update Literals](08-data-and-enums.md#copy-update-literals).
 
 1. r[expr.postfix.binding] Postfix operations bind more tightly than every infix operator.
 
-```hd
+```hd complete
 fn demo(items: List[i32]) -> usize:
     items.len() + 1   # .len() binds tighter than +
 ```
@@ -832,7 +832,7 @@ fn demo(items: List[i32]) -> usize:
 6. r[expr.member.enum-variant] `Enum.Variant` is not member access: it names an enum variant.
 7. r[expr.member.variant-fn-value] A variant constructor with exactly one payload field is a function value.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -843,7 +843,7 @@ fn demo(p: Point) -> i32:
 
 Later context does not determine a field receiver:
 
-```text
+```text mixed lang/expressions/postfix-expressions/member-access/a-field-read-does-not-wait-for-a-later-receiver-type.hd
 struct Point:
     x: i32
 
@@ -871,7 +871,7 @@ See also: [Enum Declarations](08-data-and-enums.md#enum-declarations).
 9. r[expr.member.method-references] A method is used as a value through a `::` [method reference](07-functions.md#method-references), `Type::name` or `value::name`.
 10. r[expr.member.closure-adapt] Explicit closures can adapt method calls where a function value is needed.
 
-```text
+```text mixed lang/expressions/postfix-expressions/member-access/function-typed-field-method-call.hd
 struct Button:
     on_click: fn(i32) -> i32
 
@@ -887,7 +887,7 @@ See also: [Method References](07-functions.md#method-references).
 2. r[expr.index.expected] For a `List` or `string` receiver, the index is checked with `usize` as its expected type, so an integer literal index is a `usize`.
 3. r[expr.index.negative-element] A negated literal index, as in `items[-1]`, negates an unsigned value. It is an error. Error: `type-mismatch`.
 
-```hd
+```hd complete
 fn demo(items: List[i32]) -> i32:
     items[0] + items[1]
 ```
@@ -900,7 +900,7 @@ fn demo(items: List[i32]) -> i32:
 4. r[expr.index.list.read] Reading a list element yields its declared element type `T`, whether the list is reached directly or through a reference.
 5. r[expr.index.list.assign] Assigning `items[index] = value` requires a list in a writable place or reached through a `&mut` reference, and an in-range index.
 
-```text
+```text mixed lang/expressions/postfix-expressions/indexing/list-index-underflow.hd|lang/expressions/postfix-expressions/indexing/list-index-negative-literal.hd|lang/expressions/postfix-expressions/indexing/list-index-signed.hd
 fn previous(items: List[i32], i: usize) -> i32:
     items[i - 1]  # in a debug or test build, panics with integer-overflow when i is 0
 
@@ -921,7 +921,7 @@ fn invalid(items: List[i32], i: i32) -> void:
 5. r[expr.index.map.assign] Assigning `entries[key] = value` requires a map in a writable place or reached through a `&mut` reference, and inserts or replaces the entry.
 6. r[expr.index.map.library] Removal and entry APIs are standard-library methods rather than special syntax.
 
-```text
+```text complete lang/expressions/postfix-expressions/indexing/map-index-reads-value.hd
 fn score(scores: Map[string, i32], name: string) -> i32:
     match scores.get(&name).copied():
         .Some(value) => value
@@ -942,7 +942,7 @@ See also: [Core List And Map Methods](../std/collections.md#core-list-and-map-me
 
 A string index reads one byte:
 
-```text
+```text mixed lang/expressions/postfix-expressions/indexing/string-index-assignment.hd|lang/expressions/postfix-expressions/indexing/string-index-signed.hd
 fn first(text: string) -> u8:
     text[0]
 
@@ -966,7 +966,7 @@ See also: [Strings](04-type-system.md#strings).
 Substring and sublist selection use methods that return new values.
 An index names an element place instead.
 
-```text
+```text complete lang/modules/prelude/string-slice-method-types.hd
 fn parts(text: string) -> (string, string, string):
     (text.slice(0, 3), text.slice(2, text.len()), text.slice(1, 3))
 ```
@@ -975,7 +975,7 @@ fn parts(text: string) -> (string, string, string):
 2. r[expr.index.range.no-store] A range index of a list or string is not an assignment target. Error: `invalid-assignment-target`.
 3. r[expr.index.slice.no-map] `Map` has no slicing: an index on a map is a key of type `K`, whatever its type.
 
-```text
+```text mixed lang/modules/prelude/string-slice-method-types.hd|lang/expressions/postfix-expressions/indexing/index-range-unavailable.hd|lang/expressions/postfix-expressions/indexing/slice-assignment.hd
 fn whole(text: string) -> string:
     text.slice(0, text.len())
 
@@ -984,14 +984,14 @@ fn invalid(items: &mut List[i32]) -> void:
     items[0..2] = [7, 8]      # error: invalid-assignment-target
 ```
 
-```text
+```text mixed lang/modules/prelude/string-slice-range-boundary.hd|lang/modules/prelude/string-slice-range-reversed.hd|lang/modules/prelude/string-slice-range-out-of-range.hd
 fn panics(text: string) -> void:
     a := "héllo".slice(0, 2)  # panics with index-out-of-bounds: offset 2 is inside é
     b := text.slice(3, 1)     # panics with index-out-of-bounds: start after end
     c := "a".slice(0, 9)     # panics with index-out-of-bounds: end after length
 ```
 
-```text
+```text mixed lang/modules/prelude/string-slice-negative-offset.hd|lang/modules/prelude/string-slice-signed-offset.hd
 fn invalid(text: string, start: i32) -> void:
     a := text.slice(-1, 1)     # error: type-mismatch
     b := text.slice(start, 1)  # error: type-mismatch
@@ -1013,7 +1013,7 @@ See also: [Range Expressions](#range-expressions).
 `Index` lends a shared element place. `IndexMut` lends a mutable one,
 and `IndexSet` stores a whole value, including insertion:
 
-```text
+```text complete lang/expressions/postfix-expressions/indexing/index-traits.hd|lang/expressions/postfix-expressions/indexing/index-traits-run.hd
 use std.ops.{Index, IndexMut, IndexSet}
 
 struct Ring:
@@ -1040,7 +1040,7 @@ fn rotate(ring: &mut Ring) -> i32:
 
 `std.ops` declares them in this shape:
 
-```text
+```text type-fragment
 pub trait Index[K]:
     type Out
     fn index(&self, key: K) -> &Self::Out
@@ -1073,7 +1073,7 @@ pub trait IndexSet[K, V]:
 19. r[expr.index.trait.once] Each access evaluates its receiver and key once, including when it borrows or changes the element.
 20. r[expr.index.trait.nested] The receiver `r` may itself be a trait-indexed place, or a field of one, as in `grid[i][j]` and `rows[i].cells[j] = v`. The inner access lends its place through `index` for a read and through `index_mut` for a change, so no element is copied or moved, and a change needs a writable outer receiver by [`expr.index.trait.mutable-receiver`](#r-expr.index.trait.mutable-receiver).
 
-```text
+```text mixed lang/expressions/postfix-expressions/indexing/index-set-missing.hd|lang/expressions/postfix-expressions/indexing/index-missing.hd
 use std.ops.Index
 
 struct Row:
@@ -1097,7 +1097,7 @@ fn invalid(row: &mut Row, plain: Plain) -> i32:
 The standard library implements the index traits for `List`, `Map`, and
 `string`, so generic code bounded by them accepts these types:
 
-```text
+```text complete lang/expressions/postfix-expressions/indexing/index-traits-builtin.hd
 use std.ops.{Index, IndexSet}
 
 fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
@@ -1121,7 +1121,7 @@ fn lead(counts: &mut List[i32], text: string) -> u8:
 2. r[expr.index.std.map-store] `Map`'s `index_set` inserts or replaces the entry, as `entries[key] = value` does.
 3. r[expr.index.std.string-no-index-set] `string` implements no `IndexSet`, so a bound such as `IndexSet[usize, u8]` rejects it. Error: `unsatisfied-trait-bound`.
 
-```text
+```text mixed lang/expressions/postfix-expressions/indexing/index-set-string.hd
 use std.ops.IndexSet
 
 fn store[C < IndexSet[usize, u8]](items: &mut C, byte: u8) -> void:
@@ -1142,7 +1142,7 @@ See also: [Operator Traits](#operator-traits),
 
 A call applies a callable to positional and named arguments:
 
-```text
+```text fragment lang/functions/functions.hd
 resize(640, height=480)
 ```
 
@@ -1158,7 +1158,7 @@ resize(640, height=480)
 3. r[expr.call.duplicate] Supplying one parameter more than once, such as positionally and again by name, is an error. Error: `duplicate-argument`.
 4. r[expr.call.source-order] Evaluation order follows source argument order, not parameter declaration order.
 
-```text
+```text mixed lang/expressions/postfix-expressions/calls/unknown-named-argument.hd|lang/expressions/postfix-expressions/calls/duplicate-argument.hd
 fn resize(width: i32, height: i32) -> i32: width * height
 
 fn area() -> i32:
@@ -1176,7 +1176,7 @@ A **positional spread** `x...` passes the value `x` in place of separate
 arguments. A tuple fills the callee's remaining inputs, and a vararg takes a
 value of its own type:
 
-```text
+```text complete lang/expressions/postfix-expressions/calls/tuple-spread-fixed.hd|lang/functions/parameters/homogeneous-varargs.hd
 fn add(a: i32, b: i32) -> i32: a + b
 fn count(values...: List[i32]) -> usize: values.len()
 fn g(a: usize, b: usize, xs...: List[i32]) -> usize: a + b + xs.len()
@@ -1202,7 +1202,7 @@ fn spreads(pair: (i32, i32), items: List[i32], t: (usize, usize, List[i32]...)) 
 8. r[expr.call.spread.inputs.only] A value of type `Fn[Args, O, $ R]` takes its inputs only as one spread. A call with separate arguments, a trailing block, or more positional values is an error. Error: `type-mismatch`.
 9. r[expr.call.spread.unknown] A spread that fills the callee's remaining inputs gives its operand no expected type, so the operand's type must be known where the spread stands. An operand whose type is not is an error, as `add(make()...)` for a generic `fn make[T]() -> T`. Error: `cannot-infer-type`.
 
-```text
+```text mixed lang/expressions/postfix-expressions/calls/tuple-spread-arity.hd|lang/expressions/postfix-expressions/calls/positional-spread-without-vararg.hd
 fn add(a: i32, b: i32) -> i32: a + b
 fn fixed(value: i32) -> i32: value
 fn collect(values...: List[i32]) -> List[i32]: values
@@ -1216,7 +1216,7 @@ A function with a `List[T]` vararg takes a tuple whose rest element stands
 for it. A function with a plain `List[T]` parameter takes a tuple
 without one:
 
-```text
+```text mixed lang/expressions/postfix-expressions/calls/tuple-spread-rest.hd|lang/expressions/postfix-expressions/calls/tuple-spread-plain-into-vararg.hd|lang/expressions/postfix-expressions/calls/tuple-spread-rest-into-plain.hd
 fn g(a: usize, b: usize, xs...: List[i32]) -> usize: a + b + xs.len()
 fn h(a: usize, b: usize, xs: List[i32]) -> usize: a + b + xs.len()
 
@@ -1238,7 +1238,7 @@ See also: [Varargs](07-functions.md#varargs).
 
 Explicit generic arguments occur before the call argument list:
 
-```text
+```text fragment lang/functions/functions.hd
 first::[string](names)
 ```
 
@@ -1257,7 +1257,7 @@ A **callable value** is a value whose type implements the `std.ops` trait
 a **call place**, and `v() = x` stores through it. This example declares a
 live cell:
 
-```text
+```text complete lang/expressions/postfix-expressions/calls/callable-values.hd|lang/expressions/postfix-expressions/calls/callable-values-run.hd
 use std.ops.{Apply, Update}
 
 struct Cell[T]:
@@ -1290,7 +1290,7 @@ fn badge(count: Cell[i32]) -> string:
 
 `std.ops` declares them in this shape:
 
-```text
+```text type-fragment
 pub trait Apply:
     type Out
     fn apply(self) -> Self::Out
@@ -1317,7 +1317,7 @@ pub trait Update[V]:
 A value with `Apply` alone reads but does not store, and a callable value
 takes no keys:
 
-```text
+```text mixed lang/expressions/postfix-expressions/calls/callable-value-no-update.hd|lang/expressions/expression-categories/compound-assign-not-place.hd|lang/expressions/postfix-expressions/calls/callable-value-arguments.hd|lang/expressions/postfix-expressions/calls/list-call-not-callable.hd
 use std.ops.Apply
 
 struct Counter:
@@ -1340,7 +1340,7 @@ A store needs a cell it can change. With `Cell` and `live` from the first
 example, a `:=` binding never changes, and a parameter typed `Cell[i32]` is
 the function's own copy:
 
-```text
+```text error-fragment lang/expressions/postfix-expressions/calls/callable-value-short-binding-store.hd|lang/expressions/postfix-expressions/calls/callable-value-readonly-parameter.hd
 fn invalid(count: Cell[i32]) -> void:
     view := live(0)
     view() = 1   # error: not-writable
@@ -1365,7 +1365,7 @@ See also: [Index Traits](#index-traits),
 1. r[expr.call.suspension] Suspension calls with `!` construct and drive a child suspension as specified in [Requirements and Suspension](11-requirements-and-suspension.md).
 2. r[expr.call.suspension.order] The callee and arguments are evaluated left to right before the child begins execution.
 
-```hd
+```hd complete
 fn fetch!(key: string) -> string: "value of $key"
 
 fn demo!() -> string:
@@ -1389,7 +1389,7 @@ Postfix `?` handles either an optional or a `Result` value:
 6. r[expr.try.expected.hint-only] The hint only solves what the operand leaves open, such as a call's type arguments; it never coerces the operand.
 7. r[expr.try.expected.inferred-kind] When an operand's kind is unknown, the nearest function's inferred result kind fixes it.
 
-```text
+```text complete lang/expressions/postfix-expressions/propagation/try-operand-expected-type.hd
 fn empty_ok[T]() -> Result[List[T], string]:
     .Ok([])
 
@@ -1403,7 +1403,7 @@ open type argument `T` as `i32`.
 
 The result kind may be fixed by a later return:
 
-```text
+```text complete lang/expressions/postfix-expressions/propagation/a-later-result-return-fixes-an-unknown-propagation-kind.hd
 fn make[T]() -> T:
     panic("unused")
 
@@ -1426,7 +1426,7 @@ The steps are:
 3. r[expr.try.convert.from] **Conversion.** Otherwise, if `F` implements `From[E]`, the returned error is the result of that implementation's `from` applied to the error.
 4. r[expr.try.convert.none] Otherwise the `?` is an error. Error: `invalid-result-propagation`.
 
-```text
+```text complete lang/expressions/postfix-expressions/propagation/propagation-from-two-domains.hd
 use std.convert.From
 
 enum FsError:
@@ -1486,7 +1486,7 @@ See also: [Error Trait](09-traits.md#error-trait),
 6. r[expr.try.misuse.target] A `?` whose enclosing function or closure does not return a compatible optional or a `Result` is a misuse.
 7. r[expr.try.misuse.unconverted] A `Result` error that neither conversion step converts to the enclosing error type is a misuse.
 
-```text
+```text mixed lang/expressions/postfix-expressions/propagation/propagation-without-target.hd
 fn first(value: i32?) -> i32:
     value?  # error: invalid-result-propagation
 ```
@@ -1496,7 +1496,7 @@ fn first(value: i32?) -> i32:
 A test body written as a trailing block has a fixed result type, and `?`
 propagates to it by the ordinary rules:
 
-```text
+```text complete lang/expressions/postfix-expressions/propagation/test-block-propagation.hd
 use std.error.Error
 enum DigitError:
     NotDigit(text: string)
@@ -1534,7 +1534,7 @@ tests:
 7. r[expr.try.test.explicit-result-error] An explicit test body returning `Result[T, E]` requires `T < Termination` and `E < Error`. Error: `unsatisfied-trait-bound`.
 8. r[expr.try.test.closure] Inside a closure nested in a test body, that closure is the nearest function, and these rules do not apply to it.
 
-```text
+```text mixed lang/expressions/postfix-expressions/propagation/test-body-error-not-display.hd|lang/expressions/postfix-expressions/propagation/test-body-optional-result.hd|lang/expressions/postfix-expressions/propagation/test-body-string-error.hd
 struct Hidden: pass
 
 fn hidden() -> Result[void, Hidden]:
@@ -1610,7 +1610,7 @@ This section defines operator precedence and the meaning of each operator.
 > **Note.** Write `low <= value && value < high` rather than
 > `low <= value < high`.
 
-```hd
+```hd complete
 fn demo() -> i32:
     2 + 3 * 4   # 14: * binds tighter than +
 ```
@@ -1620,7 +1620,7 @@ fn demo() -> i32:
 An operator reads through a local reference operand, so code that holds a
 `&T` computes with the value it refers to:
 
-```text
+```text complete lang/expressions/unary-and-binary-operators/reference-operands/reference-operands-score.hd
 fn score(points: &i32, best: &i32, name: &string) -> i32:
     let total = points * 2 + 1
     total += best
@@ -1662,7 +1662,7 @@ See also: [Compound Assignment](#compound-assignment),
 8. r[expr.arith.unary-plus] Unary `+` accepts all numeric types, preserves its operand's type and value, and evaluates the operand once. Any other operand is an error. Error: `type-mismatch`.
 9. r[expr.arith.unary-minus] Unary `-` accepts signed integers and floating-point values, but not unsigned integers. Negating an unsigned operand is an error. Error: `type-mismatch`.
 
-```text
+```text mixed lang/expressions/unary-and-binary-operators/arithmetic-on-bool.hd|lang/expressions/unary-and-binary-operators/arithmetic-on-list.hd
 fn sum(a: bool, b: bool) -> bool: a + b                     # error: type-mismatch
 fn product(a: List[i32], b: List[i32]) -> List[i32]: a * b  # error: type-mismatch
 ```
@@ -1672,7 +1672,7 @@ fn product(a: List[i32], b: List[i32]) -> List[i32]: a * b  # error: type-mismat
 1. r[expr.bit.primitive-integer] Between primitive operands, `~`, `&`, `|`, and `^` accept integer values only and produce the operand common type. Other operands use [Operator Traits](#operator-traits).
 2. r[expr.bit.non-integer-no-impl] A binary `&`, `|`, or `^` with a primitive operand that is not an integer is an error. `bool`, floating-point, and `string` operands are examples. One with a non-primitive operand is an error too when no operator trait implementation fits. Error: `type-mismatch`.
 
-```text
+```text mixed lang/expressions/unary-and-binary-operators/bitwise-and-bool.hd|lang/expressions/unary-and-binary-operators/bitwise-or-float.hd|lang/expressions/unary-and-binary-operators/bitwise-xor-string.hd
 fn both(a: bool, b: bool) -> bool: a & b          # error: type-mismatch
 fn either(a: f64, b: f64) -> f64: a | b           # error: type-mismatch
 fn toggle(a: string, b: string) -> string: a ^ b  # error: type-mismatch
@@ -1682,7 +1682,7 @@ fn toggle(a: string, b: string) -> string: a ^ b  # error: type-mismatch
 
 A shift moves the left operand's bits by an unsigned integer count:
 
-```text
+```text complete lang/expressions/unary-and-binary-operators/shifts/a-shift-count-may-have-any-unsigned-type.hd
 fn mask(x: i64, n: u32) -> i64:
     (x << n) | (x >> 3)
 
@@ -1698,7 +1698,7 @@ fn indexed_mask(x: i64, i: usize) -> i64:
 6. r[expr.shift.count] A negative count or a count at least as large as the left operand's bit width is an invalid shift, by [`types.arith.shift-count`](04-type-system.md#r-types.arith.shift-count).
 7. r[expr.shift.fixed-width] The shift itself is a fixed-width bit operation; left-shifted high bits are discarded rather than reported as arithmetic overflow.
 
-```text
+```text mixed lang/expressions/unary-and-binary-operators/shifts/shift-count-signed.hd
 fn scale(x: i64, n: i32) -> i64:
     x << n  # error: type-mismatch
 ```
@@ -1746,7 +1746,7 @@ fn scale(x: i64, n: i32) -> i64:
 | `-∞` | finite above 0 and not an odd integer | `+∞` |
 | finite below 0 | finite and not an integer | NaN |
 
-```text
+```text mixed lang/expressions/unary-and-binary-operators/signed-integer-exponent.hd|lang/expressions/unary-and-binary-operators/negative-literal-exponent.hd|lang/expressions/unary-and-binary-operators/power-mixed-numeric-types.hd
 fn power(exponent: i32) -> i32: 2 ** exponent  # error: type-mismatch
 fn inverse() -> i32: 2 ** -1                   # error: type-mismatch
 fn main() -> f64: 2 ** 2.0                     # error: type-mismatch
@@ -1763,7 +1763,7 @@ fn main() -> f64: 2 ** 2.0                     # error: type-mismatch
 3. r[expr.float.remainder-truncated] Floating `%` returns the remainder of division truncated toward zero, as C `fmod` and Rust `%` do. The result is exact and has the dividend's sign.
 4. r[expr.float.remainder-special] A zero divisor, an infinite dividend, or a NaN operand gives NaN. A finite dividend with an infinite divisor gives the dividend.
 
-```hd
+```hd complete
 fn demo() -> f64:
     5.5 % 2.0   # 1.5: truncated toward zero, with the dividend's sign
 ```
@@ -1774,7 +1774,7 @@ fn demo() -> f64:
 2. r[expr.logic.bool] `&&` and `||` require `bool` operands and produce `bool`.
 3. r[expr.logic.short-circuit] `&&` and `||` evaluate the right operand only when needed.
 
-```hd
+```hd complete
 fn demo(a: bool, b: bool) -> bool:
     a && !b   # b is read only when a is true
 ```
@@ -1796,12 +1796,12 @@ fn demo(a: bool, b: bool) -> bool:
 13. r[expr.eq.enum-hint.fix] When the enum is declared in the same file as the comparison, the error has a fix-it. The fix-it inserts `@derive(Eq)` on its own line before the enum's declaration.
 14. r[expr.eq.references] `==` and `!=` between two counted references are an error, by [`ref.identity.no-equality`](13-values-and-references.md#r-ref.identity.no-equality). Between two local references they compare values, by [`expr.op.ref-read.equal-values`](#r-expr.op.ref-read.equal-values). Error: `reference-equality`.
 
-```text
+```text mixed lang/expressions/unary-and-binary-operators/function-equality.hd
 fn invalid(left: fn() -> void, right: fn() -> void) -> bool:
     left == right  # error: type-mismatch
 ```
 
-```text
+```text mixed lang/expressions/unary-and-binary-operators/equality/eq-contextual-right-operand.hd|lang/expressions/unary-and-binary-operators/equality/eq-contextual-left-operand.hd|lang/expressions/unary-and-binary-operators/equality/eq-contextual-both-operands.hd
 fn absent(found: i32?) -> bool:
     found == .None
 
@@ -1831,7 +1831,7 @@ fn neither() -> bool:
 11. r[expr.ord.unordered] An unordered comparison makes all four relational operators false.
 12. r[expr.ord.std.intrinsic] The `PartialOrd` implementations of the number types and `char`, and the `Ord` implementations of the integer types and `char`, are [intrinsic methods](09-traits.md#intrinsic-methods). Those for `string` are not.
 
-```hd
+```hd complete
 fn demo(names: List[string]) -> List[string]:
     names.sorted()   # byte order: "Zebra" before "apple"
 ```
@@ -1853,7 +1853,7 @@ result fixed by the type, so it gets a warning:
 3. r[expr.ord.unsigned-zero.binding-type] The type of `t` is its type at the comparison. That is a declared unsigned type, or the [`usize` default](04-type-system.md#r-types.literal.local.default) of the literal its binding was initialized with.
 5. r[expr.ord.unsigned-zero.message] The warning must name the operand and say whether the comparison is always true or always false. One phrasing is "`t` is unsigned, so `t >= 0` is always true". When `t` has the `usize` default, it should also suggest a signed literal such as `+10` or another condition.
 
-```text
+```text mixed cli/lint-unsigned-comparisons/src/main.hd
 fn countdown() -> void:
     let t = 10
     while t >= 0:  # warning: unsigned-comparison-always
@@ -1874,7 +1874,7 @@ fn below(value: u32) -> bool:
 1. r[expr.is.no-user-code] `is` compares identity without invoking user code.
 2. r[expr.is.references] For two references, `is` compares the places they refer to, as [Identity](13-values-and-references.md#identity) defines.
 
-```hd
+```hd complete
 struct Account:
     owner: string
 
@@ -1889,7 +1889,7 @@ fn demo(a: &Account, b: &Account) -> bool:
 3. r[expr.is.function-sharing] An implementation may share one function value between evaluations or allocate a new one at each evaluation. No program can observe the choice.
 6. r[expr.is.no-wrapper] A direct conversion of a reference does not allocate an identity wrapper.
 
-```hd
+```hd complete
 trait Named:
     fn name(&self) -> string
 
@@ -1915,7 +1915,7 @@ fn demo(user: &mut User) -> bool:
 6. r[expr.is.function.operand] An `is` with an operand whose static type is a function type is an error, as for a value type. Error: `identity-requires-references`.
 7. r[expr.is.function.bound] A function type does not implement `AnyRef`, so generic code over `T < AnyRef` never receives a function value. Error: `unsatisfied-trait-bound`.
 
-```text
+```text mixed lang/expressions/unary-and-binary-operators/incompatible-identity-operands.hd|lang/expressions/unary-and-binary-operators/tuple-identity.hd|lang/expressions/unary-and-binary-operators/identity/enum-identity.hd
 struct User:
     name: string
 
@@ -1936,7 +1936,7 @@ fn colors(left: Color, right: Color) -> bool:
     left is right  # error: identity-requires-references
 ```
 
-```text
+```text mixed lang/expressions/unary-and-binary-operators/identity/closure-identity.hd
 fn aliases() -> bool:
     callback := fn() -> i32: 1
     alias := callback
@@ -1959,7 +1959,7 @@ See also: [Trait Values And `Any`](04-type-system.md#trait-values-and-any).
 An **operator trait** is a `std.ops` trait that gives a type one operator. A
 library type gets the operator by implementing the trait:
 
-```text
+```text complete lang/expressions/unary-and-binary-operators/operator-traits/operator-traits.hd|lang/expressions/unary-and-binary-operators/operator-traits/operator-traits-run.hd
 use std.ops.{Add, Mul, Neg}
 
 struct Money:
@@ -1987,7 +1987,7 @@ fn net(price: Money, refund: Money) -> Money:
 `std.ops` declares each binary operator trait in this shape, and the two
 unary ones without the argument:
 
-```text
+```text type-fragment
 pub trait Add[Rhs = Self]:
     type Out
     fn add(self, rhs: Rhs) -> Self::Out
@@ -2040,7 +2040,7 @@ pub trait Neg:
 28. r[expr.op.not-overloaded] `&&`, `||`, prefix `!`, unary `+`, `**`, `is`, `=`, `:=`, and postfix `?` have no trait and keep their built-in meaning.
 29. r[expr.op.comparison] `==`, `!=`, and the relational operators call `Eq` and `PartialOrd`, as [Equality](#equality) and [Ordering](#ordering) define. `std.ops` declares no comparison trait.
 
-```text
+```text mixed lang/expressions/unary-and-binary-operators/operator-traits/operator-left-literal.hd|lang/expressions/unary-and-binary-operators/operator-traits/operator-newtype-no-inherit.hd
 use std.ops.Mul
 
 struct Money:
@@ -2066,7 +2066,7 @@ The standard library implements the operator traits for the primitive number
 types, and `Add` for `string`. So generic code bounded by an operator trait
 accepts them:
 
-```text
+```text complete lang/expressions/unary-and-binary-operators/operator-traits/operator-generic-primitive.hd|lang/expressions/unary-and-binary-operators/operator-traits/operator-generic-primitive-run.hd
 use std.ops.Add
 
 fn sum[T < Add[Out = T]](items: List[T], zero: T) -> T:
@@ -2116,7 +2116,7 @@ See also: [Compound Assignment](#compound-assignment),
 A **pipe expression** `value |> step` passes a value to a step, so a chain
 of calls reads left to right:
 
-```text
+```text complete lang/expressions/pipe-expressions/pipe-steps.hd
 fn tag(label: string, level: i32) -> string:
     "$label:$level"
 
@@ -2138,7 +2138,7 @@ fn label(raw: string) -> string:
 
 A substitution step marks the piped value's slot with `_`:
 
-```text
+```text complete lang/expressions/pipe-expressions/pipe-steps.hd
 struct Point:
     x: usize
     y: usize
@@ -2160,7 +2160,7 @@ fn measure(raw: string, start: usize) -> usize:
 6. r[expr.pipe.slot.closure] A `_` inside a closure nested in the step is an error. Error: `pipe-placeholder-in-closure`.
 7. r[expr.pipe.slot.nested] A `_` belongs to the innermost pipe step that contains it, and the rules above count only a step's own `_`. In `x |> f(_, y |> g(_))`, the second `_` belongs to `g(_)`, so the outer step has one `_`.
 
-```text
+```text mixed lang/expressions/pipe-expressions/pipe-duplicate-placeholder.hd|lang/expressions/pipe-expressions/pipe-placeholder-in-closure.hd
 fn add(left: i32, right: i32) -> i32: left + right
 
 fn apply(value: i32, f: fn(i32) -> i32) -> i32: f(value)
@@ -2179,7 +2179,7 @@ fn later(n: i32) -> i32:
 
 A bare step names the function to call, so `x |> f` means `f(x)`:
 
-```text
+```text complete lang/expressions/pipe-expressions/pipe-steps.hd
 fn clean(raw: string) -> string:
     "[$raw]"
 
@@ -2195,7 +2195,7 @@ fn tidy(raw: string) -> string:
 6. r[expr.pipe.bare.needs-placeholder.forms] That covers a call such as `x |> f(y)`, an index such as `x |> f[0]`, type arguments such as `x |> parse::[i32]`, and a suffix such as `x |> f?`.
 7. r[expr.pipe.bare.method-reference] A [method reference](07-functions.md#method-references) without type arguments, such as `Config::parse`, is also a bare step: `raw |> Config::parse` means `Config::parse(raw)`.
 
-```text
+```text mixed lang/expressions/pipe-expressions/pipe-call-step-without-placeholder.hd|lang/expressions/pipe-expressions/pipe-suspending-bare-step.hd
 fn scale(value: i32, by: i32) -> i32: value * by
 
 fn fetch!(id: i32) -> i32: id
@@ -2219,7 +2219,7 @@ fn loaded!(n: i32) -> i32:
 3. r[expr.pipe.no-trailing-block] A step takes no trailing block, because a trailing block call must be a complete statement or right-hand side, as [`fn.trailing.position`](07-functions.md#r-fn.trailing.position) says.
 4. r[expr.pipe.lines] A chain may continue on lines that start with `|>`. A leading-dot line inside a chain is an error, as [Leading-Pipe Continuation](01-lexical-structure.md#leading-pipe-continuation) specifies. Error: `syntax-error`.
 
-```text
+```text mixed lang/expressions/pipe-expressions/pipe-multi-line-step.hd
 fn apply(value: i32, f: fn(i32) -> i32) -> i32: f(value)
 
 fn bumped(n: i32) -> i32:
@@ -2237,7 +2237,7 @@ fn bumped(n: i32) -> i32:
 2. r[expr.pipe.placeholder-outside] `_` as an expression anywhere else is an error. Error: `placeholder-outside-pipe`.
 3. r[expr.pipe.no-partial] hd has no function placeholder: the partial application `f(_, a)` does not create a function.
 
-```text
+```text mixed lang/expressions/pipe-expressions/placeholder-outside-pipe.hd
 fn format(value: i32, width: i32) -> string:
     "$value/$width"
 
@@ -2258,7 +2258,7 @@ See also: [Precedence](#precedence),
 
 A range expression builds a range value from its bounds:
 
-```text
+```text complete lang/expressions/range-expressions/range-types.hd|lang/expressions/range-expressions/range-float-bounds.hd
 use std.ops.{Range, RangeFrom}
 
 fn halves(n: i32) -> (Range[i32], RangeFrom[i32]):
@@ -2286,7 +2286,7 @@ fn unit() -> Range[f64]:
 
 `std.ops` declares the range types in this shape:
 
-```text
+```text type-fragment
 pub struct Range[T]:
     pub start: T
     pub end: T
@@ -2316,7 +2316,7 @@ pub struct RangeFull: pass
 12. r[expr.range.literal-bounds] With no expected type, literal bounds are one [literal class](04-type-system.md#r-types.literal.local.class): `0..3` is a `Range[usize]`, and `-3..3` is a `Range[i32]`.
 13. r[expr.range.float-literal-bounds] Float literal bounds default as a float literal does, so `0.0..=1.0` and `0.5..2.0` are `Range[f64]`. Bounds of type `f32` make a `Range[f32]`.
 
-```text
+```text mixed lang/expressions/range-expressions/range-bound-not-numeric.hd|lang/expressions/range-expressions/range-mixed-signedness.hd|lang/expressions/range-expressions/no-widening-range-bounds.hd
 fn invalid(name: string, count: u32, limit: i32, large: i64) -> void:
     a := name..name    # error: type-mismatch
     b := count..limit  # error: mixed-signedness
@@ -2351,7 +2351,7 @@ See also: [Range Syntax](02-grammar.md#range-syntax),
 
 `:=` binds names inside an expression:
 
-```text
+```text fragment lang/names/lexical-scopes/names-and-scopes.hd
 if (size := input.len()) > 0:
     println(size)
 ```
@@ -2371,7 +2371,7 @@ which defines the binding's scope.
 
 A list comprehension builds a list from nested iteration:
 
-```text
+```text fragment lang/expressions/comprehensions/collections.hd
 pairs := [for x in xs for y in ys if x.id == y.owner_id => (x, y)]
 ```
 
@@ -2392,7 +2392,7 @@ pairs := [for x in xs for y in ys if x.id == y.owner_id => (x, y)]
 
 A map comprehension generates keys and values:
 
-```text
+```text fragment lang/expressions/comprehensions/collections.hd
 by_id := {for user in users if user.active => user.id: user}
 ```
 
@@ -2407,7 +2407,7 @@ by_id := {for user in users if user.active => user.id: user}
 4. r[expr.comp.no-jumps] `return`, `break`, and `continue` are not valid inside a comprehension.
 5. r[expr.comp.no-let] There is no comprehension `let` clause.
 
-```text
+```text mixed lang/expressions/comprehensions/bang-call-in-comprehension.hd|lang/expressions/comprehensions/comprehension-bang-calls.hd
 fn fetch!(id: i32) -> string: "user"
 
 fn names!(ids: List[i32]) -> List[string]:
@@ -2425,7 +2425,7 @@ fn invalid(ids: List[i32]) -> List[string]:
 In place of a `let` clause, use a parenthesized `:=` binding in a guard or
 result expression:
 
-```text
+```text fragment lang/expressions/comprehensions/collections.hd
 sizes := [for user in users
           if (size := user.name.len()) > 0
           => size]
@@ -2436,7 +2436,7 @@ sizes := [for user in users
 1. r[expr.closure] Closures are expressions described in [Functions](07-functions.md).
 2. r[expr.control] `if`, `match`, and loops are value-capable expressions described in [Control Flow](06-control-flow.md).
 
-```hd
+```hd complete
 fn demo(flag: bool) -> i32:
     let apply: fn(i32) -> i32 = fn(x: i32) -> i32: x * 2
     let f: fn(i32) -> i32 = if flag: apply else: fn(x: i32) -> i32: x
@@ -2451,7 +2451,7 @@ fn demo(flag: bool) -> i32:
 4. r[expr.unsupported.try-mapping] Postfix `?` has no mapping clause.
 5. r[expr.unsupported.try-mapping.explicit] A site that needs a different error conversion maps the `Result` explicitly before `?`. One way is a function that takes a single-payload variant constructor as its mapper.
 
-```text
+```text mixed lang/grammar/expressions/chained-comparison.hd
 fn inside(value: i32) -> bool:
     0 < value < 10   # error: comparison-chaining
 ```

@@ -3,11 +3,9 @@
 //! N examples costs N checks and std is checked once (spec/STYLE.md
 //! "Examples").
 //!
-//! - Every `hd` and `text` fence of a numbered, stdlib or CLI chapter has
-//!   one row in `spec/conformance/examples.tsv`, and every `hd` fence of
-//!   README.md, `website/guide/`, `website/tour/` and `docs/compiler/` one
-//!   row in `docs/examples.tsv`, keyed by its position among the file's
-//!   fences.
+//! - Spec chapters classify each hd or text example in its opening fence.
+//!   README.md, website/guide/, website/tour/ and docs/compiler/ still use
+//!   docs/examples.tsv, keyed by the position of each hd fence.
 //! - A `complete` example checks as printed (`check --tests`); a tour
 //!   page's program also runs and prints its output block.
 //! - A `mixed` example reports errors on exactly its marked lines: each
@@ -48,28 +46,36 @@ struct Block {
     line: usize,
 }
 
-/// The fenced blocks of `text` whose opening line `open` accepts, giving
-/// the word after the info string. A block ends at the next line that
-/// starts with three backticks.
+/// Consume even unselected fences so literal examples in a Markdown
+/// listing stay inside it. A closing fence must be at least as wide.
 fn blocks<'t>(text: &'t str, open: impl Fn(&'t str) -> Option<&'t str>) -> Vec<Block> {
     let mut out = Vec::new();
     let mut lines = text.lines().enumerate();
+    // cost: one forward pass, copying only selected bodies.
     while let Some((index, line)) = lines.next() {
-        let Some(word) = open(line) else {
+        if !line.starts_with("```") {
             continue;
-        };
+        }
+        let info = line.trim_start_matches('`');
+        let width = line.len() - info.len();
+        let word = open(info);
         let mut body = String::new();
         for (_, line) in lines.by_ref() {
-            if line.starts_with("```") {
-                out.push(Block {
-                    word: word.trim().to_owned(),
-                    body,
-                    line: index + 2,
-                });
+            let rest = line.trim_start_matches('`');
+            if line.len() - rest.len() >= width && rest.trim().is_empty() {
+                if let Some(word) = word {
+                    out.push(Block {
+                        word: word.trim().to_owned(),
+                        body,
+                        line: index + 2,
+                    });
+                }
                 break;
             }
-            body.push_str(line);
-            body.push('\n');
+            if word.is_some() {
+                body.push_str(line);
+                body.push('\n');
+            }
         }
     }
     out
@@ -78,7 +84,8 @@ fn blocks<'t>(text: &'t str, open: impl Fn(&'t str) -> Option<&'t str>) -> Vec<B
 /// A chapter's examples: its `hd` and `text` fences.
 fn chapter_blocks(text: &str) -> Vec<Block> {
     blocks(text, |line| {
-        matches!(line, "```hd" | "```text").then_some("")
+        let mut words = line.split_whitespace();
+        matches!(words.next()?, "hd" | "text").then(|| words.next().unwrap_or_default())
     })
 }
 
@@ -86,7 +93,7 @@ fn chapter_blocks(text: &str) -> Vec<Block> {
 /// (`hd example`, `hd src/pricing.hd`).
 fn doc_blocks(text: &str) -> Vec<Block> {
     blocks(text, |line| {
-        line.strip_prefix("```hd")
+        line.strip_prefix("hd")
             .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
     })
 }
@@ -196,26 +203,22 @@ fn chapters(spec: &Path) -> Vec<String> {
     names
 }
 
-/// The checked examples of the chapters, and the inventory's failures.
+/// Read each classification in the same pass as its example.
 fn spec_examples(root: &Path) -> (Vec<Example>, Vec<String>) {
     let spec = root.join("spec");
-    let inventory = inventory(&spec.join("conformance/examples.tsv"));
-    let empty = BTreeMap::new();
     let mut examples = Vec::new();
     let mut failures = Vec::new();
     for chapter in chapters(&spec) {
         let text = std::fs::read_to_string(spec.join(&chapter)).expect("spec chapter");
-        let found = chapter_blocks(&text);
-        let indexed = inventory.get(&chapter).unwrap_or(&empty);
-        if indexed.len() != found.len() {
-            failures.push(format!(
-                "spec/{chapter} has {} examples but {} inventory entries",
-                found.len(),
-                indexed.len()
-            ));
-        }
-        for (index, block) in found.into_iter().enumerate() {
-            let classification = indexed.get(&(index + 1)).map_or("", String::as_str);
+        for (index, block) in chapter_blocks(&text).into_iter().enumerate() {
+            let classification = block.word.as_str();
+            if classification.is_empty() {
+                failures.push(format!(
+                    "spec/{chapter}:{} missing example classification",
+                    block.line - 1
+                ));
+                continue;
+            }
             let marked = marks(&block.body);
             let expect = match classification {
                 "mixed" if !marked.is_empty() => Expect::Rejects(marked),
@@ -283,7 +286,7 @@ fn documents(root: &Path) -> Vec<String> {
 fn tour_program(code: &str, page: &str) -> String {
     let mut out = String::new();
     if !code.lines().any(|line| line.starts_with("tests:")) {
-        let output = blocks(page, |line| (line == "```output").then_some(""));
+        let output = blocks(page, |line| (line == "output").then_some(""));
         if let Some(block) = output.first() {
             let body = block.body.strip_suffix('\n').unwrap_or(&block.body);
             for line in body.split('\n') {

@@ -25,12 +25,12 @@ resolve. It does not define type compatibility or which places are writable.
 7. r[names.module.unique.use] A name a `use` binds is a module name. A `use` that binds a name the module declares, or that an earlier `use` binds to another item or module, is an error on that `use`. Error: `duplicate-module-name`. Importing one item twice binds one name.
 8. r[names.module.no-overloading] Function overloading is therefore not permitted.
 
-```text
+```text mixed lang/names/name-categories/overload.hd
 fn value(input: i32) -> i32: input
 fn value(input: string) -> string: input  # error: duplicate-module-name
 ```
 
-```text
+```text mixed lang/names/name-categories/type-name-as-value.hd
 struct User:
     name: string
 
@@ -49,7 +49,7 @@ fn make() -> void:
 2. r[names.prelude.not-reserved] Prelude names remain ordinary identifier tokens rather than reserved words.
 3. r[names.prelude.one-namespace] There is no separate predeclared-name namespace or shadowing rule.
 
-```text
+```text mixed lang/names/name-categories/redeclare-core-type.hd
 struct i32:  # error: prelude-name-shadow
     value: string
 ```
@@ -66,7 +66,7 @@ shadowing a prelude name an error.
 5. r[names.type-param.no-redeclare.method] So a method's own type parameter must not reuse a type parameter of its `impl` or trait, as `fn echo[T]` inside `impl[T] Box[T]` would.
 6. r[names.type-param.no-redeclare.body] Inside `fn work[T]`, a local `struct T`, a local value `T`, and a local `fn convert[T]` are each an error.
 
-```text
+```text mixed lang/names/name-categories/method-type-parameter-reuses-impl-parameter.hd|lang/names/name-categories/local-data-reuses-type-parameter.hd|lang/names/name-categories/local-value-reuses-type-parameter.hd
 struct Box[+T]:
     value: T
 
@@ -91,7 +91,7 @@ fn work[T < Display & Copy](value: T) -> string:
 3. r[names.self-type.impl] In a trait or inherent implementation, `Self` denotes that implementation's target type.
 4. r[names.self-type.outside] `Self` has no valid type meaning outside those bodies.
 
-```hd
+```hd complete
 struct Counter:
     value: i32
 
@@ -117,7 +117,7 @@ impl Counter:
 2. r[names.scope.duplicate] Two bindings with the same name in one scope are a compile-time error.
 3. r[names.scope.reassign] Reassignment uses `=` and does not introduce another binding.
 
-```hd
+```hd complete
 fn demo(flag: bool) -> i32:
     x := +1
     if flag:
@@ -130,7 +130,7 @@ fn demo(flag: bool) -> i32:
 
 A local binding is not visible in its own initializer:
 
-```text
+```text fragment lang/names/lexical-scopes/names-and-scopes.hd
 name := normalize(name)  # the right-hand name, if valid, resolves outward
 ```
 
@@ -158,7 +158,7 @@ name := normalize(name)  # the right-hand name, if valid, resolves outward
 11. r[names.module.other-module.trait] A bare trait name that is not in scope is an error, even when another module declares it. Error: `unknown-trait`.
 12. r[names.module.other-module.hint] The message of such an error may name the module that declares the name and the `use` declaration that would import it.
 
-```text
+```text error-fragment lang/names/module-scope/sibling-module-function-not-imported.hd|lang/names/module-scope/sibling-module-private-function-bare.hd
 # src/cart.hd
 pub struct Cart:
     pub items: i32
@@ -189,7 +189,7 @@ See also: [Use Declarations](#use-declarations), [Public Uses And Visibility](10
 6. r[names.exec.declarations] A top-level executable statement may refer to a named module declaration regardless of that declaration's textual position.
 7. r[names.exec.methods] In the rules of this subsection, a function also means an inherent or trait method, and a method's position is that of its `impl` block.
 
-```text
+```text mixed lang/names/module-scope/exec-binding-read-before-declared.hd
 fn read_count() -> i32:
     count  # error: binding-not-yet-visible
 
@@ -204,7 +204,7 @@ let count = +0
 4. r[names.init.required] Every binding in that set must have been initialized by an earlier top-level statement.
 5. r[names.init.whole-module] This is a whole-module value-flow and call-graph check; an indirect read through a later function value is an error like a direct forward binding reference. Error: `top-level-read-before-initialization`.
 
-```hd
+```hd complete
 start := +1
 
 fn total() -> i32:
@@ -218,7 +218,7 @@ demo := total()   # reads start through total, after both are initialized
 1. r[names.block-decl.allowed] Named `fn`, `struct`, `enum`, `trait`, and `type` declarations may also occur inside executable block suites.
 2. r[names.block-decl.impl] `impl` declarations may occur at module scope or inside an executable block suite; they do not introduce an independently referencable name.
 
-```hd
+```hd complete
 fn demo() -> i32:
     struct Pair:
         a: i32
@@ -233,7 +233,7 @@ See also: [Function And Closure Scopes](#function-and-closure-scopes).
 
 The items of a `tests:` block are module items that only the block sees:
 
-```text
+```text error-fragment lang/names/module-scope/tests-block-item-outside.hd|lang/names/module-scope/public-test-item.hd|lang/names/module-scope/tests-block-use-leak.hd
 use pkg.pricing.{rates}
 
 fn late_fee(days: i32) -> i32:
@@ -279,7 +279,7 @@ See also: [Test Cases](10-modules.md#test-cases).
 2. r[names.pub.eligible] `pub` makes a declaration eligible to be used from another module.
 3. r[names.pub.no-export] `pub` does not register a Wasm export or make a declaration host-callable.
 
-```hd
+```hd complete
 pub fn visible() -> i32:
     internal()   # same module: fine
 
@@ -292,7 +292,7 @@ fn internal() -> i32:
 A `use` declaration introduces either one local module name or one or more
 local declaration names into the using module's module scope:
 
-```text
+```text fragment lang/modules/use-forms/uses.hd
 use pkg.user.types
 use pkg.user.types as user_types
 use pkg.user.types.{User, UserId}
@@ -317,7 +317,7 @@ use dep.billing.types.{UserId as BillingUserId}
 2. r[names.use.pub.source] The source declaration must already be public.
 3. r[names.use.pub.binding] A `pub use` introduces the same local binding as an ordinary `use`; it additionally exposes that binding without creating a new declaration identity.
 
-```text
+```text type-fragment
 pub use std.text.{trim, split}
 ```
 
@@ -326,7 +326,7 @@ pub use std.text.{trim, split}
 The suffix of a [suffixed literal](01-lexical-structure.md#literal-suffixes)
 names a function in module scope, usually one brought in by `use`:
 
-```text
+```text complete lang/names/use-declarations/literal-suffix-local-shadow.hd
 use std.ops.num_suffix
 
 @num_suffix
@@ -341,7 +341,7 @@ fn retry_after(secs: i32) -> i32:
 2. r[names.literal-fn.no-local] Parameters, local bindings, and local type declarations never participate, so a local named `s` or `r` does not change what `5s` or `r"..."` calls.
 3. r[names.literal-fn.unknown-user] A user suffix or string prefix naming nothing in module scope is an error. Error: `unknown-name`.
 
-```text
+```text mixed lang/names/use-declarations/unknown-literal-suffix.hd
 fn margin() -> i32:
     width := 12px  # error: unknown-name
     0
@@ -358,7 +358,7 @@ See also: [Literal Suffixes](05-expressions.md#literal-suffixes).
 The prefix of a [prefixed string](01-lexical-structure.md#prefixed-strings)
 names a function in module scope, as a literal suffix does:
 
-```text
+```text complete lang/names/use-declarations/string-prefix-local-shadow.hd
 use std.ops.{Template, str_prefix}
 
 @str_prefix
@@ -372,7 +372,7 @@ fn escape(r: i32) -> string:
 The rules of [Literal Suffix Names](#literal-suffix-names) cover a
 prefix too, and so an unknown prefix is an error:
 
-```text
+```text mixed lang/names/use-declarations/unknown-string-prefix.hd
 fn query(id: i32) -> string:
     sql"select $id"  # error: unknown-name
 ```
@@ -388,11 +388,11 @@ See also: [Prefixed Strings](05-expressions.md#prefixed-strings),
 
 `:=` and `let` introduce local names:
 
-```text
+```text complete lang/types/assignability-and-coercion/bindings.hd
 name := "Ada"
 ```
 
-```text
+```text complete lang/names/module-scope/module-bindings.hd
 let count = +0
 count = count + 1
 ```
@@ -402,7 +402,7 @@ count = count + 1
 3. r[names.local.same-scope] The two forms differ in rebinding permission, not in lexical scope.
 4. r[names.local.in-place] Whether a value may change in place is decided by [Writable Places](04-type-system.md#writable-places), apart from whether the local name can be reassigned.
 
-```text
+```text mixed lang/names/local-bindings/reassign-short-binding.hd
 fn invalid() -> void:
     name := "Ada"
     name = "Grace"  # error: non-reassignable-binding
@@ -412,7 +412,7 @@ fn invalid() -> void:
 
 A tuple binding, like any `let` pattern, introduces several names at once:
 
-```text
+```text fragment lang/expressions/comprehensions/collections.hd
 let (x, y) = point
 let (name, score) = entry
 ```
@@ -427,7 +427,7 @@ let (name, score) = entry
 The names that a let-else pattern binds are visible after the statement,
 and not in its `else` block:
 
-```text
+```text complete lang/names/local-bindings/let-else-scope.hd
 fn find(id: i32) -> i32?:
     if id == 0: .Some(7) else: .None
 
@@ -447,7 +447,7 @@ fn read(id: i32) -> i32:
 
 A `:=` binding expression binds in its enclosing scope:
 
-```text
+```text fragment lang/names/lexical-scopes/names-and-scopes.hd
 if (size := input.len()) > 0:
     println(size)
 ```
@@ -458,7 +458,7 @@ if (size := input.len()) > 0:
 4. r[names.bind.initialized] `size` is initialized regardless of which `if` branch executes because the condition is evaluated before branch selection.
 5. r[names.bind.no-redeclare] A binding expression must not redeclare a name already bound in that same scope. Error: `duplicate-binding`.
 
-```text
+```text mixed lang/names/binding-expressions/binding-expression-redeclaration.hd
 fn main() -> i32:
     value := 1
     (value := 2)  # error: duplicate-binding
@@ -478,7 +478,7 @@ fn main() -> i32:
 7. r[names.definite.proof] Flow analysis may still prove it initialized inside a branch whose selection implies that the binding ran.
 8. r[names.definite.diverging] A branch that diverges, as [`flow.let.else.diverge.forms`](06-control-flow.md#r-flow.let.else.diverge.forms) defines, is not an incoming path at the merge after it.
 
-```text
+```text mixed lang/names/binding-expressions/possibly-uninitialized-binding.hd
 fn invalid(flag: bool) -> string:
     if flag && (name := "Ada") != "":
         pass
@@ -488,7 +488,7 @@ fn invalid(flag: bool) -> string:
 A guard whose branch returns, or enters an infinite loop, leaves only the
 paths that ran the binding:
 
-```text
+```text complete lang/names/binding-expressions/definite-init-diverging-branch.hd
 fn greeting(args: List[string]) -> string:
     if args.len() < 2 || (name := args[1]) == "":
         return "usage: greet NAME"
@@ -503,7 +503,7 @@ fn greeting(args: List[string]) -> string:
 4. r[names.generic.defaults.earlier] A type-argument default sees only the earlier parameters of its list, as [`types.generic.default.later`](04-type-system.md#r-types.generic.default.later) states. Error: `binding-not-yet-visible`.
 5. r[names.fn.params.scope] All value parameters belong to the function body's outermost local scope and must have distinct names.
 
-```hd
+```hd complete
 fn first[A, B](pair: (A, B)) -> A:
     pair._0
 ```
@@ -515,7 +515,7 @@ fn first[A, B](pair: (A, B)) -> A:
 3. r[names.local-fn.not-visible] The name is not visible before its declaration, outside the suite, or from another module.
 4. r[names.local-fn.rules] A local named function follows the same shadowing and duplicate-name rules as other local values.
 
-```hd
+```hd complete
 fn demo() -> i32:
     fn down(n: i32) -> i32:
         if n == 0: 0
@@ -534,7 +534,7 @@ fn demo() -> i32:
 7. r[names.local-type.duplicate] Local type and value declarations cannot duplicate a name in the same scope.
 8. r[names.local-type.prelude] Local type declarations are also subject to the prelude shadowing rule.
 
-```hd
+```hd complete
 fn demo() -> i32:
     enum Choice:
         Yes
@@ -551,7 +551,7 @@ See also: [Prelude Names](#prelude-names).
 1. r[names.local.no-pub] `pub` is not permitted on local declarations. Error: `syntax-error`.
 2. r[names.local.no-metadata] Decorators and [derivation blocks with no trait](14-annotations.md#derivation-blocks-with-no-trait) are not permitted in a local scope.
 
-```hd
+```hd complete
 fn demo() -> i32:
     fn helper(n: i32) -> i32: n * 2   # a plain local fn: no pub, no decorators
     helper(+21)
@@ -564,7 +564,7 @@ fn demo() -> i32:
 3. r[names.local-impl.no-capture] Neither its methods nor methods on a local trait capture enclosing runtime values.
 4. r[names.local-impl.involve] A local implementation must involve a visible local nominal type or local trait, as specified in [Traits](09-traits.md).
 
-```text
+```text complete lang/names/function-and-closure-scopes/local-types.hd
 fn describe(name: string) -> string:
     type Label = string
     struct Entry:
@@ -594,7 +594,7 @@ fn describe(name: string) -> string:
 5. r[names.capture.mutation-access] Whether a capture permits mutation is determined by the captured binding and its type alone, as specified in [Functions](07-functions.md#captures).
 6. r[names.return.closure] `return` in a closure or trailing block targets that closure, not the enclosing named function.
 
-```hd
+```hd complete
 fn demo() -> i32:
     base := +10
     add := fn(n: i32) -> i32: n + base   # captures base
@@ -612,7 +612,7 @@ matches, and comprehensions.
 2. r[names.cond.no-leak] A binding made inside one branch is not visible in another branch or after the conditional. A use there is an error. Error: `unknown-name`.
 3. r[names.cond.condition] A binding expression in a condition follows the enclosing-scope rule of [Binding Expressions](#binding-expressions).
 
-```text
+```text mixed lang/names/control-flow-binding-scopes/branch-binding-does-not-leak.hd
 fn main() -> i32:
     if true:
         hidden := 1
@@ -623,7 +623,7 @@ fn main() -> i32:
 
 A `for` binding is local to the loop body:
 
-```text
+```text fragment lang/names/lexical-scopes/names-and-scopes.hd
 for item in items:
     println(item)
 ```
@@ -634,7 +634,7 @@ for item in items:
 4. r[names.loop.per-iteration] Each iteration creates the body bindings for that iteration; a closure that escapes an iteration captures that iteration's binding rather than one shared loop variable.
 5. r[names.loop.while] A `while` body and its `else` suite likewise have separate child scopes.
 
-```text
+```text mixed lang/names/control-flow-binding-scopes/for-binding-not-visible-in-else.hd
 fn last(values: List[i32]) -> i32:
     for value in values:
         if value > 10:
@@ -647,7 +647,7 @@ fn last(values: List[i32]) -> i32:
 
 Names bound by an arm's pattern are visible in that arm only:
 
-```text
+```text fragment lang/data/matching-enums/enums.hd
 match error:
     ToolError.NotFound(resource) => resource
     ToolError.Internal(message) => message
@@ -658,7 +658,7 @@ match error:
 3. r[names.match.reuse] Pattern bindings in different arms may reuse the same spelling.
 4. r[names.match.duplicate] Duplicate bindings within one pattern are a compile-time error. Error: `duplicate-binding`.
 
-```text
+```text mixed lang/names/control-flow-binding-scopes/duplicate-binding-in-one-pattern.hd
 fn sum(pair: (i32, i32)) -> i32:
     match pair:
         (n, n) => n  # error: duplicate-binding
@@ -668,7 +668,7 @@ fn sum(pair: (i32, i32)) -> i32:
 
 A comprehension has one scope of its own:
 
-```text
+```text fragment lang/expressions/comprehensions/collections.hd
 pairs := [for x in xs for y in ys if x.id == y.owner_id => (x, y)]
 ```
 
@@ -677,7 +677,7 @@ pairs := [for x in xs for y in ys if x.id == y.owner_id => (x, y)]
 3. r[names.comp.for] Each `for` binding is visible to later clauses and the result expression, but not to earlier clauses.
 4. r[names.comp.bind] A `:=` expression in a comprehension binds in the comprehension scope and is visible after the point where it is evaluated.
 
-```text
+```text fragment lang/expressions/comprehensions/collections.hd
 sizes := [for user in users
           if (size := user.name.len()) > 0
           => size]
@@ -685,7 +685,7 @@ sizes := [for user in users
 
 1. r[names.comp.no-leak] The names `user` and `size` are not visible after the comprehension. A use there is an error. Error: `unknown-name`.
 
-```text
+```text mixed lang/names/control-flow-binding-scopes/comprehension-binding-does-not-leak.hd
 fn doubled(values: List[i32]) -> i32:
     results := [for value in values => value * 2]
     value  # error: unknown-name
@@ -708,7 +708,7 @@ select.
 8. r[names.member.shared-name] A field and a method may share a name, whether the method is inherent or a trait method.
 9. r[names.member.no-hiding] Neither hides the other, because no use looks in both namespaces.
 
-```hd
+```hd complete
 struct Timer:
     count: i32
 
@@ -729,7 +729,7 @@ See also: [Implementation Declarations](09-traits.md#implementation-declarations
 4. r[names.lookup.method-form] `x.name(args)` uses method lookup only. It never selects a field.
 5. r[names.lookup.stored-fn] A function stored in a field is called as `(x.name)(args)`.
 
-```text
+```text mixed lang/names/member-resolution/embedded-field-not-called.hd
 struct Base:
     pub run: fn() -> i32
 
@@ -747,7 +747,7 @@ See also: [Member Access](05-expressions.md#member-access).
 1. r[names.visible.field-method] A field or inherent method is **visible** from a module when it is declared in that module or marked `pub`.
 2. r[names.visible.trait] A trait method is **available** when its trait is available to dot-call lookup there.
 
-```hd
+```hd complete
 struct User:
     pub name: string
     id: i32   # private: usable inside this module only
@@ -764,7 +764,7 @@ See also: [Struct Declarations](08-data-and-enums.md#struct-declarations),
 3. r[names.promote.member] Each `pub` field and `pub` inherent method of a part's type, at any depth, is a **promoted member** of `S`. It sits at the part's depth, reached through the part's path. A private member or a trait method of a part's type is never promoted, even in the module that declares it. It has no effect on lookup through `S`.
 4. r[names.promote.embedded] A part's embedded field is also a promoted member of `S`, at its own depth. An embedded field takes no `pub` marker but is always public ([`data.vis.embedded-public`](08-data-and-enums.md#r-data.vis.embedded-public)).
 
-```text
+```text mixed lang/names/member-resolution/same-module-private-field-not-promoted.hd
 struct Base:
     secret: string
 
@@ -775,7 +775,7 @@ fn invalid(record: Record) -> string:
     record.secret  # error: unknown-field
 ```
 
-```text
+```text complete lang/names/member-resolution/diamond-different-depths.hd
 struct Base:
     pub id: string
 
@@ -792,7 +792,7 @@ struct Outer:
 1. r[names.members.considered] The members of `S` that lookup considers are its own fields and inherent methods, whatever their visibility, and its promoted members.
 2. r[names.members.uniform] They are the same for every use, in every module. A type has a single view of its members, and each name resolves to the same member for every caller. Visibility decides only whether a caller may use the member that lookup finds.
 
-```hd
+```hd complete
 struct Point:
     x: i32
     y: i32
@@ -813,7 +813,7 @@ fn demo(p: Point) -> i32:
 Only a `pub` own member hides a promoted one. A private own member with
 that name is an error, and its author picks another name:
 
-```text
+```text mixed lang/names/member-resolution/private-own-field-needs-another-name.hd|lang/names/member-resolution/pub-own-member-hides-promoted.hd
 struct CreatedBySystem:
     pub id: string
 
@@ -830,7 +830,7 @@ struct ReviewDraft:
 
 1. r[names.conflict.error] Every conflict is an error at the declaration of `S`, never at a use, so lookup never meets one. Error: `ambiguous-promoted-member`.
 
-```text
+```text mixed lang/names/member-resolution/same-depth-promotion-conflict.hd
 struct Left:
     pub id: string
 
@@ -875,7 +875,7 @@ struct Record:
 2. r[names.field-lookup.private] **Visibility.** When the selected field is an own field of `S` that is not visible from `M`, the use is an error. Error: `private-member`.
 3. r[names.field-lookup.unknown] **Not found.** If lookup considers no field named `name`, the use is an error. Error: `unknown-field`.
 
-```hd
+```hd complete
 struct User:
     name: string
 
@@ -894,7 +894,7 @@ method, then the candidates, and reports an error when neither applies.
 2. r[names.method-lookup.inherent.by-name] Selection is by name alone, whatever the method's arity or parameter types. A visible inherent method with the wrong signature is still selected, and the call is then checked against it.
 3. r[names.method-lookup.inherent.bounds] The bounds of the implementation that declares the selected method hold for the receiver's type arguments, including an argument that inference decides after the call, as in `[1.5, 0.5].sorted()` from `impl[T < Ord] List[T]`, whose element type is `f64`. The same holds for an associated function such as `Heap::new()` and for a method reference. Error: `unsatisfied-trait-bound`.
 
-```hd
+```hd complete
 struct Counter:
     value: i32
 
@@ -919,7 +919,7 @@ fn demo(c: Counter) -> i32:
 > the trait-qualified form `Trait::name(x, ...)` or the explicit path
 > `x.E1...Ek.name(args)`.
 
-```text
+```text mixed lang/names/member-resolution/trait-method-beside-promoted-method.hd
 trait Describe:
     fn describe(&self) -> string
 
@@ -948,7 +948,7 @@ fn invalid(page: Page) -> string:
 3. r[names.method-lookup.hint.use] The message should suggest a use declaration when `S` has a trait method named `name` whose trait is not available at the call.
 4. r[names.method-lookup.hint.field] The message should suggest `(x.name)(args)` when the receiver has a field named `name`.
 
-```text
+```text mixed lang/expressions/postfix-expressions/member-access/function-typed-field-method-call.hd
 struct Button:
     on_click: fn(i32) -> i32
 
@@ -965,7 +965,7 @@ fn invalid(button: Button) -> i32:
 Here `Page` embeds `Label`, `Label` implements `Display` and embeds `Base`,
 and `Base` has a `pub` inherent `to_string`:
 
-```text
+```text mixed lang/names/member-resolution/part-trait-method-beside-method-promoted-into-part.hd|lang/names/member-resolution/part-trait-method-ignored-by-lookup.hd
 struct Base:
     pub name: string
 
@@ -1001,7 +1001,7 @@ If `Page` also implemented `Display`, `page.to_string()` would be
 2. r[names.promoted.readonly] Through a receiver that is not writable, a promoted field cannot be assigned, and a promoted `&mut self` method is selected and then rejected. Lookup never skips it to try another member. Error: `not-writable`.
 3. r[names.promoted.explicit] Explicit qualification through an embedded field, as in `x.E1.name`, starts a new lookup with `E1`'s type as the receiver's type. There the member's own visibility applies. It reaches a private member of a part, as in `x.Part.secret`, where that member is visible.
 
-```text
+```text mixed lang/names/member-resolution/promoted-mut-self-method.hd
 struct Resetter:
     count: i32
 
@@ -1055,7 +1055,7 @@ See also: [Embedding And Trait Satisfaction](09-traits.md#embedding-and-trait-sa
 
 Enum variants may be named with the qualified or the contextual spelling:
 
-```text
+```text fragment lang/data/matching-enums/enums.hd
 status := JobStatus.Queued
 
 match status:
@@ -1073,7 +1073,7 @@ match status:
 2. r[names.unsupported.variant-use] hd-lang does not support direct uses of enum variants.
 3. r[names.unsupported.stored-value] Top-level stored values use ordinary `:=` and `let` bindings; there is no separate stored-value declaration form.
 
-```hd
+```hd complete
 enum Choice:
     Yes
     No

@@ -13,7 +13,7 @@ A **step** is a block of work that `step_do!` names. Its body is a
 crossing closure whose marker is `Wire`
 ([`fn.crossing.lift`](../lang/07-functions.md#r-fn.crossing.lift)):
 
-```hd
+```hd complete
 use std.durable.step_do
 use std.time.{Clock, ms, sleep}
 
@@ -32,7 +32,7 @@ fn charge!(cents: u32) -> u32 $ Clock:
 5. r[std-durable.step-key] `std.durable` declares `pub fn step_key() -> string?`. In a step of a durable run, it returns the step's key: the run's id, the step's name and the count of earlier steps of that name in the run, joined by `/`. Elsewhere, including under `hd test --durable`, it returns `.None`.
 6. r[std-durable.step-key.stable] A step that a resume runs again keeps its key, since the key holds no count of runs ([`cli.resume.step.again`](../cli/command-line.md#r-cli.resume.step.again)).
 
-```hd
+```hd complete
 use std.durable.{step_do, step_key}
 
 fn charge!(cents: u32) -> string:
@@ -49,7 +49,7 @@ fn charge!(cents: u32) -> string:
 
 `@step` makes a whole `!` function a step, named by its path:
 
-```hd
+```hd complete std/durable/steps/a-step-function-attaches-its-step.hd
 use std.durable.{step, step_key}
 
 @step

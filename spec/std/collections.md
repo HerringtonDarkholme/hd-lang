@@ -33,7 +33,7 @@ The language tier keeps what the compiler knows about a list
 `List[T]` owns its elements. It accepts any element type and moves its
 elements when it grows or shifts them:
 
-```text
+```text complete std/collections/uniqlist/uniq-list-moves-noncopyable-elements.hd
 struct Socket:
     id: usize
 
@@ -96,7 +96,7 @@ Its ownership surface is:
 `Map[K, V]` owns its keys and values, which move into and out of the
 table:
 
-```text
+```text complete std/collections/uniqmap/uniq-map-basic-api.hd
 fn positive_stock() -> Map[string, i32]:
     let mut stock = Map::[string, i32].with_capacity(3)
     stock.extend([("apples", +2), ("pears", +0)])
@@ -138,7 +138,7 @@ fn positive_stock() -> Map[string, i32]:
 A list or a map is a value ([Collection Values](../lang/04-type-system.md#collection-values)),
 and the `std` methods treat it as one.
 
-```text
+```text complete std/collections/list-and-map-values/std-list-extend-own-copy.hd
 fn joined(first: List[i32], second: List[i32]) -> List[i32]:
     let mut all = first
     all.extend(second)  # both inputs have moved
@@ -204,7 +204,7 @@ of `List[T]` and `Map[K, V]`.
 3. r[std-collections.list.window-borrow] The spans returned by `chunks` and `windows` are shared borrows of the source list for their lifetimes, so a change to the list while one lives is an error, by [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
 4. r[std-collections.list.window-cost] Both methods create one result list of spans and copy no element.
 
-```text
+```text complete std/collections/list-methods/list-chunks.hd
 use std.collections.Span
 
 fn pairs['a](items: &'a List[i32]) -> List[Span[i32, 'a]]:
@@ -332,7 +332,7 @@ These methods follow the borrowing callback conventions of `List`:
 `span` gives a read-only live view of a list by borrowing it.
 
 
-```text
+```text complete std/collections/list-methods/list-span.hd
 use std.collections.Span
 
 fn middle['a](items: &'a List[i32]) -> Span[i32, 'a]:
@@ -456,7 +456,7 @@ For example, `[3, 1, 3].unique()` gives `[3, 1]`.
 `std` also gives `List[T]` helpers that sort, group, split, and search a
 list without a hand-written loop:
 
-```text
+```text complete std/collections/list-helpers/list-sorted-by-key.hd|std/collections/list-helpers/list-group-by.hd|std/collections/list-helpers/list-partition-search.hd|std/collections/list-helpers/list-flat-map-windows.hd|std/collections/list-helpers/list-by-key-dedup.hd
 use std.collections.Span
 
 struct Task:
@@ -538,7 +538,7 @@ fn owners(tasks: List[Task]) -> List[string]:
 | `[0.5, 0.25].sum()` | `0.75` |
 | `[]` of `i64`, `.sum()` | `0` |
 
-```text
+```text mixed std/collections/list-helpers/list-windows-size.hd
 fn paged(items: List[i32]) -> List[List[i32]]:
     items.windows(0)  # panics with explicit-panic
 ```
@@ -560,7 +560,7 @@ fn paged(items: List[i32]) -> List[List[i32]]:
 
 `counts` tallies how often each element occurs:
 
-```text
+```text complete std/collections/list-helpers/list-counts.hd
 use std.collections.counts
 
 fn tally(words: List[string]) -> Map[string, usize]:
@@ -589,7 +589,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
 > `keys` and `values` return lazy cursors of shared references; `.collect()` materializes a list.
 > `entries` returns a list of cloned pairs.
 
-```text
+```text complete std/collections/map-methods/map-keys-values.hd|std/collections/map-methods/map-entries-most-common.hd
 use std.collections.counts
 
 fn shelf_count(stock: &Map[string, List[string]], item: string) -> usize:
@@ -673,7 +673,7 @@ See also: [Map Key Types](../lang/04-type-system.md#map-key-types).
 each one is a unique value, as a list is: binding, assigning or passing
 one moves it, and `.clone()` copies a set or a deque:
 
-```text
+```text complete std/collections/set-deque-and-heap-values/collection-structs-copy-and-share.hd
 use std.collections.Deque
 
 fn with_last(queue: Deque[string]) -> Deque[string]:
@@ -704,7 +704,7 @@ for temporary calls and `not-writable` on read-only places.
 
 A `Set[T]` holds distinct elements, in a deterministic order:
 
-```text
+```text complete std/collections/set/set-basics.hd|std/collections/set/set-collect.hd
 use std.collections.Set
 
 fn unique(words: List[string]) -> List[string]:
@@ -782,7 +782,7 @@ fn distinct(words: List[string]) -> Set[string]:
 A `Deque[T]` is a double-ended queue: a sequence that grows and shrinks
 at both ends.
 
-```text
+```text complete std/collections/deque/deque-ends.hd
 use std.collections.Deque
 
 fn rotate(items: List[i32]) -> List[i32]:
@@ -853,7 +853,7 @@ fn rotate(items: List[i32]) -> List[i32]:
 29. r[std-collections.deque.drain] `drain(range)` removes the elements at the indices in `range`, closing the gap, and returns a `DequeDrain[T]` cursor, which `std.collections` declares with private fields, that yields them front first; it is double-ended and knows its length. They are removed at the call, whether or not the cursor runs. A range whose start is past its end, or whose end is past `len`, panics with `index-out-of-bounds`.
 30. r[std-collections.deque.contains] `contains(value)` is true exactly when an element equals `value` by `Eq`.
 
-```text
+```text mixed std/collections/deque/a-deque-or-set-loop-owns-or-clones-its-collection.hd|std/collections/deque/a-push-to-a-deque-while-its-borrowing-cursor-lives-conflicts.hd
 use std.collections.Deque
 
 fn grow(queue: &mut Deque[i32]) -> void:
@@ -881,7 +881,7 @@ fn grow(queue: &mut Deque[i32]) -> void:
 A `Heap[T]` is a binary max-heap, as Rust's `BinaryHeap` is: `pop`
 removes its largest element.
 
-```text
+```text complete std/collections/heap/heap-order.hd|std/collections/heap/heap-reverse.hd
 use std.cmp.Reverse
 use std.collections.Heap
 
@@ -963,7 +963,7 @@ See also: [Reverse](cmp.md#reverse), [Debug For Standard Types](format.md#debug-
 `std` gives `List[T]` methods that read one element safely, copy part of
 a list, and grow one list by another:
 
-```text
+```text complete std/collections/list-access-and-building/list-access-building.hd
 fn second(items: List[string]) -> string?:
     items.get(1)
 
@@ -995,7 +995,7 @@ fn merged(head: List[i32], tail: List[i32]) -> List[i32]:
 9. r[std-collections.access.extend] `extend(other)` appends each element of `other` to the receiver, in order, as `push` does.
 10. r[std-collections.access.helper-rules] The callbacks of `filter` and `sorted_by` follow [`std-collections.helper.callback-row`](#r-std-collections.helper.callback-row): each has the empty row.
 
-```text
+```text complete std/collections/map-methods/collection-in-place-element-accessors.hd
 fn adjust(items: &mut List[i32], stock: &mut Map[string, i32]) -> void:
     items[1] += 10
     *stock.get_or_insert("tea", 0) += 1
@@ -1021,7 +1021,7 @@ See also: [Core List And Map Methods](#core-list-and-map-methods),
 
 `Map.insert` returns a replaced value, and `clear` empties the map.
 
-```text
+```text complete std/collections/map-insertion-and-clearing/map-insert-clear.hd
 fn visits() -> Map[string, usize]:
     let mut found: Map[string, usize] = {}
     _ := found.insert("tea", 1)
@@ -1041,7 +1041,7 @@ fn visits() -> Map[string, usize]:
 
 Both methods return lazy cursors that borrow both sets, rather than building a result set.
 
-```text
+```text complete std/collections/set-operations/set-operations.hd
 use std.collections.Set
 
 fn combined(left: &Set[i32], right: &Set[i32]) -> Set[i32]:

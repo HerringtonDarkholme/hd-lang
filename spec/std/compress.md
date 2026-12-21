@@ -21,7 +21,7 @@ capability. The data is DEFLATE as
 the zlib ([RFC 1950](https://www.rfc-editor.org/rfc/rfc1950)) or gzip
 ([RFC 1952](https://www.rfc-editor.org/rfc/rfc1952)) container.
 
-```text
+```text complete std/compress/decompress/decompress-in-pieces.hd
 use std.compress.{CompressError, Decompressor, decompress}
 
 fn body_of(stream: List[u8]) -> Result[List[u8], CompressError]:
@@ -49,7 +49,7 @@ fn in_pieces(stream: List[u8], piece: usize) -> Result[List[u8], CompressError]:
 
 ## Compress
 
-```text
+```text complete std/compress/compress/round-trips-at-every-level.hd
 use std.compress.{Compressor, Level, compress}
 
 fn packed(text: List[u8]) -> List[u8]:
@@ -131,7 +131,7 @@ asks for and keeps the rest of its input.
 `Encoder` and `Decoder` wait only because their sink or source does.
 Memory is the window and one chunk, whatever the stream's length.
 
-```text
+```text complete std/compress/streams/encoder-and-decoder.hd
 use std.compress.{Decoder, Encoder}
 use std.io.{Cursor, IoError, Write, read_to_end}
 

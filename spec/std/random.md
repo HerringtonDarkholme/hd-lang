@@ -16,7 +16,7 @@ Which provider a command binds is CLI tier
 
 `Random` draws values from a source of randomness:
 
-```text
+```text type-fragment
 pub trait Random:
     fn next_u64(&mut self) -> u64
     fn fill(&mut self, count: usize) -> List[u8]
@@ -29,7 +29,7 @@ pub trait Random:
 5. r[std-random.mut-ref.reference-values] Both take `&mut self`, so `Random` is a mutable requirement trait, `$.use(Random)` is a `&mut dyn Random` by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values), and a seeded provider may advance its own state.
 6. r[std-random.fill-free] `std.random` declares `pub fn fill(count: usize) -> List[u8] $ Random`. It returns `fill(count)` of the `Random` provider that covers the call.
 
-```text
+```text complete std/random/random-source/random-trait.hd
 use std.random.Random
 
 fn roll() -> u64 $ Random:
@@ -54,7 +54,7 @@ fn roll() -> u64 $ Random:
 `SeededRandom` is the deterministic `Random` provider. A test supplies it
 with `$.with`, and each seed gives one fixed sequence of draws:
 
-```text
+```text complete std/random/seeded-random/seeded-random.hd
 use std.random.{Random, SeededRandom}
 fn roll() -> u64 $ Random:
     $.use(Random).next_u64() % 6 + 1
@@ -89,7 +89,7 @@ See also: [Mutable Providers](../lang/11-requirements-and-suspension.md#mutable-
 `Rng` is a generator value with the draws that scripts need. A seed starts
 it, or `rng` seeds it from the `Random` provider:
 
-```text
+```text complete std/random/rng/rng-from-random.hd
 use std.random.{Random, Rng, rng}
 
 fn roll() -> i64 $ Random:
@@ -179,7 +179,7 @@ uint32_t next32(uint32_t s[4]) {
 5. r[std-random.rng.below] `below(n)` draws `next_u64` values until one, `x`, is at least `2^64 mod n`. It returns `x mod n`.
 6. r[std-random.rng.below.full] When `n` is 2^64, the whole `i64` or `u64` range, `below(n)` is one `next_u64` draw.
 
-```text
+```text complete std/random/rng/rng-int-range.hd
 use std.random.Rng
 
 fn two_rolls(seed: u64) -> List[i64]:
@@ -201,7 +201,7 @@ fn two_rolls(seed: u64) -> List[i64]:
 1. r[std-random.rng.float.bits] `float` is the top 53 bits of one `next_u64` draw, times 2^-53. So it is a multiple of 2^-53, and below 1.0.
 2. r[std-random.rng.bool.bit] `bool` is `true` exactly when the top bit of one `next_u64` draw is set.
 
-```text
+```text complete std/random/rng/rng-seeded-sequence.hd
 use std.random.Rng
 
 fn coin_and_fraction(seed: u64) -> (f64, bool):
@@ -228,7 +228,7 @@ fn coin_and_fraction(seed: u64) -> (f64, bool):
 | `sample([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 3)` | `[8, 3, 4]` |
 | `choose(["a", "b", "c"])` | `.Some("c")` |
 
-```text
+```text complete std/random/rng/rng-shuffle-choose-sample.hd
 use std.random.Rng
 
 fn pick_three(seed: u64) -> List[i64]:

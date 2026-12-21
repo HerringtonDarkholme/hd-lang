@@ -22,7 +22,7 @@ An implementation processes a source file in this order:
 r[lex.process.trivia] Comments and whitespace separate tokens but otherwise
 do not appear in the parser token stream. Layout tokens are the exception.
 
-```hd
+```hd complete
 # a comment, gone before parsing
 fn demo() -> i32:
     +1
@@ -39,7 +39,7 @@ fn demo() -> i32:
 7. r[lex.limit.file-size] An implementation may limit the size of a source file in bytes. The limit is implementation-defined.
 8. r[lex.limit.file-size.error] A source file over that limit is an error. Error: `file-too-large`.
 
-```hd
+```hd complete
 fn café() -> string:
     "with accents"
 ```
@@ -61,7 +61,7 @@ the layout tokens emitted inside delimiters.
 3. r[lex.line.bare-cr] A bare carriage return is a lexical error. Error: `invalid-token`.
 4. r[lex.line.no-backslash] hd-lang has no explicit backslash line-continuation syntax. A backslash outside a literal is an error. Error: `invalid-token`.
 
-```hd
+```hd complete
 fn demo() -> i32:
     x := +1
     x
@@ -71,7 +71,7 @@ fn demo() -> i32:
 
 A physical line continues inside unmatched brackets:
 
-```text
+```text fragment lang/data/construction-and-access/data-types.hd
 user := User {
     id: "user_123",
     email: "ada@example.com",
@@ -90,7 +90,7 @@ result := choice(
 5. r[lex.continue.new-operand] Inside delimiters, a line whose first token is `(`, `[`, `{`, or `!` therefore begins a new operand, and the separator before it is required.
 6. r[lex.continue.missing-separator] A list written as `first` on one line and `[1]` on the next, without a comma between them, is not `first[1]`. It is an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/lexical/physical-and-logical-lines/call-suffix-on-next-line.hd|lang/lexical/physical-and-logical-lines/index-suffix-on-next-line.hd
 fn pair(first: i32, second: i32) -> (i32, i32):
     (
         first
@@ -109,7 +109,7 @@ fn pick(first: List[i32]) -> List[List[i32]]:
 For example, a method chain may continue on lines that start with a member
 suffix:
 
-```text
+```text fragment lang/lexical/physical-and-logical-lines/leading-dot-continuation.hd
 word := line
     .slice(0, 8)
     .slice(2, 5)
@@ -134,7 +134,7 @@ word := line
 Only a deeper line continues. Below, `.grow()` and `.size` continue
 `start`, and `.Ok(...)` at statement indentation is the tail value:
 
-```text
+```text complete lang/lexical/physical-and-logical-lines/leading-dot-statement-indent-tail.hd
 struct Step:
     size: i32
 
@@ -148,7 +148,7 @@ fn measure(start: Step) -> Result[Step, string]:
     .Ok(Step { size: size })
 ```
 
-```text
+```text mixed lang/lexical/physical-and-logical-lines/leading-dot-after-open-same-line-suite.hd|lang/lexical/physical-and-logical-lines/leading-operator-does-not-continue.hd|lang/lexical/physical-and-logical-lines/leading-tuple-index-does-not-continue.hd
 fn sizer() -> fn(string) -> usize:
     f := fn(name: string) -> usize: name
         .len()  # error: syntax-error
@@ -173,7 +173,7 @@ fn first(pair: (i32, i32)) -> i32:
 A [pipe](05-expressions.md#pipe-expressions) chain may continue on lines
 that start with `|>`:
 
-```text
+```text complete lang/expressions/pipe-expressions/pipe-expressions.hd
 fn label(raw: string) -> usize:
     raw
         |> _.slice(0, 8)
@@ -187,7 +187,7 @@ fn label(raw: string) -> usize:
 5. r[lex.pipe.no-dot-line] A leading-dot line is an error when the logical line it would continue contains `|>` at that line's own delimiter depth. Error: `syntax-error`.
 6. r[lex.pipe.dot-before] A leading-dot line before the first `|>` of its logical line is valid. It continues the value that the chain pipes, as `.len()` does in `values`, `.len()`, `|> twice` on three lines.
 
-```text
+```text mixed lang/lexical/physical-and-logical-lines/pipe-leading-dot-line.hd
 fn size(raw: string) -> usize:
     count := raw
         |> _.slice(0, 8)
@@ -212,7 +212,7 @@ fn size(raw: string) -> usize:
 
 This exception permits explicit multiline closures in calls:
 
-```text
+```text fragment lang/functions/functions-and-closures.hd
 choice(
     (
         fn(value):
@@ -222,7 +222,7 @@ choice(
 )
 ```
 
-```text
+```text mixed lang/lexical/physical-and-logical-lines/nested-suite-body-level-with-header.hd
 fn run(callback: fn(i32) -> i32) -> i32: callback(1)
 
 fn main() -> void:
@@ -241,7 +241,7 @@ fn main() -> void:
 6. r[lex.closure.closer-on-body] A closing delimiter on a body line is an error. Error: `syntax-error`.
 7. r[lex.closure.body-line] A line at body indentation belongs to the body.
 
-```text
+```text mixed lang/lexical/physical-and-logical-lines/closure-body-ends-at-comma-line.hd|lang/lexical/physical-and-logical-lines/closure-body-absorbs-next-argument.hd
 fn choice(first: fn(i32) -> void, second: fn(i32) -> void) -> void:
     first(1)
     second(2)
@@ -257,7 +257,7 @@ choice(fn(a):
     fallback)       # error: syntax-error
 ```
 
-```text
+```text mixed lang/lexical/physical-and-logical-lines/closure-body-followed-by-argument-line.hd
 fn choice(first: fn(i32) -> void, second: i32) -> void:
     first(second)
 
@@ -284,7 +284,7 @@ fn run(fallback: i32) -> void:
 3. r[lex.header.resume-closure] After a closure body it resumes only past the closing delimiter, as in `(if check(fn(x): ...` followed by a line that starts with `):`.
 4. r[lex.header.no-indented-end] Outside brackets, and in the statements of a nested suite, a header cannot end in an indented suite. The line after that suite cannot continue it.
 
-```hd
+```hd complete
 fn demo(flag: bool) -> i32:
     (if flag: +1
      else: +2)
@@ -300,7 +300,7 @@ See also: [Statements](02-grammar.md#statements).
 4. r[lex.colon.trailing-block] Trailing-block call colons occur only at delimiter depth zero. Even there, the call must be the complete statement or the complete right-hand side of `:=`, `let ... =`, `=`, `_ :=`, `return`, or `break`.
 5. r[lex.colon.trailing-block.not-headers] They are not recognized in `if`, `while`, `for`, or `match` headers or inside brackets.
 
-```hd
+```hd complete
 fn demo() -> void:
     _ := {"a": +1}   # an ordinary colon, no suite
 ```
@@ -320,7 +320,7 @@ See also: [Trailing Callback Blocks](07-functions.md#trailing-callback-blocks).
 9. r[lex.suite-end.else-example] Thus `x := if c: 1 else: 2` is one conditional expression. The line boundary after `2` closes the `else` suite and then any enclosing same-line suite, innermost first.
 10. r[lex.suite-end.no-spelling] `SUITE_END` has no source spelling. Parser-aware layout processing identifies the boundary from the expected suite and enclosing delimiter structure.
 
-```hd
+```hd complete
 fn demo(flag: bool) -> i32:
     x := if flag: +1 else: +2
     y := if flag: +1
@@ -334,7 +334,7 @@ fn demo(flag: bool) -> i32:
 2. r[lex.delim.unmatched] A closing delimiter with no open delimiter, or one that closes a different kind of delimiter, is an error. Error: `unmatched-delimiter`.
 3. r[lex.delim.unclosed] An opening delimiter that is still unclosed at the end of the file is an error. Error: `unclosed-delimiter`.
 
-```text
+```text mixed lang/lexical/physical-and-logical-lines/unmatched-delimiter.hd
 fn total() -> i32:
     +1
 ]   # error: unmatched-delimiter
@@ -345,7 +345,7 @@ fn total() -> i32:
 1. r[lex.space.meaning] Spaces between tokens have no meaning except when they occur at the beginning of a logical line.
 2. r[lex.indent.structure] Leading indentation determines block structure.
 
-```hd
+```hd complete
 fn demo() -> i32:
     x := +1
     y := +2
@@ -364,7 +364,7 @@ fn demo() -> i32:
 8. r[lex.indent.eof-newline] If the final non-empty logical line has no physical line ending, the lexer emits its terminating `NEWLINE` before those `DEDENT` tokens.
 9. r[lex.indent.blank] Blank lines and comment-only lines do not affect the indentation stack and do not emit `NEWLINE` tokens.
 
-```text
+```text mixed lang/lexical/whitespace-and-indentation/dedent-to-unused-column.hd
 fn f() -> i32:
     x := +1
    y := +2   # error: invalid-dedent
@@ -374,7 +374,7 @@ fn f() -> i32:
 
 A block header is followed by an indented or a same-line suite:
 
-```text
+```text complete lang/lexical/whitespace-and-indentation/layout.hd
 fn greet(name: string) -> void $ Console:
     println("hello, " + name)
 
@@ -390,7 +390,7 @@ fn test() -> void $ Console: println("hi")
 2. r[lex.tab.content] They may occur only as literal content represented by the `\t` escape or as raw characters inside comments. Error: `tab-whitespace`.
 3. r[lex.tab.spaces] Indentation therefore consists only of ASCII space characters.
 
-```hd
+```hd complete
 fn demo() -> string:
     "a\tb"   # a tab as literal content, through its escape
 ```
@@ -402,7 +402,7 @@ fn demo() -> string:
 
 `#` begins a comment that runs to the end of its line:
 
-```text
+```text complete lang/lexical/whitespace-and-indentation/layout.hd
 # A comment on its own line.
 name := "Ada"  # A comment after code.
 ```
@@ -424,7 +424,7 @@ name := "Ada"  # A comment after code.
 9. r[lex.doc.module.text] The text of module documentation is formed as `lex.doc.text` forms it, and is for tools.
 10. r[lex.doc.unattached] An otherwise unattached documentation-comment line is a lexical error. Error: `doc-comment-without-target`.
 
-```text
+```text mixed lang/lexical/comments/doc-comment-without-target.hd
 fn run() -> void:
     ## This cannot document an executable statement.  # error: doc-comment-without-target
     value := 1
@@ -433,7 +433,7 @@ fn run() -> void:
 A module documentation block sits at the top of the file, apart from the
 first declaration:
 
-```text
+```text complete lang/lexical/comments/module-documentation.hd
 ## Text helpers for URLs and titles.
 
 ## Turns a title into a URL slug.
@@ -490,7 +490,7 @@ See also: [Bang And Dot Tokens](02-grammar.md#bang-and-dot-tokens).
 2. r[lex.ident.identity] This security diagnostic does not change name identity: two different NFC identifier strings remain different names.
 3. r[lex.ident.ascii] Standard-library APIs, language keywords, and compiler-generated source names use ASCII.
 
-```hd
+```hd complete
 fn naïve() -> i32:
     +1
 ```
@@ -500,7 +500,7 @@ fn naïve() -> i32:
 1. r[lex.ident.reserved] An identifier that exactly matches a reserved word is not an identifier token. Error: `syntax-error`.
 2. r[lex.ident.builtin-types] Built-in type names such as `i32`, `string`, `List`, and `Map` are ordinary names rather than lexically distinct tokens.
 
-```text
+```text mixed lang/lexical/literals/reserved-word-prefix.hd
 fn done() -> void:
     let match = +1   # error: syntax-error
 ```
@@ -512,7 +512,7 @@ lists the complete reserved-word set.
 
 A raw identifier writes a name between backticks:
 
-```text
+```text complete lang/lexical/identifiers/raw-identifiers-name-fields-members-labels-parameters-and-bindings.hd
 struct Token:
     `type`: string
     text: string
@@ -536,7 +536,7 @@ raw_identifier = "`", identifier_start, { identifier_continue }, "`" ;
 7. r[lex.raw.not-reserved] A raw identifier is never a reserved word or a contextual word: `` `use` `` never begins a use declaration.
 8. r[lex.raw.interpolation] `$name` interpolation takes a plain identifier; `` ${`type`} `` interpolates a raw one.
 
-```text
+```text mixed lang/lexical/identifiers/empty-raw-identifier.hd|lang/lexical/identifiers/reserved-word-member-name.hd
 fn main() -> i32:
     `` := 1  # error: invalid-token
     0
@@ -559,7 +559,7 @@ lifetime = "'", identifier_start, { identifier_continue } ;
 1. r[lex.lifetime.form] A lifetime is an apostrophe followed by identifier characters, as in `'a` and `'src`, with no closing `'`.
 2. r[lex.lifetime.char] When a `'` follows those characters, the apostrophe begins a character literal instead. So `'a'` is a character, and `'ab'` is an invalid one.
 
-```text
+```text mixed lang/lexical/identifiers/lifetime-character-two-scalars.hd|lang/lexical/identifiers/lifetime-unclosed-character.hd
 initial := 'a'   # a character
 newline := '\n'  # a character
 pair := 'ab'     # error: invalid-token
@@ -576,7 +576,7 @@ See also: [Lifetime Parameters](04-type-system.md#lifetime-parameters),
 
 r[lex.keyword.reserved-words.v2] The grammar uses these reserved words:
 
-```text
+```text lexical-inventory
 Self      break     continue  dyn       else      enum
 false     fn        for       if        impl      in
 is        let       match     mut       pass      pub
@@ -608,7 +608,7 @@ only in fixed positions:
 1. r[lex.contextual.elsewhere] These contextual words remain ordinary identifiers elsewhere. Declarations such as `fn with() -> void`, `fn derive() -> void`, and `fn use() -> void` are lexically valid. So are expressions such as `resource.use(f)` and `super := parent`.
 2. r[lex.contextual.shadowing] The separate prelude shadowing rule still applies.
 
-```text
+```text complete lang/lexical/keywords-and-reserved-words/contextual-words-as-names.hd
 fn use(value: i32) -> i32:
     value + 1
 
@@ -630,7 +630,7 @@ boolean_literal = "true" | "false" ;
 2. r[lex.bool.no-nil] There is no literal for an absent optional: `nil` is an ordinary identifier, so an undeclared `nil` is an error. Error: `unknown-name`.
 3. r[lex.bool.none] Absence is written with the enum variant `.None`.
 
-```text
+```text mixed lang/lexical/literals/nil-is-unknown-name.hd
 let value: i32? = nil  # error: unknown-name
 ```
 
@@ -680,7 +680,7 @@ typing and range checks.
 6. r[lex.int.bare-prefix] A radix prefix followed by neither a digit of its radix nor a separator, as in a bare `0x`, is an error. Error: `syntax-error`.
 7. r[lex.int.outside-radix] A radix literal followed directly by a letter or digit outside its radix, as in `0b1z` or `0b12`, is also an error. Error: `syntax-error`.
 
-```text
+```text mixed lang/lexical/literals/repeated-numeric-separator.hd|lang/lexical/literals/bare-hex-prefix.hd|lang/lexical/literals/binary-literal-letter-suffix.hd
 count := 1__0  # error: invalid-token
 value := 0x    # error: syntax-error
 bits := 0b1z   # error: syntax-error
@@ -708,7 +708,7 @@ Thus `1e9`, `1.5e-6`, and `2E+8` are floating-point literals.
 5. r[lex.float.sep-misplaced] A separator anywhere else in a floating-point literal, as in `1_.5`, `1.5_`, or `1e+_5`, is an error. Error: `invalid-token`.
 6. r[lex.float.no-hex] Hexadecimal floating-point notation is not supported.
 
-```text
+```text mixed lang/lexical/literals/float-separator-before-point.hd|lang/lexical/literals/float-trailing-separator.hd|lang/lexical/literals/float-separator-after-exponent-marker.hd
 value := 1_.5  # error: invalid-token
 value := 1.5_  # error: invalid-token
 value := 1e_5  # error: invalid-token
@@ -719,7 +719,7 @@ value := 1e_5  # error: invalid-token
 A numeric literal may end in a **literal suffix**, a name written directly
 after its digits:
 
-```text
+```text complete lang/lexical/literals/suffixed-literals.hd
 use std.ops.num_suffix
 
 @num_suffix
@@ -758,7 +758,7 @@ rules as user suffixes. In particular, `1_000usize` is valid and `1_usize`
 has a misplaced separator. A primitive name is never resolved as a user
 suffix, even when another binding has that name.
 
-```text
+```text mixed lang/lexical/literals/suffix-after-separator.hd|lang/lexical/literals/radix-literal-suffix-without-separator.hd|lang/lexical/literals/reserved-word-suffix.hd|lang/lexical/literals/reserved-word-prefix.hd|lang/lexical/literals/string-literal-suffix.hd|lang/lexical/literals/radix-literal-quote-suffix.hd
 wait := 5_ms   # error: invalid-token
 mask := 0b101s  # error: syntax-error
 flag := 5else   # error: syntax-error
@@ -792,7 +792,7 @@ See also: [Suffixed Literals](04-type-system.md#suffixed-literals),
 Double quotes delimit a `string` literal, and single quotes delimit a `char`
 literal:
 
-```text
+```text fragment lang/lexical/whitespace-and-indentation/layout.hd
 name := "Ada"
 initial := 'A'
 greeting := "你好"
@@ -864,7 +864,7 @@ dollar_text = ? a dollar sign followed by neither "{" nor a character that can s
 4. r[lex.multiline.line-feed] Each source line ending contributes one line-feed scalar to the value.
 5. r[lex.multiline.end] The literal continues until an unescaped `"""` delimiter.
 
-```hd
+```hd complete
 fn demo() -> string:
     """
     line one
@@ -890,7 +890,7 @@ Kotlin-style interpolation:
 5. r[lex.interp.braces] Braces without a leading `$` are ordinary string content.
 6. r[lex.interp.scanning] The lexer switches back to normal expression tokenization inside `${...}` and resumes string scanning at the matching `}`.
 
-```text
+```text mixed lang/lexical/literals/reserved-word-interpolation.hd|lang/lexical/literals/stray-dollar.hd
 fn main() -> string:
     "flag: $true"  # error: syntax-error
 
@@ -905,7 +905,7 @@ price := "costs $5"  # valid: `$5` is text
 
 r[lex.interp.spec] Inside `${...}`, the first `:` token at bracket depth 0 ends the expression and starts a format spec, as in `"${x:>8.2}"`.
 
-```hd
+```hd complete
 fn row(name: string, width: usize, ms: f64) -> string:
     "${name:<$width} ${ms:>8.2} ms"
 ```
@@ -929,7 +929,7 @@ precision = digits | "$" identifier
 letter    = "x" | "X" | "o" | "b"
 ```
 
-```text
+```text mixed lang/lexical/format-specs/an-inline-if-in-an-interpolation-needs-parentheses.hd|lang/lexical/format-specs/an-empty-spec-is-invalid.hd|lang/lexical/format-specs/parts-out-of-order-are-an-invalid-spec.hd
 fn label(ok: bool, n: i32) -> string:
     "${if ok: "y" else: "n"}"  # error: invalid-format-spec
     "${n:}"  # error: invalid-format-spec
@@ -957,7 +957,7 @@ library's `r`.
 A prefixed string is a name written directly before a string's opening
 quote. Its text is raw, and it may interpolate:
 
-```text
+```text fragment lang/lexical/literals/prefixed-strings.hd
 pattern := r"\d+\s+\w+"
 prompt := r"""first line
 second line"""
@@ -982,7 +982,7 @@ A `$` that begins no interpolation follows the rules of
 [Interpolation](#interpolation), as in every string. So `r"^\d+$"` ends
 in a dollar sign, and a reserved word after `$` is an error:
 
-```text
+```text mixed lang/lexical/literals/prefixed-string-reserved-dollar.hd
 flag := r"$true"  # error: syntax-error
 ```
 
@@ -1015,7 +1015,7 @@ quote, line feed, carriage return, horizontal tab, and null respectively:
 2. r[lex.escape.other] Any other escape is a lexical error. Error: `invalid-escape`.
 3. r[lex.bytes.none] hd-lang has no byte or bytes literal and no primitive byte or bytes type.
 
-```text
+```text mixed lang/lexical/literals/invalid-escape.hd|lang/lexical/literals/out-of-range-unicode-escape.hd|lang/lexical/literals/surrogate-unicode-escape.hd
 maximum := "\u{10FFFF}"  # valid: the maximum scalar value
 beyond := "\u{110000}"   # error: invalid-escape
 high := "\u{D800}"       # error: invalid-escape
@@ -1026,21 +1026,21 @@ value := "bad\xescape"   # error: invalid-escape
 
 r[lex.punct.tokens] The lexer recognizes these punctuation tokens:
 
-```text
+```text lexical-inventory
 ( ) [ ] { } , . : ;
 ```
 
 1. r[lex.punct.semicolon] The current grammar does not use `;` as a statement separator.
 2. r[lex.punct.semicolon-reserved] It is reserved for possible future use, and a `;` in a program is an error. Error: `reserved-semicolon`.
 
-```text
+```text mixed lang/lexical/operators-and-delimiters/semicolon.hd
 name := "Ada";  # error: reserved-semicolon
 ```
 
 r[lex.op.token-list-basic-assign] The lexer recognizes these operators and compound
 punctuation tokens:
 
-```text
+```text lexical-inventory
 +  -  *  /  %  **
 &  |  ^  ~  <<  >>  &&  ||  |>
 =  ==  !=  <  <=  >  >=
@@ -1117,7 +1117,7 @@ keyword = ? a reserved word listed in Keywords And Reserved Words ? ;
 1. r[lex.unsupported.hex-float] Hexadecimal floating-point notation is not part of the language.
 2. r[lex.unsupported.diagnose] Implementations must diagnose it rather than assign implementation-defined behavior.
 
-```text
+```text mixed lang/lexical/literals/bare-hex-prefix.hd
 value := 0x1.8p3   # error: syntax-error
 ```
 

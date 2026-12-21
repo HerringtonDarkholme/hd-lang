@@ -621,7 +621,7 @@ hd run; echo $?
 A trait whose grant is a list is **partially denied**: a call outside the
 list fails, and the program goes on:
 
-```hd
+```hd complete
 use std.fs.{FsRead, read_text}
 use std.path.Path
 
@@ -1041,7 +1041,7 @@ deny = ["unsigned-comparison-always"]
 The standalone coefficient below is accepted by `hd check`, but `hd lint`
 reports its discarded value:
 
-```hd
+```hd complete cli/lint-unused-expression/src/main.hd
 fn poly(z: f64) -> f64:
     t := (z * 2.0) * z
     + 5.0  # warning: unused-expression (hd lint)
@@ -1588,7 +1588,7 @@ kill -TERM $(pgrep hd)   # the same, by SIGTERM
 6. r[cli.cancel.test] On the Node engine, `hd test` passes each SIGINT, SIGTERM and SIGHUP it hears on to the process that runs the tests. It passes them as [`cli.cancel.forward`](#r-cli.cancel.forward) does for a program. On every engine, such a signal completes a test's active `Signals` wait of its kind. When no wait of its kind is active, the signal takes its default action and ends `hd test`.
 7. r[cli.cancel.windows] On Windows, `hd` passes nothing on, since the console delivers a Ctrl-C to every process attached to it, the Node process included. A Ctrl-Break is not a Ctrl-C there on the Node engine, and the in-process engine takes it as one.
 
-```hd
+```hd complete
 use std.host.{Signal, Signals}
 
 pub fn main!() -> void $ Console + Signals:
