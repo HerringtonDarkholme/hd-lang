@@ -35,7 +35,7 @@ pub fn spec_overlap(a: &[Proj], b: &[Proj]) -> bool {
     !a.iter().zip(b).any(|(&x, &y)| separates(x, y, false))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct PathId(u32);
 
 impl PathId {
@@ -171,6 +171,15 @@ impl Kind {
 }
 
 impl PathBits {
+    pub(crate) fn clear(&mut self) {
+        self.exact.clear();
+        self.below.clear();
+    }
+
+    pub(crate) fn get(&self, root: u32, path: PathId) -> Option<u32> {
+        self.exact.get(&(root, path)).copied()
+    }
+
     pub(crate) fn bind(&mut self, paths: &Paths, root: u32, path: PathId, bit: u32) -> u32 {
         *self.exact.entry((root, path)).or_insert_with(|| {
             let mut id = path;
@@ -196,6 +205,9 @@ impl PathBits {
         path: PathId,
         mut visit: impl FnMut(u32, bool),
     ) {
+        if self.exact.is_empty() {
+            return;
+        }
         let mut id = path;
         let mut child = None;
         // cost: three kinds per depth plus results. Only mismatched kinds
@@ -276,6 +288,35 @@ mod tests {
                     b.strip_prefix(a).and_then(|p| p.first().copied())
                 );
             }
+        }
+    }
+
+    #[test]
+    fn an_index_stores_one_row_per_named_step_and_skips_sibling_fields() {
+        for (width, depth) in [(64, 1), (1000, 20), (1, 32768)] {
+            let mut table = Paths::default();
+            let mut bits = PathBits::default();
+            let mut prefix = PathId::ROOT;
+            for k in 0..depth {
+                prefix = table.push(prefix, Field(k));
+            }
+            for k in 0..width {
+                let path = table.push(prefix, Field(k));
+                assert_eq!(bits.bind(&table, 0, path, k), k);
+            }
+            assert_eq!(table.nodes.len(), (depth + width) as usize);
+            let rows = bits.below.values().map(Vec::len).sum::<usize>();
+            assert_eq!(rows, (width * (depth + 1)) as usize);
+            let mut visits = 0;
+            for k in 0..width {
+                let path = table.push(prefix, Field(k));
+                bits.aliases(&table, 0, path, |bit, covered| {
+                    visits += 1;
+                    assert!(covered);
+                    assert_eq!(bit, k);
+                });
+            }
+            assert_eq!(visits, width);
         }
     }
 

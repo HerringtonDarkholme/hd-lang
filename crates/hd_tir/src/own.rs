@@ -1399,6 +1399,7 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
         &scratch.topo,
         cx,
         &mut scratch.place_moves,
+        &mut scratch.paths,
         &mut scratch.splice,
     ) {
         splice::apply(b, &scratch.topo, &mut scratch.splice)?;

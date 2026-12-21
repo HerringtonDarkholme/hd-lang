@@ -48,15 +48,35 @@
 //! prefixes for N instructions and P place words; then one backward and
 //! one forward walk, O(N × W) for W words of place bits.
 
-use hd_base::{HashMap, SliceSort as _};
+use crate::ir::paths::{PathBits, PathId, Paths};
+use hd_base::SliceSort as _;
 
 use super::{Operand, OwnCx, Role, operands, splice};
 use crate::ir::flow::{Backward, BitArena, Flow, Forward, Suites, backward_blocks, forward};
-use crate::ir::{Body, DEREF, Loc, NONE, Nest, ReadMode, Ref, Root, Tag, Topology, place, u32_of};
+use crate::ir::{Body, Loc, NONE, Nest, Proj, ReadMode, Ref, Root, Tag, Topology, u32_of};
 
 /// What a value reaches: (root, the place's steps, whether the value is
 /// that place's address rather than what it holds).
-type Reach = Option<(u32, Vec<u32>, bool)>;
+type Reach = Option<(u32, Access, bool)>;
+
+/// The information used by the parameter summary stays constant-sized
+/// when a read through another value extends its path.
+#[derive(Clone, Copy)]
+struct Access {
+    path: PathId,
+    /// Exactly one dereference, at the start.
+    direct: bool,
+    /// The first field of the referent, if any.
+    field: Option<u32>,
+}
+
+impl Access {
+    const ROOT: Self = Self {
+        path: PathId::ROOT,
+        direct: false,
+        field: None,
+    };
+}
 
 #[derive(Default)]
 pub(crate) struct Tables {
@@ -72,11 +92,9 @@ pub(crate) struct Tables {
     /// sorted, or `None` for any part ([`Tables::touched`]).
     fields: Vec<Option<Vec<u32>>>,
     callee_fields: Vec<u32>,
-    /// Each candidate place's bit by (root, steps); for overlap, the bits
-    /// under each place and at each place.
-    keys: HashMap<(u32, Vec<u32>), u32>,
-    under: HashMap<(u32, Vec<u32>), Vec<u32>>,
-    at: HashMap<(u32, Vec<u32>), Vec<u32>>,
+    bits: PathBits,
+    /// The projection consisting of just the parameter dereference.
+    referent: PathId,
     bit_root: Vec<u32>,
     /// Per instruction: whether it ends every move, and the exact bit of
     /// a candidate read or a store; sorted (instruction, bit) of what it
@@ -109,59 +127,43 @@ impl Tables {
     /// The root and steps of place `word`, through values that address or
     /// hold a place under a root (`[%r .f]` of `%r = Ref [*$0 .g]` is
     /// `[*$0 .g .f]`).
-    fn resolve(&self, b: &Body, word: u32, reach: &[Reach]) -> Option<(u32, Vec<u32>)> {
-        let p = b.view(word);
-        let (root, mut steps, mut from) = match p.root {
-            Root::Local(l) => (self.root[l as usize], Vec::new(), p.from),
+    fn resolve(
+        &self,
+        b: &Body,
+        word: u32,
+        reach: &[Reach],
+        paths: &mut Paths,
+    ) -> Option<(u32, Access)> {
+        let view = b.view(word);
+        let mut steps = view.steps(b);
+        let (root, mut access) = match view.root {
+            Root::Local(l) => (self.root[l as usize], Access::ROOT),
             Root::Value(v) => {
-                let (r, base, address) = reach[v as usize].clone()?;
-                // An address's first dereference reaches the place itself.
-                if address
-                    && b.extra.get(p.from as usize).map(|w| w & place::PROJ_KIND)
-                        != Some(place::PROJ_DEREF)
-                {
+                let (root, base, address) = reach[v as usize]?;
+                // The first dereference of its address reaches the place itself.
+                if address && steps.next() != Some(Proj::Deref) {
                     return None;
                 }
-                (r, base, p.from + u32::from(address))
+                (root, base)
             }
             _ => return None,
         };
         if root == NONE {
             return None;
         }
-        while from < p.to {
-            let w = b.extra[from as usize];
-            steps.push(if w & place::PROJ_KIND == place::PROJ_DEREF {
-                DEREF
-            } else {
-                w
-            });
-            from += 1;
+        // cost: extend the inherited path by this word's projections only.
+        for step in steps {
+            if access.path == self.referent
+                && let Proj::Field(f) = step
+            {
+                access.field = Some(f);
+            }
+            if step == Proj::Deref {
+                access.direct = access.path == PathId::ROOT;
+            }
+            access.path = paths.push(access.path, step);
         }
-        Some((root, steps))
-    }
-
-    /// Calls `f` with each bit whose place overlaps steps `s` of root `r`:
-    /// under or at it (unless `!below`: at it), and above it.
-    fn overlapping(&self, r: u32, s: &[u32], below: bool, f: &mut impl FnMut(u32)) {
-        if self.keys.is_empty() {
-            return;
-        }
-        let mut prefix = s.to_vec();
-        let at = if below { &self.under } else { &self.at };
-        at.get(&(r, prefix.clone()))
-            .into_iter()
-            .flatten()
-            .copied()
-            .for_each(&mut *f);
-        while prefix.pop().is_some() {
-            self.at
-                .get(&(r, prefix.clone()))
-                .into_iter()
-                .flatten()
-                .copied()
-                .for_each(&mut *f);
-        }
+        Some((root, access))
     }
 }
 
@@ -175,14 +177,14 @@ impl Tables {
             .collect()
     }
 
-    /// Notes that the body touches the part at `steps` below root `r`'s
+    /// Notes that the body touches the parameter
     /// referent: its first field, or all of it.
-    fn touched(&mut self, r: u32, steps: &[u32]) {
+    fn touched(&mut self, r: u32, field: Option<u32>) {
         let Some(fields) = &mut self.fields[r as usize] else {
             return;
         };
-        match steps.first() {
-            Some(&f) if f & place::PROJ_KIND == place::PROJ_FIELD && f != DEREF => {
+        match field {
+            Some(f) => {
                 if let Err(at) = fields.binary_search(&f) {
                     fields.insert(at, f);
                 }
@@ -199,13 +201,14 @@ pub(crate) fn run(
     topo: &Topology,
     cx: &dyn OwnCx,
     t: &mut Tables,
+    paths: &mut Paths,
     edits: &mut splice::Tables,
 ) -> bool {
     t.empty_stores.clear();
     let Some(&root) = b.sub_root.first() else {
         return false;
     };
-    if !census(b, topo, cx, t) {
+    if !census(b, topo, cx, t, paths) {
         return false;
     }
     let mut flow = std::mem::take(&mut t.flow);
@@ -458,7 +461,7 @@ fn refills(b: &mut Body, topo: &Topology, t: &mut Tables, moved: &[u32]) {
 
 /// Numbers the candidate places and indexes what touches them. False when
 /// there is none.
-fn census(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> bool {
+fn census(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, paths: &mut Paths) -> bool {
     let (n, locals) = (b.len(), b.local_ty.len());
     let params = super::params(b);
     t.root.clear();
@@ -500,6 +503,7 @@ fn census(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> bool {
             t.out[t.root[c.idx()] as usize] = true;
         }
     }
+    t.referent = paths.push(PathId::ROOT, Proj::Deref);
     // What each value reaches: a `Ref` its place's address, a borrow its
     // place's value, a read of a root the referent's, a coercion what its
     // operand does.
@@ -507,22 +511,22 @@ fn census(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> bool {
     for i in 0..n {
         let [a, w] = b.data[i];
         reach[i] = match b.tags[i] {
-            Tag::Ref => t.resolve(b, a, &reach).map(|(r, s)| (r, s, true)),
+            Tag::Ref => t.resolve(b, a, &reach, paths).map(|(r, s)| (r, s, true)),
             Tag::Read => match b.view(a).local().filter(|_| b.view(a).whole()) {
                 Some(l) if t.root[l as usize] != NONE => {
-                    Some((t.root[l as usize], Vec::new(), false))
+                    Some((t.root[l as usize], Access::ROOT, false))
                 }
                 _ if w == ReadMode::Borrow as u32 => {
-                    t.resolve(b, a, &reach).map(|(r, s)| (r, s, false))
+                    t.resolve(b, a, &reach, paths).map(|(r, s)| (r, s, false))
                 }
                 _ => None,
             },
-            Tag::Coerce => Ref(a).as_inst().and_then(|r| reach[r.0 as usize].clone()),
+            Tag::Coerce => Ref(a).as_inst().and_then(|r| reach[r.0 as usize]),
             _ => None,
         };
     }
-    candidates(b, topo, cx, t, &reach);
-    touches(b, cx, t, &reach);
+    candidates(b, topo, cx, t, &reach, paths);
+    touches(b, cx, t, &reach, paths);
     for (r, f) in t.fields.iter_mut().enumerate() {
         if t.out[r] {
             *f = None;
@@ -538,10 +542,15 @@ fn census(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> bool {
 
 /// Numbers the counted `copy` reads of a place under one dereference of a
 /// root, by fields and variants.
-fn candidates(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach]) {
-    t.keys.clear();
-    t.under.clear();
-    t.at.clear();
+fn candidates(
+    b: &Body,
+    topo: &Topology,
+    cx: &dyn OwnCx,
+    t: &mut Tables,
+    reach: &[Reach],
+    paths: &mut Paths,
+) {
+    t.bits.clear();
     t.bit_root.clear();
     t.exact.clear();
     t.exact.resize(b.len(), NONE);
@@ -567,27 +576,16 @@ fn candidates(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, reach: 
         {
             continue;
         }
-        let Some((r, s)) = t.resolve(b, b.data[i][0], reach) else {
+        let Some((r, s)) = t.resolve(b, b.data[i][0], reach, paths) else {
             continue;
         };
-        if !t.mutable[r as usize] {
-            continue;
-        }
-        if s.first() != Some(&DEREF) || s[1..].contains(&DEREF) {
+        if !t.mutable[r as usize] || !s.direct {
             continue;
         }
         let next = u32_of(t.bit_root.len());
-        let bit = *t.keys.entry((r, s.clone())).or_insert(next);
+        let bit = t.bits.bind(paths, r, s.path, next);
         if bit == next {
             t.bit_root.push(r);
-            t.at.entry((r, s.clone())).or_default().push(bit);
-            let mut cut = s.clone();
-            loop {
-                t.under.entry((r, cut.clone())).or_default().push(bit);
-                if cut.pop().is_none() {
-                    break;
-                }
-            }
         }
         t.exact[i] = bit;
     }
@@ -645,7 +643,7 @@ fn kept_values(b: &Body, cx: &dyn OwnCx, t: &mut Tables) -> Vec<bool> {
 
 /// What each instruction touches ([`Tables::touch`]), and the roots a use
 /// takes out.
-fn touches(b: &Body, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach]) {
+fn touches(b: &Body, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach], paths: &mut Paths) {
     let n = b.len();
     t.all.clear();
     t.all.resize(n, false);
@@ -669,19 +667,16 @@ fn touches(b: &Body, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach]) {
         let mut span = 0..0;
         if placed {
             span = a..a.saturating_add(1 + b.extra.get(a as usize).copied().unwrap_or(0));
-            match t.resolve(b, a, reach) {
-                // The reference itself: its uses are followed.
-                Some((_, s)) if s.is_empty() => {}
-                Some((r, s)) => {
-                    t.touched(r, if s[0] == DEREF { &s[1..] } else { &[] });
-                    let own = t.keys.get(&(r, s.clone())).copied().unwrap_or(NONE);
-                    t.overlapping(r, &s, true, &mut |bit| hit.push(bit));
-                    if tag == Tag::Store {
-                        t.exact[i] = own;
-                        hit.retain(|&bit| bit != own);
-                    }
+            if let Some((r, s)) = t.resolve(b, a, reach, paths)
+                && s.path != PathId::ROOT
+            {
+                t.touched(r, s.field);
+                t.bits.aliases(paths, r, s.path, |bit, _| hit.push(bit));
+                if tag == Tag::Store {
+                    let own = t.bits.get(r, s.path).unwrap_or(NONE);
+                    t.exact[i] = own;
+                    hit.retain(|&bit| bit != own);
                 }
-                None => {}
             }
         }
         // A value that reaches a place, given to a call or an intrinsic,
@@ -690,7 +685,7 @@ fn touches(b: &Body, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach]) {
         operands(b, i, &mut ops);
         for op in &ops {
             let inside = matches!(op.at, Loc::Extra(x) if placed && span.contains(&x));
-            let Some((r, s, _)) = reach[op.value as usize].clone() else {
+            let Some((r, s, _)) = reach[op.value as usize] else {
                 continue;
             };
             if inside || op.role == Role::Dropped || tag == Tag::Coerce {
@@ -705,7 +700,7 @@ fn touches(b: &Body, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach]) {
             let callee = (tag == Tag::Call)
                 .then(|| crate::ir::Callee::from_words(b.record(a)))
                 .flatten();
-            let whole = s.len() <= 1 && s.iter().all(|&w| w == DEREF);
+            let whole = s.path == PathId::ROOT || s.path == t.referent;
             let mut fields = std::mem::take(&mut t.callee_fields);
             let summed = match (whole, op.role, callee) {
                 (true, Role::Arg(k), Some(c)) => cx.param_fields(&c, k as usize, &mut fields),
@@ -713,12 +708,13 @@ fn touches(b: &Body, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach]) {
             };
             if calls && summed {
                 for &f in &fields {
-                    t.overlapping(r, &[DEREF, f], true, &mut |bit| hit.push(bit));
-                    t.touched(r, &[f]);
+                    let field = paths.push(t.referent, Proj::Field(f));
+                    t.bits.aliases(paths, r, field, |bit, _| hit.push(bit));
+                    t.touched(r, Some(f));
                 }
             } else if calls {
-                t.overlapping(r, &s, true, &mut |bit| hit.push(bit));
-                t.touched(r, s.get(1..).unwrap_or(&[]));
+                t.bits.aliases(paths, r, s.path, |bit, _| hit.push(bit));
+                t.touched(r, s.field);
             }
             t.callee_fields = fields;
             if !calls || cx.holds_ref(b.ty[i]) {
