@@ -6,6 +6,7 @@
 // groups hide, and counts, section links and the rail follow. Clearing
 // restores the full listing in source order.
 
+import { MOVE, moving } from "./motion.ts";
 import { page } from "./page.ts";
 import { pageMethods, searchIndex, type Sym } from "./data.ts";
 import { candidate, matches, parseQuery, type Candidate } from "./query.ts";
@@ -144,11 +145,6 @@ function filterIndex(root: HTMLElement, text: string): number {
   return total;
 }
 
-const DENSITY_TIMING: KeyframeAnimationOptions = {
-  duration: 240,
-  easing: "cubic-bezier(0.2, 0, 0, 1)",
-};
-
 function densityButton(body: HTMLElement): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
@@ -161,7 +157,6 @@ function densityButton(body: HTMLElement): HTMLButtonElement {
     button.setAttribute("aria-pressed", String(compact));
     button.innerHTML = compact ? CODE_ICON : LIST_ICON;
   };
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
   let moves: Animation[] = [];
   button.addEventListener("click", () => {
     for (const move of moves) {
@@ -195,7 +190,7 @@ function densityButton(body: HTMLElement): HTMLButtonElement {
         behavior: "instant",
       });
     }
-    if (still.matches || typeof body.animate !== "function") {
+    if (!moving(body)) {
       for (const article of seen) {
         article.classList.remove("leaving");
       }
@@ -210,10 +205,10 @@ function densityButton(body: HTMLElement): HTMLButtonElement {
       });
       const prose = [{ opacity: compact ? 1 : 0 }, { opacity: compact ? 0 : 1 }];
       return [
-        article.animate([height(from[i]!), height(to[i]!)], DENSITY_TIMING),
+        article.animate([height(from[i]!), height(to[i]!)], MOVE),
         ...[...article.children]
           .filter((child) => !child.classList.contains("signature"))
-          .map((child) => child.animate(prose, DENSITY_TIMING)),
+          .map((child) => child.animate(prose, MOVE)),
       ];
     });
     void Promise.allSettled(moves.map((move) => move.finished)).then(() => {

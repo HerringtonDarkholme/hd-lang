@@ -6,7 +6,7 @@
 // still navigates on click; touch input gets no panel.
 
 import { clearLights, describeGeneric, describeLocal, lightUp } from "./bind.ts";
-import { fragment, groupOf, highlighted, resolve, symbol, type Sym } from "./data.ts";
+import { fragment, highlighted, resolve, symbol, type Sym } from "./data.ts";
 import { kindIcon } from "./icons.ts";
 
 const DWELL_MS = 300;
@@ -68,10 +68,10 @@ function notices(card: HTMLElement, sym: Sym): void {
 /**
  * The preview body. A hover panel shows the kind's icon, the declaration's
  * header and the summary on one line; the trigger is already a link to the
- * declaration (owner, 2026-12-21). A search result shows the qualified name,
- * the kind, up to six lines of declaration and the summary.
+ * declaration (owner, 2026-12-21). A search result's pane shows the
+ * declaration, its notices and the summary; the row beside it names the item.
  */
-export function previewCard(sym: Sym, full: boolean): HTMLElement {
+export function previewCard(sym: Sym, full = true): HTMLElement {
   const card = document.createElement("div");
   card.className = full ? "preview" : "preview compact";
   if (!full) {
@@ -97,14 +97,8 @@ export function previewCard(sym: Sym, full: boolean): HTMLElement {
     }
     return card;
   }
-  const bar = document.createElement("div");
-  bar.className = "bar";
-  const name = document.createElement("strong");
-  name.textContent = sym.q;
-  const kind = document.createElement("small");
-  kind.textContent = groupOf(sym);
-  bar.append(name, kind);
-  card.append(bar);
+  // The full card sits beside the search row that names the item and its
+  // kind, so it starts at the declaration (owner, 2026-12-21).
   if (sym.d) {
     const pre = document.createElement("pre");
     const code = document.createElement("code");
@@ -150,9 +144,9 @@ export function closePreview(): boolean {
   clearTimeout(closeTimer);
   clearLights();
   const wasOpen = tip !== undefined && !tip.hidden;
+  // The panel keeps its content while it fades out; the next open replaces it.
   if (tip) {
     tip.hidden = true;
-    tip.replaceChildren();
   }
   anchor?.removeAttribute("aria-describedby");
   anchor = null;

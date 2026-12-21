@@ -5,10 +5,10 @@
 // or a page without #main falls back to an ordinary load.
 
 import { resetPage, rootUrl } from "./data.ts";
+import { still } from "./motion.ts";
 import { nextPage } from "./page.ts";
 
 const parser = new DOMParser();
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 let shown = location.pathname;
 
 // Links outside #main stay in the document across pages of other depths,

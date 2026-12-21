@@ -204,8 +204,17 @@ test("doc layout takes colors, syntax and fonts from the site theme", async () =
   const layout = (await css("ui/style.css")).replaceAll(/\/\*[\s\S]*?\*\//g, "");
   const theme = (await css("src/assets/theme.css")) + (await css("src/assets/fonts/fonts.css"));
   const tokens = new Set(Array.from(theme.matchAll(/(--[\w-]+)\s*:/g), (match) => match[1]));
-  // The layout's own lengths; every color, syntax color and font is the theme's.
-  const local = new Set(["--header", "--toolbar", "--main-end"]);
+  // The layout's own lengths and motion; every color, syntax color and font
+  // is the theme's.
+  const local = new Set([
+    "--header",
+    "--toolbar",
+    "--main-end",
+    "--motion-quick",
+    "--motion",
+    "--motion-move",
+    "--ease",
+  ]);
   for (const [, name] of layout.matchAll(/(--[\w-]+)\s*:/g)) {
     assert.ok(local.has(name), `local doc token ${name}`);
   }

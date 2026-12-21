@@ -1,5 +1,12 @@
 /* The site theme precedes this layout in the generated stylesheet. */
 :root {
+  /* Motion (owner, 2026-12-21): one easing, three durations. Quick for
+     color and highlight changes, base for panels and swaps, move for layout
+     that slides (motion.ts MOVE_MS). */
+  --motion-quick: 120ms;
+  --motion: 200ms;
+  --motion-move: 240ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
   --header: 66px;
   --toolbar: 46px;
 }
@@ -254,7 +261,7 @@ h1 .ns a:hover { color: var(--accent); }
 
 pre.decl { background: var(--decl-wash); }
 pre.decl .fold > summary { padding-left: 4ch; color: var(--text-soft); font-family: var(--font-body); font-size: 13px; cursor: pointer; list-style: none; }
-pre.decl .fold > summary::before { content: "›"; display: inline-block; width: 2ch; transition: transform 0.15s; }
+pre.decl .fold > summary::before { content: "›"; display: inline-block; width: 2ch; }
 pre.decl .fold[open] > summary::before { transform: rotate(90deg); }
 pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 
@@ -502,6 +509,7 @@ a.symbol:hover > span, a.symbol:hover > svg { color: var(--accent); }
   padding: 0 0 20px 18px;
   border-left: 1px solid var(--border);
   font-size: 13px;
+  isolation: isolate;
 }
 
 .rail a, .rail summary { display: flex; align-items: center; gap: 9px; padding: 5px 0; }
@@ -657,17 +665,24 @@ header .search ~ .row { margin-left: 0; }
 .note button { color: var(--accent); text-decoration: underline; }
 
 /* I6: the toolbar steps aside on a downward scroll; the impl heading follows. */
-.methods { transition: transform 0.14s ease; }
 .methods.away { transform: translateY(-110%); visibility: hidden; }
 .methods.away ~ #bodyMethods .grouphead { top: calc(var(--header) - 1px); }
 #jumps a.here { color: var(--accent); }
 
-.rail a.current {
+.rail a.current { color: var(--heading); }
+/* outline.ts slides one highlight from method to method. */
+.rail .marker {
+  position: absolute;
+  top: 0;
+  left: 0;
   margin-left: -2px;
   border-left: 2px solid var(--pink-edge);
   background: linear-gradient(90deg, var(--rose-soft), transparent);
-  color: var(--heading);
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
 }
+.rail .marker.on { opacity: 1; }
 
 /* I2: the same binding gets a translucent pink background. */
 .borrowSource { text-decoration: underline dashed var(--accent) 2px; text-underline-offset: 3px; }
@@ -722,15 +737,27 @@ dialog::backdrop { background: var(--backdrop); }
 dialog .bar { display: flex; align-items: center; gap: 10px; }
 dialog .bar input { flex: 1; border: 0; outline: none; background: none; color: var(--heading); font: 16px var(--font-body); }
 dialog .bar button { padding: 2px 8px; border: 1px solid var(--border); border-radius: 5px; color: var(--text-soft); font-size: 12px; }
-#results { max-height: 57vh; overflow: auto; margin-top: 14px; padding: 3px 5px 8px; }
-#results .hit { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 6px; font: 14px var(--font-mono); }
-#results .hit[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+/* Search: the result list and the selected result's pane side by side, at a
+   fixed height, so neither typing nor moving the selection resizes or shifts
+   anything (owner, 2026-12-21); the pane goes below the list when narrow. */
+#search { width: min(980px, 95vw); }
+#search .body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); height: min(58vh, 560px); margin-top: 14px; border-top: 1px solid var(--border); }
+#search .body:has(> #results:empty) { display: none; }
+#search .peek { overflow: auto; border-left: 1px solid var(--border); }
+#search .peek > .preview { padding: 14px 4px 14px 18px; }
+@media (width < 760px) {
+  #search .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 40%); }
+  #search .peek { border-top: 1px solid var(--border); border-left: 0; }
+}
+#results { position: relative; overflow: auto; padding: 8px 5px 8px 0; }
+#results .marker { position: absolute; top: 0; left: 0; right: 5px; border-radius: 6px; background: var(--accent-soft); pointer-events: none; }
+#results .hit { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 6px; font: 14px var(--font-mono); }
+#results .hit[aria-selected="true"] { color: var(--accent); }
 #results .hit small { color: var(--text-soft); font: 12px var(--font-body); }
 #results .hit > .kind { display: flex; flex: none; width: 16px; color: var(--text-soft); }
 #results .hit > .kind + * { flex: 1; min-width: 0; }
 #results .hit[aria-selected="true"] > .kind { color: var(--accent); }
-#results .peek { margin-bottom: 5px; border-bottom: 1px solid var(--border); }
-#results .none { color: var(--text-soft); }
+#results .none { padding: 10px 12px; color: var(--text-soft); }
 dialog footer { padding-top: 10px; border-top: 1px solid var(--border); color: var(--text-soft); font-size: 12px; }
 #guideBox p { margin-top: 14px; }
 #guideBox label { display: flex; gap: 8px; align-items: center; margin-top: 18px; }
@@ -750,7 +777,7 @@ pre > .tools { width: max-content; position: absolute; top: 9px; right: 9px; dis
 .copy .done, .copy[data-state="done"] .idle { display: none; }
 .copy[data-state="done"] .done { display: block; }
 /* The copy result, beside the button while it shows (owner, 2026-12-21). */
-.copy .said { position: absolute; top: 50%; right: calc(100% + 6px); padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--accent); font: 12px/1.5 var(--font-body); white-space: nowrap; opacity: 0; transform: translate(4px, -50%); pointer-events: none; transition: opacity 0.15s ease, transform 0.15s ease; }
+.copy .said { position: absolute; top: 50%; right: calc(100% + 6px); padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--accent); font: 12px/1.5 var(--font-body); white-space: nowrap; opacity: 0; transform: translate(4px, -50%); pointer-events: none; transition: opacity var(--motion-quick) var(--ease), transform var(--motion-quick) var(--ease); }
 .copy[data-state] .said { opacity: 1; transform: translate(0, -50%); }
 .copy[data-state="failed"] .said { color: var(--hl-async); }
 .copy[data-state="done"] { color: var(--accent); }
@@ -819,20 +846,45 @@ pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
   header:has(.site-nav) .brand, header:has(.site-nav) [aria-label="GitHub"] { display: none; }
 }
 
-/* Motion (owner, 2026-12-20): every disclosure opens and closes by
-   animating its height, and state changes ease instead of snapping. A
-   browser without ::details-content or size interpolation toggles at once. */
+/* Motion (owner, 2026-12-20 and 2026-12-21): every change of state that
+   opens, moves or replaces content eases with the tokens above; filtering
+   and search results follow each keystroke at once. A reader who asks for
+   reduced motion, or a browser without the feature, gets the change at once. */
 @media (prefers-reduced-motion: no-preference) {
   :root { interpolate-size: allow-keywords; }
+  /* Disclosures open and close by height. */
   details::details-content {
     block-size: 0;
     overflow: clip;
-    transition: block-size 0.22s ease, content-visibility 0.22s allow-discrete;
+    transition: block-size var(--motion) var(--ease), content-visibility var(--motion) allow-discrete;
   }
   details[open]::details-content { block-size: auto; }
-  summary::before, summary svg { transition: transform 0.18s ease; }
-  a, button, summary { transition: color 0.15s ease, background-color 0.2s ease; }
-  .side a::after { transition: opacity 0.3s ease; }
-  /* nav.ts animates soft navigation. Full loads must stay interactive
-     even when scripting is disabled and Chromium cannot finish a transition. */
+  summary::before, summary svg, pre.decl .fold > summary::before { transition: transform var(--motion) var(--ease); }
+  /* Color and highlight changes. */
+  a, button, summary, #results .hit { transition: color var(--motion-quick) var(--ease), background-color var(--motion-quick) var(--ease); }
+  [data-bind], [data-sym] { transition: background-color var(--motion-quick) var(--ease), text-decoration-color var(--motion-quick) var(--ease); }
+  .side a::after { transition: opacity var(--motion) var(--ease); }
+  /* One highlight slides between rows: the search results, the rail. */
+  #results .marker.slide { transition: transform var(--motion-quick) var(--ease), height var(--motion-quick) var(--ease); }
+  .rail .marker { transition: opacity var(--motion) var(--ease); }
+  .rail .marker.slide { transition: transform var(--motion-move) var(--ease), width var(--motion-move) var(--ease), height var(--motion-move) var(--ease), opacity var(--motion) var(--ease); }
+  /* Panels and dialogs fade in, rising a little; the hover panel also fades out. */
+  dialog[open] { animation: rise var(--motion) var(--ease); }
+  dialog[open]::backdrop { animation: fade var(--motion) var(--ease); }
+  #search .peek > *, .copy[data-state] svg { animation: fade var(--motion-quick) var(--ease); }
+  #tip { transition: opacity var(--motion-quick) var(--ease), translate var(--motion-quick) var(--ease), display var(--motion-quick) allow-discrete; }
+  #tip[hidden] { display: none; opacity: 0; translate: 0 3px; }
+  @starting-style { #tip:not([hidden]) { opacity: 0; translate: 0 3px; } }
+  /* The toolbar slides away while reading. */
+  .methods { transition: transform var(--motion) var(--ease); }
+  /* nav.ts swaps the reading area in a view transition: the header and the
+     tree stay put while the page cross-fades. Full loads must stay
+     interactive even when scripting is disabled and Chromium cannot finish
+     a transition, so only soft navigation starts one. */
+  header { view-transition-name: top; }
+  .side { view-transition-name: tree; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--motion); animation-timing-function: var(--ease); }
 }
+#tip[hidden] { pointer-events: none; }
+@keyframes rise { from { opacity: 0; translate: 0 -6px; scale: 0.98; } }
+@keyframes fade { from { opacity: 0; } }
