@@ -1,5 +1,4 @@
 # test: HTTP providers see caller headers while ScriptedHttp responses are already decoded
-# expect: test
 # Rules: std-http.decode.provider-request-headers, std-http.decode.explicit-accept-encoding,
 # std-http.decode.all-body-readers, std-http.decode.scripted.
 use std.http.{Http, HttpError, Request, Response, ScriptedHttp}

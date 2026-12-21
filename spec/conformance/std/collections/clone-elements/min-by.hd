@@ -1,6 +1,5 @@
 # test: min-by clones non-Copy collection elements independently
 # Spec std/collections: std-collections.list.min-by.clone-elements.
-# expect: test
 
 use std.cmp.Ordering
 

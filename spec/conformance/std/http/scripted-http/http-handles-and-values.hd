@@ -1,5 +1,4 @@
 # test: messages copy fields and share bodies, while providers use local borrowed requests
-# expect: test
 use std.http.{BodyError, Http, HttpError, Request, Response, ScriptedHttp, get}
 use std.url.{Url}
 

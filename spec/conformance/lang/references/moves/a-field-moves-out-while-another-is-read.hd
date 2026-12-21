@@ -1,5 +1,4 @@
 # test: a field moves out of a binding while another field is still read, and each list is dropped once
-# expect: test
 # Spec 13 Moves: ref.move.field.
 
 struct Pair:

@@ -1,5 +1,4 @@
 # test: super, as, and use are ordinary names outside their fixed positions, and reified is an ordinary name
-# expect: test
 
 fn use(value: i32) -> i32:
     value + 1

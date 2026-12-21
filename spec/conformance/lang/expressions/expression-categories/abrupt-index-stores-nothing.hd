@@ -1,5 +1,4 @@
 # test: an indexed assignment whose index completes abruptly evaluates no value and stores nothing
-# expect: test
 # Spec 05 Assignment: expr.assign.abrupt.
 let log = ""
 

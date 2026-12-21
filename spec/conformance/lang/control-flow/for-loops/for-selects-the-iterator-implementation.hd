@@ -1,6 +1,5 @@
 # test: for selects Iterator.next rather than an inherent next method
 # Spec 06 Iteration Protocols: flow.for.iterator.next.trait.
-# expect: test
 struct Cursor:
     at: usize
     end: usize

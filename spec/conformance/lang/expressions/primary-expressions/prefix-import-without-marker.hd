@@ -1,5 +1,4 @@
 # test: a use of the prefix function alone makes its literal valid, with no import of the marker or Template
-# expect: test
 # Spec 05 Literal Suffixes: expr.literal-fn.no-marker-import.
 # fixture-package-tree: qualified-prefix/src/report.hd
 use pkg.marks.tag

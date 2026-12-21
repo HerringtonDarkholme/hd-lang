@@ -17,8 +17,7 @@
 
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
-use hd_opt::passes::flags;
-use hd_opt::steps::{Input::Flag, Step};
+use hd_opt::steps::Step;
 use hd_types::AdtId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -75,7 +74,6 @@ pub mod ide;
 mod import_hints;
 mod own;
 mod package_result;
-mod simd_reference;
 pub use own::copy_report_label;
 mod positions;
 mod remote;
@@ -4448,6 +4446,46 @@ fn spans_of(
     rows.iter()
         .filter_map(|(i, m, slot, a)| Some(((*items.defs().get(*i as usize)?, *slot), (*m, *a))))
         .collect()
+}
+
+impl Run<'_> {
+    fn simd_reference_calls(
+        &self,
+        body: &mut Body,
+        hash: Hash128,
+        items: Option<&ProgramItems>,
+    ) -> Hash128 {
+        use hd_intern::PathKind;
+        let names = self.names();
+        if items.is_none_or(|items| items.get(names.known.simd).is_none()) {
+            return hash;
+        }
+        let module = hd_resolve::known::SIMD_MODULE;
+        let owner = names.member(
+            DefId::from_raw(names.module(module).raw()),
+            PathKind::Impl,
+            "impl[T < Lane, N < const usize] Simd[T, N]",
+        );
+        let from_fn = names.member(owner, PathKind::Member, "from_fn");
+        let from_list = names.member(owner, PathKind::Member, "from_list");
+        let b = &names.known.boundary;
+        let changed = hd_opt::simd_reference::fold(
+            &self.pool,
+            body,
+            from_fn,
+            from_list,
+            b.push,
+            b.list_with_capacity,
+        );
+        if !changed {
+            return hash;
+        }
+        let mut digest = hd_base::StableHasher::new("simd-from-fn-v1");
+        digest.hash(hash);
+        digest.hash(names.path_hash(from_fn));
+        digest.hash(names.path_hash(from_list));
+        digest.finish()
+    }
 }
 
 impl Run<'_> {
@@ -13489,13 +13527,8 @@ impl Run<'_> {
                 float_ops,
                 result: self.known.result,
                 entry,
-                release: self.gates.reads(Step::Emit, hd_opt::steps::Input::Release),
-                optimized: self.gates.reads(Step::Emit, Flag(flags::EMIT_OPTIMIZED)),
-                promote_args: self.gates.runs(Step::ArgPromote),
+                gates: self.gates,
                 runtime,
-                inline_counts: self.gates.runs(Step::InlineCounts),
-                mul_divide: self.gates.reads(Step::Emit, Flag(flags::MUL_DIVIDE)),
-                double_add: self.gates.reads(Step::Emit, Flag(flags::DOUBLE_ADD)),
                 features,
                 host_refs: &c.host_refs,
                 own_cx: env,

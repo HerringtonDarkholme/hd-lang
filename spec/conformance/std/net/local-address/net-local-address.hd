@@ -2,7 +2,6 @@
 # Spec std/net Local Address: std-net.local-address, std-net.local-address.after-close, std-net.scripted.local-address, std-net.scripted.local-address.unset.
 # Also covers std-net.scripted.udp, std-net.scripted.setup-ref, and
 # std-net.scripted.closed-error.
-# expect: test
 use std.net.{
     Datagram,
     Net,

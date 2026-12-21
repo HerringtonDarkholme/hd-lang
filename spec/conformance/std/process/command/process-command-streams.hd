@@ -2,7 +2,6 @@
 # Spec std/process: std-process.stdio.output-destinations, std-process.command.stdio-fields, std-process.command.stdout-ref,
 # std-process.command.stderr-ref, std-process.command.eq-stdio, std-process.scripted.stdio-recording,
 # std-process.error.display.output-not-granted.
-# expect: test
 use std.path.Path
 use std.process.{Command, Process, ProcessError, ProcessOutput, ScriptedProcess}
 

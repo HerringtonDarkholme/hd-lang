@@ -1,6 +1,5 @@
 # test: user-defined Iterator implementations use named adapter values and generic FromIterator targets
 # Spec std/iter Iterator Adapters and What Collect Builds: adapters are trait defaults over their concrete source.
-# expect: test
 use std.iter.{FromIterator, MapIter}
 
 struct Countdown:

@@ -1,6 +1,5 @@
 # test: collect builds a front-to-back deque or a bottom-up max-heap
 # Spec std/collections Deque and Heap: std-collections.deque.collect-surface, std-collections.deque.collect, std-collections.heap.surface-borrowed, std-collections.heap.collect, std-collections.heap.collect.linear.
-# expect: test
 use std.collections.{Deque, Heap}
 use std.cmp.Reverse
 

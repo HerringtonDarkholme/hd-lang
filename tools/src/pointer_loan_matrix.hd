@@ -296,7 +296,7 @@ fn fixture(cs: Selection, data: &Catalog) -> Fixture:
     profile := if cs.life == "bang": "# fixture-runtime-profile: pending-tick\n" else: ""
     expect := if panics(cs): "" else: "# expect-stdout: ok\n"
     contents := "# test: pointer loans: a `$lend` to ${data.path_words[&cs.path]}, ${data.life_words[&cs.life]}$description; $alias; $verdict\n$profile$expect$GENERATED$ACCEPTED# Verdicts: loans (A) with elision: ${elision(cs)}; keep-alive (B): ${keep_alive(cs)}.\n$uses$forwarding$head$holder\n$extra$probe\n${entry(cs)}"
-    expectation := if panics(cs): "panic:borrow-conflict" else: "accept"
+    expectation := if panics(cs): "panic" else: "accept"
     Fixture {
         path: "conformance/$file",
         contents,
@@ -395,7 +395,7 @@ fn churn() -> List[string]:
         verdict := if item.panic: "panics borrow-conflict" else: "runs"
         expect := if item.panic: "" else: "# expect-stdout: ok\n"
         contents := "# test: pointer loans, adversarial: ${item.what}; $verdict\n$expect$GENERATED$ACCEPTED# Verdicts: loans (A) with elision: ${item.elision}; keep-alive (B): ${item.keep_alive}.\n$source"
-        expectation := if item.panic: "panic:borrow-conflict" else: "accept"
+        expectation := if item.panic: "panic" else: "accept"
         found.push(
             Fixture {
                 path: "conformance/$file",
@@ -419,7 +419,7 @@ fn churn() -> List[string]:
             Fixture {
                 path: "conformance/$file",
                 contents,
-                row: "$file\ttype\treject:${item.code}\t$CHAPTER#r-$id",
+                row: "$file\ttype\treject\t$CHAPTER#r-$id",
             },
         )
     found

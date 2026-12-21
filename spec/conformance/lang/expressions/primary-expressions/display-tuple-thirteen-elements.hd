@@ -1,5 +1,4 @@
 # test: tuple Display has no size limit, so a 13-element tuple displays
-# expect: test
 # Spec 05 Interpolated Strings: expr.interp.std.tuple.template (owner decision O3b, batch 36, 2026-10-01).
 tests:
     use std.testing.assert_equal

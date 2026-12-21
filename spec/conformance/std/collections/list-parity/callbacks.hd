@@ -1,5 +1,4 @@
 # test: List callbacks retain their readonly once-per-element contract
-# expect: test
 # Spec std/collections: std-collections.helper.callback-sequence-order.
 # Spec std/collections: std-collections.list.is-sorted-by-key, std-collections.list.position, std-collections.list.min-by.clone-elements, std-collections.list.max-by.clone-elements, std-collections.list.dedup-by-key, std-collections.list.dedup-key-once.
 

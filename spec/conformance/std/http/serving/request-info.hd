@@ -1,5 +1,4 @@
 # test: RequestInfo gives the client address and the deadline, and runs wait_until work beside the response, added work included, until it ends or `after` has passed
-# expect: test
 use std.http.{HttpServer, Request, RequestInfo, Response, ScriptedServer, ServerLimits, serve}
 use std.time.{Clock, ManualClock, Timestamp, ms, s, sleep}
 use std.url.Url

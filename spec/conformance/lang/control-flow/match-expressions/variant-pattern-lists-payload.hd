@@ -1,5 +1,4 @@
 # test: a variant pattern lists one pattern per payload field
-# expect: accept
 
 enum Flag:
     On(value: i32)

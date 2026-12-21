@@ -11,12 +11,14 @@ use pkg.spec_rules.{group, pattern}
 use std.fs.{FsRead, EntryKind, list_dir, read_bytes, read_text, stat}
 use std.path.Path
 use std.text.r
+use std.regex.Regex
 
 struct Context:
     spec: Path
     conformance: Path
     exists_cache: Map[string, bool] = {}
     fixtures: Map[string, string?] = {}
+    codes: Map[string, string] = {}
 
 impl Context:
     fn exists!(&mut self, path: Path) -> Result[bool, ToolError] $ FsRead:
@@ -61,6 +63,24 @@ fn inline_names(text: string) -> Map[string, bool]:
             names[parts[index]] = true
     names
 
+pub fn marker_pattern() -> Result[Regex, ToolError]:
+    pattern(r"# (diagnostic|panic): ([a-z0-9-]+)[ \t]*\r?$")
+
+## Return the code only for exactly one marker of the expected kind.
+pub fn marker_code(lines: &List[string], marker: &Regex, expectation: string) -> string?:
+    let mut code: string? = .None
+    # cost: one fixed-pattern scan per line, retaining one code.
+    for line in lines:
+        let .Some(found) = marker.captures(*line) else:
+            continue
+        kind := if group(&found, 1) == "diagnostic": "reject" else: "panic"
+        if expectation == "accept":
+            return .Some(group(&found, 2))
+        if kind != expectation || code.is_some():
+            return .None
+        code = .Some(group(&found, 2))
+    code
+
 fn case_failures!(
     context: &mut Context,
     readme: string,
@@ -69,7 +89,7 @@ fn case_failures!(
     entries: &mut Map[string, usize],
     failures: &mut List[string],
 ) -> Result[void, ToolError] $ FsRead:
-    marker := pattern(r"# (diagnostic|panic): [a-z0-9-]+[ \t]*$")?
+    marker := marker_pattern()?
     warning := pattern(r"# warning: [a-z0-9-]+[ \t]*$")?
     panic_patterns := PanicPatterns::new()?
     error_names := inline_names(readme)
@@ -91,9 +111,11 @@ fn case_failures!(
         let .Some(text) = context.fixture!(path)? else:
             failures.push("missing fixture $path")
             continue
-        indexed.push(Fixture { path, phase, expectation, text, specification: section })
         lines := [for split_piece in text.split("\n") => split_piece]
-        count := lines.iter().filter(fn(line): marker.is_match(*(*line))).count()
+        marked := marker_code(&lines, &marker, expectation)
+        # Duplicate detection distinguishes errors even after it normalizes comments.
+        verdict := marked.map(fn(code): "$expectation:$code").unwrap_or(expectation)
+        indexed.push(Fixture { path, phase, expectation: verdict, text, specification: section })
         if lines.any(fn(line): warning.is_match(*line)):
             failures.push(
                 "fixture $path declares a # warning: marker; test a lint in its cli/lint-* case",
@@ -101,11 +123,11 @@ fn case_failures!(
         if !["parse", "type", "runtime"].contains(&phase):
             failures.push("unknown phase '$phase' for $path")
         if expectation == "accept":
-            if count != 0:
+            if marked.is_some():
                 failures.push("accept fixture $path declares an error marker")
-        else if expectation.starts_with("reject:") || expectation.starts_with("panic:"):
-            if count != 1:
-                failures.push("fixture $path must declare exactly one expectation marker")
+        else if expectation == "reject" || expectation == "panic":
+            if marked.is_none():
+                failures.push("fixture $path must declare exactly one matching expectation marker")
         else if expectation.starts_with("warn:"):
             failures.push("fixture $path expects a warning; test a lint in its cli/lint-* case")
         else:
@@ -123,24 +145,21 @@ fn case_failures!(
         spec_file := [for split_piece in section.split("#") => split_piece][0]
         if !context.exists!(context.spec.join(spec_file))?:
             failures.push("missing specification $spec_file for $path")
-        match expectation.split_once(":"):
-            .Some((kind, code)) =>
-                if kind == "reject" || kind == "panic":
-                    directive := if kind == "reject": "diagnostic" else: "panic"
-                    category := if kind == "reject": "error" else: "panic"
-                    names := if kind == "reject": &error_names else: &panic_names
-                    if !text.contains("# $directive: $code"):
-                        failures.push("fixture $path does not declare $directive $code")
-                    if !names.contains_key(&code):
-                        failures.push("fixture $path uses unknown $category category $code")
-                    if kind == "panic":
-                        match marker_on_call(text, &panic_patterns):
-                            .Some(callee) =>
-                                failures.push(
-                                    "fixture $path marks a call of its own function $callee; the panic marker belongs on the line in $callee that raises it",
-                                )
-                            .None => pass
-            .None => pass
+        if expectation == "reject" || expectation == "panic":
+            let .Some(code) = marked else:
+                continue
+            context.codes[path] = code
+            category := if expectation == "reject": "error" else: "panic"
+            names := if expectation == "reject": &error_names else: &panic_names
+            if !names.contains_key(&code):
+                failures.push("fixture $path uses unknown $category category $code")
+            if expectation == "panic":
+                match marker_on_call(text, &panic_patterns):
+                    .Some(callee) =>
+                        failures.push(
+                            "fixture $path marks a call of its own function $callee; the panic marker belongs on the line in $callee that raises it",
+                        )
+                    .None => pass
     .Ok(())
 
 fn cli_failures!(
@@ -182,6 +201,7 @@ fn cli_failures!(
 pub struct Checked:
     pub failures: List[string]
     pub fixtures: Map[string, string?]
+    pub codes: Map[string, string]
 
 ## Validate the fixture and CLI inventories, retaining original failure order.
 pub fn check!(spec: Path) -> Result[Checked, ToolError] $ FsRead:
@@ -228,7 +248,7 @@ pub fn check!(spec: Path) -> Result[Checked, ToolError] $ FsRead:
             )
         failures.extend(duplicate_trees(trees))
     cli_failures!(&mut context, &mut failures)?
-    .Ok(Checked { failures, fixtures: context.fixtures })
+    .Ok(Checked { failures, fixtures: context.fixtures, codes: context.codes })
 
 tests:
     use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
@@ -274,7 +294,7 @@ tests:
             seed!()
             write_text!(
                 Path("/spec/conformance/cases.tsv"),
-                "path\tphase\texpectation\tspecification\nlang/x/a.hd\ttype\twarn:unused-import\tlang/04-type-system.md\nlang/x/b.hd\ttype\taccept\tlang/04-type-system.md\nlang/x/c.hd\ttype\treject:type-mismatch\tlang/04-type-system.md\n",
+                "path\tphase\texpectation\tspecification\nlang/x/a.hd\ttype\twarn:unused-import\tlang/04-type-system.md\nlang/x/b.hd\ttype\taccept\tlang/04-type-system.md\nlang/x/c.hd\ttype\treject\tlang/04-type-system.md\n",
             )
                 .expect("index")
             write_text!(
@@ -300,3 +320,11 @@ tests:
                     "fixture lang/x/b.hd declares a # warning: marker; test a lint in its cli/lint-* case",
                 ],
             )
+
+    it("markers must match the verdict and occur exactly once"):
+        marker := marker_pattern().expect("pattern")
+        lines := ["bad # diagnostic: bad-name", "# panic: explicit-panic"]
+        assert(marker_code(&lines, &marker, "reject").is_none())
+        assert(marker_code(&[lines[0]], &marker, "panic").is_none())
+        assert_equal(marker_code(&[lines[1]], &marker, "panic"), .Some("explicit-panic"))
+        assert_equal(marker_code(&[lines[0]], &marker, "reject"), .Some("bad-name"))

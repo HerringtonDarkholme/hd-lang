@@ -1,5 +1,4 @@
 # test: a require condition may read self inside a mut self method
-# expect: test
 # Spec Contract: std-contract.require.read-refs.
 use std.contract.require
 

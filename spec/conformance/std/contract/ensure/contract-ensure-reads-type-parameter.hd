@@ -1,5 +1,4 @@
 # test: an ensure condition in a generic method may read the method's T arguments when the guard runs
-# expect: test
 # Spec Contract: std-contract.ensure.read-generic.
 use std.cmp.Ord
 use std.contract.ensure

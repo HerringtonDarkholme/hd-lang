@@ -1,5 +1,4 @@
 # test: empty-string operations follow the prelude string contract
-# expect: test
 tests:
     use std.testing.{assert, assert_equal}
 

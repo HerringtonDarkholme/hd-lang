@@ -1,5 +1,4 @@
 # test: with no source root in a manifest, src is the root, so src/label.hd is the module label
-# expect: test
 # Spec 10 Package Manifest: module.manifest.source-root.
 # fixture-package-tree: module-names/src/report.hd
 use pkg.label.{double}

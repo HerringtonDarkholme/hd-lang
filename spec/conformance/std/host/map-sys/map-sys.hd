@@ -4,7 +4,6 @@
 # std-host.sys.hostname, std-host.sys.cpu-count, std-host.sys.plain,
 # std-host.sys.unsupported, std-host.error.traits, std-host.sys.map.decl,
 # and std-host.sys.map.no-host.
-# expect: test
 use std.host.{ScriptedSys, Sys, HostError}
 fn platform() -> string $ Sys:
     match $.use(Sys).os():

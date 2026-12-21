@@ -1,6 +1,5 @@
 # test: group-by clones non-Copy collection elements independently
 # Spec std/collections: std-collections.list.group-by.clone-elements.
-# expect: test
 
 fn key(item: &List[i32]) -> i32:
     item[0]

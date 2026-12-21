@@ -1,6 +1,5 @@
 # test: List, Map, and string index through Index and IndexSet bounds as built-in indexing does
 # Spec 05 Built-In Implementations: expr.index.std.list.places, expr.index.std.map.places, expr.index.std.map-store, expr.index.std.string.usize (Strings STR8).
-# expect: test
 use std.ops.{Index, IndexSet}
 fn first[T < Copy, C < Index[usize, Out = T]](items: &C) -> T:
     items[0]

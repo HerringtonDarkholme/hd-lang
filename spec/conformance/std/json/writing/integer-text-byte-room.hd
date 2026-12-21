@@ -1,5 +1,4 @@
 # test: decimal text preserves every integer width and writes directly into JSON byte output
-# expect: test
 # Spec Numeric Display and std/json: types.display.int, std-json.display.compact.
 use std.encoding.json.{Json, Number}
 

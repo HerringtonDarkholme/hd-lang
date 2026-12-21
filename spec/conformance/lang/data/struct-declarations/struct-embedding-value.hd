@@ -1,6 +1,5 @@
 # test: a struct embeds a struct as an inline value field whose members are promoted
 # Spec 08 Struct Declarations: data.struct.embed, data.struct.embed.plain.
-# expect: test
 struct Timestamps:
     pub created_at: i64
     pub updated_at: i64

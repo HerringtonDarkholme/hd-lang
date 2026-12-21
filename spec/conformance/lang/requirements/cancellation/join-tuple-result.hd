@@ -1,5 +1,4 @@
 # test: join! over cold calls of different result types has the tuple of those types
-# expect: accept
 use std.task.join
 
 struct User:

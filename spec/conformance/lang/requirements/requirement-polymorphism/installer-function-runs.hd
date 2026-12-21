@@ -3,7 +3,6 @@
 # req.poly.kind.marked, req.poly.naming, req.poly.least,
 # req.poly.body, req.poly.one-body, req.poly.no-subtraction,
 # req.poly.rows-only.
-# expect: test
 trait Db:
     fn name(&self) -> string
 

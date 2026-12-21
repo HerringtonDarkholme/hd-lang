@@ -1,5 +1,4 @@
 # test: .eq, .partial_cmp, and .cmp call the standard comparison implementations of integers directly
-# expect: test
 # Spec 05 Equality and Ordering: expr.eq.std, expr.ord.std; the comparison traits are prelude traits (module.prelude.standard-surface).
 pub fn main() -> void:
     if !(3).eq(&3) || (3).eq(&4):

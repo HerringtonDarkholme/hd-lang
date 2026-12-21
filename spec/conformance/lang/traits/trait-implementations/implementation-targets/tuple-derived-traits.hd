@@ -1,5 +1,4 @@
 # test: every tuple arity derives Eq, PartialOrd, Ord, and Hash from its elements
-# expect: accept
 
 fn compare(a: (i32, string), b: (i32, string)) -> bool:
     a == b || a < b

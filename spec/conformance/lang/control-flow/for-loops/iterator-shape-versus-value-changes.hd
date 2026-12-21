@@ -1,6 +1,5 @@
 # test: a loop over a clone does not see a value the body replaces in the source; an iterator taken after removal and reinsertion sees the new shape
 # Spec 06 Consuming And Borrowing Loops: flow.for.consume.
-# expect: test
 tests:
     use std.testing.{assert, assert_equal}
 

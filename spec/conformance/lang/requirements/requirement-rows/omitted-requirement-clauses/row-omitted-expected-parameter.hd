@@ -1,5 +1,4 @@
 # test: a closure's inferred row unifies with a row parameter of the expected type
-# expect: test
 # Spec 11 Omitted Requirement Clauses: req.row.omitted.expected-parameter.
 trait Tag:
     fn name(&self) -> string

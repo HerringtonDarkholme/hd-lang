@@ -1,5 +1,4 @@
 # test: a bang call writes explicit type arguments after the '!'
-# expect: test
 
 fn echo![Value](value: Value) -> Value:
     value

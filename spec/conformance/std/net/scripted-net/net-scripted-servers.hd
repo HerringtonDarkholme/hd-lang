@@ -4,7 +4,6 @@
 # std-net.scripted.setup-ref, std-net.scripted.received-connect,
 # std-net.scripted.read, std-net.scripted.eof, std-net.scripted.write,
 # std-net.datagram.traits, and std-net.handles.closed.
-# expect: test
 use std.net.{Datagram, Net, NetError, ScriptedListener, ScriptedNet, ScriptedStream, ScriptedUdp}
 
 fn serve_one!() -> Result[usize, NetError] $ Net:

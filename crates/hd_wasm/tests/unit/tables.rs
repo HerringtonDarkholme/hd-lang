@@ -35,7 +35,7 @@ mod tests {
     #[test]
     fn dense_tables_preserve_scalar_bits_and_the_default_for_any_index() {
         let mut module = Module::default();
-        module.facts_mut().optimized = true;
+        module.facts_mut().gates = hd_wasm::testing::optimized_gates();
         let kinds = [Val::I32, Val::I64, Val::F32, Val::F64];
         for (id, ty) in kinds.into_iter().enumerate() {
             let name = ["i32", "i64", "f32", "f64"][id];
@@ -113,7 +113,7 @@ for (const [input, index] of [[0,0],[1,1],[2,2],[3,2],[0xffffffff,2],[-1,2]]) {{
     #[test]
     fn mixed_columns_preserve_padding_assignments_and_dropped_results() {
         let mut module = Module::default();
-        module.facts_mut().optimized = true;
+        module.facts_mut().gates = hd_wasm::testing::optimized_gates();
         let kinds = [Val::I32, Val::I64, Val::F32, Val::F64];
         for dropped in [false, true] {
             let mut f = module.func("mixed", vec![Val::I32], kinds.to_vec());

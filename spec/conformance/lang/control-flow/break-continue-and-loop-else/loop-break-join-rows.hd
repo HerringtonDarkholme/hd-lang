@@ -1,6 +1,5 @@
 # test: a loop's break values and its else value join like the branches of an if
 # Spec 06 Loop Values: flow.loop.else.type; spec 04 Least Common Type: types.lct.row-union-every-site, types.lct.optional.
-# expect: test
 trait Db:
     fn name(&self) -> string
 

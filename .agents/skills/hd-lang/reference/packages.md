@@ -43,6 +43,7 @@ with `--app`, `--lib` or `--pages`.
 ```toml
 [package]
 name = "orders"
+repository = "github.com/acme/orders"   # `hd doc`'s top bar links here
 
 [capabilities]          # what the program's `main` may use
 Console = true
@@ -55,7 +56,14 @@ Process = true
 
 [dependencies]
 money = { path = "../money" }
+
+[[doc.link]]            # a link in `hd doc`'s top bar; repeat for more
+name = "Guide"
+url = "https://acme.example/orders/guide"
 ```
+
+The version `hd doc` shows is the git tag on HEAD, or HEAD's
+pseudo-version: `hd.toml` states no version.
 
 Grants, scopes, `--cap` and refusals are in [capabilities](../design/capabilities.md).
 

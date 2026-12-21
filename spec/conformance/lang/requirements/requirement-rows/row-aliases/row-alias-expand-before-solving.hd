@@ -1,5 +1,4 @@
 # test: a row alias expands before least-row solving, so a callee can remove one of its keys
-# expect: test
 # Spec 11 Row Aliases: req.row.alias.expand.first.
 trait Tag:
     fn name(&self) -> string

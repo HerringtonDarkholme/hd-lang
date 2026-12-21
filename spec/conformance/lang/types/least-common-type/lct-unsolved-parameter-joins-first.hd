@@ -1,5 +1,4 @@
 # test: an expected type that the call has not solved yet counts as none, so the site joins first
-# expect: test
 # Spec 04 Least Common Type: types.lct.sites.
 fn same[T](value: T) -> T:
     value

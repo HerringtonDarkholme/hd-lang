@@ -1,6 +1,5 @@
 # test: power preserves integer boundary results and IEEE floating special cases at both widths
 # Spec 05 Exponentiation and Floating-Point Arithmetic: expr.power.int.exponent, expr.power.checked, expr.power.float.special, expr.power.float.within-ulp, expr.float.remainder-truncated, expr.float.remainder-special.
-# expect: test
 
 # Whether `got` is `want` or a float one step above or below it: within
 # 1 ULP, as expr.power.float.within-ulp allows. `want` is not NaN.

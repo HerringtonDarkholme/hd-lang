@@ -109,11 +109,6 @@ pub fn run(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool {
     for k in 0..n {
         visit();
         let ins = &f.body[k];
-        // A suspension's frame loads and spills name locals this pass
-        // cannot see: they are no body it rewrites.
-        if matches!(ins, Ins::LoadAll | Ins::SpillBase) {
-            return false;
-        }
         if matches!(ins, Ins::Op(I::Drop)) {
             if let Some(p) = stack.pop().filter(|&p| p != KEPT) {
                 dead[k] = true;

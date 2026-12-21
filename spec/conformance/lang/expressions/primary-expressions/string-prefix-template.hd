@@ -1,6 +1,5 @@
 # test: a prefixed string passes its raw text pieces and its values to the prefix function
 # Spec 05 Prefixed Strings: n values, n + 1 pieces, and every backslash kept.
-# expect: test
 use std.ops.{Template, str_prefix}
 struct Parts:
     pieces: List[string]

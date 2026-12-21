@@ -1,5 +1,4 @@
 # test: closures whose inferred rows are narrower than the expected row fit it
-# expect: test
 # Spec 11 Row Subsumption: req.row.subsume.closure.
 trait Tag:
     fn name(&self) -> string

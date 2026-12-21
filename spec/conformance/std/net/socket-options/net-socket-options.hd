@@ -2,7 +2,6 @@
 # Spec std/net Socket Options: std-net.option.nodelay, std-net.option.keepalive, std-net.option.after-close, std-net.scripted.options.
 # Also covers std-net.handles.decl-borrowed-address, std-net.scripted.closed-error, and
 # std-net.scripted.write.
-# expect: test
 use std.net.{Net, NetError, ScriptedNet, ScriptedStream, TcpStream}
 use std.time.s
 

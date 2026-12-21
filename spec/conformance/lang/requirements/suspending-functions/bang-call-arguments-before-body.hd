@@ -1,5 +1,4 @@
 # test: suspension calls evaluate callee arguments before the child body runs
-# expect: test
 struct Log:
     text: string
 

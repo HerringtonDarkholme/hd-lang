@@ -1,5 +1,4 @@
 # test: a statement may call a function whose reads were all initialized by earlier statements
-# expect: test
 # Spec 03 Initialization Order: names.init.required.
 start := +1
 

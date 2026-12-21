@@ -4,6 +4,7 @@
 //! entry's driver of a suspending root. These implement the task
 //! protocol of §14 over linear memory.
 
+use crate::Reads as _;
 use crate::op::Op as Instruction;
 use hd_base::Hash128;
 use wasm_encoder::BlockType;
@@ -2636,7 +2637,7 @@ fn all_node_poll(m: &Module, elem: &Elem) -> Func {
         f.op(Instruction::Else);
         all_child(f, 0, index);
         f.set(child);
-        if !m.release {
+        if !m.release() {
             f.global_get(Global::AllPolls);
             f.add(1);
             f.global_set(Global::AllPolls);

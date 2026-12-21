@@ -1,5 +1,4 @@
 # test: a trailing block may follow =, _ :=, return, and break
-# expect: test
 
 fn twice(action: fn() -> i32) -> i32:
     action() + action()

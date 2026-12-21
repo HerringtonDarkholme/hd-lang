@@ -1,5 +1,4 @@
 # test: a derived implementation preserves row parameters
-# expect: accept
 @derive(Eq, Debug)
 struct Marker[$ R]: pass
 @derive(Eq, Debug)

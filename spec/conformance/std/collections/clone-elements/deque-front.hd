@@ -1,6 +1,5 @@
 # test: deque-front clones non-Copy collection elements independently
 # Spec std/collections: std-collections.deque.ends-copy.clone-elements.
-# expect: test
 
 use std.collections.Deque
 

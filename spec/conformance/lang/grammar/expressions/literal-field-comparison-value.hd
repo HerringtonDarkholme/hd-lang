@@ -1,5 +1,4 @@
 # test: map and data literal items whose values are comparisons are not bindings
-# expect: parse
 
 struct Flags:
     on: bool
