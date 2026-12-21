@@ -1,0 +1,145 @@
+## Money code written against the proposed `std.decimal`.
+
+use pkg.decimal.{Decimal, ParseDecimalError, RoundingMode}
+use std.cmp.max
+use std.convert.From
+use std.encoding.{Serialize, Deserialize}
+use std.encoding.json.{JsonError, JsonWriteError, decode, encode}
+use std.ops.Default
+
+# An invoice: parsed from JSON, taxed, rounded to cents, written back.
+
+@derive(Serialize, Deserialize, Debug)
+pub struct Line:
+    pub description: string
+    pub unit_price: Decimal
+    pub quantity: i64
+
+@derive(Serialize, Deserialize, Debug)
+pub struct Invoice:
+    pub lines: List[Line]
+    pub discount: Decimal
+    pub tax_rate: Decimal
+
+@derive(Serialize, Default, Debug)
+pub struct Totals:
+    pub subtotal: Decimal
+    pub tax: Decimal
+    pub due: Decimal
+
+pub fn totals(invoice: &Invoice) -> Totals:
+    costs := invoice.lines.iter().map(fn(line): line.unit_price * Decimal::from(line.quantity))
+    subtotal := costs.sum::[Decimal]()
+    taxable := max(subtotal - invoice.discount, Decimal::default())
+    tax := (taxable * invoice.tax_rate).round(2)
+    Totals { subtotal: subtotal.round(2), tax, due: (taxable + tax).round(2) }
+
+pub fn read_invoice(request: string) -> Result[Invoice, JsonError]:
+    decode::[Invoice](request)
+
+pub fn write_totals(invoice: &Invoice) -> Result[string, JsonWriteError]:
+    encode(totals(invoice))
+
+# Currency rounding: each rule names its mode.
+
+pub enum Settlement:
+    Bank
+    CashRegister
+    Withholding
+    CustomerCredit
+    MerchantFee
+
+pub fn settle(amount: Decimal, rule: Settlement) -> Decimal:
+    match rule:
+        .Bank => amount.round(2, .NearestEven)
+        .CashRegister => amount.round(2, .NearestAwayFromZero)
+        .Withholding => amount.round(2, .TowardZero)
+        .CustomerCredit => amount.round(2, .TowardNegativeInfinity)
+        .MerchantFee => amount.round(2, RoundingMode.TowardPositiveInfinity)
+
+## Yen have no minor unit and Kuwaiti dinar have three.
+pub fn to_minor_unit(amount: Decimal, currency: string) -> Decimal:
+    match currency:
+        "JPY" => amount.round(0)
+        "KWD" => amount.round(3)
+        _ => amount.round(2)
+
+pub fn convert(amount: Decimal, rate: Decimal, currency: string) -> string:
+    "${to_minor_unit(amount * rate, currency)} $currency"
+
+# Splitting a payment so that the shares add up to the total.
+
+pub fn split(total: Decimal, parts: i64) -> List[Decimal]:
+    count := Decimal::from(parts)
+    cents := total.round(2)
+    share := cents.divide(count, 2, .TowardZero)
+    let mut left = cents - share * count
+    cent := Decimal::new(1, 2)
+    let mut shares: List[Decimal] = []
+    for _ in 0..parts:
+        let next = share
+        if left.abs() >= cent:
+            step := if left < Decimal::default(): -cent else: cent
+            next += step
+            left -= step
+        shares.push(next)
+    shares
+
+## Simple daily interest at the full precision, rounded once at the end.
+pub fn interest(balance: Decimal, annual_rate: Decimal, days: i64) -> Decimal:
+    daily := annual_rate / Decimal::new(365, 0)
+    (balance * daily * Decimal::from(days)).round(2)
+
+# A ledger: untrusted amounts, so no arithmetic here panics.
+
+pub enum LedgerError:
+    Amount(cause: ParseDecimalError)
+    TooPrecise(digits: u8)
+    Overflow
+    Insufficient
+
+pub fn read_amount(text: string) -> Result[Decimal, LedgerError]:
+    match text.parse::[Decimal]():
+        .Ok(amount) =>
+            if amount.scale() > 2: .Err(.TooPrecise(amount.scale())) else: .Ok(amount)
+        .Err(cause) => .Err(.Amount(cause))
+
+pub fn explain(error: ParseDecimalError) -> string:
+    match error:
+        .Empty => "enter an amount"
+        .Invalid(position) => "unexpected character at byte $position"
+        .OutOfRange => "amount is too large or too precise"
+
+pub fn deposit(balance: Decimal, amount: Decimal) -> Result[Decimal, LedgerError]:
+    balance.checked_add(amount).ok_or(LedgerError.Overflow)
+
+pub fn withdraw(balance: Decimal, amount: Decimal) -> Result[Decimal, LedgerError]:
+    left := balance.checked_sub(amount).ok_or(LedgerError.Overflow)?
+    if left < Decimal::default():
+        return .Err(.Insufficient)
+    .Ok(left)
+
+## The value of a position, and its average cost per unit.
+pub fn position(price: Decimal, units: Decimal, cost: Decimal) -> (Decimal, Decimal)?:
+    value := price.checked_mul(units)?
+    average := cost.checked_div(units)?
+    .Some((value, average))
+
+## An exchange takes only whole multiples of the tick size.
+pub fn on_tick(price: Decimal, tick: Decimal) -> bool:
+    price % tick == Decimal::default()
+
+pub fn gross_margin(revenue: Decimal, cost: Decimal) -> string:
+    ratio := (revenue - cost) / revenue
+    "${(ratio * Decimal::new(100, 0)).round(1)}%"
+
+## Totals by price point: `1.5` and `1.50` share a key.
+pub fn volume_by_price(trades: &List[(Decimal, i64)]) -> Map[Decimal, i64]:
+    let mut volume: Map[Decimal, i64] = {}
+    for trade in trades:
+        let (price, units) = *trade
+        volume[price] = volume.get(&price).copied().unwrap_or(0) + units
+    volume
+
+pub fn audit_line(amount: Decimal) -> string:
+    "amount=$amount debug=${debug(amount)}"
