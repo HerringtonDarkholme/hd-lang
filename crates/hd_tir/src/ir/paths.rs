@@ -7,8 +7,40 @@
 //! Borrowed paths (including `PlaceView::steps`) compare in place. Retained
 //! paths use `PathId` so extending a chain never copies the prefix.
 
-use super::{Proj, u32_of};
+use super::{Place, PlaceRoot, Proj, u32_of};
 use hd_base::HashMap;
+
+pub(super) fn same_root(a: PlaceRoot, b: PlaceRoot) -> bool {
+    match (a, b) {
+        (PlaceRoot::Global(x, _), PlaceRoot::Global(y, _)) => x == y,
+        _ => a == b,
+    }
+}
+
+impl Place {
+    pub(super) fn behind(&self) -> bool {
+        matches!(self.root, PlaceRoot::Ptr(_)) || self.proj.contains(&Proj::Deref)
+    }
+
+    pub(super) fn reachable(&self, addressed: &[bool]) -> bool {
+        self.behind()
+            || match self.root {
+                PlaceRoot::Global(..) => true,
+                PlaceRoot::Local(l) => addressed.get(l.idx()).copied().unwrap_or(true),
+                PlaceRoot::Value(_) | PlaceRoot::Ptr(_) => false,
+            }
+    }
+
+    /// With different roots, one place must go through a reference and
+    /// the other be reachable by one. A temporary alone cannot be reached.
+    pub(super) fn may_alias_storage(&self, other: &Self, addressed: &[bool]) -> bool {
+        if same_root(self.root, other.root) {
+            return may_alias_storage(self.proj.iter().copied(), other.proj.iter().copied());
+        }
+        (self.behind() && other.reachable(addressed))
+            || (other.behind() && self.reachable(addressed))
+    }
+}
 
 /// A different field separates both relations. Distinct variants cannot
 /// both be live but their storage is exclusive under ref.excl.place.
