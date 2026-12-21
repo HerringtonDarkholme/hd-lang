@@ -59,7 +59,7 @@ pub struct Entry:
 
 1. r[std-fs.types.classified-entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
 2. r[std-fs.error.one-enum] Every method of `FsRead` and `FsWrite` reports its failure as an `FsError`.
-3. r[std-fs.error.other] `Other` holds a failure that no other variant names, with the host's message, or the message of a std call such as an invalid [glob](#walking-and-globbing) pattern.
+3. r[std-fs.error.other] `Other` holds failures that no other variant names. It carries the host's message or a std message such as an invalid [glob](#walking-and-globbing) pattern.
 4. r[std-fs.error.traits] `FsError`, `EntryKind`, and `Entry` implement `Eq`, and `FsError` implements `Display`.
 5. r[std-fs.entry.size] An `Entry`'s `size` is the file's length in bytes.
 6. r[std-fs.entry.modified] `Entry.modified` is the entry's modification time as a `Timestamp?`, defaulting to `.None`.
@@ -244,6 +244,14 @@ See also: [temporary-directory grants](../cli/command-line.md#temporary-director
 
 ## Copying Files
 
+```hd complete
+use std.fs.{FsError, FsWrite, copy}
+use std.path.Path
+
+fn backup!(src: Path, dest: Path) -> Result[void, FsError] $ FsWrite:
+    copy!(src, dest)
+```
+
 1. r[std-fs.copy.bytes] `FsWrite.copy!(from: Path, to: Path) -> Result[void, FsError]` copies the source file's bytes to the destination.
 2. r[std-fs.copy.replace] Copying creates a missing destination file or replaces its entire content.
 3. r[std-fs.copy.host] A host provider copies inside the host, without transferring the file's bytes into the program.
@@ -380,9 +388,8 @@ fn count_files!(dir: Path) -> Result[usize, FsError] $ FsRead:
 > **Why.** A non-suspending wrapper would give each file operation two
 > spellings. A program that reads files declares `main!`.
 >
-> **No `exists!`.** `stat!` already answers a missing path with `.None`, so
-> `stat!(path)?.is_some()` says whether anything is there, and keeps a failed
-> check, such as a denied path, apart from "missing". One atom, not two.
+> **No `exists!`.** A missing path already gives `.None` from `stat!`.
+> Use `stat!(path)?.is_some()` to test for existence while preserving failures such as denied access.
 
 ## Reading Files In Chunks
 
@@ -422,14 +429,13 @@ pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead
 3. r[std-fs.open.errors] `open!` reports what `read_bytes!` of the same path reports: `NotGranted` outside the grant, `NotFound`, `PermissionDenied`, and `IsADirectory` for a directory.
 4. r[std-fs.open.chunks] Each `read!(max)` of a host `File` returns the file's next bytes, at most `max`, with one host call. A regular file's chunk is `max` bytes, or all that are left when fewer.
 5. r[std-fs.open.read-at] Each `read_at!(offset, max)` of a host `File` returns the file's bytes from `offset`, at most `max`, fewer only at the end, with one host call. The host uses positioned reads, `pread` on POSIX, which leave the position of `read!` where it was. `size!` returns the file's length with one host call. On a special file both return `.Err(IoError.Other(message))`.
-6. r[std-fs.open.special-file] A read of a special file, such as a FIFO, returns the bytes it has, at most `max`, and lets other tasks run while it waits for any.
+6. r[std-fs.open.special-file] Reading a special file such as a FIFO returns the available bytes, up to `max`. Other tasks can run while the read waits for data.
 7. r[std-fs.open.dispose-access] A `File` is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), which a `using!` binding disposes. Its `dispose!` closes the file and releases its host descriptor. Disposing a closed file does nothing. After a dispose, every I/O operation through any copy returns `.Err(IoError.Closed)`.
 8. r[std-fs.open.default] `FsRead.open!` has a default body: it calls `read_bytes!(path)` and serves those bytes from memory, as a [`Cursor`](io.md#cursor) does, `read_at!` included, until it is disposed. `MemoryFs` uses it.
 
-> **Why.** A file is closed where its `using!` binding's scope ends, as a
-> socket of [`std.net`](net.md#socket-handles) is, so a program that opens
-> files one after another holds one at a time. Closing a file opened for
-> reading reports nothing a program can act on, so `File` has no `close`.
+> **Why.** Like a [`std.net` socket](net.md#socket-handles), a file closes at the end of its `using!` scope.
+> A loop opening one file per iteration therefore holds only one at a time.
+> Closing a file opened for reading reports nothing actionable, so `File` has no `close`.
 
 ## Writing Files In Chunks
 
@@ -465,7 +471,7 @@ pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite
 6. r[std-fs.create.special-file] A write to a special file, such as a FIFO, lets other tasks run while it waits for the reader to take the bytes.
 7. r[std-fs.create.dispose] A `FileWriter` is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), which a `using!` binding disposes. Its `dispose!` closes the file. Disposing a closed writer does nothing. After a dispose, `write!` through any copy returns `.Err(IoError.Closed)`.
 8. r[std-fs.create.follows-file] A host writer writes to the file it opened, as an open descriptor does: after `rename!`, its writes reach the file at its new path.
-9. r[std-fs.create.default] `FsWrite.create!` returns `.Some(writer)` from a provider with handles of its own. Its default body calls `write_bytes!(path, [])` and returns `.None`; the helper `create!` then returns a writer whose each `write!` calls `append_bytes!(path, bytes)` of the same provider, until it is disposed. A failed append is `IoError.NotGranted` for `NotGranted`, and `IoError.Other` with the error's text otherwise. `MemoryFs` uses it.
+9. r[std-fs.create.default] Providers with their own handles return `.Some(writer)` from `FsWrite.create!`. The default calls `write_bytes!(path, [])` and returns `.None`. The `create!` helper then supplies a writer that calls the same provider's `append_bytes!(path, bytes)` on each `write!` until disposal. An append failure of `NotGranted` gives `IoError.NotGranted`. Other failures give `IoError.Other` with the error text. `MemoryFs` uses this default.
 
 > **Why.** `create!` preserves the write-only `FileWriter` interface.
 > `OpenOptions` provides a single `File` with selected read and write access,
@@ -609,7 +615,7 @@ pattern. Both read only through `list_dir!` and `lstat!` of the covering
 
 1. r[std-fs.walk.decl] `std.fs` declares `pub fn walk!(root: Path) -> Result[List[Entry], FsError] $ FsRead`.
 2. r[std-fs.walk.entries] `walk!` returns one `Entry` for every entry below `root`, at any depth, and none for `root` itself. Each `Entry` is the one `list_dir!` returns for it.
-3. r[std-fs.walk.order] The order is depth first: the entries of one directory come in the byte order of their path text, and a directory's entry comes directly before the entries under it.
+3. r[std-fs.walk.order] Traversal is depth first. Each directory's entries follow the byte order of their path text. A directory entry immediately precedes the entries beneath it.
 4. r[std-fs.walk.symlinks] A symlink is one entry, with the kind `Symlink`. `walk!` does not look into it.
 5. r[std-fs.walk.empty] A directory with no entries adds only its own entry, and an empty `root` gives an empty list.
 6. r[std-fs.walk.error] When a `list_dir!` call fails, `walk!` returns that call's `.Err` and no list. So a missing `root` is `NotFound(root)`, and a file as `root` is `NotADirectory(root)` on a provider that reports it.
@@ -628,7 +634,7 @@ pattern. Both read only through `list_dir!` and `lstat!` of the covering
 19. r[std-fs.glob.absolute] A pattern that starts with `/` is absolute: `glob!` matches below `/`, and its results start with `/`.
 20. r[std-fs.glob.result] Each result is the matched components and entry names joined by `/`. The list is in the byte order of the path text, with no path twice.
 21. r[std-fs.glob.none] A pattern that matches nothing gives `.Ok([])`. A directory that is missing or is a file matches nothing, and is not an error.
-22. r[std-fs.glob.error] A pattern with an unclosed `[`, an empty class (`[]` or `[!]`), or a range whose low end is after its high end is `.Err(FsError.Other(message))`, where `message` is `invalid glob pattern PATTERN: REASON`. `REASON` is `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`.
+22. r[std-fs.glob.error] An unclosed `[`, an empty class (`[]` or `[!]`) or a backwards range gives `.Err(FsError.Other(message))`. A range runs backwards when its low end exceeds its high end. The message is `invalid glob pattern PATTERN: REASON`. `REASON` is `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`.
 23. r[std-fs.glob.error.first] `glob!` checks every component before it reads the file system, so a bad pattern fails even when an earlier component matches nothing. A `list_dir!` or `stat!` failure ends `glob!` with that call's `.Err`.
 24. r[std-fs.glob.row] `walk!` and `glob!` have the row `FsRead`, and they are bang functions by [`std-fs.helper.suspends`](#r-std-fs.helper.suspends).
 
@@ -643,9 +649,8 @@ pattern. Both read only through `list_dir!` and `lstat!` of the covering
 > and Go's `WalkDir` never follows them. A program that wants links followed reads
 > the `Symlink` entry and walks its target.
 >
-> **Why `glob!` is relative to the current directory.** Python's `glob`
-> and the `glob` crate resolve a relative pattern the same way, and `!`
-> negates a class in both.
+> **Why `glob!` is relative to the current directory.** Python's `glob` and the `glob` crate also resolve relative patterns this way.
+> Both use `!` to negate a class.
 
 ## Memory File System
 
@@ -671,7 +676,7 @@ tests:
 ```
 
 1. r[std-fs.memory.decl] `std.fs` declares `MemoryFs`, which implements `FsRead` and `FsWrite`, with private fields. Code imports it, as in `use std.fs.MemoryFs`.
-2. r[std-fs.memory.new-ref] `MemoryFs::new() -> *mut MemoryFs` returns a new object holding a file system with no files and no directories. `MemoryFs` is a struct used behind that reference: installing it as `FsRead=files, FsWrite=files` makes both providers refer to the one object, so a test reads back through `files` what the code under test wrote.
+2. r[std-fs.memory.new-ref] `MemoryFs::new() -> *mut MemoryFs` creates a file system with no files or directories. The reference points to a `MemoryFs` struct. Installing `FsRead=files, FsWrite=files` shares one object between the providers. Tests can read through `files` what the code under test wrote.
 3. r[std-fs.memory.dialect-keys] Each operation parses keys in its selected dialect, omitting empty and dot components except verbatim Windows dots.
 4. r[std-fs.memory.dialect-prefixes] Keys preserve roots and Windows prefixes, comparing those prefixes by `std-path.windows.prefix-equality`.
 5. r[std-fs.memory.literal-parent] Normalization leaves `..` components unchanged, without resolving parent directories.
@@ -728,7 +733,16 @@ See also: [Path](path.md), [Mutable Providers](../lang/11-requirements-and-suspe
 
 ## Scripted Modification Times
 
-`MemoryFs` records only the times a test supplies; it has no clock.
+`MemoryFs` records only the times a test supplies. It has no clock.
+
+```hd complete
+use std.fs.MemoryFs
+use std.path.Path
+use std.time.Timestamp
+
+fn stamp(files: &mut MemoryFs, existing: Path, time: Timestamp) -> void:
+    files.set_modified(existing, time).unwrap()
+```
 
 1. r[std-fs.memory.modified-none] A `MemoryFs` entry has `modified` equal to `.None` until its time is scripted.
 2. r[std-fs.memory.set-modified] `set_modified(&mut self, path: Path, time: Timestamp) -> Result[void, FsError]` sets an existing file's or directory's modification time.
@@ -745,6 +759,14 @@ See also: [Path](path.md), [Mutable Providers](../lang/11-requirements-and-suspe
 ## Scripted Entry Kinds
 
 `MemoryFs` can script special-file metadata without opening a host pipe or device.
+
+```hd complete
+use std.fs.MemoryFs
+use std.path.Path
+
+fn as_pipe(files: &mut MemoryFs, existing: Path) -> void:
+    files.set_kind(existing, .Fifo).unwrap()
+```
 
 1. r[std-fs.memory.set-kind] `MemoryFs.set_kind(&mut self, path: Path, kind: EntryKind) -> Result[void, FsError]` scripts an existing file's reported kind.
 2. r[std-fs.memory.kind-values] The accepted kinds are `File`, `Fifo`, `Socket`, `BlockDevice`, and `CharDevice`.
@@ -776,6 +798,13 @@ fn save!() -> Result[Path, FsError] $ FsWrite:
 An open writable file can change length and synchronize its storage.
 These operations act on the handle, including after its path is renamed.
 
+```hd complete
+use std.fs.File
+
+fn truncate!(file: &mut dyn File) -> void:
+    file.set_len!(0).unwrap()
+```
+
 1. r[std-fs.file.set-len] `File.set_len!(length: u64) -> Result[void, IoError]` changes the file length without moving its cursor.
 2. r[std-fs.file.set-len-content] Shrinking discards trailing bytes; extending supplies zero bytes in the new range.
 3. r[std-fs.file.set-len-range] A length the provider cannot represent returns an error without changing the file.
@@ -793,6 +822,13 @@ These operations act on the handle, including after its path is renamed.
 
 `File` implements `Seek`; aliases share one logical byte position.
 Metadata describes the opened file even when its original path changes.
+
+```hd complete
+use std.fs.File
+
+fn size!(file: &dyn File) -> u64:
+    file.metadata!().unwrap().size
+```
 
 1. r[std-fs.file.seek] `File` implements `std.io.Seek`, including `seek!`, `rewind!`, and `stream_position!`.
 2. r[std-fs.file.seek-position] Successful seeks can position past the end without changing length; a later read at or past the end returns no bytes.
@@ -834,11 +870,28 @@ impl FileTimes:
 
 ## Read-Only Metadata Mutation
 
+```hd complete
+use std.fs.{FsWrite, set_readonly}
+use std.path.Path
+
+fn protect!(path: Path) -> void $ FsWrite:
+    set_readonly!(path, true).unwrap()
+```
+
 1. r[std-fs.write.set-readonly] `set_readonly!(path: Path, readonly: bool) -> Result[void, FsError]` delegates to the covering `FsWrite`, requiring no `FsRead` provider.
 2. r[std-fs.write.set-readonly-mode] Setting read-only clears every Unix write bit; clearing it sets every write bit, preserving other permission bits and using Windows' read-only attribute.
 3. r[std-fs.write.set-readonly-provider] Hosts read and change permission metadata in one host call; MemoryFs records the resulting permission bits.
 
 ## Temporary Files
+
+```hd complete
+use std.fs.{FsWrite, temp_file}
+use std.io.Write
+
+fn stage!(bytes: List[u8]) -> void $ FsWrite:
+    using! scratch = temp_file!("sort").unwrap()
+    scratch.file.write!(bytes).unwrap()
+```
 
 1. r[std-fs.temp-file.decl] `temp_file!(prefix: string) -> Result[TempFile, FsError]` creates a fresh named read/write file using the covering `FsWrite` provider's temporary storage.
 2. r[std-fs.temp-file.cleanup] `TempFile` exposes `path: Path` and `file: *mut dyn File`, implementing `AsyncDisposable` to close the file before removing its temporary storage.
@@ -851,6 +904,13 @@ impl FileTimes:
 > ownership. It adds no temporary-file host primitive or persistence API.
 
 ## File Resource Identity
+
+```hd complete
+use std.fs.File
+
+fn identity(file: &dyn File) -> u64?:
+    file.host_handle()  # May be .None
+```
 
 1. r[std-fs.file.host-handle] `File` provides `host_handle(&self) -> u64?`, defaulting to `.None`; generated host wrappers return an opaque resource id, not an OS descriptor.
 
