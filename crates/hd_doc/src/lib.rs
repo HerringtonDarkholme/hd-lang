@@ -813,7 +813,7 @@ pub struct Bar<'a> {
     /// `--site-nav`: the site's own links, which replace the bar's
     /// (`cli.doc.site-nav`).
     pub site_nav: Option<&'a str>,
-    /// `[package] version` (`cli.manifest.package-version`).
+    /// The package's version, from its release tags (`cli.doc.top-bar.version`).
     pub version: Option<&'a str>,
     /// The web address of `[package] repository`
     /// (`cli.manifest.repository`).
