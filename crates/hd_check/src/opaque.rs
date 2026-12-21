@@ -41,11 +41,15 @@ impl Ck<'_, '_> {
         }
         match pool.get(ty) {
             TyData::Opaque { bound, .. } => {
-                if let Some(&(_, _, result)) = self.opaque_rets.iter().find(|&&(t, _, result)| {
-                    t == ty && (matches!(mode, Mode::Open) || self.strict_rets.contains(&result))
-                }) {
+                if let Some(&(_, _, result)) =
+                    self.spec.opaque_rets.iter().find(|&&(t, _, result)| {
+                        t == ty
+                            && (matches!(mode, Mode::Open)
+                                || self.spec.strict_rets.contains(&result))
+                    })
+                {
                     if matches!(mode, Mode::Recursive) {
-                        self.recursive_returns.push(result);
+                        self.spec.recursive_returns_mut().push(result);
                     }
                     return result;
                 }
@@ -53,35 +57,36 @@ impl Ck<'_, '_> {
                     return ty;
                 }
                 let result = self.infer.fresh(pool, VarKind::General);
-                self.strict_rets.push(result);
-                self.opaque_rets.push((ty, bound, result));
+                self.spec.strict_rets_mut().push(result);
+                self.spec.opaque_rets_mut().push((ty, bound, result));
                 result
             }
             _ => pool.map_children(ty, &mut OpaqueMap { ck: self, mode }),
         }
     }
     pub(crate) fn strict_opaque_slot(&self, ty: Ty) -> bool {
-        if self.strict_rets.is_empty() {
+        if self.spec.strict_rets.is_empty() {
             return false;
         }
         let pool = self.pool();
         let Some(class) = self.infer.class_of(pool, ty) else {
             return false;
         };
-        self.strict_rets
+        self.spec
+            .strict_rets
             .iter()
             .any(|&slot| self.infer.class_of(pool, slot) == Some(class))
     }
 
     pub(crate) fn strict_opaque_return(&self, ty: Ty) -> bool {
         let pool = self.pool();
-        if self.strict_rets.is_empty() || !pool.has_infer(ty) {
+        if self.spec.strict_rets.is_empty() || !pool.has_infer(ty) {
             return false;
         }
         if matches!(pool.get(ty), TyData::Infer(_)) {
             return self.strict_opaque_slot(ty);
         }
-        let mut slots = self.strict_rets.iter().filter_map(|&slot| {
+        let mut slots = self.spec.strict_rets.iter().filter_map(|&slot| {
             hd_types::work::type_node();
             self.infer.class_of(pool, slot)
         });
@@ -265,7 +270,7 @@ impl Ck<'_, '_> {
         node: NodeRef<'_>,
     ) -> StageResult<()> {
         for index in range {
-            let (_, bound, result) = self.opaque_rets[index];
+            let (_, bound, result) = self.spec.opaque_rets[index];
             self.check_opaque_result(result, bound, node)?;
         }
         Ok(())

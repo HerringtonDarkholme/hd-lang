@@ -228,6 +228,14 @@ pub struct TrialMark {
     vars: usize,
 }
 
+impl TrialMark {
+    /// The variable count at the mark: a rollback drops those above.
+    #[must_use]
+    pub const fn vars(self) -> usize {
+        self.vars
+    }
+}
+
 enum UnifyWork {
     Pair(Ty, Ty, Option<(Ty, Ty, bool)>),
     Join(Ty, Ty, Option<(Ty, Ty, bool)>),

@@ -233,6 +233,7 @@ pub fn command(args: &[OsString]) -> ExitCode {
         skipped: 0,
         failing: Vec::new(),
         unrun: Vec::new(),
+        unwritten: None,
     };
     if o.file.is_some() && !o.packages.is_empty() {
         return report
@@ -2233,6 +2234,9 @@ struct Report {
     /// by index, for its records (`cli.test.affected.record`).
     failing: Vec<usize>,
     unrun: Vec<usize>,
+    /// The first error writing the report to standard output: the run
+    /// then ends as `hd`'s own failure, never as a silent status 1 (#3269).
+    unwritten: Option<std::io::Error>,
 }
 
 impl Report {
@@ -2357,13 +2361,30 @@ impl Report {
 
     fn flush(&mut self) {
         let mut out = std::io::stdout().lock();
-        let _ = out.write_all(self.text.as_bytes());
-        let _ = out.flush();
+        if let Err(e) = out
+            .write_all(self.text.as_bytes())
+            .and_then(|()| out.flush())
+        {
+            self.unwritten.get_or_insert(e);
+        }
         self.text.clear();
+    }
+
+    /// A report that did not reach standard output fails the command on
+    /// standard error (`cli.exit.hd-failure`): its failing cases went
+    /// unnamed, so status 1 alone would give no reason.
+    fn unwritten(&mut self) -> Option<ExitCode> {
+        let e = self.unwritten.take()?;
+        Some(crate::fail(&format!(
+            "`hd test` could not write its report to standard output: {e}"
+        )))
     }
 
     fn finish(mut self) -> ExitCode {
         let status = u8::from(self.failed > 0);
+        if let Some(code) = self.unwritten() {
+            return code;
+        }
         if self.rep.json {
             return self.rep.finish_tests(
                 status,
@@ -2395,7 +2416,7 @@ impl Report {
         }
         self.text.push('\n');
         self.flush();
-        ExitCode::from(status)
+        self.unwritten().unwrap_or(ExitCode::from(status))
     }
 }
 

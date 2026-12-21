@@ -898,7 +898,7 @@ impl Ck<'_, '_> {
     /// `&self` receiver's, an annotated binding's, or for a binding
     /// inferred from another local, that local's.
     fn local_ref_token(&self, l: LocalId) -> Option<TokenIdx> {
-        if let Some(&t) = self.ref_origins.get(&l) {
+        if let Some(&t) = self.spec.ref_origins.get(&l) {
             return Some(t);
         }
         let body = self.b.body();
@@ -949,7 +949,7 @@ impl Ck<'_, '_> {
             (src != l).then(|| self.local_ref_token(src))?
         });
         if let Some(t) = from {
-            self.ref_origins.insert(l, t);
+            self.spec.ref_origins_mut().insert(l, t);
         }
     }
 
@@ -968,7 +968,7 @@ impl Ck<'_, '_> {
     ) {
         let pool = self.pool();
         for l in self.b.open_captures(mark) {
-            if self.ref_captured.contains(&l) {
+            if self.spec.ref_captured.contains(&l) {
                 continue;
             }
             let t = self.infer.resolve(pool, self.b.local_ty(l));
@@ -976,8 +976,7 @@ impl Ck<'_, '_> {
                 if scoped {
                     continue;
                 }
-                self.ref_captured.insert(l);
-                self.log_undo(crate::trial::BodyUndo::RefCaptured(l));
+                self.spec.ref_captured_mut().insert(l);
                 self.err(Code::LocalReferenceEscapes, n, &message(Escape::Capture));
                 self.fn_capture_fixes(n, l, t);
             } else if pool.has_param(t) && !self.meets_static(t) {
@@ -989,8 +988,7 @@ impl Ck<'_, '_> {
                 if scoped {
                     continue;
                 }
-                self.ref_captured.insert(l);
-                self.log_undo(crate::trial::BodyUndo::RefCaptured(l));
+                self.spec.ref_captured_mut().insert(l);
                 let msg = format!(
                     "{}, and `{}` may hold one; its type parameter needs the bound `'static`",
                     message(Escape::Capture),
@@ -1305,7 +1303,7 @@ impl Ck<'_, '_> {
     /// Cost: one visit per distinct type inside a written type that holds
     /// a reference, then one set lookup per value and local.
     pub(crate) fn check_local_ref_types(&mut self) {
-        let mut local_calls = std::mem::take(&mut self.local_ref_call_targs);
+        let mut local_calls = self.spec.local_ref_call_targs_mut().take();
         for (_, args, _) in &mut local_calls {
             for arg in args {
                 *arg = self.zonk(*arg);
@@ -1313,7 +1311,7 @@ impl Ck<'_, '_> {
         }
         let pool = self.pool();
         let mut declared: HashSet<Ty> = HashSet::default();
-        let mut parts: Vec<Ty> = self.declared_tys.iter().copied().collect();
+        let mut parts: Vec<Ty> = self.spec.declared_tys.iter().copied().collect();
         while let Some(t) = parts.pop() {
             if pool.has_ref(t) && declared.insert(t) {
                 pool.children(t, &mut parts);
@@ -1361,7 +1359,7 @@ impl Ck<'_, '_> {
         }
         // One report per source position: a call and its callee start
         // at the same place.
-        let mut reported = self.bound_escapes.clone();
+        let mut reported = self.spec.bound_escapes.clone();
         for (at, e) in found {
             let node = self.cx.src.parse.tree.node(at);
             if !reported.insert(self.cx.src.span(node).lo) {

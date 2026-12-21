@@ -199,7 +199,7 @@ impl Ck<'_, '_> {
             SyntaxKind::NameExpr => {
                 let init = self
                     .find_local(self.sym_of(value))
-                    .and_then(|(l, _)| self.local_inits.get(&l).copied());
+                    .and_then(|(l, _)| self.spec.local_inits.get(&l).copied());
                 match init {
                     Some(i) => self.cx.src.parse.tree.node(i),
                     None => return,

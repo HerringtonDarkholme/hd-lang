@@ -115,7 +115,8 @@ impl Ck<'_, '_> {
             e = inner;
         }
         let span = self.cx.src.span(e);
-        self.named_fns
+        self.spec
+            .named_fns
             .get(&(span.lo, span.hi))
             .and_then(|def| self.cx.lookup.item(*def))
             .map_or("", |item| self.cx.names.text(item.name))

@@ -17,6 +17,7 @@ use hd_types::{Ty, TyData};
 use crate::body::Ck;
 use crate::call::{FailedInherent, Hit};
 use crate::refs::{Operand, Place, Root};
+use crate::trial::Settle;
 use crate::writable::Use;
 
 /// A call's error-only lookup result. Ordinary successful lookup keeps
@@ -128,7 +129,8 @@ impl Ck<'_, '_> {
             SyntaxKind::NameExpr | SyntaxKind::BindingPattern => {
                 let s = self.sym_of(e);
                 if let Some((l, _)) = self.find_local(s) {
-                    return (!self.local_generics.contains_key(&l)).then(|| self.b.local_ty(l));
+                    return (!self.spec.local_generics.contains_key(&l))
+                        .then(|| self.b.local_ty(l));
                 }
                 self.global_binding(s).map(|g| g.ty)
             }
@@ -259,9 +261,12 @@ impl Ck<'_, '_> {
         let Some(root) = Self::projection_root(base) else {
             return Ok(None);
         };
-        debug_assert!(self.place_root.is_none(), "one receiver root at a time");
+        debug_assert!(
+            self.spec.place_root.is_none(),
+            "one receiver root at a time"
+        );
         let (r, t) = self.expr(root, None)?;
-        self.place_root = Some((root.index(), (r, t)));
+        self.spec.place_root_mut().set(Some((root.index(), (r, t))));
         let t = self.infer.resolve(self.pool(), t);
         if self.ref_of(t).is_none() {
             return Ok(None);
@@ -278,7 +283,7 @@ impl Ck<'_, '_> {
     /// root of `base` is parked or it is no reference.
     fn parked_place_ty(&mut self, base: NodeRef<'_>) -> Option<Ty> {
         let root = Self::projection_root(base)?;
-        let (at, (_, t)) = self.place_root?;
+        let (at, (_, t)) = self.spec.place_root?;
         if at != root.index() {
             return None;
         }
@@ -305,7 +310,7 @@ impl Ck<'_, '_> {
         if let Some(t) = self.parked_place_ty(base) {
             return Ok(Some(t));
         }
-        if self.place_root.is_some() {
+        if self.spec.place_root.is_some() {
             return Ok(None);
         }
         self.computed_place_ty(base)
@@ -415,13 +420,13 @@ impl Ck<'_, '_> {
         name: &str,
         recover: bool,
     ) -> StageResult<Receiver> {
-        let outer = self.place_root.take();
+        let outer = self.spec.place_root_mut().take();
         let r = self.receiver_of(base, name, recover);
         debug_assert!(
-            r.is_err() || self.place_root.is_none(),
+            r.is_err() || self.spec.place_root.is_none(),
             "a receiver's check takes its parked root"
         );
-        self.place_root = outer;
+        self.spec.place_root_mut().set(outer);
         r
     }
 
@@ -468,8 +473,9 @@ impl Ck<'_, '_> {
             // the method's shared or mutable accessor. The real place
             // still evaluates its receiver and key exactly once.
             // A parked root is handed to the trial, and the rollback
-            // parks it again for the receiver (`Checkpoint::place_root`).
-            let failed = self.trial(|this| {
+            // parks it again for the receiver (`place_root` is logged).
+            bt = self.trial(|this| {
+                let diags = this.diags.mark();
                 // Extend place lookup for trait indexing. A built-in
                 // temporary index keeps its existing owned-value receiver.
                 let (r, t) = this.expr(container, None)?;
@@ -478,21 +484,18 @@ impl Ck<'_, '_> {
                     container_ty = inner;
                 }
                 if this.index_kind(container_ty).is_some() {
-                    return Ok(());
+                    return Ok(Settle::Undo(None));
                 }
                 // The receiver's check takes the container back, so the
                 // trial checks each node once.
-                this.place_root = Some((container.index(), (r, t)));
+                this.spec
+                    .place_root_mut()
+                    .set(Some((container.index(), (r, t))));
                 let (_, ty) = this.expr(base, None)?;
                 let ty = this.normalize_deep(ty)?;
-                if !this.pool().has_infer(ty) {
-                    bt = Some(ty);
-                }
-                Ok(())
+                let known = !this.pool().has_infer(ty) && this.diags.errors_since(diags) == 0;
+                Ok(Settle::Undo(known.then_some(ty)))
             })?;
-            if failed {
-                bt = None;
-            }
         }
         Ok(bt)
     }
@@ -558,9 +561,9 @@ impl Ck<'_, '_> {
                 let (r, t) = self.expr(base, None)?;
                 return Ok(Receiver::Value(r, t, ReceiverPick::OwnValue(own)));
             }
-            let snap = self.infer.snapshot();
+            // The witness keeps the variables it made for its replay, so
+            // they are not made in a speculation.
             let failed = self.unmet_inherent_bound(vt, name);
-            self.infer.rollback(snap);
             if let Some(failed) = failed {
                 kind = self.ref_receiver_kind(failed.method);
                 ReceiverPick::Failed(Box::new(failed))
@@ -642,7 +645,7 @@ impl Ck<'_, '_> {
                     && self.cx.source_facts.is_some()
                     && let Root::Local(l, _) = p.root
                 {
-                    self.ref_taken.push(l);
+                    self.spec.ref_taken_mut().push(l);
                 }
                 p
             }

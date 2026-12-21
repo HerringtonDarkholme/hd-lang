@@ -32,6 +32,7 @@ use crate::body::{BodyCx, Ck, ExpectPosition, is_out_of_fuel, new_ck, too_comple
 use crate::call::Args;
 use crate::fnref::PathOwner;
 use crate::structure::{FactLines, Slot};
+use crate::trial::Settle;
 use crate::ty::Named;
 
 /// The first field type of std's resolved `Facts` declaration.
@@ -1207,7 +1208,6 @@ impl Ck<'_, '_> {
         {
             return Ok(self.is_typed_fact(def).then_some(def));
         }
-        let mut found = None;
         self.trial(|ck| {
             let (_, t) = if single {
                 ck.fact_value(e, None)?
@@ -1215,14 +1215,11 @@ impl Ck<'_, '_> {
                 ck.expr(e, None)?
             };
             let pool = ck.pool();
-            if let TyData::Adt(AdtId::Declared(def), _) = pool.get(ck.infer.resolve(pool, t))
-                && ck.is_typed_fact(def)
-            {
-                found = Some(def);
-            }
-            Ok(())
-        })?;
-        Ok(found)
+            Ok(Settle::Undo(match pool.get(ck.infer.resolve(pool, t)) {
+                TyData::Adt(AdtId::Declared(def), _) if ck.is_typed_fact(def) => Some(def),
+                _ => None,
+            }))
+        })
     }
 
     /// The type `target` stands for in the body of `owner`, or `None`
@@ -1316,8 +1313,8 @@ impl Ck<'_, '_> {
     /// expected type. Context-only builders leave an inference variable and
     /// return `None`; a value such as `range(1, 10)` settles to `Range[i32]`.
     fn settled_fact_type(&mut self, e: NodeRef<'_>, single: bool) -> StageResult<Option<Ty>> {
-        let mut found = None;
-        let failed = self.trial(|ck| {
+        self.trial(|ck| {
+            let diags = ck.diags.mark();
             let (_, ty) = if single {
                 ck.fact_value(e, None)?
             } else {
@@ -1325,12 +1322,10 @@ impl Ck<'_, '_> {
             };
             let ty = ck.zonk(ty);
             let pool = ck.pool();
-            if !pool.has_poison(ty) && !pool.has_infer(ty) {
-                found = Some(ty);
-            }
-            Ok(())
-        })?;
-        Ok((!failed).then_some(found).flatten())
+            let settled =
+                !pool.has_poison(ty) && !pool.has_infer(ty) && ck.diags.errors_since(diags) == 0;
+            Ok(Settle::Undo(settled.then_some(ty)))
+        })
     }
 
     /// Whether matching `fact` against `target` produces the concrete fact
@@ -1342,18 +1337,15 @@ impl Ck<'_, '_> {
         written: Ty,
         at: NodeRef<'_>,
     ) -> StageResult<bool> {
-        let mut fits = false;
         self.trial(|ck| {
             let Some(vars) = ck.match_fact_pattern(fact, target, at)? else {
-                return Ok(());
+                return Ok(Settle::Undo(false));
             };
             let inferred = ck
                 .pool()
                 .intern_ty(&TyData::Adt(AdtId::Declared(fact), ck.pool().list(&vars)));
-            fits = ck.unify_now(written, inferred);
-            Ok(())
-        })?;
-        Ok(fits)
+            Ok(Settle::Undo(ck.unify_now(written, inferred)))
+        })
     }
 
     /// A member of type `T?` offers the payload `T` when the fact expression
@@ -1426,12 +1418,7 @@ impl Ck<'_, '_> {
 
     /// Unifies `a` with `b`, or leaves both as they were.
     pub(crate) fn unify_now(&mut self, a: Ty, b: Ty) -> bool {
-        let snap = self.infer.snapshot();
-        let ok = self.infer.unify(self.pool(), a, b).is_ok();
-        if !ok {
-            self.infer.rollback(snap);
-        }
-        ok
+        self.probe_keep(|ck| Settle::keep_if(ck.infer.unify(ck.pool(), a, b).is_ok()))
     }
 
     /// The value of the typed fact `e`, of the typed fact type `fact`, on a
@@ -1672,14 +1659,18 @@ impl Ck<'_, '_> {
     /// keeps its poisoned nodes, as an erroneous body does. Cost: one
     /// check of the argument expression.
     fn field_facts_target(&mut self, arg: NodeRef<'_>) -> StageResult<(Ref, Ty)> {
-        let trial = self.checkpoint();
-        let mark = self.diags.mark();
-        self.expr(arg, None)?;
-        if self.diags.errors_since(mark) > 0 {
-            self.commit(trial);
+        let failed = self.trial(|ck| {
+            let mark = ck.diags.mark();
+            ck.expr(arg, None)?;
+            Ok(if ck.diags.errors_since(mark) > 0 {
+                Settle::Keep(true)
+            } else {
+                Settle::Undo(false)
+            })
+        })?;
+        if failed {
             return Ok((Ref(NONE), Ty::POISON));
         }
-        self.rollback(trial);
         Ok(self.bad_facts_target(arg, "a field access is not a function"))
     }
 

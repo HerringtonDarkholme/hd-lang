@@ -36,7 +36,7 @@ impl Ck<'_, '_> {
         };
         // `flow.using.binding.v2`: not reassignable; its dispose reads it.
         self.add_flags(l, local_flags::SHORT | local_flags::READ);
-        self.note_using_local(l);
+        self.spec.using_locals_mut().push(l);
         let t = self.b.local_ty(l);
         self.dispose_suite((l, depth), t, asynchronous, s)
     }
@@ -221,7 +221,8 @@ impl Ck<'_, '_> {
                 self.err(Code::UnregisteredAutoClosing, at, &message());
             } else {
                 let source = crate::body::RegionSource::Value(value, self.b.ty_of(value));
-                self.marker_uses
+                self.spec
+                    .marker_uses_mut()
                     .push(((at.index(), source, goal, obligations), message()));
             }
         }

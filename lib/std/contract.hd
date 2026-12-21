@@ -1,18 +1,21 @@
-## Contracts: state what a function needs and what it promises, checked while
-## it runs.
+## State what a function needs and what it promises with runtime checks.
 ##
-## [`require`] states a precondition at the top of a function: a condition on the
-## arguments that the caller must meet. [`ensure`] states a postcondition: a
-## condition checked when the function returns normally. A failed contract
-## panics with your message. Write the condition as a trailing block, so it can
-## read local variables. Contracts document a function in the code itself, and
-## they catch a caller or a body that breaks the promise.
+## # Choosing a contract
 ##
-## Most functions need only `require`, and `ensure` where the result has a
-## property worth checking. `require` is checked in debug builds only, and
-## costs nothing in release builds; `ensure` is always checked. Use `Result`
-## for failures that callers should handle, and a contract for mistakes in the
-## program.
+## | Contract | What it checks | When it runs |
+## |---|---|---|
+## | [`require`] | A precondition on arguments that the caller must meet | At the top of the function in debug builds only |
+## | [`ensure`] | A postcondition the function body must meet | On normal return in every build |
+##
+## Most functions need only `require`, which costs nothing in release builds.
+## Add `ensure` when a result has a property worth checking. Write the
+## condition as a trailing block so it can read local variables.
+##
+## # Handling failures
+##
+## Contracts document the function in its code. A failed contract panics
+## with your message, identifying a programming mistake in the caller
+## or the function body. Use `Result` for failures callers should handle.
 ##
 ## # Examples
 ##

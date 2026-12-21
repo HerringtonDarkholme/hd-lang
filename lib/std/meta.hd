@@ -1,17 +1,23 @@
-## What the compiler knows about code: markers, runtime type identity, call
-## sites and annotation machinery.
+## Inspect runtime types, locate callers and work with compiler metadata.
 ##
-## Most programs never import it. The marker traits [`Send`], [`Sync`] and [`Wire`]
-## say what may cross to other threads or memories, and the compiler checks
-## them. [`Inspectable`] and [`TypeId`] give a value a runtime identity, so a
-## `&dyn Inspectable` can be turned back into its real type with
-## [`dyn.downcast_ref`]. `Location::caller` reports where a `@track_caller` function
-## was called, which is how `assert_equal` and `dbg` name their line. The rest,
-## [`Facts`], [`Member`], [`Variant`], [`Walker`], [`Source`] and [`annotate`], is the API
-## for writing derive templates and fact types.
+## # Checking a runtime type
 ##
-## Reach for `TypeId` and `downcast_ref` to test the type behind a trait
-## object. Everything else is for library and derive authors.
+## Most programs never need this module. To test the type behind a trait
+## object, use [`Inspectable`] and [`TypeId`] for runtime identity.
+## [`dyn.downcast_ref`] recovers a reference to the concrete type from
+## a `&dyn Inspectable`.
+##
+## # Writing libraries
+##
+## - The compiler checks [`Send`], [`Sync`] and [`Wire`] to determine what
+##   may cross between threads or memories.
+## - In a `@track_caller` function, `Location::caller` reports the call
+##   site. This is how `assert_equal` and `dbg` report their caller's line.
+##
+## # Writing derive templates
+##
+## Use [`Facts`], [`Member`], [`Variant`], [`Walker`], [`Source`] and [`annotate`]
+## to write derive templates and fact types.
 ##
 ## # Examples
 ##

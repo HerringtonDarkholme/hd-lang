@@ -3181,7 +3181,7 @@ impl Ck<'_, '_> {
         } else {
             let callee = *b.ty.get(b.data[i][0] as usize)?;
             DepSig::of_fn(ls, callee)
-                .or_else(|| DepSig::of_fn(ls, *self.fn_bounds.get(&callee)?))?
+                .or_else(|| DepSig::of_fn(ls, *self.spec.fn_bounds.get(&callee)?))?
         };
         let is_trait_self = |p: ParamRef| trait_.is_some_and(|tr| p.owner == tr && p.index == 0);
         // A slot of the trait's `Self` that the implementation target's
@@ -5290,7 +5290,7 @@ impl Ck<'_, '_> {
             .collect();
         // Use the final type of each value. Only the exposed reference
         // slots are stored here. Closure captures have their own check.
-        for &value in &self.global_values {
+        for &value in &self.spec.global_values {
             let Some(i) = value.as_inst() else { continue };
             let layout = ls.of(body.ty[i.0 as usize]);
             let slots: Box<[_]> = layout
@@ -5305,10 +5305,11 @@ impl Ck<'_, '_> {
             }
         }
         for (proof, message) in self
+            .spec
             .region_uses
             .iter()
             .map(|p| (p, None))
-            .chain(self.marker_uses.iter().map(|(p, m)| (p, Some(m))))
+            .chain(self.spec.marker_uses.iter().map(|(p, m)| (p, Some(m))))
         {
             if let RegionSource::Value(value, ty) = proof.1 {
                 let ty = self.infer.resolve(pool, ty);
@@ -5555,10 +5556,10 @@ impl Ck<'_, '_> {
             calls: &calls,
             params,
             own: mine.as_ref(),
-            boxes: &self.boxes,
+            boxes: &self.spec.boxes,
             reborrows: &facts.reborrows,
             moves: &facts.moves,
-            reported: &self.ref_captured,
+            reported: &self.spec.ref_captured,
             paths: &paths,
             annotated: self.annotated_params(ls),
             statics: &statics,
@@ -5826,7 +5827,7 @@ impl Ck<'_, '_> {
         let mut push = |at: NodeIdx, msg: &dyn Fn() -> String| {
             if at != NodeIdx::NONE
                 && seen.insert(at)
-                && !(self.bound_escapes)
+                && !(self.spec.bound_escapes)
                     .contains(&self.cx.src.span(self.cx.src.parse.tree.node(at)).lo)
             {
                 out.push((at, Code::LocalReferenceEscapes, msg()));
