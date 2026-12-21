@@ -570,7 +570,7 @@ const _: () = assert!(core::mem::size_of::<hd_tir::ir::SourceAt>() == 12);
 /// The instantiation limits (§13.4): how far an instance's type arguments
 /// grew along its chain, and the number of generic requests in a chain.
 pub const MAX_DEPTH: u8 = 32;
-pub const MAX_CHAIN: u32 = 256;
+pub use hd_tir::MAX_CHAIN;
 
 impl InstanceTable {
     /// The instance of `item`'s code `sub` at `args`, if collected.

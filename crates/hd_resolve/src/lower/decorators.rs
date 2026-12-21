@@ -702,11 +702,19 @@ impl Lower<'_, '_, '_> {
 
     /// A function's or method's `@inline` or `@cold` choice, as
     /// `CallAttrs::inline` holds it, or 0 (`annot.inline.recognized`).
-    pub(super) fn inline_hint(&self, n: NodeRef<'_>) -> u8 {
-        n.children()
-            .filter(|c| c.kind() == SyntaxKind::Decorator)
-            .find_map(|d| self.inline_value(d))
-            .map_or(0, |(v, _)| v)
+    pub(super) fn inline_hint(&self, n: NodeRef<'_>, def: hd_base::DefId) -> u8 {
+        for d in n.children().filter(|c| c.kind() == SyntaxKind::Decorator) {
+            if let Some((hint, _)) = self.inline_value(d) {
+                if hint == crate::iface::INLINE_ALWAYS {
+                    self.r
+                        .inline_sites
+                        .borrow_mut()
+                        .insert(def, self.src.span(d));
+                }
+                return hint;
+            }
+        }
+        0
     }
 
     /// The `@allocator` line of a function or method: the `CallAttrs::alloc`

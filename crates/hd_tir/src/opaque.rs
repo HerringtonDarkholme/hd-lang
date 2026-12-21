@@ -1,7 +1,7 @@
 //! Resolves opaque results from body facts, outside head-only checking.
 
+use crate::ir::{Body, Tag};
 use hd_base::{DefId, HashMap, HashSet, NodeIdx};
-use hd_tir::ir::{Body, Tag};
 use hd_types::{InternPool, ParamRef, RowId, Ty, TyData, TyList, TyMap, Types};
 
 /// The declared argument templates and the concrete result of one body.
@@ -56,17 +56,16 @@ pub struct Fact {
 #[must_use]
 pub fn facts(pool: &InternPool, body: &Body, declared: Option<Ty>) -> Vec<Fact> {
     let mut out = Vec::new();
-    if let Some(declared) = declared
-        && pool.has_opaque(declared)
-        && let Some(&root) = body.sub_root.first()
-    {
-        result_facts(
-            pool,
-            declared,
-            body.ty[root as usize],
-            body.syn[root as usize],
-            &mut out,
-        );
+    let mut record = |declared, sub: usize| {
+        if pool.has_opaque(declared)
+            && let Some(&root) = body.sub_root.get(sub)
+        {
+            let i = root as usize;
+            result_facts_walk(pool, declared, body.ty[i], body.syn[i], &mut out);
+        }
+    };
+    if let Some(declared) = declared {
+        record(declared, 0);
     }
     for (i, tag) in body.tags.iter().enumerate() {
         if *tag != Tag::Closure || body.is_instantiation(i) {
@@ -79,19 +78,8 @@ pub fn facts(pool: &InternPool, body: &Body, declared: Option<Ty>) -> Vec<Fact> 
         else {
             continue;
         };
-        if !pool.has_opaque(declared) {
-            continue;
-        }
         // close_sub records the root at the Closure's sub-body index.
-        if let Some(&root) = body.sub_root.get(body.data[i][0] as usize) {
-            result_facts(
-                pool,
-                declared,
-                body.ty[root as usize],
-                body.syn[root as usize],
-                &mut out,
-            );
-        }
+        record(declared, body.data[i][0] as usize);
     }
     out
 }
@@ -100,12 +88,8 @@ pub fn facts(pool: &InternPool, body: &Body, declared: Option<Ty>) -> Vec<Fact> 
 #[must_use]
 pub fn result_at(pool: &InternPool, declared: Ty, result: Ty, site: u32) -> Option<Ty> {
     let mut out = Vec::new();
-    result_facts(pool, declared, result, NodeIdx::NONE, &mut out);
+    result_facts_walk(pool, declared, result, NodeIdx::NONE, &mut out);
     out.into_iter().find(|f| f.site == site).map(|f| f.hidden)
-}
-
-fn result_facts(pool: &InternPool, declared: Ty, hidden: Ty, syn: NodeIdx, out: &mut Vec<Fact>) {
-    result_facts_walk(pool, declared, hidden, syn, out);
 }
 
 // Each declared subtree contributes its facts once. The checked body proves
@@ -120,6 +104,7 @@ fn result_facts_walk(
     syn: NodeIdx,
     out: &mut Vec<Fact>,
 ) -> usize {
+    use TyData::{Adt, Fn, Opaque, Ref, TraitValue};
     let mut work = vec![(declared, hidden)];
     let mut seen = HashSet::default();
     let mut popped = 0;
@@ -137,61 +122,71 @@ fn result_facts_walk(
         if !pool.has_opaque(declared) || !seen.insert(declared) {
             continue;
         }
-        if let TyData::Opaque { site, .. } = pool.get(declared) {
-            out.push(Fact {
+        match pool.get(declared) {
+            Opaque { site, .. } => out.push(Fact {
                 site,
                 opaque: declared,
                 hidden,
                 syn,
-            });
-            continue;
-        }
-        match (pool.get(declared), pool.get(hidden)) {
-            (TyData::Adt(a, declared), TyData::Adt(b, hidden)) if a == b => {
-                list(declared, hidden, &mut work);
+            }),
+            Adt(a, args) => {
+                if let Adt(b, actual) = pool.get(hidden)
+                    && a == b
+                {
+                    list(args, actual, &mut work);
+                }
             }
-
-            (
-                TyData::Ref {
-                    inner: declared, ..
-                },
-                TyData::Ref { inner: hidden, .. },
-            ) => work.push((declared, hidden)),
-            (
-                TyData::Fn {
-                    params: declared_params,
-                    result: declared_result,
-                    ..
-                },
-                TyData::Fn {
-                    params: hidden_params,
-                    result: hidden_result,
-                    ..
-                },
-            ) => {
-                work.push((declared_result, hidden_result));
-                list(declared_params, hidden_params, &mut work);
+            Ref { inner, .. } => {
+                if let Ref { inner: actual, .. } = pool.get(hidden) {
+                    work.push((inner, actual));
+                }
             }
-            (
-                TyData::TraitValue {
-                    def: a,
-                    args: declared,
-                    bindings: a_bindings,
-                },
-                TyData::TraitValue {
-                    def: b,
-                    args: hidden,
-                    bindings: b_bindings,
-                },
-            ) if a == b => {
-                for ((a, declared), (b, hidden)) in a_bindings.into_iter().zip(b_bindings).rev() {
+            Fn { params, result, .. } => {
+                if let Fn {
+                    params: actual,
+                    result: ret,
+                    ..
+                } = pool.get(hidden)
+                {
+                    work.push((result, ret));
+                    list(params, actual, &mut work);
+                }
+            }
+            TraitValue {
+                def,
+                args,
+                bindings,
+            } => {
+                let TraitValue {
+                    def: other,
+                    args: actual,
+                    bindings: values,
+                } = pool.get(hidden)
+                else {
+                    continue;
+                };
+                if def != other {
+                    continue;
+                }
+                for ((a, declared), (b, hidden)) in bindings.into_iter().zip(values).rev() {
                     if a == b {
                         work.push((declared, hidden));
                     }
                 }
-                list(declared, hidden, &mut work);
+                list(args, actual, &mut work);
             }
-            _ => {}
+            // No declared opaque result positions in these shapes.
+            TyData::Prim(_)
+            | TyData::Never
+            | TyData::Poison
+            | TyData::Closure { .. }
+            | TyData::Param(_)
+            | TyData::Const(_)
+            | TyData::Assoc { .. }
+            | TyData::Infer(_)
+            | TyData::Canon(_)
+            | TyData::Row(_)
+            | TyData::Context(_) => {}
         }
     }
     popped
@@ -225,7 +220,7 @@ impl Reveal<'_> {
         if let Some(&done) = self.memo.get(&ty) {
             return Ok(done);
         }
-        if self.depth >= crate::layout::MAX_CHAIN {
+        if self.depth >= crate::MAX_CHAIN {
             return Err(Error::TooComplex(
                 self.stack.last().map_or(DefId::NONE, |frame| frame.owner),
             ));
@@ -450,7 +445,7 @@ mod tests {
         });
         assert_eq!(
             out,
-            Err(Error::TooComplex(DefId::from_raw(crate::layout::MAX_CHAIN)))
+            Err(Error::TooComplex(DefId::from_raw(crate::MAX_CHAIN)))
         );
     }
 
