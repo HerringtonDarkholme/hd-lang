@@ -84,6 +84,7 @@ use hd_base::SliceSort as _;
 use super::frame::UseKind;
 use super::{Operand, OwnCx, Role, Tri, fill, operands, owned_value, splice, tracked};
 use crate::ir::flow::{Backward, BitArena, Flow, backward};
+use crate::ir::paths::may_alias_storage;
 use crate::ir::{
     Body, CaptureMode, NONE, PlaceView, Proj, ReadMode, Root, Tag, Topology, place, u32_of,
 };
@@ -291,7 +292,7 @@ impl Tables {
         };
         let (lo, hi) = (self.pstart[key], self.pstart[key + 1]);
         for &(_, pw, bit) in &self.pbits[lo as usize..hi as usize] {
-            if overlaps(b, word, pw) {
+            if may_alias_storage(b.view(word).steps(b), b.view(pw).steps(b)) {
                 f(bit);
             }
         }
@@ -841,24 +842,6 @@ fn part_uses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     t.part_uses.dedup();
 }
 
-/// Whether the places at words `a` and `c` of one root overlap: the steps
-/// of one are a prefix of the other's.
-fn overlaps(b: &Body, a: u32, c: u32) -> bool {
-    let (x, y) = (b.view(a), b.view(c));
-    let (x, y) = (
-        &b.extra[x.from as usize..x.to as usize],
-        &b.extra[y.from as usize..y.to as usize],
-    );
-    x.iter().zip(y).all(|(u, v)| u == v)
-}
-
-/// Whether the place at word `a` holds all of the place at word `c` of
-/// the same root: its steps are a prefix of the other's.
-fn covers(b: &Body, a: u32, c: u32) -> bool {
-    let (x, y) = (b.view(a), b.view(c));
-    x.to - x.from <= y.to - y.from && overlaps(b, a, c)
-}
-
 /// Marks each sub-body that holds a suspension point: from each point,
 /// up through the blocks that hold it to a sub-body's root (a closure's
 /// root is listed in its parent's block too, so the climb stops at the
@@ -1037,9 +1020,13 @@ impl Backward for Tables {
                     // writes into keeps the rest.
                     let (lo, hi) = (self.pstart[l as usize], self.pstart[l as usize + 1]);
                     for &(_, pw, pb) in &self.pbits[lo as usize..hi as usize] {
-                        if covers(b, a, pw) {
+                        let part = b.view(pw);
+                        // A mixed projection can alias but cannot prove a refill.
+                        if p.to - p.from <= part.to - part.from
+                            && p.steps(b).zip(part.steps(b)).all(|(x, y)| x == y)
+                        {
                             s.set(live, pb, false);
-                        } else if overlaps(b, a, pw) {
+                        } else if may_alias_storage(p.steps(b), part.steps(b)) {
                             s.set(live, pb, true);
                         }
                     }
