@@ -8636,6 +8636,14 @@ lang/lexical/comments/module-documentation-after-a-module-mark.hd	parse	accept	l
 lang/grammar/annotations/a-lifecycle-line-before-an-alias.hd	parse	accept	lang/02-grammar.md#r-grammar.annot.alias-lines
 lang/grammar/annotations/a-must-use-line-before-an-alias-is-rejected.hd	parse	reject	lang/02-grammar.md#r-grammar.annot.alias-lines
 lang/annotations/two-annotate-forms/lifecycle-alias-is-its-target-type.hd	type	accept	lang/14-annotations.md#r-annot.lifecycle.alias
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-struct-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-an-enum-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-function-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-trait-method-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-field-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-variant-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-parameter-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-before-or-after-the-decorators-attaches.hd	parse	accept	lang/01-lexical-structure.md#r-lex.doc.attach
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
@@ -9681,11 +9689,3 @@ lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-call.hd
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-method.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
 lang/references/pointer-loans/same-root/pointer-loan-same-root-observer-notify.hd	type	reject	lang/13-values-and-references.md#r-ref.excl.place
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-outlives-root.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
-lang/lexical/comments/a-doc-block-between-two-decorators-of-a-struct-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
-lang/lexical/comments/a-doc-block-between-two-decorators-of-an-enum-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
-lang/lexical/comments/a-doc-block-between-two-decorators-of-a-function-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
-lang/lexical/comments/a-doc-block-between-two-decorators-of-a-trait-method-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
-lang/lexical/comments/a-doc-block-between-two-decorators-of-a-field-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
-lang/lexical/comments/a-doc-block-between-two-decorators-of-a-variant-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
-lang/lexical/comments/a-doc-block-between-two-decorators-of-a-parameter-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
-lang/lexical/comments/a-doc-block-before-or-after-the-decorators-attaches.hd	parse	accept	lang/01-lexical-structure.md#r-lex.doc.attach
