@@ -187,7 +187,10 @@ there are no code actions.
   file runs `Goal::ReplInput`, which a query stops after its checks, so
   only the line is checked. Its scope adds every name an earlier input
   brought into the session and `src/lib.hd`'s, which the input's build
-  sees only once its text names them.
+  sees only once its text names them. For `:doc EXPR`, the session
+  thread already holds the sources. It overlays just the expression,
+  shares the input compiler's cached interfaces and prints the final
+  name's hover Markdown. No input number is consumed.
 
 ## 4. Crates
 

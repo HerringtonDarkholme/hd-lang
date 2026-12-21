@@ -1,0 +1,26 @@
+hd> :help
+Type a declaration, a statement or an expression; an expression shows its value and type.
+An input continues while it is incomplete, after a `:` header or an open bracket;
+an empty line ends it.
+  :help         this text
+  :doc EXPR     show the final name’s signature and documentation without running EXPR
+  :reload       read the package's files again and rebuild the session over them
+  :quit, :q     end the session (also Ctrl-D at an empty prompt)
+Ctrl-C clears the line, or stops the input that runs.
+hd> :doc answer()
+```hd
+pub fn answer()
+```
+
+Print the answer.
+hd> fn twice(x: i32) -> i32: x + x
+hd> :doc twice(+3) # ignore this
+```hd
+fn twice(x: i32) -> i32
+```
+hd> :doc missing
+no documentation for missing
+hd> :doc "answer"
+no documentation for "answer"
+hd> twice(+4)
+8 : i32

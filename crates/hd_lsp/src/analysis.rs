@@ -66,6 +66,14 @@ pub struct Session {
     reuse: Reuse,
 }
 
+impl Session {
+    /// Share validated interfaces with the REPL's ordinary input builds.
+    #[must_use]
+    pub fn reuse(&self) -> &Reuse {
+        &self.reuse
+    }
+}
+
 /// A file a reference names, as a run read it.
 #[derive(Clone, Debug)]
 pub struct File {

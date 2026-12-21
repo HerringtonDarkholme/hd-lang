@@ -89,6 +89,7 @@ Type a declaration, a statement or an expression; an expression shows its value 
 An input continues while it is incomplete, after a `:` header or an open bracket;
 an empty line ends it.
   :help         this text
+  :doc EXPR     show the final name’s signature and documentation without running EXPR
   :reload       read the package's files again and rebuild the session over them
   :quit, :q     end the session (also Ctrl-D at an empty prompt)
 Ctrl-C clears the line, or stops the input that runs.
@@ -124,6 +125,8 @@ impl Default for Bounds {
 enum Request {
     /// An input's text, its lines joined.
     Input(String),
+    /// Look up the final name without submitting an input.
+    Doc(String),
     /// `:reload`: the package's files changed on disk.
     Reload,
 }
@@ -450,6 +453,9 @@ fn read_input(lines: &mut dyn Lines) -> Option<Request> {
                 continue;
             }
             ":reload" => return Some(Request::Reload),
+            command if command.split_whitespace().next() == Some(":doc") => {
+                return Some(Request::Doc(command[4..].trim().to_owned()));
+            }
             _ => {}
         }
         let mut text = first;
@@ -584,6 +590,13 @@ fn serve(
         match request {
             Request::Input(text) => repl.input(&text, &mut *diags),
             Request::Reload => repl.reload(&mut *diags),
+            Request::Doc(expr) => match repl.doc(&expr) {
+                Ok(Some(text)) => println!("{text}"),
+                Ok(None) => println!("no documentation for {expr}"),
+                Err(message) => {
+                    let _ = writeln!(diags, "{message}");
+                }
+            },
         }
         let _ = diags.flush();
         if done.send(()).is_err() {
@@ -592,19 +605,9 @@ fn serve(
     }
 }
 
-/// An input the session keeps: its text, and whether it ended with status
-/// 0, so later inputs see what it declares.
-struct Kept {
-    text: String,
-    joined: bool,
-}
-
 /// The text of each kept input, by number.
-fn sources(inputs: &BTreeMap<u32, Kept>) -> Vec<(u32, &str)> {
-    inputs
-        .iter()
-        .map(|(n, kept)| (*n, kept.text.as_str()))
-        .collect()
+fn sources(inputs: &BTreeMap<u32, String>) -> Vec<(u32, &str)> {
+    inputs.iter().map(|(n, kept)| (*n, kept.as_str())).collect()
 }
 
 /// A session: the engine's session, which holds the journal, and the
@@ -621,7 +624,10 @@ struct Repl {
     next: u32,
     /// The inputs the session keeps, by number; each one's file is among
     /// `program`'s sources.
-    inputs: BTreeMap<u32, Kept>,
+    inputs: BTreeMap<u32, String>,
+    /// Failed input numbers in session order. A hover needs only these
+    /// exclusions, so it never walks the whole history to find them.
+    failed: std::collections::BTreeSet<u32>,
     /// What Tab completes from: the kept inputs and the session's entries.
     analysis: lsp::ReplAnalysis,
 }
@@ -635,14 +641,14 @@ pub(crate) const PIPELINE: crate::Pipeline =
 /// Reuse validated non-input interfaces until the session reloads.
 struct Compiler {
     store: crate::work::Store,
-    reuse: hd_driver::Reuse,
+    analysis: hd_lsp::Session,
 }
 
 impl Compiler {
     fn new() -> Self {
         Self {
             store: crate::disk_store(),
-            reuse: hd_driver::Reuse::default(),
+            analysis: hd_lsp::Session::default(),
         }
     }
 }
@@ -680,7 +686,7 @@ fn build_session(
         target,
         level: OptLevel::Dev,
         session: Some(metadata),
-        reuse: Some(&compiler.reuse),
+        reuse: Some(compiler.analysis.reuse()),
         inputs_from: Some(from),
         failed_inputs: failed,
         ..program.packages()
@@ -715,6 +721,7 @@ impl Repl {
             metadata: hd_driver::Session::linked(),
             next: 0,
             inputs: BTreeMap::new(),
+            failed: std::collections::BTreeSet::new(),
             analysis,
         };
         let target = repl.session.kind().target();
@@ -722,18 +729,61 @@ impl Repl {
         repl
     }
 
+    /// Cost: one lex of the expression and at most one hover query. The
+    /// overlay holds just the query. Collecting exclusions costs O(failed inputs).
+    fn doc(&self, expr: &str) -> Result<Option<String>, String> {
+        let tokens = hd_syntax::lex(expr.as_bytes()).tokens;
+        let Some(index) = tokens
+            .kind
+            .iter()
+            .rposition(|k| *k == hd_syntax::TokenKind::Ident)
+        else {
+            return Ok(None);
+        };
+        let number = self.next + 1;
+        let file = hd_project::repl_file(number);
+        let clock = Wall(Instant::now());
+        let failed = self.failed();
+        let project = hd_lsp::Project {
+            host: Host {
+                std: self.program.std,
+                render_tir: &[],
+                sources: &self.program.sources,
+                store: &self.compiler.store,
+                clock: &clock,
+                executor: crate::executor(),
+            },
+            package: &self.program.package,
+            packages: hd_driver::Packages {
+                target: self.session.kind().target(),
+                level: OptLevel::Dev,
+                session: Some(&self.metadata),
+                inputs_from: Some(number),
+                failed_inputs: &failed,
+                ..self.program.packages()
+            },
+            problems: Vec::new(),
+            path_of: &|_| None,
+        };
+        let found = hd_lsp::analysis::resolve(
+            &self.compiler.analysis,
+            project,
+            &[(&file, expr)],
+            &file,
+            tokens.start[index],
+        )?;
+        Ok(found.as_ref().map(hd_lsp::handlers::hover::markdown))
+    }
+
     /// The kept inputs that did not end with status 0.
     fn failed(&self) -> Vec<u32> {
-        self.inputs
-            .iter()
-            .filter(|(_, kept)| !kept.joined)
-            .map(|(n, _)| *n)
-            .collect()
+        self.failed.iter().copied().collect()
     }
 
     /// Forgets input `n`: its text, its file and what Tab sees of it.
     fn forget(&mut self, n: u32) {
         self.inputs.remove(&n);
+        self.failed.remove(&n);
         self.analysis.drop_input(n);
         self.program
             .sources
@@ -815,7 +865,10 @@ impl Repl {
                     self.metadata.add(added);
                 }
                 let text = text.to_owned();
-                self.inputs.insert(number, Kept { text, joined });
+                self.inputs.insert(number, text);
+                if !joined {
+                    self.failed.insert(number);
+                }
             }
         }
     }
@@ -885,10 +938,10 @@ impl Repl {
         for (n, kept) in &self.inputs {
             program
                 .sources
-                .add_synthetic(&hd_project::repl_file(*n), &kept.text);
+                .add_synthetic(&hd_project::repl_file(*n), kept);
         }
         self.program = program;
-        self.compiler.reuse = hd_driver::Reuse::default();
+        self.compiler.analysis = hd_lsp::Session::default();
         self.analysis.reload();
         self.rebuild(diags);
     }
