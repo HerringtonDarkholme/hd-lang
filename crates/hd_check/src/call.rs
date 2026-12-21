@@ -3786,10 +3786,12 @@ impl Ck<'_, '_> {
                 self.registration_body_result(&params, args)?;
             }
             let key = self.cx.lookup.item(def).and_then(Item::intrinsic);
-            match key.map(|k| self.cx.names.text(k)) {
-                Some("task_all") => return self.await_join(args, n, bang),
-                Some("facts_of") => return self.facts_of_call(args, n),
-                _ => {}
+            let intrinsic = key.map(|k| self.cx.names.text(k));
+            if intrinsic == Some("task_all") {
+                return self.await_join(args, n, bang);
+            }
+            if intrinsic == Some("facts_of") {
+                return self.facts_of_call(args, n);
             }
             // The result first, so an expected type guides literals.
             item_ret = Some(self.normalize_deep(inst(m.sig.ret))?);
@@ -3817,29 +3819,32 @@ impl Ck<'_, '_> {
                 // expected `*mut dyn Tr` leaves `box(e)`'s `T` to its
                 // argument, and the result converts after the call
                 // (ref.box.weaken).
-                Some(ret) if pool.has_infer(ret) => {
-                    self.probe_keep(|ck| {
-                        let dyn_arg = ck.match_result_hint(ret, w)
-                            && m.vars.iter().any(|&v| {
-                                matches!(
-                                    pool.get(ck.infer.resolve(pool, v)),
-                                    TyData::TraitValue { .. }
-                                )
-                            });
-                        if dyn_arg {
-                            Settle::Undo(())
-                        } else {
-                            Settle::Keep(())
-                        }
-                    });
-                }
-                None if fixes => {
-                    let ret = self.normalize_deep(inst(m.sig.ret))?;
+                Some(ret) => {
                     if pool.has_infer(ret) {
-                        self.unify_now(ret, w);
+                        self.probe_keep(|ck| {
+                            let dyn_arg = ck.match_result_hint(ret, w)
+                                && m.vars.iter().any(|&v| {
+                                    matches!(
+                                        pool.get(ck.infer.resolve(pool, v)),
+                                        TyData::TraitValue { .. }
+                                    )
+                                });
+                            if dyn_arg {
+                                Settle::Undo(())
+                            } else {
+                                Settle::Keep(())
+                            }
+                        });
                     }
                 }
-                _ => {}
+                None => {
+                    if fixes {
+                        let ret = self.normalize_deep(inst(m.sig.ret))?;
+                        if pool.has_infer(ret) {
+                            self.unify_now(ret, w);
+                        }
+                    }
+                }
             }
         }
         let mut refs: Vec<Ref> = recv.into_iter().collect();
@@ -3895,7 +3900,8 @@ impl Ck<'_, '_> {
                     }
                 }
             }
-            _ => {}
+            (CallForm::Method { .. } | CallForm::Static { .. }, _)
+            | (CallForm::Trait, Owner::Item | Owner::Impl { .. }) => {}
         }
         // Parameters named only in bounds, then defaults (§2.4 steps 7 and
         // 8); a bound naming one still open waits.
