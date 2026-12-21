@@ -1,7 +1,10 @@
 //! The whole-program ownership pass: one run after collection, over every
 //! instance's TIR, for the decisions that need a fact of every body, which
 //! the per-body passes cannot see. Today: what each instance receives lent
-//! ([`hd_mono::ProgramEnv::lends`]), read by the emitter at both ends of a call.
+//! ([`Env::decided_lent_mask`]), which collection then puts on
+//! each call once (`hd_mono::Collected::decide_lending`). It writes a table
+//! of its own: the summaries stay as each component left them, which is
+//! all the passes and the inliner read.
 
 use hd_mono::ProgramEnv as _;
 use hd_tir::BodyKind;
