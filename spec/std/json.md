@@ -374,7 +374,7 @@ pub enum JsonError:
 ```
 
 1. r[std-json.error.variants.v2] `std.encoding.json` declares the enum `JsonError` with the eleven variants above. The first seven are parse errors, and the last four are decode errors.
-2. r[std-json.error.position-bytes] A `position` is a byte offset into the text, counted in bytes of its UTF-8 encoding from 0, as [`slice`](../lang/10-modules.md#r-module.string.byte-offsets) counts.
+2. r[std-json.error.position-bytes] JSON error `position` counts UTF-8 bytes from zero, following [`slice`](../lang/10-modules.md#r-module.string.byte-offsets) and [`std-encoding.error.position-bytes`](encoding.md#r-std-encoding.error.position-bytes).
 3. r[std-json.error.traits] `JsonError` implements `Eq`, `Debug`, and `Display`.
 
 | Rule | Variant | Position |
@@ -691,6 +691,20 @@ The variant names in every JSON enum form are the
 For an enum with no `EnumTagging` fact, the externally tagged rules above
 and below are unchanged.
 
+```hd complete
+use std.encoding.{Serialize, untagged}
+use std.encoding.json.encode
+
+@derive(Serialize)
+@untagged
+enum Port:
+    Number(u16)
+    Name(string)
+
+fn port_text() -> string:
+    encode(Port.Number(443)).unwrap()  # 443 without a variant name
+```
+
 1. r[std-json.derive.variant-wire-name] External, internal, and adjacent JSON forms write and match a variant's wire name.
 2. r[std-json.derive.internal.write] An internally tagged unit variant writes an object whose first member is `tag: variant-wire-name`. A named record merges its included member keys after that tag member. A newtype struct or `Map[string, V]` merges the payload object's entries after the tag member.
 3. r[std-json.derive.internal.dynamic-tag-duplicate-error] A map payload entry whose key equals the internal tag key returns `JsonWriteError.DuplicateKey` at that wire key.
@@ -699,7 +713,7 @@ and below are unchanged.
 6. r[std-json.derive.internal.payload-object-error] An internally tagged newtype whose `Serialize` implementation writes a non-object returns `JsonWriteError.InvalidTaggedPayload` at the containing value's wire path.
 7. r[std-json.derive.adjacent.write] An adjacently tagged variant writes an object whose first member is `tag: variant-wire-name`. A unit variant has no content member. Every other variant writes its ordinary payload value under `content` as the second member.
 8. r[std-json.derive.adjacent.read] Adjacent deserialization requires an object, selects the variant from the tag member, and reads a non-unit variant from the content member. A missing or wrong member follows the ordinary JSON decode-error and path rules.
-9. r[std-json.derive.untagged.write] An untagged unit variant writes `null`; a newtype writes its payload value; a tuple writes its payload array; and a named record writes its payload object. No variant name is written.
+9. r[std-json.derive.untagged.write] An untagged unit variant writes `null` and a newtype writes its payload value. A tuple writes its payload array and a named record writes its payload object. No variant name is written.
 10. r[std-json.derive.untagged.read] Untagged deserialization tries the same four payload shapes under [`std-serde.enum-tagging.untagged-order`](serde.md#r-std-serde.enum-tagging.untagged-order). Both the tree reader and direct text reader restore their complete value, offset, frame, and path state after a failed candidate.
 11. r[std-json.derive.untagged.failure] When no candidate accepts the value, JSON returns `WrongType(original-path, "variant")`.
 12. r[std-json.derive.tagged.order] JSON preserves the tag-first and content-second object order in `to_json`, `encode`, and `encode_pretty`; `from_json` and `decode` accept object members in any order.
@@ -710,6 +724,13 @@ and below are unchanged.
 > the collision before producing an object.
 
 ### Write Errors
+
+```hd complete
+use std.encoding.json.JsonWriteError
+
+fn duplicate_name() -> JsonWriteError:
+    JsonWriteError.DuplicateKey("\$.name")
+```
 
 1. r[std-json.write-error.declaration] `JsonWriteError` is an error enum with `DuplicateKey(path: string)`, `InvalidTaggedPayload(path: string)`, `InvalidFlatten(path: string)` and `InvalidCall(path: string, expected: string)`.
 2. r[std-json.write-error.traits] `JsonWriteError` implements structural `Eq`, `Debug` and `Display`.
@@ -757,7 +778,7 @@ JSON reads the form that it writes for a derived `Serialize`:
 5. r[std-json.derive.from-json.missing] A missing key reads as `null`: the member's type reads `Json.Null`. When that read fails, the error is a `MissingField` at the path of the missing key.
 6. r[std-json.derive.from-json.default] A missing key of a member that declares a default gives that default, and the member is not read, so it is never a `MissingField`. The serde reader reports the key absent through [`is_absent`](serde.md#r-std-serde.read.absent).
 7. r[std-json.derive.from-json.null-present] A key whose value is `null` is not missing: the member reads `Json.Null` even when it declares a default, so a `T?` member gets `.None`.
-8. r[std-json.derive.from-json.enum] An enum reads a `Text`, or an `Object` with exactly one key. The text or the key is the variant's name. Any other value is a `WrongType`.
+8. r[std-json.derive.from-json.enum] An enum accepts a `Text` or a single-key `Object`. The text or key names the variant. Other enum inputs give `WrongType`.
 9. r[std-json.derive.from-json.name-only] A `Text` reads as an `Object` whose one key is that text and whose value is an empty `Object`.
 10. r[std-json.derive.from-json.unknown-variant] A name that is not a variant of the enum is an `UnknownVariant` at the enum value's path.
 11. r[std-json.derive.from-json.included-payload-form] A variant payload has the form selected by the members included in its serde view. A variant with no included positional member and no named member reads the name-only form. One included positional member and no named member reads its direct value. Several included positional members and no named member read an `Array` of exactly that included length.
@@ -811,17 +832,16 @@ fn load(text: string) -> Result[Server, JsonError]:
     decode::[Server](text)   # {"host":"db1"} gives port 8080
 ```
 
-> **Note.** So a member of type `T?` may be missing, and reads `.None`
-> unless it declares a default, and a member of type `Json` reads `null`.
-> A member of any other standard type must be present or declare a
-> default.
+> **Note.** A missing `T?` member reads as `.None` unless it declares a default.
+> A missing `Json` member reads as `null`.
+> Members of other standard types must be present or declare defaults.
 
-> **Why.** `serde` ignores unknown keys by default, so a reader accepts
-> output from a newer writer. A missing optional reads as absent, as
-> `serde`'s `Option` does. A missing key with a declared default takes it,
-> as serde's `#[serde(default)]` and Go's `json.Unmarshal` into a filled
-> struct do, so a config file may leave out what the type already
-> settles. A `null` is a value the text wrote, so it is read.
+> **Why.** Ignoring unknown keys by default lets a reader accept output from a newer writer, as in `serde`.
+> A missing optional reads as absent, as with `serde`'s `Option`.
+> Declared defaults fill missing keys, like `#[serde(default)]` or Go's `json.Unmarshal` into a prefilled struct.
+> A configuration file can therefore omit values the type already supplies.
+>
+> An explicit `null` is a value, so the reader reads it.
 
 ## Decoding A Stream
 
@@ -854,10 +874,10 @@ pub fn decode_stream[R < Read](source: R) -> JsonStream[R]
 
 1. r[std-json.stream.decl] `std.encoding.json` declares `decode_stream`, `JsonStream[R < Read]` with private fields, and `StreamError`. Code imports them, as in `use std.encoding.json.{StreamError, decode_stream}`.
 2. r[std-json.stream.next] `next![T < Deserialize](&mut self) -> Result[T, StreamError]?` reads the next JSON text from the source and decodes it as `decode::[T]` would. It returns `.None` once only whitespace is left.
-3. r[std-json.stream.separators] Texts are separated by optional JSON whitespace. A container or a string ends at its closing byte; any other value ends at the next whitespace or structural byte, or at the end of the source.
+3. r[std-json.stream.separators] Optional JSON whitespace separates texts. A container or string ends at its closing byte. Other values end at the next whitespace or structural byte, or at the end of the source.
 4. r[std-json.stream.chunks] How the source splits its bytes into chunks changes no result.
 5. r[std-json.stream.error] `StreamError` implements `Debug`, `Eq`, and `Display`. `Read(error)` is a failed read of the source, and `Json(error)` a value that did not decode.
-6. r[std-json.stream.position] A syntax error's `position` counts bytes from the start of the source. A value that the source ends inside is `UnexpectedEnd` at the source's length, and bytes that are not UTF-8 are `UnexpectedCharacter` at the first bad byte.
+6. r[std-json.stream.position] A syntax error's `position` counts bytes from the start of the source. A source ending inside a value gives `UnexpectedEnd` at the source's length. Invalid UTF-8 gives `UnexpectedCharacter` at the first bad byte.
 7. r[std-json.stream.after-error] After `next!` returns an error, every later `next!` returns `.None`.
 8. r[std-json.stream.cost] The stream holds one chunk of the source and the bytes of one value. Each byte is scanned once to find where its value ends and once to decode it.
 
