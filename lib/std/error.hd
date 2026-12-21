@@ -1,17 +1,27 @@
-## The error trait, the chain of causes behind an error, and a report to print.
+## Define errors, inspect their causes and prepare a report to print.
 ##
-## Every error in hd implements [`Error`]: it has a message (its `Display`
-## text) and may name the error that caused it, its source. Declare your own
-## errors with `@error` on an enum, and let `?` convert one error into another
-## with `@from`. This module is for what you do with an error afterwards: walk
-## its chain of causes with [`dyn.chain`] and [`dyn.root_cause`], find a cause of a given
-## type with [`dyn.find`], and turn it into a printable [`ErrorReport`] with
-## [`report_of`]. Expected failures are `Result` values; use `panic` only for
-## states that cannot happen.
+## # Returning an error
 ##
-## Most code never calls anything here. An `@error` enum and `?` are enough,
-## and `main` prints the report for you. Use [`message`] for a one-off error
-## with just a text.
+## Use `Result` for expected failures. Reserve `panic` for states that
+## cannot happen.
+##
+## - Declare an enum with `@error`. Use `@from` to let `?` convert one error
+##   into another.
+## - Use [`message`] for a one-off error with just a text message.
+##
+## An `@error` enum and `?` are usually enough. `main` prints the report for you.
+##
+## # Inspecting a failure
+##
+## Every error implements [`Error`]. Its message is its `Display` text.
+## It can also name a source, the error that caused it.
+##
+## | Goal | Use |
+## |---|---|
+## | Walk the chain of causes | [`dyn.chain`] |
+## | Reach the root cause | [`dyn.root_cause`] |
+## | Find a cause of a given type | [`dyn.find`] |
+## | Build a printable [`ErrorReport`] | [`report_of`] |
 ##
 ## # Examples
 ##

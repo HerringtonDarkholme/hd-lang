@@ -58,7 +58,7 @@ For a body or an edge case, read the std source
 | [`std.encoding.inline_keys`](encoding.inline_keys.md) |  |
 | [`std.encoding.json`](encoding.json.md) | Read and write JSON text. |
 | [`std.encoding.serde`](encoding.serde.md) | Serialization that does not depend on a format: the traits, the field attributes and the enum styles. |
-| [`std.error`](error.md) | The error trait, the chain of causes behind an error, and a report to print. |
+| [`std.error`](error.md) | Define errors, inspect their causes and prepare a report to print. |
 | [`std.float_text_internal`](float_text_internal.md) | Float text and float reading, private to std: `Display` for `f64` and `f32`, `to_fixed`, `to_precision`, and the rounding of `f64.parse`. |
 | [`std.format`](format.md) | Turning values into text: [`Display`] for people, [`Debug`] for programmers. |
 | [`std.fs`](fs.md) | Read and write files and directories. |
@@ -71,7 +71,7 @@ For a body or an edge case, read the std source
 | [`std.mem`](mem.md) | Moving values in and out of places: [`replace`], [`swap`] and [`take`]. |
 | [`std.meta`](meta.md) | What the compiler knows about code: markers, runtime type identity, call sites and annotation machinery. |
 | [`std.net`](net.md) | Open TCP and UDP sockets and look up host names. |
-| [`std.num`](num.md) | Numbers: arithmetic that states what happens on overflow, bit operations, and floating-point math. |
+| [`std.num`](num.md) | Work with integer overflow, bit operations and floating-point math. |
 | [`std.ops`](ops.md) | Operators, indexing, ranges, defaults and cleanup guards: the traits behind the language's syntax. |
 | [`std.option`](option.md) | Methods for optional values: a `T?` that holds `.Some(value)` or `.None`. |
 | [`std.path`](path.md) | Work with file system paths as values: join, split, compare and tidy them without touching the disk. |
@@ -83,7 +83,7 @@ For a body or an edge case, read the std source
 | [`std.prelude`](prelude.md) | The prelude: the names every module has without a `use`. |
 | [`std.prelude.testing`](prelude.testing.md) | The prelude names of test code, such as `it`, `assert` and `assert_equal`. |
 | [`std.process`](process.md) | Start other programs and wait for them, and the exit status a program returns. |
-| [`std.random`](random.md) | Random numbers: a seeded generator for simulations and tests, and random bytes from the system. |
+| [`std.random`](random.md) | Generate repeatable random numbers for simulations and tests or draw random bytes from the system. |
 | [`std.regex`](regex.md) | Regular expressions that match in linear time. |
 | [`std.regex.unicode`](regex.unicode.md) | The Unicode property and case-folding tables behind `\p{...}` classes and `(?i)` matching in `std.regex`. |
 | [`std.remote`](remote.md) | Call remote objects over a transport or run work in another program instance. |

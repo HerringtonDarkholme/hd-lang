@@ -1,21 +1,30 @@
 # Module `std.random`
 
-Random numbers: a seeded generator for simulations and tests, and random
-bytes from the system.
+Generate repeatable random numbers for simulations and tests or draw
+random bytes from the system.
 
-[`Rng`] is a fast generator you create from a seed. Equal seeds give equal
-draws, so a run can be repeated. It offers integers in a range, floats from
-0 to 1, bools, choosing one of a list, shuffling, and sampling. Its output
-is predictable from the seed, so never use it for a secret. For keys, tokens
-and salts, use [`fill`] or `std.crypto`, which draw from the system source.
-The capability [`Random`] is that source; `rng()` seeds an `Rng` from it, so
-the usual way to get a fresh generator is `rng()`.
+## Choosing a source
 
-Most programs need `rng()` and then [`Rng.int`] or [`Rng.shuffle`]; reach for `Rng::new`
-to repeat a run.
+| Goal | Use |
+|---|---|
+| Start with a fresh seed from the system | `rng()` |
+| Repeat a simulation or test | `Rng::new` with the same seed |
+| Generate keys, tokens or salts | [`fill`] or `std.crypto` with the system source |
 
-A function that draws from the system declares `$ Random`. A program run by
-`hd` gets the real source. In a test, install [`SeededRandom`].
+[`Rng`] is fast and predictable from its seed. Equal seeds produce equal
+draws. Never use its output for a secret.
+
+## Drawing values
+
+Use [`Rng.int`] for an integer in a range and [`Rng.shuffle`] to reorder
+a list. You can also draw floats from 0 to 1 and booleans, choose one
+list element or take a sample.
+
+## System randomness in tests
+
+A function that draws from the system declares `$ Random`. A program
+run by `hd` gets the real [`Random`] source. Install [`SeededRandom`]
+in a test.
 
 ## Examples
 
