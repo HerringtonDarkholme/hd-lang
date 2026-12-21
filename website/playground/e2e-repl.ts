@@ -243,6 +243,31 @@ export async function replSteps(options: ReplE2e): Promise<void> {
     await context.close();
   });
 
+  await step("statement inputs print effects and only value inputs echo a result", async () => {
+    const { page, repl } = await openPlayground();
+    try {
+      await enter(repl, 'if true:\n    println("ok")');
+      await enter(repl, "for n in [1, 2]:\n    println(n)");
+      await enter(repl, 'while false:\n    println("skipped")');
+      await enter(
+        repl,
+        'match true:\n    true => println("matched")\n    false => println("skipped")',
+      );
+      await enter(repl, "if true:\n    +42\nelse:\n    +0");
+      await shows(repl, "out", "42 : i32");
+      assert.deepEqual(await repl.locator(".repl-out").allTextContents(), [
+        "ok",
+        "1",
+        "2",
+        "matched",
+        "42 : i32",
+      ]);
+      assert.equal(await repl.locator(".repl-error").count(), 0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   await step("a copied input leaves out its prompt and number", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });

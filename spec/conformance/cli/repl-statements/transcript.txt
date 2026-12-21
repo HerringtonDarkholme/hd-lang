@@ -1,0 +1,30 @@
+hd> if true:
+...     println("ok")
+...
+ok
+hd> if false:
+...     println("skipped")
+... else if true:
+...     println("branch")
+...
+branch
+hd> for n in [1, 2]:
+...     println(n)
+...
+1
+2
+hd> while false:
+...     println("skipped")
+...
+hd> match true:
+...     true => println("matched")
+...     false => println("skipped")
+...
+matched
+hd> if true:
+...     +42
+... else:
+...     +0
+...
+42 : i32
+hd> :quit
