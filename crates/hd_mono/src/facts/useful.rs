@@ -394,6 +394,7 @@ mod tests {
                                 args: targs,
                                 ret: Ty::I32,
                                 kind: TargetKind::Instance,
+                                lends: 0,
                             }),
                         ))
                     })

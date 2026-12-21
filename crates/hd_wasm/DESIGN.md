@@ -860,7 +860,11 @@ shims of the parts that have their own. A heap object's release glue
     impl, or a trait value's slot. A derive's generated body serves every
     instance of the method's own parameters, so a call there at an open
     receiver keeps its count, and no instance of that method lends that
-    parameter (`ProgramEnv::lends`).
+    parameter (`Env::own_program`). Collection then decides once
+    how each call passes each argument and what each instance receives
+    lent, and puts it on the call (`CallTarget::lends`) and the instance
+    (`InstanceTable::lent`), as Swift SIL fixes `@owned` and `@guaranteed`
+    on each apply operand before IRGen: emission reads only those.
     The boundary rows take back what that costs where they can
     (`hd_tir::own::boundary::plan`, after collection): a
     function parameter an instance receives borrowed, which the body never

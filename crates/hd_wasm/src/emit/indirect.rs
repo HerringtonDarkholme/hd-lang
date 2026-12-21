@@ -483,8 +483,7 @@ impl Em<'_, '_, '_> {
             let Some(abi) = self.worker_abi(ct.key, args.len(), params.as_deref()) else {
                 continue;
             };
-            let lends = self.env().lends(ct.item, ct.args)
-                | super::promote::promoted_params(self.input, self.m, ct.key);
+            let lends = ct.lends | super::promote::promoted_params(self.input, self.m, ct.key);
             for (k, (&r, w)) in args.iter().zip(abi.params.iter()).enumerate() {
                 if w.is_none()
                     || b.tags.get(r as usize) != Some(&Tag::Read)

@@ -762,7 +762,7 @@ fn left_after(
     k: usize,
 ) -> StageResult<crate::rt::Counted> {
     let p = crate::emit::callee_params(input, m, t.key, t.item, t.args)[k];
-    let lent = k < 64 && input.env.lends(t.item, t.args) & (1 << k) != 0;
+    let lent = k < 64 && t.lends & (1 << k) != 0;
     match layout::pass(input.pool, input.env, true, p) {
         layout::Pass::Owned if lent => crate::rt::counted_of(input, m, p),
         _ => Ok(crate::rt::Counted::None),

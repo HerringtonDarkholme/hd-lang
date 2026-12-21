@@ -524,8 +524,7 @@ pub(crate) fn slot_call(
             }
         }
         let cold = env.cold_transfers(t.item, pt);
-        let mode =
-            (env.parameter_mode(pt, false)).with_lends(env.lends(t.item, t.args), k as usize);
+        let mode = (env.parameter_mode(pt, false)).with_lends(t.lends, k as usize);
         let target_pass = if cold {
             crate::layout::pass(pool, env, true, pt)
         } else {
