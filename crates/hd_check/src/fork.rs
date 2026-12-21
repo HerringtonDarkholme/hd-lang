@@ -45,8 +45,8 @@ pub struct BodyFork<'a> {
     /// The completion probe the facts carry into each forked context,
     /// and whether they keep the facts of bodies with errors.
     probe: (Option<hd_base::NodeIdx>, bool),
-    /// [`crate::comparison::SourceFacts::named`].
-    named: Option<std::sync::Arc<str>>,
+    /// [`crate::comparison::SourceFacts::all_uses`].
+    all_uses: bool,
 }
 
 // Every thread reads the one copy; `BodyLeft` comes back from them.
@@ -99,10 +99,10 @@ impl<'a> BodyCx<'a> {
                 let f = f.borrow();
                 (f.probe, f.with_errors)
             }),
-            named: self
+            all_uses: self
                 .source_facts
                 .as_ref()
-                .and_then(|f| f.borrow().named.clone()),
+                .is_some_and(|f| f.borrow().all_uses),
         }
     }
 
@@ -172,7 +172,7 @@ impl<'a> BodyFork<'a> {
                 RefCell::new(crate::comparison::SourceFacts {
                     probe: self.probe.0,
                     with_errors: self.probe.1,
-                    named: self.named.clone(),
+                    all_uses: self.all_uses,
                     ..Default::default()
                 })
             }),

@@ -2102,12 +2102,8 @@ struct Run<'a> {
     /// and the queried module's bindings, from its fresh check.
     probed: OnceLock<Vec<hd_check::comparison::Member>>,
     bindings: OnceLock<Vec<hd_check::comparison::Binding>>,
-    /// For a uses query, the name at its offset ([`Run::uses_name`]).
-    uses_name: OnceLock<Option<String>>,
-    /// For a uses query, per module that may name it
-    /// ([`Run::records_uses`]): each target its fresh check and lowering
-    /// resolved at a written name so spelled.
-    written: Vec<OnceLock<Vec<hd_resolve::facts::WrittenUse>>>,
+    /// Only a references query allocates per-module resolution records.
+    written: Vec<OnceLock<Vec<ide::ResolvedUse>>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -3598,8 +3594,11 @@ fn build_packages_inner(
         query: packages.query.clone(),
         probed: OnceLock::new(),
         bindings: OnceLock::new(),
-        uses_name: OnceLock::new(),
-        written: (0..n).map(|_| OnceLock::new()).collect(),
+        written: if matches!(&packages.query, Some(q) if q.ask == ide::Ask::Uses) {
+            (0..n).map(|_| OnceLock::new()).collect()
+        } else {
+            Vec::new()
+        },
         check_scope: OnceLock::new(),
         language_units: OnceLock::new(),
         language_context: OnceLock::new(),
@@ -8026,7 +8025,7 @@ impl Run<'_> {
             .analyze()
             .then(|| self.rows.get(&self.table, mi, key, source))
             .flatten()
-            .filter(|_| !self.reads_entry(mi));
+            .filter(|_| !self.queried(mi));
         // A module that does not parse is checked every run, its broken
         // declarations left out (`grammar.recovery.item`), and never
         // stored: the key ignores comments and blank lines, which can
@@ -8045,10 +8044,18 @@ impl Run<'_> {
             None
         };
         let analysis_missing = cached_analysis.is_none() && self.lint_runs(mi);
-        // Only a fresh check makes a rendered body's text.
-        // A completion checks the queried module again, its facts kept,
-        // and a references query each module that may name its target.
-        let fresh_facts = self.probing(mi) || self.records_uses(mi);
+        // Uses is independent of the check entry. Parse errors can
+        // depend on trivia that the check key omits, so never cache them.
+        if parses
+            && self.records_uses(mi)
+            && let Some(parts) = self.lookup(EntryKind::Uses, key)
+            && let [bytes] = &parts[..]
+            && let Some(index) = self.read_uses(mi, bytes)
+        {
+            let _ = self.written[mi].set(index);
+        }
+        let index_uses = self.records_uses(mi);
+        let fresh_facts = self.probing(mi) || index_uses;
         let (cached, _owed) =
             if !parses || analysis_missing || self.renders_module(mi) || fresh_facts {
                 (None, None)
@@ -8102,6 +8109,12 @@ impl Run<'_> {
         // need scheduler nodes. The caller excludes their time from Prep.
         let t0 = self.host.clock.now_ns();
         self.body(mi, &lowered, use_errors);
+        if index_uses
+            && parses
+            && let Some(index) = self.written[mi].get()
+        {
+            self.put(EntryKind::Uses, key, &[&self.write_uses(mi, index)]);
+        }
         let t1 = self.host.clock.now_ns();
         // Publish under the key we looked up. Its inputs are frozen
         // before ModulePrep, so avoid walking the module's uses twice.
@@ -8467,10 +8480,7 @@ impl Run<'_> {
                 std::cell::RefCell::new(hd_check::comparison::SourceFacts {
                     probe: self.probe_node(m),
                     with_errors: self.probing(m) || self.records_uses(m),
-                    named: self
-                        .records_uses(m)
-                        .then(|| self.uses_name().map(std::sync::Arc::from))
-                        .flatten(),
+                    all_uses: self.records_uses(m),
                     ..Default::default()
                 })
             }),
@@ -9071,7 +9081,7 @@ impl Run<'_> {
         if self.records_uses(m)
             && let Some(facts) = &cx.source_facts
         {
-            self.keep_written(m, &mut facts.borrow_mut().uses, lowered);
+            self.keep_written(m, &facts.borrow().uses, lowered);
         }
         note_bodies(&derived.bodies);
         bodies.extend(derived.bodies);
