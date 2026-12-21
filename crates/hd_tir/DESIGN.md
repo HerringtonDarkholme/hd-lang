@@ -731,7 +731,7 @@ a kind and a full 32-bit value.
 | `Impl` | the impl's `DefId` | a written, derived, delegated, generated, numeric-family or tuple-template impl |
 | `Bound` | the bound's index in the parameter environment | dispatch through a bound in scope; static in every instance |
 | `TraitValue` | the trait's `DefId` | the self type is a trait value of this trait or a subtrait: a vtable call, through `Call` or `Await` |
-| `Builtin` | a `BuiltinImpl` number | a sealed trait answered from the type's form: `Any`, `AnyVal`, `AnyRef`, `Inspectable`, `Tuple`, `Num`, `Integer`, `Float`, `Suspend` |
+| `Builtin` | a `BuiltinImpl` number | a sealed trait answered from the type's form, such as `Any`, `AnyRef`, `Tuple` or `Copy` |
 
 These are the solver's `Evidence` values
 ([crates/hd_check/DESIGN.md (trait solver) §8.1](../hd_check/DESIGN.md#81-what-a-holds-answer-carries))
