@@ -102,7 +102,7 @@ and [§23.15](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-host-primi
 From [a-string-literal.wat](../../crates/hd_wasm/tests/baselines/emitter/a-string-literal.wat):
 
 ```wat
-i32.const 65 ;; &"hello"
+i32.const 109 ;; &"hello"
 i32.const 5
 ```
 
@@ -169,13 +169,9 @@ fallback:
 
 ```wat
 block
-  block
-    local.get $found.0
-    i32.eqz
-    br_if 1
-    br 0
-    unreachable
-  end
+  local.get $found.0
+  i32.eqz
+  br_if 0
   local.get $found.1
   return
 end
@@ -287,8 +283,7 @@ name. Producing it allocates nothing. See
 - **Target.** Wasm builds assume `simd128`; relaxed SIMD is not used,
   since its results vary by engine. Four byte scans (`bytes_index`,
   `bytes_index_set`, `bytes_index_pair`, `bytes_mismatch`) stay Rust
-  helpers in [scan.rs](../../crates/hd_wasm/src/scan.rs) until
-  compile-time evaluation (#875).
+  helpers in [scan.rs](../../crates/hd_wasm/src/scan.rs).
 
 ### Host Handles
 
@@ -331,27 +326,23 @@ whole-program allocation count or engine speedup.
 
 Checks follow the build profile. From
 [a-top-level-binding.wat](../../crates/hd_wasm/tests/baselines/emitter/a-top-level-binding.wat),
-a checked `i32` addition widens and tests the result before narrowing:
+a checked `i32` addition of 1 tests the operand before adding:
 
 ```wat
 global.get $calls
-i64.extend_i32_s
-i32.const 1
-i64.extend_i32_s
-i64.add
-local.tee $t0
-i64.const 2147483647
-i64.gt_s
+local.set $t0
 local.get $t0
-i64.const -2147483648
-i64.lt_s
-i32.or
+i32.const 2147483646
+i32.gt_s
 if
   call $rt:panic
   unreachable
 end
 local.get $t0
-i32.wrap_i64
+i32.const 1
+i32.add
+local.set $t0
+local.get $t0
 global.set $calls
 ```
 
@@ -376,22 +367,21 @@ and [string emission](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-ho
 ### Indexing And Slicing
 
 From [a-field-read-through-a-list-element.wat](../../crates/hd_wasm/tests/baselines/emitter/a-field-read-through-a-list-element.wat),
-`Index.index` inlines, and the field address is the buffer + index ×
-stride, plus a constant offset:
+a field read through an element calls the list's `index` instance and
+loads from the address it returns:
 
 ```wat
 local.get $bodies
 local.get $i
-i32.const 16
-i32.mul
-i32.add
+call $"impl[T, I < Unsigned] Index[I] for List[T].index[Body, usize]"
 local.set $bodies
 local.get $bodies
-f64.load $heap offset=16
+f64.load $heap
+local.set $t0
 ```
 
-The complete baseline includes the bounds check before this sequence.
-See [lists and maps](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps),
+`index` checks the bounds; where it is inlined, the address is the
+buffer plus index times stride. See [lists and maps](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps),
 [string operations](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-host-primitives)
 and [range bounds](../../crates/hd_wasm/DESIGN.md#2337-range-bounds)
 for slices and proved indices.
@@ -402,19 +392,20 @@ A field write evaluates the place and stores its scalar leaves. From
 [a-field-write-through-a-list-element.wat](../../crates/hd_wasm/tests/baselines/emitter/a-field-write-through-a-list-element.wat):
 
 ```wat
-local.get $t0
+local.get $bodies
 local.get $i
-i32.const 16
-i32.mul
-i32.add
+call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Body, usize]"
 local.set $bodies
 local.get $bodies
+f64.load $heap
+local.set $t0
+local.get $bodies
 local.get $x
-f64.store $heap offset=16
+f64.store $heap
+i32.const 0
 ```
 
-The full baseline checks the index before this store. Place ownership
-and loans are described in
+Place ownership and loans are described in
 [TIR v2](tir-v2.md) and
 [element field stores](../../crates/hd_wasm/DESIGN.md#2332-element-field-stores-and-constant-branches).
 A local struct's fields can remain locals; a store into linear memory is
@@ -422,29 +413,37 @@ not necessary for every assignment.
 
 ### String Interpolation And Concatenation
 
-Interpolation writes through ordinary `Display.write` and `StringBuilder`
-calls. Concatenation still operates on address/length views, as
-[constant-plus-constant.wat](../../crates/hd_wasm/tests/baselines/arithmetic/constant-plus-constant.wat) shows:
+An interpolation measures its pieces, allocates the result once and
+writes each piece
+([`expr.interp.builder.sized`](../../spec/lang/05-expressions.md#r-expr.interp.builder.sized);
+[TIR](../../crates/hd_tir/DESIGN.md)). A custom `Display.write` writes to
+a `StringBuilder`. Concatenation allocates the summed length and copies
+both sides; from [constant-plus-constant.wat](../../crates/hd_wasm/tests/baselines/arithmetic/constant-plus-constant.wat),
+`"id " + name`, whose constant side is stored directly:
 
 ```wat
-;; "id=$id name=$name": std's StringBuilder, written by each value's Display.write
-(call $"impl StringBuilder.new")                ;; one builder for the whole string
-(call $"impl StringBuilder.push" (local.get $sb) (i32.const &"id=") (i32.const 3))
-(call $"impl Display for i32.write" (local.get $id) (local.get $sb))
-(call $"impl StringBuilder.push" (local.get $sb) (i32.const &" name=") (i32.const 6))
-(call $"impl Display for string.write" (local.get $name) (local.get $sb))
-(call $"impl StringBuilder.build" (local.get $sb))  ;; takes the buffer without copying
-;; sb.push("item-$i;"), every value a name or a field path: written to sb itself
-;; a + b on strings: one allocation of the summed length, two copies
+i32.const 3
+local.get $name.1
+i32.add
+local.tee $t0
+call $rt:str
+local.tee $t1
+local.tee $t2
+local.tee $t3
+i32.const 32
+i32.store8 $heap offset=2
+local.get $t3
+i32.const 25705
+i32.store16 $heap align=1
+local.get $t2
+i32.const 3
+i32.add
+local.get $name.0
+local.get $name.1
+call $rt:memory_copy/0/0
+local.get $t1
+local.get $t0
 ```
-
-- **Speed:** one byte-buffer builder; each value's `write` appends its
-  bytes and `build` takes the buffer without copying.
-- **Size:** a call per text piece and per value.
-- **Engines:** no difference.
-- **Boundary:** `println("...")` of a literal alone takes the host fast
-  path (no array built).
-- **Type-only:** yes. The callee per part is the impl `select` picks.
 
 ### Pipes, Binding Expressions And Ranges
 
@@ -477,13 +476,11 @@ the body:
 
 ```wat
 local.get $t0
-local.get $t1
-i32.lt_u
-i32.eqz
+local.get $n
+i32.ge_u
 br_if 1
 local.get $t0
-local.set $i
-local.get $t0
+local.tee $value
 i32.const 1
 i32.add
 local.set $t0
@@ -528,14 +525,15 @@ Dynamic dispatch loads a method slot from the static vtable and uses
 ### Closure Calls
 
 From [a-closure-call.wat](../../crates/hd_wasm/tests/baselines/emitter/a-closure-call.wat),
-the call passes the environment, argument and empty context, then the
-code's function-table slot:
+the call passes the closure, the argument and an empty context, then loads
+the code's function-table slot from the closure:
 
 ```wat
-local.get $f.1
+local.get $f
 local.get $x
 i32.const 0
-local.get $f.0
+local.get $f
+i32.load $heap
 call_indirect $table0 (param i32 i32 i32) (result i32)
 ```
 
@@ -550,7 +548,8 @@ passes one context address. From
 
 ```wat
 local.get $t0
-local.get $send.0
+local.get $send
+i32.load $heap
 call_indirect $table0 (param i32 i32 i32 i32)
 local.get $t0
 call $rt:release_ref'1
@@ -632,11 +631,11 @@ and [error derivation](../../crates/hd_mono/DESIGN.md#1314-error-derivation).
 ### Explicit Panics And Unreachable Code
 
 A panic calls its report helper and is followed by `unreachable`.
-From [a-field-read-through-a-list-element.wat](../../crates/hd_wasm/tests/baselines/emitter/a-field-read-through-a-list-element.wat),
-the failed unsigned bounds check takes this path:
+From [a-top-level-binding.wat](../../crates/hd_wasm/tests/baselines/emitter/a-top-level-binding.wat),
+a failed overflow check takes this path:
 
 ```wat
-i32.ge_u
+i32.gt_s
 if
   call $rt:panic
   unreachable
