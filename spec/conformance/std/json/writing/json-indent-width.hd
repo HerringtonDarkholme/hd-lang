@@ -33,7 +33,7 @@ impl Serialize for Observed:
         self.value.serialize(out)?
         out.end_map()
 
-# An adjacent tag uses the canonical tree fallback.
+# An adjacent tag builds its variant as a tree inside the checking writer.
 @derive(Serialize)
 @tag("kind", content="data")
 enum Tagged:
@@ -117,7 +117,7 @@ tests:
             assert_equal(
                 encode_pretty(Tagged.Record(document()), indent).expect("tagged value"),
                 tagged,
-                reason="tree fallback",
+                reason="tagged tree",
             )
             assert_equal(
                 &parse(expected).expect("valid expected text"),

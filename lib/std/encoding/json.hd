@@ -1706,8 +1706,9 @@ pub fn from_json[T < Deserialize](value: Json) -> Result[T, JsonError]:
     T::deserialize(&mut reader)
 
 # The compact text of a value's `Json` (r-std-json.encode.fallible). `TextWriter`
-# writes that text during the walk, with no `Json` in between; a walk it
-# does not write directly goes through the tree, which defines the text.
+# writes that text during the walk, with no `Json` in between: a trusted
+# writer for a regular type, else a checking one, which returns the error
+# `to_json` would.
 ## Writes `value` as compact JSON text, with no spaces.
 ##
 ## Mark your own struct or enum with `@derive(Serialize)` to write it; lists,
@@ -1737,13 +1738,10 @@ pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]:
         return .Ok(writer.out.take_text())
     let mut writer = TextWriter::[ObservedText, CompactLayout]::new()
     _ := value.serialize(&mut writer)
-    match writer.finish():
-        .Some(text) => .Ok(text)
-        .None => encode_fallback(value)
+    writer.checked_text()
 
 # The pretty text of a value's `Json` (r-std-json.encode-pretty.indent-width), written
-# by `TextWriter` in its spaced layout, or through the tree as `encode`
-# falls back.
+# by `TextWriter` in its spaced layout, as `encode` writes it.
 ## Writes `value` as indented, multi-line JSON text, `indent` spaces per level
 ## (two by default).
 ##
@@ -1764,9 +1762,7 @@ pub fn encode_pretty[T < Serialize](value: T, indent: usize = 2) -> Result[strin
         return .Ok(writer.out.take_text())
     let mut writer = TextWriter::[ObservedText, PrettyLayout]::new(indent)
     _ := value.serialize(&mut writer)
-    match writer.finish():
-        .Some(text) => .Ok(text)
-        .None => encode_pretty_fallback(value, indent)
+    writer.checked_text()
 
 # Read the text once through the typed deserializer (r-std-json.decode.direct.v2).
 ## Reads JSON text into a value of type `T`, or returns the first error.
@@ -2343,51 +2339,180 @@ enum FrameKind:
     # A named or mixed enum variant, including an empty object payload.
     Named
 
-# The writer met a walk that it does not write directly.
+# The writer stopped: its walk was not regular, or, for a checking
+# writer, the walk's first error is in its `WalkChecks.error`.
 enum Irregular:
     Walk
 
+# Where an error's path points, as `JsonWriter` builds it: the root, the
+# innermost open container, or the value that container writes next.
+enum PathAt:
+    Root
+    Container
+    Value
+
 # Writes the compact text of the `Json` that `JsonWriter` would build, or
-# its pretty text for `PrettyLayout`, as
-# the walk reaches each part, into copy-on-write byte room. It writes
-# the walks that derived and standard implementations make: one value, a
-# key before each value in an object, every key new in its object, and each
-# end matching its begin. Any other walk sets `regular` to false and stops,
-# and `encode` builds the tree instead. The tree provides the same typed
-# error and path for every invalid call sequence or duplicate key.
-# A `trusted` writer serves a type whose `regular()` holds: its walk is
-# regular (r-std-serde.regular), so every key is new in its object and the
-# writer keeps no keys at all; each key costs its own bytes only.
+# its pretty text for `PrettyLayout`, as the walk reaches each part, into
+# copy-on-write byte room.
 #
-# The open containers are a stack of `depth` frames in four lists: each
-# frame's kind, its variant name, its number of values so far, and where
-# its keys start in `keys`. An object's first 16 keys sit in `keys`, with a
-# cheap print of each in `prints`; a larger object moves its keys into a
-# map on `indexes`. The stacks keep their slots when a frame closes, and
-# the next frame reuses them. `indent` is the nesting level of the pretty
-# text: a list, a map, or a record adds one, and a variant two, for its
-# `{"Variant": {` once a member opens it.
 # Like serde_json's generic Formatter, the policy specializes the writer.
-# A trusted walk cannot need protocol checks or static-key discovery.
+# A `trusted` writer serves a type whose `regular()` holds: its walk is
+# regular (r-std-serde.regular), so it keeps no checks at all, and each key
+# costs its own bytes only. A checking writer (`ObservedText`) serves every
+# other type. It checks each call as `JsonWriter` does, in the same order,
+# and keeps the first error with the path `JsonWriter` would give it, so
+# `encode` returns `to_json`'s error with no second walk and no tree. Like
+# serde_json's Compound states, a check reads only the innermost frame:
+# O(1) per call, and one key lookup per key.
+#
+# An internally, adjacently or untagged enum variant cannot be written as
+# it arrives, since its JSON needs the whole payload. The checking writer
+# builds that variant's `Json` with a `JsonWriter` behind `dyn`, and writes
+# its text when the variant ends; a program that writes no tagged variant
+# links no tree.
+#
+# The open containers are a stack of `depth` frames in parallel lists: each
+# frame's kind, its variant name, its number of values so far, where its
+# keys start in `keys`, and its facts. A checking writer keeps an object's
+# keys in `keys`, with a cheap print of each in `prints`, and indexes an
+# object past `WIDE_KEYS` keys in a hash table (`WalkChecks.add_wide`), so
+# no object costs a quadratic search. The stacks keep their slots when a
+# frame closes, and the next frame reuses them. `indent` is the nesting
+# level of the pretty text: a list, a map, or a record adds one, and a
+# variant two, for its `{"Variant": {` once a member opens it.
 trait TextPolicy:
     fn trusted() -> bool
+    fn fresh() -> Self
+    # A checking writer's state. Every call is behind `!trusted()`.
+    fn checks(&mut self) -> &mut WalkChecks
+    fn checks_of(&self) -> &WalkChecks
+    # Holds a tagged variant's tree; a checking writer's only `dyn` coercion.
+    fn hold_tree[L < TextLayout](&mut self, writer: JsonWriter) -> void
 
 struct TrustedText: pass
-struct ObservedText: pass
+
+struct ObservedText:
+    checks: WalkChecks
 
 impl TextPolicy for TrustedText:
     fn trusted() -> bool:
         true
 
+    fn fresh() -> TrustedText:
+        TrustedText {}
+
+    # ruled out: a trusted writer's checks are behind `!trusted()`.
+    fn checks(&mut self) -> &mut WalkChecks:
+        panic("a trusted JSON writer keeps no checks")
+
+    # ruled out: as `checks`.
+    fn checks_of(&self) -> &WalkChecks:
+        panic("a trusted JSON writer keeps no checks")
+
+    # ruled out: a trusted writer stops at a tagged variant.
+    fn hold_tree[L < TextLayout](&mut self, writer: JsonWriter) -> void:
+        pass
+
 impl TextPolicy for ObservedText:
     fn trusted() -> bool:
         false
+
+    fn fresh() -> ObservedText:
+        ObservedText { checks: WalkChecks {} }
+
+    fn checks(&mut self) -> &mut WalkChecks:
+        &mut self.checks
+
+    fn checks_of(&self) -> &WalkChecks:
+        &self.checks
+
+    fn hold_tree[L < TextLayout](&mut self, writer: JsonWriter) -> void:
+        let tree: *mut dyn TaggedTree = box(TaggedJson::[L] { writer: writer })
+        self.checks.tree = .Some(tree)
+
+# A checking writer's state: each open frame's ending and the key it was
+# opened under, the first error, the active inline member names (as
+# `JsonWriter` keeps them for `InvalidFlatten`), the index of each wide
+# object's keys, the rest-key cache, and a tagged variant in progress.
+struct WalkChecks:
+    endings: List[WriteEnd] = []
+    frame_keys: List[string] = []
+    error: JsonWriteError? = .None
+    inline_names: List[string] = []
+    inline_bases: List[usize] = []
+    inline_base: usize = 0
+    # Per open depth, an open-addressing table of an object's key
+    # positions plus one (zero is empty), and whether it holds the open
+    # frame's keys.
+    wide_slots: List[List[usize]] = []
+    wide_live: List[bool] = []
+    rest_keys: (*mut InlineCache)? = .None
+    tree: (*mut dyn TaggedTree)? = .None
+    # The path of the value `tree` builds, which its errors' paths extend.
+    tree_path: string = ""
+
+# An object with at most this many keys finds a duplicate by a scan of
+# their prints, with no table.
+let WIDE_KEYS: usize = 16
+
+impl WalkChecks:
+    # Adds `key` to the wide frame at `frame`, whose keys are
+    # `keys[start..end]`, or returns false when it has the key. The table is
+    # at most half full, so a probe ends at an empty slot.
+    # cost: a frame's first wide key indexes its earlier keys once, and a
+    # table that fills doubles; then one short probe per key. A reused
+    # depth clears its table once, in proportion to the keys that filled it.
+    fn add_wide(
+        &mut self,
+        frame: usize,
+        keys: &List[string],
+        start: usize,
+        end: usize,
+        key: string,
+    ) -> bool:
+        while self.wide_slots.len() <= frame:
+            self.wide_slots.push([])
+            self.wide_live.push(false)
+        count := end - start
+        if !self.wide_live[frame] || (count + 1) * 2 > self.wide_slots[frame].len():
+            let size: usize = 64
+            while size < (count + 1) * 4:
+                size = size * 2
+            self.wide_slots[frame] = List::filled(size, 0)
+            for at in start..end:
+                _ := wide_insert(&mut self.wide_slots[frame], keys, keys[at], at)
+            self.wide_live[frame] = true
+        wide_insert(&mut self.wide_slots[frame], keys, key, end)
+
+    fn forget_wide(&mut self, frame: usize) -> void:
+        if frame < self.wide_live.len():
+            self.wide_live[frame] = false
+
+# Puts the key at position `at` into `slots`, or returns false when a key
+# equal to `key` is there. Linear probing over FNV-1a, as hashbrown's
+# probe sequence does in groups; the table is never more than half full.
+fn wide_insert(slots: &mut List[usize], keys: &List[string], key: string, at: usize) -> bool:
+    mask := slots.len() - 1
+    let index = wide_hash(key) & mask
+    while slots[index] != 0:
+        if keys[slots[index] - 1] == key:
+            return false
+        index = (index + 1) & mask
+    slots[index] = at + 1
+    true
+
+# FNV-1a over the key's bytes, folded to a word.
+fn wide_hash(key: string) -> usize:
+    let hash: u64 = 0xcbf29ce484222325
+    size := bytes_len(key)
+    for at in 0..size:
+        hash = (hash ^ u64(bytes_at(key, at))).wrapping_mul(0x100000001b3)
+    usize(hash ^ (hash >> 32))
 
 struct TextWriter[P < TextPolicy, L < TextLayout]:
     pub out: TextRoom
     pub depth: usize
     pub kinds: List[FrameKind]
-    pub endings: List[WriteEnd]?
     pub names: List[string]
     pub counts: List[usize]
     pub key_starts: List[usize]
@@ -2404,6 +2529,8 @@ struct TextWriter[P < TextPolicy, L < TextLayout]:
     pub indent: usize
     # Spaces per nesting level; zero keeps newlines without allocating padding.
     pub indent_width: usize
+    # A checking writer's `WalkChecks`; nothing for a trusted one.
+    pub policy: P
 
 impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
     # A single JSON delimiter needs one checked byte, without a
@@ -2418,7 +2545,6 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
             out: TextRoom::new(),
             depth: 0,
             kinds: [],
-            endings: .None,
             names: [],
             counts: [],
             key_starts: [],
@@ -2433,46 +2559,117 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
             regular: true,
             indent: 0,
             indent_width: indent_width,
+            policy: P::fresh(),
         }
 
-    # The text, or `.None` when the walk was not regular or not complete.
-    fn finish(&mut self) -> string?:
-        if !self.regular || !self.written || self.depth > 0:
-            return .None
-        .Some(self.out.take_text())
+    # A checking writer's text, or the walk's first error, as
+    # `JsonWriter.finish` reports it.
+    fn checked_text(&mut self) -> Result[string, JsonWriteError]:
+        if self.regular:
+            match self.policy.checks().tree:
+                .Some(tree) =>
+                    # The walk ended inside a tagged variant.
+                    located := self.tree_error(tree.unfinished())
+                    _ := self.fail(located)
+                .None =>
+                    if self.depth > 0:
+                        expected := write_end_name(self.policy.checks().endings[self.depth - 1])
+                        _ := self.fail_call(.Container, expected)
+                    else if !self.written:
+                        _ := self.fail_call(.Root, "one root value")
+        match self.policy.checks().error:
+            .Some(error) => .Err(error)
+            .None => .Ok(self.out.take_text())
 
     fn give_up(&mut self) -> Result[void, Irregular]:
         self.regular = false
         .Err(Irregular.Walk)
 
+    # Keeps the walk's first error, as `JsonWriter.fail` does.
+    @cold
+    fn fail(&mut self, error: JsonWriteError) -> Result[void, Irregular]:
+        if self.regular && !P::trusted():
+            self.policy.checks().error = .Some(error)
+        self.give_up()
+
+    # An `InvalidCall` at `at`; a trusted writer only stops.
+    @cold
+    fn fail_call(&mut self, at: PathAt, expected: string) -> Result[void, Irregular]:
+        if P::trusted():
+            return self.give_up()
+        path := match at:
+            .Root => "\$"
+            .Container => self.container_path()
+            .Value => self.value_path()
+        self.fail(.InvalidCall(path, expected))
+
+    # How many keys the open frame `at` has: its keys run to the next
+    # frame's first key, or to the end.
+    fn seen(&self, at: usize) -> usize:
+        end := if at + 1 < self.depth: self.key_starts[at + 1] else: self.key_count
+        end - self.key_starts[at]
+
+    # The path of the innermost open container, built as
+    # `JsonWriter.container_path` builds it.
+    # cost: one pass over the open frames, only on failure.
+    @cold
+    fn container_path(&self) -> string:
+        let mut path = StringBuilder::new()
+        path.push("\$")
+        for at in 0..self.depth:
+            if at > 0:
+                match self.kinds[at - 1]:
+                    .Items => path.push("[${self.counts[at - 1] - 1}]")
+                    _ => path.push(".${self.policy.checks_of().frame_keys[at]}")
+            match self.kinds[at]:
+                .Named => path.push(".${self.names[at]}")
+                .Tagged =>
+                    if self.seen(at) > 0:
+                        path.push(".${self.names[at]}")
+                _ => pass
+        path.build()
+
+    # The path of the value the innermost container writes next.
+    @cold
+    fn value_path(&self) -> string:
+        path := self.container_path()
+        if self.depth == 0:
+            return path
+        last := self.depth - 1
+        match self.kinds[last]:
+            .Items => return path + "[${self.counts[last]}]"
+            _ => pass
+        if self.keyed:
+            return path + ".${self.pending}"
+        path
+
     # Starts one value: a comma after an earlier item, and in an object the
-    # value's key, which must be new there. The first member of an enum
-    # variant opens `{"Variant":{` first.
+    # value's key. The first member of an enum variant opens `{"Variant":{`
+    # first.
     fn start(&mut self) -> Result[void, Irregular]:
         if !self.regular:
             return .Err(Irregular.Walk)
         if self.depth == 0:
             if self.written:
-                return self.give_up()
+                return self.fail_call(.Root, "one root value")
             self.written = true
             return .Ok(())
         last := self.depth - 1
         count := self.counts[last]
-        self.counts[last] = count + 1
         kind := self.kinds[last]
         match kind:
             .Items =>
+                self.counts[last] = count + 1
                 if count > 0:
                     self.delimiter(44)
                 line_break::[L](&mut self.out, L::spaced(), self.indent, self.indent_width)
                 return .Ok(())
             _ => pass
         if !self.keyed:
-            return self.give_up()
+            return self.fail_call(.Container, "an object key")
+        self.counts[last] = count + 1
         key := self.pending
         self.keyed = false
-        if !P::trusted() && !self.add_key(last, key):
-            return self.give_up()
         if L::spaced():
             self.spaced_key(kind, count, self.names[last], key)
             return .Ok(())
@@ -2510,16 +2707,23 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
         push_quoted(&mut self.out, key)
         TextSink::append_text(&mut self.out, ": ")
 
-    # Reuse the writer's key slots across objects. No object allocates a
-    # duplicate-key map; nested objects use disjoint ranges of the buffer.
+    # Adds a key to the open frame `frame`, or returns false when the frame
+    # has it. The slots are reused across objects, and nested objects use
+    # disjoint ranges.
+    # cost: a scan of at most `WIDE_KEYS` prints, else one table probe.
     fn add_key(&mut self, frame: usize, key: string) -> bool:
         start := self.key_starts[frame]
         print := key_print(key)
         let at: usize = start
-        while at < self.key_count:
-            if self.prints[at] == print && self.keys[at] == key:
+        if self.key_count - start < WIDE_KEYS:
+            while at < self.key_count:
+                if self.prints[at] == print && self.keys[at] == key:
+                    return false
+                at = at + 1
+        else:
+            if !self.policy.checks().add_wide(frame, &self.keys, start, self.key_count, key):
                 return false
-            at = at + 1
+            at = self.key_count
         if at < self.keys.len():
             self.keys[at] = key
             self.prints[at] = print
@@ -2544,7 +2748,7 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
             _ => self.delimiter(123)
         at := self.depth
         if !P::trusted():
-            self.save_ending(at, ending)
+            self.save_frame(at, ending)
         if at < self.kinds.len():
             self.kinds[at] = kind
             self.names[at] = name
@@ -2561,23 +2765,31 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
         self.indent = self.indent + levels_of(kind)
         .Ok(())
 
-    # Trusted regular walks allocate no protocol state. Other walks reuse
-    # one slot per maximum open depth; a writer copy remains isolated.
-    fn save_ending(&mut self, at: usize, ending: WriteEnd) -> void:
-        match self.endings.as_mut():
-            .Some(endings) =>
-                if at < endings.len(): endings[at] = ending else: endings.push(ending)
-            .None => self.endings = .Some([ending])
+    # A checking writer keeps one slot per maximum open depth for a frame's
+    # ending and the key it was opened under.
+    fn save_frame(&mut self, at: usize, ending: WriteEnd) -> void:
+        key := self.pending
+        checks := self.policy.checks()
+        if at < checks.endings.len():
+            checks.endings[at] = ending
+            checks.frame_keys[at] = key
+        else:
+            checks.endings.push(ending)
+            checks.frame_keys.push(key)
 
+    # The checks of `JsonWriter.close`: an open container whose ending is
+    # `ending`, and no key waiting for its value.
     fn matching_end(&mut self, ending: WriteEnd) -> Result[void, Irregular]:
-        if !self.regular || self.depth == 0:
-            return self.give_up()
+        if !self.regular:
+            return .Err(Irregular.Walk)
+        if self.depth == 0:
+            return self.fail_call(.Root, "an open container")
         if !P::trusted():
-            match self.endings.as_ref():
-                .Some(endings) =>
-                    if endings[self.depth - 1] != ending:
-                        return self.give_up()
-                .None => return self.give_up()
+            open := self.policy.checks().endings[self.depth - 1]
+            if open != ending:
+                return self.fail_call(.Container, write_end_name(open))
+        if self.keyed:
+            return self.fail_call(.Value, "a value after an object key")
         .Ok(())
 
     # Ends the innermost frame, which must be of `kind`; `Record` also ends
@@ -2586,6 +2798,7 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
     fn close(&mut self, kind: FrameKind) -> Result[void, Irregular]:
         if !self.regular:
             return .Err(Irregular.Walk)
+        # ruled out for a checking writer: `matching_end` checked both.
         if self.depth == 0 || self.keyed:
             return self.give_up()
         last := self.depth - 1
@@ -2632,21 +2845,31 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
                     TextSink::append_text(&mut self.out, "{\"")
                     push_escaped(&mut self.out, self.names[last])
                     TextSink::append_text(&mut self.out, "\":{}}")
+            # ruled out for a checking writer: `matching_end` found the
+            # frame's own ending, which only its kind's begin saves.
             _ => return self.give_up()
+        if !P::trusted() && self.seen(last) >= WIDE_KEYS:
+            self.policy.checks().forget_wide(last)
         self.key_count = self.key_starts[last]
         self.depth = last
         self.indent = self.indent - levels_of(open_kind)
         .Ok(())
 
-    # A key or a member name names the next value of an object.
+    # A key or a member name names the next value of an object. A checking
+    # writer finds a duplicate here, as `JsonWriter.key` does.
     fn name_next(&mut self, key: string) -> Result[void, Irregular]:
         if !self.regular:
             return .Err(Irregular.Walk)
-        if self.depth == 0 || self.keyed:
-            return self.give_up()
-        match self.kinds[self.depth - 1]:
-            .Items => return self.give_up()
+        if self.depth == 0:
+            return self.fail_call(.Root, "an open object")
+        last := self.depth - 1
+        match self.kinds[last]:
+            .Items => return self.fail_call(.Container, "a value without an object key")
             _ => pass
+        if self.keyed:
+            return self.fail_call(.Value, "a value after an object key")
+        if !P::trusted() && !self.add_key(last, key):
+            return self.fail(.DuplicateKey(self.container_path() + ".$key"))
         self.pending = key
         self.keyed = true
         .Ok(())
@@ -2656,52 +2879,326 @@ impl[P < TextPolicy, L < TextLayout] TextWriter[P, L]:
         TextSink::append_text(&mut self.out, text)
         .Ok(())
 
+    # A tagged variant (r-std-json.derive.tagged.order): the checking writer
+    # builds its `Json` in a tree, and a trusted writer stops, since a
+    # regular type has no facts. `form` is `JsonWriter`'s: 0 a unit, 1 a
+    # record, 2 a newtype and 3 a tuple variant.
+    @cold
+    fn open_tree(
+        &mut self,
+        facts: Facts,
+        v: &VariantInfo,
+        form: i32,
+        len: usize,
+    ) -> Result[void, Irregular]:
+        if P::trusted():
+            return self.give_up()
+        if !self.regular:
+            return .Err(Irregular.Walk)
+        if form == 3:
+            match enum_tagging(&facts):
+                .Some(.Internal(_)) => return self.fail(.InvalidTaggedPayload(self.value_path()))
+                _ => pass
+        self.start()?
+        # The value's path: its index in a list, or its key in an object.
+        path := if self.depth == 0:
+            "\$"
+        else:
+            last := self.depth - 1
+            match self.kinds[last]:
+                .Items => self.container_path() + "[${self.counts[last] - 1}]"
+                _ => self.container_path() + ".${self.pending}"
+        let mut writer = JsonWriter {
+            result: Json.Null,
+            pending: "",
+            keys: [],
+            values: [],
+            frames: [],
+            no_facts: self.no_facts,
+        }
+        # The active inline names, so an `InvalidFlatten` inside the variant
+        # names the members around it as the whole tree would.
+        checks := self.policy.checks()
+        for at in checks.inline_base..checks.inline_names.len():
+            writer.inline_names.push(checks.inline_names[at])
+        result := match form:
+            2 => writer.begin_newtype_variant(facts, v)
+            3 => writer.begin_tuple_variant(facts, v, len)
+            _ => writer.begin_variant(facts, v)
+        self.policy.hold_tree::[L](writer)
+        self.policy.checks().tree_path = path
+        self.forwarded(result)
+
+    # A call that went to the tagged variant's tree: its error, located in
+    # the whole value, or, once the variant ends, its text.
+    @cold
+    fn forwarded(&mut self, result: Result[void, JsonWriteError]) -> Result[void, Irregular]:
+        tree := match self.policy.checks().tree:
+            .Some(tree) => tree
+            # ruled out: only a call made while `tree` is set comes here.
+            .None => return .Err(Irregular.Walk)
+        match result:
+            .Err(error) =>
+                self.policy.checks().tree = .None
+                return self.fail(self.tree_error(error))
+            .Ok(_) => pass
+        if !tree.ended():
+            return .Ok(())
+        self.policy.checks().tree = .None
+        tree.write_text(&mut self.out, self.indent, self.indent_width)
+        .Ok(())
+
+    @cold
+    fn forwarded_error(&mut self, error: JsonWriteError) -> Irregular:
+        self.policy.checks().tree = .None
+        _ := self.fail(self.tree_error(error))
+        Irregular.Walk
+
+    # A tree error's path, from the tagged value's root to the whole value's.
+    @cold
+    fn tree_error(&self, error: JsonWriteError) -> JsonWriteError:
+        prefix := self.policy.checks_of().tree_path
+        match error:
+            .DuplicateKey(path) => .DuplicateKey(prefixed_path(prefix, path))
+            .InvalidTaggedPayload(path) => .InvalidTaggedPayload(prefixed_path(prefix, path))
+            .InvalidFlatten(path) => .InvalidFlatten(prefixed_path(prefix, path))
+            .InvalidCall(path, expected) => .InvalidCall(prefixed_path(prefix, path), expected)
+
+    # The tagged variant in progress, which each call goes to.
+    fn the_tree(&mut self) -> *mut dyn TaggedTree:
+        match self.policy.checks().tree:
+            .Some(tree) => tree
+            # ruled out: each caller checked `in_tree` first.
+            .None => panic("no tagged variant is in progress")
+
+    # Whether a tagged variant is in progress, so each call goes to its
+    # tree. Each `tree_*` call is out of line: an ordinary call only tests
+    # the field.
+    @inline(.Always)
+    fn in_tree(&mut self) -> bool:
+        !P::trusted() && self.policy.checks().tree.is_some()
+
+    # The static keys of a record with a rest member, as `JsonWriter` finds
+    # them (r-std-serde.rest.write), through a cache made on the first use.
+    @cold
+    fn static_keys(
+        &mut self,
+        factory: InlineFactory,
+        variant: usize?,
+    ) -> Result[(*Map[string, bool])?, Irregular]:
+        if self.in_tree():
+            return match self.the_tree().writer().inline_keys(factory, variant):
+                .Ok(names) => .Ok(names)
+                .Err(error) => .Err(self.forwarded_error(error))
+        if !self.regular:
+            return .Err(.Walk)
+        checks := self.policy.checks()
+        cache := match checks.rest_keys:
+            .Some(cache) => cache
+            .None =>
+                cache := box(InlineCache::new())
+                checks.rest_keys = .Some(cache)
+                cache
+        .Ok(cache.keys(factory, variant))
+
+    @cold
+    fn tree_enter_inline(&mut self, member: string, inherit: bool) -> void:
+        self.the_tree().writer().enter_inline(member, inherit)
+
+    @cold
+    fn tree_leave_inline(&mut self) -> void:
+        self.the_tree().writer().leave_inline()
+
+    @cold
+    fn tree_invalid(&mut self, expected: string) -> Irregular:
+        self.forwarded_error(self.the_tree().writer().invalid(expected))
+
+    @cold
+    fn tree_invalid_flatten(&mut self) -> Irregular:
+        self.forwarded_error(self.the_tree().writer().invalid_flatten())
+
+    @cold
+    fn tree_duplicate_key(&mut self, key: string) -> Irregular:
+        self.forwarded_error(self.the_tree().writer().duplicate_key(key))
+
+    @cold
+    fn tree_null(&mut self) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().null())
+
+    @cold
+    fn tree_bool(&mut self, value: bool) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().bool(value))
+
+    @cold
+    fn tree_int(&mut self, value: i64) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().int(value))
+
+    @cold
+    fn tree_uint(&mut self, value: u64) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().uint(value))
+
+    @cold
+    fn tree_float(&mut self, value: f64) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().float(value))
+
+    @cold
+    fn tree_text(&mut self, value: string) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().text(value))
+
+    @cold
+    fn tree_begin_list(&mut self, len: usize) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().begin_list(len))
+
+    @cold
+    fn tree_end_list(&mut self) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().end_list())
+
+    @cold
+    fn tree_begin_map(&mut self, len: usize) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().begin_map(len))
+
+    @cold
+    fn tree_key(&mut self, key: string) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().key(key))
+
+    @cold
+    fn tree_end_map(&mut self) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().end_map())
+
+    @cold
+    fn tree_begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().begin_data(facts, v))
+
+    @cold
+    fn tree_begin_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().begin_variant(facts, v))
+
+    @cold
+    fn tree_begin_newtype_variant(
+        &mut self,
+        facts: Facts,
+        v: &VariantInfo,
+    ) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().begin_newtype_variant(facts, v))
+
+    @cold
+    fn tree_begin_tuple_variant(
+        &mut self,
+        facts: Facts,
+        v: &VariantInfo,
+        len: usize,
+    ) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().begin_tuple_variant(facts, v, len))
+
+    @cold
+    fn tree_member(&mut self, m: &Member) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().member(m))
+
+    @cold
+    fn tree_end_data(&mut self) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().end_data())
+
+    @cold
+    fn tree_end_variant(&mut self) -> Result[void, Irregular]:
+        self.forwarded(self.the_tree().writer().end_variant())
+
 impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L]:
     fn needs_inline_keys() -> bool:
         !P::trusted()
 
     type Error = Irregular
 
-    # Static rest-key checks use the canonical writer. This direct writer
-    # keeps no schema graph, so regular types do not link its traversal.
+    # A trusted writer has no rest member to check: a regular type has no
+    # facts.
     fn inline_keys(
         &mut self,
         factory: InlineFactory,
         variant: usize?,
     ) -> Result[(*Map[string, bool])?, Irregular]:
-        self.regular = false
-        .Err(.Walk)
+        if P::trusted():
+            self.regular = false
+            return .Err(.Walk)
+        self.static_keys(factory, variant)
+
+    fn enter_inline(&mut self, member: string, inherit: bool) -> void:
+        if P::trusted():
+            return
+        if self.in_tree():
+            self.tree_enter_inline(member, inherit)
+            return
+        checks := self.policy.checks()
+        checks.inline_bases.push(checks.inline_base)
+        if !inherit:
+            checks.inline_base = checks.inline_names.len()
+        checks.inline_names.push(member)
+
+    fn leave_inline(&mut self) -> void:
+        if P::trusted():
+            return
+        if self.in_tree():
+            self.tree_leave_inline()
+            return
+        checks := self.policy.checks()
+        _ := checks.inline_names.pop()
+        checks.inline_base = checks.inline_bases.pop().unwrap_or(0)
 
     fn invalid(&mut self, expected: string) -> Irregular:
-        self.regular = false
+        if self.in_tree():
+            return self.tree_invalid(expected)
+        _ := self.fail_call(.Value, expected)
         .Walk
 
     fn invalid_flatten(&mut self) -> Irregular:
-        self.regular = false
+        if self.in_tree():
+            return self.tree_invalid_flatten()
+        if P::trusted():
+            self.regular = false
+            return .Walk
+        let mut parts: List[string] = [self.container_path()]
+        # cost: only an error visits the active inline names, once each.
+        checks := self.policy.checks_of()
+        for at in checks.inline_base..checks.inline_names.len():
+            parts.push(checks.inline_names[at])
+        _ := self.fail(.InvalidFlatten(parts.join(": ")))
         .Walk
 
     fn duplicate_key(&mut self, key: string) -> Irregular:
-        self.regular = false
+        if self.in_tree():
+            return self.tree_duplicate_key(key)
+        if P::trusted():
+            self.regular = false
+            return .Walk
+        _ := self.fail(.DuplicateKey(self.container_path() + ".$key"))
         .Walk
 
     fn null(&mut self) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_null()
         self.scalar("null")
 
     fn bool(&mut self, value: bool) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_bool(value)
         self.scalar(if value: "true" else: "false")
 
     fn int(&mut self, value: i64) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_int(value)
         self.start()?
         TextSink::append_signed(&mut self.out, value)
         .Ok(())
 
     fn uint(&mut self, value: u64) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_uint(value)
         self.start()?
         TextSink::append_unsigned(&mut self.out, value)
         .Ok(())
 
     # A NaN or an infinity writes `null` (r-std-json.std.float-special).
     fn float(&mut self, value: f64) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_float(value)
         if value.is_finite():
             self.start()?
             if !push_short_float(&mut self.out, value):
@@ -2710,6 +3207,8 @@ impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L]:
         self.scalar("null")
 
     fn text(&mut self, value: string) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_text(value)
         self.start()?
         push_quoted(&mut self.out, value)
         .Ok(())
@@ -2718,31 +3217,46 @@ impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L]:
         self.text(Base64.Standard.encode(&value))
 
     fn begin_list(&mut self, len: usize) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_begin_list(len)
         self.open(FrameKind.Items, "", self.no_facts, .List)
 
     fn end_list(&mut self) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_end_list()
         self.matching_end(.List)?
         self.close(FrameKind.Items)
 
     fn begin_map(&mut self, len: usize) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_begin_map(len)
         self.open(FrameKind.Entries, "", self.no_facts, .Map)
 
     fn key(&mut self, key: string) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_key(key)
         self.name_next(key)
 
     fn map_key(&mut self, key: MapKeyValue) -> Result[void, Irregular]:
         self.key(map_key_text(key))
 
     fn end_map(&mut self) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_end_map()
         self.matching_end(.Map)?
         self.close(FrameKind.Entries)
 
     fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_begin_data(facts, v)
         self.open(FrameKind.Record, v.name, facts, .Data)
 
     fn begin_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_begin_variant(facts, v)
         if !facts.items.is_empty() && enum_tagging(&facts).is_some():
-            return self.give_up()
+            form := if v.named == 0 && v.included_positional == 0: i32(0) else: i32(1)
+            return self.open_tree(facts, v, form, 0)
         kind := if v.of_data:
             FrameKind.Record
         else if v.named > 0:
@@ -2752,13 +3266,15 @@ impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L]:
         self.open(kind, v.name, facts, .Variant)
 
     fn begin_newtype_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_begin_newtype_variant(facts, v)
         if !facts.items.is_empty() && enum_tagging(&facts).is_some():
-            return self.give_up()
+            return self.open_tree(facts, v, 2, 0)
         self.begin_map(1)?
         self.key(v.name)?
         self.names[self.depth - 1] = v.name
         if !P::trusted():
-            self.save_ending(self.depth - 1, .Variant)
+            self.policy.checks().endings[self.depth - 1] = .Variant
         .Ok(())
 
     fn begin_tuple_variant(
@@ -2767,36 +3283,78 @@ impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L]:
         v: &VariantInfo,
         len: usize,
     ) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_begin_tuple_variant(facts, v, len)
         if !facts.items.is_empty() && enum_tagging(&facts).is_some():
-            return self.give_up()
+            return self.open_tree(facts, v, 3, len)
         self.begin_map(1)?
         self.key(v.name)?
         self.begin_list(len)?
         self.names[self.depth - 1] = v.name
         if !P::trusted():
-            self.save_ending(self.depth - 1, .Variant)
+            self.policy.checks().endings[self.depth - 1] = .Variant
         .Ok(())
 
     fn member(&mut self, m: &Member) -> Result[void, Irregular]:
-        if !self.regular || self.depth == 0:
-            return self.give_up()
+        if self.in_tree():
+            return self.tree_member(m)
+        if !self.regular:
+            return .Err(Irregular.Walk)
+        if self.depth == 0:
+            return self.fail_call(.Root, "an open object")
         self.name_next(json_member_name(m, &self.facts[self.depth - 1]))
 
     fn end_data(&mut self) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_end_data()
         self.matching_end(.Data)?
         self.close(FrameKind.Record)
 
+    # A tuple variant is a list in a one-key map, and a newtype variant a
+    # one-key map; both close here.
     fn end_variant(&mut self) -> Result[void, Irregular]:
+        if self.in_tree():
+            return self.tree_end_variant()
         self.matching_end(.Variant)?
-        last := self.depth - 1
-        if self.names[last] != "":
-            match self.kinds[last]:
-                .Items =>
-                    self.close(FrameKind.Items)?
-                    return self.close(FrameKind.Entries)
-                .Entries => return self.close(FrameKind.Entries)
-                _ => pass
-        self.close(FrameKind.Record)
+        match self.kinds[self.depth - 1]:
+            .Items =>
+                self.close(FrameKind.Items)?
+                self.close(FrameKind.Entries)
+            .Entries => self.close(FrameKind.Entries)
+            _ => self.close(FrameKind.Record)
+
+# A tagged variant in progress in a checking `TextWriter`
+# (r-std-json.derive.tagged.order): its own `JsonWriter`, then its text.
+trait TaggedTree:
+    fn writer(&mut self) -> &mut dyn Serializer[Error = JsonWriteError]
+    # Whether the variant has ended, so its value is whole.
+    fn ended(&self) -> bool
+    # Writes the whole value's text at nesting `depth`.
+    fn write_text(&mut self, out: &mut TextRoom, depth: usize, indent: usize) -> void
+    # The error of a walk that ended inside the variant.
+    fn unfinished(&mut self) -> JsonWriteError
+
+struct TaggedJson[L < TextLayout]:
+    writer: JsonWriter
+
+impl[L < TextLayout] TaggedTree for TaggedJson[L]:
+    fn writer(&mut self) -> &mut dyn Serializer[Error = JsonWriteError]:
+        &mut self.writer
+
+    fn ended(&self) -> bool:
+        self.writer.frames.is_empty()
+
+    fn write_text(&mut self, out: &mut TextRoom, depth: usize, indent: usize) -> void:
+        match self.writer.finish():
+            .Ok(value) => render::[L](&value, out, depth, indent)
+            # ruled out: the variant ended without an error, so `finish` holds.
+            .Err(_) => pass
+
+    fn unfinished(&mut self) -> JsonWriteError:
+        match self.writer.finish():
+            .Err(error) => error
+            # ruled out: an unended variant leaves a frame open.
+            .Ok(_) => JsonWriteError.InvalidCall("\$", "one root value")
 
 # Appends the Display text of `value` when it is `n / 10^k` for an
 # integer `n` below 10^15 and a magnitude from 10^-5 up to 10^15, and
@@ -3942,18 +4500,6 @@ impl Deserializer for JsonReader:
     # it (r-std-json.derive.from-json.default).
     fn is_absent(&mut self) -> bool:
         !self.present
-
-# The tree path of `encode` and `encode_pretty`, out of line: `@cold`
-# keeps the inliner from copying it into the encoder, and a `T` whose
-# `regular()` holds never calls it. These stay last so no existing item ID
-# changes.
-@cold
-fn encode_fallback[T < Serialize](value: T) -> Result[string, JsonWriteError]:
-    .Ok("${to_json(value)?}")
-
-@cold
-fn encode_pretty_fallback[T < Serialize](value: T, indent: usize) -> Result[string, JsonWriteError]:
-    .Ok(to_json(value)?.pretty(indent))
 
 # ---------------------------------------------------------------------------
 # The one-pass decode (r-std-json.decode.direct.v2). `StreamReader` reads the

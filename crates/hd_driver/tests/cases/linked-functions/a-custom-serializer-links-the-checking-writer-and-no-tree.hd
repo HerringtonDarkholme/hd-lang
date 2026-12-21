@@ -1,7 +1,9 @@
 # @dump: functions
 # @build: release
 # A hand-written serializer may make an irregular walk (two values for
-# one struct), so `json.encode` keeps its tree fallback (#921).
+# one struct), so `json.encode` writes through the checking writer, which
+# reports the error `to_json` would, with no `JsonWriter` tree, `Json`
+# renderer or trusted writer (#3334).
 use std.encoding.json.encode
 use std.encoding.{Serialize, Serializer}
 
