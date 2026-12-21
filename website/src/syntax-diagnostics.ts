@@ -27,11 +27,17 @@ export function syntaxDiagnosticCodes(
   // Parse wins over boundary/type ownership in the original classifier.
   for (const line of lines) {
     const fields = line.split("\t");
-    if (fields[phaseAt] !== "parse" || fields[expectationAt] !== "reject") continue;
+    if (fields[phaseAt] !== "parse" || fields[expectationAt] !== "reject") {
+      continue;
+    }
     const path = fields[pathAt]!;
     const marker = /# diagnostic: ([a-z0-9-]+)[ \t]*$/m.exec(readFixture(path));
-    if (!marker) throw new Error("Missing diagnostic marker in " + path);
-    if (known.has(marker[1]!)) parse.add(marker[1]!);
+    if (!marker) {
+      throw new Error("Missing diagnostic marker in " + path);
+    }
+    if (known.has(marker[1]!)) {
+      parse.add(marker[1]!);
+    }
   }
   return parse;
 }
