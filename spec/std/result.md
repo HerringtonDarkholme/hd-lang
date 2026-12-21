@@ -167,7 +167,7 @@ fn value_or_default(value: Result[i32, string]) -> i32:
 1. r[std-result.lazy.inherent] These inherent methods need no import and accept payloads, errors, and callbacks that are not copied.
 2. r[std-result.lazy.once] Each fallback is called exactly once for `.Err`, receiving its error, and never for `.Ok`.
 3. r[std-result.or-else.error-type] `or_else` may change the error type but keeps the success type.
-4. r[std-result.lazy.row] The methods propagate the callback's requirement row and do not suspend.
+4. r[std-result.lazy.row] `unwrap_or_else` and `or_else` propagate the fallback's requirement row without suspending.
 
 > **Why.** These names and variant behavior follow Rust's `Result` methods.
 > hd uses generic `FnMut` callbacks for mutable captures; each callback is invoked at most once.
@@ -250,7 +250,7 @@ fn width(text: Result[string, string]) -> usize:
 
 1. r[std-result.mapped.inherent] All eight are inherent methods that `std` declares on `Result[T, E]`, so they need no `use`. Each but `unwrap_or_default` and `into_iter` accepts payloads that are not copied.
 2. r[std-result.mapped.once] Each callback is called at most once, and only for the variant its row names.
-3. r[std-result.mapped.row] Each method propagates its callbacks' requirement row and does not suspend.
+3. r[std-result.mapped.row] None of these eight `Result` methods suspends. Each propagates the requirement row of its callbacks.
 4. r[std-result.into-iter.by-value] `into_iter` takes the result by value and yields the value itself, as Rust's `into_iter` and [Option's iterator](iter.md#r-std-iter.option.iterable-cursor) do.
 
 ## Unwrapping The Error

@@ -3,11 +3,10 @@
 Status: standard library specification draft.
 
 This chapter defines the part of `std.option` that `lib/std` writes in
-ordinary hd over the language tier. That is the inherent methods
-`and_then`, `unwrap_or`, `unwrap_or_else`, `or`, `or_else`, `filter`,
-`ok_or`, `is_some`, `is_none`, `unwrap`, and `expect`
-of `T?`, and the rest of Rust's `Option` methods that the sections below
-list.
+ordinary hd over the language tier. It covers the inherent methods of `T?`,
+including `and_then`, `unwrap_or`, `unwrap_or_else`, `or`, `or_else`, `filter`,
+`ok_or`, `is_some`, `is_none`, `unwrap` and `expect`.
+The following sections also list the other methods shared with Rust's `Option`.
 
 The language tier keeps what the compiler knows by name
 ([Optional Types](../lang/04-type-system.md#optional-types)):
@@ -95,9 +94,8 @@ fn greeting(name: string?) -> string:
 
 ## Borrowed Payloads
 
-`as_ref` and `as_mut` lend the payload of an optional without moving it
-out, and `std` gives an optional reference, `(&T)?`, a `copied` method that
-copies the value it refers to:
+`as_ref` and `as_mut` lend an optional's payload without moving it out.
+On an optional reference `(&T)?`, the `copied` method copies the referenced value.
 
 ```text complete std/option/borrowed-payloads/option-copied.hd
 fn count_of(found: (&usize)?) -> usize:
@@ -163,7 +161,7 @@ fn port(value: i32?) -> i32:
 5. r[std-option.lazy.row] The methods propagate the callback's requirement row and do not suspend.
 
 > **Why.** These names and variant behavior follow Rust's `Option` methods.
-> hd accepts generic `FnMut` callbacks, the callable trait hd provides for mutable captures; each callback is invoked at most once.
+> Generic `FnMut` callbacks allow mutable captures. Each callback runs at most once.
 > `unwrap_or` and `or` retain their eager-argument behavior.
 
 ## Unwrapping Without A Message
@@ -204,7 +202,7 @@ fn needs_port(port: i32?) -> bool:
 | r[std-option.unwrap-or-default] `unwrap_or_default` | `fn unwrap_or_default(self) -> T` on `T?` for `T < Default` | `value` for `.Some(value)`, and `T::default()` for `.None` |
 
 1. r[std-option.mapped.inherent] All seven are inherent methods that `std` declares on `T?`, so they need no `use`. Each but `unwrap_or_default` accepts a payload that is not copied.
-2. r[std-option.mapped.once] Each callback is called at most once: `predicate`, `transform`, and `observe` once for `.Some` and never for `.None`; `fallback` and `error` once for `.None` and never for `.Some`.
+2. r[std-option.mapped.once] Each callback runs at most once. Only `.Some` calls `predicate`, `transform` and `observe`, each once where applicable. Only `.None` calls `fallback` and `error`, each once where applicable.
 3. r[std-option.mapped.row] Each method propagates its callbacks' requirement row and does not suspend.
 
 > **Note.** The `fallback` of `map_or` is an ordinary argument, evaluated
@@ -228,7 +226,7 @@ fn area(width: i32?, height: i32?) -> i32?:
 | r[std-option.flatten] `flatten` | `fn flatten(self) -> T?` on `T??` | the inner optional for `.Some(inner)`, and `.None` for `.None` |
 | r[std-option.transpose] `transpose` | `fn transpose(self) -> Result[T?, E]` on `Result[T, E]?` | `.Ok(.Some(value))` for `.Some(.Ok(value))`, `.Err(error)` for `.Some(.Err(error))`, and `.Ok(.None)` for `.None` |
 
-1. r[std-option.combine.inherent] All six are inherent methods that `std` declares on the optional type in the table, so they need no `use`, and each accepts payloads that are not copied.
+1. r[std-option.combine.inherent] All six are inherent methods that `std` declares on the optional type in the table. They require no `use` and accept payloads that are not copied.
 2. r[std-option.combine.eager] `other` is an ordinary argument, evaluated before the call whichever variant the optional holds.
 3. r[std-option.flatten.one-layer] `flatten` removes one layer, so on a `T???` it returns a `T??`.
 
@@ -255,4 +253,4 @@ fn bumped(start: i32?) -> i32:
 1. r[std-option.in-place.write] A write through the returned reference changes the payload inside the optional.
 2. r[std-option.insert.drops] `insert` drops the payload it replaces. `get_or_insert` keeps a present payload and drops `value`.
 3. r[std-option.get-or-insert-with.once] `get_or_insert_with` calls `make` once for `.None`, and never for `.Some`. It propagates the callback's requirement row and does not suspend.
-4. r[std-option.in-place.inherent] Each method accepts a payload that is not copied: `take` and `replace` move the optional out and leave the new one in its place, and nothing is copied.
+4. r[std-option.in-place.inherent] Each method accepts a payload that is not copied. `take` and `replace` move the optional out and leave its replacement in place without copying anything.

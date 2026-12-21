@@ -33,13 +33,13 @@ fn shared() -> usize:
 9. r[std-sync.arc.not-copy] `Arc[T]` is not `Copy`. A copy would share the count without adding to it.
 10. r[std-sync.arc.send] `Arc[T]` is `Send` and `Sync` when `T` is both, by explicit implementations ([`module.marker.explicit.only`](../lang/10-modules.md#r-module.marker.explicit.only)). It is never `Wire`.
 
-> **Why.** This is Rust's `alloc::sync::Arc`. A clone adds with `Relaxed`
-> ordering, a drop subtracts with `Release`, and only the last drop fences
-> with `Acquire` before it drops the value. Every Wasm atomic is
-> sequentially consistent, so the orderings are one here. `get_mut`
-> tests uniqueness by locking the weak count. `Arc[T]` needs `T` to be
-> `Sync`, since every thread that holds it reads the same `T` at once, and
-> `Send`, since any of them may drop it last.
+> **Why.** Rust's `alloc::sync::Arc` increments with `Relaxed` on clone and decrements with `Release` on drop.
+> Only the last drop uses an `Acquire` fence before dropping the value.
+> Wasm atomics all use sequential consistency, so these orderings coincide here.
+> `get_mut` tests uniqueness by locking the weak count.
+>
+> `Arc[T]` requires `Sync` because holders may read the same `T` concurrently.
+> It requires `Send` because any holder may drop it last.
 
 ## Weak
 
@@ -85,12 +85,12 @@ fn count(rounds: u32) -> u64:
 
 1. r[std-sync.atomic.values] `Atomic[T]` takes a `T` that implements `AtomicValue`: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Its integer subtrait `AtomicInt` holds the five integer types. Both traits are sealed ([`trait.sealed.atomic-value`](../lang/09-traits.md#r-trait.sealed.atomic-value)).
 2. r[std-sync.atomic.new] `Atomic::new(value)` returns an `Atomic[T]` that holds `value`.
-3. r[std-sync.atomic.step] Each method below that reads or writes the value is one step: no thread sees another's step in part, and every thread sees all steps on all atomics in one order.
+3. r[std-sync.atomic.step] Each method below that reads or writes the value takes one indivisible step. Every thread sees all steps on all atomics in the same order.
 4. r[std-sync.atomic.load] `a.load(order)` returns the value.
 5. r[std-sync.atomic.store] `a.store(value, order)` writes `value`.
 6. r[std-sync.atomic.swap] `a.swap(value, order)` writes `value` and returns the value before.
 7. r[std-sync.atomic.compare-exchange] `a.compare_exchange(current, new, success, failure)` writes `new` when the value equals `current` and returns `.Ok` of the value before. Otherwise it writes nothing and returns `.Err` of the value it found.
-8. r[std-sync.atomic.bits] `fetch_and`, `fetch_or` and `fetch_xor` write the bitwise and, or, or exclusive or of the value and their argument, logical for `bool`, and return the value before.
+8. r[std-sync.atomic.bits] `fetch_and`, `fetch_or` and `fetch_xor` combine the stored value and argument by bitwise AND, OR and XOR respectively. For `bool` these operations are logical. Each stores the result and returns the previous value.
 9. r[std-sync.atomic.add] On an `Atomic[T]` with `T < AtomicInt`, `fetch_add` and `fetch_sub` write the sum or difference, wrapped as `wrapping_add` and `wrapping_sub` wrap it, and return the value before. They never panic.
 10. r[std-sync.atomic.max] `fetch_max` and `fetch_min` write the larger or the smaller of the value and their argument, and return the value before.
 11. r[std-sync.atomic.into-inner] `a.into_inner()` returns the value.
@@ -159,23 +159,23 @@ fn keep(seen: &Mutex[List[u32]], page: u32) -> usize:
 
 1. r[std-sync.mutex.holds] `Mutex[T]` takes a `T` that is `Send` and `Sync`: it holds no counted buffer ([`module.marker.sync.meaning`](../lang/10-modules.md#r-module.marker.sync.meaning)). So it holds integers, `bool`, `char`, and structs and enums of them, and a `List` or a `Map` of them. Another `T` is an error that names the field holding the counted buffer ([`module.marker.unsatisfied.part`](../lang/10-modules.md#r-module.marker.unsatisfied.part)). Error: `unsatisfied-trait-bound`.
 2. r[std-sync.mutex.new] `Mutex::new(value)` returns an unlocked `Mutex[T]` that owns `value`.
-3. r[std-sync.mutex.lock] `m.lock(body)` waits until no thread holds the lock, then holds it, calls `body` with a `&mut T` to the value, ends the lock, and returns what `body` returned. A waiting thread is blocked: it does not suspend.
+3. r[std-sync.mutex.lock] `m.lock(body)` waits for the lock and acquires it exclusively. It calls `body` with a `&mut T` to the value, releases the lock and returns the result. Waiting blocks the thread without suspending.
 4. r[std-sync.mutex.lock.order] Every write `body` makes happens before what a later holder's `body` reads.
 5. r[std-sync.mutex.reentry] A thread that holds the lock and locks it again never returns from that `lock`. In a program that may start no thread ([`module.rt.thread.reachable`](../lang/10-modules.md#r-module.rt.thread.reachable)), it panics instead. Panic: `borrow-conflict`.
-6. r[std-sync.mutex.try-lock] `m.try_lock(body)` calls `body` as `lock` does and returns `.Some` of its result when no thread holds the lock, and returns `.None` at once without calling `body` otherwise.
+6. r[std-sync.mutex.try-lock] If the lock is free, `m.try_lock(body)` calls `body` as `lock` does and returns `.Some` of the result. Otherwise it returns `.None` immediately without calling `body`.
 7. r[std-sync.mutex.get-mut] `m.get_mut()` returns a `&mut T` to the value without locking: a `&mut Mutex[T]` rules out every other holder.
 8. r[std-sync.mutex.into-inner] `m.into_inner()` returns the value.
 9. r[std-sync.mutex.not-copy] `Mutex[T]` is not `Copy`.
 10. r[std-sync.mutex.stop] A thread that stops while `body` runs, by a panic or any other stop, stops the whole program, by [`module.rt.thread.stop.held`](../lang/10-modules.md#r-module.rt.thread.stop.held). No later `lock` waits forever or sees the value `body` left half written.
 11. r[std-sync.mutex.send] `Mutex[T]` is `Send` and `Sync`, by explicit implementations, and never `Wire`. So threads may lend one, and a crossing closure may reach a top-level one.
 
-> **Why.** Rust's `Mutex` hands out a guard and a `Result` that a
-> panicking holder poisons. The hd lock is a closure, as Swift's
-> `Mutex.withLock` is, so no `&mut T` outlives the lock and no lock is
-> held across a `!`. The value holds no counted buffer because counts
-> are never atomic ([`module.marker.send.counts`](../lang/10-modules.md#r-module.marker.send.counts)):
-> a copy of a counted value out of the lock would change a count that
-> another thread changes at once.
+> **Why.** Rust's `Mutex` returns a guard and a `Result` that a panicking holder poisons.
+> hd uses a closure like Swift's `Mutex.withLock`.
+> No `&mut T` outlives the lock, and no lock spans a `!`.
+>
+> The value holds no counted buffer because counts are never atomic
+> ([`module.marker.send.counts`](../lang/10-modules.md#r-module.marker.send.counts)).
+> Copying out a counted value could change its count concurrently with another thread.
 >
 > The lock word is Drepper's three states, as Rust's `futex` mutex on
 > Linux and `wasm32`. An uncontended lock uses one compare-exchange to lock
@@ -205,10 +205,10 @@ fn send!(frame: u32) -> u32 $ Clock:
 ```
 
 1. r[std-sync.async-mutex.new] `AsyncMutex::new(value)` returns an unlocked `AsyncMutex[T]` that owns `value`. `T` may be any type.
-2. r[std-sync.async-mutex.lock] `m.lock!(body)` suspends until the lock is its task's, then holds it, calls `body` with a `&mut T` to the value, ends the lock, and returns what `body` returned. `body` is a `fn!(&mut T) -> R $ S`: it may suspend, and the call requires `S`. While a task waits, the other tasks of its thread run.
-3. r[std-sync.async-mutex.lock.order] Every write `body` makes happens before what a later holder's `body` reads.
+2. r[std-sync.async-mutex.lock] `m.lock!(body)` suspends until its task acquires the lock. As in [`std-sync.mutex.lock`](#r-std-sync.mutex.lock), the callback receives a `&mut T` to the value. The task releases the lock before returning the callback result. The callback has type `fn!(&mut T) -> R $ S`, may suspend and requires `S`. While a task waits, the other tasks of its thread run.
+3. r[std-sync.async-mutex.lock.order] Writes by the `lock!` callback happen before reads by a later holder's callback, as in [`std-sync.mutex.lock.order`](#r-std-sync.mutex.lock.order).
 4. r[std-sync.async-mutex.fifo] Waiting tasks take the lock in the order they began to wait. A `lock!` that starts while a task waits waits behind it, even when the lock is between two holders.
-5. r[std-sync.async-mutex.cancel-wait] Cancelling or abandoning a task that waits in `lock!` takes it out of the line: its `body` never runs, and the other waiters keep their order. When the lock was already handed to it, the lock goes to the next waiter.
+5. r[std-sync.async-mutex.cancel-wait] Cancelling or abandoning a task waiting in `lock!` removes it from the queue without running its `body`. The remaining waiters keep their order. If the task already received the lock, it passes to the next waiter.
 6. r[std-sync.async-mutex.cancel-body] Cancelling or abandoning a task while its `body` runs unwinds `body` by [Cancellation](../lang/11-requirements-and-suspension.md#cancellation), then ends the lock, so the next waiter takes it. The value keeps every write `body` made before the suspension point where the cancel reached it.
 7. r[std-sync.async-mutex.dropped] A started `lock!` dropped without a cancel runs no cleanup, by [`req.discard.dropped`](../lang/11-requirements-and-suspension.md#r-req.discard.dropped), so it keeps the lock or its place in line.
 8. r[std-sync.async-mutex.reentry] A task that holds the lock and calls `lock!` on it again never returns from that `lock!`.
@@ -217,20 +217,15 @@ fn send!(frame: u32) -> u32 $ Clock:
 11. r[std-sync.async-mutex.stop] A thread that stops while one of its tasks holds the lock or waits for it stops the whole program, by [`module.rt.thread.stop.held`](../lang/10-modules.md#r-module.rt.thread.stop.held). So no waiter waits forever for a holder that is gone. A cancel is no stop: it ends the lock by rule 6.
 12. r[std-sync.async-mutex.send] `AsyncMutex[T]` is not `Copy`. It is `Send` and `Sync` when `T` is both, by explicit implementations, and never `Wire`. So threads share one only of a value with no counted buffer; the tasks of one thread share one of any value.
 
-> **Why.** This is `tokio::sync::Mutex` beside std's `Mutex`, with a
-> closure body as `Mutex.lock` has. Its waiters are a first-in,
-> first-out line, as tokio's and Kotlin's `Mutex` are: a holder that finds
-> one hands it the lock and never frees it, so no newcomer passes a
-> waiter. Cancelling a waiter is Kotlin's prompt cancellation and
-> tokio's dropped `Acquire`.
+> **Why.** This follows `tokio::sync::Mutex` with a closure body like `Mutex.lock`.
+> Waiters queue in arrival order, as in Tokio and Kotlin.
+> The holder hands the lock directly to the first waiter, preventing newcomers from passing it.
+> Cancellation follows Kotlin's prompt cancellation and Tokio's dropped `Acquire`.
 >
-> An uncontended `lock!` adds one
-> compare-exchange in and one out to the call of `body`, and no
-> allocation. A waiter costs one
-> 16-byte node and one wait on its word: `Atomics.waitAsync` on Node and
-> a waiter thread on wasmtime ([`module.rt.thread.running`](../lang/10-modules.md#r-module.rt.thread.running)),
-> or a wait cell in a program with no thread. Each hand-off wakes one
-> waiter.
+> An uncontended `lock!` adds one compare-exchange on entry and one on exit, without allocating.
+> Each waiter needs one 16-byte node and one wait on its word.
+> Node uses `Atomics.waitAsync` and Wasmtime uses a waiter thread ([`module.rt.thread.running`](../lang/10-modules.md#r-module.rt.thread.running)).
+> A program with no thread uses a wait cell. Each hand-off wakes one waiter.
 
 ## OnceLock
 
@@ -253,10 +248,10 @@ fn configure(value: u64) -> bool:
 2. r[std-sync.once.get] `cell.get()` returns `.Some` of a `&T` to the value once one was stored, and `.None` before. A stored value never changes.
 3. r[std-sync.once.set] `cell.set(value)` stores `value` and returns `.Ok(())` when the cell is empty. Otherwise it returns `.Err(value)`, after any `get_or_init` that another thread runs has stored its value.
 4. r[std-sync.once.get-or-init] `cell.get_or_init(init)` returns a `&T` to the value, and calls `init` first to make it when the cell is empty. When several threads call it on an empty cell, one calls `init`, and the others wait until it stored its value.
-5. r[std-sync.once.reentry] An `init` that calls `get_or_init` or `set` on its own cell never returns. In a program that may start no thread ([`module.rt.thread.reachable`](../lang/10-modules.md#r-module.rt.thread.reachable)), it panics instead. Panic: `borrow-conflict`.
+5. r[std-sync.once.reentry] An `init` that calls `get_or_init` or `set` on its own cell never returns. When the program cannot start a thread ([`module.rt.thread.reachable`](../lang/10-modules.md#r-module.rt.thread.reachable)), this recursive initialization panics instead. Panic: `borrow-conflict`.
 6. r[std-sync.once.stop] A thread that stops while its `init` runs, or while its `set` stores, stops the whole program, by [`module.rt.thread.stop.held`](../lang/10-modules.md#r-module.rt.thread.stop.held), so no waiter waits forever.
 7. r[std-sync.once.into-inner] `cell.into_inner()` returns `.Some` of the value, or `.None` when none was stored.
-8. r[std-sync.once.send] `OnceLock[T]` is not `Copy`. It is `Send` and `Sync` when `T` is both, by explicit implementations, and never `Wire`. So threads share a `OnceLock` only of a value with no counted buffer; on one thread, it holds any value.
+8. r[std-sync.once.send] `OnceLock[T]` is neither `Copy` nor `Wire`. Explicit implementations give the cell `Send` and `Sync` when `T` implements both. Threads can therefore share a cell only if its value contains no counted buffer. On one thread it holds any value.
 
 > **Why.** This is Rust's `std::sync::OnceLock`, with its contract that a
 > lost `set` gives the value back. Threads read a stored value at once,
@@ -312,18 +307,19 @@ fn raise(by: u32) -> void:
 2. r[std-sync.rwlock.read] `lock.read(body)` waits until no thread writes and no writer waits, then calls `body` with a `&T` to the value and returns what it returned. Readers hold the lock at the same time.
 3. r[std-sync.rwlock.write] `lock.write(body)` waits until no thread reads or writes, then calls `body` with a `&mut T` to the value and returns what it returned. Every write `body` makes happens before what a later reader or writer reads.
 4. r[std-sync.rwlock.writer-first] Once a writer waits, a thread that starts to read waits for it, so readers never keep a writer waiting forever.
-5. r[std-sync.rwlock.reentry] A thread that writes and reads or writes the same lock again, or reads and then writes it, never returns from that call. In a program that may start no thread ([`module.rt.thread.reachable`](../lang/10-modules.md#r-module.rt.thread.reachable)), it panics instead. Panic: `borrow-conflict`. A read inside a read of one thread returns.
+5. r[std-sync.rwlock.reentry] A thread holding a write lock never returns from another read or write on that lock. The same applies to writing while holding a read lock. These attempts panic instead if the program cannot start a thread ([`module.rt.thread.reachable`](../lang/10-modules.md#r-module.rt.thread.reachable)). Panic: `borrow-conflict`. A read inside another read on one thread returns.
 6. r[std-sync.rwlock.stop] A thread that stops while a `read` or `write` body of its runs stops the whole program, by [`module.rt.thread.stop.held`](../lang/10-modules.md#r-module.rt.thread.stop.held).
 7. r[std-sync.rwlock.get-mut] `lock.get_mut()` returns a `&mut T` to the value without locking, and `lock.into_inner()` returns the value.
-8. r[std-sync.rwlock.send] `RwLock[T]` is not `Copy`. It is `Send` and `Sync` when `T` is both, by explicit implementations, and never `Wire`. So threads share one only of a value with no counted buffer, since readers copy out of it at once; on one thread, it holds any value.
+8. r[std-sync.rwlock.send] `RwLock[T]` is never `Copy` or `Wire`. It explicitly implements `Send` and `Sync` when `T` implements both. Since readers can copy values out concurrently, sharing across threads requires a value without counted buffers. A single thread may store any value.
 
-> **Why.** Rust's `RwLock`, with a closure body as `Mutex.lock` has. A
-> waiting writer turns new readers away, as Rust's futex `RwLock` does.
-> An uncontended `read` is one load and one compare-exchange, and its
-> end one subtract; a `write` is one compare-exchange and one store. A
-> waiter sleeps on the state word, or, while the lock is free but a
-> writer waits to take it, on the count of waiting writers, so no wake
-> is lost and no waiter polls.
+> **Why.** This follows Rust's `RwLock` with a closure body like `Mutex.lock`.
+> A waiting writer turns away new readers, as in Rust's futex `RwLock`.
+> An uncontended `read` takes one load and one compare-exchange, then one subtraction on release.
+> A `write` takes one compare-exchange and one store.
+>
+> A waiter sleeps on the state word unless the lock is free and a writer is waiting.
+> In that case it sleeps on the waiting writer count.
+> This avoids lost wakes and polling.
 
 ## Condvar
 
@@ -357,9 +353,9 @@ fn consume() -> u32:
 > **Why.** Rust's `Condvar::wait` takes the mutex's guard and returns
 > it, and hd's `lock` has no guard. So the wait is the closure form of
 > Rust's `wait_while`, which also rechecks the condition after each wake.
-> The word is Rust's futex condition variable, a sequence number:
-> a notify adds one and wakes; a waiter reads it before unlocking and
-> waits only while it is unchanged.
+> As in Rust's futex condition variable, the word holds a sequence number.
+> A notification increments the number and wakes waiters.
+> A waiter reads the number before unlocking and waits only while it remains unchanged.
 
 ## Barrier
 

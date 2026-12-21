@@ -168,13 +168,12 @@ fn signature_ok(secret: string, body: string, sent_hex: string) -> bool:
 
 1. r[std-crypto.hmac-ref] `Sha256::hmac(key: List[u8]) -> &mut Sha256` returns a new object, a hasher that has seen no message bytes. Its `finish` returns HMAC-SHA256 of the message under `key`, as RFC 2104 defines it with SHA-256 as the hash.
 2. r[std-crypto.hmac.key] A key longer than 64 bytes is replaced by its SHA-256 digest first; a key of up to 64 bytes is used as given. The result is padded with zero bytes to 64 bytes. An empty key is allowed.
-3. r[std-crypto.hmac.finish] `update`, and `finish` leaving the hasher unchanged, behave as for a plain hasher ([`update`](#r-std-crypto.sha256.update-ref), [`finish`](#r-std-crypto.sha256.finish)): the split of the message across calls does not change the MAC.
+3. r[std-crypto.hmac.finish] [`update`](#r-std-crypto.sha256.update-ref) and [`finish`](#r-std-crypto.sha256.finish) behave as for a plain hasher. Splitting a message across calls leaves the MAC unchanged. `finish` leaves the hasher unchanged.
 4. r[std-crypto.hmac.result] The result is a `Digest` of 32 bytes. Checking a received MAC is `expected == sent`, constant time by [`==`](#r-std-crypto.digest.eq.constant-time).
 5. r[std-crypto.hmac.vectors] The MACs of RFC 4231 test cases 1 to 7 are the values that RFC lists for HMAC-SHA-256 (case 5 in full, not truncated).
 
-> **Cost.** A keyed hasher compresses three more 64-byte blocks than a
-> plain one: the inner key block, the outer key block, and the block that
-> holds the inner digest.
+> **Cost.** A keyed hasher compresses three extra 64-byte blocks compared with a plain hasher.
+> They hold the inner key, the outer key and the inner digest, respectively.
 
 > **Why.** Hashing `key || message` is not a MAC: an attacker who sees
 > the digest can extend it. HMAC's two nested hashes avoid that.

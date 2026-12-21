@@ -64,7 +64,7 @@ pub enum HostError:
 1. r[std-host.env-as.shared-error-signature] `std.host` declares `pub fn env_as[T < Parse[Error = E], E < Display](name: string) -> Result[T?, HostError] $ Env`. The call names the type, as in `env_as::[usize]("WORKERS")`.
 2. r[std-host.env-as.unset] When `env(name)` is `.None`, `env_as` returns `.Ok(.None)`.
 3. r[std-host.env-as.present] When `env(name)` is `.Some(text)` and `T::parse(text)` returns `.Ok(value)`, `env_as` returns `.Ok(.Some(value))`.
-4. r[std-host.env-as.invalid-host-error] When `T::parse(text)` returns `.Err(error)`, `env_as` returns `.Err(HostError.InvalidValue(name, reason))`. `reason` is the `Display` text of `error`.
+4. r[std-host.env-as.invalid-host-error] When `T::parse(text)` returns `.Err(error)`, `env_as` returns `.Err(HostError.InvalidValue(name, reason))`. The host error uses the `Display` text of `error` as `reason`.
 5. r[std-host.error.typed-env-decl] `std.host` declares `HostError` with the five variants above.
 6. r[std-host.env-as.plain] `env_as` is a plain call, like `env`.
 7. r[std-host.error.traits] `HostError` implements `Eq`, `Debug`, `Display`, and `Error`.
@@ -73,10 +73,9 @@ pub enum HostError:
 10. r[std-host.error.unsupported-display] `Unsupported(name)` displays `sys access to NAME is not supported`.
 11. r[std-host.error.other-display] `Other(message)` displays `message` unchanged.
 
-> **Why.** An unset variable is normal, so it is `.Ok(.None)`, as Go's
-> `os.LookupEnv` reports it apart from an empty value. A set variable that
-> does not parse is a mistake the program should show, so it is an error
-> that names the variable, as `strconv` errors name the text.
+> **Why.** An unset variable is normal, so it gives `.Ok(.None)`.
+> Go's `os.LookupEnv` also distinguishes an unset variable from an empty one.
+> A malformed value deserves a diagnostic naming the variable, just as `strconv` errors name the text.
 
 ### Typed Records
 
@@ -347,7 +346,15 @@ fn settings_root() -> Result[Path?, HostError] $ Env + Sys:
 
 ## Temporary Directory
 
-`temp_dir` returns where temporary files go, as Rust's `std::env::temp_dir` does.
+`temp_dir` returns where temporary files go, as Rust’s `std::env::temp_dir` does.
+
+```hd complete
+use std.host.{Env, temp_dir}
+use std.path.Path
+
+fn scratch_root() -> Path $ Env:
+    temp_dir()
+```
 
 | Runtime dialect | Variables read, in order | When none is set and nonempty |
 | --- | --- | --- |
@@ -364,6 +371,14 @@ fn settings_root() -> Result[Path?, HostError] $ Env + Sys:
 > An empty `TMPDIR` falls back to `/tmp`, where Rust would return an empty path that no file operation accepts.
 
 ## PATH Strings
+
+```hd complete
+use std.host.split_paths
+use std.path.Path
+
+fn empty_entry() -> List[Path]:
+    split_paths("").collect::[List[Path]]()  # One empty path
+```
 
 1. r[std-host.paths.split] `split_paths(text: string) -> SplitPaths` returns a lazy `Iterator[Path]`, using the runtime platform's PATH dialect without requiring `Env` or `Sys`.
 2. r[std-host.paths.cursor] `SplitPaths` implements `Iterable[Path]` with `IntoIter = SplitPaths`, returning its remaining cursor by value.
