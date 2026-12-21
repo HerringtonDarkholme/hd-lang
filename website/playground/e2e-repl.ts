@@ -269,7 +269,7 @@ export async function replSteps(options: ReplE2e): Promise<void> {
     await saved(site, 1);
     // Running an API example must leave the guide session untouched.
     await site.goto(`${origin}${siteBase}std/cmp/fn.min.html`);
-    await site.getByRole("link", { name: "Run in REPL" }).first().click();
+    await site.getByRole("button", { name: "Run in REPL" }).first().click();
     await panel.locator(".repl-echo", { hasText: "use std.cmp.min" }).waitFor();
     await panel.locator(".repl-status", { hasText: "REPL ready" }).waitFor();
     await site.goto(url);

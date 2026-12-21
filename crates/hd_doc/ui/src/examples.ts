@@ -1,8 +1,9 @@
 // HD_DOC.md I5. The doc-test row and browser imports must both be known.
-import { shareLink } from "../../../../website/playground/src/repl-state.ts";
 
 export interface Example {
   source: string;
+  /** Set only by the site build after a browser-target link check. */
+  linked?: true;
   repl?: { input: string | number; capabilities: string[] };
 }
 
@@ -46,18 +47,4 @@ export function exampleInput(example: Example): string {
 export function runnable(example: Example): boolean {
   const run = example.repl;
   return granted(run?.capabilities) && exampleInput(example).trim() !== "";
-}
-
-export async function exampleHash(example: Example): Promise<string | undefined> {
-  if (!example.repl || !runnable(example)) {
-    return;
-  }
-  const link = await shareLink({
-    files: {},
-    inputs: [[1, exampleInput(example)]],
-    next: 2,
-    journal: null,
-    transcript: [],
-  });
-  return link.long ? undefined : link.hash;
 }

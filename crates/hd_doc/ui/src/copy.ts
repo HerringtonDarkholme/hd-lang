@@ -1,4 +1,4 @@
-import { exampleInput, exampleHash, runnable, granted, type Example } from "./examples.ts";
+import { exampleInput, runnable, type Example } from "./examples.ts";
 
 // Copy exactly the code on screen, without UI labels: an example's omitted
 // lines only while Show all code shows them (owner, 2026-12-20).
@@ -85,107 +85,111 @@ export function initCopy(): void {
   }
 }
 
-// Use the complete text as identity. Equal snippets can hide different
-// imports, and two different blocks can have the same short hash.
-export function initRun(examples: Example[], signal: AbortSignal): void {
+interface Panel {
+  openExample(worker: string, input?: string): void;
+}
+
+let panel: Promise<Panel> | undefined;
+function loadPanel(script: URL): Promise<Panel> {
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = new URL("repl.css", script).href;
+  const styled = new Promise<void>((resolve, reject) => {
+    css.onload = () => resolve();
+    css.onerror = reject;
+  });
+  document.head.append(css);
+  return Promise.all([import(script.href), styled])
+    .then(([module]) => module)
+    .catch((error) => {
+      css.remove();
+      panel = undefined;
+      throw error;
+    });
+}
+
+function runButton(
+  script: URL,
+  worker: URL,
+  input: string,
+  signal: AbortSignal,
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "run-example";
+  button.setAttribute("aria-label", "Run in REPL");
+  button.title = "Run in REPL";
+  button.innerHTML =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l14 8-14 8Z"/></svg>';
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    button.title = "Loading REPL…";
+    try {
+      const dock = await (panel ??= loadPanel(script));
+      if (!signal.aborted) {
+        dock.openExample(worker.href, input);
+      }
+      button.title = "Run in REPL";
+    } catch {
+      button.title = "Retry loading REPL";
+    } finally {
+      button.removeAttribute("aria-busy");
+      button.setAttribute("aria-label", button.title);
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+
+function panelAssets(): { script: URL; worker: URL } | undefined {
   const site = document.querySelector<HTMLElement>(".site-nav [data-example-repl]")?.dataset;
-  if (!site?.exampleRepl || !site.exampleWorker || !Array.isArray(examples)) {
+  if (!site?.exampleRepl || !site.exampleWorker) {
     return;
   }
-  const target = new URL(site.exampleRepl, location.href);
-  const url = new URL(site.exampleWorker, location.href);
+  const script = new URL(site.exampleRepl, location.href);
+  const worker = new URL(site.exampleWorker, location.href);
   if (
-    target.origin !== location.origin ||
-    url.origin !== location.origin ||
-    !["http:", "https:"].includes(target.protocol)
+    script.origin !== location.origin ||
+    worker.origin !== location.origin ||
+    !["http:", "https:"].includes(script.protocol) ||
+    !script.pathname.endsWith("/assets/repl.js")
   ) {
     return;
   }
-  const bySource = new Map(examples.map((example) => [example.source, example]));
-  const blocks = new Map<Example, HTMLElement[]>();
-  const jobs = new Map<number, Example>();
-  let worker: Worker | undefined;
-  let next = 0;
-  let idle: number | undefined;
+  return { script, worker };
+}
 
-  function start(): Worker {
-    const compiler = new Worker(url, { type: "module" });
-    compiler.onmessage = ({ data }) => {
-      if (signal.aborted || data.kind !== "example") {
-        return;
-      }
-      const example = jobs.get(data.id);
-      jobs.delete(data.id);
-      if (jobs.size === 0) {
-        // Reuse a warm worker while scrolling, release its compiler when idle.
-        idle = window.setTimeout(() => {
-          compiler.terminate();
-          worker = undefined;
-        }, 15000);
-      }
-      if (!example || !granted(data.capabilities)) {
-        return;
-      }
-      void exampleHash(example)
-        .then((hash) => {
-          if (!hash || signal.aborted) {
-            return;
-          }
-          for (const pre of blocks.get(example) ?? []) {
-            const run = document.createElement("a");
-            run.className = "run-example";
-            run.href = target.href + hash;
-            run.textContent = "Run in REPL";
-            pre.after(run);
-          }
-        })
-        .catch(() => {
-          // A browser unable to encode a share link can still copy the code.
-        });
-    };
-    return compiler;
+export function initRun(examples: Example[], signal: AbortSignal): void {
+  const assets = panelAssets();
+  if (!assets || !Array.isArray(examples)) {
+    return;
   }
-
-  // Observe one group per distinct source. Compile it once, on first view.
-  const observer = new IntersectionObserver((entries) => {
-    if (signal.aborted) {
-      return;
+  const { script, worker } = assets;
+  if (location.hash.startsWith("#repl=") && !panel) {
+    void (panel = loadPanel(script))
+      .then((dock) => {
+        if (!signal.aborted) {
+          dock.openExample(worker.href);
+        }
+      })
+      .catch(() => {
+        /* Copy stays available offline. */
+      });
+  }
+  // Visible snippets may hide different imports. Match the complete source.
+  const inputs = new Map<string, string>();
+  for (const example of examples) {
+    if (example.linked === true && runnable(example)) {
+      inputs.set(example.source, exampleInput(example));
     }
-    for (const entry of entries) {
-      if (!entry.isIntersecting || !(entry.target instanceof HTMLElement)) {
-        continue;
-      }
-      const example = bySource.get(source(entry.target));
-      if (!example?.repl) {
-        continue;
-      }
-      for (const pre of blocks.get(example) ?? []) {
-        observer.unobserve(pre);
-      }
-      bySource.delete(example.source);
-      clearTimeout(idle);
-      worker ??= start();
-      jobs.set(++next, example);
-      worker.postMessage({ kind: "example", id: next, input: exampleInput(example) });
-    }
-  });
-  signal.addEventListener(
-    "abort",
-    () => {
-      observer.disconnect();
-      clearTimeout(idle);
-      worker?.terminate();
-    },
-    { once: true },
-  );
+  }
   for (const pre of document.querySelectorAll<HTMLElement>(".reading .example > pre")) {
-    const example = bySource.get(source(pre));
-    if (!example || !runnable(example)) {
-      continue;
+    const input = inputs.get(pre.querySelector("code")?.textContent ?? "");
+    if (input) {
+      pre
+        .querySelector(":scope > .tools > .copy")
+        ?.before(runButton(script, worker, input, signal));
     }
-    const group = blocks.get(example) ?? [];
-    group.push(pre);
-    blocks.set(example, group);
-    observer.observe(pre);
   }
 }

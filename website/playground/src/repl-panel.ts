@@ -526,6 +526,18 @@ export class ReplPanel {
     return this.queue;
   }
 
+  /** Keep a documentation example in one input, including its imports. */
+  runExample(input: string): void {
+    void this.enqueue(async () => {
+      if (this.client.started) {
+        await this.client.quit();
+      }
+      this.wipe();
+      this.remember(input);
+      await this.evaluate(input);
+    });
+  }
+
   /** Runs a code block's top-level items as inputs, one after another. */
   async trySnippet(code: string): Promise<void> {
     for (const text of splitInputs(code)) {

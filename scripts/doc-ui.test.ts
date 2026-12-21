@@ -10,8 +10,7 @@ import { gzipSync } from "node:zlib";
 import { BUDGET_GZIP_BYTES, BUNDLE, bundleText } from "../crates/hd_doc/ui/build.ts";
 import { type Candidate, matches, parseQuery } from "../crates/hd_doc/ui/src/query.ts";
 
-import { exampleInput, exampleHash, granted, runnable } from "../crates/hd_doc/ui/src/examples.ts";
-import { sessionFromHash } from "../website/playground/src/repl-state.ts";
+import { exampleInput, granted, runnable } from "../crates/hd_doc/ui/src/examples.ts";
 
 test("the committed doc bundle is built from its sources", async () => {
   const committed = await readFile(BUNDLE, "utf8");
@@ -134,24 +133,18 @@ test("doc layout takes colors, syntax and fonts from the site theme", async () =
   assert.doesNotMatch(layout, /#[\da-f]{3,8}\b|(?:rgb|hsl|light-dark)\(|@font-face|color-scheme:/i);
 });
 
-test("Run needs a known browser grant and preserves a complete input", async () => {
+test("Run needs a known browser grant and preserves a complete input", () => {
   const source = "use std.cmp.min\n\nassert_equal(min(3, 5), 3)";
   const input = "use std.testing.assert_equal\n" + source;
   const example = { source, repl: { input, capabilities: [] } };
-  const hash = await exampleHash(example);
-  assert.ok(hash);
-  const session = await sessionFromHash(hash);
-  assert.deepEqual(session?.inputs, [[1, input]]);
-  assert.deepEqual(session?.files, {});
+  assert.equal(exampleInput(example), input);
+  assert.ok(runnable(example));
   assert.equal(runnable({ source }), false);
   assert.ok(granted(["Console", "Clock", "Random", "Args"]));
   for (const keys of [undefined, null, "Console", ["FsWrite"], ["Console", "Future"], ["Http"]]) {
     assert.equal(granted(keys), false);
   }
-  assert.equal(
-    await exampleHash({ source, repl: { input, capabilities: ["FsWrite"] } }),
-    undefined,
-  );
+  assert.equal(runnable({ source, repl: { input, capabilities: ["FsWrite"] } }), false);
 });
 
 test("a compact example restores the header, indentation and blank lines", () => {
