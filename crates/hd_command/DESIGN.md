@@ -191,8 +191,9 @@ asks for it.
 
 ### 7.8 The REPL
 
-`hd` with no arguments on a terminal opens the REPL (`repl.rs`). It runs
-on wasmtime only.
+`hd` with no arguments on a terminal opens the REPL (`repl.rs`). The
+terminal REPL runs on wasmtime; a scripted session (`hd --repl FILE`)
+takes `--engine` and also runs on Node (`cli.repl.script.engine`).
 
 1. In package mode the session acts as code inside `src/lib.hd`
    ([`cli.repl.package.lib`](../../spec/cli/command-line.md#r-cli.repl.package.lib)):
@@ -385,8 +386,10 @@ replaces the pinned limit.
   Host calls are never repeated
   ([`cli.repl.host.once`](../../spec/cli/command-line.md#r-cli.repl.host.once));
   a rebuild serves them from the journal.
-- An input that fails to build, panics or is stopped adds nothing to the
-  session (`cli.repl.panic.binding`, `cli.repl.panic.declarations`).
+- An input that fails to build, panics or is stopped adds no binding and
+  no declaration to the session (`cli.repl.panic.binding`,
+  `cli.repl.panic.declarations`). A panicking input's changes to earlier
+  bindings and its host calls remain (`cli.repl.panic.mutations`).
 
 ### 20.6 The Playground
 
@@ -397,8 +400,9 @@ Continuing §7.9:
    and `link` entries, so a second run with no edit reads the linked
    module.
 2. Browser providers (`host/web.ts` over `host/core.ts`): `Console` to
-   the page, `Clock` and `Random` from the platform, same-origin `Http`
-   as a synchronous `XMLHttpRequest`, `TestRunner.temp_dir`, and test
-   snapshot files in memory for one run. Every other platform trait is
-   unbound, and a module that imports one is refused before it starts.
+   the page, `Clock`, `Random` and `Args` from the core, `Workers` on a
+   browser `Worker`, same-origin `Http` as a synchronous
+   `XMLHttpRequest`, `TestRunner.temp_dir`, and test snapshot files in
+   memory for one run. Every other platform trait is unbound, and a
+   module that imports one is refused before it starts.
 3. A panic shows the category and message.
