@@ -324,8 +324,22 @@ pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 
 /* Show all code (S7): only supplemental source hides behind it. */
 .example:not(:has(.allcode input:checked)) .omitted { display: none; }
-/* Show all code moves line by line, so the script gives each line a block. */
-.example code > .line { display: block; }
+/* Keep the literal newlines for selection, copying and compiler offsets.
+   Each line supplies its own height, including through Show all code. */
+.example pre > code { display: block; white-space: pre; line-height: 0; }
+.example pre .line {
+  display: inline-block;
+  vertical-align: top;
+  width: 100%;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  --indent: var(--i);
+  padding-inline-start: calc(var(--indent) + 4ch);
+  text-indent: calc(-1 * (var(--indent) + 4ch));
+}
+.example:not(:has(.allcode input:checked)) .line { --indent: var(--short); }
+.example pre .line:empty { height: 1lh; }
+.tok.op { white-space: nowrap; }
 .allcode { display: inline-flex; gap: 5px; align-items: center; color: var(--accent); font: 13px var(--font-body); cursor: pointer; margin: 0 14px 12px 0; }
 .allcode input { margin: 0; accent-color: var(--accent); }
 

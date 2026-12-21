@@ -1,0 +1,92 @@
+// Browser checks for generated examples and their actions.
+import assert from "node:assert/strict";
+import type { Page } from "playwright-core";
+
+export async function docExampleSteps(
+  step: (name: string, body: () => Promise<void>) => Promise<void>,
+  openPage: (path: string, options?: { width?: number }) => Promise<{ page: Page }>,
+): Promise<void> {
+  await step(
+    "wrapped example lines hang without splitting operators or changing copied source",
+    async () => {
+      for (const path of ["task/fn.retry", "archive/zip"]) {
+        const { page } = await openPage("std/" + path + ".html", { width: 390 });
+        await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+        await page.evaluate(() => document.fonts.ready);
+        const example = page.locator(".reading .example").first();
+        const code = example.locator("pre code");
+        const original = await page.evaluate(async (name) => {
+          const response = await fetch("../data/" + name + ".json");
+          return (await response.json()).examples[0].source as string;
+        }, path);
+        const check = async () =>
+          code.evaluate((block) => {
+            let arrows = 0;
+            let wraps = 0;
+            const range = document.createRange();
+            for (const op of block.querySelectorAll(".tok")) {
+              if (op.textContent !== "->" || !op.getClientRects().length) {
+                continue;
+              }
+              arrows++;
+              const text = op.firstChild!;
+              range.setStart(text, 0);
+              range.setEnd(text, 1);
+              const top = range.getBoundingClientRect().top;
+              range.setStart(text, 1);
+              range.setEnd(text, 2);
+              if (range.getBoundingClientRect().top !== top) {
+                throw new Error("split arrow");
+              }
+            }
+            for (const line of block.querySelectorAll(".line")) {
+              const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+              const rows = new Map<number, number>();
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                range.selectNodeContents(node);
+                for (const rect of range.getClientRects()) {
+                  if (rect.width > 0 && !rows.has(rect.top)) {
+                    rows.set(rect.top, rect.left);
+                  }
+                }
+              }
+              const [first, ...rest] = rows.values();
+              for (const start of rest) {
+                if (start <= first!) {
+                  throw new Error("missing hanging indent");
+                }
+                wraps++;
+              }
+            }
+            return { arrows, wraps };
+          });
+        const metrics = await check();
+        if (path.includes("retry")) {
+          assert.ok(metrics.arrows > 0);
+        }
+        assert.ok(metrics.wraps > 0, path);
+        const toggle = example.getByRole("checkbox");
+        if (await toggle.count()) {
+          await toggle.press("Space");
+          await example.locator(".allcode input:checked").waitFor({ state: "attached" });
+          await example.evaluate(async (node) => {
+            await Promise.allSettled(
+              node.getAnimations({ subtree: true }).map((animation) => animation.finished),
+            );
+          });
+          await check();
+        }
+        await example.locator("button.copy").press("Enter");
+        await example.locator('.copy[data-state="done"]').waitFor();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), original);
+        await page.context().close();
+      }
+      const { page } = await openPage("std/iter/trait.Iterator.html", { width: 1440 });
+      await page.locator("pre.decl summary").click();
+      const signature = page.locator("pre.decl code").filter({ hasText: "filter_map" }).first();
+      await signature.waitFor();
+      assert.ok(await signature.evaluate((node) => node.scrollWidth <= node.clientWidth));
+      await page.context().close();
+    },
+  );
+}

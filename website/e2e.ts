@@ -22,6 +22,7 @@ import { chromium, type Page } from "playwright-core";
 import { PAGES_BASE as DEFAULT_BASE } from "./build.ts";
 import { exampleChecker } from "./src/doc-examples.ts";
 import { siteNav } from "./src/layout.ts";
+import { docExampleSteps } from "./doc-examples-e2e.ts";
 import { docGolden } from "./doc-golden.ts";
 import { compilerCommand } from "./src/learn-check.ts";
 import { playgroundSteps } from "./playground/e2e.ts";
@@ -902,6 +903,7 @@ try {
     assert.match(await page.locator(".reading").innerText(), /field\.get\(value\)/);
     await page.context().close();
   });
+  await docExampleSteps(step, openPage);
   await step(
     "an item page has one heavy element, its title, and highlighted inline code",
     async () => {

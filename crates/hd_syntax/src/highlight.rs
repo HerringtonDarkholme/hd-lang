@@ -46,6 +46,16 @@ const PRIMITIVE_TYPES: &[&str] = &[
 /// The coloured spans of `line`, ordered and disjoint, as byte ranges.
 #[must_use]
 pub fn spans(line: &str) -> Vec<(usize, usize, Class)> {
+    spans_with_operators(line, |_, _| {})
+}
+
+/// Like `spans`, reporting multi-character punctuation in source order so
+/// renderers can keep it together without coloring it or lexing twice.
+#[must_use]
+pub fn spans_with_operators(
+    line: &str,
+    mut operator: impl FnMut(usize, usize),
+) -> Vec<(usize, usize, Class)> {
     let lexed = crate::lex(line.as_bytes());
     let tokens = &lexed.tokens;
     let mut found: Vec<(usize, usize, Class)> = Vec::new();
@@ -82,8 +92,13 @@ pub fn spans(line: &str) -> Vec<(usize, usize, Class)> {
                 None => continue,
             },
             kind if kind.is_keyword() => Class::Keyword,
-            // Operators, punctuation, layout and other error tokens are
-            // plain text: the website colors none of them.
+            kind if kind != T::Error
+                && text.len() > 1
+                && text.bytes().all(|b| b.is_ascii_punctuation()) =>
+            {
+                operator(lo, hi);
+                continue;
+            }
             _ => continue,
         };
         found.push((lo, hi, class));

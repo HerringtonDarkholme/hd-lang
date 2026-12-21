@@ -210,6 +210,10 @@ test("doc layout takes colors, syntax and fonts from the site theme", async () =
     "--header",
     "--toolbar",
     "--main-end",
+    // Full and dedented source widths come from the example renderer.
+    "--i",
+    "--short",
+    "--indent",
     "--motion-quick",
     "--motion",
     "--motion-move",
