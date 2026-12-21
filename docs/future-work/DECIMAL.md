@@ -7,7 +7,6 @@ Status: proposal, 2026-12-21; domain: standard library; not accepted. Addresses 
 Add `std.decimal.Decimal`, a 16-byte base-10 number with a 96-bit coefficient and scale 0 through 28, written in plain hd.
 Arithmetic is exact while the result fits, rounding is named, and JSON carries it as a string.
 It needs no syntax, rule or compiler intrinsic, and a program that does not import it pays nothing.
-Its one change to existing std is a defaulted `Deserializer.number_text`, so JSON numbers such as `12.5` read exactly.
 The checked package has [every signature](decimal/src/decimal.hd) and [money code using each one](decimal/src/examples.hd).
 
 ```text
@@ -20,15 +19,15 @@ fn due(unit_price: Decimal, quantity: i64, tax_rate: Decimal) -> Decimal:
 
 ## Open questions
 
-1. Fixed 128-bit storage rather than arbitrary precision? **Recommendation: yes**; `BigInt` and big decimals stay packages.
-2. JSON: write a string; read a string or any JSON number, exactly, from the number's text? **Recommendation: yes**. This adds one defaulted `Deserializer.number_text` method to std, as Go's `json.Number` and serde_json's `arbitrary_precision` do.
+1. Fixed 128-bit storage rather than arbitrary precision? **Recommendation: yes**; `BigInt` and big decimals stay packages. The ceiling is 28 digits in all: at 18 decimals, as for an ERC-20 token amount, the largest value is about 79.2 billion units.
+2. JSON: write a string, as RFC 7493 advises for high-precision numbers; read a string or a JSON integer; reject a JSON fraction such as `12.5` with an error that says to send a string? **Recommendation: yes**. `from_json` and `@flatten` hold numbers as `i64`, `u64` or `f64`, so a fraction read there is already rounded. Exact fractions need `Json` numbers to keep their source text (appendix C).
 3. Should `round(2)` always give two digits, padding as well as rounding? **Recommendation: yes**, since `${x:.2}` does not apply to a user type.
 4. Should overflow panic in release builds too, where integer operators wrap? **Recommendation: yes**, as `std.time.Duration` constructors and C# `decimal` do.
 5. Reuse the panic categories `integer-overflow` and `integer-division-by-zero`? **Recommendation: yes**, rather than add two.
 6. Ship without a literal such as `dec"0.0825"`? **Recommendation: yes**; `Decimal::new(825, 4)` is exact and cannot fail at run time.
-7. Accept a budget of 12 KiB of release Wasm for a program that uses it? **Recommendation: yes**.
+7. Accept a budget of 12 KiB of release Wasm for a program that uses it? **Recommendation: decide after phase 6** re-measures with Algorithm D and `allocate`; the prototype's largest program already uses 11,666 bytes.
 8. Keep C#'s fixed-point range (28 digits, scale 0 to 28) rather than IEEE 754 `decimal128` (34 digits, a floating exponent, NaN and infinities), which the TC39 Decimal draft builds on? **Recommendation: yes**. Both fit in 16 bytes. `decimal128` adds NaN, infinities and a floating exponent that money code does not need.
-9. Add `allocate(ratios, scale)`, which splits a value into parts that sum exactly and spreads the remainder one unit at a time, as Fowler's Money pattern, Dinero.js and moneyphp do? **Recommendation: yes**. The stress test's three-way split of `100.00` needs it, and every caller would otherwise write the remainder loop by hand.
+9. Add `allocate(ratios, scale)`, which splits a value into parts that sum exactly, as Fowler's Money pattern, Dinero.js and moneyphp do? **Recommendation: yes**, with the largest remainder method below, so the result does not depend on where a ratio sits.
 
 ## Problems it solves
 
@@ -48,9 +47,11 @@ fn due(unit_price: Decimal, quantity: i64, tax_rate: Decimal) -> Decimal:
 | `Decimal::new(c, scale)`, `Decimal::from(i64)`, `default()` | exact construction; `default()` is zero |
 | `parse`, `Display`, `debug` | exact text |
 | `+ - * / %`, unary `-` | panicking operators |
-| `checked_add`, `checked_sub`, `checked_mul`, `checked_div` | untrusted input |
-| `round(scale, mode)`, `divide(rhs, scale, mode)` | settlement |
-| `scale()`, `abs()` | validating and reconciling |
+| `checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `checked_rem` | untrusted input |
+| `round(scale, mode)`, `divide(rhs, scale, mode)`, and `checked_round`, `checked_divide` | settlement |
+| `allocate(ratios, scale)` | splitting without losing a unit |
+| `to_units(scale)` | integer minor units for payment APIs |
+| `scale()`, `abs()`, `normalize()` | validating, reconciling, display |
 | `Eq`, `Ord`, `Hash`, `Sum` | comparing, keys, totals |
 | `Serialize`, `Deserialize` | JSON and other formats |
 | `RoundingMode`, `ParseDecimalError` | policy and parse failure |
@@ -77,7 +78,8 @@ Each operation computes the exact result and rounds it **once**.
 
 When a result does not fit, operators drop low digits, nearest-even, until it does.
 So `max + 0.4` is `max`, and `1e-28 * 0.1` is zero.
-They panic only when the integer part does not fit.
+They panic when the integer part does not fit, including when rounding carries into it: `max + 0.5` rounds up past `max` and panics.
+`checked_*` return `.None` in exactly those cases, and drop low digits silently as the operators do; C# does the same, while Python records an `Inexact` flag.
 `divide` and `round` panic when the value does not fit at the asked scale, or `s` is above 28.
 
 So `1.00 / 1` is `1.00`, `1 / 2` is `0.5`, and `1 / 3` has 28 digits.
@@ -91,6 +93,15 @@ So `1.00 / 1` is `1.00`, `1 / 2` is `0.5`, and `1 / 3` has 28 digits.
 | `TowardNegativeInfinity` | the floor | `-2.67` |
 | `TowardPositiveInfinity` | the ceiling | `-2.66` |
 
+### Allocation
+
+`allocate(ratios, scale)` uses the largest remainder method.
+Each part starts as its share rounded toward zero at `scale`.
+The units left over, fewer than the number of nonzero ratios, go one each to the parts with the largest dropped remainder, the earlier part on a tie.
+A zero ratio gets zero, a negative value splits its magnitude and negates each part, and the parts always sum to the value.
+Two `require` contracts make the rest a bug, not a rounding choice: at least one ratio is positive, and the value has no digits past `scale`, so `100.005` at 2 panics and the caller rounds first.
+moneyphp and Dinero.js give leftover units to the first parts in order, so swapping two ratios can move a cent; this rule does not.
+
 ### Text and serde
 
 `parse` accepts an optional sign, digits, and an optional `.` followed by digits.
@@ -99,8 +110,9 @@ It never rounds: a 29th fraction digit or a too-large coefficient is `OutOfRange
 `Display` writes plain decimal text with the stored scale, never an exponent.
 
 `Serialize` writes that text as a string.
-`Deserialize` reads a string or any JSON number. It parses the number's source text, so `12.5` and `79228162514264337593.54` arrive exact.
-The text comes from a new defaulted method on `Deserializer`, `fn number_text(&mut self, expected: string) -> Result[string, Self::Error]`. The JSON reader returns the lexeme it already scanned; other formats inherit a default that formats their integer or float.
+`Deserialize` reads a string, with `parse`'s grammar, or a JSON integer.
+A JSON fraction or exponent, such as `12.5` or `1e3`, is an error asking for a string: on the `from_json` and `@flatten` paths it already went through `f64`.
+So no exponent is ever expanded, which also closes the slow-conversion attack that inputs like `1e20000000` make on `BigDecimal` readers (a reported denial of service in Apache Johnzon).
 The impl declares `regular()`; without it a derived record holding it links the slow JSON walk (appendix A).
 
 ### Errors
@@ -127,10 +139,10 @@ Measured with `hd` 0.0.12, `hd build --release --format wasm`, on a scratch prot
 | program that does not import it | 0 bytes: the module with and without the file is byte-identical |
 | invoice with `new`, `*`, `+`, `round`, display | +3,495 bytes (+1,452 gzip) |
 | the same with `parse` | +4,310 bytes (+1,650 gzip) |
-| adding `divide`, `/`, `%`, `>` | +7,356 bytes (+2,972 gzip) |
+| the same, adding `divide`, `/`, `%`, `>` (cumulative: 11,666 bytes in all) | +7,356 bytes (+2,972 gzip) |
 | JSON record, against the same record with `i64` | +4,544 bytes (+2,088 gzip) |
 | code removed | none |
-| code added | one std module, about 500 lines and docs; one defaulted `Deserializer.number_text` method, which the JSON reader overrides with the scanned lexeme |
+| code added | one std module, about 550 lines and docs; no change to existing std |
 | compile time | one more module, only when imported |
 | runtime | 16 bytes a value, no heap; each operation is bounded by 57 dropped digits |
 | parse and display | linear in the text; one string allocated by display |
@@ -149,8 +161,10 @@ The prototype ran the package's examples and the cases below.
 | Real code | What happened | Answer |
 | --- | --- | --- |
 | invoice: 3 × 19.95, discount, 8.25% tax | 59.85, tax 4.53, due 59.38 | works |
-| split 100 among three | shares 33.34, 33.33, 33.33 | works; about ten lines, no std `allocate` |
-| split 100.005 | shares cannot keep half a cent | the example rounds to cents first |
+| split 100 among three | shares 33.34, 33.33, 33.33 | `allocate`, after ten hand-written lines in the first draft |
+| split 100.005 at cents | shares cannot keep half a cent | `allocate` requires whole units; round first |
+| daily interest, 73.00 at 0.25% over 30 days | dividing the rate first gave `0.01`; the exact `0.015` rounds to `0.02` | multiply first, divide once with `divide` |
+| `1.50 * 2.00` for display | `3.0000` | `normalize()` gives `3` |
 | yen and dinar conversion | 3023 JPY, 6.139 KWD | the caller names each currency's digits |
 | print `5` as `5.00` | `:.2` does not check; a reducing `round` would print `5` | `round` pads (question 3) |
 | average cost `10 / 3` | 28 digits reach the screen | display after `round` or `divide` |
@@ -172,9 +186,9 @@ The prototype ran the package's examples and the cases below.
 | `""`, `-`, `.5`, `5.`, `+.5`, ` 5`, `1_000`, `1,5`, `1e3` | errors with a byte position |
 | `007`, `-0` | `7`, `0` |
 | 29 fraction digits, even all zeros | `OutOfRange` |
-| JSON `12.5`, `1e-3`, `0.1000` | exact `12.5`, `0.001`, `0.1000`; `1e400` is `OutOfRange` |
+| JSON `12.5`, `1e-3`, `1e20000000` | an error asking for a string; nothing is expanded |
 
-What broke: fixed-digit formatting, silent loss at the limits, and the `regular()` size cost (#3334). Reading JSON fractions needed the number's text, which question 2 adds.
+What broke: fixed-digit formatting, silent loss at the limits, the `regular()` size cost (#3334), exact JSON fractions (question 2), and a rate-first interest formula that was a cent off.
 
 ## Appendix B: Prior art
 
@@ -252,7 +266,8 @@ hd takes strings on the wire and explicit division scale, and rejects a global p
 | integer minor units | fine for one currency; no rates or mixed units |
 | `i128`-style coefficient | hd has no `i128`; 38 digits would need a larger value |
 | IEEE `decimal128` (TC39 Decimal, Swift-style floating exponent) | NaN, infinities and cohorts that `==` and `Hash` must define; money needs a fixed scale (question 8) |
-| read JSON fractions through `float` | binary64 rounds `0.1`; reading the text is exact |
+| read JSON fractions exactly | `Json` numbers would have to keep their source text, as serde_json's `arbitrary_precision` does; every JSON user pays for it, so it waits for an API that needs it |
+| leftover units to the first parts (moneyphp, Dinero.js) | swapping two ratios moves a cent |
 | `round` that only reduces, plus `rescale` | two methods for one need |
 | a literal suffix | a suffix takes `i64` or `f64`, and `f64` is inexact |
 | an error enum for arithmetic | hd integers panic or return an option |
@@ -277,5 +292,5 @@ The API is stdlib tier: `spec/std/decimal.md`, rules `std-decimal.*`, with fixtu
 | 2. compare, hash, add, subtract | mixed scales, overflow, one rounding |
 | 3. multiply, round, all modes | ties and signs, a table per mode |
 | 4. Algorithm D: `/`, `divide`, `%` | against a slow reference on generated inputs, counted steps |
-| 5. `Deserializer.number_text`, serde, `Sum`, docs | JSON fractions and exponents read exactly, round trip, `--release` overflow |
+| 5. serde, `Sum`, `allocate`, `to_units`, docs | JSON round trip, fractions rejected, allocation sums exactly for generated ratios, `--release` overflow |
 | 6. size check | the four programs above, under 12 KiB |

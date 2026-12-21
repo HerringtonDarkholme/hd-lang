@@ -1,5 +1,6 @@
 ## The proposed `std.decimal`: signatures only, so every body panics.
 
+use std.contract.require
 use std.convert.From
 use std.encoding.{Serialize, Serializer, Deserialize, Deserializer}
 use std.format.DebugWriter
@@ -61,7 +62,8 @@ impl Decimal:
     pub fn divide(self, rhs: Decimal, scale: u8, mode: RoundingMode = .NearestEven) -> Decimal:
         panic("todo")
 
-    ## `self + rhs`, or `.None` on overflow.
+    ## `self + rhs`, or `.None` on overflow. Like the operators, it drops low digits
+    ## past the 28th without reporting it: `max + 0.4` is `.Some(max)`.
     pub fn checked_add(self, rhs: Decimal) -> Decimal?:
         panic("todo")
 
@@ -75,6 +77,48 @@ impl Decimal:
 
     ## `self / rhs`, or `.None` on overflow and for a zero `rhs`.
     pub fn checked_div(self, rhs: Decimal) -> Decimal?:
+        panic("todo")
+
+    ## `self % rhs`, or `.None` for a zero `rhs`.
+    pub fn checked_rem(self, rhs: Decimal) -> Decimal?:
+        panic("todo")
+
+    ## [`Decimal.round`], or `.None` where it would panic: `scale` above 28, or no room to pad.
+    pub fn checked_round(self, scale: u8, mode: RoundingMode = .NearestEven) -> Decimal?:
+        panic("todo")
+
+    ## [`Decimal.divide`], or `.None` where it would panic, and for a zero `rhs`.
+    pub fn checked_divide(
+        self,
+        rhs: Decimal,
+        scale: u8,
+        mode: RoundingMode = .NearestEven,
+    ) -> Decimal?:
+        panic("todo")
+
+    ## The same value at the smallest scale that holds it: `3.0000` becomes `3`.
+    pub fn normalize(self) -> Decimal:
+        panic("todo")
+
+    ## The value as a whole count of `10^-scale` units, as payment APIs take cents:
+    ## `12.34.to_units(2)` is `.Some(1234)`. `.None` when the value has more than
+    ## `scale` digits after the point, or the count does not fit an `i64`.
+    pub fn to_units(self, scale: u8) -> i64?:
+        panic("todo")
+
+    ## Splits the value into one part per ratio, at `scale` digits, so the parts sum
+    ## exactly to the value.
+    ##
+    ## Each part starts as its share rounded toward zero. The units left over go one
+    ## each to the parts with the largest dropped remainder, the earlier part on a
+    ## tie (the largest remainder method), so the result does not depend on where a
+    ## ratio sits. A zero ratio gets zero. A negative value splits its magnitude, and
+    ## every part is negative.
+    pub fn allocate(self, ratios: &List[u32], scale: u8) -> List[Decimal]:
+        require("allocate needs a positive ratio"):
+            ratios.iter().any(fn(ratio): *ratio > 0)
+        require("allocate splits whole units at the asked scale"):
+            self.checked_round(scale) == .Some(self)
         panic("todo")
 
 impl Default for Decimal:

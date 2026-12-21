@@ -69,26 +69,21 @@ pub fn convert(amount: Decimal, rate: Decimal, currency: string) -> string:
 
 # Splitting a payment so that the shares add up to the total.
 
+## `100.00` three ways is `33.34`, `33.33`, `33.33`.
 pub fn split(total: Decimal, parts: i64) -> List[Decimal]:
-    count := Decimal::from(parts)
-    cents := total.round(2)
-    share := cents.divide(count, 2, .TowardZero)
-    let mut left = cents - share * count
-    cent := Decimal::new(1, 2)
-    let mut shares: List[Decimal] = []
+    let mut ratios: List[u32] = []
     for _ in 0..parts:
-        let next = share
-        if left.abs() >= cent:
-            step := if left < Decimal::default(): -cent else: cent
-            next += step
-            left -= step
-        shares.push(next)
-    shares
+        ratios.push(1)
+    total.round(2).allocate(&ratios, 2)
+
+## A 70/30 revenue share; the platform's part takes any odd cent first only on a tie.
+pub fn revenue_share(sale: Decimal) -> (Decimal, Decimal):
+    parts := sale.allocate(&[70, 30], 2)
+    (parts[0], parts[1])
 
 ## Simple daily interest at the full precision, rounded once at the end.
 pub fn interest(balance: Decimal, annual_rate: Decimal, days: i64) -> Decimal:
-    daily := annual_rate / Decimal::new(365, 0)
-    (balance * daily * Decimal::from(days)).round(2)
+    (balance * annual_rate * Decimal::from(days)).divide(Decimal::new(365, 0), 2)
 
 # A ledger: untrusted amounts, so no arithmetic here panics.
 
@@ -128,6 +123,27 @@ pub fn position(price: Decimal, units: Decimal, cost: Decimal) -> (Decimal, Deci
 ## An exchange takes only whole multiples of the tick size.
 pub fn on_tick(price: Decimal, tick: Decimal) -> bool:
     price % tick == Decimal::default()
+
+## How far an untrusted order price is from the tick below it.
+pub fn tick_offset(price: Decimal, tick: Decimal) -> Result[Decimal, LedgerError]:
+    price.checked_rem(tick).ok_or(LedgerError.Overflow)
+
+## Settles an untrusted amount to cents without a panic.
+pub fn settle_untrusted(amount: Decimal) -> Result[Decimal, LedgerError]:
+    amount.checked_round(2).ok_or(LedgerError.Overflow)
+
+## Cost per unit to four places, from untrusted totals.
+pub fn unit_cost(total: Decimal, units: Decimal) -> Result[Decimal, LedgerError]:
+    total.checked_divide(units, 4).ok_or(LedgerError.Overflow)
+
+# Payment APIs take integer minor units.
+
+pub fn charge_cents(amount: Decimal) -> Result[i64, LedgerError]:
+    amount.to_units(2).ok_or(LedgerError.TooPrecise(amount.scale()))
+
+## A rate as people write it: `1.50 * 2.00` is `3.0000`, shown as `3`.
+pub fn show_rate(rate: Decimal) -> string:
+    "${rate.normalize()}"
 
 pub fn gross_margin(revenue: Decimal, cost: Decimal) -> string:
     ratio := (revenue - cost) / revenue
