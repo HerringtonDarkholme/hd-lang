@@ -1,6 +1,7 @@
 //! TIR cleanup shared by prepared inline copies and final instances.
 //! Keep the pass order and the hashes of the facts each rewrite reads together.
 use crate::inline::OptEnv;
+use crate::steps::{Gates, Step, fact};
 use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult};
 use hd_tir::ir::{Body, Callee, Tag};
 use hd_tir::own::{CallMemory, OwnCx, Tri, full_copy::sink::Action};
@@ -28,21 +29,14 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
     fn stream_summary(&self, callee: &Callee) -> Option<(Action, u64)>;
     fn declared_write(&self, callee: &Callee) -> bool;
     fn has_intrinsic(&self, def: DefId) -> bool;
-    fn spill(&self) -> Option<crate::sroa::ColdSpill>;
-    fn ctor_payload(&self) -> Option<hd_base::Symbol>;
-    fn release(&self) -> bool;
+    fn ctor_payload(&self) -> hd_base::Symbol;
     fn lane_shape(&self, t: Ty) -> Option<hd_mono::lanes::Shape>;
     fn facts_factory(&self, def: DefId) -> bool;
     fn dead_access(&self, body: &Body, word: u32) -> bool;
     /// User Drop and a counted access are separate effects. Cache each packed
     /// place once: O(rows + distinct projection words), with existing cached
     /// field-type queries and no recursive type/provenance search.
-    fn discard_dead(
-        &self,
-        b: &mut Body,
-        quiet: &dyn Fn(&Body, usize) -> bool,
-        drops: &dyn Fn(Ty) -> bool,
-    ) {
+    fn discard_dead(&self, b: &mut Body) {
         let places = std::cell::RefCell::new(hd_base::HashMap::default());
         let access = |body: &Body, i: usize| {
             if !matches!(body.tags[i], hd_tir::Tag::Read | hd_tir::Tag::Ref) {
@@ -54,7 +48,36 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                 .entry(word)
                 .or_insert_with(|| self.dead_access(body, word))
         };
-        crate::dead::run(b, quiet, drops, &access);
+        crate::dead::run(
+            b,
+            &|b, i| self.quiet_call(b, i),
+            &|t| self.drops(t),
+            &access,
+        );
+    }
+
+    /// Whether a dead value of type `t` drops something: a local
+    /// reference drops nothing, whatever it refers to.
+    fn drops(&self, t: Ty) -> bool {
+        !matches!(
+            OptEnv::pool(self).get(t),
+            TyData::Ref { counted: false, .. }
+        ) && self.holds_drop(t) != Tri::No
+    }
+
+    /// Whether the call at `i` writes nothing, so its unread result goes.
+    /// A facts factory builds a record of type facts and runs no user
+    /// code. A handle factory's record evaluates its fields' annotations,
+    /// which may write (`@stamp()`); only `drop_unread_records` drops one,
+    /// once `inert_handle` proves it runs nothing and keys the body on
+    /// that proof.
+    fn quiet_call(&self, b: &Body, i: usize) -> bool {
+        b.tags[i] == hd_tir::Tag::Call
+            && matches!(
+                b.callee(i),
+                Some(hd_tir::ir::Callee::Item { def, .. })
+                    if self.facts_factory(def)
+            )
     }
 
     /// Remove guards only for proven non-transferring exits. One caller
@@ -188,6 +211,7 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
         body: &mut Body,
         cleanup: Cleanup,
         hash: Hash128,
+        gates: &Gates,
     ) -> StageResult<Hash128> {
         let (inlined, decided, instance, clone_read) = match cleanup {
             Cleanup::Instance {
@@ -197,18 +221,31 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
             } => (inlined, decided, true, clone_read),
             Cleanup::Copy { inlined } => (inlined, false, false, false),
         };
+        let folding = gates.runs(Step::Fold);
+        let at = |pairs: &[(bool, u16)]| {
+            fact::of(pairs)
+                | fact::of(&[
+                    (instance, fact::INSTANCE),
+                    (inlined, fact::INLINED),
+                    (decided, fact::DECIDED),
+                    (clone_read, fact::CLONE_READ),
+                    (folding, fact::FOLDING),
+                    (inlined && folding, fact::FOLDED_INLINE),
+                ])
+        };
         let hash = self.prune_result_guards(body, hash)?;
-        let pool = OptEnv::pool(self);
-        let copies = |t| OwnCx::copies(self, t) == Tri::Yes;
-        if inlined
-            && instance
-            && let Some(spill) = self.spill()
-        {
-            crate::sroa::run(body, pool, &copies, spill, &|def| self.has_intrinsic(def))
-                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        if gates.runs_on(Step::Sroa, at(&[])) {
+            let copies = |t| OwnCx::copies(self, t) == Tri::Yes;
+            let spill = gates.knobs(Step::Sroa).cold_spill;
+            crate::sroa::run(body, OptEnv::pool(self), &copies, spill, &|def| {
+                self.has_intrinsic(def)
+            })
+            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // A match on an inlined body's constructors jumps to its arms.
-        if inlined && let Some(payload) = self.ctor_payload() {
+        if gates.runs_on(Step::KnownCtor, at(&[])) {
+            let copies = |t| OwnCx::copies(self, t) == Tri::Yes;
+            let payload = self.ctor_payload();
             crate::known_ctor::map_returns(body, &copies, &|t| {
                 !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No
             });
@@ -221,12 +258,16 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
         let mut hash = hash;
         let mut known = false;
         let mut expanded = false;
-        let folded = if self.const_fold() {
+        let folded = if folding {
             // Only the final instance grows. Priced callee copies cannot
             // expand again in each parent.
-            expanded = instance
+            expanded = gates.runs_on(Step::Unroll, at(&[]))
                 && crate::unroll::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-            // Resolve dominating tag and bounds tests before folding.
+            // A tag test a dominating test on the same place decides goes
+            // to its known arm (#2993), before the folder settles what that
+            // decides and sweeps what it leaves unreached.
+            // So does a comparison, or a bounds check, a dominating
+            // comparison of the same operands decides (#3015).
             let access = |c: &Callee| {
                 let Callee::Item { def, .. } = *c else {
                     return None;
@@ -238,11 +279,11 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                     _ => None,
                 }
             };
-            known =
-                instance && crate::known_variant::run(body, &|c| self.declared_write(c), &access);
+            known = gates.runs_on(Step::KnownVariant, at(&[]))
+                && crate::known_variant::run(body, &|c| self.declared_write(c), &access);
             known |= expanded;
             hd_mono::defaults::fold(body, &shapes, known)
-        } else if decided {
+        } else if gates.runs_on(Step::Specialize, at(&[])) {
             hd_mono::defaults::specialize(body, &[])
         } else {
             None
@@ -254,35 +295,26 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
         // What the decided tests read, and the loans and locals that
         // carried it, go (`crate::dead`).
         // So does the loan a builtin `clone`'s receiver took.
-        if known || clone_read || (inlined && self.const_fold()) {
-            // A local reference drops nothing, whatever it refers to.
-            let drops = |t: Ty| {
-                !matches!(pool.get(t), TyData::Ref { counted: false, .. })
-                    && self.holds_drop(t) != Tri::No
-            };
-            // Only facts factories are pure. Handle annotations can write.
-            let quiet = |b: &Body, i: usize| {
-                b.tags[i] == hd_tir::Tag::Call
-                    && matches!(
-                        b.callee(i),
-                        Some(hd_tir::ir::Callee::Item { def, .. })
-                            if self.facts_factory(def)
-                    )
-            };
-            self.discard_dead(body, &quiet, &drops);
-            if expanded {
+        let facts = at(&[
+            (known, fact::KNOWN),
+            (expanded, fact::EXPANDED),
+            (changed, fact::CHANGED),
+        ]);
+        if gates.runs_on(Step::DiscardDead, facts) {
+            self.discard_dead(body);
+            if gates.runs_on(Step::FoldInitializers, facts) {
                 let next = crate::inline::fold_initializers(self, body, hash);
                 if next != hash {
                     hash = next;
                     if let Some(folded) = hd_mono::defaults::fold(body, &shapes, true) {
                         *body = folded;
                     }
-                    self.discard_dead(body, &quiet, &drops);
+                    self.discard_dead(body);
                 }
             }
             // Sinking arithmetic past a reservation must never delay an
             // overflow panic. Optimization and overflow mode are independent.
-            if inlined && instance && self.const_fold() && self.release() {
+            if gates.runs_on(Step::ForwardCopies, facts) {
                 use hd_tir::own::full_copy::{self, Memory};
                 let memory = |callee: &Callee| {
                     let Callee::Item { def, .. } = *callee else {
@@ -304,7 +336,7 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                 if full_copy::forward(body, &memory, &|b, word| self.room_pointer(b, word))
                     .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
                 {
-                    self.discard_dead(body, &quiet, &drops);
+                    self.discard_dead(body);
                 }
                 // Only ordinary writes to fresh storage and its
                 // deallocator can go. Atomics and copies may observe
@@ -320,32 +352,38 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                         op
                     }
                 };
-                if crate::dead::allocations(body, &plain, &drops) {
-                    self.discard_dead(body, &quiet, &drops);
+                if crate::dead::allocations(body, &plain, &|t| self.drops(t)) {
+                    self.discard_dead(body);
                 }
             }
         }
         // Copies, folds and sweeps leave capture facts behind the closures
         // and references they removed: recompute them from what is left
         // (`hd_tir::inline::settle_captures`), once, for every later pass.
-        if inlined || known || changed || clone_read {
+        if gates.runs_on(Step::SettleCaptures, facts) {
             hd_tir::inline::settle_captures(body);
         }
         // Those folds can decide what read a copied walk's handle record.
-        let hash = if inlined || (instance && body.tags.contains(&Tag::NewVariant)) {
+        let variants = instance && body.tags.contains(&Tag::NewVariant);
+        let hash = if gates.runs_on(
+            Step::DropUnreadRecords,
+            facts | fact::of(&[(variants, fact::VARIANTS)]),
+        ) {
             crate::structure_specialize::drop_unread_records(self, body, hash)
         } else {
             hash
         };
         // Inlining can leave constant assignments behind the calls it
         // erased. Fold them before judging this copy at its caller.
-        if instance || self.const_fold() {
+        if gates.runs_on(Step::TagMap, facts) {
             crate::tag_map::run(body, &|ty| self.logical_variants(ty))
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // Price the same void continuation graph that will be spliced.
         // This keeps lexical scopes and explicit cleanup operations intact.
-        crate::control::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        if gates.runs_on(Step::Control, facts) {
+            crate::control::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        }
         Ok(hash)
     }
 }

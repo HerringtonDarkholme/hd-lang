@@ -556,6 +556,7 @@ impl Program {
             target: hd_driver::EngineTarget::default(),
             features: None,
             level: hd_driver::OptLevel::Dev,
+            pipeline: None,
             doc_scopes: false,
             check_roots: None,
             query: None,

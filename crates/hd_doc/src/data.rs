@@ -863,8 +863,17 @@ fn page_files(
                 }
                 let mut entry = json!({"source":source});
                 if let Some((input, capabilities)) = facts.and_then(|f| f.repl.as_ref()) {
-                    entry["repl"] =
-                        json!({"input":compact_input(&source, input), "capabilities":capabilities});
+                    let mut repl = json!({"capabilities":capabilities});
+                    let text = input.strip_suffix('\n').unwrap_or(input);
+                    if let Some(prefix) = example_prefix(text, &source) {
+                        if !prefix.is_empty() {
+                            repl["prefix"] = json!(prefix);
+                        }
+                    } else {
+                        // Keep the literal program when declarations moved.
+                        repl["input"] = json!(text);
+                    }
+                    entry["repl"] = repl;
                 }
                 inputs.push(entry);
             }
@@ -894,37 +903,22 @@ fn page_files(
         .collect()
 }
 
-/// Store a line split instead of repeating the source when the input
-/// preserves line order. Hoisted declarations and synthetic bodies keep
-/// the exact compiler input. See `exampleInput` in ui/src/examples.ts.
-/// cost: compare each line once.
-fn compact_input(source: &str, input: &str) -> Value {
-    let Some(program) = input.strip_prefix("use std.testing.{assert, assert_equal}\n") else {
-        return json!(input);
-    };
-    let mut original = source.split('\n');
-    let mut split = None;
-    for (index, line) in program.lines().enumerate() {
-        if split.is_none() && line == "if true:" {
-            split = Some(index);
-            continue;
-        }
-        let Some(raw) = original.next() else {
-            return json!(input);
-        };
-        let same = if split.is_some() && !raw.trim().is_empty() {
-            line.strip_prefix("    ") == Some(raw)
-        } else {
-            line == raw
-        };
-        if !same {
-            return json!(input);
-        }
+/// Hoisting declarations can move the blank lines between them into
+/// the test body. Keep the author's spacing whenever the nonblank lines
+/// still have their original order and indentation.
+/// cost: one comparison over the lines after the optional import.
+fn example_prefix<'a>(input: &'a str, source: &str) -> Option<&'a str> {
+    let (prefix, body) = input.split_at_checked(input.len().checked_sub(source.len())?)?;
+    if !prefix.is_empty() && !prefix.ends_with('\n') {
+        return None;
     }
-    match split {
-        Some(at) if original.next().is_none() => json!(at),
-        _ => json!(input),
-    }
+    let nonblank = |line: &&str| !line.trim().is_empty();
+    (body == source
+        || body
+            .lines()
+            .filter(nonblank)
+            .eq(source.lines().filter(nonblank)))
+    .then_some(prefix)
 }
 
 /// A line of an example with its index in the example.

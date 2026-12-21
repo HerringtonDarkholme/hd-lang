@@ -1,0 +1,42 @@
+# A program that reaches every gated body step: closures the inliner
+# copies, constructors matched where they are built, bounds checks, a
+# constant loop, a conditional update and a call in tail position.
+enum Shape:
+    Circle(radius: i64)
+    Square(side: i64)
+
+struct Point:
+    x: i64
+    y: i64
+
+fn area(s: Shape) -> i64:
+    match s:
+        .Circle(radius) => 3 * radius * radius
+        .Square(side) => side * side
+
+fn shape(i: i64) -> Shape:
+    if i % 2 == 0:
+        .Circle(i)
+    else:
+        .Square(i)
+
+fn norm(p: &Point) -> i64:
+    p.x * p.x + p.y * p.y
+
+fn count(n: i64, acc: i64) -> i64:
+    if n == 0:
+        return acc
+    count(n - 1, acc + n)
+
+pub fn main() -> void $ Console:
+    xs := [for i in 0..20 => Point { x: i64(i), y: i64(i) * 2 }]
+    let total: i64 = 0
+    for i in 0..4:
+        total += norm(&xs[i])
+    let best: i64 = 0
+    for p in xs.iter():
+        n := norm(p)
+        if n > best:
+            best = n
+    s := xs.iter().filter(fn(p): p.x % 3 == 0).map(fn(p): area(shape(p.y))).sum::[i64]()
+    println("$total $best $s ${count(10, 0)}")

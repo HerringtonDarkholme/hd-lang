@@ -132,6 +132,8 @@ pub mod branch_shapes;
 pub(crate) mod buried;
 pub(crate) mod byte_search;
 mod chains;
+mod structure;
+pub(crate) use structure::Structure;
 pub(crate) mod fill;
 mod frame;
 pub(crate) mod minmax;
@@ -1038,60 +1040,34 @@ impl ZeroEdges {
 /// Its compact IR has no exception, reference-branch or tail-call opcodes.
 #[must_use]
 pub fn zero_edges(body: &[Ins], label_lists: &[Vec<u32>]) -> Option<Vec<ZeroEdges>> {
-    let mut ends = vec![body.len(); body.len()];
-    let mut other = vec![None; body.len()];
-    let mut labels = Vec::new();
-    for (at, ins) in body.iter().enumerate() {
-        match ins {
-            Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => labels.push(at),
-            Ins::Op(I::Else) => other[*labels.last()?] = Some(at),
-            Ins::Op(I::End) => {
-                if let Some(open) = labels.pop() {
-                    ends[open] = at;
-                }
-            }
-            _ => {}
-        }
-    }
-    if !labels.is_empty() {
+    indexed_edges(body, &Structure::scan(body, Some(label_lists), &mut || {}))
+}
+
+fn indexed_edges(body: &[Ins], s: &Structure) -> Option<Vec<ZeroEdges>> {
+    if !s.valid {
         return None;
     }
+    let target = |name: u32| {
+        let open = name as usize;
+        if name == chains::FUNC {
+            body.len()
+        } else if matches!(body[open], Ins::Op(I::Loop(_))) {
+            open + 1
+        } else {
+            s.end[open] + 1
+        }
+    };
     let mut edges = Vec::with_capacity(body.len());
     for (at, ins) in body.iter().enumerate() {
-        let target = |depth: u32, labels: &[usize]| {
-            let Some(pos) = labels.len().checked_sub(depth as usize + 1) else {
-                return body.len(); // The implicit function label.
-            };
-            let open = labels[pos];
-            if matches!(body[open], Ins::Op(I::Loop(_))) {
-                open + 1
-            } else {
-                ends[open] + 1
-            }
-        };
         let edge = match ins {
-            Ins::Op(I::Block(_) | I::Loop(_)) => {
-                labels.push(at);
-                ZeroEdges::Next
+            Ins::Op(I::If(_)) => ZeroEdges::Either(at + 1, s.close(at) + 1),
+            Ins::Op(I::Else) => ZeroEdges::Jump(s.end[at] + 1),
+            Ins::Op(I::Br(_)) => ZeroEdges::Jump(target(s.of[at])),
+            Ins::Op(I::BrIf(_)) => ZeroEdges::Either(at + 1, target(s.of[at])),
+            Ins::Op(I::BrTable(..)) => {
+                let (list, d) = &s.tables[s.of[at] as usize];
+                ZeroEdges::Table(list.iter().chain([d]).map(|&o| target(o)).collect())
             }
-            Ins::Op(I::If(_)) => {
-                labels.push(at);
-                ZeroEdges::Either(at + 1, other[at].map_or(ends[at] + 1, |e| e + 1))
-            }
-            Ins::Op(I::Else) => ZeroEdges::Jump(ends[*labels.last()?] + 1),
-            Ins::Op(I::End) => {
-                labels.pop();
-                ZeroEdges::Next
-            }
-            Ins::Op(I::Br(depth)) => ZeroEdges::Jump(target(*depth, &labels)),
-            Ins::Op(I::BrIf(depth)) => ZeroEdges::Either(at + 1, target(*depth, &labels)),
-            Ins::Op(I::BrTable(table, default)) => ZeroEdges::Table(
-                label_lists[table.0 as usize]
-                    .iter()
-                    .chain([default])
-                    .map(|d| target(*d, &labels))
-                    .collect(),
-            ),
             Ins::Op(I::Return | I::Unreachable) => ZeroEdges::Exit,
             _ => ZeroEdges::Next,
         };
@@ -1354,7 +1330,7 @@ fn zero_rows(
     for p in (0..blocks).filter(|&p| reached[p]) {
         row.0.copy_from_slice(&facts[p * words..][..words]);
         let end = starts.get(p + 1).copied().unwrap_or(len);
-        decide_block(f, starts[p]..end, &mut row, &mut gone, release_width);
+        decide_block(f, edges, starts[p]..end, &mut row, &mut gone, release_width);
     }
     gone
 }
@@ -1491,7 +1467,7 @@ fn zero_fixpoint(
         };
         let end = starts.get(point + 1).copied().unwrap_or(f.body.len());
         zeros.enter(known);
-        decide_block(f, start..end, zeros, &mut gone, release_width);
+        decide_block(f, edges, start..end, zeros, &mut gone, release_width);
     }
     gone
 }
@@ -1501,6 +1477,7 @@ fn zero_fixpoint(
 /// through it ([`Zeros::leave`] makes its exit set).
 fn decide_block(
     f: &Func,
+    edges: &[ZeroEdges],
     block: std::ops::Range<usize>,
     zeros: &mut impl ZeroFacts,
     gone: &mut [bool],
@@ -1526,12 +1503,14 @@ fn decide_block(
             && let Some(p) = at.checked_sub(1)
             && matches!(f.body[p], Ins::Op(I::LocalGet(_)))
             && zeros.pushes(&f.body[p])
-            && let Some(end) = block_end(&f.body, at)
+            // A false edge skips the End for a one-arm guard, or the Else otherwise.
+            && let ZeroEdges::Either(_,after)=edges[at]
+            && matches!(f.body[after-1],Ins::Op(I::End))
         {
             // A guard on a local proved zero never runs its arm: a frame
             // slot's release where the slot holds nothing.
             gone[p] = true;
-            gone[at..=end].fill(true);
+            gone[at..after].fill(true);
         } else if let Ins::Op(I::LocalSet(l) | I::LocalTee(l)) = ins
             && zeros.has(*l)
             && at.checked_sub(1).is_some_and(|p| zeros.pushes(&f.body[p]))
@@ -3524,6 +3503,7 @@ pub fn fold(f: &mut Func) -> bool {
     let mut origins = Remap::new(f.origins.as_deref());
     let b = std::mem::take(&mut f.body);
     let mut out: Vec<Ins> = Vec::with_capacity(b.len());
+    let mut structure = None;
     let mut changed = false;
     let mut k = 0;
     // A nonzero `i32` constant, a number or an address inside its symbol.
@@ -3545,7 +3525,9 @@ pub fn fold(f: &mut Func) -> bool {
             Some(Ins::Op(I::If(_))),
         ) = (at(0), at(1), at(2), at(3))
             && nonzero(Some(&c))
-            && let Some(end) = block_end(&b, k + 3)
+            && let Some(end) = structure
+                .get_or_insert_with(|| Structure::scan(&b, None, &mut || {}))
+                .plain_end(k + 3)
         {
             out.push(c);
             out.push(Ins::Op(I::LocalSet(*t)));
@@ -3755,6 +3737,7 @@ pub fn drops(f: &mut Func) -> bool {
     let mut origins = Remap::new(f.origins.as_deref());
     let b = std::mem::take(&mut f.body);
     let mut out: Vec<Ins> = Vec::with_capacity(b.len());
+
     let mut changed = false;
     // The `end` of an `if` taken for a `drop`, which goes with it.
     let mut empty_end = None;
@@ -4327,26 +4310,6 @@ fn pushes_bool(op: &I) -> bool {
     )
 }
 
-/// The `end` of the block that instruction `at` of `b` opens, when it has
-/// no `else`.
-fn block_end(b: &[Ins], at: usize) -> Option<usize> {
-    let mut d = 0u32;
-    for (k, i) in b.iter().enumerate().skip(at) {
-        match i {
-            Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => d += 1,
-            Ins::Op(I::Else) if d == 1 => return None,
-            Ins::Op(I::End) => {
-                d -= 1;
-                if d == 0 {
-                    return Some(k);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 /// Rule 17: each `br` to the function's exit block, after the sets of the
 /// locals the exit pushes, returns those values from the stack.
 pub fn exits(f: &mut Func) -> bool {
@@ -4677,56 +4640,27 @@ fn relabel(f: &mut Func, ins: Ins, mut depth: impl FnMut(u32) -> u32) -> Ins {
     }
 }
 
-fn branch_frame(stack: &[usize], depth: u32) -> Option<usize> {
-    let offset = (depth as usize).checked_add(1)?;
-    stack.get(stack.len().checked_sub(offset)?).copied()
-}
-
-/// Collect labels before editing, including the implicit function label.
-/// Invalid control depths leave the body for ordinary Wasm validation.
+/// Compact frame numbers for passes with mutable per-label state.
+/// Slot zero is the implicit function label.
 fn block_frames(f: &Func, visit: &mut impl FnMut()) -> Option<(Vec<BlockFrame>, Vec<usize>)> {
     let mut frames = vec![BlockFrame {
         keep: true,
         kept_depth: 1,
     }];
-    let mut ids = vec![0; f.body.len()];
-    let mut stack = vec![0];
-    for (i, ins) in f.body.iter().enumerate() {
-        visit();
-        let barrier = match ins {
-            Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => {
-                let id = frames.len();
-                ids[i] = id;
-                frames.push(BlockFrame {
-                    keep: !matches!(ins, Ins::Op(I::Block(wasm_encoder::BlockType::Empty))),
-                    kept_depth: 0,
-                });
-                stack.push(id);
-                false
-            }
-            Ins::Op(I::End) if stack.len() > 1 => {
-                ids[i] = stack.pop()?;
-                false
-            }
-            Ins::Op(I::Br(depth) | I::BrIf(depth)) => {
-                frames[branch_frame(&stack, *depth)?].keep = true;
-                matches!(ins, Ins::Op(I::Br(_)))
-            }
-            Ins::Op(I::BrTable(table, default)) => {
-                for &depth in f.label_list(*table).iter().chain(std::iter::once(default)) {
-                    visit();
-                    frames[branch_frame(&stack, depth)?].keep = true;
-                }
-                true
-            }
-            Ins::Op(I::Return | I::Unreachable) => true,
-            _ => false,
-        };
-        if barrier {
-            frames[*stack.last()?].keep = true;
+    let ids = Structure::frames(f, visit, |s, i, ids| match f.body[i] {
+        Ins::Op(I::Block(_) | I::If(_) | I::Loop(_)) => frames.push(BlockFrame {
+            keep: !matches!(f.body[i], Ins::Op(I::Block(wasm_encoder::BlockType::Empty))),
+            kept_depth: 0,
+        }),
+        Ins::Op(I::End) => frames[ids[i]].keep |= s.targeted[s.opener[i] as usize],
+        Ins::Op(I::Br(_) | I::BrTable(..) | I::Return | I::Unreachable)
+            if s.arm[i] != chains::FUNC =>
+        {
+            frames[ids[s.arm[i] as usize]].keep = true;
         }
-    }
-    (stack.len() == 1).then_some((frames, ids))
+        _ => {}
+    })?;
+    Some((frames, ids))
 }
 
 /// As in Binaryen `RemoveUnusedBrs`, redirect edges through a void
@@ -4746,9 +4680,8 @@ fn thread_jumps(f: &mut Func, visit: &mut impl FnMut()) -> bool {
     {
         return false;
     }
-    let mut names = chains::names(f);
+    let mut names = Structure::of(f);
     let mut route = vec![chains::NONE; f.body.len()];
-    let mut stack = Vec::new();
     let mut remove = Vec::new();
     for (i, ins) in f.body.iter().enumerate() {
         visit();
@@ -4769,16 +4702,10 @@ fn thread_jumps(f: &mut Func, visit: &mut impl FnMut()) -> bool {
         {
             *slot = chains::FUNC;
         }
-        if matches!(ins, Ins::Op(I::Block(_) | I::Loop(_) | I::If(_))) {
-            stack.push(i);
+        if !matches!(ins, Ins::Op(I::End)) || names.opener[i] == chains::FUNC {
             continue;
         }
-        if !matches!(ins, Ins::Op(I::End)) {
-            continue;
-        }
-        let Some(open) = stack.pop() else {
-            return false;
-        };
+        let open = names.opener[i] as usize;
         if route[open] == chains::FUNC {
             route[open] = chains::NONE;
             continue;
@@ -4795,14 +4722,13 @@ fn thread_jumps(f: &mut Func, visit: &mut impl FnMut()) -> bool {
             continue;
         };
         let target = names.of[j];
-        if (target != chains::FUNC && target >= names.of[open])
-            || chains::takes_values(f, &names, target)
-        {
+        if (target != chains::FUNC && target >= names.of[open]) || chains::takes_values(f, target) {
             continue;
         }
-        let Some(&parent) = stack.last() else {
+        let Some(&parent) = names.opener.get(names.arm[open] as usize) else {
             continue;
         };
+        let parent = parent as usize;
         if !matches!(f.body[open], Ins::Op(I::Block(Empty)))
             || !matches!(f.body[parent], Ins::Op(I::Block(Empty)))
             || !matches!(f.body[i - 1], Ins::Op(I::Br(1)))
@@ -4937,7 +4863,7 @@ pub fn shapes(f: &mut Func, np: u32, arity: &Arity) -> bool {
         let sites = ifs(f);
         if branch_shapes::run(f, &sites)
             || threads::run(f, &sites, arity)
-            || branch_shapes::value_arms(f, np, &sites)
+            || branch_shapes::value_arms(f, np, &sites.items)
             || chains::run(f, &sites, arity)
         {
             changed = true;
@@ -5011,46 +4937,22 @@ fn operand_start(b: &[Ins], at: usize, arity: &Arity, symbols: &Symbols) -> Opti
     Some(k)
 }
 
-/// Each `if` of `f`: its own index, its `else`'s and its `end`'s, and
-/// whether a branch targets its label. Every such branch is inside it, so
-/// one pass with a stack of open labels finds both.
+/// Share one snapshot across the shape rules until one edits the body.
+pub struct Ifs {
+    names: Structure,
+    items: Vec<(usize, Option<usize>, usize, bool)>,
+}
 #[must_use]
-pub fn ifs(f: &Func) -> Vec<(usize, Option<usize>, usize, bool)> {
-    // Each open label: its opener, whether an `if`, its `else`, and
-    // whether a branch targets it.
-    let mut open: Vec<(usize, bool, Option<usize>, bool)> = Vec::new();
-    let mut out = Vec::new();
-    for (k, i) in f.body.iter().enumerate() {
-        crate::work::control(1);
-        let mut mark = |d: &u32| {
-            crate::work::control(1);
-            if let Some(n) = open.len().checked_sub(*d as usize + 1) {
-                open[n].3 = true;
-            }
-        };
-        match i {
-            Ins::Op(I::If(_)) => open.push((k, true, None, false)),
-            Ins::Op(I::Block(_) | I::Loop(_)) => open.push((k, false, None, false)),
-            Ins::Op(I::Else) => {
-                if let Some(top) = open.last_mut() {
-                    top.2 = Some(k);
-                }
-            }
-            Ins::Op(I::End) => {
-                if let Some((at, is_if, els, targeted)) = open.pop()
-                    && is_if
-                {
-                    out.push((at, els, k, targeted));
-                }
-            }
-            Ins::Op(I::Br(d) | I::BrIf(d)) => mark(d),
-            Ins::Op(I::BrTable(table, default)) => {
-                f.label_list(*table).iter().chain([default]).for_each(mark);
-            }
-            _ => {}
+pub fn ifs(f: &Func) -> Ifs {
+    let names = Structure::scan(&f.body, Some(&f.labels), &mut || crate::work::control(1));
+    let mut items = Vec::new();
+    for (i, ins) in f.body.iter().enumerate() {
+        let o = names.opener[i] as usize;
+        if matches!(ins, Ins::Op(I::End)) && matches!(f.body.get(o), Some(Ins::Op(I::If(_)))) {
+            items.push((o, names.otherwise(o), i, names.targeted[o]));
         }
     }
-    out
+    Ifs { names, items }
 }
 
 /// Whether `i` may change what pure push `p` pushes.

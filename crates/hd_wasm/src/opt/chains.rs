@@ -89,59 +89,7 @@ impl Plan {
     }
 }
 
-/// Each instruction's label name: an opener's own index, a `br` or
-/// `br_if`'s target, a `br_table`'s index into `tables` (its targets and
-/// its default); `NONE` for any
-/// other.
-pub(super) struct Names {
-    pub(super) of: Vec<u32>,
-    /// Whether a branch to each opener's label carries stack values: a
-    /// loop's takes its parameters, a block's or an `if`'s its results.
-    values: Vec<bool>,
-    pub(super) tables: Vec<(Vec<u32>, u32)>,
-}
-
-pub(super) fn names(f: &Func) -> Names {
-    let n = f.body.len();
-    let mut of = vec![NONE; n];
-    let mut tables = Vec::new();
-    let mut values = vec![false; n];
-    let mut open: Vec<u32> = Vec::new();
-    let name = |d: u32, open: &[u32]| -> u32 {
-        open.len()
-            .checked_sub(d as usize + 1)
-            .map_or(FUNC, |at| open[at])
-    };
-    for (at, ins) in f.body.iter().enumerate() {
-        crate::work::control(1);
-        let at32 = word(at);
-        // Other instructions name no label.
-        if let Ins::Op(I::Loop(bt)) = ins {
-            values[at] = matches!(bt, BlockType::FunctionType(_));
-            of[at] = at32;
-            open.push(at32);
-        } else if let Ins::Op(I::Block(bt) | I::If(bt)) = ins {
-            values[at] = !matches!(bt, BlockType::Empty);
-            of[at] = at32;
-            open.push(at32);
-        } else if let Ins::Op(I::End) = ins {
-            open.pop();
-        } else if let Ins::Op(I::Br(d) | I::BrIf(d)) = ins {
-            of[at] = name(*d, &open);
-        } else if let Ins::Op(I::BrTable(table, default)) = ins {
-            let list = f
-                .label_list(*table)
-                .iter()
-                .map(|&d| name(d, &open))
-                .collect();
-            let default = name(*default, &open);
-            of[at] = word(tables.len());
-            tables.push((list, default));
-        }
-    }
-    Names { of, values, tables }
-}
-
+use super::Structure as Names;
 /// Index `i` as a word.
 pub(super) fn word(i: usize) -> u32 {
     // ruled out: a function's instructions, its sites and its branch
@@ -151,11 +99,15 @@ pub(super) fn word(i: usize) -> u32 {
 }
 
 /// Whether a branch to label `name` carries stack values.
-pub(super) fn takes_values(f: &Func, names: &Names, name: u32) -> bool {
+pub(super) fn takes_values(f: &Func, name: u32) -> bool {
     if name == FUNC {
         !f.results.is_empty()
     } else {
-        names.values[name as usize]
+        match f.body[name as usize] {
+            Ins::Op(I::Loop(bt)) => matches!(bt, BlockType::FunctionType(_)),
+            Ins::Op(I::Block(bt) | I::If(bt)) => !matches!(bt, BlockType::Empty),
+            _ => false,
+        }
     }
 }
 
@@ -183,7 +135,7 @@ fn plan(
         // K takes the branch exactly when K, flipped, is nonzero.
         Ins::Op(I::BrIf(_)) if k == u32::from(flip) => {
             // Inside the new `if`, the branch reaches no stack values.
-            if takes_values(f, names, names.of[c]) {
+            if takes_values(f, names.of[c]) {
                 return None;
             }
             Form::Falls { c }
@@ -355,12 +307,8 @@ impl Out<'_> {
 
 /// Rule 19 at every site of `sites` whose instructions overlap no other
 /// taken site's, outermost first, in one rebuild. Whether it rewrote one.
-pub(super) fn run(
-    f: &mut Func,
-    sites: &[(usize, Option<usize>, usize, bool)],
-    arity: &Arity,
-) -> bool {
-    // Name the targets only for a body with a short-circuit value.
+pub(super) fn run(f: &mut Func, group: &super::Ifs, arity: &Arity) -> bool {
+    let sites = &group.items;
     let value = |&(s, e, n, _): &(usize, Option<usize>, usize, bool)| {
         matches!(f.body[s], Ins::Op(I::If(BlockType::Result(ValType::I32))))
             && e.is_some_and(|e| short_circuit(&f.body[e + 1..n]).is_some())
@@ -368,7 +316,7 @@ pub(super) fn run(
     if !sites.iter().any(value) {
         return false;
     }
-    let names = names(f);
+    let names = &group.names;
     // Each site by the index of its `if`.
     let mut at_start = vec![NONE; f.body.len()];
     for (k, &(s, ..)) in sites.iter().enumerate() {
@@ -378,7 +326,7 @@ pub(super) fn run(
         .iter()
         .filter_map(|&site| {
             crate::work::control(1);
-            plan(f, &names, site, &at_start, sites, arity)
+            plan(f, names, site, &at_start, sites, arity)
         })
         .collect();
     if plans.is_empty() {
@@ -399,7 +347,7 @@ pub(super) fn run(
         }
     }
     let body = std::mem::take(&mut f.body);
-    let mut out = Out::new(&body, &names, f, 4 * taken.len());
+    let mut out = Out::new(&body, names, f, 4 * taken.len());
     let mut at = 0;
     for p in taken {
         let (a, z) = p.span();

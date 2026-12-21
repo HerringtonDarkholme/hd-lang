@@ -78,6 +78,16 @@ pub mod flags {
     /// loop of `x + x` 58% slower than its multiply, so only the
     /// wasmtime pipeline asks.
     pub const DOUBLE_ADD: u32 = 2048;
+    /// The bounds-check proofs that hold only where overflow wraps
+    /// (`crate::prove`'s release proofs).
+    pub const RELEASE_PROOFS: u32 = 4096;
+    /// Calls lowered as tail calls (`hd_tir::own::tail`, #2422).
+    pub const TAIL_CALLS: u32 = 8192;
+    /// Collection proves fact lookups and folds them to their source
+    /// (`hd_mono::facts`).
+    pub const FACT_PROOFS: u32 = 16384;
+    /// Emission's optimized forms (`hd_wasm`'s `optimized` input).
+    pub const EMIT_OPTIMIZED: u32 = 32768;
 }
 
 /// A pipeline's tuning values.
@@ -167,7 +177,11 @@ pub static OPTIMIZED: Pipeline = Pipeline {
         | flags::KNOWN_CTOR
         | flags::SUMMARIES
         | flags::ARG_PROMOTE
-        | flags::SELECT,
+        | flags::SELECT
+        | flags::RELEASE_PROOFS
+        | flags::TAIL_CALLS
+        | flags::FACT_PROOFS
+        | flags::EMIT_OPTIMIZED,
     // `closure_spec`'s bounds (`crates/hd_opt/DESIGN.md` (known closure
     // calls) §3.1): bodies of at most 64 TIR instructions, and a
     // specialized instance requested from inside a specialized instance

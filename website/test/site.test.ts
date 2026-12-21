@@ -59,6 +59,10 @@ async function checkStdPages() {
   // The pages are hd doc's own, with the site's links from --site-nav.
   assert.match(index, /<nav class="site-nav" aria-label="Site">/);
   assert.ok(index.includes('href="/hd-lang/guide/learn-in-10-minutes.html">Learn</a>'));
+  assert.ok(index.includes('href="/hd-lang/std/">Stdlib</a>'));
+  // The landing page's top bar reaches the std reference too.
+  const home = await readFile(join(dir, "index.html"), "utf8");
+  assert.match(home, /<a href="\/hd-lang\/std\/">Stdlib<\/a>/);
   assert.ok(index.includes('href="style.css"'));
   assert.doesNotMatch(index, /data-example-repl/);
   const archive = await readFile(join(dir, "std/archive.html"), "utf8");

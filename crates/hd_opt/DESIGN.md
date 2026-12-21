@@ -165,7 +165,7 @@ slower.
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
 | `DEV` | none (wasmtime: `INLINE_COUNTS`) | none | V8 tiers by itself; Cranelift `None` |
-| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10) (wasmtime: and `INLINE_COUNTS`, `MUL_DIVIDE`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
+| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (wasmtime: and `INLINE_COUNTS`, `MUL_DIVIDE`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
 
 Code generation is shared by every target (§4), except that inlining:
 Cranelift does not inline the small count helpers, while V8 does and ran
@@ -178,9 +178,31 @@ values differ would get its own `Pipeline` static.
 
 `Pipeline::key` hashes `passes::VERSION`, the flags and the knobs, never
 the name or the engine target, so rows of equal content share every
-cache entry (`equal_content_shares_a_key`). It is part of the program's
-cache key. There is nothing else to validate: the flags and knobs are
-typed fields, and `plan` runs its passes in one fixed order.
+cache entry (`equal_content_shares_a_key`).
+
+The steps from checked TIR to emitted code are one ordered table,
+`steps::STEPS`. Each row names its origin (instance, inliner,
+cleanup, inliner site, ownership, collection, link), the inputs that gate
+it, the inputs its output reads, and the body facts that make it worth
+running. A build reads a gate input only through `steps::Gates`, by
+step: `Gates::runs`, `runs_on` with the body's facts, and `reads`, which
+checks in debug builds that the row declares the input. The level only
+picks the pipeline: no step reads it.
+
+`Gates::key` hashes the whole table and every input: the flags, the
+knobs, the build profile, a checked build and the owned verifier. It is
+in every owned body, unit and program key. So a new input is a `Gates`
+field or a flag, and a new, moved or regated step changes the table;
+both change the key. The test `gate_flip` builds once per gate flipped
+in one store and asserts a miss and a cold build's module.
+
+rustc's queries and Zig's InternPool key a result by the inputs it read,
+recorded as it runs, and validate them one by one. Here each row
+declares its reads instead, and the key holds every input of every step,
+not only the steps that ran: one key per build, no per-step recording.
+The table orders the steps and gates them; the control flow between
+them stays in code, and nothing validates an order or schedules from
+declared dependencies (docs/compiler/tiering.md §6.2).
 
 ## 4. Shared Code Generation
 
@@ -191,10 +213,10 @@ across engines; changing a pass or knob changes the key.
 
 ## 5. How The Target Reaches Each Build Path
 
-`Packages` and `Run` carry `target: EngineTarget` and `level: OptLevel`;
-`build_profile` stays separate (docs/compiler/tiering.md §5.3: profile and
-pipeline are different things). `Output` reports the target and level a
-build used.
+`Packages` carries `target: EngineTarget` and `level: OptLevel`, which
+pick the pipeline; `Run` keeps only its `Gates` (§3.2). `build_profile`
+stays separate (docs/compiler/tiering.md §5.3: profile and pipeline are
+different things). `Output` reports the target and level a build used.
 
 | Path | Target | Level |
 | --- | --- | --- |

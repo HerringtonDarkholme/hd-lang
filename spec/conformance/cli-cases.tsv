@@ -266,6 +266,7 @@ manifest-invalid-syntax	cli.manifest.invalid.syntax,cli.manifest.invalid,cli.jso
 name-std-manifest	cli.name.std,cli.name.std.manifest,cli.json.diagnostic.fields,cli.diagnostic.file,cli.file.run,cli.exit.hd-failure
 name-std-dependency	cli.name.std,cli.name.std.manifest,cli.dep.reached,cli.diagnostic.file,cli.exit.hd-failure
 repl-value	cli.repl.script,cli.repl.script.lines,cli.repl.script.echo,cli.repl.value,cli.repl.value.stream,cli.repl.input-types
+repl-statements	cli.repl.input.driver,cli.repl.value
 repl-value-place	cli.repl.script,cli.repl.value,cli.repl.declarations.bindings
 repl-function-values	cli.repl.script,cli.repl.script.echo,cli.repl.value,cli.repl.value.stream
 repl-value-stream	cli.repl.script.output,cli.repl.value.stream,cli.dbg.repl
@@ -273,6 +274,7 @@ repl-checkpoint	cli.repl.checkpoint.continue,cli.repl.checkpoint.initialized,cli
 repl-hash-replay	cli.repl.rebuild,cli.repl.command.reload,cli.repl.host.once
 repl-declarations	cli.repl.declarations.bindings,cli.repl.redeclare.binding,cli.repl.redeclare.type
 repl-member	cli.repl.declarations.bindings,cli.repl.value
+repl-methods	cli.repl.declarations.bindings,cli.repl.value
 repl-typeid-descriptors	cli.repl.declarations.bindings,cli.repl.input-types,cli.repl.command.reload
 repl-bang	cli.repl.input.driver,cli.repl.host.cwd,cli.repl.host.default-profile
 repl-panic	cli.repl.panic,cli.repl.panic.binding,cli.repl.panic.mutations,cli.repl.panic.declarations,cli.repl.script.exit

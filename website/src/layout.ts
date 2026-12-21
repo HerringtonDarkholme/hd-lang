@@ -101,6 +101,8 @@ const PRIMARY: readonly [label: string, output: string, current: (output: string
   ["Learn", "guide/learn-in-10-minutes.html", (output) => output.startsWith("guide/")],
   ["Tour", "tour/index.html", (output) => output.startsWith("tour/")],
   ["Playground", PLAYGROUND_PAGE, (output) => output === PLAYGROUND_PAGE],
+  // The std reference, `hd doc --std` (website/src/std-doc.ts; owner, 2026-12-21).
+  ["Stdlib", "std/index.html", (output) => output.startsWith("std/")],
 ];
 
 /**

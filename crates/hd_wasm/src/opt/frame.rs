@@ -32,15 +32,7 @@ use crate::module::Global;
 
 pub fn run(f: &mut Func, np: u32) -> bool {
     let n = f.params.len() + f.locals.len();
-    let mut writes = vec![0u32; n];
-    let mut reads = vec![0u32; n];
-    for i in &f.body {
-        if let Ins::Op(I::LocalGet(l)) = i {
-            reads[*l as usize] += 1;
-        } else if let Ins::Op(I::LocalSet(l) | I::LocalTee(l)) = i {
-            writes[*l as usize] += 1;
-        }
-    }
+    let (reads, writes) = super::counts(f);
     // The frame base: written once, at the top level, by the entry's
     // `local.tee b; global.set $stack`.
     let mut depth = 0usize;
@@ -67,34 +59,10 @@ pub fn run(f: &mut Func, np: u32) -> bool {
     // Each construct's range: for an instruction, where the range of
     // its innermost construct (or `if` arm) ends.
     let len = f.body.len();
-    let mut close = vec![len; len];
-    let mut open: Vec<usize> = Vec::new();
-    let mut region = vec![usize::MAX; len];
-    for (k, i) in f.body.iter().enumerate() {
-        match i {
-            Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => {
-                region[k] = open.last().copied().unwrap_or(usize::MAX);
-                open.push(k);
-            }
-            Ins::Op(I::Else) => {
-                if let Some(o) = open.pop() {
-                    close[o] = k;
-                }
-                region[k] = open.last().copied().unwrap_or(usize::MAX);
-                open.push(k);
-            }
-            Ins::Op(I::End) => {
-                if let Some(o) = open.pop() {
-                    close[o] = k;
-                }
-                region[k] = open.last().copied().unwrap_or(usize::MAX);
-            }
-            _ => region[k] = open.last().copied().unwrap_or(usize::MAX),
-        }
-    }
-    let end_of = |k: usize| match region[k] {
-        usize::MAX => len,
-        o => close[o],
+    let structure = super::Structure::of(f);
+    let end_of = |k: usize| {
+        let arm = structure.arm[k] as usize;
+        if arm < len { structure.close(arm) } else { len }
     };
     // Candidates: `local.get b; i32.const k; i32.add; local.set/tee a`,
     // that write `a`'s only one, after the frame base's.

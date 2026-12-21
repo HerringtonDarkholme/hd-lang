@@ -229,14 +229,13 @@ test("Run needs a known browser grant and preserves a complete input", () => {
   assert.equal(runnable({ source, repl: { input, capabilities: ["FsWrite"] } }), false);
 });
 
-test("a compact example restores the header, indentation and blank lines", () => {
-  const source = "use std.cmp.min\n\nassert_equal(min(3, 5), 3)";
-  const input = exampleInput({ source, repl: { input: 1, capabilities: [] } });
-  assert.equal(
-    input,
-    "use std.testing.{assert, assert_equal}\nuse std.cmp.min\nif true:\n\n    assert_equal(min(3, 5), 3)\n",
-  );
-  for (const split of [-1, 0.5, 3]) {
-    assert.equal(runnable({ source, repl: { input: split, capabilities: [] } }), false);
-  }
+test("Run keeps top-level suspension, indentation and blank lines", () => {
+  const source = "fn echo!():\n    pass\n\necho!()";
+  const repl = { capabilities: [] };
+  assert.equal(exampleInput({ source, repl }), source);
+  const prefix = "use std.testing.assert\n";
+  const checked = source + "\nassert(true)";
+  assert.equal(exampleInput({ source: checked, repl: { ...repl, prefix } }), prefix + checked);
+  const input = "fn echo!():\n    pass\necho!()";
+  assert.equal(exampleInput({ source, repl: { ...repl, input } }), input);
 });

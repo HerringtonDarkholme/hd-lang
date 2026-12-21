@@ -31,6 +31,25 @@ mod origin_tests {
     }
 
     #[test]
+    fn else_does_not_add_a_label_to_branch_table_depths() {
+        use wasm_encoder::BlockType::Empty;
+        let ops = [
+            I::Block(Empty),
+            I::Loop(Empty),
+            I::If(Empty),
+            I::Else,
+            I::BrTable(LabelListId(0), 3),
+            I::End,
+            I::End,
+            I::End,
+        ];
+        let edges = zero_edges(&ops.map(Ins::Op), &[vec![0, 1, 2]]).unwrap();
+        assert!(matches!(edges[2], ZeroEdges::Either(3, 4)));
+        assert!(matches!(edges[3], ZeroEdges::Jump(6)));
+        assert!(matches!(&edges[4],ZeroEdges::Table(t) if t==&[6,2,8,8]));
+    }
+
+    #[test]
     fn an_ungenerated_helper_has_enough_shape_to_remove_fallthrough_controls() {
         let symbols = Symbols::default();
         let target = symbols.intern(Sym::Helper(Helper::NewFixed { size: 4 }));

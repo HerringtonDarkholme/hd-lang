@@ -7,7 +7,7 @@
 //! <https://github.com/llvm/llvm-project/blob/main/llvm/lib/Transforms/Scalar/GuardWidening.cpp>
 //! <https://github.com/llvm/llvm-project/blob/main/llvm/lib/Transforms/Utils/LoopRotationUtils.cpp>
 
-use super::{Func, I, Ins, Remap, bounds::Structure};
+use super::{Func, I, Ins, Remap, Structure};
 use Ins::Op;
 use std::ops::Range;
 use wasm_encoder::BlockType::Empty;
@@ -101,10 +101,7 @@ fn plan(
     visit: &mut impl FnMut(),
 ) -> Option<Plan> {
     let end = s.end[head];
-    if s.end[head - 1] != end + 1
-        || s.loops[end] != s.loops[head + 1]
-        || !matches!(b[end - 1], Op(I::Br(0)))
-    {
+    if s.end[head - 1] != end + 1 || s.nested[head] || !matches!(b[end - 1], Op(I::Br(0))) {
         return None;
     }
     if test == head + 1
@@ -175,7 +172,7 @@ fn guarded(b: &[Ins], s: &Structure, head: usize, visit: &mut impl FnMut()) -> O
     at = stop + 1;
     while at < latch {
         visit();
-        if condition(&b[at..latch]) == Some(cond) && !s.has_else[at + 3] {
+        if condition(&b[at..latch]) == Some(cond) && s.otherwise(at + 3).is_none() {
             let next = s.end[at + 3] + 1;
             redundant.push(at..next);
             at = next;

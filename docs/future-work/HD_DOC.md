@@ -303,7 +303,7 @@ A single uppercase letter stands for a query variable unless a public type has t
 
 ### Results and filtering
 
-- Display each result's name, owning path and kind. Rank deprecated declarations lower and retain their indicator. Experimental declarations keep normal ranking.
+- Display each result's kind icon (the index rows' icon; modules a folder), name, owning path and kind (owner, 2026-12-21). Rank deprecated declarations lower and retain their indicator. Experimental declarations keep normal ranking.
 - On keyboard selection or pointer hover, display one compact preview immediately below the selected result. Reuse I1. Keep the selected row in view. Do not add a separate preview pane or recent-history list.
 - Local method filtering must support the same input, output, combined type and suspension queries. Match across both method sections. Hide empty groups and synchronize counts, section links and the right outline. Clearing restores source order and the complete listing.
 - Package and module text filters affect the indexes only. Keep the authored documentation visible. Show a clear empty state and a way to clear the query even when no rows match.
@@ -311,7 +311,7 @@ A single uppercase letter stands for a query variable unless a public type has t
 
 ## I4. Method density · I-G1
 
-Provide one small two-state control next to the method filter: an icon button named **Signatures only** by its tooltip, pressed while on (owner, 2026-12-21). Default to **Full**.
+Provide one small two-state control next to the method filter: an icon button named **Signatures only** by its tooltip, pressed while on (owner, 2026-12-21). Default to **Full**. Switching moves: each method on screen grows or shrinks to its new height while its prose fades, and the method being read keeps its place (owner, 2026-12-21).
 
 | Mode | Visible method content |
 |---|---|
@@ -326,7 +326,7 @@ Changing density must preserve the current query, section structure, target and 
 
 **Copy.** Provide a keyboard-accessible copy action on example blocks. Copy exactly the code on screen: the omitted lines only while Show all code shows them, with no separate "copy with imports" action (owner, 2026-12-20). Preserve code indentation and exclude UI text. The button's tooltip names it. On success its icon becomes a check mark and a "Copied" label shows beside it for 1.5 seconds; a failure shows "Copy failed" (owner, 2026-12-21).
 
-**Run in REPL.** Use the existing browser REPL. Pass the complete source, including imports and supporting declarations, and a compatible compiler version when known. Eligibility depends on the target, dependencies and required host capabilities. Expose the action only when the example can run in that REPL. A successful native compilation alone is insufficient. Keep code readable and copyable when execution is unavailable.
+**Run in REPL.** Each Run starts a fresh session in the inline browser REPL. Send the complete example as one input, including hidden lines, imports and supporting declarations. Prepend only missing `std.testing` imports for `assert` and `assert_equal` calls. Use the compiler’s reordered input when it hoists declarations. Top-level bang calls run directly, without a wrapper or extra indentation. Pass a compatible compiler version when known. Eligibility depends on the target, dependencies and required host capabilities. Expose the action only when the example can run in that REPL. A successful native compilation alone is insufficient. Keep code readable and copyable when execution is unavailable.
 
 Do not embed an editor, reset button, live diagnostics or automatic output panel in API pages.
 

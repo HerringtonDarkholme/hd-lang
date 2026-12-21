@@ -1,18 +1,28 @@
-## Regular expressions that match in linear time.
+## Search, capture, replace and split text with regular expressions.
 ##
-## A [`Regex`] is compiled once from a pattern, then used to test, find, capture,
-## replace and split text. The syntax is the RE2 subset shared with Go and
-## Rust: character classes, repetition, groups, `(?P<name>...)` named groups,
-## `\d \w \s`, anchors, `(?i)` flags and Unicode properties. It has no
-## backreferences and no lookaround, which is what lets every search finish in
-## time proportional to the pattern times the text, with no backtracking blowup
-## on hostile input. Offsets are byte offsets into the text. Matching is
-## leftmost-first: the first alternative that works at the earliest position
-## wins.
+## # Compiling and reusing a pattern
 ##
-## Most programs need `Regex::new`, then [`Regex.is_match`], [`Regex.find`] or [`Regex.captures`], and
-## [`Regex.replace_all`] for edits. Compile once and reuse it. Use [`escape`] to match
-## user text literally.
+## Compile a [`Regex`] once with `Regex::new` and reuse it.
+## Use [`escape`] to match user text literally.
+##
+## - Test for a match with [`Regex.is_match`].
+## - Locate a match with [`Regex.find`] or read groups with [`Regex.captures`].
+## - Edit all matches with [`Regex.replace_all`].
+##
+## # Pattern syntax
+##
+## The RE2 subset shared with Go and Rust includes character classes,
+## repetition, anchors, groups and named groups such as `(?P<name>...)`.
+## It supports `\d`, `\w`, `\s`, flags such as `(?i)` and Unicode properties.
+##
+## # Match order and cost
+##
+## Matching is leftmost-first. At the earliest position that matches,
+## the first successful alternative wins. Offsets count bytes in the text.
+##
+## The syntax excludes backreferences and lookaround. Search time is
+## proportional to pattern size times text length, so a fixed pattern
+## takes linear time even on input that would cause excessive backtracking.
 ##
 ## # Examples
 ##

@@ -40,6 +40,7 @@ pub use facts::{
 mod capture_fixes;
 mod fnref;
 pub mod header;
+pub mod host;
 pub mod init;
 pub mod inst_cycles;
 mod interp_spec;
@@ -51,6 +52,8 @@ mod local_refs;
 mod local_rows;
 mod marker_part;
 mod moves;
+pub mod opt_ins;
+pub mod package;
 pub use moves::{CopyAnswer, copy_answer};
 mod opaque;
 mod pat;

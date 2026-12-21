@@ -520,12 +520,17 @@ pub fn init_statements<'t>(src: &Src<'t>) -> Vec<NodeRef<'t>> {
 /// other statements shows nothing of its own.
 fn shown_statement<'t>(cx: &BodyCx<'_>, stmts: &[NodeRef<'t>]) -> Option<NodeRef<'t>> {
     let [s] = stmts else { return None };
-    let only = cx.src.root().children().count() == 1;
-    let binds = s
-        .children()
-        .next()
-        .is_none_or(|e| e.kind() == SyntaxKind::BindingExpr);
-    (only && s.kind() == SyntaxKind::ExprStmt && !binds).then_some(*s)
+    if s.kind() != SyntaxKind::ExprStmt || cx.src.root().children().nth(1).is_some() {
+        return None;
+    }
+    let expr = s.children().next()?;
+    // A conditional without a final else is a statement (flow.if.value.else).
+    // Leave it on the ordinary void path, including an else-if chain.
+    match expr.kind() {
+        SyntaxKind::BindingExpr => None,
+        SyntaxKind::IfExpr if Src::child(expr, SyntaxKind::ElseClause).is_none() => None,
+        _ => Some(*s),
+    }
 }
 
 /// The global that holds one variant's shared field (`data.shared.not-stored`).

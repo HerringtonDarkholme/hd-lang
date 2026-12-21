@@ -11,8 +11,12 @@ use crate::{TokenBuf, TokenKind as T, lex};
 /// traits, and the names a `use` brings in. A line lexed once, no parse.
 #[must_use]
 pub fn top_level_names(text: &str) -> Vec<String> {
-    let lexed = lex(text.as_bytes());
-    let tokens = &lexed.tokens;
+    top_level_names_from_tokens(text, &lex(text.as_bytes()).tokens)
+}
+
+/// As [`top_level_names`] for callers already scanning the tokens of `text`.
+#[must_use]
+pub fn top_level_names_from_tokens(text: &str, tokens: &TokenBuf) -> Vec<String> {
     let col0 = |i: usize| {
         let lo = tokens.start[i] as usize;
         lo == 0 || text.as_bytes()[lo - 1] == b'\n'
