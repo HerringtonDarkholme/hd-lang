@@ -1,7 +1,5 @@
-use std.testing.{assert, assert_equal}
 use std.testing.assert_equal
 
 fn double(x: i32) -> i32:
     x * 2
-if true:
-    assert_equal(double(2), 4)
+assert_equal(double(2), 4)

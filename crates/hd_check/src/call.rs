@@ -17,7 +17,7 @@ use hd_resolve::{FnSig, HeadKind, Item, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{Callee, ChoiceKind, NONE, PrimOp, Providers, ReadMode, Ref, Tag, local_flags};
 use hd_types::solver::{Answer, Evidence, Goal, PlanStep, TraitRef};
-use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_assoc_args};
+use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds};
 
 use crate::body::{Ck, ExpectPosition, ProjectSite};
 use crate::receiver::{Receiver, ReceiverPick};
@@ -427,6 +427,28 @@ pub(crate) struct Args<'t> {
     pub after_spread: Vec<NodeRef<'t>>,
     pub named: Vec<(String, NodeRef<'t>)>,
     pub trailing: Option<NodeRef<'t>>,
+}
+
+/// What a call form adds to the steps every call of a declared member
+/// takes ([`Ck::call_member`]).
+#[derive(Clone, Copy)]
+pub(crate) enum CallForm {
+    /// A module-level function; a test registration names the `runner`
+    /// whose case it is.
+    Item { runner: Option<DefId> },
+    /// An inherent associated function through its type `root`.
+    Static { root: Ty },
+    /// An inherent method on a receiver of type `rt`. `impl_checked` when
+    /// its lookup already checked the impl's bounds, as for the one head
+    /// whose bound failed; `union_arg` when an argument is a union
+    /// constructor, which the result fixes.
+    Method {
+        rt: Ty,
+        impl_checked: bool,
+        union_arg: bool,
+    },
+    /// A trait member.
+    Trait,
 }
 
 /// Callback arguments may be call-scoped; constructor payloads are stored.
@@ -3739,7 +3761,328 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
-    /// A call of a function item, generic or not.
+    /// The steps every call of a declared member takes (#3272), as rustc's
+    /// `confirm_method` then `check_argument_types`: the result first
+    /// where it fixes what an argument would solve, the arguments against
+    /// the instantiated parameters, then the type parameters' defaults,
+    /// the bounds and the row, and one call. `recv` fills the first
+    /// parameter; `form` adds what its call form needs.
+    pub(crate) fn call_member(
+        &mut self,
+        mut m: crate::fnref::Member,
+        (explicit, recv, form): (&[Ty], Option<Ref>, CallForm),
+        (args, name): (&Args<'_>, &str),
+        (n, bang, want): (NodeRef<'_>, bool, Option<Ty>),
+    ) -> StageResult<(Ref, Ty)> {
+        use crate::fnref::Owner;
+        let pool = self.pool();
+        let known = self.cx.names.known;
+        let def = m.def;
+        let inst = |t: Ty| m.inst(pool, t);
+        let params: Vec<(Symbol, Ty)> = m.sig.params.iter().map(|(s, t)| (*s, inst(*t))).collect();
+        let mut item_ret = None;
+        if let CallForm::Item { runner } = form {
+            if runner.is_some() {
+                self.registration_body_result(&params, args)?;
+            }
+            let key = self.cx.lookup.item(def).and_then(Item::intrinsic);
+            let intrinsic = key.map(|k| self.cx.names.text(k));
+            if intrinsic == Some("task_all") {
+                return self.await_join(args, n, bang);
+            }
+            if intrinsic == Some("facts_of") {
+                return self.facts_of_call(args, n);
+            }
+            // The result first, so an expected type guides literals.
+            item_ret = Some(self.normalize_deep(inst(m.sig.ret))?);
+        }
+        let inferred = inferred_formals(self, def, &m.sig, explicit, &params);
+        let closure_wants = fn_bound_formals(self, def, &m.sig, &params, &inst);
+        // A method's result first where it fixes what an argument would
+        // otherwise solve: a union constructor's member, and a closure's
+        // bare `F`, which then takes that type and not its own
+        // (`fn.closure.type.fixed`).
+        let fixes = match form {
+            CallForm::Method { union_arg, .. } => {
+                union_arg || closure_wants.iter().any(Option::is_some)
+            }
+            CallForm::Trait => closure_wants.iter().any(Option::is_some),
+            CallForm::Item { .. } | CallForm::Static { .. } => false,
+        };
+        if let Some(w) = want.filter(|w| self.spec.joins.hint(*w).is_none())
+            && !m.sig.suspends
+            && w != Ty::VOID
+        {
+            match item_ret {
+                // A trait value is no type argument
+                // (types.trait.value.dyn-required.reference-values), so an
+                // expected `*mut dyn Tr` leaves `box(e)`'s `T` to its
+                // argument, and the result converts after the call
+                // (ref.box.weaken).
+                Some(ret) => {
+                    if pool.has_infer(ret) {
+                        self.probe_keep(|ck| {
+                            let dyn_arg = ck.match_result_hint(ret, w)
+                                && m.vars.iter().any(|&v| {
+                                    matches!(
+                                        pool.get(ck.infer.resolve(pool, v)),
+                                        TyData::TraitValue { .. }
+                                    )
+                                });
+                            if dyn_arg {
+                                Settle::Undo(())
+                            } else {
+                                Settle::Keep(())
+                            }
+                        });
+                    }
+                }
+                None => {
+                    if fixes {
+                        let ret = self.normalize_deep(inst(m.sig.ret))?;
+                        if pool.has_infer(ret) {
+                            self.unify_now(ret, w);
+                        }
+                    }
+                }
+            }
+        }
+        let mut refs: Vec<Ref> = recv.into_iter().collect();
+        self.default_owner = Some((def, pool.list(&m.owner_args(true)), refs.clone()));
+        let parameter_hints = self.parameter_hints(inst(m.sig.ret), &params, want)?;
+        let formals = Formals {
+            hints: &parameter_hints,
+            params: &params,
+            defaults: &m.sig.defaults,
+            variadic: m.sig.variadic,
+            inferred: &inferred,
+            closure_wants: Some(&closure_wants),
+            destination: ArgumentDestination::Call,
+            crossing: &m.sig.crossing,
+        };
+        let before = self.diags.len();
+        // `step_do!`'s body is a step's own code, a step function's body
+        // among them (`annot.step.body`).
+        let step = u32::from(def == known.step_do);
+        self.step_depth += step;
+        let checked = self.check_args(&formals, refs.len(), args, n, name);
+        self.step_depth -= step;
+        refs.extend(checked?);
+        self.finish_result_hint(item_ret.unwrap_or_else(|| inst(m.sig.ret)), want);
+        match (form, &m.owner) {
+            (CallForm::Item { .. }, _) => {
+                // A rejected argument makes the call an error value, so
+                // its context reports nothing more.
+                if refs.iter().any(|r| {
+                    r.as_inst()
+                        .is_some_and(|i| self.b.body_mut().tags[i.0 as usize] == Tag::Poison)
+                }) {
+                    return Ok(self.poison_value(n));
+                }
+                if def == known.handle_call {
+                    self.served_root(m.vars[0], n)?;
+                }
+            }
+            (CallForm::Method { rt, .. }, _) if name == "append" && refs.len() == 2 => {
+                if let [_, (_, element)] = params[..] {
+                    let got = self.b.ty_of(refs[1]);
+                    self.list_element_append_fixes((rt, element, got), args, n, before);
+                }
+            }
+            (CallForm::Trait, Owner::Trait { self_ty, .. }) => {
+                if let Some(message) = dyn_unavailable(pool, name, &m.sig, m.sig.ret) {
+                    let self_ty = self.resolved(self.infer.resolve(pool, *self_ty));
+                    let inner = self.ref_of(self_ty).map_or(self_ty, |(t, _)| t);
+                    if matches!(pool.get(inner), TyData::TraitValue { .. }) {
+                        self.err(Code::DynMemberUnavailable, n, &message);
+                        self.note_call(def);
+                        return Ok((Ref(NONE), Ty::POISON));
+                    }
+                }
+            }
+            (CallForm::Method { .. } | CallForm::Static { .. }, _)
+            | (CallForm::Trait, Owner::Item | Owner::Impl { .. }) => {}
+        }
+        // Parameters named only in bounds, then defaults (§2.4 steps 7 and
+        // 8); a bound naming one still open waits.
+        let open = if let CallForm::Item { .. } = form {
+            self.infer_through_bounds(def, &m.sig, &m.vars, n)?
+        } else {
+            self.fill_method_defaults(&m.sig, &m.vars, &inst, want)?;
+            Vec::new()
+        };
+        if let Some((impl_def, args)) = m.impl_owner() {
+            self.row_argument_vars(impl_def, args, n);
+        }
+        self.open_call_params(def, &m.vars, &refs, n);
+        let pending_start = self.spec.pending.len();
+        match form {
+            // `h.fact::[D]()` on a structure handle reads a typed fact
+            // (annot.handle.fact.typed): `D` is matched against the
+            // member's type, not bounded by `Inspectable`.
+            CallForm::Method { rt, .. }
+                if name == "fact"
+                    && matches!(
+                        pool.get(self.resolved(rt)),
+                        TyData::Adt(AdtId::Declared(d), _) if d == known.field
+                    ) =>
+            {
+                if let Some(&v) = m.vars.first() {
+                    self.handle_fact_type(rt, v, n)?;
+                }
+            }
+            _ => self.bounds_of(def, &m.sig, &m.vars, (&inst, &open), n)?,
+        }
+        // The impl's own bounds, at the receiver's cause for a method; a
+        // lookup that failed on them has reported them already.
+        let impl_root = match form {
+            CallForm::Static { root } => Some((root, None, Ref(NONE))),
+            CallForm::Method {
+                rt,
+                impl_checked: false,
+                ..
+            } => {
+                let value = self.receiver_cause_value.unwrap_or(refs[0]);
+                Some((rt, self.active_receiver_cause(), value))
+            }
+            _ => None,
+        };
+        if let (Some((impl_def, args)), Some((root, cause, value))) = (m.impl_owner(), impl_root) {
+            self.impl_bounds_of_root(impl_def, args, n, Some(root), cause, value)?;
+        }
+        let mut choice = None;
+        if let Owner::Trait {
+            def: trait_,
+            self_ty,
+            args,
+            choice: known_choice,
+        } = &m.owner
+        {
+            // At an opt-in, or in a tuple template's plan, a `walk`,
+            // `describe` or `build` call's walker, describer or source
+            // type carries the member obligations.
+            if *trait_ == known.structure {
+                if let Some(imp) = self.in_template
+                    && matches!(name, "walk" | "describe" | "build")
+                {
+                    crate::results::note_structure_read(self.cx, imp);
+                }
+                if (self.opt_in.is_some() || self.plan_sink.is_some())
+                    && let Some(&w) = m.vars.first()
+                {
+                    self.spec.structure_calls_mut().push((def, w));
+                }
+            }
+            choice = *known_choice;
+            if choice.is_none() {
+                let tref = TraitRef {
+                    trait_: *trait_,
+                    self_ty: self.infer.resolve(pool, *self_ty),
+                    args: pool.list(args),
+                };
+                let recv = recv.and(refs.first().copied());
+                choice = Some(self.call_choice(tref, def, n, recv)?);
+            }
+        }
+        let pending_end = self.spec.pending.len();
+        // The arguments fixed the parameters a projection waited on.
+        let item_ret = item_ret.map(|r| self.norm_ty(r));
+        // The callee's row under the call's type arguments, the owner's
+        // too, so a generic key keeps them (`req.row.entail.generic`).
+        let row = self.call_row(def, &m.sig, &m.vars, 0);
+        let row = self.infer.resolve_row(pool, m.inst_row(pool, row));
+        let mut row_args = vec![(def, m.vars.clone())];
+        row_args.extend(m.impl_owner().map(|(d, a)| (d, a.to_vec())));
+        self.callee_row(def, row, row_args, n);
+        if let Some(choice) = choice {
+            self.note_method_call(def, choice);
+        }
+        // A registration call's test case runs its std body with the
+        // call's arguments, and returns the result of the registration's
+        // body (`crates/hd_tir/DESIGN.md` §4.13.9).
+        if let CallForm::Item {
+            runner: Some(body_fn),
+        } = form
+        {
+            return self.registration_call(body_fn, &params, &refs, &m.vars, (args, n));
+        }
+        let ret = match item_ret {
+            Some(ret) => ret,
+            None => self.normalize_deep(inst(m.sig.ret))?,
+        };
+        if let Owner::Trait { choice: c, .. } = &mut m.owner {
+            *c = choice;
+        }
+        let c = self.member_callee(&m);
+        let lowered = (choice != Some(PENDING_CHOICE))
+            .then(|| self.lowered_call(&c, &refs, ret, bang, n))
+            .flatten();
+        let out =
+            lowered.unwrap_or_else(|| self.emit_call(&c, &refs, ret, m.sig.suspends, bang, n));
+        self.link_pending_call(pending_start..pending_end, out.0, n.index());
+        Ok(out)
+    }
+
+    /// A test registration call: its case runs the std body `body_fn`
+    /// with the call's arguments, and the call's result is the result of
+    /// the registration's own body, its final parameter.
+    fn registration_call(
+        &mut self,
+        body_fn: DefId,
+        params: &[(Symbol, Ty)],
+        refs: &[Ref],
+        vars: &[Ty],
+        (args, n): (&Args<'_>, NodeRef<'_>),
+    ) -> StageResult<(Ref, Ty)> {
+        let pool = self.pool();
+        if refs.len() != params.len() {
+            return Ok((Ref(NONE), Ty::POISON));
+        }
+        let last = match params.last() {
+            Some((_, t)) => self.normalize_deep(*t)?,
+            None => Ty::VOID,
+        };
+        let result = match pool.get(self.resolved(last)) {
+            TyData::Fn { result, .. } => self.norm_ty(result),
+            _ => Ty::VOID,
+        };
+        // A `timeout` is evaluated and reported before the body runs
+        // (`std-testing.option.timeout-at-run`).
+        if args.named.iter().any(|(name, _)| name == "timeout")
+            && let Some(r) = params
+                .iter()
+                .position(|p| self.cx.names.text(p.0) == "timeout")
+                .and_then(|i| refs.get(i))
+        {
+            self.report_timeout(*r, n);
+        }
+        let c = Callee::Item {
+            def: body_fn,
+            targs: pool.list(vars),
+        };
+        Ok(self.emit_call(&c, refs, result, true, true, n))
+    }
+
+    /// Member `def` of `owner`, with fresh variables for its own type
+    /// parameters, the written ones taken from `explicit`.
+    pub(crate) fn instantiate(
+        &mut self,
+        def: DefId,
+        sig: FnSig,
+        explicit: &[Ty],
+        owner: crate::fnref::Owner,
+        n: NodeRef<'_>,
+    ) -> StageResult<crate::fnref::Member> {
+        let mut vars = self.fresh_generics(&sig, explicit, n)?;
+        self.unsolvable_consts(&sig, def, explicit.len(), &mut vars, n);
+        Ok(crate::fnref::Member {
+            def,
+            sig,
+            vars,
+            owner,
+        })
+    }
+
     pub(crate) fn call_item(
         &mut self,
         item: &Item,
@@ -3819,186 +4162,9 @@ impl Ck<'_, '_> {
                     return Ok((Ref(NONE), Ty::POISON));
                 }
                 let sig = self.with_result(def, sig.clone());
-                let mut vars = self.fresh_generics(&sig, explicit, n)?;
-                self.unsolvable_consts(&sig, def, explicit.len(), &mut vars, n);
-                let inst = |t: Ty| pool.subst_owner(t, def, &vars);
-                let params: Vec<(Symbol, Ty)> =
-                    sig.params.iter().map(|(s, t)| (*s, inst(*t))).collect();
-                if runner.is_some() {
-                    self.registration_body_result(&params, args)?;
-                }
-                if item
-                    .intrinsic()
-                    .is_some_and(|k| self.cx.names.text(k) == "task_all")
-                {
-                    return self.await_join(args, n, bang);
-                }
-                if item
-                    .intrinsic()
-                    .is_some_and(|k| self.cx.names.text(k) == "facts_of")
-                {
-                    return self.facts_of_call(args, n);
-                }
-                // The result first, so an expected type guides literals.
-                let ret = self.normalize_deep(inst(sig.ret))?;
-                if let Some(w) = want.filter(|w| self.spec.joins.hint(*w).is_none())
-                    && !sig.suspends
-                    && pool.has_infer(ret)
-                    && w != Ty::VOID
-                {
-                    // A trait value is no type argument
-                    // (types.trait.value.dyn-required.reference-values),
-                    // so an expected `*mut dyn Tr` leaves `box(e)`'s `T`
-                    // to its argument, and the result converts after the
-                    // call (ref.box.weaken).
-                    self.probe_keep(|ck| {
-                        let dyn_arg = ck.match_result_hint(ret, w)
-                            && vars.iter().any(|&v| {
-                                matches!(
-                                    pool.get(ck.infer.resolve(pool, v)),
-                                    TyData::TraitValue { .. }
-                                )
-                            });
-                        if dyn_arg {
-                            Settle::Undo(())
-                        } else {
-                            Settle::Keep(())
-                        }
-                    });
-                }
-                self.default_owner = Some((def, pool.list(&vars), vec![]));
-                let inferred = inferred_formals(self, def, &sig, explicit, &params);
-                let inst = |x| pool.subst_owner(x, def, &vars);
-                let closure_wants = fn_bound_formals(self, def, &sig, &params, &inst);
-                let parameter_hints = self.parameter_hints(inst(sig.ret), &params, want)?;
-                let formals = Formals {
-                    hints: &parameter_hints,
-                    params: &params,
-                    defaults: &sig.defaults,
-                    variadic: sig.variadic,
-                    inferred: &inferred,
-                    closure_wants: Some(&closure_wants),
-                    destination: ArgumentDestination::Call,
-                    crossing: &sig.crossing,
-                };
-                // `step_do!`'s body is a step's own code, a step
-                // function's body among them (`annot.step.body`).
-                let step = u32::from(def == self.cx.names.known.step_do);
-                self.step_depth += step;
-                let refs = self.check_args(&formals, 0, args, n, &name);
-                self.step_depth -= step;
-                let refs = refs?;
-                self.finish_result_hint(ret, want);
-                // A rejected argument makes the call an error value, so
-                // its context reports nothing more.
-                if refs.iter().any(|r| {
-                    r.as_inst()
-                        .is_some_and(|i| self.b.body_mut().tags[i.0 as usize] == Tag::Poison)
-                }) {
-                    return Ok(self.poison_value(n));
-                }
-                if def == self.cx.names.known.handle_call {
-                    self.served_root(vars[0], n)?;
-                }
-                // Parameters named only in bounds, then defaults (§2.4
-                // steps 7 and 8); a bound naming one still open waits.
-                let open = self.infer_through_bounds(def, &sig, &vars, n)?;
-                self.open_call_params(def, &vars, &refs, n);
-                let waits = |b: Ty| {
-                    open.iter()
-                        .any(|&k| crate::trial::names_param(pool, b, def, k))
-                };
-                for (index, g) in (0u16..).zip(&sig.generics) {
-                    let i = usize::from(index);
-                    for (bound, b) in g.bounds.iter().enumerate() {
-                        let waiting = waits(*b);
-                        let b = inst(*b);
-                        if let TyData::TraitValue {
-                            def: tr, args: ta, ..
-                        } = pool.get(b)
-                        {
-                            let tref = TraitRef {
-                                trait_: tr,
-                                self_ty: vars[i],
-                                args: ta,
-                            };
-                            if waiting {
-                                self.note_impl_use(tr, None);
-                                self.spec.pending_mut().push(crate::body::PendingGoal {
-                                    operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
-                                    result: hd_tir::ir::Ref(hd_tir::ir::NONE),
-                                    report: None,
-                                    region_source: Some(crate::body::RegionSource::Bound(
-                                        ParamRef { owner: def, index },
-                                        bound,
-                                    )),
-                                    tref,
-                                    at: n.index(),
-                                    kind: crate::body::Waiting::Bound {
-                                        code: Code::UnsatisfiedTraitBound,
-                                        method: hd_base::DefId::NONE,
-                                        context_bound: hd_types::Ty::VOID,
-                                    },
-                                });
-                            } else {
-                                self.require_param_bound(
-                                    tref,
-                                    n,
-                                    ParamRef { owner: def, index },
-                                    bound,
-                                )?;
-                            }
-                        }
-                    }
-                }
-                for (i, g) in sig.generics.iter().enumerate() {
-                    for b in &g.bounds {
-                        self.check_bindings(vars[i], inst(*b), n)?;
-                    }
-                }
-                // The arguments fixed the parameters a projection waited on.
-                let ret = self.norm_ty(ret);
-                let row = self.call_row(def, &sig, &vars, 0);
-                self.callee_row(def, row, vec![(def, vars.clone())], n);
-                // A registration call's test case runs its std body with
-                // the call's arguments, and returns the result of the
-                // registration's body (`crates/hd_tir/DESIGN.md` §4.13.9).
-                if let Some(body_fn) = runner {
-                    if refs.len() != params.len() {
-                        return Ok((Ref(NONE), Ty::POISON));
-                    }
-                    let last = match params.last() {
-                        Some((_, t)) => self.normalize_deep(*t)?,
-                        None => Ty::VOID,
-                    };
-                    let result = match pool.get(self.resolved(last)) {
-                        TyData::Fn { result, .. } => self.norm_ty(result),
-                        _ => Ty::VOID,
-                    };
-                    // A `timeout` is evaluated and reported before the body
-                    // runs (`std-testing.option.timeout-at-run`).
-                    if args.named.iter().any(|(name, _)| name == "timeout")
-                        && let Some(r) = params
-                            .iter()
-                            .position(|p| self.cx.names.text(p.0) == "timeout")
-                            .and_then(|i| refs.get(i))
-                    {
-                        self.report_timeout(*r, n);
-                    }
-                    let c = Callee::Item {
-                        def: body_fn,
-                        targs: pool.list(&vars),
-                    };
-                    return Ok(self.emit_call(&c, &refs, result, true, true, n));
-                }
-                let c = Callee::Item {
-                    def,
-                    targs: pool.list(&vars),
-                };
-                if let Some(lowered) = self.lowered_call(&c, &refs, ret, bang, n) {
-                    return Ok(lowered);
-                }
-                Ok(self.emit_call(&c, &refs, ret, sig.suspends, bang, n))
+                let m = self.instantiate(def, sig, explicit, crate::fnref::Owner::Item, n)?;
+                let form = (explicit, None, CallForm::Item { runner });
+                self.call_member(m, form, (args, &name), (n, bang, want))
             }
             ItemData::Newtype(inner, _) => {
                 let inner = *inner;
@@ -5269,53 +5435,18 @@ impl Ck<'_, '_> {
         is_param: bool,
         want: Option<Ty>,
     ) -> StageResult<(Ref, Ty)> {
-        let pool = self.pool();
         if !is_param && let Some((method, impl_def, impl_args)) = self.find_inherent(t, name) {
             let Some(sig) = self.sig_of(method) else {
                 return Ok(self.poison_value(n));
             };
             let explicit = std::mem::take(&mut self.method_targs);
-            let mut vars = self.fresh_generics(&sig, &explicit, n)?;
-            self.unsolvable_consts(&sig, method, explicit.len(), &mut vars, n);
-            let inst =
-                |x: Ty| pool.subst_owner(pool.subst_owner(x, impl_def, &impl_args), method, &vars);
-            let params: Vec<(Symbol, Ty)> =
-                sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
-            let mut all = impl_args.clone();
-            all.extend(&vars);
-            self.default_owner = Some((method, pool.list(&all), vec![]));
-            let inferred = inferred_formals(self, method, &sig, &explicit, &params);
-            let closure_wants = fn_bound_formals(self, method, &sig, &params, &inst);
-            let parameter_hints = self.parameter_hints(inst(sig.ret), &params, want)?;
-            let formals = Formals {
-                hints: &parameter_hints,
-                params: &params,
-                defaults: &sig.defaults,
-                variadic: sig.variadic,
-                inferred: &inferred,
-                closure_wants: Some(&closure_wants),
-                destination: ArgumentDestination::Call,
-                crossing: &sig.crossing,
+            let owner = crate::fnref::Owner::Impl {
+                def: impl_def,
+                args: impl_args,
             };
-            let refs = self.check_args(&formals, 0, args, n, name)?;
-            self.finish_result_hint(inst(sig.ret), want);
-            self.fill_method_defaults(&sig, &vars, &inst, want)?;
-            self.row_argument_vars(impl_def, &impl_args, n);
-            self.open_call_params(method, &vars, &refs, n);
-            self.bounds_of(method, &sig, &vars, &inst, n)?;
-            self.impl_bounds_of_root(impl_def, &impl_args, n, Some(t), None, Ref(NONE))?;
-            self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
-            let mut targs = impl_args.clone();
-            targs.extend(&vars);
-            let c = Callee::Item {
-                def: method,
-                targs: pool.list(&targs),
-            };
-            let ret = self.normalize_deep(inst(sig.ret))?;
-            if let Some(lowered) = self.lowered_call(&c, &refs, ret, bang, n) {
-                return Ok(lowered);
-            }
-            return Ok(self.emit_call(&c, &refs, ret, sig.suspends, bang, n));
+            let m = self.instantiate(method, sig, &explicit, owner, n)?;
+            let form = (&explicit[..], None, CallForm::Static { root: t });
+            return self.call_member(m, form, (args, name), (n, bang, want));
         }
         // A trait method with no receiver through a bound (`N::zero()`).
         let sym = self.cx.names.syms.intern(name);
@@ -5504,31 +5635,55 @@ impl Ck<'_, '_> {
     }
 
     /// The bounds of a callee's own parameters, under its full
-    /// instantiation (`Self` and the owner's parameters included).
+    /// instantiation (`Self` and the owner's parameters included). A bound
+    /// naming a parameter in `open`, one named only in bounds that is
+    /// still unsolved (`Ck::infer_through_bounds`), waits for the end of
+    /// the body.
     pub(crate) fn bounds_of(
         &mut self,
         owner: DefId,
         sig: &FnSig,
         vars: &[Ty],
-        inst: &dyn Fn(Ty) -> Ty,
+        (inst, open): (&dyn Fn(Ty) -> Ty, &[usize]),
         n: NodeRef<'_>,
     ) -> StageResult<()> {
         let pool = self.pool();
         for (index, g) in (0u16..).zip(&sig.generics) {
             let i = usize::from(index);
-            for (bound, b) in g.bounds.iter().enumerate() {
-                let b = inst(*b);
-                if let TyData::TraitValue {
+            for (bound, &raw) in g.bounds.iter().enumerate() {
+                let TyData::TraitValue {
                     def: tr, args: ta, ..
-                } = pool.get(b)
+                } = pool.get(inst(raw))
+                else {
+                    continue;
+                };
+                let tref = TraitRef {
+                    trait_: tr,
+                    self_ty: vars[i],
+                    args: ta,
+                };
+                let param = ParamRef { owner, index };
+                if !open
+                    .iter()
+                    .any(|&k| crate::trial::names_param(pool, raw, owner, k))
                 {
-                    let tref = TraitRef {
-                        trait_: tr,
-                        self_ty: vars[i],
-                        args: ta,
-                    };
-                    self.require_param_bound(tref, n, ParamRef { owner, index }, bound)?;
+                    self.require_param_bound(tref, n, param, bound)?;
+                    continue;
                 }
+                self.note_impl_use(tr, None);
+                self.spec.pending_mut().push(crate::body::PendingGoal {
+                    operand: Ref(NONE),
+                    result: Ref(NONE),
+                    report: None,
+                    region_source: Some(crate::body::RegionSource::Bound(param, bound)),
+                    tref,
+                    at: n.index(),
+                    kind: crate::body::Waiting::Bound {
+                        code: Code::UnsatisfiedTraitBound,
+                        method: DefId::NONE,
+                        context_bound: Ty::VOID,
+                    },
+                });
             }
         }
         for (i, g) in sig.generics.iter().enumerate() {
@@ -6959,6 +7114,21 @@ impl Ck<'_, '_> {
         out
     }
 
+    /// A method receiver passed to a reference parameter, unless the call
+    /// already took its address (`fn.method.auto-address`).
+    fn fit_method_receiver(
+        &mut self,
+        method: DefId,
+        (recv, rt, addressed): (Ref, Ty, bool),
+        name: &str,
+        n: NodeRef<'_>,
+    ) -> Ref {
+        match self.ref_receiver_kind(method) {
+            Some(k) if !addressed => self.fit_call_receiver(recv, rt, k, name, n),
+            _ => recv,
+        }
+    }
+
     fn method_on_picked_inner(
         &mut self,
         recv: Ref,
@@ -7112,10 +7282,7 @@ impl Ck<'_, '_> {
                 cands,
             }) => {
                 let t = self.resolved(self.infer.resolve(pool, rt));
-                let recv = match self.ref_receiver_kind(method) {
-                    Some(k) if !addressed => self.fit_call_receiver(recv, rt, k, name, n),
-                    _ => recv,
-                };
+                let recv = self.fit_method_receiver(method, (recv, rt, addressed), name, n);
                 self.choose_method(
                     (trait_, method, t),
                     (&cands.cands, Some(&cands)),
@@ -7127,10 +7294,7 @@ impl Ck<'_, '_> {
             }
             Some(Hit::Pending { trait_, method }) => {
                 let t = self.resolved(self.infer.resolve(pool, rt));
-                let recv = match self.ref_receiver_kind(method) {
-                    Some(k) if !addressed => self.fit_call_receiver(recv, rt, k, name, n),
-                    _ => recv,
-                };
+                let recv = self.fit_method_receiver(method, (recv, rt, addressed), name, n);
                 self.trait_method_call(
                     TraitTarget {
                         trait_,
@@ -7153,26 +7317,20 @@ impl Ck<'_, '_> {
                     return Ok(self.poison_value(n));
                 };
                 let explicit = std::mem::take(&mut self.method_targs);
-                let mut vars = self.fresh_generics(&sig, &explicit, n)?;
-                self.unsolvable_consts(&sig, method, explicit.len(), &mut vars, n);
-                let inst = |x: Ty| {
-                    pool.subst_owner(pool.subst_owner(x, impl_def, &impl_args), method, &vars)
+                let owner = crate::fnref::Owner::Impl {
+                    def: impl_def,
+                    args: impl_args,
                 };
-                let params: Vec<(Symbol, Ty)> =
-                    sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
-                let has_self = sig.receiver;
-                if !has_self {
+                let m = self.instantiate(method, sig, &explicit, owner, n)?;
+                if !m.sig.receiver {
                     let msg = format!("`{name}` is an associated function, not a method");
                     self.err(Code::UnknownMethod, n, &msg);
                     return Ok((Ref(NONE), Ty::POISON));
                 }
-                let recv = match self.ref_receiver_kind(method) {
-                    Some(k) if !addressed => self.fit_call_receiver(recv, rt, k, name, n),
-                    _ => recv,
-                };
+                let recv = self.fit_method_receiver(method, (recv, rt, addressed), name, n);
                 // The result context fixes constructor results in callback
                 // arguments, as in `.map_err(Union._0)`.
-                let has_union_constructor = args
+                let union_arg = args
                     .positional
                     .iter()
                     .chain(&args.after_spread)
@@ -7186,89 +7344,17 @@ impl Ck<'_, '_> {
                                     && self.find_local(self.sym_of(base)).is_none()
                             })
                     });
-                // The result first where it fixes something an argument
-                // would otherwise solve: a union constructor's member, and a
-                // closure's bare `F`, which then takes that type and not
-                // its own (`fn.closure.type.fixed`).
-                let closure_wants = fn_bound_formals(self, method, &sig, &params, &inst);
-                if let Some(w) = want.filter(|w| self.spec.joins.hint(*w).is_none())
-                    && !sig.suspends
-                    && w != Ty::VOID
-                    && (has_union_constructor || closure_wants.iter().any(Option::is_some))
-                {
-                    let ret = self.normalize_deep(inst(sig.ret))?;
-                    if pool.has_infer(ret) {
-                        self.unify_now(ret, w);
-                    }
-                }
-                let mut refs = vec![recv];
-                let mut all = impl_args.clone();
-                all.extend(&vars);
-                self.default_owner = Some((method, pool.list(&all), vec![refs[0]]));
-                let inferred = inferred_formals(self, method, &sig, &explicit, &params);
-                let parameter_hints = self.parameter_hints(inst(sig.ret), &params, want)?;
-                let formals = Formals {
-                    hints: &parameter_hints,
-                    params: &params,
-                    defaults: &sig.defaults,
-                    variadic: sig.variadic,
-                    inferred: &inferred,
-                    closure_wants: Some(&closure_wants),
-                    destination: ArgumentDestination::Call,
-                    crossing: &sig.crossing,
+                let form = CallForm::Method {
+                    rt,
+                    impl_checked: failed_impl_bound,
+                    union_arg,
                 };
-                let before = self.diags.len();
-                refs.extend(self.check_args(&formals, 1, args, n, name)?);
-                self.finish_result_hint(inst(sig.ret), want);
-                if name == "append" && params.len() == 2 && refs.len() == 2 {
-                    self.list_element_append_fixes(
-                        (rt, params[1].1, self.b.ty_of(refs[1])),
-                        args,
-                        n,
-                        before,
-                    );
-                }
-                self.fill_method_defaults(&sig, &vars, &inst, want)?;
-                self.row_argument_vars(impl_def, &impl_args, n);
-                self.open_call_params(method, &vars, &refs, n);
-                let pending_start = self.spec.pending.len();
-                // `h.fact::[D]()` on a structure handle reads a typed fact
-                // (annot.handle.fact.typed): `D` is matched against the
-                // member's type, not bounded by `Inspectable`.
-                let handle_fact = name == "fact"
-                    && matches!(
-                        pool.get(self.resolved(rt)),
-                        TyData::Adt(AdtId::Declared(def), _) if def == self.cx.names.known.field
-                    );
-                if handle_fact {
-                    if let Some(&m) = vars.first() {
-                        self.handle_fact_type(rt, m, n)?;
-                    }
-                } else {
-                    self.bounds_of(method, &sig, &vars, &inst, n)?;
-                }
-                if !failed_impl_bound {
-                    self.impl_bounds_of_root(
-                        impl_def,
-                        &impl_args,
-                        n,
-                        Some(rt),
-                        self.active_receiver_cause(),
-                        self.receiver_cause_value.unwrap_or(recv),
-                    )?;
-                }
-                let pending_end = self.spec.pending.len();
-                self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
-                let mut targs = impl_args.clone();
-                targs.extend(&vars);
-                let c = Callee::Item {
-                    def: method,
-                    targs: pool.list(&targs),
-                };
-                let ret = self.normalize_deep(inst(sig.ret))?;
-                let out = self.emit_call(&c, &refs, ret, sig.suspends, bang, n);
-                self.link_pending_call(pending_start..pending_end, out.0, n.index());
-                Ok(out)
+                self.call_member(
+                    m,
+                    (&explicit, Some(recv), form),
+                    (args, name),
+                    (n, bang, want),
+                )
             }
             Some(Hit::Trait {
                 trait_,
@@ -7296,81 +7382,61 @@ impl Ck<'_, '_> {
                     );
                     self.err(Code::GenericMemberCall, n, &msg);
                 }
-                // A trait value read through `&dyn` or `&mut dyn`
-                // (`trait.dyn.ref.member`).
-                let via_dyn = dyn_recv.filter(|_| choice.0 == ChoiceKind::TraitValue);
                 let Some(sig) = self.declared_sig(method) else {
                     return Ok(self.poison_value(n));
                 };
+                // A trait value supplies only what one `&dyn` or `&mut dyn`
+                // object can (`trait.dyn.ref.member`, `trait.dyn.member.*`).
+                let dyn_value = choice.0 == ChoiceKind::TraitValue;
                 let (ret, _) = self.result_row(method, sig.ret, sig.row);
-                if choice.0 == ChoiceKind::TraitValue
-                    && let Some(message) = dyn_unavailable(pool, name, sig, ret)
-                {
-                    for e in &args.positional {
-                        self.expr(*e, Some(Ty::POISON))?;
-                    }
-                    self.err(Code::DynMemberUnavailable, n, &message);
-                    return Ok((Ref(NONE), Ty::POISON));
-                }
-                if sig.receiver {
-                    if choice.0 == ChoiceKind::TraitValue
-                        && self.names_self_beyond_receiver(method, trait_, sig)
-                    {
-                        // The receiver is the only place a trait value can
-                        // supply `Self` (trait.dyn.member.self).
-                        for e in &args.positional {
-                            self.expr(*e, Some(Ty::POISON))?;
-                        }
-                        let msg = format!(
-                            "`{name}` names `Self` outside its receiver, which is unavailable on a trait value"
-                        );
-                        self.err(Code::DynMemberUnavailable, n, &msg);
-                        return Ok((Ref(NONE), Ty::POISON));
-                    }
-                    // A `self` or `mut self` method takes the object by
-                    // value, which cannot move out of a trait value: its
-                    // type is unknown here, so neither a move nor a copy
-                    // is sound (`trait.dyn.ref.by-value-self`).
-                    if choice.0 == ChoiceKind::TraitValue
-                        && self.ref_receiver_kind(method).is_none()
-                    {
-                        for e in &args.positional {
-                            self.expr(*e, Some(Ty::POISON))?;
-                        }
-                        let msg = format!(
-                            "`{name}` takes its receiver by value, which cannot move out of a trait value; declare it `&self`, or call it on the concrete value"
-                        );
-                        self.err(Code::MoveOutOfPlace, n, &msg);
-                        return Ok((Ref(NONE), Ty::POISON));
-                    }
-                    if let Some((false, at)) = via_dyn
-                        && self.changes_receiver(sig)
-                    {
-                        for e in &args.positional {
-                            self.expr(*e, Some(Ty::POISON))?;
-                        }
-                        self.dyn_ref_mut_receiver(name, at, n);
-                        return Ok((Ref(NONE), Ty::POISON));
-                    }
-                } else if choice.0 == ChoiceKind::TraitValue {
-                    // An associated function has no receiver for a trait
-                    // value to dispatch on (trait.dyn.member.assoc-function).
-                    for e in &args.positional {
-                        self.expr(*e, Some(Ty::POISON))?;
-                    }
+                let reject = if !dyn_value {
+                    None
+                } else if let Some(message) = dyn_unavailable(pool, name, sig, ret) {
+                    Some(Ok((Code::DynMemberUnavailable, message)))
+                } else if !sig.receiver {
+                    // No receiver to dispatch on (trait.dyn.member.assoc-function).
                     let msg = format!(
                         "`{name}` is an associated function, which is unavailable on a trait value"
                     );
-                    self.err(Code::DynMemberUnavailable, n, &msg);
+                    Some(Ok((Code::DynMemberUnavailable, msg)))
+                } else if self.names_self_beyond_receiver(method, trait_, sig) {
+                    // The receiver is the only place a trait value can
+                    // supply `Self` (trait.dyn.member.self).
+                    let msg = format!(
+                        "`{name}` names `Self` outside its receiver, which is unavailable on a trait value"
+                    );
+                    Some(Ok((Code::DynMemberUnavailable, msg)))
+                } else if self.ref_receiver_kind(method).is_none() {
+                    // A by-value receiver cannot move out of a trait value:
+                    // its type is unknown here, so neither a move nor a
+                    // copy is sound (`trait.dyn.ref.by-value-self`).
+                    let msg = format!(
+                        "`{name}` takes its receiver by value, which cannot move out of a trait value; declare it `&self`, or call it on the concrete value"
+                    );
+                    Some(Ok((Code::MoveOutOfPlace, msg)))
+                } else if let Some((false, at)) = dyn_recv
+                    && self.changes_receiver(sig)
+                {
+                    Some(Err(at))
+                } else {
+                    None
+                };
+                if let Some(reject) = reject {
+                    for e in &args.positional {
+                        self.expr(*e, Some(Ty::POISON))?;
+                    }
+                    match reject {
+                        Ok((code, msg)) => self.err(code, n, &msg),
+                        Err(at) => self.dyn_ref_mut_receiver(name, at, n),
+                    }
                     return Ok((Ref(NONE), Ty::POISON));
                 }
                 // A trait value passes its payload to a reference receiver
                 // itself (`hd_mono::SlotRecv`).
-                let recv = match self.ref_receiver_kind(method) {
-                    Some(k) if !addressed && choice.0 != ChoiceKind::TraitValue => {
-                        self.fit_call_receiver(recv, rt, k, name, n)
-                    }
-                    _ => recv,
+                let recv = if dyn_value {
+                    recv
+                } else {
+                    self.fit_method_receiver(method, (recv, rt, addressed), name, n)
                 };
                 self.trait_method_call(
                     TraitTarget {
@@ -7431,22 +7497,29 @@ impl Ck<'_, '_> {
         };
         let pool = self.pool();
         let n_trait = self.cx.lookup.item(trait_).map_or(0, |i| i.generics.len());
-        let tv: Vec<Ty> = (0..n_trait)
-            .map(|_| self.infer.fresh(pool, VarKind::General))
-            .collect();
-        let vars: Vec<Ty> = (0..sig.generics.len())
-            .map(|_| self.infer.fresh(pool, VarKind::General))
-            .collect();
-        let tl = pool.list(&tv);
-        let inst = |x: Ty| {
-            let x = pool.subst_owner(x, method, &vars);
-            let x = pool.subst_trait_params(x, trait_, Some(self_ty), &tv);
-            with_assoc_args(pool, x, trait_, tl)
+        let mut fresh = |k: usize| -> Vec<Ty> {
+            (0..k)
+                .map(|_| self.infer.fresh(pool, VarKind::General))
+                .collect()
         };
+        let targs = fresh(n_trait);
+        let vars = fresh(sig.generics.len());
+        let m = crate::fnref::Member {
+            def: method,
+            sig,
+            vars,
+            owner: crate::fnref::Owner::Trait {
+                def: trait_,
+                self_ty,
+                args: targs,
+                choice: None,
+            },
+        };
+        let inst = |x: Ty| m.inst(pool, x);
+        let sig = &m.sig;
         let params: Vec<(Symbol, Ty)> = sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
-        let wants = fn_bound_formals(self, method, &sig, &params, &inst);
-        let has_self = sig.receiver;
-        let skip = usize::from(has_self && has_recv);
+        let wants = fn_bound_formals(self, method, sig, &params, &inst);
+        let skip = usize::from(sig.receiver && has_recv);
         let fixed = params.len() - usize::from(sig.variadic);
         let named = args.named.iter().filter_map(|(name, e)| {
             (params.iter())
@@ -7500,139 +7573,27 @@ impl Ck<'_, '_> {
             targs.push(self.infer.fresh(pool, VarKind::General));
         }
         let explicit = std::mem::take(&mut self.method_targs);
-        let mut vars = self.fresh_generics(&sig, &explicit, n)?;
-        self.unsolvable_consts(&sig, method, explicit.len(), &mut vars, n);
-        self.row_argument_vars(trait_, &targs, n);
+        let receiver = sig.receiver;
+        let owner = crate::fnref::Owner::Trait {
+            def: trait_,
+            self_ty,
+            args: targs,
+            choice: recv.map(|r| r.1).filter(|&c| c != PENDING_CHOICE),
+        };
+        let m = self.instantiate(method, sig, &explicit, owner, n)?;
+        if let crate::fnref::Owner::Trait { args, .. } = &m.owner {
+            self.row_argument_vars(trait_, args, n);
+        }
         self.row_argument_self(trait_, self_ty, n);
-        let tv = targs.clone();
-        let tl = pool.list(&tv);
-        let inst = |x: Ty| {
-            let x = pool.subst_owner(x, method, &vars);
-            let x = pool.subst_trait_params(x, trait_, Some(self_ty), &tv);
-            with_assoc_args(pool, x, trait_, tl)
-        };
-        let params: Vec<(Symbol, Ty)> = sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
-        let has_self = sig.receiver;
-        let mut refs = Vec::new();
-        let skip = match recv {
-            Some((r, _)) if has_self => {
-                refs.push(r);
-                1
-            }
-            _ => 0,
-        };
-        let inferred = inferred_formals(self, method, &sig, &explicit, &params);
-        let closure_wants = fn_bound_formals(self, method, &sig, &params, &inst);
-        // The result first, as for an inherent method: an expected adapter
-        // type fixes a bare `F` before its closure is checked, which then
-        // takes that type, not its own (`fn.closure.own-type`).
-        if let Some(w) = want.filter(|w| self.spec.joins.hint(*w).is_none())
-            && w != Ty::VOID
-            && closure_wants.iter().any(Option::is_some)
-        {
-            let ret = self.normalize_deep(inst(sig.ret))?;
-            if pool.has_infer(ret) {
-                self.unify_now(ret, w);
-            }
-        }
-        let parameter_hints = self.parameter_hints(inst(sig.ret), &params, want)?;
-        let formals = Formals {
-            hints: &parameter_hints,
-            params: &params,
-            defaults: &sig.defaults,
-            variadic: sig.variadic,
-            inferred: &inferred,
-            closure_wants: Some(&closure_wants),
-            destination: ArgumentDestination::Call,
-            crossing: &sig.crossing,
-        };
-        let method_name = self
+        let name = self
             .cx
-            .names
-            .text(
-                self.cx
-                    .lookup
-                    .item(method)
-                    .map_or(Symbol::from_raw(0), |i| i.name),
-            )
-            .to_owned();
-        // An omitted argument takes the trait declaration's default
-        // (`trait.impl.param-default`), whose body shares the trait
-        // method's arguments: `Self`, the trait's, then the method's.
-        let mut owner_args = vec![self_ty];
-        owner_args.extend(&targs);
-        owner_args.extend(&vars);
-        self.default_owner = Some((method, pool.list(&owner_args), refs.clone()));
-        refs.extend(self.check_args(&formals, skip, args, n, &method_name)?);
-        self.finish_result_hint(inst(sig.ret), want);
-        if let Some(message) = dyn_unavailable(pool, &method_name, &sig, sig.ret) {
-            let self_ty = self.resolved(self.infer.resolve(pool, self_ty));
-            let inner = self.ref_of(self_ty).map_or(self_ty, |(t, _)| t);
-            if matches!(pool.get(inner), TyData::TraitValue { .. }) {
-                self.err(Code::DynMemberUnavailable, n, &message);
-                self.note_call(method);
-                return Ok((Ref(NONE), Ty::POISON));
-            }
-        }
-        self.fill_method_defaults(&sig, &vars, &inst, want)?;
-        self.open_call_params(method, &vars, &refs, n);
-        let pending_start = self.spec.pending.len();
-        self.bounds_of(method, &sig, &vars, &inst, n)?;
-        // At an opt-in, or in a tuple template's plan, a `walk`,
-        // `describe` or `build` call's walker, describer or source type
-        // carries the member obligations.
-        if let Some(imp) = self.in_template
-            && trait_ == self.cx.names.known.structure
-            && matches!(method_name.as_str(), "walk" | "describe" | "build")
-        {
-            crate::results::note_structure_read(self.cx, imp);
-        }
-        if (self.opt_in.is_some() || self.plan_sink.is_some())
-            && trait_ == self.cx.names.known.structure
-            && let Some(&w) = vars.first()
-        {
-            self.spec.structure_calls_mut().push((method, w));
-        }
-        let row = self.call_row(method, &sig, &vars, 0);
-        let row = pool.subst_row(row, &|p| {
-            (p.owner == trait_ && p.index > 0)
-                .then(|| tv.get(p.index as usize - 1).copied())
-                .flatten()
-        });
-        self.check_row(self.infer.resolve_row(pool, row), n);
-        let choice = match recv {
-            Some((_, c)) if c != PENDING_CHOICE => c,
-            _ => {
-                let st = self.infer.resolve(pool, self_ty);
-                let tref = TraitRef {
-                    trait_,
-                    self_ty: st,
-                    args: pool.list(&targs),
-                };
-                self.call_choice(tref, method, n, refs.first().copied().filter(|_| has_self))?
-            }
-        };
-        let pending_end = self.spec.pending.len();
-        self.note_method_call(method, choice);
-        let ret = self.normalize_deep(inst(sig.ret))?;
-        let mut all = targs.clone();
-        all.extend(&vars);
-        let c = Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty: self.infer.resolve(pool, self_ty),
-            targs: pool.list(&all),
-            choice,
-        };
-        if choice != PENDING_CHOICE
-            && let Some(lowered) = self.lowered_call(&c, &refs, ret, bang, n)
-        {
-            self.link_pending_call(pending_start..pending_end, lowered.0, n.index());
-            return Ok(lowered);
-        }
-        let out = self.emit_call(&c, &refs, ret, sig.suspends, bang, n);
-        self.link_pending_call(pending_start..pending_end, out.0, n.index());
-        Ok(out)
+            .lookup
+            .item(method)
+            .map_or(Symbol::from_raw(0), |i| i.name);
+        let name = self.cx.names.text(name).to_owned();
+        let recv = recv.filter(|_| receiver).map(|r| r.0);
+        let form = (&explicit[..], recv, CallForm::Trait);
+        self.call_member(m, form, (args, &name), (n, bang, want))
     }
 
     /// `trait_.name(recv, args...)` for operators, `Display` and `into_iter`.
@@ -7695,7 +7656,7 @@ impl Ck<'_, '_> {
         };
         let t = self.infer.resolve(pool, rt);
         let n_trait = self.cx.lookup.item(trait_).map_or(0, |i| i.generics.len());
-        let mut targs: Vec<Ty> = (0..n_trait)
+        let targs: Vec<Ty> = (0..n_trait)
             .map(|_| self.infer.fresh(pool, VarKind::General))
             .collect();
         // An operator's right operand fixes `Rhs` when the impl is generic.
@@ -7729,36 +7690,33 @@ impl Ck<'_, '_> {
             recv,
         )?;
         let pending_end = self.spec.pending.len();
-        let choice = self.choice_of(ev.as_ref());
-        targs = targs
-            .into_iter()
-            .map(|x| self.infer.resolve(pool, x))
-            .collect();
-        let tv = targs;
-        let tl = pool.list(&tv);
-        let inst = |x: Ty| {
-            let x = pool.subst_trait_params(x, trait_, Some(t), &tv);
-            with_assoc_args(pool, x, trait_, tl)
+        let choice = Some(self.choice_of(ev.as_ref()));
+        // The trait's member under the operands' arguments; an operator
+        // method has no type parameters of its own.
+        let m = crate::fnref::Member {
+            def: method,
+            sig,
+            vars: Vec::new(),
+            owner: crate::fnref::Owner::Trait {
+                def: trait_,
+                self_ty: t,
+                args: targs.iter().map(|&x| self.infer.resolve(pool, x)).collect(),
+                choice,
+            },
         };
         let mut refs = vec![recv];
         for (i, (r, at, an)) in args.iter().enumerate() {
-            let w = sig.params.get(i + 1).map(|p| inst(p.1));
+            let w = m.sig.params.get(i + 1).map(|p| m.inst(pool, p.1));
             refs.push(match w {
                 Some(w) => self.coerce(*r, *at, w, *an, "operand", ExpectPosition::Operand),
                 None => *r,
             });
         }
-        let ret = self.normalize_deep(inst(sig.ret))?;
-        let c = Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty: t,
-            targs: tl,
-            choice,
-        };
-        let (r, t) = self.emit_call(&c, &refs, ret, sig.suspends, false, n);
+        let ret = self.normalize_deep(m.inst(pool, m.sig.ret))?;
+        let c = self.member_callee(&m);
+        let (r, t) = self.emit_call(&c, &refs, ret, m.sig.suspends, false, n);
         self.link_pending_call(pending_start..pending_end, r, n.index());
-        Ok((r, t, tl))
+        Ok((r, t, pool.list(&m.owner_args(false))))
     }
 
     // ------------------------------------------------------------ projections

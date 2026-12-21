@@ -460,10 +460,10 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
         .map_or_else(|| body.last().map_or(1, |b| b.1), |b| b.1);
     let start = out.text.len();
     out.push(0, &format!("it(\"{name}\"):"), it_line, 0);
-    let registration = start..out.text.len();
     if !case.clone().any(|(line, _)| code(&line)) {
         out.push(BODY_INDENT, "pass", it_line, 0);
     }
+    let registration = start..out.text.len();
     let shift = i32::try_from(BODY_INDENT).unwrap_or(i32::MAX);
     for ((l, at), mark) in case {
         out.push(BODY_INDENT, l, *at, shift - mark);
@@ -487,14 +487,68 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
 }
 
 impl DocTest {
-    /// Keep the doc test's declarations and local scope in one REPL input.
-    /// The REPL has no test prelude and top-level bindings outlive an input.
-    /// cost: copy each byte outside the synthetic registration once.
+    /// Use the compiler's declaration order. Remove the synthetic test
+    /// registration and its indentation, retaining original whitespace.
+    /// cost: one pass over the body and one over the assertion tokens.
     #[must_use]
     pub fn repl_input(&self) -> String {
         let head = &self.program[..self.registration.start];
         let body = &self.program[self.registration.end..];
-        format!("use std.testing.{{assert, assert_equal}}\n{head}if true:\n{body}")
+        let mut input = String::with_capacity(self.program.len());
+        input.push_str(head);
+        for line in body.lines() {
+            let raw = if line.trim().is_empty() {
+                line
+            } else {
+                line.get(BODY_INDENT as usize..).unwrap_or(line)
+            };
+            input.push_str(raw);
+            input.push('\n');
+        }
+        let prefix = testing_import(&input);
+        input.insert_str(0, prefix);
+        input
+    }
+}
+
+/// The REPL lacks the doc-test assertion prelude. Look only at bare
+/// calls and respect explicit imports, including grouped imports.
+/// cost: one lex and two linear scans, independent of the number of calls.
+fn testing_import(text: &str) -> &'static str {
+    use hd_syntax::TokenKind::{ColonColon, Dot, Ident, KwFn, LParen};
+    if !text.contains("assert") {
+        return "";
+    }
+    let lexed = hd_syntax::lex(text.as_bytes());
+    let tokens = &lexed.tokens;
+    let mut needed = [false; 2];
+    for (i, pair) in tokens.kind.windows(2).enumerate() {
+        if pair != [Ident, LParen]
+            || (i > 0 && matches!(tokens.kind[i - 1], Dot | ColonColon | KwFn))
+        {
+            continue;
+        }
+        match &text[tokens.start[i] as usize..tokens.end[i] as usize] {
+            "assert" => needed[0] = true,
+            "assert_equal" => needed[1] = true,
+            _ => {}
+        }
+    }
+    if !needed.contains(&true) {
+        return "";
+    }
+    for name in hd_syntax::top_level_names_from_tokens(text, tokens) {
+        match name.as_str() {
+            "assert" => needed[0] = false,
+            "assert_equal" => needed[1] = false,
+            _ => {}
+        }
+    }
+    match (needed[0], needed[1]) {
+        (true, true) => "use std.testing.{assert, assert_equal}\n",
+        (true, false) => "use std.testing.assert\n",
+        (false, true) => "use std.testing.assert_equal\n",
+        (false, false) => "",
     }
 }
 
@@ -556,6 +610,9 @@ mod tests {
             tests.iter().map(|t| t.program.as_str()).collect::<String>(),
             include_str!("doctest_declarations.programs.hd")
         );
+        let input = tests[0].repl_input();
+        assert!(input.find("fn twice").unwrap() < input.find("# a statement").unwrap());
+        assert!(!tests[2].repl_input().contains("pass"));
         // Each program line keeps its source line; the `tests:` header goes.
         assert_eq!(
             tests[0].lines,
@@ -607,6 +664,10 @@ mod tests {
         assert_eq!(
             tests[0].program,
             format!("{}\n", include_str!("doctest_hidden_program.hd"))
+        );
+        assert_eq!(
+            tests[0].repl_input(),
+            concat!(include_str!("doctest_hidden_repl.hd"), "\n")
         );
         // A hidden declaration goes to the top level like a shown one.
         let tests = doc_tests("src/lib.hd", include_str!("doctest_hidden_declaration.hd"));
