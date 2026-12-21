@@ -147,7 +147,7 @@ impl<'a> Packages<'a> {
             single_file,
             build_profile,
             target,
-            features,
+            features: _,
             level,
             pipeline,
             doc_scopes,
@@ -177,7 +177,10 @@ impl<'a> Packages<'a> {
             single_file: *single_file,
             build_profile: *build_profile,
             target: *target,
-            features: *features,
+            // What the build reads: a run that spells out the target's
+            // own sets, as `hd run` does, builds what one that omits them
+            // builds, as `hd build` does.
+            features: self.wasm_features(),
             level: *level,
             pipeline: pipeline.map(hd_opt::passes::Pipeline::key),
             check_roots: check_roots.as_deref(),
@@ -221,7 +224,8 @@ pub(crate) struct Inputs<'p, 'a> {
     single_file: bool,
     build_profile: hd_base::BuildProfile,
     target: hd_base::EngineTarget,
-    features: Option<crate::HostTargets<crate::WasmFeatures>>,
+    /// The instruction sets by host binding, resolved.
+    features: crate::HostTargets<crate::WasmFeatures>,
     level: hd_base::OptLevel,
     /// The pipeline's key, when it is not `target` and `level`'s.
     pipeline: Option<Hash128>,
@@ -286,10 +290,7 @@ impl Inputs<'_, '_> {
             hd_base::EngineTarget::Wasmtime => 1,
             hd_base::EngineTarget::Browser => 2,
         });
-        k.u8(u8::from(features.is_some()));
-        if let Some(features) = features {
-            features.hash_into(k);
-        }
+        features.hash_into(k);
         k.u8(match level {
             hd_base::OptLevel::Dev => 0,
             hd_base::OptLevel::Optimized => 1,

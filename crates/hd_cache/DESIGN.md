@@ -845,7 +845,10 @@ It works as follows.
   scopes, instruction origins, a verification), which rules one out;
   and handles to the caller's state, which are never hashed. A new
   field does not compile until it is sorted, as Bazel keeps an action's
-  key apart from the outputs a build requests. The run stores its diagnostics, its
+  key apart from the outputs a build requests. An input is hashed as
+  the build reads it: the instruction sets resolved for the target, so
+  `hd build`, which omits them, and `hd run`, which spells them out,
+  share a result. The run stores its diagnostics, its
   analysis findings, its entry rows and, with check roots, the `use`
   edges of the files they reach; a later run with the same key replays
   them and returns at once, with no record decode and no per-module

@@ -361,3 +361,28 @@ fn each_package_field_changes_the_key_rules_out_a_stored_result_or_is_a_handle()
         assert_eq!(key(packages), Some(base), "{name}: the key changes");
     }
 }
+
+/// `hd build --release` omits the target's instruction sets and `hd run
+/// --release` spells them out, one per host binding; both build the same
+/// program, so the run takes the build's stored result.
+#[test]
+fn a_build_and_a_run_of_one_program_share_its_key() {
+    let release = || Packages {
+        target: EngineTarget::Wasmtime,
+        level: OptLevel::Optimized,
+        build_profile: BuildProfile::Release,
+        ..Packages::default()
+    };
+    let sets = WasmFeatures::for_target(EngineTarget::Wasmtime);
+    let build = release();
+    let run = Packages {
+        features: Some(HostTargets {
+            default: sets,
+            native: sets,
+            external: sets,
+        }),
+        ..release()
+    };
+    assert!(key(&build).is_some(), "a release build has a key");
+    assert_eq!(key(&build), key(&run), "the run misses the build's result");
+}
