@@ -419,6 +419,8 @@ assert_equal(Countdown { left: 3 }.collect::[List[i32]](), [3, 2, 1])
 
 <h3 id="Iterator.next"><code>fn next(&amp;mut self) -&gt; T?</code></h3>
 
+Advances the iterator and returns the next item, or `.None` if exhausted.
+
 <h3 id="Iterator.size_hint"><code>fn size_hint(&amp;self) -&gt; (usize, usize?)</code></h3>
 
 Returns bounds on how many items remain: a lower bound and an upper
@@ -654,6 +656,25 @@ assert_equal((1..3).into_iter().chain(5..7).collect::[List[i32]](), [1, 2, 5, 6]
     self,
     transform: F,
 ) -&gt; FlatMap[Self, T, U, J, F]</code></h3>
+
+Transforms each item into an iterable and yields its items in order.
+
+Each call to `next` draws from the current iterable until it runs out.
+Empty iterables are skipped. The next source item is transformed only
+when another result is needed.
+
+#### Examples
+
+```hd
+use std.iter.{Iterable, Iterator}
+
+assert_equal(
+    [[1, 2], [], [3]].into_iter()
+        .flat_map(fn(row: List[usize]) -> List[usize]: row)
+        .collect::[List[usize]](),
+    [1, 2, 3],
+)
+```
 
 <h3 id="Iterator.any"><code>fn any[F &lt; FnMut(&amp;T) -&gt; bool](self, mut test: F) -&gt; bool</code></h3>
 

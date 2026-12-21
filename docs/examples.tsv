@@ -1147,7 +1147,7 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/iter.md	68	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/iter.md	69	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/iter.md	70	fragment	std doc example; run by the std doc tests
-.agents/skills/hd-lang/reference/std/iter.md	71	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/iter.md	71	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/iter.md	72	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/iter.md	73	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/iter.md	74	fragment	generated API signature; declaration fragment
@@ -1156,7 +1156,8 @@ docs/compiler/testing-the-compiler.md	1	complete	-
 .agents/skills/hd-lang/reference/std/iter.md	77	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/iter.md	78	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/iter.md	79	fragment	generated API signature; declaration fragment
-.agents/skills/hd-lang/reference/std/iter.md	80	fragment	std doc example; run by the std doc tests
+.agents/skills/hd-lang/reference/std/iter.md	80	fragment	generated API signature; declaration fragment
+.agents/skills/hd-lang/reference/std/iter.md	81	fragment	std doc example; run by the std doc tests
 .agents/skills/hd-lang/reference/std/mem.md	1	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/mem.md	2	fragment	generated API signature; declaration fragment
 .agents/skills/hd-lang/reference/std/mem.md	3	fragment	std doc example; run by the std doc tests

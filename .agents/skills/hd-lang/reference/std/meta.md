@@ -691,7 +691,8 @@ The protocol that builds a value: it chooses a variant and supplies each member.
 pub type Field[HdS, HdF] = *FieldRecord[HdS, HdF]
 ```
 
-A member's handle: a reference to its [`FieldRecord`], which holds its [`Member`] information plus the calls a template needs.
+A handle to one member of a type. Use `field.get(value)` to borrow
+that member from `value`. The [`FieldRecord`] holds its [`Member`] information.
 
 <a id="Variant"></a>
 ## `Variant`

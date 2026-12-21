@@ -1463,9 +1463,11 @@ pub fn sleep!(duration: Duration) -> void $ Clock
 
 Waits until `duration` has passed on the clock.
 
-It suspends the calling task only; other tasks keep running. A zero duration
-returns at once. Under a [`ManualClock`], the sleep ends when every task is
-waiting, and the clock jumps to the earliest wake-up time.
+Only the calling task suspends. A zero duration returns at once.
+
+When every task is waiting, a [`ManualClock`] jumps to the earliest
+pending deadline. This task wakes only when the clock reaches its own
+deadline. Other tasks may wake first.
 
 ### Examples
 
