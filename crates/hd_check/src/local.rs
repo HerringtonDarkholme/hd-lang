@@ -27,6 +27,7 @@ use crate::ty::NameRole;
 
 /// Source declarations for the generic parameters currently in scope.
 /// A local declaration leaves no entry after its header and body are checked.
+#[derive(Clone, PartialEq)]
 pub(crate) struct GenericSource {
     pub owner: hd_base::DefId,
     pub first: u16,
@@ -34,7 +35,7 @@ pub(crate) struct GenericSource {
 }
 
 /// A generic local function: what a use of its name instantiates.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LocalGeneric {
     /// Its closure's sub-body.
     pub sub: u32,
@@ -57,7 +58,7 @@ pub struct LocalGeneric {
 
 /// A local function's parameters as its calls see them: the names, for
 /// named arguments, and each default's hidden closure.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LocalForm {
     pub name: String,
     pub names: Vec<hd_base::Symbol>,
@@ -76,7 +77,7 @@ pub(crate) struct LocalCall<'a> {
 }
 
 /// The defaults of the local function a call is checking arguments for.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LocalDefaults {
     pub defaults: Vec<Option<hd_base::Symbol>>,
     /// A generic local function's type arguments at this call, which its
@@ -813,8 +814,8 @@ impl Ck<'_, '_> {
                     (self.gen_owner, g.first),
                 );
                 let named: std::sync::Arc<[bool]> = named.into();
-                if stable && let Some(entry) = self.local_generics.get_mut(&l) {
-                    entry.const_inputs = Some(std::sync::Arc::clone(&named));
+                if stable {
+                    self.set_const_inputs(l, std::sync::Arc::clone(&named));
                 }
                 named
             };

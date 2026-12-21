@@ -20,6 +20,18 @@ use hd_types::{ParamRef, Ty, TyData, TyList, VarKind};
 use crate::body::{Ck, ExpectPosition, RowFrame};
 use crate::call::{Args, TraitTarget};
 
+/// Puts back a map entry as it was: `was`, or none.
+fn restore<K: Eq + std::hash::Hash, V>(map: &mut hd_base::HashMap<K, V>, k: K, was: Option<V>) {
+    match was {
+        Some(v) => {
+            map.insert(k, v);
+        }
+        None => {
+            map.remove(&k);
+        }
+    }
+}
+
 /// One change to body state that is written in place, logged while a
 /// checkpoint is open so that rollback undoes it (rule TC-5): the old
 /// value, or what was added.
@@ -59,6 +71,37 @@ pub(crate) enum BodyUndo {
     /// A `box(e)` reference first recorded by this trial: its instruction
     /// is gone after the rollback, and a later one may take its index.
     Boxed(u32),
+    /// Whether the body read a poisoned name, before a read set it.
+    ReadPoisonName(bool),
+    /// The statement-form binding being checked, before a statement set it.
+    StmtBinding(Option<hd_base::NodeIdx>),
+    /// A literal class first recorded as taking the `usize` default: the
+    /// rollback frees the class's variables for reuse.
+    FellBack(u32),
+    /// A closure's first changed capture, as it was before this trial.
+    ClosureWrite(hd_base::NodeIdx, Option<LocalId>),
+    /// The function a node named, as it was before this trial: a trial
+    /// of another candidate may name another.
+    NamedFn((u32, u32), Option<DefId>),
+    /// The bound a function type was called as, as it was before this
+    /// trial: the type may hold the trial's variables.
+    FnBound(Ty, Option<Ty>),
+    /// A written type first recorded by this trial.
+    DeclaredTy(Ty),
+    /// A generic local function's entry, as it was before this trial.
+    LocalGeneric(LocalId, Option<crate::local::LocalGeneric>),
+    /// A span pushed to the absorbed spans.
+    Absorbed,
+    /// A crossing parameter's allowed use first recorded by this trial.
+    CrossingUse(hd_base::NodeIdx),
+    /// A local first bound with `using` by this trial.
+    UsingLocal,
+    /// A guard binding's view pushed by this trial.
+    GuardBinding,
+    /// A match guard pushed by this trial.
+    MatchGuard,
+    /// A global store's value pushed by this trial.
+    GlobalValue,
 }
 
 /// Everything a trial may change, as lengths and a mark in the undo log
@@ -116,6 +159,14 @@ pub(crate) struct Checkpoint {
     /// The receiver root waiting for its check: a trial that takes it
     /// leaves it waiting.
     place_root: Option<(hd_base::NodeIdx, (Ref, Ty))>,
+    /// What a condition checked just before the trial leaves for its
+    /// consumer: a trial between the two leaves it as it found it.
+    cond_flow: Option<crate::init::CondFlow>,
+    /// The checked fields as the checkpoint found them, which a rollback
+    /// must restore (`crate::restored`); `None` once the trial stopped
+    /// with "not implemented", whose body is abandoned.
+    #[cfg(debug_assertions)]
+    restored: Option<crate::restored::Restorable>,
 }
 
 impl Ck<'_, '_> {
@@ -209,6 +260,123 @@ impl Ck<'_, '_> {
         was
     }
 
+    /// Records that the body read a poisoned name.
+    pub(crate) fn note_poison_read(&mut self) {
+        if !self.read_poison_name {
+            self.read_poison_name = true;
+            self.log_undo(BodyUndo::ReadPoisonName(false));
+        }
+    }
+
+    /// Sets the statement-form binding being checked.
+    pub(crate) fn set_stmt_binding(&mut self, at: Option<hd_base::NodeIdx>) {
+        let old = std::mem::replace(&mut self.stmt_binding, at);
+        if old != at {
+            self.log_undo(BodyUndo::StmtBinding(old));
+        }
+    }
+
+    /// Records that literal class `class` took the `usize` default.
+    pub(crate) fn note_fell_back(&mut self, class: u32) {
+        if self.fell_back.insert(class) {
+            self.log_undo(BodyUndo::FellBack(class));
+        }
+    }
+
+    /// Records the first captured local closure `at` changes.
+    pub(crate) fn note_closure_write(&mut self, at: hd_base::NodeIdx, l: LocalId) {
+        let old = self.closure_writes.insert(at, l);
+        if old != Some(l) {
+            self.log_undo(BodyUndo::ClosureWrite(at, old));
+        }
+    }
+
+    /// Records the function the node spanning `span` names.
+    pub(crate) fn note_named_fn(&mut self, span: (u32, u32), def: DefId) {
+        let old = self.named_fns.insert(span, def);
+        if old != Some(def) {
+            self.log_undo(BodyUndo::NamedFn(span, old));
+        }
+    }
+
+    /// Records the bound function type `ft` is called as.
+    pub(crate) fn note_fn_bound(&mut self, ft: Ty, bound: Ty) {
+        let old = self.fn_bounds.insert(ft, bound);
+        if old != Some(bound) {
+            self.log_undo(BodyUndo::FnBound(ft, old));
+        }
+    }
+
+    /// Records a type the body writes.
+    pub(crate) fn note_declared_ty(&mut self, t: Ty) {
+        if self.declared_tys.insert(t) {
+            self.log_undo(BodyUndo::DeclaredTy(t));
+        }
+    }
+
+    /// Sets generic local function `l`'s entry.
+    pub(crate) fn set_local_generic(&mut self, l: LocalId, g: crate::local::LocalGeneric) {
+        let old = self.local_generics.insert(l, g);
+        if self.open_trials > 0 {
+            self.undo.push(BodyUndo::LocalGeneric(l, old));
+        }
+    }
+
+    /// Records the const inputs of generic local function `l`, which do
+    /// not depend on its instantiation.
+    pub(crate) fn set_const_inputs(&mut self, l: LocalId, named: std::sync::Arc<[bool]>) {
+        let Some(entry) = self.local_generics.get_mut(&l) else {
+            return;
+        };
+        if self.open_trials > 0 {
+            let old = entry.clone();
+            self.undo.push(BodyUndo::LocalGeneric(l, Some(old)));
+        }
+        if let Some(entry) = self.local_generics.get_mut(&l) {
+            entry.const_inputs = Some(named);
+        }
+    }
+
+    /// Records a span checked against a poisoned expected type.
+    pub(crate) fn note_absorbed(&mut self, span: hd_base::Span) {
+        self.absorbed.push(span);
+        self.log_undo(BodyUndo::Absorbed);
+    }
+
+    /// Records a node where reading a crossing parameter is allowed.
+    pub(crate) fn note_crossing_use(&mut self, at: hd_base::NodeIdx) {
+        if self.crossing_uses.insert(at) {
+            self.log_undo(BodyUndo::CrossingUse(at));
+        }
+    }
+
+    /// Records a local bound with `using`.
+    pub(crate) fn note_using_local(&mut self, l: LocalId) {
+        let before = self.using_locals.len();
+        self.using_locals.push(l);
+        if self.using_locals.len() > before {
+            self.log_undo(BodyUndo::UsingLocal);
+        }
+    }
+
+    /// Records the view a guarded arm's binding has while its guard runs.
+    pub(crate) fn note_guard_binding(&mut self, v: crate::body::GuardView) {
+        self.guard_bindings.push(v);
+        self.log_undo(BodyUndo::GuardBinding);
+    }
+
+    /// Records a match guard and the value its match reads.
+    pub(crate) fn note_match_guard(&mut self, g: crate::body::MatchGuard) {
+        self.match_guards.push(g);
+        self.log_undo(BodyUndo::MatchGuard);
+    }
+
+    /// Records a global store's value, which has no annotation.
+    pub(crate) fn note_global_value(&mut self, v: Ref) {
+        self.global_values.push(v);
+        self.log_undo(BodyUndo::GlobalValue);
+    }
+
     /// Undoes the logged changes after `mark`, newest first. A change to
     /// a local or a row frame made after the checkpoint is gone with it.
     fn undo_to(&mut self, mark: usize) {
@@ -240,6 +408,37 @@ impl Ck<'_, '_> {
                 }
                 BodyUndo::Boxed(r) => {
                     self.boxes.remove(&r);
+                }
+                BodyUndo::ReadPoisonName(was) => self.read_poison_name = was,
+                BodyUndo::StmtBinding(was) => self.stmt_binding = was,
+                BodyUndo::FellBack(class) => {
+                    self.fell_back.remove(&class);
+                }
+                BodyUndo::ClosureWrite(at, was) => restore(&mut self.closure_writes, at, was),
+                BodyUndo::NamedFn(span, was) => restore(&mut self.named_fns, span, was),
+                BodyUndo::FnBound(ft, was) => restore(&mut self.fn_bounds, ft, was),
+                BodyUndo::DeclaredTy(t) => {
+                    self.declared_tys.remove(&t);
+                }
+                BodyUndo::LocalGeneric(l, was) => restore(&mut self.local_generics, l, was),
+                BodyUndo::Absorbed => {
+                    self.absorbed.pop();
+                }
+                BodyUndo::CrossingUse(at) => {
+                    self.crossing_uses.remove(&at);
+                }
+                BodyUndo::UsingLocal => {
+                    let len = self.using_locals.len();
+                    self.using_locals.truncate(len.saturating_sub(1));
+                }
+                BodyUndo::GuardBinding => {
+                    self.guard_bindings.pop();
+                }
+                BodyUndo::MatchGuard => {
+                    self.match_guards.pop();
+                }
+                BodyUndo::GlobalValue => {
+                    self.global_values.pop();
                 }
                 BodyUndo::Call(d) => {
                     self.facts.calls.remove(&d);
@@ -348,6 +547,9 @@ impl Ck<'_, '_> {
             never_args: self.never_args.len(),
             structure_calls: self.structure_calls.len(),
             place_root: self.place_root,
+            cond_flow: self.cond_flow.clone(),
+            #[cfg(debug_assertions)]
+            restored: Some(self.restorable()),
         }
     }
 
@@ -355,7 +557,7 @@ impl Ck<'_, '_> {
         self.close_checkpoint(c);
     }
 
-    pub(crate) fn rollback(&mut self, c: Checkpoint) {
+    pub(crate) fn rollback(&mut self, mut c: Checkpoint) {
         let locals = c.tir.locals as usize;
         for i in (c.tir.locals..).take(self.b.body().local_ty.len() - locals) {
             let l = LocalId::from_raw(i);
@@ -430,7 +632,7 @@ impl Ck<'_, '_> {
         self.never_args.truncate(c.never_args);
         self.structure_calls.truncate(c.structure_calls);
         self.place_root = c.place_root;
-        self.cond_flow = None;
+        self.cond_flow = c.cond_flow.take();
         // A check that stopped with "not implemented" may leave frames
         // open; the body is abandoned then, so only shrink.
         self.scopes.truncate(c.depths[0]);
@@ -438,6 +640,10 @@ impl Ck<'_, '_> {
         self.subs.truncate(c.depths[2]);
         self.suspends.truncate(c.depths[3]);
         self.rets.truncate(c.depths[4]);
+        #[cfg(debug_assertions)]
+        if let Some(then) = &c.restored {
+            self.assert_restored(then);
+        }
         self.close_checkpoint(c);
     }
 
@@ -458,9 +664,14 @@ impl Ck<'_, '_> {
         &mut self,
         f: impl FnOnce(&mut Self) -> StageResult<()>,
     ) -> StageResult<Outcome> {
-        let c = self.checkpoint();
+        #[cfg_attr(not(debug_assertions), expect(unused_mut))]
+        let mut c = self.checkpoint();
         let depths = c.depths;
         let r = f(self);
+        #[cfg(debug_assertions)]
+        if r.is_err() {
+            c.restored = None;
+        }
         let (mut errors, mut limits) = (0, 0);
         for code in self.diags.error_codes_since(c.diags) {
             errors += 1;
@@ -709,8 +920,8 @@ impl Ck<'_, '_> {
         let mut limited = None;
         for &i in which {
             crate::work::scan_work(1);
-            self.method_targs = targs.to_vec();
             let outcome = self.trial_outcome(|ck| {
+                ck.method_targs = targs.to_vec();
                 ck.call_candidate(target, &cands[i], recv, args, (n, bang), want)
                     .map(|_| ())
             })?;

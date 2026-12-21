@@ -38,13 +38,13 @@ pub(crate) enum Expectation {
 /// conversion; they are compared again only when that type changes, which
 /// happens a bounded number of times per site, so a value that leaves it
 /// unchanged costs a constant. An undo log lets a trial roll back.
-#[derive(Default)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Joins {
     sites: HashMap<Ty, Site>,
     log: Vec<Undo>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, PartialEq)]
 struct Site {
     /// Context for values needing it, independent of the joined result.
     hint: Option<Ty>,
@@ -61,13 +61,13 @@ struct Site {
 
 /// A value joined at a site: its type, unresolved, and where its
 /// conversion to the site's final type goes (§4.3 step 6).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Joined {
     ty: Ty,
     to: (Slot, Ref, NodeIdx),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct DeferredTry {
     pub operand: (Ref, Ty),
     pub payload: Ty,
@@ -75,6 +75,7 @@ pub struct DeferredTry {
     pub at: (NodeIdx, NodeIdx),
 }
 
+#[derive(Clone, PartialEq)]
 enum Undo {
     Open(Ty),
     Value(Ty),

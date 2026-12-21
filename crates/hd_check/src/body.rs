@@ -261,7 +261,7 @@ fn poisoned(
 /// An open closure: its builder mark, the scope depth at its start, its
 /// result type.
 /// One level of the available-keys stack (`crates/hd_check/DESIGN.md` (type checking) §5.2).
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum RowFrame {
     /// A function's declared row: the bottom of a body's stack.
     Declared(RowId),
@@ -303,10 +303,18 @@ pub(crate) enum LetMutKind {
 /// it, like the vectors it replaces, and the bits of the dropped entries
 /// clear with them. rustc's `BitSet<Local>` answers the same question the
 /// same way; the order list is what `truncate` needs.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct LocalSet {
     list: Vec<LocalId>,
     bits: Vec<u64>,
+}
+
+/// Two sets are equal when they hold the same locals in the same order;
+/// the bits follow the list, and a truncation keeps their words.
+impl PartialEq for LocalSet {
+    fn eq(&self, other: &Self) -> bool {
+        self.list == other.list
+    }
 }
 
 impl LocalSet {
@@ -348,6 +356,7 @@ impl LocalSet {
     }
 }
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct OpenSub {
     pub mark: SubMark,
     pub depth: usize,
@@ -370,7 +379,7 @@ pub(crate) enum ExpectPosition {
 /// A guard's twin of its arm's binding (`flow.match.guard.borrow`): the
 /// twin, the read that fills it, which starts the guard's block, and that
 /// block, the guard's last instruction.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct GuardView {
     pub twin: LocalId,
     pub read: Ref,
@@ -380,7 +389,7 @@ pub(crate) struct GuardView {
 /// A guard of a match (`flow.match.guard.borrow.matched`): the read the
 /// match matches, and the guard's instructions, from `start` to its
 /// block `end`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct MatchGuard {
     pub matched: Ref,
     pub start: u32,
@@ -390,7 +399,7 @@ pub(crate) struct MatchGuard {
 /// What a REPL expression input shows (`cli.repl.value`): `value`, of
 /// type `ty`, and the type `shown` names. A place whose value does not
 /// copy shows through a reference to it: `ty` is then `&shown`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct ReplValue {
     pub value: Ref,
     pub ty: Ty,
@@ -851,7 +860,7 @@ pub(crate) struct Ck<'a, 'c> {
     /// Whether a value or local of the body has more origin slots than
     /// `types.limit.references` allows; the body's dependent-result
     /// checks are skipped.
-    too_many_slots: bool,
+    pub(crate) too_many_slots: bool,
     /// The source spans of expressions checked against a poisoned expected
     /// type: the error that poisoned it is already reported, so the end of
     /// the body does not report their unsolved types again.
@@ -979,7 +988,7 @@ pub(crate) enum BoundReportKind {
 }
 
 /// The caller's failed type and its obligation cause.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BoundReport {
     pub root: Ty,
     pub kind: BoundReportKind,
@@ -997,7 +1006,7 @@ pub(crate) struct FailedBoundKey {
 }
 
 /// A goal that waited for inference, with the node it arose at.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PendingGoal {
     /// Actual value dependency and eventual call result, never a type guess.
     pub operand: Ref,
@@ -2615,7 +2624,7 @@ impl Ck<'_, '_> {
         }
         let t = self.b.local_ty(l);
         if self.pool().has_poison(t) {
-            self.read_poison_name = true;
+            self.note_poison_read();
         }
         let value = self.b.get(l, ReadMode::Use, t, n.index());
         let cause = if self.subs.last().is_some_and(|sub| sub.depth > depth) {
@@ -5688,7 +5697,7 @@ impl Ck<'_, '_> {
             let pool = self.pool();
             let root = self.infer.shallow(pool, t);
             if let Some(class) = self.infer.class_of(pool, root) {
-                self.fell_back.insert(class);
+                self.note_fell_back(class);
             }
         }
     }
@@ -5768,7 +5777,7 @@ impl Ck<'_, '_> {
                 let Some(e) = kids.first() else {
                     return Ok(Ty::VOID);
                 };
-                self.stmt_binding = (e.kind() == SyntaxKind::BindingExpr).then(|| e.index());
+                self.set_stmt_binding((e.kind() == SyntaxKind::BindingExpr).then(|| e.index()));
                 // A REPL input's value is shown, not discarded. A place
                 // whose value does not copy shows through a reference to
                 // it, so the binding it names stays as it was for the
@@ -6208,7 +6217,7 @@ impl Ck<'_, '_> {
                         }
                     };
                     self.fact_write(def);
-                    self.global_values.push(v);
+                    self.note_global_value(v);
                     self.store_global(def, ty, v, s.index());
                     return Ok(());
                 }

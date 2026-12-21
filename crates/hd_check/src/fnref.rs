@@ -905,7 +905,7 @@ impl Ck<'_, '_> {
         }
         // A call-site record names the function (`module.dbg.value.function`).
         let span = self.cx.src.span(n);
-        self.named_fns.insert((span.lo, span.hi), m.def);
+        self.note_named_fn((span.lo, span.hi), m.def);
         let a = self.b.refs_record(&[Ref(m.def.raw())]);
         let l = pool.list(&targs);
         let bw = self.b.refs_record(&[Ref(l.0)]);
@@ -1199,7 +1199,7 @@ impl Ck<'_, '_> {
         // `fn.trait.read-only.bound-ref`: a `&mut self` method changes its
         // receiver, so the reference implements only `FnMut`.
         if by_ref == Some((true, false)) {
-            self.closure_writes.insert(syn, rl);
+            self.note_closure_write(syn, rl);
         }
         let ptys = pool.list_items(params).to_vec();
         let locals: Vec<_> = ptys

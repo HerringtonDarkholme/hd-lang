@@ -65,6 +65,8 @@ mod render;
 mod repair;
 mod report_origins;
 mod reported_bounds;
+#[cfg(debug_assertions)]
+mod restored;
 mod result_cycles;
 pub mod results;
 mod rows;

@@ -128,7 +128,7 @@ pub fn earlier_binding_clashes(
 /// What a condition leaves on its two paths: the `:=` bindings that may
 /// be uninitialized after it is true, and after it is false
 /// (`names.definite.path`, `names.definite.merge`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CondFlow {
     pub node: NodeIdx,
     pub on_true: hd_base::HashSet<hd_base::LocalId>,
@@ -1053,7 +1053,7 @@ impl Ck<'_, '_> {
                 },
             );
             if ty_node.is_none() {
-                self.global_values.push(v);
+                self.note_global_value(v);
             }
             self.store_global(def, t, v, s.index());
         }
@@ -1171,7 +1171,7 @@ impl Ck<'_, '_> {
             self.neg_nodes.truncate(mark.3);
         } else {
             if ty_node.is_none() {
-                self.global_values.push(r);
+                self.note_global_value(r);
             }
             self.store_global(def, t, r, s.index());
         }
@@ -1769,7 +1769,7 @@ impl Ck<'_, '_> {
         // poison type; reading it reports nothing further, as reading a
         // poisoned local does.
         if self.pool().has_poison(g.ty) {
-            self.read_poison_name = true;
+            self.note_poison_read();
         }
         GlobalRead::Binding(g.def, g.ty)
     }

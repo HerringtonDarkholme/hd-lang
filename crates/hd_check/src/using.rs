@@ -36,7 +36,7 @@ impl Ck<'_, '_> {
         };
         // `flow.using.binding.v2`: not reassignable; its dispose reads it.
         self.add_flags(l, local_flags::SHORT | local_flags::READ);
-        self.using_locals.push(l);
+        self.note_using_local(l);
         let t = self.b.local_ty(l);
         self.dispose_suite((l, depth), t, asynchronous, s)
     }

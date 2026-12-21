@@ -18,9 +18,16 @@ pub fn closed_report_root(
     (!pool.has_infer(root) && !pool.has_assoc(root) && !pool.has_poison(root)).then_some(root)
 }
 
+#[derive(Clone)]
 pub struct Reported<K> {
     seen: HashSet<K>,
     added: Vec<K>,
+}
+
+impl<K: Eq + Hash> PartialEq for Reported<K> {
+    fn eq(&self, other: &Self) -> bool {
+        self.seen == other.seen && self.added == other.added
+    }
 }
 
 impl<K: Copy + Eq + Hash> Default for Reported<K> {

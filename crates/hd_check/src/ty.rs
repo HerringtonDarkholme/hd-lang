@@ -15,6 +15,7 @@ use hd_types::{ParamRef, RowData, RowId, Ty, TyData, VarKind};
 use crate::body::Ck;
 
 /// A written type's bound check, held by [`Ck::header_waits`].
+#[derive(Clone, PartialEq)]
 pub(crate) struct WrittenBounds {
     t: Ty,
     def: DefId,
@@ -146,7 +147,7 @@ impl Ck<'_, '_> {
 
     /// The value of a reference to a poisoned name.
     pub(crate) fn poison_value(&mut self, n: NodeRef<'_>) -> (Ref, Ty) {
-        self.read_poison_name = true;
+        self.note_poison_read();
         (
             self.b.emit(Tag::Poison, NONE, NONE, Ty::POISON, n.index()),
             Ty::POISON,
@@ -197,7 +198,7 @@ impl Ck<'_, '_> {
             .iter()
             .any(|f| f.broken_names.contains(&(path.clone(), sym)))
         {
-            self.read_poison_name = true;
+            self.note_poison_read();
             return;
         }
         if self
@@ -766,7 +767,7 @@ impl Ck<'_, '_> {
         let t = self.ty_node_as(n, NameRole::Type)?;
         // A written type reports its local references itself
         // (`local_refs::declarations`).
-        self.declared_tys.insert(t);
+        self.note_declared_ty(t);
         Ok(t)
     }
 
@@ -1161,7 +1162,9 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
 
     fn poisoned(&mut self, sym: hd_base::Symbol) -> bool {
         let poisoned = self.is_poison_name(self.cx.names.text(sym));
-        self.read_poison_name |= poisoned;
+        if poisoned {
+            self.note_poison_read();
+        }
         poisoned
     }
 
@@ -1302,7 +1305,7 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
                 }
             }
             Some(Named::Poison) => {
-                self.read_poison_name = true;
+                self.note_poison_read();
                 ConstName::Poison
             }
             _ => ConstName::Unknown,

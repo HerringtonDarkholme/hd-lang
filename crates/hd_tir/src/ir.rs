@@ -2430,9 +2430,9 @@ pub struct TirCheckpoint {
 pub struct BlockMark(u32);
 #[derive(Clone, Copy, Debug)]
 pub struct ScopeMark(u32);
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LoopMark(pub LabelId);
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slot(u32);
 
 impl Slot {
@@ -2442,7 +2442,7 @@ impl Slot {
         Ref(self.0)
     }
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SubMark(SubId, u32);
 
 impl SubMark {

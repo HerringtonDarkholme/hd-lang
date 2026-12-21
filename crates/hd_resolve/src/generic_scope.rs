@@ -28,7 +28,7 @@ pub trait Entry {
 const NONE: usize = usize::MAX;
 
 /// Entries in declaration order, outermost first.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Scoped<T> {
     items: Vec<T>,
     /// Each name's first (outermost) and last (innermost) entry.

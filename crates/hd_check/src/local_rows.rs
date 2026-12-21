@@ -24,12 +24,14 @@ enum Transform {
     Mask(RowId),
 }
 
+#[derive(Clone, PartialEq)]
 struct Node {
     param: RowParamRef,
     at: NodeIdx,
     source: Option<(usize, Transform)>,
 }
 
+#[derive(Clone, PartialEq)]
 struct CaptureNode {
     sub: u32,
     at: NodeIdx,
@@ -37,13 +39,14 @@ struct CaptureNode {
     own: Option<LocalId>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct CaptureSource {
     at: NodeIdx,
     name: Symbol,
     original: LocalId,
 }
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct Discovery {
     root: NodeIdx,
     owner: DefId,
@@ -58,6 +61,7 @@ pub(crate) struct Discovery {
     capture_edges: Vec<(usize, usize)>,
 }
 
+#[derive(Clone, PartialEq)]
 pub(crate) enum LocalRows {
     Discover(Discovery),
     Final {
@@ -75,6 +79,7 @@ pub(crate) struct Solution {
     pub captures: HashMap<NodeIdx, Vec<CaptureSource>>,
 }
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct CaptureReplay {
     persistent: usize,
     indexed: usize,
@@ -289,7 +294,7 @@ impl Discovery {
     /// per node, and only that node's readers see it. K is bounded by the
     /// produced row keys (and the existing generic-key depth limit), not
     /// by a retry count. Cost O((nodes + edges) * K), space O(nodes * K).
-    pub(crate) fn solve(self, ck: &mut Ck<'_, '_>) -> StageResult<Solution> {
+    pub(crate) fn solve(&self, ck: &mut Ck<'_, '_>) -> StageResult<Solution> {
         let captures = self.solve_captures(ck)?;
         let pool = ck.pool();
         let mut facts = vec![HashSet::default(); self.nodes.len()];
@@ -380,8 +385,8 @@ impl Discovery {
         }
         let rows = self
             .bodies
-            .into_iter()
-            .map(|(at, i)| {
+            .iter()
+            .map(|&(at, i)| {
                 let mut row = RowData::default();
                 for fact in &facts[i] {
                     match fact {

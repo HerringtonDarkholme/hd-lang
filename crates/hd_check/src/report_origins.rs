@@ -11,14 +11,14 @@ pub(crate) struct Cause {
 }
 const _: () = assert!(core::mem::size_of::<Cause>() == 8);
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Undo {
     Value(Ref, Option<Cause>),
     Local(LocalId, Option<(Cause, u32)>),
     Barrier(u32),
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, PartialEq)]
 pub(crate) struct Origins {
     values: HashMap<Ref, Cause>,
     locals: HashMap<LocalId, (Cause, u32)>,
