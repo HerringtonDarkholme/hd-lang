@@ -106,7 +106,7 @@ value. The forms below are the whole syntax.
 1. r[std-regex.syntax.punctuation] The ASCII punctuation characters are those from `!` to `/`, from `:` to `@`, from `[` to `` ` ``, and from `{` to `~`.
 2. r[std-regex.syntax.escape.rejected] Any other escape, such as `\q`, `\u0041`, `\0`, or `\1`, or a `\` that ends the pattern, is an error. Error: `BadEscape`.
 3. r[std-regex.syntax.escape.hex-valid] Hex escapes require two digits without braces or at least one within; non-scalar values produce `BadEscape` at the backslash.
-4. r[std-regex.syntax.escape.properties] Property names are Unicode 17.0.0 general categories, their one-letter unions, and script names explicitly listed in its Scripts.txt, plus `Any` for every scalar; an unknown or missing name is `BadEscape` at the backslash.
+4. r[std-regex.syntax.escape.properties] Property names include Unicode 17.0.0 general categories, their one-letter unions and script names listed explicitly in its Scripts.txt. `Any` matches every scalar. Missing or unknown names give `BadEscape` at the backslash.
 5. r[std-regex.syntax.brace-literal] A `{` that does not begin a counted repetition, as in `a{` or `a{x}`, is a literal. So are `}` and `]` outside a class.
 
 ```text complete std/regex/pattern-syntax/regex-literals-escapes.hd
@@ -155,6 +155,13 @@ fn demo() -> List[bool]:
 
 ### Anchors, Groups, And Alternation
 
+```hd complete
+use std.regex.Regex
+
+fn is_answer(text: string) -> bool:
+    Regex::new("^(yes|no)$").unwrap().is_match(text)
+```
+
 | Rule | Form | Matches |
 | --- | --- | --- |
 | r[std-regex.syntax.begin-context] Begin | `^` | the empty text at the start of the searched text, or just after `\n` while `m` is set |
@@ -172,7 +179,7 @@ fn demo() -> List[bool]:
 5. r[std-regex.syntax.group.duplicate-name] A name that an earlier group already has is an error, at the later group's `(`. Error: `DuplicateGroupName`.
 6. r[std-regex.syntax.group.invalid-prefix] `(?` followed by neither a group form nor valid flags is `UnsupportedGroup` at the `(`; this includes lookaround. Error: `UnsupportedGroup`.
 7. r[std-regex.syntax.group.unclosed] A `(` with no matching `)` is an error, at the `(`. Error: `MissingParen`.
-8. r[std-regex.syntax.group.unopened] A `)` with no matching `(` is an error, at the `)`. Error: `UnmatchedParen`.
+8. r[std-regex.syntax.group.unopened] A closing `)` without an opening `(` is an error at the closing parenthesis. Error: `UnmatchedParen`.
 9. r[std-regex.syntax.precedence] Repetition binds tighter than concatenation, and concatenation binds tighter than `|`. So `ab|cd*` is `(?:ab)|(?:c(?:d*))`.
 
 10. r[std-regex.syntax.word-boundary] `\b` matches between an ASCII word character and a non-word character; missing neighbors are non-word, and `\B` matches exactly where `\b` does not.
@@ -181,7 +188,7 @@ fn demo() -> List[bool]:
 
 1. r[std-regex.flags.forms] `(?flags)` sets flags for the rest of its enclosing group, and `(?flags:pattern)` applies them only inside that noncapturing group.
 2. r[std-regex.flags.clear] Flags before `-` are set and flags after it are cleared; at least one flag is required, including after any `-`.
-3. r[std-regex.flags.kinds] The flags are `i` for Unicode simple case folding, `s` for dot matching line feeds, `m` for line anchors, and `U` for swapping greedy and lazy repetition.
+3. r[std-regex.flags.kinds] Flag `i` enables Unicode simple case folding. Flag `s` lets dot match line feeds. Flag `m` enables line anchors, and `U` swaps greedy and lazy repetition.
 4. r[std-regex.flags.scope] Entering a group inherits its outer flags, and leaving it restores them; a setting also affects later alternatives of that group.
 5. r[std-regex.flags.fold] With `i`, a literal or positive class item matches all its Unicode simple-fold equivalents, before applying any item or outer-class negation.
 6. r[std-regex.flags.quantifier] A flag setting contributes no item and leaves the preceding item repeatable; with no preceding item, a quantifier is `NothingToRepeat`.
@@ -291,6 +298,13 @@ fn codepoint_offset(text: string) -> usize?:
 ```
 
 ### Searching From An Offset
+
+```hd complete
+use std.regex.Regex
+
+fn has_second_match() -> bool:
+    Regex::new("a").unwrap().find_at("aba", 1).is_some()
+```
 
 | Rule | Method | Result |
 | --- | --- | --- |
@@ -436,6 +450,19 @@ Typed decoding builds a record from the named groups of one match through
 its `Deserialize` implementation. `pattern.decode::[Hit](line)` combines
 `captures` with `Captures.decode::[Hit]()`.
 
+```hd complete
+use std.encoding.Deserialize
+use std.regex.Regex
+
+@derive(Deserialize)
+struct Hit:
+    year: u32
+
+fn read_year(line: string) -> u32:
+    pattern := Regex::new("(?P<year>[0-9]{4})").unwrap()
+    pattern.decode::[Hit](line).unwrap().year
+```
+
 1. r[std-regex.decode.regex] `Regex` declares `pub fn decode[T < Deserialize](self, text: string) -> Result[T, RegexError]`.
 2. r[std-regex.decode.captures] `Captures` declares `pub fn decode[T < Deserialize](self) -> Result[T, RegexError]`.
 3. r[std-regex.decode.search] `Regex.decode` runs `captures` once, then decodes that capture set.
@@ -561,7 +588,9 @@ fn numbered(text: string) -> string:
 
 > **Note.** The callable [sealed blanket](../lang/09-traits.md#r-trait.target.sealed-blanket.closure) infers `c` as `&Captures`. A mutable capture uses the language's ordinary shared capture cell.
 
-> **Why.** Rust's [`Replacer` protocol](https://docs.rs/regex/latest/regex/trait.Replacer.html) combines template strings and stateful callbacks while allowing literal replacements to skip capture groups. hd uses its value string and `StringBuilder` in that protocol.
+> **Why.** Rust's [`Replacer` protocol](https://docs.rs/regex/latest/regex/trait.Replacer.html) supports templates and stateful callbacks.
+> Literal replacements can skip capture groups.
+> hd uses its value string and `StringBuilder` in that protocol.
 
 ## Pattern Errors
 

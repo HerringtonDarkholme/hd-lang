@@ -70,6 +70,13 @@ fn same(left: ExitCode, right: ExitCode) -> bool:
 
 ## Checking Output
 
+```hd complete
+use std.process.{ProcessError, ProcessOutput}
+
+fn checked(output: ProcessOutput) -> Result[ProcessOutput, ProcessError]:
+    output.ok()  # A nonzero status preserves the output in Exited
+```
+
 1. r[std-process.output.ok] `ProcessOutput.ok(self) -> Result[ProcessOutput, ProcessError]` returns `.Ok(self)` when `status` is zero.
 2. r[std-process.output.ok-nonzero] For a nonzero status, it returns `.Err(ProcessError.Exited(self))` with every output field preserved.
 3. r[std-process.error.exited-output] `ProcessError.Exited(output: ProcessOutput)` carries the complete output whose explicit check failed.
@@ -163,9 +170,8 @@ fn logged!(program: string, log: Path) -> Result[i32, ProcessError] $ Process:
 
 > **Why.** Rust's `Stdio::inherit`, `Stdio::null`, and file-backed streams
 > supply these destinations. Append paths complement existing-resource routing.
-> Separate append-mode descriptors preserve the existing
-> log and place each write at its current end; callers truncate a fresh log
-> explicitly with `write_text!` before starting the command.
+> Separate append-mode descriptors preserve the log and write at its current end.
+> For a fresh log, truncate it explicitly with `write_text!` before starting the command.
 
 ## Scripted Process
 
@@ -297,6 +303,13 @@ pub trait ChildOutput < Read
 
 ## Inherited standard streams
 
+```hd complete
+use std.process.{Command, Process, ProcessError}
+
+fn status!(command: &mut Command) -> Result[i32, ProcessError] $ Process:
+    command.status!()
+```
+
 1. r[std-process.command.status] `Command.status!(&mut self) -> Result[i32, ProcessError] $ Process` calls the covering provider's `status!(&mut self, command: Command) -> Result[i32, ProcessError]` method.
 2. r[std-process.status.helper] `pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process` passes the command to the covering provider’s `status!`.
 3. r[std-process.status.default-streams] The host's `status!` inherits standard input, ignoring `Command.stdin`, and inherits each output stream whose destination is unset.
@@ -351,6 +364,13 @@ tests:
 
 ## Current Process
 
+```hd complete
+use std.process.{Process, id}
+
+fn current() -> u32 $ Process:
+    id()  # No child starts
+```
+
 1. r[std-process.current-id.method] `Process` declares `fn id(&self) -> u32` for its current process identity.
 2. r[std-process.current-id.helper] `std.process.id() -> u32 $ Process` returns `id()` of the covering provider without starting a child.
 3. r[std-process.current-id.host] A host provider returns its operating-system process id, stable for that process's lifetime.
@@ -361,17 +381,32 @@ tests:
 
 ## Raw Process Output
 
+```hd complete
+use std.process.{Command, Process, ProcessError}
+
+fn bytes!(command: &mut Command) -> Result[List[u8], ProcessError] $ Process:
+    output := command.output_bytes!()?
+    .Ok(output.stdout)
+```
+
 1. r[std-process.output-bytes.decl] `ProcessOutputBytes` has public `stdout: List[u8]`, `stderr: List[u8]`, `status: i32`, `signal: i32?`, and `program: string` fields, defaulting to empty lists, zero, `.None`, and an empty string.
 2. r[std-process.output-bytes.command] `Command.output_bytes!(&mut self) -> Result[ProcessOutputBytes, ProcessError] $ Process` calls the covering provider's `output_bytes!` with the command.
 3. r[std-process.output-bytes.preserve] Host byte capture preserves every stdout and stderr byte without UTF-8 decoding, including invalid UTF-8 and NUL bytes.
 4. r[std-process.output-bytes.behavior] Byte capture uses the same command validation, grants, environment, directory, destinations, exit status, signal, and cancellation behavior as text capture.
-5. r[std-process.output-bytes.provider] `Process.output_bytes!` defaults to `run!`, encoding a text provider's stdout and stderr as UTF-8 and keeping its remaining result fields; hosts override it with direct byte capture.
+5. r[std-process.output-bytes.provider] The default `Process.output_bytes!` uses `run!` and encodes the text provider's stdout and stderr as UTF-8. It preserves the remaining result fields. Hosts override it to capture bytes directly.
 6. r[std-process.command.stdin-bytes] `Command.stdin_bytes(*mut self, bytes: List[u8]) -> *mut Command` sets its public `stdin_bytes: List[u8]?` field, defaulting to `.None`, and clears its text input.
 7. r[std-process.command.stdin-last-setter] `stdin(text)` clears `stdin_bytes`; the last text or byte setter supplies input to text and byte capture.
 8. r[std-process.command.stdin-bytes-field] A command with `stdin_bytes = .Some(bytes)` supplies those bytes; otherwise it supplies the UTF-8 bytes of `stdin`.
 9. r[std-process.command.stdin-stream-operations] `status!` and `spawn!` ignore both stored input forms and keep their existing inherited or configured input stream behavior.
 
 ## Requested Termination
+
+```hd complete
+use std.process.Child
+
+fn request_stop(child: &mut Child) -> void:
+    child.terminate()  # Returns without waiting
+```
 
 1. r[std-process.child.terminate] `Child.terminate(&mut self) -> void` requests termination of the child's process group and returns without waiting.
 2. r[std-process.child.terminate-unix] On Unix, termination sends `SIGTERM`, which the child may handle; `kill` continues to send uncatchable `SIGKILL`.
@@ -387,6 +422,13 @@ tests:
 > use the same signal broker with separate ownership, matching separate processes.
 
 ## Merged Standard Error
+
+```hd complete
+use std.process.{Command, Stdio}
+
+fn combined() -> *mut Command:
+    Command::new("tool").stderr(.Stdout)
+```
 
 1. r[std-process.stdio.merge] `stderr(Stdio.Stdout)` sends the child's standard error to the same destination as its standard output.
 2. r[std-process.stdio.merge-operations] Merging applies to `run!`, `output_bytes!`, `status!`, and `spawn!`.
@@ -404,6 +446,15 @@ tests:
 ## Existing Standard Streams
 
 Existing host files and child pipes can supply child standard streams without reopening their paths.
+
+```hd complete
+use std.fs.File
+use std.io.IoError
+use std.process.Stdio
+
+fn destination(file: &dyn File) -> Result[Stdio, IoError]:
+    Stdio::from(file)
+```
 
 1. r[std-process.stdio.source] `StdioSource` is an opaque `Eq` and `Debug` value with private fields, created by the `Stdio` constructors.
 2. r[std-process.stdio.from] `Stdio::from(source: &dyn File) -> Result[Stdio, IoError]` returns `Handle` for an existing host file.

@@ -64,7 +64,14 @@ pub struct Arg:
 
 ## Subcommands
 
-A subcommand has its own argument declarations, as in `ArgParser::new("notes").command("clean", *ArgParser::new("notes clean"))`.
+A subcommand has its own argument declarations.
+
+```hd complete
+use std.cli.ArgParser
+
+fn notes() -> *mut ArgParser:
+    ArgParser::new("notes").command("clean", (*ArgParser::new("notes clean")).clone())
+```
 
 1. r[std-cli.command.decl] `command(*mut self, name: string, parser: ArgParser) -> *mut ArgParser` adds a command and returns the parent parser reference.
 2. r[std-cli.command.snapshot] `command` stores the supplied parser by value; later changes to the original builder do not change the stored command.
@@ -270,10 +277,9 @@ fn max_lines(args: List[string]) -> Result[usize, CliError]:
 | `"25"` | `.Ok(.Some(25))` |
 | `"x1"` | `.Err(CliError.InvalidValue("max", "invalid digit at position 0"))` |
 
-> **Why.** The error names the option, so a program can print it as it
-> is, and carries the text, not the parse error, so `CliError` stays one
-> type for every `T`. An absent option is `.None`, the same as `value`,
-> so `unwrap_or` supplies a default.
+> **Why.** The error names the option so a program can print it directly.
+> Storing the text instead of the parse error keeps `CliError` independent of `T`.
+> An absent option gives `.None`, as with `value`, so `unwrap_or` supplies a default.
 
 ## Typed Records
 

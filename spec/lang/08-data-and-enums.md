@@ -38,7 +38,7 @@ fn demo() -> f64:
 1. r[data.struct.decl] `struct Name:` declares a struct. Its body holds named fields, defaults, visibility, decorators, and generic parameters.
 2. r[data.decl.nominal] Struct identity is nominal: two declarations with the same fields introduce different types.
 3. r[data.struct.value] A struct is a value type, as [Value Types](04-type-system.md#value-types) defines.
-4. r[data.struct.receiver-forms] A method of a struct takes `self` or `mut self`, its own read-only or changeable copy of the receiver, or `&self`, `&mut self`, `*self`, or `*mut self`, a [reference](07-functions.md#reference-receivers) to the caller's value.
+4. r[data.struct.receiver-forms] A struct method may take its own read-only (`self`) or changeable (`mut self`) copy of the receiver. It may instead take a [reference](07-functions.md#reference-receivers) to the caller's value with `&self`, `&mut self`, `*self` or `*mut self`.
 5. r[data.struct.mut-self] A struct method's `mut self` changes its copy only. The caller's value is unchanged unless the method returns the copy and the caller keeps it.
 6. r[data.struct.embed] A struct may embed a struct, by the rules of [Data Embedding](#data-embedding) for names, limits, and member promotion. An embedded field is a value field, held inline.
 7. r[data.struct.embed.plain] A struct literal fills an embedded field as it fills a named field, as in `Post { Timestamps: ts }`, and `post.Timestamps = ts` assigns it. Both copy the value, as every struct copy does.
@@ -680,7 +680,7 @@ enum HttpStatus(code: i32, phrase: string, retryable: bool = false):
 ### Shared Parameter Defaults
 
 1. r[data.shared.default] A shared parameter may declare a default expression.
-2. r[data.shared.default.order] After the first defaulted parameter, every following shared parameter must also have a default, as with function parameters. A later parameter without one is an error. Error: `default-order`.
+2. r[data.shared.default.order] As with function parameters, every shared parameter after the first defaulted one must have a default. Omitting a default on such a shared parameter is an error. Error: `default-order`.
 3. r[data.shared.default.empty-row] The default must satisfy [`data.shared.module-init.empty-row`](#r-data.shared.module-init.empty-row), as a function-parameter or struct-field default does.
 4. r[data.shared.default.eval-once] When omitted, the default is evaluated once for the variant during the variant's constructor call at module initialization.
 5. r[data.shared.default.eval-order] Within one variant's constructor call, explicit argument expressions are evaluated first, then omitted defaults in parameter declaration order.
@@ -705,7 +705,7 @@ phrase := HttpStatus.NotFound.phrase
 3. r[data.shared.underscore-field] An unnamed parameter uses zero-based tuple-style access, spelled `_0`, `_1`, and so on, as in `StatusCode.NotFound._0`.
 4. r[data.shared.read-only] A shared field is read-only: assigning one is an error, even through a `&mut` reference or a `let mut` binding. Error: `invalid-assignment-target`.
 5. r[data.shared.no-place] A shared field is a read-only place. `&` and a `&self` method call borrow the variant's shared data, so `plan.features.len()` copies nothing. A change to its value in place, through a `&mut self` method call or an element store, is an error. Error: `not-writable`.
-6. r[data.shared.no-move] A read of a shared field whose type is not copied, as a value, would move it out of data that every value of the variant shares. It is an error; borrow the field with `&`, or clone it. Error: `move-out-of-place`.
+6. r[data.shared.no-move] Reading a noncopied shared field by value would move it out of data shared by every value of the variant. This is an error. Borrow the field with `&` or clone it. Error: `move-out-of-place`.
 7. r[data.shared.payload-fields] Variant payload fields remain available through pattern matching rather than direct field access, because they do not exist on every variant. A direct access is an error. Error: `unknown-field`.
 8. r[data.shared.payload-names] Within one variant, a named payload parameter must not duplicate a named shared constructor parameter, nor another named payload parameter of that variant. Error: `duplicate-field`.
 9. r[data.shared.payload-defaults] Variant payload parameters do not have defaults; writing one is an error. Error: `syntax-error`.
@@ -760,9 +760,9 @@ struct Forest:
 > so one that contained itself would have no finite size. Writing the `*`
 > keeps every allocation visible, as Go's pointers and Rust's `Box` do.
 
-> **Why.** hd has no generalized algebraic data types. A typed request and
-> its response pair through a trait with an associated type, and a typed
-> interpreter uses a runtime value enum or a trait.
+> **Why.** hd has no generalized algebraic data types.
+> A trait with an associated type pairs a typed request with its response.
+> A typed interpreter uses a runtime value enum or a trait.
 
 ## Matching Enums
 
@@ -840,6 +840,15 @@ See also: [Optional Types](04-type-system.md#optional-types),
 [Result Types](04-type-system.md#result-types).
 
 ## Representation And Garbage Collection
+
+```hd complete
+struct Point:
+    x: i32
+    y: i32
+
+fn horizontal(point: Point) -> i32:
+    point.x  # Access by name, independent of field offsets
+```
 
 1. r[data.repr.implementation] Struct and enum representation is chosen by the implementation subject to observable language semantics.
 2. r[data.repr.no-dependence] Programs must not depend on field offsets, variant tags, object addresses, or representation identity unless a future interop facility exposes them explicitly.

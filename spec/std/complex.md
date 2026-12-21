@@ -22,6 +22,13 @@ fn quarter_turn(value: Complex[f64]) -> Complex[f64]:
 
 ## Methods
 
+```hd complete
+use std.num.Complex
+
+fn magnitude() -> f64:
+    Complex { real: 3.0, imag: 4.0 }.abs()  # 5.0
+```
+
 | Rule | Method | Result |
 | --- | --- | --- |
 | r[std-complex.conj] `conj` | `fn conj(self) -> Complex[T]` | `(real, -imag)` |
@@ -62,6 +69,13 @@ fn mismatched_width(z: Complex[f32]) -> void:
 ```
 
 ## Division
+
+```hd complete
+use std.num.{Complex, i}
+
+fn undo_quarter_turn(value: Complex[f64]) -> Complex[f64]:
+    value / 1i
+```
 
 1. r[std-complex.div.scaled] Complex and scalar-by-complex division use the following ratio form, with a scalar numerator represented as `(a, 0)`.
 

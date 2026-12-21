@@ -151,7 +151,7 @@ fn padded() -> List[string]:
 3. r[std-encoding.base64.decode.padding] In a padded encoding, the **padding** is the last one or two characters of the text, when they are `=`. Any other `=` gives `.Err(DecodeError.InvalidPadding(position))`.
 4. r[std-encoding.base64.decode.no-pad] In a `NoPad` encoding, every `=` gives `.Err(DecodeError.InvalidPadding(position))`, the first one at its position.
 5. r[std-encoding.base64.decode.character] A character that is neither in the alphabet of `self` nor `=` gives `.Err(DecodeError.InvalidCharacter(position))`. The symbols of the other alphabet are such characters.
-6. r[std-encoding.base64.decode.pad-bits] When the text ends in a symbol that has pad bits, and the character before any padding is in the alphabet, that symbol's pad bits must be zero. Otherwise the result is `.Err(DecodeError.InvalidPadding(position))` at that symbol.
+6. r[std-encoding.base64.decode.pad-bits] Check the last symbol before any padding if it belongs to the alphabet and has pad bits. Those bits must be zero. Nonzero bits give `.Err(DecodeError.InvalidPadding(position))` at that symbol.
 7. r[std-encoding.base64.decode.order] The length is checked first. Among the other errors, the one at the smallest position is the result.
 
 ```text complete std/encoding/base64/encoding-decode-errors.hd
@@ -196,7 +196,15 @@ fn at(text: string) -> string:
 
 ### Cost
 
-1. r[std-encoding.base64.cost] `encode` sizes its text from the length of `bytes` and fills one buffer of exactly that size, and its text is not checked for UTF-8 again. `decode` reads the text in place by byte offset and fills one buffer of exactly the decoded size. From a length that std sets as a tuning constant, each also makes one `List`, of the input for `encode` and of the output for `decode`. That costs one more allocation and one copy, linear in the length.
+```hd complete
+use std.encoding.base64.Base64
+
+fn encode_three() -> string:
+    bytes := [1u8, 2u8, 3u8]
+    Base64.Standard.encode(&bytes)  # Four output characters
+```
+
+1. r[std-encoding.base64.cost] `encode` computes the text length from `bytes` and fills one buffer of exactly that size. It skips a second UTF-8 check. `decode` reads byte offsets in place and fills one exact-size output buffer. At or above a length set by std, each makes one additional `List`. It holds the input for `encode` or the output for `decode`. This adds one allocation and one linear copy.
 
 > **Note.** This rule fixes the allocation count, not the representation.
 

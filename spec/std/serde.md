@@ -11,9 +11,8 @@ ordinary hd over the language tier:
   templates;
 - the standard implementations of both traits.
 
-The language tier keeps the module's declarations and what opting in means
-([Serialization](../lang/14-annotations.md#serialization)), since the host
-boundary reads the implementation's output, not the field tree
+The language tier defines the declarations and what opting in means ([Serialization](../lang/14-annotations.md#serialization)).
+The host boundary reads the implementation's output instead of traversing the field tree
 ([`module.boundary.out`](../lang/10-modules.md#r-module.boundary.out)).
 
 ## Data Model
@@ -64,10 +63,9 @@ fn write_pair[W < Serializer](out: &mut W, name: string, count: i64) -> Result[v
 15. r[std-serde.model.inline-output-borrow] Inline adapters return their underlying output through this hook, so nested flattening does not build forwarding chains.
 
 
-> **Why.** Scalar and container calls cover JSON's kinds, and the variant calls keep
-> names and facts, which a format needs to choose a key or a tag. Fewer
-> calls than serde's 29 keep a format small, and a binary format can
-> still tell `int` from `uint`.
+> **Why.** Scalar and container calls cover JSON's kinds.
+> Variant calls preserve the names and facts a format needs to choose keys or tags.
+> Fewer calls than serde's 29 keep a format small while letting binary formats distinguish `int` from `uint`.
 
 ### Reading
 
@@ -136,10 +134,10 @@ writer or reader with a value's members. For the `Session` of
 1. r[std-serde.derive.serialize.template] `std.encoding` declares the template of `Serialize`, which `@derive(Serialize)` instantiates.
 2. r[std-serde.derive.serialize.data-and-enum-forms.inline] Derived `serialize` writes every included walked member in declaration order. Inline and rest members follow [Inline Members](#inline-members). A struct uses `begin_data`, `member(m)` before each ordinary value, and `end_data`. A unit, named, or mixed positional-and-named enum variant uses `begin_variant`, `member(m)` before each value, and `end_variant`. A pure positional variant uses this derivation's included positional-member count. Zero uses the unit record form, one uses `begin_newtype_variant`, and more uses `begin_tuple_variant` with that count. Every enum form ends with `end_variant`.
 3. r[std-serde.derive.deserialize.template] `std.encoding` declares the template of `Deserialize`, which `@derive(Deserialize)` instantiates.
-4. r[std-serde.derive.deserialize.data-and-enum-forms.inline] Derived `deserialize` offers a struct's one variant to `begin_data`, reads ordinary unskipped built members in declaration order through `member(m)`, and calls `end_data`. For an enum it offers every variant to `begin_variant`, selects the same included-member form as serialization, reads every unskipped built member in declaration order, and calls `end_variant`. Enum record forms call `member(m)` before each value, a newtype form reads its direct value, and a tuple form calls `next_item()` before each direct value.
-5. r[std-serde.derive.deserialize.keyed-order.inline] When the reader's `keyed()` is `true`, a struct or an enum record form reads its unskipped built members in the order `next_field` names them, in place of declaration order and `member(m)`. After the last key it calls `absent_field(m, facts)` for each ordinary unskipped built member no key named, in declaration order, and then reads that member.
+4. r[std-serde.derive.deserialize.data-and-enum-forms.inline] Derived `deserialize` offers a struct's sole variant to `begin_data`. It reads ordinary unskipped built members in declaration order through `member(m)`, then calls `end_data`. For enums, it offers all variants to `begin_variant` and selects the same included-member form as serialization. It reads unskipped built members in declaration order and calls `end_variant`. Records call `member(m)` before each value. Newtypes read their direct value. Tuples call `next_item()` before each direct value.
+5. r[std-serde.derive.deserialize.keyed-order.inline] When `keyed()` is `true`, structs and enum records read unskipped built members in `next_field` order instead of using declaration order and `member(m)`. After the last key, they visit ordinary unskipped built members that no key named, in declaration order. They call `absent_field(m, facts)` before reading each such member.
 6. r[std-serde.derive.deserialize.keyed-duplicate] When `next_field` names a member that an earlier key of the same record named, derived `deserialize` returns `duplicate_field()`'s error and reads nothing more.
-7. r[std-serde.derive.deserialize.keyed-default] For a keyed reader, `is_absent()` is asked after a member is named or offered through `absent_field`, in place of after `member(m)`; an absent defaulted member then takes its declared default.
+7. r[std-serde.derive.deserialize.keyed-default] For keyed readers, ask `is_absent()` after naming a member or offering it through `absent_field`, instead of after `member(m)`. An absent defaulted member then takes its declared default.
 8. r[std-serde.derive.deserialize.unskipped-default] After `member(m)`, derived deserialization asks `is_absent()` for an unskipped defaulted member, using its declared default instead of `deserialize` when absent.
 9. r[std-serde.derive.omitted] A member omitted with `= pass` is not written. Reading fills it with its declared default, as [`annot.omit.default`](../lang/14-annotations.md#r-annot.omit.default) states.
 10. r[std-serde.derive.shared] Shared constructor data is not a member, so it is neither written nor read.
@@ -171,7 +169,16 @@ impl Deserialize for Session by Structure:
 ### Member Names
 
 A member's **wire name** is its name in a document format.
-For example, `@rename("total")` on `total_cents: i64` uses the key `total`.
+The following field uses the key `total`.
+
+```hd complete
+use std.encoding.{Serialize, rename}
+
+@derive(Serialize)
+struct Bill:
+    @rename("total")
+    total_cents: i64
+```
 
 1. r[std-serde.rename.fact] `std.encoding` exports the field fact `Rename` with the public field `name: string`.
 2. r[std-serde.rename.constructor] `rename(name: string) -> Rename` constructs a fact with that name.
@@ -210,13 +217,23 @@ For example, `@rename_all(.CamelCase)` on `OrderPaid` gives the member
 An enum's `EnumTagging` fact selects how a document format represents its
 variants. With no fact, the format keeps its ordinary externally tagged form.
 
-1. r[std-serde.rename.variant-fact] `Rename` is also a variant fact. A variant's wire name uses its `Rename.name` first, its enum's `RenameAll` style second, and its source name otherwise; a style converts a PascalCase variant at its ASCII word boundaries as the table gives.
+```hd complete
+use std.encoding.{Serialize, tag}
+
+@derive(Serialize)
+@tag("kind")
+enum Event:
+    Start
+    Stop
+```
+
+1. r[std-serde.rename.variant-fact] `Rename` is also a variant fact. A variant's wire name uses `Rename.name` first, the enum's `RenameAll` style second, and its source name otherwise. A style converts a PascalCase variant at ASCII word boundaries as shown in the table.
 2. r[std-serde.rename.variant-helper] `variant_name(variant: &VariantInfo, container: Facts) -> string` returns the variant's wire name without changing `VariantInfo.name`.
 3. r[std-serde.enum-tagging.fact] `EnumTagging` is an enum fact with variants `Internal(tag: string)`, `Adjacent(tag: string, content: string)`, and `Untagged`.
 4. r[std-serde.enum-tagging.constructors] `tag(tag: string, content: string? = .None) -> EnumTagging` gives `Internal(tag)` when `content` is absent and `Adjacent(tag, content)` when it is present; `untagged() -> EnumTagging` gives `Untagged`.
 5. r[std-serde.enum-tagging.static-names] A tagging fact is written with `tag`, `untagged`, or an `EnumTagging` variant directly. A written `tag` or `content` argument and an internal-form member `Rename.name` are string literals. Another computed tagging fact or name is an error at that expression. Error: `enum-tag-name-not-static`.
-6. r[std-serde.enum-tagging.declaration-fact] Serialization and deserialization read tagging only from the enum declaration facts after its no-trait metadata block. A direct `EnumTagging` value in a `Serialize` or `Deserialize` derivation's `Self` facts, or a per-trait `Self = [...]` replacement that removes declaration tagging, is an error at that value or replacement. Error: `enum-tagging-not-on-declaration`.
-7. r[std-serde.enum-tagging.computed-list] A tagging value hidden in a computed fact list, in either a no-trait metadata block or a `Serialize` or `Deserialize` derivation block, is unchecked and its behavior is unspecified.
+6. r[std-serde.enum-tagging.declaration-fact] Serialization and deserialization read tagging only from enum declaration facts after the no-trait metadata block. A direct `EnumTagging` value in a `Serialize` or `Deserialize` derivation's `Self` facts is an error at that value. A per-trait `Self = [...]` replacement removing declaration tagging is an error at the replacement. Error: `enum-tagging-not-on-declaration`.
+7. r[std-serde.enum-tagging.computed-list] Tagging hidden in a computed fact list is unchecked and has unspecified behavior. This applies to no-trait metadata blocks and to `Serialize` and `Deserialize` derivation blocks.
 8. r[std-serde.enum-tagging.adjacent-distinct] An adjacent form's tag and content names differ. Equal names are an error at `content`. Error: `enum-tag-name-conflict`.
 9. r[std-serde.enum-tagging.internal-shapes] Internal tagging accepts a unit, named-record, or mixed named-and-positional record variant, and a newtype variant whose payload is a struct or `Map[string, V]`. A tuple variant, or a newtype over a scalar, list, tuple, non-string-key map, or unresolved generic, is an error at the variant or payload type. Error: `invalid-internal-tagged-variant`.
 10. r[std-serde.enum-tagging.internal-name-conflict] An internal tag differs from every statically known member wire name. A collision is an error at the member. Error: `enum-tag-name-conflict`.
@@ -241,6 +258,19 @@ variants. With no fact, the format keeps its ordinary externally tagged form.
 `rest()` gathers the keys that named members did not claim.
 A record may declare `extra: Map[string, string]` with `@rest()`,
 and an embedded `inner: Inner` with `@flatten()`.
+
+```hd complete
+use std.encoding.{Serialize, flatten}
+
+@derive(Serialize)
+struct Inner:
+    name: string
+
+@derive(Serialize)
+struct Record:
+    @flatten()
+    inner: Inner
+```
 
 1. r[std-serde.flatten.fact] `std.encoding` declares the field fact `Flatten` and its constructor `flatten() -> Flatten`.
 2. r[std-serde.flatten.object] A flattened member writes its object's entries directly into the containing record, without the member's own wire name.
@@ -282,6 +312,16 @@ and an embedded `inner: Inner` with `@flatten()`.
 `unix_seconds()` selects an integer representation for a timestamp in
 one serde derivation, leaving its ordinary text representation unchanged.
 Use a newtype for a different type-level representation.
+
+```hd complete
+use std.encoding.{Serialize, unix_seconds}
+use std.time.Timestamp
+
+@derive(Serialize)
+struct LogEntry:
+    @unix_seconds()
+    at: Timestamp
+```
 
 1. r[std-serde.scalar.unix-seconds] `std.encoding` declares the typed timestamp field fact `UnixSeconds`, constructed by `unix_seconds() -> UnixSeconds`.
 2. r[std-serde.scalar.write] The fact writes signed Unix seconds, rounding milliseconds to the nearest integer with halfway values away from zero.
@@ -334,7 +374,16 @@ impl MapKey for Language:
 ### Absent Optional Members
 
 The typed `SkipNone` fact omits an optional member only when it is absent.
-For example, `@skip_none()` on `note: string?` omits the key for `.None`.
+For example, `.None` omits the `note` key below.
+
+```hd complete
+use std.encoding.{Serialize, skip_none}
+
+@derive(Serialize)
+struct Entry:
+    @skip_none()
+    note: string?
+```
 
 1. r[std-serde.skip-none.fact.phantom] `std.encoding` exports the member-typed field fact `SkipNone[F]` for the field type `F`. It has no value field; `F` records only which member type the fact may annotate.
 2. r[std-serde.skip-none.constructor] `skip_none[T]() -> SkipNone[T?]` constructs the fact for an optional field, checked by [`annot.typed-fact.check`](../lang/14-annotations.md#r-annot.typed-fact.check).
@@ -358,7 +407,17 @@ For example, `@skip_none()` on `note: string?` omits the key for `.None`.
 ### Skipped Members
 
 The `Skip` field fact omits a member from its serde view.
-For example, `@skip()` on `cached: usize = 0` leaves the cache out of documents.
+The cache below stays out of documents.
+
+```hd complete
+use std.encoding.{Serialize, skip}
+
+@derive(Serialize)
+struct Item:
+    name: string
+    @skip()
+    cached: usize = 0
+```
 
 1. r[std-serde.skip.fact] `std.encoding` exports the field fact `Skip` with no fields.
 2. r[std-serde.skip.constructor] `skip() -> Skip` constructs the fact.
@@ -370,8 +429,8 @@ For example, `@skip()` on `cached: usize = 0` leaves the cache out of documents.
 8. r[std-serde.skip.named-no-default] Under a derived `Deserialize`, a skipped named member without a declared default is an error at the opt-in. Error: `omitted-member-without-default`.
 9. r[std-serde.skip.positional-no-default] Under a derived `Deserialize`, a skipped positional payload member whose type does not implement `Default` is an error at the opt-in. The diagnostic hint names the required `Default` implementation. Error: `omitted-member-without-default`.
 10. r[std-serde.skip.named-unknown-fact] A `Skip` that only an opaque fact list or a spread attaches to a named member is read when the program runs. The member keeps both bounds, and reading it without a declared default returns a deserializer error naming the member.
-11. r[std-serde.skip.positional-opaque-error] A positional payload member with an opaque fact list or spread is an error under derived `Serialize` or `Deserialize`, because the compiler cannot know whether it contains a shape-changing `Skip` or `SkipNone` fact. Error: `member-not-derivable`.
-12. r[std-serde.skip.positional-form] A known `Skip` removes a positional payload member from the count that selects the derived unit, newtype, or tuple form and from a tuple form's `len`.
+11. r[std-serde.skip.positional-opaque-error] Derived `Serialize` and `Deserialize` reject positional payload members with an opaque fact list or spread. The compiler cannot determine whether they contain a shape-changing `Skip` or `SkipNone`. Error: `member-not-derivable`.
+12. r[std-serde.skip.positional-form] A known `Skip` excludes the positional member when counting members to select unit, newtype or tuple form. It also excludes that member from a tuple's `len`.
 
 > **Why.** A skipped member is never written or read, so its type owes
 > serde nothing. Saying so on the walker and source keeps the rule in
@@ -394,7 +453,7 @@ _ := encode(Point { x: 1, y: 2 })   # Point::regular() is true: TextWriter alone
 ```
 
 1. r[std-serde.regular] `Serialize` declares `regular() -> bool`, `false` by default. It is `true` only when every value of the type makes a **regular walk**.
-2. r[std-serde.regular.walk] A regular walk writes one value, a key before each map or member value, a new key each time in its object, and each end after its begin.
+2. r[std-serde.regular.walk] A regular walk writes one value. Each map or member value follows a key unique within its object. Each end follows its begin.
 3. r[std-serde.regular.std.total-values] The scalars, `Json`, `Duration`, and `Timestamp` answer `true`. `T?`, the references, `List[T]`, and `Set[T]` answer `T::regular()`.
 4. r[std-serde.regular.std.pairs] `Result[T, E]` answers `T::regular() && E::regular()`. `Map[K, V]` answers `K::distinct() && V::regular()`.
 5. r[std-serde.regular.derive] A derived implementation answers `true` when the type, its variants, and its walked members carry no facts and every member type is regular.
@@ -410,7 +469,14 @@ _ := encode(Point { x: 1, y: 2 })   # Point::regular() is true: TextWriter alone
 
 `read_parsed` implements a text-shaped `Deserialize` leaf using its existing
 `Parse` implementation, as a visitor using Serde's `FromStr` pattern does.
-A handwritten leaf calls `read_parsed(input, "Port")` from `deserialize`.
+A handwritten leaf can delegate to `read_parsed` inside `deserialize`.
+
+```hd complete
+use std.encoding.{Deserializer, read_parsed}
+
+fn port[R < Deserializer](input: &mut R) -> Result[u16, R::Error]:
+    read_parsed(input, "Port")
+```
 
 1. r[std-serde.read-parsed.decl] `std.encoding` exports `read_parsed[T < Parse, R < Deserializer](input: &mut R, expected: string) -> Result[T, R::Error]`.
 2. r[std-serde.read-parsed.text] It reads exactly one text value through `input.text(expected)` and calls `T::parse` once on that text.
@@ -443,7 +509,7 @@ A handwritten leaf calls `read_parsed(input, "Port")` from `deserialize`.
 
 1. r[std-serde.std.range] A value that its scalar call reads but the type cannot hold is the reader's `invalid(expected)` error. That is an integer outside the type's range, a `char` text of another length, or an `f32` past its finite range. The range of `usize` is the target's, by [`types.usize.width`](../lang/04-type-system.md#r-types.usize.width), so on the Wasm32 target it is that of `u32`.
 2. r[std-serde.std.float-read] An `f32` reads the nearest `f32` to the `f64` it reads.
-3. r[std-serde.std.tuple-length] A tuple reads exactly one list item per member. A list with fewer items, or with items left after the last member, is the reader's `invalid(expected)` error, so JSON reports it at the path of the list or of the first extra item.
+3. r[std-serde.std.tuple-length] A tuple reads exactly one list item per member. Too few items or any remaining items give the reader's `invalid(expected)` error. JSON reports it at the list path or the first extra item's path.
 4. r[std-serde.std.tuple-rest] A rest element is one member of type `List[T]`, by [`annot.walk.rest.default`](../lang/14-annotations.md#r-annot.walk.rest.default). So `(i32, List[i32]...)` writes `[1, [2, 3]]`, a list whose last item is the rest list.
 5. r[std-serde.std.map-key-bound] A `Map[K, V]` implements a serde trait only when `K` implements `Eq`, `Hash`, and `MapKey` and `V` implements that serde trait.
 6. r[std-serde.std.local-reference] `&T` and `&mut T` implement `Serialize` when `T` does, and write what `T` writes for the value they refer to. They do not implement `Deserialize`, since reading makes a new object, which only a counted reference refers to.

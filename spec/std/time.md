@@ -183,7 +183,15 @@ is a number and a unit:
 #### Duration Parse Errors
 
 A failed duration parse reports a [`ParseTimeError`](#time-parse-errors),
-the one error type of all time text, at a byte position:
+the one error type of all time text, at a byte position.
+
+```hd complete
+use std.text.Parse
+use std.time.Duration
+
+fn missing_unit() -> bool:
+    Duration::parse("30").is_err()  # MissingUnit at byte 2
+```
 
 1. r[std-time.duration.parse-error.too-short] Text that ends where a number is needed gives `TooShort` at the text's length. That is empty text, a `+` alone, or a `.` with no digit after it.
 2. r[std-time.duration.parse-error.invalid-character] A character that is not a digit, where a number must start, gives `InvalidCharacter` at that character, as does a non-digit after a `.`. So a `-` gives it at its own position.
@@ -267,7 +275,7 @@ pub trait Clock:
 5. r[std-time.timestamp.checked-since-nanoseconds] `t.checked_since(earlier)` returns their nanosecond distance, or `.None` for reversed points or distances exceeding `Duration`.
 6. r[std-time.instant.normalized-parts] `Instant` privately stores signed `i64` seconds from the provider’s origin and `u32` nanoseconds in `0..1000000000`.
 7. r[std-time.instant.api-checked] The public API of `Instant` is `Instant::from_milliseconds(milliseconds: i64)`, `i.as_milliseconds() -> i64`, `i.since(earlier: Instant) -> Duration`, `i.checked_since(earlier: Instant) -> Duration?`, and [checked time-point arithmetic](#checked-time-point-arithmetic).
-8. r[std-time.instant.since] `i.since(earlier)` is the time from `earlier` to `i`, with the cases of [`std-time.timestamp.since-nanoseconds`](#r-std-time.timestamp.since-nanoseconds): zero when `earlier` is the later one, and the longest duration when the time does not fit.
+8. r[std-time.instant.since] `i.since(earlier)` measures the time from `earlier` to `i` under [`std-time.timestamp.since-nanoseconds`](#r-std-time.timestamp.since-nanoseconds). A later `earlier` gives zero. An interval too large to fit gives the longest duration.
 9. r[std-time.instant.checked-since] `i.checked_since(earlier)` is `.Some` of that time, and `.None` in the cases of [`std-time.timestamp.checked-since-nanoseconds`](#r-std-time.timestamp.checked-since-nanoseconds).
 10. r[std-time.instant.floor-milliseconds] `as_milliseconds()` floors toward negative infinity; `Instant::from_milliseconds(m).as_milliseconds()` remains `m` for every `i64` value.
 11. r[std-time.time.eq-ord] `Timestamp` and `Instant` implement `Eq` and `Ord`, which order them by time.
@@ -357,25 +365,25 @@ tests:
 
 1. r[std-time.manual.decl-ref] `std.time` declares the struct `ManualClock`, which implements `Clock`, with private fields. Code imports it, as in `use std.time.ManualClock`. Its `sleep!` takes `&mut self`, as the trait's does, so a `ManualClock` serves as a provider through a reference to it.
 2. r[std-time.manual.state.pending] A `ManualClock`'s state is its current time, a `Timestamp`, and its pending sleeps, each with a deadline.
-3. r[std-time.manual.new-ref] `ManualClock::new(start: Timestamp) -> *mut ManualClock` returns a clock whose current time is `start`, a new object. A provider installed from that reference, and every copy of it, share the one clock, so a sleep through the provider moves the clock the caller holds.
+3. r[std-time.manual.new-ref] `ManualClock::new(start: Timestamp) -> *mut ManualClock` creates a new clock set to `start`. A provider installed from the reference and all its copies share that clock. Sleeping through the provider advances the caller's clock.
 4. r[std-time.manual.now] `now` returns the current time.
 5. r[std-time.manual.monotonic-nanoseconds] `ManualClock.monotonic()` returns its current time’s seconds and nanoseconds as an `Instant`, without millisecond truncation.
 6. r[std-time.manual.sleep.deadline] `sleep!(duration)` has the deadline of the current time plus `duration`. It is pending until the current time reaches its deadline, and then it completes.
 7. r[std-time.manual.sleep.seconds-overflow] A manual sleep deadline whose normalized seconds overflow `i64` panics in every build. Panic: `integer-overflow`.
 8. r[std-time.manual.sleep.zero] A zero `duration` leaves the current time unchanged.
-9. r[std-time.manual.sleep.idle] When every task is waiting, the current time jumps to the earliest deadline of the clock's pending sleeps, and every sleep whose deadline it reached completes. A task that waits for a host operation is waiting too.
-10. r[std-time.manual.sleep.idle.nested] Inside a `block_on` drive, every task is waiting when nothing that the drive polls can run. A task outside the drive, blocked until the drive returns, is waiting too, so a sleep under `block_on` completes even when a blocked outer task sleeps on the same clock.
-11. r[std-time.manual.sleep.overlap] Concurrent sleeps on one clock overlap, so two sleeps of 1 s under `join!` complete together after 1 s of virtual time, and under `race!` the earlier deadline wins.
+9. r[std-time.manual.sleep.idle] When every task is waiting, time jumps to the earliest pending sleep deadline on the clock. Every sleep whose deadline is reached completes. A task awaiting a host operation counts as waiting.
+10. r[std-time.manual.sleep.idle.nested] Inside `block_on`, all tasks count as waiting when nothing polled by the drive can run. This includes outside tasks blocked until the drive returns. A sleep inside `block_on` therefore completes even if a blocked outer task sleeps on the same clock.
+11. r[std-time.manual.sleep.overlap] Concurrent sleeps on one clock overlap. Under `join!`, two one-second sleeps finish together after one virtual second. Under `race!`, the earlier deadline wins.
 12. r[std-time.manual.sleep.cancel] A cancelled sleep is no longer pending.
 13. r[std-time.manual.reads] `now` and `monotonic` never change the current time.
 14. r[std-time.manual.no-host] A `ManualClock` reads nothing from the host's clock.
 
-> **Why.** Virtual time advances by itself, as tokio's paused clock
-> advances to the next timer when its runtime is idle. A test of a
-> timeout or a backoff sleeps through it in no real time and needs no
-> extra call, and a race between two sleeps ends as it would on a real
-> clock. A test that only moves the clock calls `sleep!` on it.
-> Checking the deadline keeps a release build from turning a future sleep into a past one.
+> **Why.** Virtual time advances automatically when idle, like Tokio's paused clock.
+> Timeout and backoff tests need no real delay or extra call.
+> Races between sleeps finish as on a real clock.
+> To advance time alone, a test calls `sleep!`.
+>
+> Checking the deadline prevents a future sleep from becoming a past one in a release build.
 
 See also: [Host Capabilities](../cli/command-line.md#host-capabilities),
 [Mutable Providers](../lang/11-requirements-and-suspension.md#mutable-providers).
@@ -434,6 +442,13 @@ pub struct Date:
 
 `DateTime` holds calendar fields at a fixed offset, without consulting a host time zone.
 
+```hd complete
+use std.time.DateTime
+
+fn local_hour() -> u8:
+    DateTime::parse("09:15+0200", "%R%z").unwrap().hour  # 9
+```
+
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `year` | `i32` | astronomical year, including zero |
@@ -473,6 +488,13 @@ pub struct Date:
 
 ### Parsing Layouts
 
+```hd complete
+use std.time.DateTime
+
+fn leap_day() -> DateTime:
+    DateTime::parse("2024-02-29", "%F").unwrap()
+```
+
 1. r[std-time.datetime.parse] `DateTime::parse(text: string, layout: string) -> Result[DateTime, ParseTimeError]` reads the directives of [Layouts](#layouts).
 2. r[std-time.datetime.parse-defaults] Missing fields default to 1900-01-01 at midnight, with offset zero, nanosecond zero, and no zone name.
 3. r[std-time.datetime.parse-offset] `%z` accepts `Z`, `±HHMM[SS]`, or `±HH:MM[:SS]`, setting the fixed offset; every numeric offset component has exactly two digits.
@@ -482,9 +504,9 @@ pub struct Date:
 7. r[std-time.datetime.parse-composites] Composite directives expand to the primitive layouts in the directive table.
 8. r[std-time.datetime.parse-layout-error] An invalid layout returns `ParseTimeError.Other` naming its directive and layout byte position.
 9. r[std-time.datetime.parse-complete] Parsing consumes the complete input; trailing unmatched bytes are errors.
-10. r[std-time.datetime.parse-week-fields] `%j` resolves an ordinal date; `%U` or `%W` with a weekday resolves a week date; `%G` or `%g`, `%V`, and a weekday resolve an ISO week date.
+10. r[std-time.datetime.parse-week-fields] `%j` resolves an ordinal date. A weekday with `%U` or `%W` resolves a week date. A weekday with `%V` and either `%G` or `%g` resolves an ISO week date.
 11. r[std-time.datetime.parse-iso-complete] An ISO week requires its ISO year and weekday; an invalid ISO week or incomplete ISO combination is an error.
-12. r[std-time.datetime.parse-year-width] A year adjacent to another numeric directive reads at most four digits, and a century at most two; delimited years accept expanded signed or unsigned text.
+12. r[std-time.datetime.parse-year-width] Adjacent to another numeric directive, a year reads at most four digits and a century at most two. Delimited years accept expanded signed or unsigned text.
 
 ### RFC 3339 Text
 
@@ -691,7 +713,7 @@ pub enum ParseTimeError:
 ```
 
 1. r[std-time.parse-error.declared-other] `std.time` declares the enum `ParseTimeError` with the variants above; `Other` carries `message: string`, and every other variant carries `position: usize`. Code imports it, as in `use std.time.ParseTimeError`.
-2. r[std-time.parse-error.position-bytes] A `position` is a byte offset into the text, counted in bytes of its UTF-8 encoding from 0, as [`slice`](../lang/10-modules.md#r-module.string.byte-offsets) counts.
+2. r[std-time.parse-error.position-bytes] A time parse error's `position` counts UTF-8 bytes from zero, as [`slice`](../lang/10-modules.md#r-module.string.byte-offsets) does.
 3. r[std-time.parse-error.invalid-character] A character that the grammar does not allow at its place gives `InvalidCharacter` at that character. So does a character after a complete timestamp.
 4. r[std-time.parse-error.out-of-range] A field whose digits are well formed but whose value is out of its range gives `OutOfRange` at the field's first digit.
 5. r[std-time.parse-error.too-short] Text that ends before the timestamp is complete gives `TooShort`, whose `position` is the text's length.
@@ -750,8 +772,8 @@ The ISO duration grammar uses ASCII digits and uppercase unit markers:
 3. r[std-time.serde.duration-iso.fraction] Writing preserves all nanoseconds in the seconds' decimal fraction, omitting trailing fractional zeros and the decimal point for an integer second.
 4. r[std-time.serde.duration-iso.zero] Writing omits zero components, except that a zero duration writes `PT0S`.
 5. r[std-time.serde.instant-int-form] An `Instant` writes one `int` holding milliseconds, flooring any submillisecond fraction before writing.
-6. r[std-time.serde.text-form.default] A `Timestamp` in its default serde form writes one text: its UTC RFC 3339 text after flooring its submillisecond fraction; whole-millisecond values retain their previous text.
-7. r[std-time.serde.int-read] An `Instant`, and a `Duration` whose value is a number, each read one `int` with the type's name as `expected`, as in `"Duration"`, and hold that many milliseconds.
+6. r[std-time.serde.text-form.default] By default a `Timestamp` writes one UTC RFC 3339 text after flooring its submillisecond fraction. Whole-millisecond values keep their previous spelling.
+7. r[std-time.serde.int-read] An `Instant` or a numeric `Duration` reads one `int` as a millisecond count. It uses the type name, such as `"Duration"`, for `expected`.
 8. r[std-time.serde.negative-read] A `Duration` whose number is negative is a decode error naming `Duration`, as one the parser rejects is. No negative `Duration` is built.
 9. r[std-time.serde.text-read.default] A `Timestamp` in its default serde form reads one text with `"Timestamp"` as `expected`, and holds what [`Parse` for `Timestamp`](#parsing-rfc-3339) accepts. A text the parser rejects is a decode error naming `Timestamp`.
 10. r[std-time.serde.duration-iso.read] A `Duration` reads `PT` followed by at least one grammar component, with `"Duration"` as `expected`.
@@ -806,6 +828,13 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
 
 ## Checked Time-point Arithmetic
 
+```hd complete
+use std.time.{Duration, Timestamp}
+
+fn later(start: Timestamp, wait: Duration) -> Timestamp?:
+    start.checked_add(wait)  # .None on overflow
+```
+
 1. r[std-time.timestamp.checked-add.seconds-domain] `Timestamp.checked_add(duration: Duration) -> Timestamp?` adds the full duration, returning `.None` exactly when normalized seconds overflow `i64`.
 2. r[std-time.timestamp.checked-sub.seconds-domain] `Timestamp.checked_sub(duration: Duration) -> Timestamp?` subtracts the full duration, returning `.None` exactly when normalized seconds overflow `i64`.
 3. r[std-time.instant.checked-add.seconds-domain] `Instant.checked_add(duration: Duration) -> Instant?` adds the full duration, returning `.None` exactly when normalized seconds overflow `i64`.
@@ -814,6 +843,13 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
 6. r[std-time.instant.operator-seconds-overflow] An instant shift whose normalized seconds overflow `i64` panics in every build. Panic: `integer-overflow`.
 
 ## Hashing And Calendar Order
+
+```hd complete
+use std.time.Date
+
+fn earlier(left: Date, right: Date) -> bool:
+    left < right  # Compare year, then month, then day
+```
 
 1. r[std-time.values.hash] `Duration`, `Instant`, `Timestamp`, `Date`, `DateTime`, `UtcOffset`, and `Weekday` implement `Hash` consistently with their existing equality.
 2. r[std-time.date.ord] `Date` implements `PartialOrd` and `Ord`, comparing `(year, month, day)` lexicographically.
@@ -830,6 +866,13 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
 ## Floating-point Seconds
 
 `as_secs_f64` reads a duration as seconds in an `f64`, and `Duration::from_secs_f64` converts seconds in an `f64` to the nearest whole nanoseconds.
+
+```hd complete
+use std.time.Duration
+
+fn quarter_second() -> Duration:
+    Duration::from_secs_f64(0.25)
+```
 
 | `secs` | Result |
 | --- | --- |
@@ -936,6 +979,13 @@ fn week_label(date: Date) -> string:
 > Rust's chrono offers `NaiveDate::from_yo_opt`, `weekday`, and `iso_week` on a date with no clock.
 
 ### Nanosecond Scaling And Host Precision
+
+```hd complete
+use std.time.Duration
+
+fn half(delay: Duration) -> Duration:
+    delay.div_f64(2.0)
+```
 
 1. r[std-time.duration.mul-f64] `Duration.mul_f64(factor: f64) -> Duration` is `Duration::from_secs_f64(factor * self.as_secs_f64())`, including its rounding and panics.
 2. r[std-time.duration.div-f64] `Duration.div_f64(divisor: f64) -> Duration` is `Duration::from_secs_f64(self.as_secs_f64() / divisor)`, including its rounding and panics.

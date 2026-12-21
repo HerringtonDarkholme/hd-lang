@@ -80,8 +80,12 @@ pub trait Net:
 ## Free Helpers
 
 The free helpers call the `Net` provider that covers the call.
-For example, `lookup!("example.test")` starts a lookup without an explicit
-`$.use(Net)` expression.
+```hd complete
+use std.net.{Net, NetError, lookup}
+
+fn addresses!() -> Result[List[string], NetError] $ Net:
+    lookup!("example.test")
+```
 
 1. r[std-net.helper.lookup.decl] `std.net` declares `pub fn lookup!(host: string) -> Result[List[string], NetError] $ Net`.
 2. r[std-net.helper.lookup.forward] `lookup!(host)` returns `$.use(Net).lookup!(host)` without changing the result.
@@ -129,11 +133,11 @@ pub trait UdpSocket < AsyncDisposable:
 ```
 
 1. r[std-net.handles.decl-borrowed-address] `std.net` declares `TcpStream`, `TcpListener`, `Datagram`, and `UdpSocket` as above. `Datagram` is a struct value: a copy is independent of the value it was copied from. Code imports them, as in `use std.net.TcpStream`.
-2. r[std-net.handles.ref] A method that opens a handle returns it as a trait value reference: `&mut dyn TcpStream`, `&mut dyn TcpListener`, or `&mut dyn UdpSocket`. Every copy of the reference reaches the one socket, so a helper that takes it changes the caller's socket, and `is` tells whether two refer to the same one.
+2. r[std-net.handles.ref] Opening a handle returns a trait value reference of type `&mut dyn TcpStream`, `&mut dyn TcpListener` or `&mut dyn UdpSocket`. Every copy refers to the same socket. A helper using the reference changes the caller's socket. The `is` operator tests whether two references identify the same socket.
 3. r[std-net.handles.closed] Each handle is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), so every operation after `close` or a dispose returns `.Err(NetError.Closed)`.
 4. r[std-net.close.release] `close` on a `TcpStream` releases its socket at once, as a full close of both directions.
 5. r[std-net.close.pending-closed] An operation that is pending on a `TcpStream` when it closes completes with `.Err(NetError.Closed)`.
-6. r[std-net.dispose] A handle's `dispose!` closes it as `close` does, and reports nothing. Disposing a closed handle does nothing.
+6. r[std-net.dispose] A handle's `dispose!` closes it as `close` does, and reports nothing. On an already closed socket, `dispose!` has no effect.
 7. r[std-net.read] `read!(max)` waits for at least one byte, and returns at most `max` bytes. At the end of the stream, it returns an empty list.
 8. r[std-net.write] `write!(bytes)` completes once every byte is written.
 9. r[std-net.accept] `accept!()` waits for the next connection, and returns its stream.
@@ -460,5 +464,14 @@ See also: [Http](http.md), [Capability Grants](../cli/command-line.md#capability
 
 
 ## Timeout Conversion
+
+```hd complete
+use std.convert.From
+use std.net.NetError
+use std.task.TimedOut
+
+fn as_network_error(error: TimedOut) -> NetError:
+    NetError::from(error)  # .Timeout
+```
 
 1. r[std-net.error.from-timed-out] `NetError` implements `std.convert.From[std.task.TimedOut]`, converting every deadline error to `.Timeout`.

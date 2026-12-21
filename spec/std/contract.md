@@ -35,6 +35,16 @@ fn debit(balance: i64, amount: i64) -> i64:
 
 `ensure` registers a postcondition for the normal exits of its calling scope.
 
+```hd complete
+use std.contract.ensure
+
+fn square(value: i32) -> i32:
+    result := value * value
+    ensure("square is not negative"):
+        result >= 0
+    result
+```
+
 1. r[std-contract.ensure.guard] `std.contract` declares `pub struct EnsureGuard[F < Fn() -> bool & 'a, 'a]`, which holds a private message and condition.
 2. r[std-contract.ensure.protocol] `EnsureGuard[F, 'a]` implements `AutoClosing` and `Disposable`; its `dispose` evaluates the condition exactly once.
 3. r[std-contract.ensure.decl] `std.contract` declares `@auto_closing pub fn ensure[F < Fn() -> bool & 'a, 'a](message: string, condition: F) -> EnsureGuard[F, 'a]`.
