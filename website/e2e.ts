@@ -159,10 +159,14 @@ try {
       await page.locator("#repl-panel .repl-input").press("Escape");
       // The dock slides away, then leaves the layout.
       await page.locator("#repl-panel").waitFor({ state: "hidden", timeout: 2000 });
+      assert.ok(await run.evaluate((button) => button === document.activeElement));
       await run.click();
       await page.locator("#repl-panel .repl-status", { hasText: "REPL ready" }).waitFor();
       assert.equal(await page.locator("#repl-panel").count(), 1);
       assert.equal((await resources()).filter((path) => path.endsWith("/repl.js")).length, 1);
+      await page.getByRole("button", { name: "Close the REPL" }).click();
+      await page.locator("#repl-panel").waitFor({ state: "hidden" });
+      assert.ok(await run.evaluate((button) => button === document.activeElement));
       assert.equal(page.url(), url);
       await page.context().close();
     },
@@ -778,6 +782,94 @@ try {
       undefined,
       { timeout: 3000 },
     );
+    await page.context().close();
+  });
+  await step("directory filtering keeps outline rows and totals in sync", async () => {
+    const { page } = await openPage("std/collections.html", { width: 1440 });
+    const filter = page.getByPlaceholder("Filter declarations");
+    const links = page.locator(".rail details > a:not([hidden])");
+    const count = await links.count();
+    assert.ok(count > 0);
+    for (const query of ["map", "zzzzzzz", ""]) {
+      await filter.fill(query);
+      const rows = page.locator("a.symbol[data-name]:not([hidden])");
+      const urls = (elements: Element[]) => elements.map((link) => link.getAttribute("href"));
+      assert.deepEqual(await links.evaluateAll(urls), await rows.evaluateAll(urls));
+      const sum = await page
+        .locator(".rail details:not([hidden]) summary small")
+        .evaluateAll((nodes) => nodes.reduce((sum, el) => sum + Number(el.textContent), 0));
+      assert.equal(sum, await rows.count());
+      assert.ok(await page.locator('.rail a[href="#doc-ownership"]').isVisible());
+    }
+    assert.equal(await links.count(), count);
+    await page.context().close();
+  });
+  await step(
+    "method filtering hides empty implementation outlines only while filtering",
+    async () => {
+      const { page } = await openPage("std/collections/struct.List.html", { width: 1440 });
+      const empty = page.locator(".rail details:not(:has(> a))").first();
+      await empty.waitFor();
+      const filter = page.getByPlaceholder("Filter methods");
+      await filter.fill("pop");
+      assert.ok(await empty.isHidden());
+      await filter.fill("");
+      assert.ok(await empty.isVisible());
+      await page.context().close();
+    },
+  );
+  await step("search clears the active option and announces no matches", async () => {
+    const { page } = await openPage("std/index.html");
+    await page.click("button.search");
+    const box = page.getByRole("combobox");
+    await box.fill("push");
+    await page.locator("#result-1").waitFor();
+    await box.press("ArrowDown");
+    assert.equal(await box.getAttribute("aria-activedescendant"), "result-1");
+    for (const text of ["", "[[[", "zzzzzzzzzz"]) {
+      await box.fill(text);
+      await page.locator("#results .hit").first().waitFor({ state: "detached" });
+      assert.equal(await box.getAttribute("aria-activedescendant"), null);
+      if (text) {
+        await page
+          .locator("#search [role=status]")
+          .filter({ hasText: text === "[[[" ? /Finish/ : /No matching/ })
+          .waitFor({ state: "attached" });
+      }
+    }
+    await page.context().close();
+  });
+  await step("Escape dismisses a hovered preview without stealing focus", async () => {
+    const { page } = await openPage("std/meta/struct.FieldRecord.html");
+    const trigger = page.locator('pre.decl a[data-sym="std.meta.Member"]').first();
+    await trigger.hover();
+    await page.locator("#tip").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#tip").waitFor({ state: "hidden" });
+    assert.ok(!(await trigger.evaluate((el) => el === document.activeElement)));
+    await page.context().close();
+  });
+  await step("mobile package link has a name with the wordmark hidden", async () => {
+    const { page } = await openPage("std/index.html", { width: 390 });
+    assert.ok(
+      await page.locator("header").getByRole("link", { name: "std", exact: true }).isVisible(),
+    );
+    await page.context().close();
+  });
+  await step("search prefers an exact spelling over a case-insensitive match", async () => {
+    const { page } = await openPage("std/index.html");
+    await page.click("button.search");
+    for (const [text, href] of [
+      ["List", "struct.List.html"],
+      ["Field", "type.Field.html"],
+    ] as const) {
+      await page.getByRole("combobox").fill(text);
+      await page
+        .locator("#result-0")
+        .filter({ hasText: new RegExp(text, "i") })
+        .waitFor();
+      assert.ok((await page.getAttribute("#result-0", "href"))?.endsWith(href));
+    }
     await page.context().close();
   });
   await step(

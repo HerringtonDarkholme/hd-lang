@@ -16,13 +16,16 @@ let dialog: HTMLDialogElement | undefined;
 let returnFocus: Element | null = null;
 
 /** Exact names first, then prefixes, then the rest; source order within each. */
-function rank(text: string, sym: Sym): number {
-  const name = (sym.q.split(".").at(-1) ?? "").toLowerCase();
-  const last = text.split(".").at(-1) ?? text;
-  if (name === last) {
+function rank(spelling: string, lower: string, sym: Sym): number {
+  const name = sym.q.slice(sym.q.lastIndexOf(".") + 1);
+  if (name === spelling) {
     return 0;
   }
-  return name.startsWith(last) ? 1 : 2;
+  const folded = name.toLowerCase();
+  if (folded === lower) {
+    return 1;
+  }
+  return folded.startsWith(lower) ? 2 : 3;
 }
 
 // A local file cannot always fetch the index. Preserve page search from
@@ -78,7 +81,9 @@ function build(): HTMLDialogElement {
   marker.setAttribute("aria-hidden", "true");
   const foot = document.createElement("footer");
   foot.textContent = "↑ ↓ Navigate · Enter Open · Esc Close";
-  box.append(row, body, foot);
+  const status = document.createElement("span");
+  status.setAttribute("role", "status");
+  box.append(row, body, foot, status);
 
   let shown: Sym[] = [];
   let selected = 0;
@@ -108,13 +113,16 @@ function build(): HTMLDialogElement {
     const index = location.protocol === "file:" ? undefined : await searchIndex();
     const text = input.value.trim();
     const query = parseQuery(text, index?.letters);
+    input.removeAttribute("aria-activedescendant");
     list.replaceChildren();
     peek.replaceChildren();
     if (query.kind === "empty") {
+      status.textContent = "";
       shown = [];
       return;
     }
-    const lower = query.kind === "name" ? query.text : "";
+    const spelling = query.kind === "name" ? (query.spelling.split(".").at(-1) ?? "") : "";
+    const lower = spelling.toLowerCase();
     shown = Object.values(table)
       .filter(
         (sym) =>
@@ -124,7 +132,7 @@ function build(): HTMLDialogElement {
       .sort(
         (left, right) =>
           Number(left.dep !== undefined) - Number(right.dep !== undefined) ||
-          (query.kind === "name" ? rank(lower, left) - rank(lower, right) : 0),
+          (query.kind === "name" ? rank(spelling, lower, left) - rank(spelling, lower, right) : 0),
       )
       .slice(0, LIMIT);
     if (!shown.length) {
@@ -134,9 +142,11 @@ function build(): HTMLDialogElement {
         query.kind === "incomplete"
           ? "Finish the query to see results."
           : "No matching declarations.";
+      status.textContent = none.textContent;
       list.append(none);
       return;
     }
+    status.textContent = `Showing ${shown.length} ${shown.length === 1 ? "result" : "results"}.`;
     shown.forEach((sym, i) => {
       const hit = document.createElement(sym.u ? "a" : "div");
       hit.className = "hit";

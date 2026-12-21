@@ -32,6 +32,7 @@ class DockedRepl {
   private readonly panel = element("section", "repl-panel");
   private readonly status = element("span", "repl-status");
   private readonly stopButton = element("button", "repl-stop", "Stop");
+  private trigger: HTMLButtonElement | undefined;
   readonly repl: ReplPanel;
 
   constructor(workerUrl: string) {
@@ -89,7 +90,6 @@ class DockedRepl {
       if (event.key === "Escape") {
         event.preventDefault();
         this.setOpen(false);
-        toggle.focus();
       }
     });
     document.body.append(toggle, panel);
@@ -116,14 +116,18 @@ class DockedRepl {
     });
   }
 
-  setOpen(open: boolean): void {
+  setOpen(open: boolean, trigger?: HTMLButtonElement): void {
     this.panel.hidden = !open;
     this.toggle.setAttribute("aria-expanded", String(open));
     this.toggle.title = `${open ? "Close" : "Open"} the hd REPL (Ctrl+\`)`;
     document.body.classList.toggle("repl-open", open);
     if (!open) {
+      const back = this.trigger?.isConnected ? this.trigger : this.toggle;
+      this.trigger = undefined;
+      back.focus({ preventScroll: true });
       return;
     }
+    this.trigger = trigger;
     this.repl.load();
     this.repl.focus();
   }
@@ -132,10 +136,10 @@ class DockedRepl {
 // The docs import this module on demand. One dock survives soft navigation,
 // with a fresh session for each example.
 let examples: DockedRepl | undefined;
-export function openExample(worker: string, input?: string): void {
+export function openExample(worker: string, input?: string, trigger?: HTMLButtonElement): void {
   examples ??= new DockedRepl(worker);
   if (input !== undefined) {
-    examples.setOpen(true);
+    examples.setOpen(true, trigger);
     examples.repl.runExample(input);
   }
 }
